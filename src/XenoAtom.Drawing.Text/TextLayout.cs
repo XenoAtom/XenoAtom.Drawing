@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -383,31 +383,24 @@ public sealed class TextLayout
         }
 
         var paragraph = GetParagraph(index);
-        var properties = ArrayPool<CharacterProperties>.Shared.Rent(paragraph.Length);
-        var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(paragraph.Length + 1);
-        try
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(paragraph.Length);
+        using var wordsBuffer = new PooledBuffer<TextBoundaries>(paragraph.Length + 1);
+        var properties = propertiesBuffer.Span;
+        var words = wordsBuffer.Span;
+        words.Clear();
+        UnicodeData.GetProperties(Text.AsSpan(paragraph.Start, paragraph.Length), properties);
+        WordBreaker.Find(properties, words);
+        var start = index - paragraph.Start;
+        var end = start + 1;
+        while ((words[start] & TextBoundaries.Word) == 0)
         {
-            var words = boundaries.AsSpan(0, paragraph.Length + 1);
-            words.Clear();
-            UnicodeData.GetProperties(Text.AsSpan(paragraph.Start, paragraph.Length), properties);
-            WordBreaker.Find(properties.AsSpan(0, paragraph.Length), words);
-            var start = index - paragraph.Start;
-            var end = start + 1;
-            while ((words[start] & TextBoundaries.Word) == 0)
-            {
-                start--;
-            }
-            while ((words[end] & TextBoundaries.Word) == 0)
-            {
-                end++;
-            }
-            return new TextRange(paragraph.Start + start, paragraph.Start + end);
+            start--;
         }
-        finally
+        while ((words[end] & TextBoundaries.Word) == 0)
         {
-            ArrayPool<CharacterProperties>.Shared.Return(properties);
-            ArrayPool<TextBoundaries>.Shared.Return(boundaries);
+            end++;
         }
+        return new TextRange(paragraph.Start + start, paragraph.Start + end);
     }
 
     /// <summary>Gets the paragraph of a character, with its line break. A word is never in two paragraphs.</summary>

@@ -2,9 +2,9 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Matching;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -209,39 +209,30 @@ public sealed class FontCollection
         // The answer is often much shorter than the text. So it is searched in a part first, which grows as long as the answer reaches its end.
         for (var partLength = Math.Min(text.Length, 64); ; partLength = (int)Math.Min(text.Length, 2L * partLength))
         {
-            var properties = ArrayPool<CharacterProperties>.Shared.Rent(partLength);
-            var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(partLength + 1);
-            try
+            using var propertiesBuffer = new PooledBuffer<CharacterProperties>(partLength);
+            using var boundariesBuffer = new PooledBuffer<TextBoundaries>(partLength + 1);
+            var part = text[..partLength];
+            var properties = propertiesBuffer.Span;
+            var boundaries = boundariesBuffer.Span;
+            boundaries.Clear();
+            UnicodeData.GetProperties(part, properties);
+            ClusterBreaker.Find(properties, boundaries);
+            var fallbackText = new FallbackText { Text = part, Properties = properties, Boundaries = boundaries, Language = language, Look = look };
+            lock (_fallbackLock)
             {
-                var part = text[..partLength];
-                boundaries.AsSpan(0, partLength + 1).Clear();
-                UnicodeData.GetProperties(part, properties);
-                ClusterBreaker.Find(properties.AsSpan(0, partLength), boundaries.AsSpan(0, partLength + 1));
-                var fallbackText = new FallbackText
-                {
-                    Text = part, Properties = properties.AsSpan(0, partLength), Boundaries = boundaries.AsSpan(0, partLength + 1), Language = language, Look = look,
-                };
-                lock (_fallbackLock)
-                {
-                    _fallbackFinder ??= CreateFallbackFinder(new TextShaper(FallbackCacheBudget));
-                    font = _fallbackFinder.FindRun(fallbackText, new FontRequest(null, size, style, default), out length);
-                }
-
-                // The last character of a part can go on after it.
-                var last = partLength - 1;
-                while (last > 0 && (boundaries[last] & TextBoundaries.Character) == 0)
-                {
-                    last--;
-                }
-                if (partLength == text.Length || length < last)
-                {
-                    return font is not null;
-                }
+                _fallbackFinder ??= CreateFallbackFinder(new TextShaper(FallbackCacheBudget));
+                font = _fallbackFinder.FindRun(fallbackText, new FontRequest(null, size, style, default), out length);
             }
-            finally
+
+            // The last character of a part can go on after it.
+            var last = partLength - 1;
+            while (last > 0 && (boundaries[last] & TextBoundaries.Character) == 0)
             {
-                ArrayPool<CharacterProperties>.Shared.Return(properties);
-                ArrayPool<TextBoundaries>.Shared.Return(boundaries);
+                last--;
+            }
+            if (partLength == text.Length || length < last)
+            {
+                return font is not null;
             }
         }
     }

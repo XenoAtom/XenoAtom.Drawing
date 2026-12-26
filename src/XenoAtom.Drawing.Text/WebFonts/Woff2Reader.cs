@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Text.WebFonts;
 
@@ -293,22 +294,15 @@ internal static class Woff2Reader
             throw new InvalidDataException("The font has a wrong number of glyphs, or their places in a wrong form.");
         }
 
-        var offsets = ArrayPool<byte>.Shared.Rent(offsetsLength);
-        try
-        {
-            var start = rebuilt.Length;
-            glyphs.Write(rebuilt, offsets.AsSpan(0, offsetsLength));
-            SetRebuilt(ref glyf, start, form, rebuilt);
+        using var offsets = new PooledBuffer<byte>(offsetsLength);
+        var start = rebuilt.Length;
+        glyphs.Write(rebuilt, offsets.Span);
+        SetRebuilt(ref glyf, start, form, rebuilt);
 
-            start = rebuilt.Length;
-            offsets.AsSpan(0, offsetsLength).CopyTo(rebuilt.GetFree(offsetsLength));
-            rebuilt.Advance(offsetsLength);
-            SetRebuilt(ref loca, start, form, rebuilt);
-        }
-        finally
-        {
-            ArrayPool<byte>.Shared.Return(offsets);
-        }
+        start = rebuilt.Length;
+        offsets.Span.CopyTo(rebuilt.GetFree(offsetsLength));
+        rebuilt.Advance(offsetsLength);
+        SetRebuilt(ref loca, start, form, rebuilt);
     }
 
     // The table has a width and a left side for each glyph, and after the last width only left sides. A left side that is also the left end of the

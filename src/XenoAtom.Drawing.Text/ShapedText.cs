@@ -2,10 +2,10 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text;
@@ -394,29 +394,23 @@ public readonly struct ShapedText : IEquatable<ShapedText>
     {
         var font = Font;
         var count = GlyphCount;
-        var glyphs = ArrayPool<uint>.Shared.Rent(count);
-        var positions = ArrayPool<PointF64>.Shared.Rent(count);
-        try
+        using var glyphBuffer = new PooledBuffer<uint>(count);
+        using var positionBuffer = new PooledBuffer<PointF64>(count);
+        var glyphs = glyphBuffer.Span;
+        var positions = positionBuffer.Span;
+        if (hasAdvances)
         {
-            if (hasAdvances)
-            {
-                CopyPlaces(origin, advances, glyphs, positions);
-            }
-            else
-            {
-                CopyPlaces(origin, glyphs, positions);
-            }
-            var rotations = IsVertical ? new GlyphRotation[count] : [];
-            if (IsVertical)
-            {
-                CopyRotations(rotations);
-            }
-            return new GlyphRun(font.Instance, font.Size, glyphs.AsSpan(0, count), positions.AsSpan(0, count), rotations) { IsVertical = IsVertical };
+            CopyPlaces(origin, advances, glyphs, positions);
         }
-        finally
+        else
         {
-            ArrayPool<uint>.Shared.Return(glyphs);
-            ArrayPool<PointF64>.Shared.Return(positions);
+            CopyPlaces(origin, glyphs, positions);
         }
+        var rotations = IsVertical ? new GlyphRotation[count] : [];
+        if (IsVertical)
+        {
+            CopyRotations(rotations);
+        }
+        return new GlyphRun(font.Instance, font.Size, glyphs, positions, rotations) { IsVertical = IsVertical };
     }
 }

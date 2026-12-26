@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
+using XenoAtom.Drawing.Helpers;
 using static XenoAtom.Drawing.Text.Unicode.LineBreakClass;
 
 namespace XenoAtom.Drawing.Text.Unicode;
@@ -100,26 +100,19 @@ internal static class TailoredLineBreaker
             return;
         }
 
-        var buffer = ArrayPool<CharacterProperties>.Shared.Rent(properties.Length);
-        try
+        using var buffer = new PooledBuffer<CharacterProperties>(properties.Length);
+        var changed = buffer.Span;
+        properties.CopyTo(changed);
+        foreach (ref readonly var part in parts)
         {
-            var changed = buffer.AsSpan(0, properties.Length);
-            properties.CopyTo(changed);
-            foreach (ref readonly var part in parts)
-            {
-                ChangeClasses(changed[part.Range.Start..part.Range.End], new Rules(part.Options));
-            }
-            LineBreaker.Find(changed, boundaries, breakBetweenClusters: true);
-            if (hasSegmenter)
-            {
-                FindWords(text, properties, parts, kinds, boundaries);
-            }
-            ApplyRules(changed, parts, boundaries);
+            ChangeClasses(changed[part.Range.Start..part.Range.End], new Rules(part.Options));
         }
-        finally
+        LineBreaker.Find(changed, boundaries, breakBetweenClusters: true);
+        if (hasSegmenter)
         {
-            ArrayPool<CharacterProperties>.Shared.Return(buffer);
+            FindWords(text, properties, parts, kinds, boundaries);
         }
+        ApplyRules(changed, parts, boundaries);
     }
 
     /// <summary>Tests whether the writing system of a language is Chinese or Japanese, as the appendix F of CSS Text says it.</summary>
@@ -319,23 +312,16 @@ internal static class TailoredLineBreaker
     private static void FindWords(
         ReadOnlySpan<char> text, UnicodeScript script, string? language, IWordSegmenter segmenter, TextBoundaries kinds, Span<TextBoundaries> boundaries)
     {
-        var buffer = ArrayPool<bool>.Shared.Rent(text.Length);
-        try
+        using var buffer = new PooledBuffer<bool>(text.Length);
+        var isWordStart = buffer.Span;
+        isWordStart.Clear();
+        if (segmenter.TryFindWords(text, script, language, isWordStart))
         {
-            var isWordStart = buffer.AsSpan(0, text.Length);
-            isWordStart.Clear();
-            if (segmenter.TryFindWords(text, script, language, isWordStart))
+            for (var i = 1; i < text.Length; i++)
             {
-                for (var i = 1; i < text.Length; i++)
-                {
-                    var isStart = isWordStart[i] && (boundaries[i] & TextBoundaries.Character) != 0;
-                    boundaries[i] = isStart ? boundaries[i] | kinds : boundaries[i] & ~kinds;
-                }
+                var isStart = isWordStart[i] && (boundaries[i] & TextBoundaries.Character) != 0;
+                boundaries[i] = isStart ? boundaries[i] | kinds : boundaries[i] & ~kinds;
             }
-        }
-        finally
-        {
-            ArrayPool<bool>.Shared.Return(buffer);
         }
     }
 }

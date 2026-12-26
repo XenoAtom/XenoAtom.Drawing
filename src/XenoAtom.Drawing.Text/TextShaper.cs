@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Text;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Shaping;
 using XenoAtom.Drawing.Text.Unicode;
 using static XenoAtom.Interop.harfbuzz;
@@ -587,25 +588,17 @@ public sealed unsafe class TextShaper : IDisposable
     /// <summary>Finds what depends on the characters of the text: the parts of the ligatures, and what must have another font.</summary>
     private static void ReadCharacters(in ShapingRequest request, ReadOnlySpan<ShapedGlyph> glyphs, Span<long> advances, Span<CharacterFlags> flags, bool hasMissing)
     {
-        var propertiesBuffer = ArrayPool<CharacterProperties>.Shared.Rent(request.Length);
-        var boundariesBuffer = ArrayPool<TextBoundaries>.Shared.Rent(request.Length + 1);
-        try
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(request.Length);
+        using var boundariesBuffer = new PooledBuffer<TextBoundaries>(request.Length + 1);
+        var properties = propertiesBuffer.Span;
+        var boundaries = boundariesBuffer.Span;
+        boundaries.Clear();
+        UnicodeData.GetProperties(request.Text, properties);
+        ClusterBreaker.Find(properties, boundaries);
+        SplitLigatures(request, glyphs, boundaries, advances);
+        if (hasMissing)
         {
-            var properties = propertiesBuffer.AsSpan(0, request.Length);
-            var boundaries = boundariesBuffer.AsSpan(0, request.Length + 1);
-            boundaries.Clear();
-            UnicodeData.GetProperties(request.Text, properties);
-            ClusterBreaker.Find(properties, boundaries);
-            SplitLigatures(request, glyphs, boundaries, advances);
-            if (hasMissing)
-            {
-                SpreadMissing(request, properties, boundaries, flags);
-            }
-        }
-        finally
-        {
-            ArrayPool<CharacterProperties>.Shared.Return(propertiesBuffer);
-            ArrayPool<TextBoundaries>.Shared.Return(boundariesBuffer);
+            SpreadMissing(request, properties, boundaries, flags);
         }
     }
 

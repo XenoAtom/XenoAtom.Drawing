@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Matching;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -27,8 +27,10 @@ public static class TextAnalysis
     /// <returns>The direction, or <see cref="TextDirection.Auto"/> if there is no letter that has one.</returns>
     public static TextDirection GetDirection(ReadOnlySpan<char> paragraph)
     {
-        using var buffer = new PropertiesBuffer(paragraph);
-        return BidiResolver.GetDirection(buffer.Properties);
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(paragraph.Length);
+        var properties = propertiesBuffer.Span;
+        UnicodeData.GetProperties(paragraph, properties);
+        return BidiResolver.GetDirection(properties);
     }
 
     /// <summary>Gets the direction of a level of <see cref="GetLevels"/>: from right to left if it is odd.</summary>
@@ -54,8 +56,9 @@ public static class TextAnalysis
             _ => throw new ArgumentOutOfRangeException(nameof(direction)),
         };
 
-        using var buffer = new PropertiesBuffer(text);
-        var properties = buffer.Properties;
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(text.Length);
+        var properties = propertiesBuffer.Span;
+        UnicodeData.GetProperties(text, properties);
         var resolver = s_bidiResolver ??= new BidiResolver();
         for (var start = 0; start < text.Length;)
         {
@@ -86,8 +89,10 @@ public static class TextAnalysis
         {
             throw new ArgumentOutOfRangeException(nameof(direction), "The direction of the paragraph must be known.");
         }
-        using var buffer = new PropertiesBuffer(line);
-        BidiResolver.ApplyLineRules(buffer.Properties, (byte)(direction == TextDirection.RightToLeft ? 1 : 0), levels);
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(line.Length);
+        var properties = propertiesBuffer.Span;
+        UnicodeData.GetProperties(line, properties);
+        BidiResolver.ApplyLineRules(properties, (byte)(direction == TextDirection.RightToLeft ? 1 : 0), levels);
     }
 
     /// <summary>Finds the order of the pieces of a line from left to right: the rule L2 of UAX #9.</summary>
@@ -117,10 +122,11 @@ public static class TextAnalysis
     public static void GetScripts(ReadOnlySpan<char> text, Span<UnicodeScript> scripts)
     {
         CheckLength(text.Length, scripts.Length, nameof(scripts));
-        using var buffer = new PropertiesBuffer(text);
-        var properties = buffer.Properties;
-        var places = ArrayPool<TextBoundaries>.Shared.Rent(text.Length + 1);
-        var boundaries = places.AsSpan(0, text.Length + 1);
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(text.Length);
+        var properties = propertiesBuffer.Span;
+        UnicodeData.GetProperties(text, properties);
+        using var boundariesBuffer = new PooledBuffer<TextBoundaries>(text.Length + 1);
+        var boundaries = boundariesBuffer.Span;
         boundaries.Clear();
         ClusterBreaker.Find(properties, boundaries);
         for (var start = 0; start < text.Length;)
@@ -129,7 +135,6 @@ public static class TextAnalysis
             ScriptItemizer.Find(text[start..end], properties[start..end], boundaries[start..(end + 1)], scripts[start..end]);
             start = end;
         }
-        ArrayPool<TextBoundaries>.Shared.Return(places);
     }
 
     /// <summary>Finds where characters, words, sentences and lines end, with the rules of Unicode (UAX #14 and #29).</summary>
@@ -185,8 +190,9 @@ public static class TextAnalysis
 
         boundaries = boundaries[..(text.Length + 1)];
         boundaries.Clear();
-        using var buffer = new PropertiesBuffer(text);
-        var properties = buffer.Properties;
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(text.Length);
+        var properties = propertiesBuffer.Span;
+        UnicodeData.GetProperties(text, properties);
         ClusterBreaker.Find(properties, boundaries);
         if ((kinds & TextBoundaries.Word) != 0)
         {
@@ -216,10 +222,11 @@ public static class TextAnalysis
     public static void GetUprights(ReadOnlySpan<char> text, Span<bool> isUpright)
     {
         CheckLength(text.Length, isUpright.Length, nameof(isUpright));
-        using var buffer = new PropertiesBuffer(text);
-        var properties = buffer.Properties;
-        var places = ArrayPool<TextBoundaries>.Shared.Rent(text.Length + 1);
-        var boundaries = places.AsSpan(0, text.Length + 1);
+        using var propertiesBuffer = new PooledBuffer<CharacterProperties>(text.Length);
+        var properties = propertiesBuffer.Span;
+        UnicodeData.GetProperties(text, properties);
+        using var boundariesBuffer = new PooledBuffer<TextBoundaries>(text.Length + 1);
+        var boundaries = boundariesBuffer.Span;
         boundaries.Clear();
         ClusterBreaker.Find(properties, boundaries);
         for (var start = 0; start < text.Length;)
@@ -236,7 +243,6 @@ public static class TextAnalysis
             isUpright[start..end].Fill(value);
             start = end;
         }
-        ArrayPool<TextBoundaries>.Shared.Return(places);
     }
 
     /// <summary>
@@ -277,22 +283,5 @@ public static class TextAnalysis
         {
             throw new ArgumentException("There must be one value for each UTF-16 unit or piece.", name);
         }
-    }
-
-    /// <summary>The properties of a text, in an array of the pool.</summary>
-    private readonly ref struct PropertiesBuffer
-    {
-        private readonly CharacterProperties[] _array;
-
-        public PropertiesBuffer(ReadOnlySpan<char> text)
-        {
-            _array = ArrayPool<CharacterProperties>.Shared.Rent(text.Length);
-            Properties = _array.AsSpan(0, text.Length);
-            UnicodeData.GetProperties(text, _array);
-        }
-
-        public ReadOnlySpan<CharacterProperties> Properties { get; }
-
-        public void Dispose() => ArrayPool<CharacterProperties>.Shared.Return(_array);
     }
 }

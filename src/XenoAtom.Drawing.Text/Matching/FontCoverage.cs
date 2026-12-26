@@ -2,8 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Numerics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Text.Matching;
 
@@ -51,14 +51,13 @@ internal sealed class FontCoverage
     /// <summary>Creates the coverage of what a callback adds.</summary>
     /// <param name="state">What the callback gets.</param>
     /// <param name="add">Sets the bit of each character, with <see cref="AddRange"/> or <see cref="AddTo"/>.</param>
-    public static FontCoverage Create<T>(T state, Action<T, ulong[]> add)
+    public static FontCoverage Create<T>(T state, Action<T, Span<ulong>> add)
     {
-        var characters = ArrayPool<ulong>.Shared.Rent(WordCount);
-        characters.AsSpan(0, WordCount).Clear();
+        using var buffer = new PooledBuffer<ulong>(WordCount);
+        var characters = buffer.Span;
+        characters.Clear();
         add(state, characters);
-        var coverage = new FontCoverage(characters.AsSpan(0, WordCount));
-        ArrayPool<ulong>.Shared.Return(characters);
-        return coverage;
+        return new FontCoverage(characters);
     }
 
     /// <summary>Sets the bits of some characters. What is not a code point is left out.</summary>
