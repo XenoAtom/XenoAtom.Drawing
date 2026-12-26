@@ -76,6 +76,7 @@ jobs:
             dotnet test "$@" -c Release --no-build --blame-hang-timeout 10m --blame-hang-dump-type none &
             processes+=($!)
           }
+          result=0
           filters=()
           if [ "${{ matrix.simd }}" != 'all vectors' ]; then filters+=('FullyQualifiedName!~MachineCodeTests'); fi
           if [ "$RUNNER_OS" = 'Linux' ]; then filters+=('FullyQualifiedName!~.Vulkan.Tests.'); fi # The other processes run them
@@ -91,9 +92,13 @@ jobs:
               done
               start XenoAtom.Drawing.Vulkan.Tests --filter "${filter:1}"
             done
+            # On ARM64, all of them at the same time need the whole memory. So the last one starts when the one before it has ended, which is the shortest.
+            if [ "$RUNNER_ARCH" = 'ARM64' ] && [ -z "$PART" ]; then
+              wait "${processes[-1]}" || result=1
+              unset 'processes[-1]'
+            fi
             start XenoAtom.Drawing.Vulkan.Tests --filter "${others:1}"
           fi
-          result=0
           for process in "${processes[@]}"; do wait "$process" || result=1; done
           exit $result
         env:
