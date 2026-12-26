@@ -47,14 +47,20 @@ layout(set = 1, binding = 0) uniform sampler ImageSampler;
 #ifdef HAS_TEXTURE_ARRAY
 layout(set = 1, binding = 1) uniform texture2D Textures[];
 #ifdef IS_AREA
-#define TEXTURE(index) sampler2D(Textures[index], ImageSampler) // One for the whole draw call
+#define TEXTURE(index) Textures[index] // One for the whole draw call
 #else
-#define TEXTURE(index) nonuniformEXT(sampler2D(Textures[nonuniformEXT(index)], ImageSampler))
+// Only the index is marked, so the compiler marks the texture that it loads. With a mark on the texture and its sampler together, it marks a copy of
+// them, and a compiler of AMD for Windows then reads the texture of another pixel.
+#define TEXTURE(index) Textures[nonuniformEXT(index)]
 #endif
 #else
 layout(set = 1, binding = 1) uniform texture2D Textures;
-#define TEXTURE(index) sampler2D(Textures, ImageSampler)
+#define TEXTURE(index) Textures
 #endif
+
+// This is not complete: Vulkan also wants the mark on the texture with its sampler (VUID-RuntimeSpirv-NonUniform-06274). We found no GLSL that puts it
+// there and not on a copy. So the smooth reads of different textures in one draw call rely on the mark of the texture.
+#define SAMPLED_TEXTURE(index) sampler2D(TEXTURE(index), ImageSampler)
 
 // One of the two levels.
 struct ImageLevel
@@ -130,7 +136,7 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote.
     if (!HasTiles(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
     {
-        return textureLod(TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
+        return textureLod(SAMPLED_TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
     }
     place -= 0.5;
     vec2 share = fract(place);

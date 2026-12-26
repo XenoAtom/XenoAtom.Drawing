@@ -95,6 +95,58 @@ public sealed class ShaderStructureTests
         Assert.IsTrue(hasUsedAll, "A device allows more images.");
     }
 
+    [TestMethod]
+    public void TexturesOfAnArray_AreMarkedWhereTheyAreLoaded()
+    {
+        var count = 0;
+        foreach (var shader in typeof(CompiledShaders.Shaders).GetProperties().Where(static property => property.PropertyType == typeof(ReadOnlySpan<byte>)))
+        {
+            var (marked, unmarked, markedCopies) = CountLoadedTextures(shader.GetMethod!.CreateDelegate<GetCode>()());
+            Assert.AreEqual(0, markedCopies, $"{shader.Name}: a compiler of AMD loses the mark of a copy");
+            if (shader.Name.StartsWith("Area", StringComparison.Ordinal))
+            {
+                continue; // A draw call has one texture there
+            }
+            Assert.AreEqual(0, unmarked, shader.Name);
+            Assert.AreEqual(shader.Name.EndsWith("WithImages_frag", StringComparison.Ordinal), marked > 0, shader.Name);
+            count += marked;
+        }
+        Assert.IsGreaterThan(0, count);
+    }
+
+    // The textures that a shader loads from an array, with the mark that two pixels can have different ones and without it, and the marked copies of textures.
+    private static (int Marked, int Unmarked, int MarkedCopies) CountLoadedTextures(ReadOnlySpan<byte> code)
+    {
+        const int OpTypeImage = 25, OpTypeSampledImage = 27, OpLoad = 61, OpAccessChain = 65, OpInBoundsAccessChain = 66, OpDecorate = 71, OpCopyObject = 83;
+        const int DecorationNonUniform = 5300;
+        var (textures, marks, elements) = (new HashSet<int>(), new HashSet<int>(), new HashSet<int>());
+        var (marked, unmarked, markedCopies) = (0, 0, 0);
+        var words = MemoryMarshal.Cast<byte, int>(code);
+        for (var i = 5; i < words.Length; i += words[i] >> 16)
+        {
+            var arguments = words.Slice(i + 1, (words[i] >> 16) - 1);
+            switch (words[i] & 0xFFFF)
+            {
+                case OpDecorate when arguments[1] == DecorationNonUniform:
+                    marks.Add(arguments[0]);
+                    break;
+                case OpTypeImage or OpTypeSampledImage:
+                    textures.Add(arguments[0]);
+                    break;
+                case OpAccessChain or OpInBoundsAccessChain:
+                    elements.Add(arguments[1]);
+                    break;
+                case OpLoad when textures.Contains(arguments[0]) && elements.Contains(arguments[2]):
+                    _ = marks.Contains(arguments[1]) ? marked++ : unmarked++;
+                    break;
+                case OpCopyObject when textures.Contains(arguments[0]) && marks.Contains(arguments[1]):
+                    markedCopies++;
+                    break;
+            }
+        }
+        return (marked, unmarked, markedCopies);
+    }
+
     private delegate ReadOnlySpan<byte> GetCode();
 
     // The textures and the buffers of a shader, without the set of the images. Two buffers can share a binding.
