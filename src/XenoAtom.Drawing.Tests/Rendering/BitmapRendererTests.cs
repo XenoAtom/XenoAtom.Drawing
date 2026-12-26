@@ -626,6 +626,43 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void PathsWithoutEdgesInTheView_StillUseTileMemory(bool isClip)
+    {
+        var view = new Rect32(0, 0, 16, 128);
+        var path = new PathBuilder().AddPolygon(new(-100, -100), new(200, -100), new(180, 300), new(-100, 300)).Build();
+        for (var i = 0; i < 8; i++)
+        {
+            var color = Colors.Red.WithAlpha(0.1f);
+            if (isClip)
+            {
+                using var clip = _recorder.Clip(path);
+                _recorder.FillRect(view, color);
+            }
+            else
+            {
+                _recorder.Fill(path, color);
+            }
+        }
+
+        // Each path has a span in each of the 8 rows of tiles, but no edge. Two of them reach the limit.
+        var limits = CellLimits.Default with { Edges = 16 };
+        var frame = new CellFrame(limits);
+        var fits = frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, false, true, 8, default, isLimited: false);
+        var batch = isClip ? frame.ClipBatch : frame.Batch;
+        Assert.AreEqual(8, batch.Count);
+        Assert.AreEqual(0, batch.GetResult(0).Edges.Length);
+        Assert.AreEqual(8, batch.GetResult(0).Spans.Length);
+        Assert.IsFalse(fits);
+        Assert.IsTrue(batch.GetResult(batch.Count - 1).IsLeftOut);
+
+        var target = new WritableBitmap(view.Size, Rgba, BitmapAlpha.Straight);
+        new BitmapRenderer(limits).Render(target, _recorder);
+        Assert.IsTrue(_recorder.ToBitmap(16, 128).Pixels.SequenceEqual(target.ToBitmap().Pixels));
+    }
+
+    [TestMethod]
     public void CoverInAClip_KeepsTheClip()
     {
         // An opaque rectangle over everything removes what is below it, but the clips around it are still needed.

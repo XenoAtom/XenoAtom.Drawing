@@ -107,7 +107,7 @@ internal struct CellRowItem
 /// <param name="Clips">
 /// How many clips, where each layer is one too. Every part of a frame has all of them, so what is in more is left out, and the area is not divided.
 /// </param>
-/// <param name="Edges">How many edges in tiles, and as many again in the tiles of clips.</param>
+/// <param name="Edges">How many edges and spans of tiles together, and as many again for clips.</param>
 /// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
 /// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
 /// <param name="GlyphBytes">How many bytes the images of small glyphs, which are kept for the next frames.</param>
