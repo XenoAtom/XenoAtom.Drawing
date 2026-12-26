@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
@@ -104,9 +105,17 @@ internal sealed class JpegForwardTransform
     internal Vector128<short> Divide(Vector128<short> value, int index)
     {
         var sign = value >> 15;
-        var absolute = ((value ^ sign) - sign).AsUInt16() + Vector128.Create(_offsets.AsSpan(index, 8));
-        var result = Vector128Helper.MultiplyHigh(Vector128Helper.MultiplyHigh(absolute, Vector128.Create(_reciprocals.AsSpan(index, 8))), Vector128.Create(_scales.AsSpan(index, 8)));
+        var absolute = ((value ^ sign) - sign).AsUInt16() + Load(_offsets, index);
+        var result = Vector128Helper.MultiplyHigh(Vector128Helper.MultiplyHigh(absolute, Load(_reciprocals, index)), Load(_scales, index));
         return (result.AsInt16() ^ sign) - sign;
+
+        // Without spans: the JIT has a limit for what it puts into one method, and beyond it, they would be calls.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<ushort> Load(ushort[] numbers, int index)
+        {
+            Debug.Assert(numbers.Length == 64 && index is >= 0 and <= 56);
+            return Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(numbers), (nuint)index);
+        }
     }
 
     // The transform of eight columns at once. The rows 0 and 4 are only sums, whose scale is up to the caller. The factors are those of the inverse.
