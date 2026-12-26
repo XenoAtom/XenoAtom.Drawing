@@ -105,6 +105,7 @@ internal sealed partial class CellPainter
         _hiddenFrom.AsSpan().Fill(Open);
         (_openCount, _level) = (columnCount, 0);
         _textCells.Clear();
+        _firstOfRows = -1;
         var hasLayers = frame.LayerDepth > 0 || frame.HasBackdrops;
         if (hasLayers)
         {
@@ -377,7 +378,10 @@ internal sealed partial class CellPainter
             color.W = 1;
             return true;
         }
-        DrawPixels(frame, column, row, target, i, color, isOpaque);
+        if (!isOpaque || !TryDrawLines(frame, column, row, target, i, color))
+        {
+            DrawPixels(frame, column, row, target, i, color, isOpaque);
+        }
         return false;
     }
 
@@ -544,7 +548,16 @@ internal sealed partial class CellPainter
             ref readonly var image = ref frame.GetGlyph(item, out var place);
             frame.Glyphs.Read(image, 0, left - place.Left, top - place.Top, box, _coverage);
         }
-        else if (item.Kind == CellItemKind.Shape)
+        else
+        {
+            ComputeShape(frame, item, left, top, box);
+        }
+        return box;
+    }
+
+    private void ComputeShape(CellFrame frame, in CellItem item, int left, int top, TileBox box)
+    {
+        if (item.Kind == CellItemKind.Shape)
         {
             frame.Shapes.UnsafeGetRefAt(item.Index).Compute(left, top, box, _coverage);
         }
@@ -552,7 +565,6 @@ internal sealed partial class CellPainter
         {
             CellCoverage.Compute(frame.Rects[item.Index], left, top, box, _coverage);
         }
-        return box;
     }
 
     // The pixels of an item that are in a cell.

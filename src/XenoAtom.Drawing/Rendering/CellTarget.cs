@@ -19,7 +19,9 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
-    private const int MaxBytesPerPixel = 8;
+
+    /// <summary>The most bytes that a pixel can have.</summary>
+    public const int MaxBytesPerPixel = 8;
 
     // A pixel with less alpha counts as not touched: the areas of slanted edges beside a pixel add up to almost 0, but not exactly. With 10 bits,
     // even white over black is still rounded to 0 there.
@@ -54,6 +56,9 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
     public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null;
+
+    /// <summary>Gets whether the pixels are the ones of a bitmap, and not of a <see cref="LightSurface"/>.</summary>
+    public bool IsBitmap => _surface is null;
 
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
@@ -132,6 +137,74 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
             default:
                 WriteBlocks<ulong>(column, row, bytes, flatBlocks);
                 break;
+        }
+    }
+
+    /// <summary>Converts the first column of an opaque cell, as <see cref="Write"/> does.</summary>
+    /// <param name="cell">The pixels of the cell. Only the first column is read.</param>
+    /// <param name="pixels">Gets the pixels of this column.</param>
+    [SkipLocalsInit]
+    public void ConvertRows(ReadOnlySpan<float> cell, Span<byte> pixels)
+    {
+        Span<Vector4> colors = stackalloc Vector4[TileSize];
+        for (var y = 0; y < TileSize; y++)
+        {
+            colors[y] = new(cell[y], cell[y + TileSize], cell[y + 2 * TileSize], 1);
+        }
+        Convert(colors, BitmapAlpha.Opaque, pixels[..(TileSize * _bytesPerPixel)]);
+    }
+
+    /// <summary>Writes a cell whose rows have one color each.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="pixels">A pixel for each row, from <see cref="ConvertRows"/>.</param>
+    public void WriteRows(int column, int row, ReadOnlySpan<byte> pixels)
+    {
+        switch (_bytesPerPixel)
+        {
+            case 1:
+                WriteRowsOf<byte>(column, row, pixels);
+                break;
+            case 4:
+                WriteRowsOf<uint>(column, row, pixels);
+                break;
+            default:
+                WriteRowsOf<ulong>(column, row, pixels);
+                break;
+        }
+    }
+
+    private void WriteRowsOf<T>(int column, int row, ReadOnlySpan<byte> pixels) where T : unmanaged
+    {
+        var colors = MemoryMarshal.Cast<byte, T>(pixels);
+        var (area, top) = (GetArea(column, row), row * TileSize);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, y, area.Width)).Fill(colors[y - top]);
+        }
+    }
+
+    /// <summary>Writes an opaque cell whose columns have one color each.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">The pixels of the cell. Only the first row is read.</param>
+    [SkipLocalsInit]
+    public void WriteColumns(int column, int row, ReadOnlySpan<float> cell)
+    {
+        Span<Vector4> colors = stackalloc Vector4[TileSize];
+        for (var x = 0; x < TileSize; x++)
+        {
+            var i = x * 4 * TileSize;
+            colors[x] = new(cell[i], cell[i + TileSize], cell[i + 2 * TileSize], 1);
+        }
+        Span<byte> pixels = stackalloc byte[TileSize * MaxBytesPerPixel];
+        pixels = pixels[..(TileSize * _bytesPerPixel)];
+        Convert(colors, BitmapAlpha.Opaque, pixels);
+        var area = GetArea(column, row);
+        pixels = pixels.Slice((area.Left - column * TileSize) * _bytesPerPixel, area.Width * _bytesPerPixel);
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            pixels.CopyTo(GetPixels(area.Left, y, area.Width));
         }
     }
 

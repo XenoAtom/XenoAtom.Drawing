@@ -44,6 +44,28 @@ internal static class TileBlendKernels
         }
     }
 
+    /// <summary>Gives some pixels one color.</summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="color">The color, multiplied by its alpha.</param>
+    /// <param name="box">The pixels. Up to three rows above and below them get the color too.</param>
+    public static void Fill(Span<float> cell, Vector4 color, TileBox box)
+    {
+        ref var pixels = ref Get(cell);
+        var values = color.AsVector128();
+        Vector128<float> red = Vector128.Create(values[0]), green = Vector128.Create(values[1]), blue = Vector128.Create(values[2]), alpha = Vector128.Create(values[3]);
+        nuint firstRow = (nuint)(box.Top & ~3), lastRow = (nuint)box.LastRow, end = (nuint)(box.LastColumn + 1) * ColumnLength;
+        for (var i = (nuint)box.Left * ColumnLength; i < end; i += ColumnLength)
+        {
+            for (var row = firstRow; row <= lastRow; row += 4)
+            {
+                red.StoreUnsafe(ref pixels, i + row);
+                green.StoreUnsafe(ref pixels, i + row + TileSize);
+                blue.StoreUnsafe(ref pixels, i + row + 2 * TileSize);
+                alpha.StoreUnsafe(ref pixels, i + row + 3 * TileSize);
+            }
+        }
+    }
+
     /// <summary>Draws one color over all pixels.</summary>
     /// <param name="cell">The cell.</param>
     /// <param name="color">The color, multiplied by its alpha.</param>
