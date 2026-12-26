@@ -160,4 +160,20 @@ public sealed class ImageBatchesTests
         CollectionAssert.AreEqual(new[] { 0, 1, 0, 1, 0 }, Array.ConvertAll(batches.Uses.ToArray(), use => use.Slot));
         Assert.AreSame(pages[1], batches.Pages[batches.Batches[2].FirstPage]);
     }
+
+    [TestMethod]
+    public void APageOfAnotherObject_GetsAPlace()
+    {
+        // A renderer that gives back its lists makes a new object, and keeps the pages with the images. One of them can come back much later.
+        var page = new ImagePage(0, new(8, 8), 1, isFloat: false, isShared: false);
+        for (var i = 0; i < 3; i++)
+        {
+            var batches = new ImageBatches(3);
+            batches.Begin();
+            batches.Add(0, page, 0, 1);
+            batches.AddPass([s_all]);
+            Assert.AreEqual(1, batches.Batches[0].PageCount);
+            Assert.AreSame(page, batches.Pages.Single());
+        }
+    }
 }

@@ -351,22 +351,45 @@ public sealed class LayerRenderingTests
             recorder => recorder.Fill(CreatePath(), gradient),
             recorder => recorder.StrokeRect(new(10.3, 10, 90, 80.7), new Stroke(5), gradient),
             recorder => recorder.DrawImage(image, new RectF64(10.5, 10, 100, 100)),
+
+            // With clips of its own: around it, through its edge, with a hole, and as a path
+            recorder =>
+            {
+                using var clip = recorder.Clip(new RoundedRectF64(new(10.5, 10, 100, 100), 12));
+                recorder.DrawImage(image, new RectF64(10.5, 10, 100, 100));
+            },
+            recorder =>
+            {
+                using var clip = recorder.Clip(new RectF64(20.3, 0, 80.6, 60.2));
+                using var hole = recorder.ClipOut(new RoundedRectF64(new(40, 30, 60, 50), 5), Matrix3x2F64.CreateRotation(0.1));
+                recorder.FillEllipse(new(10, 10, 90, 80), gradient);
+            },
+            recorder =>
+            {
+                using var clip = recorder.Clip(CreatePath(), Matrix3x2F64.CreateTranslation(5, 5));
+                recorder.FillRect(new(0, 20.5, 200, 100), Colors.Red.WithAlpha(0.7f));
+            },
         ])
         {
-            var simple = painter.Draw(recorder =>
+            foreach (var (clip, matrix) in (ReadOnlySpan<(RectF64, Matrix3x2F64)>)[(s_everything, Matrix3x2F64.Identity), (new(33, 21, 140, 97), Matrix3x2F64.CreateRotation(0.3) * Matrix3x2F64.CreateScale(1.1, 0.9))])
             {
-                using var layer = recorder.Layer(0.4f);
-                draw(recorder);
-            });
-            CheckLayers(false);
-            var complete = painter.Draw(recorder =>
-            {
-                using var layer = recorder.Layer(0.4f);
-                draw(recorder);
-                recorder.FillRect(new(Width - 2, Height - 2, Width, Height), Colors.Black.WithAlpha(1e-6f));
-            });
-            CheckLayers(true);
-            Compare(simple, complete, 0.6 / 255);
+                var simple = painter.Draw(recorder => Draw(recorder, false));
+                CheckLayers(false);
+                var complete = painter.Draw(recorder => Draw(recorder, true));
+                CheckLayers(true);
+                Compare(simple, complete, 0.6 / 255);
+
+                void Draw(PictureRecorder recorder, bool hasSecondShape)
+                {
+                    using var outer = recorder.Clip(clip);
+                    using var layer = recorder.Layer(new LayerOptions { Opacity = 0.4f }, matrix);
+                    draw(recorder);
+                    if (hasSecondShape)
+                    {
+                        recorder.FillRect(new(50, 40, 52, 42), Colors.Black.WithAlpha(1e-6f));
+                    }
+                }
+            }
         }
 
         void CheckLayers(bool hasLayers)
@@ -376,6 +399,30 @@ public sealed class LayerRenderingTests
                 Assert.AreEqual(hasLayers, renderer.Layers.HasLayers);
             }
         }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AClipOfOneShape_CountsOnceWithTheSameOneAroundTheLayer(PainterKind kind)
+    {
+        // A picture in a card: both have the same round corners. The card must not shine through at the corners of an opaque picture.
+        using var painter = new TestPainter(kind, Width, Height);
+        var card = new RoundedRectF64(new(10.5, 10.5, 100, 90), 20);
+        var image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255));
+        var expected = painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip(card);
+            recorder.FillRect(s_view, Color.FromLinear(1, 1, 1, 0.5f));
+        });
+        var actual = painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip(card);
+            using var layer = recorder.Layer(0.5f);
+            using var inner = recorder.Clip(card);
+            recorder.DrawImage(image, card.Rect);
+        });
+        Compare(expected, actual, 0.6 / 255);
     }
 
     [TestMethod]

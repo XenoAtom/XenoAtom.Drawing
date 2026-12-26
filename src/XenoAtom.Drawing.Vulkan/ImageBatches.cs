@@ -45,6 +45,9 @@ internal struct ImageUse
 /// <param name="maxTextures">How many textures an array can have.</param>
 internal sealed class ImageBatches(int maxTextures)
 {
+    // A page can come from an object of this class that is gone, with the number of a batch there. So no two objects have the same number.
+    private static long s_lastStamp;
+
     private readonly int _maxTextures = maxTextures;
     private UnsafeList<ImageUse> _uses = new();
     private UnsafeList<ImageBatch> _batches = new();
@@ -99,7 +102,7 @@ internal sealed class ImageBatches(int maxTextures)
     /// <returns>The first batch, and the number of batches.</returns>
     public (int First, int Count) AddPass(ReadOnlySpan<DrawRange> draws)
     {
-        _stamp++;
+        _stamp = Interlocked.Increment(ref s_lastStamp);
         var (firstBatch, batch) = (_batches.Count, new ImageBatch { FirstPage = _pages.Count });
         foreach (var range in draws)
         {
@@ -118,7 +121,7 @@ internal sealed class ImageBatches(int maxTextures)
                         // One call draws it, so the images of it that already have a place come along, if it is not alone in its batch.
                         var isSplit = i > first && _uses[i - 1].Draw == use.Draw && batch.FirstDraw < use.Draw;
                         batch = new() { FirstDraw = use.Draw, FirstPage = _pages.Count };
-                        _stamp++;
+                        _stamp = Interlocked.Increment(ref s_lastStamp);
                         if (isSplit)
                         {
                             i = FindUse(use.Draw) - 1;

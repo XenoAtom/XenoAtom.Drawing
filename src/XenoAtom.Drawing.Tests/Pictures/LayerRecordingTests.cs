@@ -553,17 +553,50 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ASingleShape_KeepsTheClipsOfItsLayer(bool hasMatrix)
+    {
+        var matrix = hasMatrix ? Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(10, 20) : Matrix3x2F64.Identity;
+        var moved = Matrix3x2F64.CreateTranslation(3, 4);
+        var content = Record(recorder =>
+        {
+            using var outer = recorder.Clip(new RectF64(0, 0, 70, 1000));
+            using (recorder.Layer(new LayerOptions { Opacity = 0.5, IsCutOnce = true }, matrix))
+            using (recorder.Clip(new RoundedRectF64(s_rect, 5), moved))
+            using (recorder.ClipOut(new RectF64(15, 25, 20, 30)))
+            {
+                recorder.FillRect(s_rect, Colors.Red, moved);
+            }
+            using (recorder.Layer(new LayerOptions { Opacity = 0.5 }, matrix))
+            using (recorder.ClipOut(default(RectF64)))
+            {
+                recorder.FillRect(s_rect, Colors.Blue);
+            }
+        }).Content;
+        Assert.AreEqual("Rect, Rect", GetKinds(content));
+        ref readonly var command = ref content.Commands[0];
+        Assert.AreEqual((0.5f, moved * matrix), (command.Color.A, content.GetTransform(command.Transform)));
+
+        // The clips around the shape, from the inner one to the outer one
+        var hole = content.GetClip(command.Clip);
+        var rounded = content.GetClip(hole.Parent);
+        Assert.AreEqual((PictureClipKind.Outside, PictureCommandKind.Rect, matrix), (hole.Kind, hole.ShapeKind, content.GetTransform(hole.Transform)));
+        Assert.AreEqual((PictureClipKind.Inside, PictureCommandKind.UniformRoundedRect, moved * matrix), (rounded.Kind, rounded.ShapeKind, content.GetTransform(rounded.Transform)));
+        Assert.AreEqual(1, rounded.Parent);
+        Assert.AreEqual(RectF64.Intersect((moved * matrix).TransformBounds(s_rect), new(0, 0, 70, 1000)), rounded.Bounds);
+        Assert.AreEqual(rounded.Bounds, hole.Bounds);
+
+        // One that hides nothing does not stay.
+        Assert.AreEqual((1, 3), (content.Commands[1].Clip, content.Clips.Length));
+    }
+
+    [TestMethod]
     public void WhatCanOverlap_NeedsItsLayer()
     {
         var picture = Record(recorder => recorder.FillRect(s_rect, Colors.Red));
         Check("Layer", recorder => recorder.DrawGlyphs(s_glyphs, Colors.Red));
         Check("Layer", recorder => recorder.Draw(picture));
-        Check("Layer", recorder =>
-        {
-            // This clip does not cut the pixels as one around the layer does.
-            using var clip = recorder.Clip(new RoundedRectF64(s_rect, 5));
-            recorder.FillRect(s_rect, Colors.Red);
-        });
         Check("Rect", recorder => recorder.FillRect(s_rect, Colors.Red));
 
         static void Check(string expected, Action<PictureRecorder> draw) => Assert.AreEqual(expected, GetKinds(Record(recorder =>
