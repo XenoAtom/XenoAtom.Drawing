@@ -198,7 +198,8 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     {
         var source = MemoryMarshal.Cast<byte, T>(bytes);
         Span<T> rows = stackalloc T[TileSize * BlockSize];
-        var (area, left, top) = (GetArea(column, row), column * TileSize, row * TileSize);
+        var area = GetArea(column, row);
+        var (left, firstRow, endRow) = (area.Left - column * TileSize, area.Top - row * TileSize, area.Bottom - row * TileSize);
         for (var y = 0; y < TileSize; y += BlockSize)
         {
             for (var x = 0; x < TileSize; x += BlockSize)
@@ -219,9 +220,10 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
                 }
                 source = source[(isFlat ? 1 : BlockSize * BlockSize)..];
             }
-            for (var i = Math.Max(top + y, area.Top); i < Math.Min(top + y + BlockSize, area.Bottom); i++)
+            int first = Math.Max(y, firstRow), end = Math.Min(y + BlockSize, endRow);
+            for (var i = first; i < end; i++)
             {
-                rows.Slice((i - top - y) * TileSize + area.Left - left, area.Width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, i, area.Width)));
+                rows.Slice((i - y) * TileSize + left, area.Width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, row * TileSize + i, area.Width)));
             }
         }
     }
@@ -424,6 +426,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     }
 
     // The pixels of cells beside each other that can be read and written. All cells have at least one. The last ones can end after the largest int.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Rect32 GetArea(int column, int row, int count = 1)
     {
         int left = column * TileSize, top = row * TileSize;

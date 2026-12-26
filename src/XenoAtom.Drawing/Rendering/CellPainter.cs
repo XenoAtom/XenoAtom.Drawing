@@ -82,7 +82,8 @@ internal sealed partial class CellPainter(int maxEntries)
         _hiddenFrom.AsSpan().Fill(Open);
         (_openCount, _level) = (columnCount, 0);
         _textCells.Clear();
-        if (frame.LayerDepth > 0 || frame.HasBackdrops)
+        var hasLayers = frame.LayerDepth > 0 || frame.HasBackdrops;
+        if (hasLayers)
         {
             BeginLayers(frame.LayerDepth);
         }
@@ -133,7 +134,9 @@ internal sealed partial class CellPainter(int maxEntries)
         var (start, count, last) = (0, 0, default(Vector4));
         for (var column = 0; column < columnCount; column++)
         {
-            var isOneColor = HasLayers(frame, column) ? DrawCellWithLayers(frame, column, row, target, out var color) : DrawCell(frame, column, row, target, out color);
+            var isOneColor = hasLayers && _flags[column] != CellFlags.None
+                ? DrawCellWithLayers(frame, column, row, target, out var color)
+                : DrawCell(frame, column, row, target, out color);
             if (isOneColor && count > 0 && column == start + count && color == last)
             {
                 count++;
@@ -262,19 +265,31 @@ internal sealed partial class CellPainter(int maxEntries)
         // Along the sides, a cell is covered partly.
         var rect = frame.Rects[item.Index];
         var (first, end) = GetColumns(item.Pixels);
+        var hasWholeRow = HasWholeRow(rect, row);
         for (var column = first; column < end; column++)
         {
-            var isWhole = IsWhole(rect, column, row);
+            var isWhole = hasWholeRow && HasWholeColumn(rect, column);
             Add(column, index, isWhole ? WholeCell : 0, isWhole && item.IsOpaque, clip);
         }
     }
 
     // Whether a rectangle covers a whole cell.
+    private bool IsWhole(RectF64 rect, int column, int row) => HasWholeRow(rect, row) && HasWholeColumn(rect, column);
+
+    // Whether it covers the cells of a row from the top to the bottom.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsWhole(RectF64 rect, int column, int row)
+    private static bool HasWholeRow(RectF64 rect, int row)
     {
-        double left = (_firstColumn + column) * (double)TileSize, top = row * (double)TileSize;
-        return rect.Left <= left && rect.Right >= left + TileSize && rect.Top <= top && rect.Bottom >= top + TileSize;
+        var top = row * (double)TileSize;
+        return rect.Top <= top && rect.Bottom >= top + TileSize;
+    }
+
+    // Whether it covers the cells of a column from the left to the right.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasWholeColumn(RectF64 rect, int column)
+    {
+        var left = (_firstColumn + column) * (double)TileSize;
+        return rect.Left <= left && rect.Right >= left + TileSize;
     }
 
     private void AddShape(CellFrame frame, int index, in CellItem item, int row, ReadOnlySpan<CellPart> clip)
@@ -369,6 +384,7 @@ internal sealed partial class CellPainter(int maxEntries)
     }
 
     // Brings a finished cell to the target. If it already has what was there, only its changes count.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void WriteCell(in CellTarget target, int column, int row, ReadOnlySpan<float> cell, bool isOpaque, bool hasBelow)
     {
         if (isOpaque)
@@ -386,6 +402,7 @@ internal sealed partial class CellPainter(int maxEntries)
     }
 
     // Draws one item into the pixels of a cell, except a text with a coverage for each color.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void DrawItem(CellFrame frame, in Entry entry, in CellItem item, int column, int left, int top, Span<float> cell, bool isOpaque)
     {
         if (entry.IsWhole)
