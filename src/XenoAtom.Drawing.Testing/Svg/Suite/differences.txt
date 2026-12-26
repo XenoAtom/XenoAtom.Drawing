@@ -28,6 +28,7 @@ filters/filter/transform-on-shape: 0.38 0.158 0.019: our blur does not spread al
 filters/filter/transform-on-shape-with-filter-region: 0.46 0.200 0.014: our blur does not spread along a slanted direction of its own (see doc/effects.md): it is up to 11 of 255 away from an exact one, resvg up to 3. Filter Effects 1 supports resvg.
 filters/filter/with-region-and-subregion: 0.59 0.345 0.133: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
 filters/filter/with-subregion-1: 0.49 0.165 0.044: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+masking/clipPath/clipping-with-complex-text-and-clip-rule: 1.00 0.045 0.004: one pixel is 250 of 255, where the `x` of one `tspan` and the `e` of the other cover 168 and 239. Both renderers blend them one after the other, but the 16 points of resvg are all in the `e`. A place without an edge counts as 1.
 masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
@@ -61,3 +62,13 @@ structure/image/preserveAspectRatio=xMidYMid-slice: 0.94 0.318 0.184: resvg mixe
 structure/image/preserveAspectRatio=xMinYMin-meet: 1.00 0.247 0.125: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/image/preserveAspectRatio=xMinYMin-slice: 1.00 0.362 0.213: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
 structure/symbol/with-transform: 1.00 0.970 0.510: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.
+text/font-size/negative-size: 1.00 0.577 0.387: resvg draws nothing. CSS Fonts supports us: a negative size is invalid, so the text has the size around it.
+text/letter-spacing/5percent: 1.00 0.734 0.003: resvg takes 5 % of the view box. SVG 2 supports us: it has removed percentages, so there is no spacing.
+text/letter-spacing/filter-bbox: 0.94 0.315 0.101: resvg rounds the region of the filter to whole pixels. SVG 2 supports us: it is where the lines of the text end.
+text/letter-spacing/large-negative: 1.00 0.411 0.105: resvg leaves out each letter whose width gets negative. Ours are all beside the picture. CSS Text allows limits and names none.
+text/letter-spacing/mixed-spacing: 1.00 0.291 0.001: resvg puts the whole space after each character, so 3 before `long` and 10 after it. CSS Text supports us: a half is on each side of a character, so it is 6.5 and 6.5. `long` is 5 pixels to the right, and the line has the same width.
+text/text/filter-bbox: 0.89 0.250 0.046: resvg rounds the region of the filter to whole pixels. SVG 2 supports us: it is where the lines of the text end.
+text/tspan/mixed-font-size: 1.00 0.683 0.003: resvg moves the `e` to the `T` before it, by the kerning of the `T`. We do not kern letters of two sizes. CSS Text asks for it where it is reasonable.
+text/tspan/mixed-xml-space-1: 1.00 0.423 0.079: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.
+text/tspan/mixed-xml-space-2: 1.00 0.550 0.140: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.
+text/tspan/mixed-xml-space-3: 1.00 0.505 0.002: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.

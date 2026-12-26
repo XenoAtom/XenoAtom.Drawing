@@ -86,16 +86,27 @@ internal sealed partial class SvgPainter
         {
             case "blur":
                 return value == "" ? picture => picture : IsLength(value, out number) && number >= 0 ? picture => Record(picture, new LayerOptions { Blur = 2 * number }) : null;
-            case "opacity" or "grayscale":
-                if (value == "")
-                {
-                    number = 1;
-                }
-                else if (value.StartsWith('-') || !SvgText.TryParseShare(value, style, out number))
+            case "opacity" or "brightness" or "contrast" or "grayscale" or "invert" or "saturate" or "sepia":
+                if (!SvgText.TryParseNumber(value == "" ? "1" : value.TrimEnd('%'), style, out number) || number < 0)
                 {
                     return null;
                 }
-                return picture => Record(picture, name == "opacity" ? new LayerOptions { Opacity = (float)number } : new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(1 - (float)number) });
+                var amount = (float)(value.EndsWith('%') ? number / 100 : number);
+                var share = Math.Min(amount, 1);
+                return picture => Record(picture, name == "opacity" ? new LayerOptions { Opacity = share } : new LayerOptions
+                {
+                    ColorMatrix = name switch
+                    {
+                        "brightness" => ColorMatrix.CreateBrightness(amount),
+                        "contrast" => CreateLine(amount, 0.5f - 0.5f * amount),
+                        "invert" => CreateLine(1 - 2 * share, share),
+                        "sepia" => new(Vector4.Lerp(Vector4.UnitX, new(0.393f, 0.769f, 0.189f, 0), share), Vector4.Lerp(Vector4.UnitY, new(0.349f, 0.686f, 0.168f, 0), share),
+                            Vector4.Lerp(Vector4.UnitZ, new(0.272f, 0.534f, 0.131f, 0), share), Vector4.UnitW),
+                        var other => ColorMatrix.CreateSaturation(other == "saturate" ? amount : 1 - share),
+                    },
+                });
+
+                static ColorMatrix CreateLine(float slope, float start) => new(new(slope, 0, 0, start), new(0, slope, 0, start), new(0, 0, slope, start), Vector4.UnitW);
             case "hue-rotate":
                 var unit = value.TrimStart("+-.0123456789".ToCharArray());
                 var scale = unit switch { "deg" => 1, "grad" => 0.9, "rad" => 180 / Math.PI, "turn" => 360, _ => double.NaN };
@@ -129,8 +140,6 @@ internal sealed partial class SvgPainter
                     }
                 }
                 return parts.Count < 2 || lengths[2] < 0 ? null : picture => DrawShadow(picture, new(lengths[0], lengths[1]), lengths[2], color);
-            case "brightness" or "contrast" or "invert" or "saturate" or "sepia":
-                throw new SvgNotSupportedException($"the filter '{name}'");
             default:
                 return null;
         }

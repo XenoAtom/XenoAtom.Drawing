@@ -71,12 +71,12 @@ line 0..26, content to 26: x 0, y 0, width 116.99, height 25.76, baseline 18.56
   > "\uD83D\uDC68\u200D\uD83D\uDC69\u200D\uD83D\uDC67" x 97.07, width 19.92, Noto Color Emoji 16: 49@0
 
 # Tabs, spacing and lines
-size 103.54 x 21.79
-line 0..7, content to 7: x 0, y 0, width 103.54, height 21.79, baseline 17.1
+size 102.54 x 21.79
+line 0..7, content to 7: x 0, y 0, width 102.54, height 21.79, baseline 17.1
   > "a" x 0, width 8.98, Noto Sans 16: 66@0
   > "\u0009" x 8.98, width 41.02
   > "b" x 50, width 9.84, Noto Sans 16: 67@0
-  > "cd e" x 59.84, width 43.7, Noto Sans 16: 68@0 69@9.68 1@21.52 70@32.68
-decoration: x 59.84, y 18.7, width 43.7, height 0.8
-decoration: x 59.84, y 11.95, width 43.7, height 0.8
+  > "cd e" x 59.84, width 42.7, Noto Sans 16: 68@1 69@10.68 1@22.52 70@33.68
+decoration: x 59.84, y 18.7, width 42.7, height 0.8
+decoration: x 59.84, y 11.95, width 42.7, height 0.8
 

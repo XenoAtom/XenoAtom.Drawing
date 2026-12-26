@@ -9,6 +9,7 @@
     <ProjectReference Include="..\XenoAtom.Drawing.Primitives\XenoAtom.Drawing.Primitives.csproj" />
     <!-- For Svg and FineParts. The tests of the primitives must not see it -->
     <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" PrivateAssets="all" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" PrivateAssets="all" />
   </ItemGroup>
 
   <ItemGroup>

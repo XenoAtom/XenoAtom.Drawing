@@ -18,18 +18,22 @@ public sealed class TextLayoutTests
     private static readonly string[] s_words = ["AV", "To", "office", "Wa.", "fi", "f", "T", "a", "V-A", "y, ", "\u201CT", "co\u00ADop", "ffi\u00ADffi", "1.5"];
 
     [TestMethod]
-    public void Lines_TakeAsMuchAsFits()
+    [DataRow(0.0)]
+    [DataRow(3.0)]
+    [DataRow(-1.0)]
+    public void Lines_TakeAsMuchAsFits(double spacing)
     {
         using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        var style = s_latin with { LetterSpacing = spacing };
         var random = new Random(20261225);
         for (var i = 0; i < 1000; i++)
         {
             var text = string.Join(' ', Enumerable.Range(0, random.Next(1, 20)).Select(_ => s_words[random.Next(s_words.Length)]));
             var options = new TextLayoutOptions { MaxWidth = 60 + random.NextDouble() * 200 };
-            var lines = builder.Clear().Append(text, s_latin).Build(options).Lines.ToArray();
+            var lines = builder.Clear().Append(text, style).Build(options).Lines.ToArray();
             foreach (var line in lines)
             {
-                var message = $"\"{text}\", {options.MaxWidth}: {line.Range}";
+                var message = $"{spacing}: \"{text}\", {options.MaxWidth}: {line.Range}";
                 Assert.AreEqual(Measure(text[line.Range.Start..line.Range.End], isEnd: line.Range.End == text.Length), line.Width, Tolerance, message);
                 if (line.Range.End < text.Length)
                 {
@@ -47,7 +51,7 @@ public sealed class TextLayoutTests
         {
             // At the end of a line, a soft hyphen is one that can be seen.
             var shown = !isEnd && line.EndsWith('\u00AD') ? line + "\u2010" : line;
-            return builder.Clear().Append(shown, s_latin).Build().Width;
+            return builder.Clear().Append(shown, style).Build().Width;
         }
     }
 
@@ -434,10 +438,10 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
-    public void Spacing_IsAddedAfterEachCharacter()
+    public void Spacing_IsBetweenCharacters()
     {
         var plain = Build("a b", s_latin).Width;
-        Assert.AreEqual(plain + 3 * 2, Build("a b", s_latin with { LetterSpacing = 2 }).Width, Tolerance);
+        Assert.AreEqual(plain + 2 * 2, Build("a b", s_latin with { LetterSpacing = 2 }).Width, Tolerance);
         Assert.AreEqual(plain + 5, Build("a b", s_latin with { WordSpacing = 5 }).Width, Tolerance);
 
         // No ligature, unless somebody asks for it.
@@ -446,11 +450,11 @@ public sealed class TextLayoutTests
         var font = new Font(s_latin.Font.Face, 16, [], [new FontFeature("liga")]);
         Assert.AreEqual(1, GetGlyphs(Build("ffi", new TextStyle(font) { LetterSpacing = 1 })).Length);
 
-        // From right to left, the space is on the left side of the letter, so the first letter stands at the right edge.
+        // From right to left too, with no space at the left and right side of the word.
         var layout = Build(Shalom, s_latin with { LetterSpacing = 4 });
         var (places, plainPlaces) = (GetPlaces(layout), GetPlaces(Build(Shalom, s_latin)));
-        Assert.AreEqual(plainPlaces[^1].X + 4 * 4, places[^1].X, Tolerance);
-        Assert.AreEqual(plainPlaces[0].X + 4, places[0].X, Tolerance);
+        Assert.AreEqual(plainPlaces[^1].X + 3 * 4, places[^1].X, Tolerance);
+        Assert.AreEqual(plainPlaces[0].X, places[0].X, Tolerance);
 
         // Letters that join stay together. A space between words can still be wider.
         Assert.AreEqual(Build("\u0628\u0628 \u0628", s_arabic).Width, Build("\u0628\u0628 \u0628", s_arabic with { LetterSpacing = 5 }).Width, Tolerance);
@@ -463,14 +467,151 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Spacing_IsTheMeanOfBothNeighbors()
+    {
+        // The same text with nearly no space says where each character stands from left to right. "Nearly", so that both are shaped alike.
+        const double None = 1e-12;
+        const double Tab = 50;
+        double[] spacings = [None, 3, 10, -1];
+        string[] parts = ["a", "bc ", "W", "x", "T\u200B", "\u200B", "e\u0301", " ", "\t", "\u05E9\u05DC ", "\u05D5", "12", "box"];
+        var random = new Random(20261226);
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var checkedGlyphs = 0;
+        for (var i = 0; i < 2000; i++)
+        {
+            var text = Enumerable.Range(0, random.Next(1, 9)).Select(_ => (Part: parts[random.Next(parts.Length)], Spacing: spacings[random.Next(spacings.Length)])).ToArray();
+            var options = new TextLayoutOptions { TabWidth = Tab, Direction = (TextDirection)random.Next(3) };
+            var plain = BuildParts(isSpaced: false);
+            var layout = BuildParts(isSpaced: true);
+            var message = $"Text {i}, {options.Direction}: {string.Join('|', text.Select(part => $"{LayoutFormatter.Escape(part.Part)} {part.Spacing}"))}\n{LayoutFormatter.Format(plain)}\n{LayoutFormatter.Format(layout)}";
+            LayoutChecker.Check(layout, options, message);
+
+            // From the side where the line starts, because a tab counts from there
+            var line = plain.Lines[0];
+            var characters = new List<(TextRange Range, double Left, double Width, bool IsTab, bool HasInk, double Spacing)>();
+            for (var start = 0; start < line.ContentEnd; start = plain.GetCharacter(start).End)
+            {
+                var box = plain.GetSelection(plain.GetCharacter(start))[0];
+                var character = plain.Text[start];
+                if (box.Width > 1e-6 || character == '\t')
+                {
+                    var spacing = character is '\t' or '\uFFFC' ? 0 : GetSpacing(start);
+                    characters.Add((plain.GetCharacter(start), box.Left, box.Width, character == '\t', character is not (' ' or '\t' or '\uFFFC'), spacing));
+                }
+            }
+            characters.Sort((first, second) => line.IsRightToLeft ? second.Left.CompareTo(first.Left) : first.Left.CompareTo(second.Left));
+
+            var x = 0.0;
+            var places = new List<(double Plain, double Left)>();
+            var sides = new List<(TextRange Range, double Start, double End)>();
+            for (var j = 0; j < characters.Count; j++)
+            {
+                var (range, left, width, isTab, hasInk, spacing) = characters[j];
+                var isFirst = j == 0 || isTab || characters[j - 1].IsTab;
+                var isLast = j == characters.Count - 1 || isTab || characters[j + 1].IsTab;
+                x += isFirst ? 0 : (characters[j - 1].Spacing + spacing) / 2;
+                width = isTab ? (Math.Floor((x + 1e-6) / Tab) + 1) * Tab - x : width;
+                sides.Add((range, x - (isFirst ? 0 : spacing / 2), x + width + (isLast ? 0 : spacing / 2)));
+                // The glyph of a space can stand at the other side of its place: before a tab, it has the direction of the line, but not when it is shaped
+                if (hasInk)
+                {
+                    places.Add((left, line.IsRightToLeft ? -x - width : x));
+                }
+                x += width;
+            }
+            Assert.AreEqual(x, layout.Width, 1e-6, message);
+            foreach (var (range, start, end) in sides)
+            {
+                // The carets before and after a character stand there
+                var box = layout.GetSelection(range)[0];
+                Assert.AreEqual(line.IsRightToLeft ? x - end : start, box.Left, 1e-6, $"{message}: left side of {range}");
+                Assert.AreEqual(line.IsRightToLeft ? x - start : end, box.Right, 1e-6, $"{message}: right side of {range}");
+            }
+
+            var (plainGlyphs, glyphs) = (GetPlaces(plain), GetPlaces(layout));
+            Assert.HasCount(plainGlyphs.Length, glyphs, message);
+            foreach (var (left, expected) in places)
+            {
+                // The last one, because a glyph without a width can stand at the same place
+                var index = Array.FindLastIndex(plainGlyphs, place => Math.Abs(place.X - left) < 1e-6);
+                if (index >= 0)
+                {
+                    Assert.AreEqual(expected + (line.IsRightToLeft ? x : 0), glyphs[index].X, 1e-6, $"{message}: glyph {index}");
+                    checkedGlyphs++;
+                }
+            }
+
+            TextLayout BuildParts(bool isSpaced)
+            {
+                builder.Clear();
+                foreach (var (part, spacing) in text)
+                {
+                    var style = s_latin with { LetterSpacing = isSpaced ? spacing : None };
+                    _ = part == "box" ? builder.AppendBox(new SizeF64(7, 5), 5, style) : builder.Append(part, style);
+                }
+                return builder.Build(options);
+            }
+
+            double GetSpacing(int index)
+            {
+                foreach (var (part, spacing) in text)
+                {
+                    index -= part == "box" ? 1 : part.Length;
+                    if (index < 0)
+                    {
+                        return spacing;
+                    }
+                }
+                throw new ArgumentOutOfRangeException(nameof(index));
+            }
+        }
+        Assert.IsGreaterThan(5_000, checkedGlyphs);
+    }
+
+    [TestMethod]
+    [DataRow(6.0)]
+    [DataRow(-2.0)]
+    public void Spacing_IsNotAtTheEndOfALine(double spacing)
+    {
+        var style = s_latin with { LetterSpacing = spacing, Decorations = TextDecorations.Underline };
+        var word = Build("word", style);
+        Assert.AreEqual(Build("word", s_latin).Width + 3 * spacing, word.Width, Tolerance);
+
+        // Two words with the width of one stand below each other, also with the spaces after them.
+        var options = new TextLayoutOptions { MaxWidth = word.Width };
+        AssertTexts(["word  ", "word"], GetLines(Build("word  word", style, options)));
+
+        // The carets and the line below the text end where the letters do.
+        var layout = Build("word  ", style, new TextLayoutOptions { MaxWidth = 100, Alignment = TextAlignment.Right });
+        Assert.AreEqual(100 - word.Width, layout.GetCaret(new TextPosition(0)).Left, Tolerance);
+        Assert.AreEqual(100, layout.GetCaret(new TextPosition(4)).Left, Tolerance);
+        Assert.AreEqual(100, layout.Decorations[0].Bounds.Right, Tolerance);
+        Assert.AreEqual(100 - word.Width, layout.Decorations[0].Bounds.Left, Tolerance);
+        Assert.AreEqual(new TextPosition(4), Build("word", style).HitTest(new PointF64(word.Width + 50, 5)).Position);
+
+        // Between two letters, the caret is in the middle of the space.
+        Assert.AreEqual(Build("word", s_latin).GetCaret(new TextPosition(1)).Left + spacing / 2, word.GetCaret(new TextPosition(1)).Left, Tolerance);
+
+        // A hyphen and an ellipsis are one character more.
+        foreach (var (text, added) in new[] { ("wo\u00ADrd", "\u2010"), ("woooooord", "...") })
+        {
+            var end = Build("wo", style).Width;
+            var width = end + spacing + Build(added, s_latin).Width;
+            layout = Build(text, style, new TextLayoutOptions { MaxWidth = width + 1e-6, Ellipsis = "...", MaxLines = added == "..." ? 1 : 2 });
+            Assert.AreEqual(width, layout.Lines[0].Width, Tolerance, added);
+            Assert.AreEqual(end + spacing, layout.Runs[1].Glyphs!.Positions[0].X, Tolerance, added);
+        }
+    }
+
+    [TestMethod]
     public void Spacing_UsesOnlyTheFirstStyleOfACharacter()
     {
         using var builder = new TextLayoutBuilder(s_fonts);
         var style = new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Devanagari), 16)) { LetterSpacing = 3 };
         const string syllable = "\u0915\u094D\u0915";
-        var whole = Build(syllable, style);
+        var whole = Build(syllable + "\u0915", style);
         Assert.AreEqual(new TextRange(0, 3), whole.GetCharacter(0));
-        var split = builder.Append(syllable.AsSpan(0, 2), style).Append(syllable.AsSpan(2), style with { LetterSpacing = 30 }).Build();
+        var split = builder.Append(syllable.AsSpan(0, 2), style).Append(syllable.AsSpan(2), style with { LetterSpacing = 30 }).Append("\u0915", style).Build();
         Assert.AreEqual(whole.Width, split.Width, Tolerance);
     }
 
