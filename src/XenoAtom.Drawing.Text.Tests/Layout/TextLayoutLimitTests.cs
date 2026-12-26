@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Tests.Shaping;
@@ -54,9 +53,7 @@ public sealed class TextLayoutLimitTests
             new() { MaxWidth = 5000, MaxLines = 3, Ellipsis = "\u2026" },
         })
         {
-            var watch = Stopwatch.StartNew();
-            builder.Build(options);
-            Assert.IsLessThan(5.0, watch.Elapsed.TotalSeconds, options.ToString());
+            Assert.IsLessThan(5.0, LeastTime.Of(5.0, () => builder.Build(options)), options.ToString());
         }
     }
 

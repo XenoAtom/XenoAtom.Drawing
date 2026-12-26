@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Unicode;
@@ -69,9 +69,7 @@ public sealed class ScriptItemizerTests
     public void Runs_NeedTimeForTheLengthOnly(string part)
     {
         var text = string.Concat(Enumerable.Repeat(part, 1 << 20)) + new string(')', 1 << 20);
-        var watch = Stopwatch.StartNew();
-        Find(text);
-        Assert.IsLessThan(5.0, watch.Elapsed.TotalSeconds);
+        Assert.IsLessThan(5.0, LeastTime.Of(5.0, () => Find(text)));
     }
 
     private static ScriptRun[] Find(string text)

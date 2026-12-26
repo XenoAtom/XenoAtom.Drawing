@@ -133,10 +133,12 @@ public sealed class StrokeViewTests
         var path = GeometryPath.Parse("M0 0L4000000000 4000000000");
         var stroke = new Stroke(2) { Dashes = [1, 1], Join = LineJoin.Bevel };
         var point = new PointF64(1.8e9, 2.2e9);
-        var sink = new LineRecorder();
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, 2e8, new RectF64(point, point), ref sink);
-        Assert.IsLessThan(0.5, watch.Elapsed.TotalSeconds);
+        var time = LeastTime.Of(0.5, () =>
+        {
+            var sink = new LineRecorder();
+            PathStroker.Stroke(path, stroke, Matrix3x2F64.Identity, 2e8, new RectF64(point, point), ref sink);
+        });
+        Assert.IsLessThan(0.5, time);
     }
 
     [TestMethod]

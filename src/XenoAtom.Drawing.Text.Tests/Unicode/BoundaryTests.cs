@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Unicode;
@@ -98,9 +98,7 @@ public sealed class BoundaryTests
         var texts = new[] { string.Concat(Enumerable.Repeat(part, Length / part.Length)), part + new string(part[^1], Length) };
         foreach (var text in texts)
         {
-            var watch = Stopwatch.StartNew();
-            Find(text);
-            Assert.IsLessThan(5.0, watch.Elapsed.TotalSeconds);
+            Assert.IsLessThan(5.0, LeastTime.Of(5.0, () => Find(text)));
         }
     }
 

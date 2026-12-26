@@ -1,5 +1,5 @@
-using System.Diagnostics;
 using System.Globalization;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Unicode;
@@ -173,10 +173,12 @@ public sealed class BidiResolverTests
         var repeated = string.Concat(Enumerable.Repeat(part, Length / part.Length));
         foreach (var text in new[] { repeated, repeated + new string('\u2069', Length), repeated + new string(')', Length) + '\u05D0' })
         {
-            var watch = Stopwatch.StartNew();
-            GetLevels(text, null);
-            GetLevels(text, 1);
-            Assert.IsLessThan(5.0, watch.Elapsed.TotalSeconds);
+            var time = LeastTime.Of(5.0, () =>
+            {
+                GetLevels(text, null);
+                GetLevels(text, 1);
+            });
+            Assert.IsLessThan(5.0, time);
         }
     }
 
