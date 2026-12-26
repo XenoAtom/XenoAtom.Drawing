@@ -147,10 +147,11 @@ internal sealed partial class CellFrame
             var isWhole = state.Solid.Contains(pixels);
             if (!isWhole)
             {
-                // Only the samples of an outline say what is left of a pixel that both cut. It is at the same place, and gray.
-                var hasColorsBeside = look.Order != SubpixelOrder.None && HasTiles(clip);
-                AddGlyph(text with { IsOnlyCut = hasColorsBeside }, source, glyphs[i], matrix, position + origin, clip, look.IsFitted);
-                if (!hasColorsBeside)
+                // Only the samples of an outline say what is left of a pixel that both cut. It is at the same place, and gray. If the image has colors, or
+                // if only the outline gets samples in this layer, the cells that the clip does not cut keep the image.
+                var hasImageBeside = (look.Order != SubpixelOrder.None || _isSeamless) && HasTiles(clip);
+                AddGlyph(text with { IsOnlyCut = hasImageBeside }, source, glyphs[i], matrix, position + origin, clip, look.IsFitted);
+                if (!hasImageBeside)
                 {
                     continue;
                 }
@@ -203,24 +204,23 @@ internal sealed partial class CellFrame
         {
             return;
         }
-        if ((picture.Effects & ~PictureEffects.HasSlowChanges) != PictureEffects.None)
-        {
-            throw new NotImplementedException(); // A layer: a glyph changes nothing below it
-        }
         var isInPainting = _isInPainting;
         _isInPainting = true;
-        if (textColor.A >= 1)
+        var alpha = Math.Min(textColor.A, 1);
+        var hasOneCommand = picture.Content.Commands.Length == 1 && picture.Content.Commands[0].CanHaveOpacityOfLayer;
+        if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None || (alpha < 1 && !hasOneCommand))
         {
-            Add(picture.Content, toPixels, clip);
+            // A glyph changes nothing below it, and its parts can overlap.
+            AddLayer(picture.Content, picture.OuterBounds, new() { Opacity = alpha }, toPixels, clip);
         }
-        else if (picture.Content.Commands is [var command] && command.CanHaveOpacityOfLayer)
+        else if (alpha < 1)
         {
-            command = command.MultiplyOpacity(textColor.A);
+            var command = picture.Content.Commands[0].MultiplyOpacity(alpha);
             Add(picture.Content with { Commands = new(in command) }, toPixels, clip);
         }
         else
         {
-            throw new NotImplementedException(); // A layer, because its parts can overlap
+            Add(picture.Content, toPixels, clip);
         }
         _isInPainting = isInPainting;
     }

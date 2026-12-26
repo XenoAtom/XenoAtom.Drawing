@@ -32,7 +32,7 @@ public sealed class ColorGlyphTests
             var matrix = (i % 4 == 0 ? Matrix3x2F64.CreateRotation(random.Next(-3, 3)) : Matrix3x2F64.Identity)
                          * Matrix3x2F64.CreateTranslation(random.Next(30, Width - 30), random.Next(40, Height - 20));
             var run = new GlyphRun(font, size, [1, 10, 10], [new(-size * 0.4, 0), new(0, 0), new(size * 0.7, 3.3)]);
-            var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? GetAlpha(painter) : 1);
+            var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, color, matrix);
             var expected = DrawReference(run, color, matrix);
@@ -62,7 +62,9 @@ public sealed class ColorGlyphTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
     [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
     public void Groups_AreExact(PainterKind kind, BlendSpace blendSpace)
     {
         using var painter = new TestPainter(kind, Width, Height);
@@ -86,7 +88,9 @@ public sealed class ColorGlyphTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu, 1f)]
+    [DataRow(PainterKind.Cpu, 1f)]
     [DataRow(PainterKind.Gpu, 0.4f)]
+    [DataRow(PainterKind.Cpu, 0.4f)]
     public void AMode_DoesNotSeeWhatIsBelowTheGlyph(PainterKind kind, float alpha)
     {
         // This font has no group around its modes, and the second glyph lies on the first one.
@@ -129,16 +133,13 @@ public sealed class ColorGlyphTests
         }
     }
 
-    // The renderer without a GPU has no layers yet, which a transparent emoji with several parts needs.
-    private static float GetAlpha(TestPainter painter) => painter.Kind == PainterKind.Cpu ? 1 : 0.4f;
-
     // Draws a graph at a random place, and compares it with the reference.
     private static void CheckGraph(TestPainter painter, RandomNumbers random, InventedFont.Paint graph, int i, bool hasSamples, BlendSpace blendSpace)
     {
         var size = i % 2 == 0 ? random.Next(65, 100) : random.Next(20, 64);
         var run = new GlyphRun(CreateFont().Add(12, graph), size, [12], [new(0, 0)]);
         var matrix = Matrix3x2F64.CreateTranslation(random.Next(10, Width - 90), random.Next(90, Height - 10));
-        var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? GetAlpha(painter) : 1);
+        var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, color, matrix);
         var actual = painter.Draw(recorder, s_exact with { BlendSpace = blendSpace });
@@ -235,6 +236,7 @@ public sealed class ColorGlyphTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void TransparentText_IsTransparentEverywhere(PainterKind kind)
     {
         // The three parts of the glyph do not touch. One has the color of the text, and the others have their own, one of them a gradient.

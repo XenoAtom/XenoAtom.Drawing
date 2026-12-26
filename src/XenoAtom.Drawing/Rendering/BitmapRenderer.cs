@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -40,16 +41,16 @@ namespace XenoAtom.Drawing;
 /// are forgotten and made again. With a <see cref="RenderOptions.SubpixelOrder"/>, the pixels below such a text are read.
 /// </para>
 /// <para>
-/// What is in more than 64 clips is not drawn. Straight rectangles do not count, and neither do rounded ones that hide nothing.
+/// What is in more than 64 clips or 64 layers is not drawn. Straight rectangles do not count as clips, and neither do rounded ones that hide nothing.
+/// On a thread with a small stack, fewer pictures and layers fit into each other, and what is too deep for it is not drawn either.
 /// </para>
 /// <para>
 /// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills, strokes and text with colors, gradients and images, and pictures of them, with and without
-/// clips. With a layer, a backdrop, a shadow or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>, and also with a
-/// half-transparent text that has a glyph with several colors, such as an emoji.
+/// This renderer is not finished. So far it draws fills, strokes and text with colors, gradients and images, and pictures, clips, layers and backdrops
+/// with them. With a shadow, a layer or a backdrop that blurs, or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -60,6 +61,9 @@ public sealed class BitmapRenderer
     private readonly CellFrame _frame;
     private readonly CellPainter _painter;
     private int _divisionsLeft;
+
+    // The parts of the target that are not drawn yet. The last one is the next.
+    private UnsafeList<Rect32> _parts = new();
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -174,6 +178,7 @@ public sealed class BitmapRenderer
         ArgumentNullException.ThrowIfNull(target);
         CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
+        _parts.Clear();
         _frame.Begin(content);
         try
         {
@@ -193,7 +198,8 @@ public sealed class BitmapRenderer
             using var allWriter = target.Write();
             if (CellFrame.CanSee(all))
             {
-                DrawHalves(content, all, all, allWriter.Target, options);
+                AddHalves(all);
+                DrawParts(content, all, allWriter.Target, options);
             }
             else
             {
@@ -214,6 +220,7 @@ public sealed class BitmapRenderer
         }
         CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
+        _parts.Clear();
         _frame.Begin(content);
         try
         {
@@ -240,7 +247,8 @@ public sealed class BitmapRenderer
     {
         if (CellFrame.CanSee(visible))
         {
-            Draw(content, visible, visible, target, options);
+            _parts.Add(visible);
+            DrawParts(content, visible, target, options);
             return;
         }
         var (first, second) = Halve(visible, isBeside: visible.Width > visible.Height);
@@ -248,26 +256,31 @@ public sealed class BitmapRenderer
         Draw(content, second, target, options);
     }
 
-    // Draws an area of whole cells, at once if there is enough memory, or in halves. This does not change the pixels.
-    private void Draw(in PictureContent content, Rect32 view, Rect32 visible, BitmapSpan target, in RenderOptions options)
+    // Draws parts of whole cells. One for which there is not enough memory is halved. This does not change the pixels: all parts begin here, so they
+    // also have the same stack.
+    private void DrawParts(in PictureContent content, Rect32 visible, BitmapSpan target, in RenderOptions options)
     {
-        if (TryBuild(content, view, visible, target.Format, options))
+        while (_parts.Count > 0)
         {
-            DrawRows(target, options);
-        }
-        else
-        {
-            DrawHalves(content, view, visible, target, options);
+            var view = _parts.RemoveLast();
+            if (TryBuild(content, view, visible, target.Format, options))
+            {
+                DrawRows(target, options);
+            }
+            else
+            {
+                AddHalves(view);
+            }
         }
     }
 
-    private void DrawHalves(in PictureContent content, Rect32 view, Rect32 visible, BitmapSpan target, in RenderOptions options)
+    // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
+    private void AddHalves(Rect32 view)
     {
-        // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
         _divisionsLeft--;
         var (first, second) = Halve(view, isBeside: view.Height <= TileSize || (_frame.IsFull && view.Width > view.Height));
-        Draw(content, first, visible, target, options);
-        Draw(content, second, visible, target, options);
+        _parts.Add(second);
+        _parts.Add(first);
     }
 
     // Two parts with whole cells, beside each other or one below the other.

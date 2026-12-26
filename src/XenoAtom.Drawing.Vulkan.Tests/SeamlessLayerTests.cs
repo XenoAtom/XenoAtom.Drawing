@@ -18,7 +18,7 @@ public sealed class SeamlessLayerTests
     private static readonly Rect32 s_view = new(0, 0, Width, Height);
     private static readonly RectF64 s_window = new(0, 0, Width, Height);
     private static readonly Color s_red = Color.FromLinear(1, 0, 0);
-    private static readonly RgbaFloat s_green = new(0, 1, 0, 1);
+    private static readonly Vector4 s_green = new(0, 1, 0, 1);
 
     // The places of the samples in TileCoverage.glsl, in a sixteenth of a pixel.
     private static readonly double[] s_columns = [13.5, 4.5, 9.5, 0.5, 5.5, 14.5, 10.5, 3.5, 7.5, 12.5, 1.5, 6.5, 15.5, 11.5, 2.5, 8.5];
@@ -37,8 +37,8 @@ public sealed class SeamlessLayerTests
     public void ASharedEdge_LeavesNothingOfTheBackground(string kind)
     {
         // Two red parts cover the whole target, and the edge between them moves over a green background.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
         var image = Bitmap.Create(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
         {
             for (var i = 0; i < pixels.Length; i++)
@@ -46,36 +46,38 @@ public sealed class SeamlessLayerTests
                 pixels[i] = (byte)(i % 4 is 0 or 3 ? 255 : 0);
             }
         });
-        var largestWithout = 0f;
-        for (var i = 0; i < 20; i++)
+        foreach (var painter in (TestPainter[])[gpu, cpu])
         {
-            var offset = i * 0.137;
-            var recorder = new PictureRecorder();
-            Record(default);
-            largestWithout = Math.Max(largestWithout, GetLargestGreen());
-            Record(s_seamless);
-            Assert.IsLessThanOrEqualTo(1e-6f, GetLargestGreen(), $"Offset {offset}");
-
-            void Record(LayerOptions options)
+            var largestWithout = 0f;
+            for (var i = 0; i < 20; i++)
             {
-                recorder.Clear();
-                using var layer = recorder.Layer(options);
-                AddParts(recorder, kind, offset, image);
+                var offset = i * 0.137;
+                largestWithout = Math.Max(largestWithout, GetLargestGreen(painter, default, offset));
+                Assert.IsLessThanOrEqualTo(1e-6f, GetLargestGreen(painter, s_seamless, offset), $"{painter.Kind}, offset {offset}");
             }
 
-            float GetLargestGreen() => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), s_green).Max(static pixel => pixel.Y);
+            // Without the option, the line is there.
+            Assert.IsGreaterThan(0.2f, largestWithout, $"{painter.Kind}");
         }
 
-        // Without the option, the line is there.
-        Assert.IsGreaterThan(0.2f, largestWithout);
+        float GetLargestGreen(TestPainter painter, LayerOptions options, double offset)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(options))
+            {
+                AddParts(recorder, kind, offset, image);
+            }
+            return painter.Draw(recorder, ground: s_green).Max(static pixel => pixel.Y);
+        }
     }
 
     [TestMethod]
-    public void RandomPolygons_AreTheSameAsTheReference()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void RandomPolygons_AreTheSameAsTheReference(PainterKind kind)
     {
         // The reference blends each of the 16 samples for itself.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(8);
         var (edgeCount, skippedCount) = (0, 0);
         for (var i = 0; i < 12; i++)
@@ -102,7 +104,7 @@ public sealed class SeamlessLayerTests
                     }
                 }
             }
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
             for (var j = 0; j < pixels.Length; j++)
             {
                 var sum = default(Vector4D);
@@ -453,19 +455,20 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
-    public void SmallText_IsTheSame()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SmallText_IsTheSame(PainterKind kind)
     {
         // It only has a coverage. This is what the share of all samples is multiplied with.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var font = new InventedFont().Add(1, new PathBuilder().AddEllipse(new(50, 0, 550, 700)).Build()).Add(2, new PathBuilder().AddPolygon(new(0, 0), new(600, 0), new(300, 700)).Build());
         var glyphs = new GlyphRun(font, 13, [.. Enumerable.Range(0, 14).Select(i => (uint)(1 + i % 2))], [.. Enumerable.Range(0, 14).Select(i => new PointF64(10 + i * 9.7, 40))]);
         var recorder = new PictureRecorder();
         Record(new LayerOptions { Opacity = 0.9f });
-        var expected = Draw(target, renderer, recorder);
+        var expected = painter.Draw(recorder);
         Assert.IsGreaterThan(500, expected.Count(static pixel => pixel.W > 0));
         Record(new LayerOptions { Opacity = 0.9f, IsSeamless = true });
-        Compare(expected, Draw(target, renderer, recorder), Error, "Text");
+        Compare(expected, painter.Draw(recorder), Error, "Text");
 
         void Record(LayerOptions options)
         {
@@ -477,12 +480,13 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
-    public void WhatReachesBeyondTheTilesOfAClip_IsCut()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatReachesBeyondTheTilesOfAClip_IsCut(PainterKind kind)
     {
         // The clip ends between two of its own tiles, so all pixels of it are inside. But the tiles of the path and of the glyph go on. The square is
         // not in the clip, so the layer does not end with it.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var clipPath = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(64, 64), new(0, 64), new(20, 32)).Build();
         var path = new PathBuilder().AddPolygon(new(0, 0), new(30, 3), new(17, 19)).Build();
         var font = new InventedFont().Add(1, new PathBuilder().AddPolygon(new(0, 0), new(600, 50), new(300, 700)).Build());
@@ -515,7 +519,7 @@ public sealed class SeamlessLayerTests
                     recorder.DrawGlyphs(new GlyphRun(font, 60, [1], [new(0, 0)]), s_red, Matrix3x2F64.CreateTranslation(45, 70 - i * 13));
                 }
             }
-            return Draw(target, renderer, recorder);
+            return painter.Draw(recorder);
         }
     }
 
@@ -654,10 +658,11 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
-    public void WrongNumbers_DoNoHarm()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WrongNumbers_DoNoHarm(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         using (recorder.Layer(s_seamless))
         {
@@ -672,7 +677,7 @@ public sealed class SeamlessLayerTests
             }
             recorder.FillRect(new(20, 40, 60, 80), s_red);
         }
-        var pixels = Draw(target, renderer, recorder);
+        var pixels = painter.Draw(recorder);
         Assert.AreEqual(new Vector4(1, 0, 0, 1), pixels[60 * Width + 40]);
         Assert.IsTrue(pixels.All(static pixel => float.IsFinite(pixel.X + pixel.Y + pixel.Z + pixel.W)));
     }

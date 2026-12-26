@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. So far it draws shapes and text with colors, gradients and images. It throws a `NotImplementedException` for layers, backdrops and shadows, and for a half-transparent text with an emoji of several parts.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. So far it draws shapes and text with colors, gradients and images, and layers and backdrops with them. It throws a `NotImplementedException` for shadows, and for a layer or a backdrop with a blur.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
