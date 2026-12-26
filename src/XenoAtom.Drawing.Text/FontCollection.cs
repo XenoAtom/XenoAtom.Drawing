@@ -2,10 +2,11 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Matching;
-using XenoAtom.Drawing.Text.Shaping;
+using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text;
 
@@ -15,8 +16,17 @@ namespace XenoAtom.Drawing.Text;
 /// </remarks>
 public sealed class FontCollection
 {
+    /// <summary>What the shaper of <see cref="_fallbackFinder"/> remembers, in bytes: some hundreds of emoji and letters with marks.</summary>
+    private const long FallbackCacheBudget = 256 * 1024;
+
     // Each one is read when somebody needs it.
     private readonly Lazy<FontSet>[] _sets;
+
+    private readonly FallbackFonts _fallbackFonts = new();
+
+    // For TryGetFallback, which has no shaper of the caller. One thread at a time can use it.
+    private readonly Lock _fallbackLock = new();
+    private FallbackFinder? _fallbackFinder;
 
     private FontCollection(params Lazy<FontSet>[] sets) => _sets = sets;
 
@@ -177,16 +187,132 @@ public sealed class FontCollection
     public Font GetFont(string family, double size, FontStyle style)
         => TryGetFont(family, size, style, out var font) ? font : throw new KeyNotFoundException($"The collection has no font of the family '{family}'.");
 
-    /// <summary>Finds a font for a text that another font does not have, with <see cref="FallbackFinder"/>.</summary>
-    internal Font? FindFallback(ReadOnlySpan<char> text, Font font, string? language, TextShaper shaper)
+    /// <summary>Finds a font for a text that another font does not have.</summary>
+    /// <param name="look">Whether the text is shown as emoji. For an emoji, a font with colors goes before one without.</param>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="size"/> is negative or not finite, or <paramref name="look"/> is not a valid value.
+    /// </exception>
+    /// <inheritdoc cref="TryGetFallback(ReadOnlySpan{char}, double, FontStyle, string?, out Font?, out int)"/>
+#pragma warning disable CS1573 // The other parameters are inherited.
+    public bool TryGetFallback(
+        ReadOnlySpan<char> text, double size, FontStyle style, string? language, EmojiLook look, [NotNullWhen(true)] out Font? font, out int length)
+#pragma warning restore CS1573
     {
-        var sets = new FontSet[_sets.Length];
-        for (var i = 0; i < sets.Length; i++)
+        Font.ThrowIfNotASize(size);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)look, (uint)EmojiLook.Emoji, nameof(look));
+        (font, length) = (null, 0);
+        if (text.IsEmpty)
         {
-            sets[i] = _sets[i].Value;
+            return false;
         }
-        return FallbackFinder.Find(sets, text, font, language, shaper);
+
+        // The answer is often much shorter than the text. So it is searched in a part first, which grows as long as the answer reaches its end.
+        for (var partLength = Math.Min(text.Length, 64); ; partLength = (int)Math.Min(text.Length, 2L * partLength))
+        {
+            var properties = ArrayPool<CharacterProperties>.Shared.Rent(partLength);
+            var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(partLength + 1);
+            try
+            {
+                var part = text[..partLength];
+                boundaries.AsSpan(0, partLength + 1).Clear();
+                UnicodeData.GetProperties(part, properties);
+                ClusterBreaker.Find(properties.AsSpan(0, partLength), boundaries.AsSpan(0, partLength + 1));
+                var fallbackText = new FallbackText
+                {
+                    Text = part, Properties = properties.AsSpan(0, partLength), Boundaries = boundaries.AsSpan(0, partLength + 1), Language = language, Look = look,
+                };
+                lock (_fallbackLock)
+                {
+                    _fallbackFinder ??= CreateFallbackFinder(new TextShaper(FallbackCacheBudget));
+                    font = _fallbackFinder.FindRun(fallbackText, new FontRequest(null, size, style, default), out length);
+                }
+
+                // The last character of a part can go on after it.
+                var last = partLength - 1;
+                while (last > 0 && (boundaries[last] & TextBoundaries.Character) == 0)
+                {
+                    last--;
+                }
+                if (partLength == text.Length || length < last)
+                {
+                    return font is not null;
+                }
+            }
+            finally
+            {
+                ArrayPool<CharacterProperties>.Shared.Return(properties);
+                ArrayPool<TextBoundaries>.Shared.Return(boundaries);
+            }
+        }
     }
+
+    /// <summary>Finds a font for a text that another font does not have.</summary>
+    /// <remarks>
+    /// <para>
+    /// The text is usually a part that <see cref="ShapedText.TryFindMissing"/> gave. If it needs several fonts, call this method again with the rest of it:
+    /// </para>
+    /// <code>
+    /// using var shaper = new TextShaper();
+    /// var pieces = new List&lt;ShapedText>();
+    /// var text = "Hello 日本語";
+    /// var shaped = shaper.Shape(text, new TextRange(0, text.Length), font, default);
+    /// if (shaped.TryFindMissing(0, out var missing))
+    /// {
+    ///     for (int place = missing.Start, length; place &lt; missing.End; place += length)
+    ///     {
+    ///         var rest = text.AsSpan(place, missing.End - place);
+    ///         FontCollection.System.TryGetFallback(rest, font.Size, font.Style, "ja", out var other, out length);
+    ///         pieces.Add(shaper.Shape(text, new TextRange(place, place + length), other ?? font, default));
+    ///     }
+    /// }
+    /// </code>
+    /// <para>
+    /// The font is the best one for the first character, or the first word where letters join: first the families that a system has for the script and
+    /// the language, then those of its user interface, then the font with the nearest style. The answer does not depend on earlier questions, on the size or
+    /// on what comes after the text. Private characters get no font, because each font has another picture for them.
+    /// </para>
+    /// <para>
+    /// A font without colors can have an emoji too, so it is not missing then. <see cref="TextAnalysis.IsEmoji"/> says which characters should have
+    /// colors.
+    /// </para>
+    /// <para>
+    /// The collection remembers what it found. Several threads can call this method, also at the same time. The first call reads the fonts, see
+    /// <see cref="System"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="text">The text.</param>
+    /// <param name="size">The size of the font.</param>
+    /// <param name="style">The style. As in <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>, the font can have another one.</param>
+    /// <param name="language">
+    /// The language as a BCP 47 tag, or <see langword="null"/>. The same Chinese characters look different in Chinese, Japanese and Korean.
+    /// </param>
+    /// <param name="font">The font, or <see langword="null"/> if no font has the start of the text.</param>
+    /// <param name="length">
+    /// How much of the text the font has, from its start. If there is no font, this is what no font has. It is at least one whole character, also with a
+    /// damaged font, and 0 only for an empty text. So a loop over the text always ends.
+    /// </param>
+    /// <returns><see langword="true"/> if there is a font.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
+    public bool TryGetFallback(ReadOnlySpan<char> text, double size, FontStyle style, string? language, [NotNullWhen(true)] out Font? font, out int length) =>
+        TryGetFallback(text, size, style, language, EmojiLook.Auto, out font, out length);
+
+    /// <summary>Gets how often an order of the fonts was made, for the tests.</summary>
+    internal int FallbackSearchCount
+    {
+        get
+        {
+            var count = 0;
+            foreach (var set in _sets)
+            {
+                count += set.Value.FallbackOrder.SearchCount;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>Creates what finds a font for a text that another font does not have. One thread at a time can use it.</summary>
+    /// <param name="shaper">The shaper that it uses.</param>
+    internal FallbackFinder CreateFallbackFinder(TextShaper shaper) => new(_sets, _fallbackFonts, shaper);
 
     private Font? Find(string family, double size, FontStyle style)
     {
@@ -194,7 +320,7 @@ public sealed class FontCollection
         {
             if (StyleMatcher.Find(set.Value.GetFamily(family), style) is { } entry && entry.GetFace() is { } face)
             {
-                return new Font(face, size, new FontOptions { Variations = entry.GetVariations(face, style) });
+                return new Font(face, size, new FontOptions { Variations = face.GetVariations(style) });
             }
         }
         return null;

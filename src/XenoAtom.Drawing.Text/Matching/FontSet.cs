@@ -18,6 +18,7 @@ internal sealed class FontSet
     public FontSet(ReadOnlySpan<FontEntry> fonts)
     {
         Fonts = fonts.ToArray();
+        FallbackOrder = new FallbackOrder(this);
         var names = new UnsafeList<string>();
         foreach (var font in fonts)
         {
@@ -37,6 +38,9 @@ internal sealed class FontSet
     }
 
     public FontEntry[] Fonts { get; }
+
+    /// <summary>Gets the order of the fonts for a text that another font does not have.</summary>
+    public FallbackOrder FallbackOrder { get; }
 
     /// <summary>Gets the names of the families that a user sees.</summary>
     public string[] FamilyNames { get; }

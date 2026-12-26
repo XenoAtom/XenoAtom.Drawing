@@ -2,8 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using XenoAtom.Collections;
-
 namespace XenoAtom.Drawing.Text.Unicode;
 
 /// <summary>Cuts a text where its script changes, as UAX #24 advises in its section 5.</summary>
@@ -17,20 +15,16 @@ internal static class ScriptItemizer
     // Deeper brackets are characters without a script.
     private const int MaxBrackets = 32;
 
-    /// <summary>Adds the runs of a text to a list.</summary>
+    /// <summary>Finds the script of each unit of a text.</summary>
     /// <param name="text">The text.</param>
     /// <param name="properties">Its properties.</param>
     /// <param name="boundaries">Its clusters.</param>
-    /// <param name="runs">The list. It is cleared first.</param>
-    public static void Find(ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<TextBoundaries> boundaries, ref UnsafeList<ScriptRun> runs)
+    /// <param name="scripts">
+    /// Receives the script of the run of each unit. It is <see cref="UnicodeScript.Common"/> only if the whole text has no character of a script.
+    /// </param>
+    public static void Find(ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<TextBoundaries> boundaries, Span<UnicodeScript> scripts)
     {
-        runs.Clear();
-        if (text.IsEmpty)
-        {
-            return;
-        }
-
-        Span<(char Closing, int Run)> brackets = stackalloc (char, int)[MaxBrackets];
+        Span<(char Closing, int Place)> brackets = stackalloc (char, int)[MaxBrackets];
         var bracketCount = 0;
 
         // The run that is not finished: its scripts, and the one that a character of it has as its own.
@@ -43,7 +37,7 @@ internal static class ScriptItemizer
         for (var start = 0; start < text.Length; start = end)
         {
             end = start + 1;
-            while ((boundaries[end] & TextBoundaries.Cluster) == 0)
+            while ((boundaries[end] & TextBoundaries.Character) == 0)
             {
                 end++;
             }
@@ -58,7 +52,7 @@ internal static class ScriptItemizer
                 continue; // Such as a space: it joins any run.
             }
 
-            var (scripts, clusterScript) = GetScripts(properties[start..end]);
+            var (clusterScripts, clusterScript) = GetScripts(properties[start..end]);
             if (first.BracketOffset != 0)
             {
                 var closing = UnicodeData.GetClosingBracket(text[start], first);
@@ -66,7 +60,7 @@ internal static class ScriptItemizer
                 {
                     if (bracketCount < MaxBrackets)
                     {
-                        brackets[bracketCount++] = (closing, runs.Count);
+                        brackets[bracketCount++] = (closing, start);
                     }
                 }
                 else
@@ -79,26 +73,26 @@ internal static class ScriptItemizer
                     if (opening >= 0)
                     {
                         bracketCount = opening;
-                        if (brackets[opening].Run < runs.Count)
+                        if (brackets[opening].Place < runStart)
                         {
-                            clusterScript = runs[brackets[opening].Run].Script;
-                            scripts = new ScriptSet(clusterScript);
+                            clusterScript = scripts[brackets[opening].Place];
+                            clusterScripts = new ScriptSet(clusterScript);
                         }
                     }
                 }
             }
 
-            if (scripts.IsEmpty)
+            if (clusterScripts.IsEmpty)
             {
                 continue;
             }
 
-            var common = runScripts.IsEmpty ? scripts : runScripts.Intersect(scripts);
+            var common = runScripts.IsEmpty ? clusterScripts : runScripts.Intersect(clusterScripts);
             if (common.IsEmpty)
             {
-                runs.Add(new ScriptRun(runStart, start, GetScript(runScripts, ownScript, runs.AsSpan())));
+                scripts[runStart..start].Fill(GetScript(runScripts, ownScript, scripts[..runStart]));
                 runStart = start;
-                common = scripts;
+                common = clusterScripts;
             }
             runScripts = common;
             if (clusterScript > UnicodeScript.Unknown && !runScripts.Contains(ownScript))
@@ -107,7 +101,7 @@ internal static class ScriptItemizer
             }
             onlyScript = first.ScriptExtensions == 0 && runScripts.Contains(first.Script) ? first.Script : UnicodeScript.Common;
         }
-        runs.Add(new ScriptRun(runStart, text.Length, runScripts.IsEmpty ? UnicodeScript.Common : GetScript(runScripts, ownScript, runs.AsSpan())));
+        scripts[runStart..text.Length].Fill(runScripts.IsEmpty ? UnicodeScript.Common : GetScript(runScripts, ownScript, scripts[..runStart]));
     }
 
     // The scripts of a cluster are those of its first character with a script, or else those of its first character that names some.
@@ -135,8 +129,9 @@ internal static class ScriptItemizer
         return (new ScriptSet(UnicodeData.GetScriptExtensions(extensions)), UnicodeScript.Common);
     }
 
-    private static UnicodeScript GetScript(ScriptSet scripts, UnicodeScript ownScript, ReadOnlySpan<ScriptRun> runs) =>
+    /// <summary>Chooses one of the scripts that fit a run: the one of its characters, or else the one of the run before.</summary>
+    private static UnicodeScript GetScript(ScriptSet scripts, UnicodeScript ownScript, ReadOnlySpan<UnicodeScript> before) =>
         scripts.Contains(ownScript) ? ownScript
-        : !runs.IsEmpty && scripts.Contains(runs[^1].Script) ? runs[^1].Script
+        : !before.IsEmpty && scripts.Contains(before[^1]) ? before[^1]
         : scripts.First();
 }

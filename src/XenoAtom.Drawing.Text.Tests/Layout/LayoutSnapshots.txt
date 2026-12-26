@@ -44,8 +44,9 @@ line 0..22, content to 21: x 32.1, y 0, width 167.9, height 21.79, baseline 17.1
   < "\u05E9\u05DC\u05D5\u05DD" x 101.92, width 35.63, Noto Sans Hebrew 16: 8@0 50@10.78 23@15.6 37@23.95
   < " " x 137.55, width 4.16, Noto Sans 16: 1@0
   > "Hebrew" x 141.71, width 58.29, Noto Sans 16: 41@0 70@11.86 67@20.88 83@30.72 70@37.01 88@45.71
-line 22..33, content to 33: x 128.45, y 21.79, width 71.55, height 27.25, baseline 38.9, from right to left
-  < "\u0627\u0644\u0633\u0644\u0627\u0645." x 128.45, width 38.69, Noto Naskh Arabic 16: 110@0 55@3.3 6@11.12 52@15.92 23@20.88 53@31.49 3@34.88
+line 22..33, content to 33: x 127.46, y 21.79, width 72.54, height 27.25, baseline 38.9, from right to left
+  < "." x 127.46, width 4.29, Noto Sans 16: 15@0
+  < "\u0627\u0644\u0633\u0644\u0627\u0645" x 131.74, width 35.39, Noto Naskh Arabic 16: 55@0 6@7.82 52@12.62 23@17.58 53@28.19 3@31.58
   < " " x 167.14, width 4.16, Noto Sans 16: 1@0
   > "and" x 171.3, width 28.7, Noto Sans 16: 66@0 79@8.98 69@18.86
 

@@ -4,13 +4,14 @@ using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Tests.Unicode;
 
-/// <summary>Clusters and words (UAX #29), and lines (UAX #14).</summary>
+/// <summary>Clusters, words and sentences (UAX #29), and lines (UAX #14).</summary>
 [TestClass]
 public sealed class BoundaryTests
 {
     [TestMethod]
     [DataRow("GraphemeBreakTest.txt", 853)]
     [DataRow("WordBreakTest.txt", 1944)]
+    [DataRow("SentenceBreakTest.txt", 512)]
     [DataRow("LineBreakTest.txt", 19346)]
     public void Boundaries_AreThoseOfUnicode(string file, int expectedCount)
     {
@@ -20,7 +21,7 @@ public sealed class BoundaryTests
         {
             count++;
             var boundaries = Find(text, breakBetweenClusters: false);
-            var actual = UnicodeTestFile.GetPlaces(boundaries, file[0] switch { 'G' => TextBoundaries.Cluster, 'W' => TextBoundaries.Word, _ => TextBoundaries.Line });
+            var actual = UnicodeTestFile.GetPlaces(boundaries, file[0] switch { 'G' => TextBoundaries.Character, 'W' => TextBoundaries.Word, 'S' => TextBoundaries.Sentence, _ => TextBoundaries.Line });
             if (!expected.SequenceEqual(actual))
             {
                 failures.Add($"{line} but found {string.Join(' ', actual)}");
@@ -151,6 +152,7 @@ public sealed class BoundaryTests
     [DataRow("\U0001F1E6")]
     [DataRow("$(")]
     [DataRow("\u200D\U0001F600")]
+    [DataRow(".) ")]
     public void Boundaries_NeedTimeForTheLengthOnly(string part)
     {
         const int Length = 1 << 20;
@@ -167,6 +169,7 @@ public sealed class BoundaryTests
         var boundaries = new TextBoundaries[text.Length + 1];
         ClusterBreaker.Find(properties, boundaries);
         WordBreaker.Find(properties, boundaries);
+        SentenceBreaker.Find(properties, boundaries);
         LineBreaker.Find(properties, boundaries, breakBetweenClusters);
         return boundaries;
     }

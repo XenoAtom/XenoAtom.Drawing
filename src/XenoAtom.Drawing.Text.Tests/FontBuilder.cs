@@ -212,6 +212,69 @@ internal static class FontBuilder
         return data;
     }
 
+    /// <summary>Creates a table <c>cmap</c> with characters that have other forms with a variation selector.</summary>
+    /// <param name="characters">The characters and their glyphs.</param>
+    /// <param name="forms">The selector, the character and the glyph of each form. With the glyph 0, it is the one of the character.</param>
+    public static byte[] CreateCharactersWithForms(ReadOnlySpan<(int Character, int Glyph)> characters, params (int Selector, int Character, int Glyph)[] forms)
+    {
+        // A table of the format 14 beside the other one, which moves by the 8 bytes of its record
+        var plain = CreateCharacters(characters);
+        var selectors = forms.GroupBy(form => form.Selector).OrderBy(group => group.Key).ToArray();
+        var size = 10 + 11 * selectors.Length + selectors.Sum(group => (group.Any(form => form.Glyph == 0) ? 4 : 0) + 4 * group.Count(form => form.Glyph == 0)
+            + (group.Any(form => form.Glyph != 0) ? 4 : 0) + 5 * group.Count(form => form.Glyph != 0));
+        var data = new byte[plain.Length + 8 + size];
+        var span = data.AsSpan();
+        BinaryPrimitives.WriteUInt16BigEndian(span[2..], 2);
+        BinaryPrimitives.WriteUInt16BigEndian(span[6..], 5); // Unicode, variation sequences
+        BinaryPrimitives.WriteInt32BigEndian(span[8..], plain.Length + 8);
+        plain.AsSpan(4, 8).CopyTo(span[12..]);
+        BinaryPrimitives.WriteInt32BigEndian(span[16..], 20);
+        plain.AsSpan(12).CopyTo(span[20..]);
+
+        var table = span[(plain.Length + 8)..];
+        BinaryPrimitives.WriteUInt16BigEndian(table, 14);
+        BinaryPrimitives.WriteInt32BigEndian(table[2..], size);
+        BinaryPrimitives.WriteInt32BigEndian(table[6..], selectors.Length);
+        var place = 10 + 11 * selectors.Length;
+        for (var i = 0; i < selectors.Length; i++)
+        {
+            var record = table[(10 + 11 * i)..];
+            WriteUInt24(record, selectors[i].Key);
+            var usual = selectors[i].Where(form => form.Glyph == 0).OrderBy(form => form.Character).ToArray();
+            if (usual.Length > 0)
+            {
+                BinaryPrimitives.WriteInt32BigEndian(record[3..], place);
+                BinaryPrimitives.WriteInt32BigEndian(table[place..], usual.Length);
+                place += 4;
+                foreach (var form in usual)
+                {
+                    WriteUInt24(table[place..], form.Character); // A range of one character
+                    place += 4;
+                }
+            }
+            var others = selectors[i].Where(form => form.Glyph != 0).OrderBy(form => form.Character).ToArray();
+            if (others.Length > 0)
+            {
+                BinaryPrimitives.WriteInt32BigEndian(record[7..], place);
+                BinaryPrimitives.WriteInt32BigEndian(table[place..], others.Length);
+                place += 4;
+                foreach (var form in others)
+                {
+                    WriteUInt24(table[place..], form.Character);
+                    BinaryPrimitives.WriteUInt16BigEndian(table[(place + 3)..], (ushort)form.Glyph);
+                    place += 5;
+                }
+            }
+        }
+        return data;
+
+        static void WriteUInt24(Span<byte> data, int value)
+        {
+            data[0] = (byte)(value >> 16);
+            BinaryPrimitives.WriteUInt16BigEndian(data[1..], (ushort)value);
+        }
+    }
+
     /// <summary>Creates a table <c>trak</c>: more space between the letters at small sizes, as fonts of Apple have it.</summary>
     /// <param name="units">The space in units of the font at the size 10. It goes down to 0 at the size 20.</param>
     public static byte[] CreateTracking(short units)

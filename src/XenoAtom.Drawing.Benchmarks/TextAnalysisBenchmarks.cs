@@ -1,5 +1,5 @@
 using BenchmarkDotNet.Attributes;
-using XenoAtom.Collections;
+using XenoAtom.Drawing.Text;
 using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Benchmarks;
@@ -13,7 +13,7 @@ public class TextAnalysisBenchmarks
     private readonly CharacterProperties[] _properties = new CharacterProperties[Length];
     private readonly TextBoundaries[] _boundaries = new TextBoundaries[Length + 1];
     private readonly byte[] _levels = new byte[Length];
-    private UnsafeList<ScriptRun> _runs = new();
+    private readonly UnicodeScript[] _scripts = new UnicodeScript[Length];
     private readonly BidiResolver _resolver = new();
 
     [Params("English", "Arabic", "Japanese")]
@@ -46,7 +46,7 @@ public class TextAnalysisBenchmarks
     public void Lines() => LineBreaker.Find(_properties, _boundaries, breakBetweenClusters: true);
 
     [Benchmark(OperationsPerInvoke = Length)]
-    public void Scripts() => ScriptItemizer.Find(_text, _properties, _boundaries, ref _runs);
+    public void Scripts() => ScriptItemizer.Find(_text, _properties, _boundaries, _scripts);
 
     [Benchmark(OperationsPerInvoke = Length)]
     public byte Directions() => _resolver.Resolve(_text, _properties, null, _levels);

@@ -29,6 +29,8 @@ if (!fonts.TryGetFont("Fira Code", 14, bold, out var code))
 - In `Combine`, the first collection that has the family gives the font.
 - The name can be in any language that the font has, and in upper or lower case.
 - **The style is matched as in CSS:** the width counts first, then the slant, then the weight. No style is imitated: a font without a bold face stays as it is, and `font.Style` says what was found.
+- **A program with a list of its own**, such as the rules `@font-face` of a page, gets the same choice from `FontStyleRange.FindBest`. The files do not have to be loaded for it. `face.GetVariations(style)` then gives the places on the axes.
+- **`TryGetFallback` finds a font for a text that another font does not have.** [Lines of your own](text-lines.md) shows how. A `TextLayout` does it itself.
 - **`FontStyle.CreateOblique(FontWeight.Regular, 10)` asks for letters that lean by an angle**, as `oblique 10deg` of CSS. Above 0, they lean to the right. The axis `slnt` of a variable font has the opposite sign, and the collection takes care of that.
 - `FromFolder` looks for `.ttf`, `.otf`, `.ttc` and `.otc` files, up to eight folders deep. Files that are damaged are left out, and so are fonts whose outlines cannot be read, such as PingFang on macOS.
 - **The first use of `FontCollection.System` reads the names of all fonts**, which takes about 0.05 s on an Apple M4 Pro, and longer if the system has not read the files lately. A program can do this on another thread at its start: `Task.Run(FontCollection.System.GetFamilyNames)`. Fonts that are installed later are not found.
@@ -43,6 +45,7 @@ var strong = new Font(face, 16, new FontOptions { Variations = [new("wght", 650)
 
 double line = regular.Metrics.LineHeight; // from one baseline to the next one
 bool hasOmega = face.HasCharacter('Ω');
+byte[] math = face.ReadTable(new OpenTypeTag("MATH")); // empty if the font has none
 ```
 
 - **Load a file once and share the face.** Two faces of the same file are different ones, and each has its own caches. A face and a `Font` never change, several threads can use them, and there is nothing to dispose.

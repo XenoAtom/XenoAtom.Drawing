@@ -658,7 +658,7 @@ public sealed class TextLayout
 
     private int GetClusterStart(int index)
     {
-        while (index > 0 && (_boundaries[index] & TextBoundaries.Cluster) == 0)
+        while (index > 0 && (_boundaries[index] & TextBoundaries.Character) == 0)
         {
             index--;
         }
@@ -671,7 +671,7 @@ public sealed class TextLayout
         {
             index++;
         }
-        while (index < Text.Length && (_boundaries[index] & TextBoundaries.Cluster) == 0);
+        while (index < Text.Length && (_boundaries[index] & TextBoundaries.Character) == 0);
         return index;
     }
 
