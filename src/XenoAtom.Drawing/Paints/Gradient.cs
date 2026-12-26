@@ -49,7 +49,7 @@ public abstract class Gradient : PaintSource
         }
         _isVisible = isFinite && maxAlpha >= Paint.MinAlpha;
         _isOpaque = stops.Length > 0 && minAlpha >= 1;
-        Interpolation = ColorInterpolation.Oklab;
+        Interpolation = ColorSpace.Oklab;
 
         // An alpha above 1 is as opaque as 1.
         static Color Clamp(Color color)
@@ -63,19 +63,19 @@ public abstract class Gradient : PaintSource
     public ReadOnlySpan<GradientStop> Stops => _stops;
 
     /// <summary>
-    /// Gets the numbers that are mixed between two colors. By default, it is <see cref="ColorInterpolation.Oklab"/>, whose steps look equal.
+    /// Gets the numbers that are mixed between two colors. By default, it is <see cref="ColorSpace.Oklab"/>, whose steps look equal.
     /// </summary>
     /// <remarks>
-    /// This has nothing to do with how the finished color is blended. <see cref="ColorInterpolation.EncodedSrgb"/> gives what CSS, SVG and most
-    /// programs for drawing show. In <see cref="ColorInterpolation.Linear"/> light, a gradient from black to white is bright very early.
+    /// This has nothing to do with how the finished color is blended. <see cref="ColorSpace.EncodedSrgb"/> gives what CSS, SVG and most
+    /// programs for drawing show. In <see cref="ColorSpace.Linear"/> light, a gradient from black to white is bright very early.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">It is set to something that is not a value of the enumeration.</exception>
-    public ColorInterpolation Interpolation
+    public ColorSpace Interpolation
     {
         get;
         init
         {
-            if (value is not (ColorInterpolation.Linear or ColorInterpolation.EncodedSrgb or ColorInterpolation.Oklab))
+            if (value is not (ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.Oklab))
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "The interpolation is not a value of the enumeration.");
             }
@@ -130,8 +130,8 @@ public abstract class Gradient : PaintSource
             var color = _stops[i].Color;
             var (x, y, z) = Interpolation switch
             {
-                ColorInterpolation.EncodedSrgb => color.ToSrgbF32(),
-                ColorInterpolation.Oklab => color.ToOklab(),
+                ColorSpace.EncodedSrgb => color.ToSrgbF32(),
+                ColorSpace.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };
             _values[i] = new(new Vector3(x, y, z) * color.A, color.A);

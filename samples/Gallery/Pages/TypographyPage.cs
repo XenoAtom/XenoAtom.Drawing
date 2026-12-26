@@ -53,7 +53,7 @@ internal sealed class TypographyPage : Page
             const int Count = 9;
             for (var i = Count; i > 0; i--)
             {
-                recorder.Stroke(outline, new Stroke(i * 15) { Join = LineJoin.Round }, Color.Lerp(Color.Parse("#ff8a3d"), Color.Parse("#5a2fb0"), (i - 1.0) / (Count - 1), ColorInterpolation.Oklab), place);
+                recorder.Stroke(outline, new Stroke(i * 15) { Join = LineJoin.Round }, Color.Lerp(Color.Parse("#ff8a3d"), Color.Parse("#5a2fb0"), (i - 1.0) / (Count - 1), ColorSpace.Oklab), place);
                 recorder.Stroke(outline, new Stroke(i * 15 - 10) { Join = LineJoin.Round }, s_ink, place);
             }
         }

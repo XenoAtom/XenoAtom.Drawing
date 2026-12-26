@@ -221,7 +221,7 @@ public sealed class GlyphRenderingTests
         var run = CreateRun(TestFonts.NotoSans, "MMMMMMM", 20);
         run = isTurned ? Turn(run, i => i * 0.7 - 1) : run;
         var matrix = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(3, 4);
-        var gradient = new LinearGradient(new(0, 0), new(120, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
+        var gradient = new LinearGradient(new(0, 0), new(120, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorSpace.Linear };
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, gradient, matrix);
         var pixels = painter.Draw(recorder, s_exact);

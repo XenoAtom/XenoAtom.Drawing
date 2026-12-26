@@ -40,11 +40,11 @@ internal sealed class WebAnimationsScene : WebScene
     private static readonly WebStyle s_heading = new(44, new(255, 255, 255)) { Weight = 700 };
     private static readonly WebStyle s_percent = new(26, new(255, 255, 255)) { Family = WebFamily.Numbers, Weight = 600 };
 
-    private static readonly LinearGradient s_titlePaint = new(new(0, 0), new(1100, 60), [new(0, s_colors[3].Srgb), new(0.35, s_colors[0].Srgb), new(0.7, new ColorRgba8(170, 120, 255)), new(1, s_colors[2].Srgb)]) { Interpolation = ColorInterpolation.EncodedSrgb };
-    private static readonly SweepGradient s_border = new(new(0, 0), [new(0, s_colors[0].Srgb), new(0.33, s_colors[1].Srgb), new(0.66, s_colors[2].Srgb), new(1, s_colors[0].Srgb)]) { Interpolation = ColorInterpolation.EncodedSrgb };
+    private static readonly LinearGradient s_titlePaint = new(new(0, 0), new(1100, 60), [new(0, s_colors[3].Srgb), new(0.35, s_colors[0].Srgb), new(0.7, new ColorRgba8(170, 120, 255)), new(1, s_colors[2].Srgb)]) { Interpolation = ColorSpace.EncodedSrgb };
+    private static readonly SweepGradient s_border = new(new(0, 0), [new(0, s_colors[0].Srgb), new(0.33, s_colors[1].Srgb), new(0.66, s_colors[2].Srgb), new(1, s_colors[0].Srgb)]) { Interpolation = ColorSpace.EncodedSrgb };
 
     // The mask of the band: only its alpha counts.
-    private static readonly LinearGradient s_fade = new(new(0, 0), new(PageWidth, 0), [new(0, new ColorRgba8(0, 0, 0, 0)), new(0.15, new ColorRgba8(0, 0, 0, 255)), new(0.85, new ColorRgba8(0, 0, 0, 255)), new(1, new ColorRgba8(0, 0, 0, 0))]) { Interpolation = ColorInterpolation.EncodedSrgb };
+    private static readonly LinearGradient s_fade = new(new(0, 0), new(PageWidth, 0), [new(0, new ColorRgba8(0, 0, 0, 0)), new(0.15, new ColorRgba8(0, 0, 0, 255)), new(0.85, new ColorRgba8(0, 0, 0, 255)), new(1, new ColorRgba8(0, 0, 0, 0))]) { Interpolation = ColorSpace.EncodedSrgb };
 
     private static readonly GeometryPath s_ring = new PathBuilder().ArcAround(new(50, 50), 44, -Math.PI / 2, Math.Tau).Build();
     private static readonly Stroke s_ringStroke = new(9) { Cap = LineCap.Round, Dashes = [88 * Math.PI, 88 * Math.PI] };

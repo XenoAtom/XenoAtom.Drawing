@@ -6,7 +6,7 @@ namespace Gallery.Pages;
 /// <summary>What is between two colors, colors by their hue, and transparent colors over others.</summary>
 internal sealed class ColorMixingPage : Page
 {
-    private static readonly ColorInterpolation[] s_interpolations = [ColorInterpolation.Oklab, ColorInterpolation.EncodedSrgb, ColorInterpolation.Linear];
+    private static readonly ColorSpace[] s_interpolations = [ColorSpace.Oklab, ColorSpace.EncodedSrgb, ColorSpace.Linear];
     private static readonly (Color From, Color To)[] s_pairs = [(Color.Parse("#0028ff"), Color.Parse("#ffe600")), (Color.Parse("#ff2a1f"), Color.Parse("#00a86b")), (Color.Parse("#e000c8"), Colors.White)];
 
     // Two targets with the same picture. The page shows them as images, because the option is one of the whole target

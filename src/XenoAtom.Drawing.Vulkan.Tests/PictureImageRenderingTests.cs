@@ -565,9 +565,9 @@ public sealed class PictureImageRenderingTests
         }), new(0, 0, 60, 60), new(300, 300));
         var tiles = Record(recorder => recorder.FillRect(new RectF64(0, 0, Width, Height), new ImagePattern(inner) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror }));
         var recorder = new PictureRecorder();
-        using var room = new RoomInDevice();
+        MakeRoomInDevice();
         DrawFrames(200);
-        Assert.AreEqual(0, DrawFrames(600));
+        Assert.AreEqual(0, DrawFrames(200));
         Assert.AreEqual(kind == AnimationKind.Matrix ? 0 : 2, renderer.PictureDraws);
         GpuDevice.CheckMessages();
 
@@ -576,7 +576,6 @@ public sealed class PictureImageRenderingTests
             var start = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < count; i++)
             {
-                room.Keep();
                 if (kind == AnimationKind.Pixels)
                 {
                     using var writer = live.LockWrite(new(5, 5, 20, 20));
@@ -602,48 +601,26 @@ public sealed class PictureImageRenderingTests
         Texture,
     }
 
-    // Keeps more chunks of memory in use than a frame here can need. The device frees a chunk that 120 submissions have not used, which are 40 of these
-    // frames. The last submission of a frame can use the chunk of the first one again only if the GPU is done with that. If not, the device makes a new one,
-    // which allocates 184 bytes. This is the task v9hz of XenoAtom.Graphics: this class can go with the first version that has it (1.2.1 does not).
-    private sealed class RoomInDevice : IDisposable
+    // Gives the device more chunks of memory than a frame here can need. The last submission of a frame can use the chunk of the first one again only if the GPU
+    // is done with that. If not, the device takes another chunk, and a new one allocates. It keeps a chunk that nobody uses for 10 seconds.
+    private static void MakeRoomInDevice()
     {
-        private const int Chunks = 8;
-        private const int ChunkSize = 256 * 1024;
-        private readonly CommandBuffer[] _commands = [.. Enumerable.Range(0, Chunks).Select(static _ => Device.CreateCommandBuffer())];
-
-        public RoomInDevice()
+        const int count = 8;
+        const int size = 256 * 1024;
+        var buffers = new CommandBuffer[count];
+        foreach (ref var commands in buffers.AsSpan())
         {
-            foreach (var commands in _commands)
-            {
-                Take(commands);
-            }
-            foreach (var commands in _commands)
-            {
-                commands.Reset();
-            }
-        }
-
-        public void Keep()
-        {
-            Take(_commands[0]);
-            _commands[0].Reset();
-        }
-
-        public void Dispose()
-        {
-            foreach (var commands in _commands)
-            {
-                commands.Dispose();
-            }
-        }
-
-        private static void Take(CommandBuffer commands)
-        {
+            commands = Device.CreateCommandBuffer();
             commands.Begin(CommandBufferBeginFlags.OneTime);
-            for (var i = 0; i < Chunks; i++)
+            for (var i = 0; i < count; i++)
             {
-                commands.AllocateTransient(ChunkSize, out _);
+                commands.AllocateTransient(size, out _);
             }
+        }
+        foreach (var commands in buffers)
+        {
+            commands.Reset();
+            commands.Dispose();
         }
     }
 

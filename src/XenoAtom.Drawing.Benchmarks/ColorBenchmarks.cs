@@ -64,15 +64,15 @@ public class ColorBenchmarks
     }
 
     [Benchmark(OperationsPerInvoke = Count)]
-    public void Lerp() => Lerp(ColorInterpolation.Linear);
+    public void Lerp() => Lerp(ColorSpace.Linear);
 
     [Benchmark(OperationsPerInvoke = Count)]
-    public void LerpSrgb() => Lerp(ColorInterpolation.EncodedSrgb);
+    public void LerpSrgb() => Lerp(ColorSpace.EncodedSrgb);
 
     [Benchmark(OperationsPerInvoke = Count)]
-    public void LerpOklab() => Lerp(ColorInterpolation.Oklab);
+    public void LerpOklab() => Lerp(ColorSpace.Oklab);
 
-    private void Lerp(ColorInterpolation interpolation)
+    private void Lerp(ColorSpace interpolation)
     {
         var colors = _colors;
         var result = _result;
