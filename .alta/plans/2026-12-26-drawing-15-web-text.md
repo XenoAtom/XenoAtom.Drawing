@@ -80,7 +80,9 @@ How it is proven:
 **Drawing**
 
 - [x] **The look of a run**: `GlyphOptions` with `IsGray` and `IsExact`, two bits in the command. The exact place needs no way without the atlas, because the key of an image has 1/16 of a pixel in both directions already. `antialiased` of CSS is `IsGray` and nothing else: the weight of text stays a value of the frame.
-- [ ] **`DrawGlyphs` with spans** of glyphs, positions and rotations, which the recorder copies. A text that is new in each frame, such as a counter or a label on a canvas, then needs no `GlyphRun`.
+- [x] **`DrawGlyphs` with spans** of glyphs, positions and rotations, which the recorder copies: `GlyphSpan`. A text that is new in each frame, such as a counter or a label on a canvas, then needs no `GlyphRun` and allocates nothing.
+  - The images of its glyphs stay in the atlas as for any other text. Only the work for each run is done again, and a finished `Picture` has a `GlyphRun` for each copy.
+  - The five scenes do not pay for it: `Board` needs 0.5 % fewer instructions than before, the others the same within 0.05 %.
 - [x] **Gaps for `text-decoration-skip-ink`:** `GlyphRun.GetInk` gives where the ink lies between two heights. This is the default for each underlined link. Each glyph gives one part, as in the browsers, so a line does not go on inside of a letter. The margin and the gaps belong to the engine.
 - [x] **Vertical text:** `ShapingOptions.IsVertical` and `TextAnalysis.GetUprights`. In the atlas, places are rounded along the line, so a run says where its line goes: upright glyphs in a vertical line have the same matrix as in a horizontal one.
   - **The shaper turns what has no glyph for vertical text**, such as `ー` with a font without `vert`. An engine that had to ask for this would forget it, and see it only with some fonts. The glyph takes its horizontal advance and lies across the middle of the line, as sideways text beside it does. Its run is drawn with tiles, which is rare enough.

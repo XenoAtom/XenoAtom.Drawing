@@ -186,6 +186,12 @@ Where lines begin and end, how many there are, and what stands in them. [Source]
 
 What an editor asks a layout. [Source](../samples/Gallery/Pages/TextEditingPage.cs) · [An editor](text.md#an-editor)
 
+### Lines of text
+
+![An underline with gaps for the letters g, y and p, Japanese in three columns from right to left, a text that breaks inside of its words, Thai words in three colors, bold and slanted letters made from a plain font, and one gradient over two lines](img/gallery/text-lines.png)
+
+What a web engine takes from the library, because it makes its lines itself. [Source](../samples/Gallery/Pages/TextLinesPage.cs) · [Lines of text](text-lines.md)
+
 ### Fonts
 
 ![The heights of a font, one letter in nine weights, words that get wider, softer or lean more, and four features that are off and on](img/gallery/fonts.png)

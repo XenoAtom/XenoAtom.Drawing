@@ -42,6 +42,7 @@ internal static class PageList
         ("text", static () => new TextPage()),
         ("text-layout", static () => new TextLayoutPage()),
         ("text-editing", static () => new TextEditingPage()),
+        ("text-lines", static () => new TextLinesPage()),
         ("fonts", static () => new FontsPage()),
         ("color-fonts", static () => new ColorFontsPage()),
         ("glyphs", static () => new GlyphsPage()),

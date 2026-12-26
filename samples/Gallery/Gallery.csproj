@@ -12,6 +12,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing.Text.Words\XenoAtom.Drawing.Text.Words.csproj" />
     <ProjectReference Include="..\..\src\XenoAtom.Drawing.Vulkan\XenoAtom.Drawing.Vulkan.csproj" />
   </ItemGroup>
 
