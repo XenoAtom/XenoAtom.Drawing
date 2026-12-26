@@ -51,6 +51,59 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    public void SmallLayersInASeamlessLayer_ShareOnePage()
+    {
+        var plan = new LayerPlan();
+        plan.Begin(s_target);
+        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, isSeamless: true, out var outer, out _));
+        for (var i = 0; i < 200; i++)
+        {
+            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), i * 2, isSeamless: false, out var page, out var place));
+            Assert.AreEqual(1, page.Index);
+            Assert.AreEqual(new Point32(i % 20 * 10, i / 20 * 10), place);
+            plan.EndLayer(i * 2 + 1);
+        }
+        plan.EndLayer(400);
+        plan.Complete(401);
+        Assert.AreEqual(3, plan.Passes.Length); // One page for all 200, one for the seamless layer, then the target.
+        Assert.AreEqual(1, plan.Passes[0].Page!.Index);
+        Assert.AreSame(outer, plan.Passes[1].Page);
+        Assert.IsNull(plan.Passes[2].Page);
+    }
+
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(63)]
+    public void PagesInASeamlessLayer_ShareItsBudgetAndNeverSplitIt(int children)
+    {
+        var plan = new LayerPlan();
+        plan.Begin(s_target);
+        var draw = 0;
+        Assert.IsTrue(plan.TryBeginLayer(s_target, draw, isSeamless: true, out var outer, out _));
+        for (var i = 0; i < children; i++)
+        {
+            Assert.IsTrue(plan.TryBeginLayer(s_target, ++draw, isSeamless: false, out var page, out var place));
+            Assert.AreEqual((i + 1, Point32.Zero), (page.Index, place));
+            plan.EndLayer(++draw);
+        }
+        if (children == 63)
+        {
+            Assert.IsFalse(plan.TryBeginLayer(new(1, 1), draw, isSeamless: false, out _, out _));
+        }
+        plan.EndLayer(++draw);
+        plan.Complete(draw + 1);
+
+        Assert.AreEqual(children + 2, plan.Passes.Length);
+        for (var i = 0; i < children; i++)
+        {
+            Assert.AreEqual(i + 1, plan.Passes[i].Page!.Index);
+        }
+        Assert.AreSame(outer, plan.Passes[children].Page);
+        Assert.IsTrue(plan.Passes[children].IsSeamless);
+        Assert.IsNull(plan.Passes[^1].Page);
+    }
+
+    [TestMethod]
     public void LayersThatAreTooDeepOrTooMany_HaveNoPlace()
     {
         var plan = new LayerPlan();

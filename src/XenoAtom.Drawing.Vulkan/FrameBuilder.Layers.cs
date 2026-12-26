@@ -119,9 +119,7 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        // A blend mode or a backdrop ends the samples of the whole layer: a later shape does not know which part of a pixel the ones before it cover. This
-        // is so in the area too, wherever the mode is. So such a layer is drawn completely.
-        var isWhole = use.IsSeamless && (content.Effects & PictureEffects.Blends) != 0;
+        var isWhole = content.Effects.InterruptsSamples(use.IsSeamless);
         var drawn = isWhole ? pixels : visible;
         if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place))
         {

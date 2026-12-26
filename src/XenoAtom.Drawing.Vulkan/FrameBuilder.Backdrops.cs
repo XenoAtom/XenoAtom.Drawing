@@ -33,7 +33,8 @@ internal sealed partial class FrameBuilder
     private static bool HasBackdrop(PictureEffects effects) => (effects & PictureEffects.HasBackdrop) != 0;
 
     // The pixels of a layer in a clip. A layer ends where its content ends, but a backdrop repeats the last pixels only where the clip cuts it. So one
-    // that has a backdrop gets a transparent pixel on each other side.
+    // that has a backdrop gets a transparent pixel on each other side. The page cuts even a slanted shadow at these bounds;
+    // PictureComparer accounts for moving that cut when another shape changes the size of the layer.
     private Rect32 GetPixelsOfLayer(RectF64 bounds, PictureEffects effects, int clip)
     {
         bounds = RectF64.Intersect(bounds, _clips[clip].Rect);

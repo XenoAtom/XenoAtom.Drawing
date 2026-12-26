@@ -236,16 +236,23 @@ internal sealed class PictureComparer
         return _visitsLeft > 0;
     }
 
-    // Two layers with the same style. The changes in a layer are the ones that can be seen, unless there is a blur: of the finished layer, or of a
-    // backdrop in it, which sees nothing outside of the layer.
+    // Compare a layer in an area of its own when a change can also affect other pixels in it.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
-        => after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
-            ? TryCompareBlurredLayers(pair, before, after, visible)
+    {
+        // A layer cuts a slanted shadow at its bounds. A change at another place can move that cut.
+        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(pair.Matrix) || pair.After.GetContent(after).HasSlantedShadow(pair.Matrix)))
+        {
+            return false;
+        }
+        var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
+        return interrupts || after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
+            ? TryCompareInLayer(pair, before, after, visible, interrupts)
             : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), pair.Matrix, visible, pair.Depth + 1);
+    }
 
-    // Not inlined, so that layers without a blur do not need its place on the stack.
+    // Not inlined, so that simple layers do not need its place on the stack.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryCompareBlurredLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
+    private bool TryCompareInLayer(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible, bool interrupts)
     {
         var first = pair.Before.GetContent(before);
         var second = pair.After.GetContent(after);
@@ -270,7 +277,7 @@ internal sealed class PictureComparer
         var isKnown = visible.IsEmpty || (TryCompare(first, second, matrix, inner, depth) && TryAddBackdrops(second, matrix, inner, depth));
         var changes = _area;
         (_area, _way) = (area, way);
-        if (!isKnown || changes.IsEverything)
+        if (!isKnown || changes.IsEverything || (interrupts && !changes.IsEmpty))
         {
             return false;
         }

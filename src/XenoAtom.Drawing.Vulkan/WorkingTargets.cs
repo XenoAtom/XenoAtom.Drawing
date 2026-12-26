@@ -86,21 +86,31 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
 /// <summary>A texture to draw into and to read then.</summary>
 internal sealed class WorkingTarget : IDisposable
 {
-    private readonly Texture? _depth;
+    private readonly SharedDepth? _depth;
 
     /// <summary>Creates a target.</summary>
-    public WorkingTarget(GraphicsDevice device, uint width, uint height, PixelFormat format, bool hasDepth = true)
+    /// <param name="device">The device.</param>
+    /// <param name="width">The width in pixels.</param>
+    /// <param name="height">The height in pixels.</param>
+    /// <param name="format">The format of the colors.</param>
+    /// <param name="hasDepth">Whether it has a depth.</param>
+    /// <param name="sibling">A target with the same size that shares its depth with this one. Each pass clears it, so nobody needs it for longer.</param>
+    public WorkingTarget(GraphicsDevice device, uint width, uint height, PixelFormat format, bool hasDepth = true, WorkingTarget? sibling = null)
     {
         var description = TextureDescription.Texture2D(width, height, 1, 1, format, TextureUsage.RenderTarget | TextureUsage.Sampled);
         Texture = device.CreateTexture(description);
         try
         {
-            _depth = hasDepth ? device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil }) : null;
-            Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth, Texture));
+            if (hasDepth)
+            {
+                _depth = sibling?._depth ?? new(device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil }));
+                _depth.UserCount++;
+            }
+            Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth?.Texture, Texture));
         }
         catch
         {
-            _depth?.Dispose();
+            ReleaseDepth();
             Texture.Dispose();
             throw;
         }
@@ -119,7 +129,22 @@ internal sealed class WorkingTarget : IDisposable
     public void Dispose()
     {
         Framebuffer.Dispose();
-        _depth?.Dispose();
+        ReleaseDepth();
         Texture.Dispose();
+    }
+
+    private void ReleaseDepth()
+    {
+        if (_depth is not null && --_depth.UserCount == 0)
+        {
+            _depth.Texture.Dispose();
+        }
+    }
+
+    private sealed class SharedDepth(Texture texture)
+    {
+        public Texture Texture { get; } = texture;
+
+        public int UserCount { get; set; }
     }
 }
