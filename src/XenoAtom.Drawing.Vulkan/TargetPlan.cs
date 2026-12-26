@@ -92,6 +92,9 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
                 var steps = RoundSteps(new(red, green, blue, color.W), new(255));
                 return Color.FromSrgbF32(steps.X, steps.Y, steps.Z, steps.W).ToLinear();
             case PixelFormat.R16_G16_B16_A16_Float:
+                // Larger numbers would be infinite, and everything transparent over them not a number.
+                var largest = new Vector4((float)Half.MaxValue);
+                color = Vector4.Clamp(color, -largest, largest);
                 return new((float)(Half)color.X, (float)(Half)color.Y, (float)(Half)color.Z, (float)(Half)color.W);
             case PixelFormat.R11_G11_B10_Float:
                 return new(RoundSmallFloat(color.X, 6), RoundSmallFloat(color.Y, 6), RoundSmallFloat(color.Z, 5), 1);
@@ -105,7 +108,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         static float RoundSmallFloat(float value, int digits)
         {
             const float smallestNormal = 1f / (1 << 14);
-            value = Math.Clamp(value, 0, 65024);
+            value = Math.Clamp(value, 0, 65536 - MathF.ScaleB(1, 15 - digits));
             var step = MathF.ScaleB(1, Math.Max(MathF.ILogB(Math.Max(value, smallestNormal)), -14) - digits);
             return MathF.Round(value / step) * step;
         }
