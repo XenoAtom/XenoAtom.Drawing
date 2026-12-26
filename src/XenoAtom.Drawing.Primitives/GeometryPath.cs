@@ -117,8 +117,7 @@ public sealed class GeometryPath
     /// </remarks>
     public RectF64 Bounds { get; }
 
-    // Each side of the control polygon, also the closing one, is no longer than this box is wide and high together.
-    internal double MaxContourLength => (_controlBounds.Width + _controlBounds.Height) * _points.Length;
+    internal double MaxContourLength => PathData.GetMaxContourLength(_controlBounds, _points.Length);
 
     /// <summary>Gets the simple shape that this path has, also if it was made by lines, or by a transform that keeps the shape.</summary>
     /// <remarks>

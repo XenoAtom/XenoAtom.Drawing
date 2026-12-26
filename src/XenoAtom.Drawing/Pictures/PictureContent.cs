@@ -417,10 +417,25 @@ internal readonly ref struct PictureContent
         }
     }
 
+    // The recorder cuts the stroke in the picture before a layer can turn or shear it.
+    // Transforming its box and that of the clip separately can count dashes outside the layer.
+    public Rect32 GetDashView(in PictureCommand command, in Matrix3x2F64 matrix, Rect32 visible)
+    {
+        if (command.Clip == 0 || matrix.IsAxisAligned)
+        {
+            return visible;
+        }
+        var bounds = RectF64.Intersect(GetTransformedBounds(command, Matrix3x2F64.Identity), GetClip(command.Clip).Bounds);
+        return Rect32.Intersect(visible, matrix.TransformBounds(bounds).RoundOut());
+    }
+
     /// <summary>Gets a rectangle around all pixels that a command can change, without its clip. It can be infinite.</summary>
     /// <param name="command">The command.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
     public RectF64 GetBoundsInPixels(in PictureCommand command, in Matrix3x2F64 matrix)
+        => GetTransformedBounds(command, matrix).Inflate(RoomOfGlyphs);
+
+    private RectF64 GetTransformedBounds(in PictureCommand command, in Matrix3x2F64 matrix)
     {
         var transform = GetTransform(command.Transform) * matrix;
         RectF64 bounds;
@@ -449,7 +464,7 @@ internal readonly ref struct PictureContent
                 ref readonly var layer = ref GetLayer(command);
                 if (TryGetBlendedShadow(layer, out var shadow))
                 {
-                    return GetBoundsInPixels(shadow, transform);
+                    return GetTransformedBounds(shadow, transform);
                 }
                 if (IsOnlyMoved(command) && GetContent(layer).HasSlantedShadow(transform))
                 {
@@ -476,7 +491,7 @@ internal readonly ref struct PictureContent
             // that pixel, which a shear can stretch far beyond the usual two pixels on the way back.
             bounds = bounds.Inflate(new InsetsF64(Math.Abs(inverse.M11) + Math.Abs(inverse.M21), Math.Abs(inverse.M12) + Math.Abs(inverse.M22)));
         }
-        return transform.TransformBounds(bounds).Inflate(RoomOfGlyphs);
+        return transform.TransformBounds(bounds);
     }
 
     // A shadow mixed directly with a blend mode has no page that cuts it at the layer's bounds.

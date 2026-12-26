@@ -124,24 +124,44 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <param name="view">The pixels that somebody sees.</param>
     /// <param name="result">What gets the tiles.</param>
     /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
-    /// <param name="onlyVisible">Whether to count dashes only in the view, after a first try had too many.</param>
+    /// <param name="dashView">The clip on the whole target if the dash limit can be reached. Otherwise empty.</param>
     /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
     public bool TryAdd(
         ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin,
-        bool onlyVisible = false)
+        Rect32 dashView = default)
     {
         HasTooManyDashes = false;
-        if (!TryBegin(GetStrokeBounds(bounds, stroke, matrix), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
+        var strokeBounds = GetStrokeBounds(bounds, stroke, matrix);
+        if (!TryBegin(strokeBounds, view, out origin, out var toUnits, out var unitView, out var isTooLarge))
         {
             return !isTooLarge;
         }
-        // Dashes in the rest of the first or last tile must not count against the limit.
-        if (onlyVisible)
+        // A redraw moves the grid. Subtracting its origin can round a line onto the edge of the view.
+        // Measure from the same corner of the stroke each time. Move only the outline to the grid.
+        SizeF64 size = default, offset = default;
+        if (stroke.DashArray is not null)
         {
-            unitView = toUnits.TransformBounds(view);
+            const double scale = TileBuilder.UnitsPerPixel;
+            var corner = dashView.TopLeft;
+            if (dashView.IsEmpty)
+            {
+                var box = strokeBounds.RoundOut();
+                corner = new(Math.Max(0, box.Left) & _originMask, Math.Max(0, box.Top) & _originMask);
+            }
+            if (corner != origin)
+            {
+                offset = new(((double)corner.X - origin.X) * scale, ((double)corner.Y - origin.Y) * scale);
+                toUnits = new(scale, 0, 0, scale, -scale * corner.X, -scale * corner.Y);
+                unitView = unitView.Offset(-offset);
+            }
+            if (!dashView.IsEmpty)
+            {
+                size = new(((double)dashView.Right - dashView.Left) * scale, ((double)dashView.Bottom - dashView.Top) * scale);
+                unitView = RectF64.Intersect(unitView, new(0, 0, size.Width, size.Height));
+            }
         }
         var sink = new Sink(_builder);
-        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink);
+        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink, size, offset);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
     }
 

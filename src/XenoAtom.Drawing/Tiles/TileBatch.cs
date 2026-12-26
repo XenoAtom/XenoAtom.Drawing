@@ -147,28 +147,52 @@ internal sealed class TileBatch : SharedWork
         return _jobs.Count - 1;
     }
 
-    /// <summary>Gives the visible pixels without the margin of the cache, in case the margin has too many dashes.</summary>
+    /// <summary>Sets the view for counting dashes if a contour can reach the limit. The grid of tiles stays in place.</summary>
     public bool TrySetDashView(int index, Rect32 visible)
     {
         ref var job = ref _jobs.UnsafeGetRefAt(index);
-        var length = job.Path.Object?.MaxContourLength ?? double.PositiveInfinity;
+        double length;
         if (job.Path.IsNone)
         {
             ref readonly var shape = ref _shapes.UnsafeGetRefAt(job.Shape);
             var bounds = shape.Kind == PictureCommandKind.Line ? RectF64.FromPoints(shape.Line.From, shape.Line.To) : shape.Rect.Rect;
             length = 2 * (bounds.Width + bounds.Height);
         }
-        var needsView = DashWalker.MayReachLimit(job.Stroke.GetValueOrDefault(), length, job.Matrix);
-        job.DashView = needsView ? visible : default;
-        return needsView;
+        else
+        {
+            length = job.Path.MaxContourLength;
+        }
+        if (!DashWalker.MayReachLimit(job.Stroke.GetValueOrDefault(), length, job.Matrix))
+        {
+            return false;
+        }
+        SetDashView(ref job, visible);
+        return true;
     }
 
-    /// <summary>Gets the region with its margin if the dash limit allowed it.</summary>
-    public bool TryGetMargin(int index, out Rect32 region)
+    // Intersect with the bounds that the recorder gave the stroke. When a layer grows, the extra
+    // room that the tiler gives a miter or a curve must not change the count.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SetDashView(ref Job job, Rect32 visible)
     {
-        ref readonly var job = ref _jobs.UnsafeGetRefAt(index);
-        region = job.View;
-        return !job.IsViewOnly;
+        var stroke = job.Stroke.GetValueOrDefault();
+        RectF64 bounds;
+        if (job.Path.IsNone)
+        {
+            ref readonly var shape = ref _shapes.UnsafeGetRefAt(job.Shape);
+            bounds = shape.Kind == PictureCommandKind.Line
+                ? RectF64.FromPoints(shape.Line.From, shape.Line.To).Inflate(stroke.GetReach(hasCorners: false))
+                : shape.Rect.Rect.Inflate(stroke.Width * 0.5);
+        }
+        else
+        {
+            bounds = job.Path.Bounds.Inflate(stroke.GetReach(hasCorners: true));
+        }
+        job.DashView = Rect32.Intersect(visible, job.Matrix.TransformBounds(bounds).RoundOut());
+        if (job.DashView.IsEmpty)
+        {
+            job.View = default;
+        }
     }
 
     // The caller writes the rest into the job in its place. A copy of so many small parts waits for all of them.
@@ -308,7 +332,6 @@ internal sealed class TileBatch : SharedWork
 
         public uint Glyph;
         public bool IsFitted;
-        public bool IsViewOnly;
         public int Shape;
         public FillRule FillRule;
         public Stroke? Stroke;
@@ -384,21 +407,7 @@ internal sealed class TileBatch : SharedWork
             }
 
             (job.FirstTile, job.FirstSpan, job.FirstEdge) = (Tiles.Tiles.Count, Tiles.Spans.Count, Tiles.Edges.Count);
-            var isMade = MakeTiles(job, out job.Origin);
-            if (job.Stroke.HasValue && _tiler.HasTooManyDashes)
-            {
-                // A margin or the rest of the last tile can be the only reason the contour is solid.
-                Tiles.Tiles.UnsafeSetCount(job.FirstTile);
-                Tiles.Spans.UnsafeSetCount(job.FirstSpan);
-                Tiles.Edges.UnsafeSetCount(job.FirstEdge);
-                job.IsViewOnly = true;
-                if (!job.DashView.IsEmpty)
-                {
-                    job.View = job.DashView;
-                }
-                isMade = MakeTiles(job, out job.Origin);
-            }
-            if (!isMade)
+            if (!MakeTiles(job, out job.Origin))
             {
                 (job.HasTooManyLines, batch.HasTooManyLines) = (true, true); // All threads only set it
                 return;
@@ -443,7 +452,7 @@ internal sealed class TileBatch : SharedWork
                 ref readonly var path = ref job.Path;
                 if (job.Stroke.HasValue)
                 {
-                    return _tiler.TryAdd(path.Verbs, path.Points, path.Bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.IsViewOnly);
+                    return _tiler.TryAdd(path.Verbs, path.Points, path.Bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.DashView);
                 }
                 return path.Object is { } single
                     ? _tiler.TryAdd(single, job.FillRule, job.Matrix, job.View, Tiles, out origin)
@@ -481,7 +490,7 @@ internal sealed class TileBatch : SharedWork
                     break;
             }
             return job.Stroke.HasValue
-                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.IsViewOnly)
+                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.DashView)
                 : _tiler.TryAdd(_path.Verbs, _path.Points, bounds, isConvex: true, FillRule.NonZero, job.Matrix, job.View, Tiles, out origin);
         }
     }

@@ -357,6 +357,10 @@ internal partial struct StrokeOutline
         if (space.HasAfter)
         {
             space.After.Transform(points, points);
+            if (space.Offset != default)
+            {
+                Matrix3x2F64.CreateTranslation(space.Offset).Transform(points, points);
+            }
         }
         sink.BeginContour(points[0]);
         sink.AddLines(points[1..]);
