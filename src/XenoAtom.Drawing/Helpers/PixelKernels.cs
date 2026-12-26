@@ -125,6 +125,25 @@ internal static class PixelKernels
         }
     }
 
+    /// <summary>
+    /// Divides the first three of four bytes by the alpha in the last one, for colors that are multiplied after encoding. One that is larger than its
+    /// alpha becomes 255, and all are 0 without an alpha.
+    /// </summary>
+    /// <remarks>This is for the small bitmaps of glyphs, each of them once. So it has no vectors.</remarks>
+    public static void DivideByAlpha8(ReadOnlySpan<byte> source, Span<byte> destination)
+    {
+        destination = destination[..source.Length];
+        for (var i = 0; i + 4 <= source.Length; i += 4)
+        {
+            int alpha = source[i + 3];
+            for (var j = i; j < i + 3; j++)
+            {
+                destination[j] = alpha == 0 ? (byte)0 : (byte)Math.Min((source[j] * 255 + alpha / 2) / alpha, 255);
+            }
+            destination[i + 3] = (byte)alpha;
+        }
+    }
+
     /// <summary>Writes gray as three equal colors with the full alpha.</summary>
     public static void Gray8ToRgba8(ReadOnlySpan<byte> source, Span<byte> destination)
     {

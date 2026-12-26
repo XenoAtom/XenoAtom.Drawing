@@ -1,0 +1,163 @@
+using System.Numerics;
+using System.Reflection;
+using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Text;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>
+/// Compares values of all public structs, here because only this project sees all packages. A struct without an equality of its own has the one of
+/// .NET, which throws for a field that is an inline array. A record, a dictionary or a property of a GUI would then throw too.
+/// </summary>
+[TestClass]
+public sealed class PublicStructTests
+{
+    // One value of each struct, where each property that can be set differs from the default. Only a ref struct cannot be compared.
+    private static readonly object[] s_values = CreateValues();
+
+    [TestMethod]
+    public void TheList_HasAllStructs()
+    {
+        var types = new[] { typeof(Color), typeof(Picture), typeof(TextLayout), typeof(VulkanRenderer) }.SelectMany(static type => type.Assembly.GetExportedTypes())
+            .Where(static type => type is { IsValueType: true, IsEnum: false, IsByRefLike: false });
+        CollectionAssert.AreEquivalent(types.ToArray(), Array.ConvertAll(s_values, static value => value.GetType()));
+    }
+
+    [TestMethod]
+    public void EachStruct_CanBeComparedAndWritten() => ForEach(nameof(Compare));
+
+    [TestMethod]
+    public void EachProperty_Counts() => ForEach(nameof(CompareProperties));
+
+    [TestMethod]
+    public void AnEqualityOfItsOwn_AllocatesNothing() => ForEach(nameof(CheckAllocations));
+
+    private static void Compare<T>(T filled) where T : struct
+    {
+        foreach (var value in (T[])[default, filled])
+        {
+            var copy = value;
+            Assert.IsTrue(EqualityComparer<T>.Default.Equals(value, copy), $"{typeof(T)}");
+            Assert.IsTrue(value.Equals((object)copy), $"{typeof(T)}");
+            Assert.IsFalse(value.Equals(null), $"{typeof(T)}");
+            Assert.AreEqual(value.GetHashCode(), copy.GetHashCode(), $"{typeof(T)}");
+            Assert.IsNotNull(value.ToString(), $"{typeof(T)}");
+        }
+        Assert.IsFalse(EqualityComparer<T>.Default.Equals(default, filled), $"{typeof(T)}");
+        Assert.IsFalse(filled.Equals((object)default(T)), $"{typeof(T)}");
+    }
+
+    private static void CompareProperties<T>(T filled) where T : struct
+    {
+        // Reflection cannot read a span, such as the dashes of a stroke.
+        foreach (var property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                     .Where(static property => property.GetSetMethod() is not null && !property.PropertyType.IsByRefLike))
+        {
+            object changed = default(T), other = filled;
+            property.SetValue(changed, property.GetValue(filled));
+            property.SetValue(other, property.GetValue(default(T)));
+            Assert.AreNotEqual(property.GetValue(default(T)), property.GetValue(filled), $"The list needs another {property.Name} for {typeof(T)}.");
+            Assert.AreNotEqual(default(T), (T)changed, $"{typeof(T)}.{property.Name}");
+            Assert.AreNotEqual(filled, (T)other, $"{typeof(T)}.{property.Name}");
+        }
+    }
+
+    private static void CheckAllocations<T>(T filled) where T : struct
+    {
+        if (filled is not IEquatable<T>)
+        {
+            return;
+        }
+
+        // The first round compiles.
+        var (before, count) = (0L, 0);
+        for (var round = 0; round < 2; round++)
+        {
+            before = GC.GetAllocatedBytesForCurrentThread();
+            count += EqualityComparer<T>.Default.Equals(filled, filled) ? 1 : 0;
+            count += EqualityComparer<T>.Default.Equals(filled, default) ? 1 : 0;
+            count += EqualityComparer<T>.Default.GetHashCode(filled) == EqualityComparer<T>.Default.GetHashCode(filled) ? 1 : 0;
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before, $"{typeof(T)}");
+        Assert.AreEqual(4, count, $"{typeof(T)}");
+    }
+
+    // Says all structs that fail, not only the first one.
+    private static void ForEach(string method)
+    {
+        var errors = new List<string>();
+        foreach (var value in s_values)
+        {
+            try
+            {
+                typeof(PublicStructTests).GetMethod(method, BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(value.GetType())
+                    .Invoke(null, BindingFlags.DoNotWrapExceptions, null, [value], null);
+            }
+            catch (Exception e)
+            {
+                errors.Add($"{value.GetType().Name}: {e.GetType().Name}: {e.Message}");
+            }
+        }
+        Assert.IsEmpty(errors, string.Join(Environment.NewLine, errors));
+    }
+
+    private static object[] CreateValues()
+    {
+        var (color, rect, matrix) = (Colors.Teal, new RectF64(1, 2, 3, 5), new Matrix3x2F64(1, 2, 3, 4, 5, 6));
+        var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 12);
+        var layout = TextLayout.Create("ab", new TextStyle(font));
+        var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16));
+        return
+        [
+            // XenoAtom.Drawing.Primitives
+            color,
+            new ColorRgba8(1, 2, 3, 4),
+            new GlyphColor(color),
+            new GlyphColorStop(0.5, new GlyphColor(color)),
+            new InsetsF64(1, 2, 3, 4),
+            new Matrix3x2F32(1, 2, 3, 4, 5, 6),
+            matrix,
+            new Point32(1, 2),
+            new PointF32(1, 2),
+            new PointF64(1, 2),
+            new Rect32(1, 2, 3, 5),
+            new RectF32(1, 2, 3, 5),
+            rect,
+            new RoundedRectF64(rect, 1),
+            new Size32(1, 2),
+            new SizeF32(1, 2),
+            new SizeF64(1, 2),
+            new Stroke(2) { Join = LineJoin.Round, MiterLimit = 3, Cap = LineCap.Round, Dashes = [1, 2], DashOffset = 1 },
+
+            // XenoAtom.Drawing
+            new Backdrop { Blur = 2, ColorMatrix = colors },
+            colors,
+            new GradientStop(0.5, color),
+            new ImageOptions { Source = rect, Center = rect, Scale = 2, Filter = ImageFilter.Nearest, Opacity = 0.5f },
+            new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, Color = color },
+            new Paint(color),
+            PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
+            new PictureRecorder().Clip(rect),
+            new RenderOptions
+            {
+                Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
+                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true,
+            },
+            new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
+
+            // XenoAtom.Drawing.Text
+            new FontFeature("tnum", 2),
+            font.Metrics,
+            new FontStyle(FontWeight.Bold, FontSlant.Italic, 75),
+            new FontVariation("wght", 700),
+            new OpenTypeTag("wght"),
+            new TextBox(1, rect),
+            new TextDecorationLine(rect, color),
+            new TextHit(new TextPosition(1, true), new TextRange(1, 3), true),
+            layout.Lines[0],
+            new TextPosition(1, true),
+            new TextRange(1, 3),
+            layout.Runs[0],
+        ];
+    }
+}

@@ -2,10 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>How a renderer draws a picture. The default value is a good choice. All renderers have the same options.</summary>
-public readonly struct RenderOptions
+public readonly struct RenderOptions : IEquatable<RenderOptions>
 {
     private readonly bool _hasTransform;
     private readonly Matrix3x2F64 _transform;
@@ -129,8 +131,47 @@ public readonly struct RenderOptions
     /// </summary>
     public bool IsPrecise { get; init; }
 
-    /// <summary>Gets whether a picture looks the same with other options. The area does not count: what is in it looks as without it.</summary>
-    internal bool HasSameLook(in RenderOptions other)
-        => Transform == other.Transform && Background == other.Background && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
+    /// <inheritdoc />
+    public bool Equals(RenderOptions other) => Transform.Equals(other.Transform) && Area == other.Area && HasSameColors(other);
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is RenderOptions other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Transform);
+        hash.Add(Background);
+        hash.Add(Area);
+        hash.Add((int)BlendSpace);
+        hash.Add(_missingTextWeight);
+        hash.Add(_isSmallTextExact);
+        hash.Add((int)SubpixelOrder);
+        hash.Add(IsPrecise);
+        return hash.ToHashCode();
+    }
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if all their values are equal.</returns>
+    public static bool operator ==(in RenderOptions left, in RenderOptions right) => left.Equals(right);
+
+    /// <summary>Compares two options.</summary>
+    /// <param name="left">The first options.</param>
+    /// <param name="right">The second options.</param>
+    /// <returns><c>true</c> if a value differs.</returns>
+    public static bool operator !=(in RenderOptions left, in RenderOptions right) => !left.Equals(right);
+
+    /// <summary>
+    /// Gets whether a picture looks the same with other options. The area does not count: what is in it looks as without it. A matrix with <c>NaN</c>
+    /// never looks the same, not even as itself.
+    /// </summary>
+    internal bool HasSameLook(in RenderOptions other) => Transform == other.Transform && HasSameColors(other);
+
+    // Compares all but the transform and the area.
+    private bool HasSameColors(in RenderOptions other)
+        => Background == other.Background && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
            && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;
 }

@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
@@ -10,7 +11,7 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// It is for what has changed between two frames, so it can have more pixels than were added to it, but never fewer: two rectangles become one when
 /// they overlap, when they are near each other, or when there are too many. The first pixel of a target is (0, 0), and what is left of it or above it
-/// does not exist.
+/// does not exist. Two areas are equal if they have the same rectangles in the same order. So they can differ and still have the same pixels.
 /// </remarks>
 /// <example>
 /// <code>
@@ -21,7 +22,7 @@ namespace XenoAtom.Drawing;
 /// }
 /// </code>
 /// </example>
-public readonly struct PixelArea
+public readonly struct PixelArea : IEquatable<PixelArea>
 {
     // Each one costs a renderer all draw calls once more.
     internal const int MaxCount = 4;
@@ -33,7 +34,7 @@ public readonly struct PixelArea
 
     // One more than the count, or 0 for all pixels.
     private readonly int _state;
-    private readonly Rectangles _rectangles;
+    private readonly Rectangles _rectangles; // The equality of .NET throws for this one.
 
     /// <summary>Creates an area with the pixels of a rectangle.</summary>
     /// <param name="rect">The rectangle. An empty one gives <see cref="Empty"/>.</param>
@@ -131,6 +132,50 @@ public readonly struct PixelArea
         }
         return count == 1 && rectangles[0] == s_everything ? default : new(rectangles[..count]);
     }
+
+    /// <inheritdoc />
+    public bool Equals(PixelArea other)
+    {
+        if (_state != other._state)
+        {
+            return false;
+        }
+        for (var i = 0; i < _state - 1; i++)
+        {
+            if (_rectangles[i] != other._rectangles[i])
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is PixelArea other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(_state);
+        for (var i = 0; i < _state - 1; i++)
+        {
+            hash.Add(_rectangles[i]);
+        }
+        return hash.ToHashCode();
+    }
+
+    /// <summary>Compares the rectangles of two areas.</summary>
+    /// <param name="left">The first area.</param>
+    /// <param name="right">The second area.</param>
+    /// <returns><c>true</c> if they have the same rectangles in the same order.</returns>
+    public static bool operator ==(in PixelArea left, in PixelArea right) => left.Equals(right);
+
+    /// <summary>Compares the rectangles of two areas.</summary>
+    /// <param name="left">The first area.</param>
+    /// <param name="right">The second area.</param>
+    /// <returns><c>true</c> if a rectangle or the order differs.</returns>
+    public static bool operator !=(in PixelArea left, in PixelArea right) => !left.Equals(right);
 
     /// <summary>Gets the rectangles as a text.</summary>
     public override string ToString() => _state switch
