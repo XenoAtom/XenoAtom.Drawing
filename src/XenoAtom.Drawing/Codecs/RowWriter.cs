@@ -38,7 +38,7 @@ internal sealed class RowWriter : RowSink, IDisposable
     // 16-bit samples that become 8-bit ones first.
     private readonly byte[]? _narrow;
 
-    // Only if the colors are not those of sRGB, or if the bitmap has linear light or the luminance of colors.
+    // Only if the colors have other primaries or curves than the bitmap, or if the bitmap has linear light or the luminance of colors.
     private readonly SampleConverter? _converter;
     private readonly Color[]? _colors;
     private bool _isOpaque;
@@ -75,12 +75,12 @@ internal sealed class RowWriter : RowSink, IDisposable
         _alpha = alpha;
         _builder = builder;
         Height = storedSize.Height;
-        if (!profile.IsSrgb || !CanConvertDirectly(layout, format) || alpha == BitmapAlpha.PremultipliedLinear && layout.HasAlpha)
+        if (!HasNumbersOf(format, profile, layout) || !CanConvertDirectly(layout, format) || alpha == BitmapAlpha.PremultipliedLinear && layout.HasAlpha)
         {
             _converter = new(layout, profile);
             _colors = ArrayPool<Color>.Shared.Rent(_width);
         }
-        if (_converter is not null || !(layout is RowLayout.Rgba8 or RowLayout.Rgbx8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb || layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
+        if (_converter is not null || !(layout is RowLayout.Rgba8 or RowLayout.Rgbx8 && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3 || layout == RowLayout.Gray8 && format == BitmapFormat.Gray8Srgb))
         {
             _source = ArrayPool<byte>.Shared.Rent(_width * layout.BytesPerPixel);
         }
@@ -203,10 +203,14 @@ internal sealed class RowWriter : RowSink, IDisposable
         return _builder.ToBitmap(_isOpaque || !_format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
     }
 
-    // Whether the numbers of sRGB can stay, or only have to be rounded.
+    // Whether the numbers of a file mean the same as the ones of a bitmap, except for linear light. Gray is the same in Display P3 as in sRGB.
+    private static bool HasNumbersOf(BitmapFormat format, ColorProfile profile, RowLayout layout)
+        => format == BitmapFormat.Rgba8DisplayP3 ? profile.IsDisplayP3 || layout.IsGray && profile.IsSrgb : profile.IsSrgb;
+
+    // Whether such numbers can stay, or only have to be rounded.
     private static bool CanConvertDirectly(RowLayout layout, BitmapFormat format) => format switch
     {
-        BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb => true,
+        BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3 => true,
         BitmapFormat.Gray8Srgb => layout is RowLayout.Gray8 or RowLayout.Gray16,
         BitmapFormat.Rgb10Srgb => !layout.IsGray,
         _ => false,

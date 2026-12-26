@@ -30,6 +30,9 @@ internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVecto
     /// <summary>The matrix from XYZ, where white is <see cref="D50"/>, to red, green and blue of sRGB in linear light.</summary>
     public static readonly ColorSpaceMatrix XyzD50ToSrgb = s_xyzToSrgb * Adapt(D50, D65);
 
+    /// <summary>The matrix from red, green and blue of Display P3 to those of sRGB, in linear light. <c>Image.glsl</c> has the same numbers.</summary>
+    public static readonly ColorSpaceMatrix DisplayP3ToSrgb = ToSrgb((0.3127, 0.3290), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060));
+
     /// <summary>Gets the matrix from red, green and blue with some primaries to those of sRGB, all in linear light.</summary>
     /// <param name="white">The chromaticity of white. It becomes the white of sRGB.</param>
     /// <param name="red">The chromaticity of red.</param>
@@ -56,15 +59,7 @@ internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVecto
     /// <summary>
     /// Gets whether this matrix is that of sRGB, except for how files round it. Usual profiles of sRGB differ from it by 0.0003.
     /// </summary>
-    public bool IsCloseToIdentity
-    {
-        get
-        {
-            return IsClose(Column0, new(1, 0, 0)) && IsClose(Column1, new(0, 1, 0)) && IsClose(Column2, new(0, 0, 1));
-
-            static bool IsClose(ColorVector a, ColorVector b) => Math.Abs(a.X - b.X) < 0.0005 && Math.Abs(a.Y - b.Y) < 0.0005 && Math.Abs(a.Z - b.Z) < 0.0005;
-        }
-    }
+    public bool IsCloseToIdentity => IsCloseTo(new(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)));
 
     public static ColorVector operator *(ColorSpaceMatrix matrix, ColorVector color) => new(
         matrix.Column0.X * color.X + matrix.Column1.X * color.Y + matrix.Column2.X * color.Z,
@@ -74,8 +69,16 @@ internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVecto
     /// <summary>Gets the matrix that does what the right one does, and then what the left one does.</summary>
     public static ColorSpaceMatrix operator *(ColorSpaceMatrix left, ColorSpaceMatrix right) => new(left * right.Column0, left * right.Column1, left * right.Column2);
 
-    // The numbers are not finite if there is no inverse.
-    private ColorSpaceMatrix Invert()
+    /// <summary>Gets whether this matrix is another one, except for how files round it.</summary>
+    public bool IsCloseTo(ColorSpaceMatrix other)
+    {
+        return IsClose(Column0, other.Column0) && IsClose(Column1, other.Column1) && IsClose(Column2, other.Column2);
+
+        static bool IsClose(ColorVector a, ColorVector b) => Math.Abs(a.X - b.X) < 0.0005 && Math.Abs(a.Y - b.Y) < 0.0005 && Math.Abs(a.Z - b.Z) < 0.0005;
+    }
+
+    /// <summary>Gets the matrix that does the opposite. Its numbers are not finite if there is none.</summary>
+    public ColorSpaceMatrix Invert()
     {
         var (a, b, c) = (Column0, Column1, Column2);
         var (row0, row1, row2) = (Cross(b, c), Cross(c, a), Cross(a, b));

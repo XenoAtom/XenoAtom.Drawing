@@ -11,6 +11,20 @@ internal static class ColorReference
 
     public static double GetLuminance(double red, double green, double blue) => 0.2126390058715 * red + 0.7151686787677 * green + 0.0721923153607 * blue;
 
+    /// <summary>Gets linear light with the primaries of sRGB from the one with those of Display P3. The numbers are the ones of CSS Color 4.</summary>
+    public static double[] FromDisplayP3(double red, double green, double blue) =>
+    [
+        1.2249401762805598 * red - 0.2249401762805598 * green,
+        -0.0420569547096881 * red + 1.0420569547096881 * green,
+        -0.0196375545903344 * red - 0.0786360455506319 * green + 1.0982736001409663 * blue,
+    ];
+
+    /// <summary>Gets linear light with the primaries of Display P3 from the one with those of sRGB.</summary>
+    public static (double Red, double Green, double Blue) ToDisplayP3(double red, double green, double blue) => (
+        0.8224619687143623 * red + 0.1775380312856377 * green,
+        0.0331941988509616 * red + 0.9668058011490384 * green,
+        0.0170826307211200 * red + 0.0723974406639634 * green + 0.9105199286149166 * blue);
+
     /// <summary>Gets the linear light of a pixel, not multiplied by its alpha.</summary>
     public static double[] Read(Bitmap bitmap, int x, int y)
     {
@@ -21,6 +35,9 @@ internal static class ColorReference
         {
             case BitmapFormat.Rgba8Srgb:
                 color = [Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0];
+                break;
+            case BitmapFormat.Rgba8DisplayP3:
+                color = [.. FromDisplayP3(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0)), pixel[3] / 255.0];
                 break;
             case BitmapFormat.Bgra8Srgb:
                 color = [Decode(pixel[2] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[0] / 255.0), pixel[3] / 255.0];
@@ -65,8 +82,12 @@ internal static class ColorReference
         var pixel = bitmap.GetRow(y).Slice(x * size, size);
         switch (bitmap.Format)
         {
-            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb:
-                var (first, third) = bitmap.Format == BitmapFormat.Rgba8Srgb ? (0, 2) : (2, 0);
+            case BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3:
+                var (first, third) = bitmap.Format == BitmapFormat.Bgra8Srgb ? (2, 0) : (0, 2);
+                if (bitmap.Format == BitmapFormat.Rgba8DisplayP3)
+                {
+                    (red, green, blue) = ToDisplayP3(red, green, blue);
+                }
                 Check(Encode(red), pixel[first], 255);
                 Check(Encode(green), pixel[1], 255);
                 Check(Encode(blue), pixel[third], 255);

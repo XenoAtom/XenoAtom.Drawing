@@ -337,12 +337,12 @@ public sealed class BitmapRenderer
     {
         var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
         var text = new TextOptions(options.TextWeightCorrection, new(options.SubpixelOrder, options.IsSmallTextFitted));
-        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, text);
+        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: format.Colors == ImageColors.Srgb, ditheredBits, text);
     }
 
     private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options)
     {
-        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: !target.Format.IsLinear) : null;
+        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: target.Format.Colors == ImageColors.Srgb) : null;
         return new(target, pixels, IsEncoded(options), background);
     }
 

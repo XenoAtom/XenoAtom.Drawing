@@ -2,7 +2,8 @@
 
 // Writes the pixels of bitmaps into a texture, multiplied by their alpha.
 
-// The same numbers as in BitmapFormat and BitmapAlpha.
+// The same numbers as in BitmapFormat and BitmapAlpha. Four bytes with the primaries of Display P3 are written like those of sRGB, and Image.glsl
+// converts them.
 const uint FormatRgba8 = 0;
 const uint FormatBgra8 = 1;
 const uint FormatGray8 = 2;

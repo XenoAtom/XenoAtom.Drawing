@@ -221,6 +221,36 @@ public sealed class VideoConverterTests
     }
 
     [TestMethod]
+    public void DisplayP3_KeepsItsNumbers()
+    {
+        // The numbers of the video are those of the bitmap, and usual video gets the numbers that its colors have there.
+        var random = new Random(9);
+        var size = new Size32(53, 7);
+        foreach (var profile in new[] { ColorProfile.DisplayP3, ColorProfile.Srgb })
+        {
+            var format = new VideoFormat { Profile = profile };
+            var frame = new Frame(random, size, format, hasPairs: true);
+            var target = new WritableBitmap(size, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque);
+            new VideoConverter(size, format).Convert(frame.Planes, target);
+            var bitmap = target.ToBitmap();
+            for (var i = 0; i < size.Width * size.Height; i++)
+            {
+                var (x, y) = (i % size.Width, i / size.Width);
+                var (color, (actual, _)) = (frame.GetColor(x, y), GetNumbers(bitmap, x, y));
+                var (red, green, blue) = (Math.Clamp(color.Red, 0, 1), Math.Clamp(color.Green, 0, 1), Math.Clamp(color.Blue, 0, 1));
+                if (profile == ColorProfile.Srgb)
+                {
+                    (red, green, blue) = ColorReference.ToDisplayP3(ColorReference.Decode(red), ColorReference.Decode(green), ColorReference.Decode(blue));
+                    (red, green, blue) = (ColorReference.Encode(red), ColorReference.Encode(green), ColorReference.Encode(blue));
+                }
+                Assert.AreEqual(red * 255, actual.Red, 0.52, $"{profile.Name}, {x}, {y}");
+                Assert.AreEqual(green * 255, actual.Green, 0.52, $"{profile.Name}, {x}, {y}");
+                Assert.AreEqual(blue * 255, actual.Blue, 0.52, $"{profile.Name}, {x}, {y}");
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(8)]
     [DataRow(10)]
     public void ColorsWithACurve_AreRoundedOnce(int bitDepth)

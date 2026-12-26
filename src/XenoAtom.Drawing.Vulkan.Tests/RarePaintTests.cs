@@ -22,6 +22,7 @@ public sealed class RarePaintTests
     private static readonly Bitmap s_image = TestImages.CreateSmooth(new(1), new(40, 28), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
     private static readonly Bitmap s_largeImage = TestImages.CreateSmooth(new(2), new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
     private static readonly Bitmap s_imageWithTenBits = TestImages.CreateSmooth(new(3), new(40, 28), BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque);
+    private static readonly Bitmap s_wideImage = TestImages.CreateSmooth(new(4), new(40, 28), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight);
     private static readonly Bitmap s_brightImage = Bitmap.Create(new(9, 7), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, 0, static (pixels, _) =>
     {
         var numbers = MemoryMarshal.Cast<byte, Half>(pixels);
@@ -57,6 +58,7 @@ public sealed class RarePaintTests
         ("Part of an image", false, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Source = new(5.5, 4, 22, 19) })),
         ("Part of a large image", false, (recorder, opacity) => recorder.DrawImage(s_largeImage, s_rect, new() { Opacity = opacity, Source = new(100, 50, 140, 90) })),
         ("Image with ten bits", false, (recorder, opacity) => recorder.DrawImage(s_imageWithTenBits, s_rect, new() { Opacity = opacity })),
+        ("Image in Display P3", true, (recorder, opacity) => recorder.DrawImage(s_wideImage, s_rect, new() { Opacity = opacity })),
         ("Cubic image", true, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Filter = ImageFilter.Cubic })),
         ("Bright image", true, (recorder, opacity) => recorder.DrawImage(s_brightImage, s_rect, new() { Opacity = opacity })),
         ("Nine parts", true, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, NineSliceCenter = new(10, 8, 25, 20) })),

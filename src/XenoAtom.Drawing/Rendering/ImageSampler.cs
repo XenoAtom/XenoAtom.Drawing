@@ -154,6 +154,13 @@ internal sealed class ImageSampler
                 }
             }
         }
+        if (GpuImage.GetColors(image.Flags) == ImageColors.DisplayP3)
+        {
+            for (var column = box.Left; column <= box.LastColumn; column++)
+            {
+                ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(colors[(column * TileSize + box.Top)..(column * TileSize + box.LastRow + 1)]));
+            }
+        }
     }
 
     private void ReadLevel(in Level level, TileBox box, Span<Vector4> colors)
@@ -404,7 +411,7 @@ internal sealed class ImageSampler
             Part = GpuImage.UnpackRect(first, end);
             Filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
             (TileX, TileY) = ((ImageTile)(image.Flags >> 8 & 0xF), (ImageTile)(image.Flags >> 24 & 0xF));
-            HasExtendedRange = (image.Flags & 1u << 28) != 0;
+            HasExtendedRange = GpuImage.GetColors(image.Flags) == ImageColors.Extended;
 
             (_left, _top) = (left, top);
             _perColumn = Vector128.Create(image.Matrix.X, image.Matrix.Y, 0, 0);

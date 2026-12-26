@@ -296,7 +296,7 @@ internal sealed partial class CellPainter
     private void AddGlyph(int index, in CellItem item, ReadOnlySpan<CellPart> clip, in CellTarget target)
     {
         var (first, end) = GetColumns(item.Pixels);
-        var hasOneColor = item.Paint == 0 && target.HasPixelsOfFourBytes;
+        var hasOneColor = item.Paint == 0 && (item.HasSubpixels ? target.HasSubpixelsOfFourBytes : target.HasPixelsOfFourBytes);
         for (var column = first; column < end; column++)
         {
             if (!clip.IsEmpty && clip[column] != CellPart.All)

@@ -73,7 +73,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
 - [x] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
 - [x] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
-- [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
+- [x] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
 - [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU, is done: `VideoConverter`.
 - [ ] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 takes 1.20 ms on one thread, and 0.32 ms with vImage of macOS. The step finds out where the factor of four comes from, and takes the part that does not change the pixels.
@@ -184,6 +184,10 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | The primaries of BT.601 count as those of sRGB there, but are converted exactly. What sRGB does not have is cut off | They reach outside of it by less than 7 % of the light of a primary |
 | A color that goes through a curve or a matrix, or is multiplied by an alpha, has 16 bits until then | It is rounded to 8 bits only once |
 | The picture is a part of the planes. The filter of the color differences never reads a sample that belongs to no visible pixel | Decoders give 1920 × 1088 pixels for 1920 × 1080, with anything in the last rows |
+| The primaries belong to `BitmapFormat`, as `Rgba8DisplayP3`, and not to a property beside it | Code that compares two formats before it copies pixels is right without knowing of them |
+| Textures and smaller copies keep the numbers of Display P3. Both renderers convert a color after the filter, in the code for rare paints | The primaries only change by a matrix in linear light, so the order does not matter, and 8 bits are enough. The five scenes take the same number of instructions with a GPU, and at most 0.03 % more without |
+| A profile that differs from Display P3 only by its rounding counts as Display P3 | The numbers of the photos of phones stay as they are |
+| `Rgba8DisplayP3` can be a target without a GPU. A PNG names its primaries in `cICP`, and a JPEG is always written in sRGB | Each program reads such a JPEG with the right colors |
 
 ## Times
 

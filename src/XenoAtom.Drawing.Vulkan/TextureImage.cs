@@ -185,7 +185,7 @@ public sealed class TextureImage : ImageSource
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque && Fallback is not { IsOpaque: false };
 
     /// <inheritdoc />
-    internal override bool HasExtendedRange => _format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float;
+    internal override ImageColors Colors => _format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float ? ImageColors.Extended : ImageColors.Srgb;
 
     /// <summary>Gets the view of the application, or null if the image has the whole texture.</summary>
     internal TextureView? View => _view;

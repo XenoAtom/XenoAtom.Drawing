@@ -112,6 +112,11 @@ public sealed class IccTableTests
                     {
                         var (first, second) = (ColorReference.Read(expected, x, y), ColorReference.Read(result, x, y));
                         Assert.AreEqual(first[3], second[3]);
+                        if (format == BitmapFormat.Rgba8DisplayP3)
+                        {
+                            // A step of these numbers can be a larger one of sRGB.
+                            ((first[0], first[1], first[2]), (second[0], second[1], second[2])) = (ColorReference.ToDisplayP3(first[0], first[1], first[2]), ColorReference.ToDisplayP3(second[0], second[1], second[2]));
+                        }
                         for (var i = 0; i < 3; i++)
                         {
                             Assert.AreEqual(ColorReference.Encode(first[i]), ColorReference.Encode(second[i]), 1.01 / 255, $"{format}, {x}, {y}");
