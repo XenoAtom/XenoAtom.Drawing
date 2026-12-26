@@ -37,7 +37,7 @@ internal static class BmpDecoder
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
     public static RowSource CreateSource(BmpHeader header, BitmapDecodeOptions options)
     {
-        var profile = options.GetProfile(header.Profile, isGray: false);
+        var profile = options.GetProfile(header.Profile, ColorModel.Rgb);
         return header.Compression == BmpCompression.Runs ? new BmpRunSource(header, profile, options.AllowIncomplete) : new BmpRowSource(header, profile, options.AllowIncomplete);
     }
 }

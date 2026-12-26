@@ -77,7 +77,7 @@ internal sealed class PngHeader
     {
         get
         {
-            ColorProfile?[] profiles = [_cicpProfile, _iccProfile?.ForImage(ColorType is PngColorType.Gray or PngColorType.GrayAlpha), _srgbProfile, CreateGammaProfile()];
+            ColorProfile?[] profiles = [_cicpProfile, _iccProfile?.ForImage(ColorType is PngColorType.Gray or PngColorType.GrayAlpha ? ColorModel.Gray : ColorModel.Rgb), _srgbProfile, CreateGammaProfile()];
             return Array.Find(profiles, static profile => profile is { IsSupported: true }) ?? Array.Find(profiles, static profile => profile is not null) ?? ColorProfile.Srgb;
         }
     }

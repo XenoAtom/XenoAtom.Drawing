@@ -2,7 +2,7 @@
 
 What the libraries keep for the next frame, how much of it there can be, and when it goes.
 
-- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), and the lists for the strokes of a thread.
+- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only three things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, and the last [color profiles](image-files.md#colors) with tables.
 - **Every cache has a limit.** None of them can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call [`Trim`](#a-hidden-window).
 - **Later frames allocate nothing** if they need no more than the frames before, and if [your code creates nothing](performance.md) in them. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
@@ -40,6 +40,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
 | `RedrawHistory` | The last picture, or a copy of the last recorder | The size of the largest copy | With the object |
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
+| The process | The colors of ICC profiles with tables, as images had them | 4 profiles, with 1 to 2 MB for most of them and 8 MB at most | The one that was not used for the longest time, when there is another |
 | Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |
 | | Prepared gradients | 1,024 | After 120 frames without use |
 | | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | Lists with more than 1 MB get smaller after 120 frames that needed less than a quarter of it. A `BitmapRenderer` then frees everything that it keeps, as with `Trim` |

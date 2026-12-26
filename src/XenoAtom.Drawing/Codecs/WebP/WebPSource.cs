@@ -19,7 +19,7 @@ internal sealed class WebPSource : RowSource
     /// <summary>Creates the source for a file. <see cref="Start"/> has to follow.</summary>
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
     public WebPSource(WebPHeader header, BitmapDecodeOptions options)
-        : base(header.Size, header.HasAlpha ? RowLayout.Rgba8 : RowLayout.Rgbx8, options.GetProfile(header.Profile, isGray: false))
+        : base(header.Size, header.HasAlpha ? RowLayout.Rgba8 : RowLayout.Rgbx8, options.GetProfile(header.Profile, ColorModel.Rgb))
     {
         _options = options;
     }

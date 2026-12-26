@@ -9,19 +9,21 @@ namespace XenoAtom.Drawing;
 
 /// <summary>What the numbers of an image mean as colors. A file has a name for it or describes it. Without either, it is sRGB.</summary>
 /// <remarks>
-/// Decoding converts the colors to the primaries of sRGB, so a <see cref="Bitmap"/> has no profile. This is possible for gray with a curve, and
-/// for red, green and blue with a curve each and a matrix, such as Display P3 and Adobe RGB. Profiles that describe their colors by large
-/// tables, as those for printing with four inks do, are recognized but not converted: <see cref="IsSupported"/> is <c>false</c>.
+/// Decoding converts the colors to the primaries of sRGB, so a <see cref="Bitmap"/> has no profile. This is possible for gray with a curve, for
+/// red, green and blue with a curve each and a matrix, such as Display P3 and Adobe RGB, and for red, green and blue or four inks with tables, as
+/// profiles of printers and scanners have them. Others, such as those for more than four inks, are recognized but not converted:
+/// <see cref="IsSupported"/> is <c>false</c>.
 /// </remarks>
 [DebuggerDisplay("{Name}")]
 public sealed class ColorProfile
 {
-    // Three curves for colors, one for gray, none if the profile is not supported.
+    // Three curves for colors, one for gray, none if the profile has tables or is not supported.
     private readonly ToneCurve[] _curves;
 
-    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb)
+    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, IccTables? tables = null)
     {
         Name = name;
+        Tables = tables;
         ToSrgb = toSrgb is { IsCloseToIdentity: false } ? toSrgb : null;
         IsSrgb = curves.Length > 0 && ToSrgb is null && Array.TrueForAll(curves, static curve => curve == ToneCurve.Srgb || curve.IsCloseToSrgb());
 
@@ -39,7 +41,7 @@ public sealed class ColorProfile
     public string Name { get; }
 
     /// <summary>Gets whether the colors can be converted.</summary>
-    public bool IsSupported => _curves.Length > 0;
+    public bool IsSupported => _curves.Length > 0 || Tables is not null;
 
     /// <summary>
     /// Gets whether the profile is sRGB. A file rounds the numbers that describe it, which does not count, so the pixels of such an image stay
@@ -47,8 +49,11 @@ public sealed class ColorProfile
     /// </summary>
     public bool IsSrgb { get; }
 
-    /// <summary>Gets whether the profile is only for gray.</summary>
-    internal bool IsGray => _curves.Length == 1;
+    /// <summary>Gets the tables that describe the colors, or <c>null</c> if curves and a matrix do.</summary>
+    internal IccTables? Tables { get; }
+
+    /// <summary>Gets for which images the profile is.</summary>
+    internal ColorModel Model => Tables?.Model ?? (_curves.Length == 1 ? ColorModel.Gray : ColorModel.Rgb);
 
     /// <summary>Gets the matrix from the linear light of the profile to the one of sRGB, or <c>null</c> if it changes nothing.</summary>
     internal ColorSpaceMatrix? ToSrgb { get; }
@@ -63,9 +68,9 @@ public sealed class ColorProfile
     /// <param name="transfer">The number of the curve, such as 13 for sRGB, 8 for linear light, or 16 for PQ.</param>
     /// <returns>The profile. If it has another number, <see cref="IsSupported"/> is <c>false</c>.</returns>
     /// <remarks>
-    /// Supported are the primaries 1, 5, 6, 7, 9, 11 and 12, and the curves 1, 4, 5, 6, 8, 13, 14, 15 and 16. The curves of video (1, 6, 14 and
-    /// 15) are those of the reference display, a power of 2.4. White in PQ has 203 candelas per square meter, and brighter colors have
-    /// numbers above 1.
+    /// Supported are the primaries 1, 5, 6, 7, 9, 11 and 12, and the curves 1, 4, 5, 6, 8, 13, 14, 15, 16 and 18. The curves of video (1, 6, 14
+    /// and 15) are those of the reference display, a power of 2.4. White in PQ (16) has 203 candelas per square meter, and white in HLG (18) is at
+    /// 75 % of the signal, as in CSS. Brighter colors have numbers above 1.
     /// </remarks>
     public static ColorProfile FromCicp(int primaries, int transfer)
     {
@@ -87,6 +92,7 @@ public sealed class ColorProfile
             8 => (", linear", ToneCurve.Linear),
             13 => ("", ToneCurve.Srgb),
             16 => (", PQ", ToneCurve.PerceptualQuantizer),
+            18 => (", HLG", ToneCurve.HybridLogGamma),
             _ => (null, null),
         };
         var (primariesName, matrix) = space;
@@ -108,9 +114,20 @@ public sealed class ColorProfile
     internal static ColorProfile Create(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb)
         => toSrgb is { IsUsable: false } ? CreateUnsupported(name) : new(name, curves, toSrgb);
 
-    /// <summary>Gets the curve of a channel. All channels of a profile for gray have the same.</summary>
-    internal ToneCurve GetCurve(int channel) => _curves[IsGray ? 0 : channel];
+    /// <summary>Creates a profile that has tables.</summary>
+    internal static ColorProfile Create(string name, IccTables tables) => new(name, [], null, tables);
 
-    /// <summary>Gets the profile for an image. One for gray says nothing about colors, so it is not supported for them.</summary>
-    internal ColorProfile ForImage(bool isGrayImage) => IsGray && !isGrayImage ? CreateUnsupported($"{Name}, only for gray") : this;
+    /// <summary>Gets the curve of a channel, if the profile has no tables. All channels of a profile for gray have the same.</summary>
+    internal ToneCurve GetCurve(int channel) => _curves[_curves.Length == 1 ? 0 : channel];
+
+    /// <summary>
+    /// Gets the profile for an image. One for gray says nothing about colors, and one for inks nothing about other images, so they are not
+    /// supported for them.
+    /// </summary>
+    internal ColorProfile ForImage(ColorModel image) => Model switch
+    {
+        ColorModel.Gray when image != ColorModel.Gray => CreateUnsupported($"{Name}, only for gray"),
+        ColorModel.Cmyk when image != ColorModel.Cmyk => CreateUnsupported($"{Name}, only for four inks"),
+        _ => this,
+    };
 }

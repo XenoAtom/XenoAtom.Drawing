@@ -38,7 +38,7 @@ internal static class JpegDecoder
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
     public static RowSource CreateSource(JpegReader reader, ColorProfile profile, BitmapDecodeOptions options, BitmapOrientation orientation)
     {
-        profile = options.GetProfile(profile, reader.Colors == JpegColors.Gray);
+        profile = options.GetProfile(profile, reader.Colors.Model);
         var scale = GetScale(reader, options, orientation);
         return reader.HasSingleScan ? new JpegRowSource(reader, scale, profile, options.AllowIncomplete) : new JpegScansSource(reader, scale, profile, options.AllowIncomplete);
     }

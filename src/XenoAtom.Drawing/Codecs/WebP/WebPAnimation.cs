@@ -26,7 +26,7 @@ internal sealed class WebPAnimation : Animation
     /// <summary>Prepares the frames of a file whose size was checked.</summary>
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
     public WebPAnimation(WebPHeader header, BitmapDecodeOptions options)
-        : base(header.Size, BitmapOrientation.Normal, options.GetProfile(header.Profile, isGray: false), options)
+        : base(header.Size, BitmapOrientation.Normal, options.GetProfile(header.Profile, ColorModel.Rgb), options)
     {
         _header = header;
         _source = new(header, options);

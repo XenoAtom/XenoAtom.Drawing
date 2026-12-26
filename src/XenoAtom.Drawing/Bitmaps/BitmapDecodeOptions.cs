@@ -183,7 +183,7 @@ public sealed class BitmapDecodeOptions
         var rowLength = size.Width * layout.Channels;
         BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels), strideName);
 
-        var profile = GetProfile(info.Profile, info.IsGray);
+        var profile = GetProfile(info.Profile, info.IsGray ? ColorModel.Gray : ColorModel.Rgb);
         using var writer = new RowWriter(size, layout, IgnoreOrientation ? BitmapOrientation.Normal : info.Orientation, Format, profile);
         for (var y = 0; y < size.Height; y++)
         {
@@ -208,9 +208,9 @@ public sealed class BitmapDecodeOptions
 
     /// <summary>Gets the profile with which to convert an image: its own, or sRGB if that one is not supported and this does not matter.</summary>
     /// <exception cref="BitmapDecodeException">The profile is not supported, and this matters.</exception>
-    internal ColorProfile GetProfile(ColorProfile profile, bool isGray)
+    internal ColorProfile GetProfile(ColorProfile profile, ColorModel image)
     {
-        profile = profile.ForImage(isGray);
+        profile = profile.ForImage(image);
         if (profile.IsSupported)
         {
             return profile;

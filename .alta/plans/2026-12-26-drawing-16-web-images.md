@@ -72,7 +72,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
 - [x] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
 - [x] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
-- [ ] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
+- [x] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
 - [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
 - [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed: only the parts that are visible are uploaded, with the pixels around them, so no seam shows.
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
@@ -105,6 +105,9 @@ public sealed class ImageSlot : ImageSource
 | `MaxAnimationPixels` limits the pixels of all frames of an animation together, to 17 billion by default. No image of an animation can have more bytes than an array, 4 for each pixel | One call can need all frames before it, so a small file could take minutes |
 | The orientation in the EXIF data of a WebP is ignored | It comes after the pixels, and Chrome ignores it too |
 | The WebP files of [libwebp-test-data](https://chromium.googlesource.com/webm/libwebp-test-data) and 397 others, made by `cwebp` and `gif2webp` with many settings, were compared with libwebp 1.6.0 outside of the repository, at once and in parts. 528 of 529 give the same pixels, and the last one is that opaque pixel | The first ones have no license, so the tests have 60 files of our own photo |
+| The tables of a profile become one grid from its channels to sRGB: 33 to 65 points a side for RGB, 17 to 23 for CMYK. The last four grids are kept | A color takes 16 to 22 ns, whatever the profile has. A grid takes 12 to 21 ms, once |
+| If a profile has tables and a matrix, the tables count. The black point is not moved | The tables are the more exact ones. Skia, which Chrome uses, does not move it either |
+| Between the points, the grid is not exact where a color is nearly 0 in sRGB, because the curve is the steepest there. Beside lcms2 with its exact way, a CMYK profile of macOS differs by 0.19 of 255 in the mean, and 0.2 % of the colors by more than 2 | The grids of lcms2 itself, its default, differ by 0.21, and 0.8 % |
 
 ## Times
 
@@ -137,3 +140,5 @@ WebP beside Skia, which has libwebp, with the images of the first table. In part
 | Decode a WebP without loss, window | 2.55 | | 2.74 |
 
 With loss, we take twice the time of libwebp. The rest of its loops can follow: the filter over columns, and the average predictors.
+
+A JPEG with four inks and a CMYK profile, 2048 × 2048 pixels, takes 92 ms, and 131 ms with Skia. No pixel differs by more than 2 of 255. Without its profile, it takes 18 ms.

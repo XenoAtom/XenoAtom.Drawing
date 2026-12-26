@@ -50,7 +50,7 @@ internal static class PngDecoder
     /// <exception cref="BitmapDecodeException">The profile of the image is not supported.</exception>
     public static PngSource CreateSource(PngHeader header, BitmapDecodeOptions options)
     {
-        var profile = options.GetProfile(header.Profile, PngSamples.GetLayout(header).IsGray);
+        var profile = options.GetProfile(header.Profile, PngSamples.GetLayout(header).Model);
         return PngSource.Create(header, profile, options.AllowIncomplete);
     }
 

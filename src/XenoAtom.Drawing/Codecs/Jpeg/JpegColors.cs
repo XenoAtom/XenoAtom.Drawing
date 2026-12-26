@@ -20,3 +20,17 @@ internal enum JpegColors
     /// <summary>The first three inks as YCbCr, and black.</summary>
     Ycck,
 }
+
+internal static class JpegColorsExtensions
+{
+    extension(JpegColors colors)
+    {
+        /// <summary>Gets for what a profile has to be.</summary>
+        public ColorModel Model => colors switch
+        {
+            JpegColors.Gray => ColorModel.Gray,
+            JpegColors.YCbCr or JpegColors.Rgb => ColorModel.Rgb,
+            _ => ColorModel.Cmyk,
+        };
+    }
+}

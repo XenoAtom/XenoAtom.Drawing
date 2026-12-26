@@ -277,7 +277,7 @@ internal static class ColorKernels
 
     // The light that the eye sees: the second row of the matrix from the primaries of sRGB to XYZ.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static float GetLuminance(Vector128<float> color)
+    internal static float GetLuminance(Vector128<float> color)
         // A straight alpha is not part of the color. Even multiplying it by zero would carry a NaN into the result.
         => Vector128.Dot(color.WithElement(3, 0), Vector128.Create(0.21263901f, 0.71516868f, 0.07219232f, 0));
 

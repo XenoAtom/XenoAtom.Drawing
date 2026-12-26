@@ -129,7 +129,14 @@ internal sealed class RowWriter : RowSink, IDisposable
         {
             var colors = _colors.AsSpan(0, _width);
             _converter.Convert(_source.AsSpan(0, _width * _layout.BytesPerPixel), colors);
-            ColorKernels.Write(colors, _format, _alpha, row);
+            if (_converter.GivesEncodedColors)
+            {
+                ColorKernels.WriteEncoded(colors, _format, _alpha, row);
+            }
+            else
+            {
+                ColorKernels.Write(colors, _format, _alpha, row);
+            }
         }
         else
         {

@@ -14,6 +14,9 @@ internal enum RowLayout
 
     /// <summary>The fourth byte is always 255.</summary>
     Rgbx8,
+
+    /// <summary>Four inks, where 255 is no ink and 0 the full one. Only a profile for inks can convert them.</summary>
+    Cmyk8,
     Gray16,
     GrayAlpha16,
     Rgb16,
@@ -39,5 +42,7 @@ internal static class RowLayoutExtensions
         public bool HasAlpha => layout is RowLayout.GrayAlpha8 or RowLayout.Rgba8 or RowLayout.GrayAlpha16 or RowLayout.Rgba16;
 
         public bool IsGray => layout is RowLayout.Gray8 or RowLayout.GrayAlpha8 or RowLayout.Gray16 or RowLayout.GrayAlpha16;
+
+        public ColorModel Model => layout.IsGray ? ColorModel.Gray : layout == RowLayout.Cmyk8 ? ColorModel.Cmyk : ColorModel.Rgb;
     }
 }

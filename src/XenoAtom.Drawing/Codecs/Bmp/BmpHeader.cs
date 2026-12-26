@@ -260,7 +260,7 @@ internal sealed class BmpHeader
                 }
                 else if (position + length <= data.Length)
                 {
-                    Profile = ColorProfile.FromIcc(data.Slice((int)position, (int)length)).ForImage(isGrayImage: false);
+                    Profile = ColorProfile.FromIcc(data.Slice((int)position, (int)length)).ForImage(ColorModel.Rgb);
                 }
                 else if (!isComplete)
                 {

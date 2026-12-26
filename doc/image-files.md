@@ -125,13 +125,16 @@ What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`
 
 | Description | Supported |
 | :--- | :--- |
-| ICC profile | Red, green and blue with a matrix and curves, such as Display P3, Adobe RGB and ProPhoto RGB. Gray with a curve |
+| ICC profile, curves | Red, green and blue with a matrix, such as Display P3, Adobe RGB and ProPhoto RGB. Gray |
+| ICC profile, tables | Red, green and blue, or the four inks of a JPEG. They win over a matrix in the same profile |
 | `cICP`, primaries | sRGB (1), BT.470 BG (5), SMPTE 170M (6, 7), Rec. 2020 (9), DCI-P3 (11), Display P3 (12) |
-| `cICP`, curves | BT.1886 (1, 6, 14, 15), gamma 2.2 (4), gamma 2.8 (5), linear (8), sRGB (13), PQ (16) |
+| `cICP`, curves | BT.1886 (1, 6, 14, 15), gamma 2.2 (4), gamma 2.8 (5), linear (8), sRGB (13), PQ (16), HLG (18) |
 
-In PQ, white has 203 candelas per square meter, and brighter colors have numbers above 1.
+In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the signal, as in CSS. Brighter colors have numbers above 1.
 
-**Other profiles are refused**, such as those for printing, which describe four inks with tables. Their numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
+**Inks without a profile** are only estimated: each ink takes its part of the light away, and black takes it from all colors. With a profile, the image has the colors of the print. Paper without ink is white. A profile can have several tables: the one for photos is used (`A2B0`), or else the one that keeps the measured colors (`A2B1`).
+
+**Other profiles are refused**, such as one for gray in an image with colors. The numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
 
 ## Other formats
 
