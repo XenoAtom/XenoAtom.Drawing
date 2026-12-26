@@ -33,6 +33,12 @@ internal static class SceneStudy
             return;
         }
 
+        if (arguments is ["--scroll", .. var scrolledScenes])
+        {
+            ScrollStudy.Run(scrolledScenes);
+            return;
+        }
+
         if (arguments is ["--glyphs", .. var glyphArguments])
         {
             GlyphStudy.Run(glyphArguments);
@@ -74,7 +80,7 @@ internal static class SceneStudy
         {
             // Each renderer has a scene of its own.
             var items = SceneRenderer.CreateAll(device, [], name == scenes[0].Name ? Console.Error.WriteLine : _ => { }).Select(renderer => (Scene: Scene.CreateAll().First(scene => scene.Name == name), Renderer: renderer)).ToArray();
-            var results = Enum.GetValues<FrameKind>().Select(kind => Measure(items, kind)).ToArray();
+            var results = Enum.GetValues<FrameKind>().Select(kind => items[0].Scene.Kinds.Contains(kind) ? Measure(items, kind) : new string[items.Length]).ToArray();
             for (var i = 0; i < items.Length; i++)
             {
                 var (scene, renderer) = items[i];
@@ -87,20 +93,6 @@ internal static class SceneStudy
                 }
                 renderer.Dispose();
             }
-        }
-    }
-
-    /// <summary>Submits a frame in which all changed: the next one of a scene that moves by itself, and otherwise the same picture with another scale.</summary>
-    /// <param name="index">The number of the frame. After 250 frames, the same scales come again.</param>
-    public static void SubmitChanged(SceneRenderer renderer, Scene scene, object picture, int index)
-    {
-        if (scene is MovingShapesScene)
-        {
-            renderer.Submit(scene, new(index, 0));
-        }
-        else
-        {
-            renderer.Submit(picture, Matrix3x2F64.CreateScale(0.95 + index % 250 * 0.0002));
         }
     }
 
@@ -305,21 +297,7 @@ internal static class SceneStudy
                 for (var frame = 0; frame < frames; frame++)
                 {
                     var frameStart = Stopwatch.GetTimestamp();
-                    switch (kind)
-                    {
-                        case FrameKind.First:
-                            renderer.Submit(newPictures[frame], Matrix3x2F64.Identity);
-                            break;
-                        case FrameKind.Same:
-                            renderer.Submit(pictures[i], Matrix3x2F64.Identity);
-                            break;
-                        case FrameKind.Scroll:
-                            renderer.Submit(scene, new(0, frame * 7));
-                            break;
-                        default:
-                            SubmitChanged(renderer, scene, pictures[i], block * frames + frame);
-                            break;
-                    }
+                    renderer.Submit(scene, kind == FrameKind.First ? newPictures[frame] : pictures[i], kind, block * frames + frame);
                     submitTime += Stopwatch.GetTimestamp() - frameStart;
                 }
                 renderer.Wait();

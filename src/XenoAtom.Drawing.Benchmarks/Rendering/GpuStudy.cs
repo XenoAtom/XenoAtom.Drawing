@@ -81,30 +81,23 @@ internal static class GpuStudy
             var scene = name == NothingPart ? new NothingScene() : Scene.CreateAll().First(scene => scene.Name == name);
             return (Renderer: renderer, Scene: scene, Picture: Load(renderer, scene));
         }).ToArray();
-        var times = items.SelectMany(_ => Enum.GetValues<FrameKind>(), (item, kind) => (Item: item, Kind: kind, Cpu: new List<double>(), Gpu: new List<double>())).ToArray();
-        var index = 0;
+        var times = items.SelectMany(item => item.Scene.Kinds, (item, kind) => (Item: item, Kind: kind, Cpu: new FrameTimes(), Gpu: new FrameTimes())).ToArray();
         for (var block = request.IsQuick ? 1 : 0; block <= blocks; block++)
         {
             foreach (var ((renderer, scene, picture), kind, cpu, gpu) in times)
             {
-                var newPicture = picture;
+                var (newPicture, index) = (picture, block * 100); // All renderers begin with the same frame
                 Action prepare = kind == FrameKind.First ? () => newPicture = Load(renderer, scene) : () => { };
-                Action submit = kind switch
-                {
-                    FrameKind.First => () => renderer.Submit(newPicture, Matrix3x2F64.Identity),
-                    FrameKind.Same => () => renderer.Submit(picture, Matrix3x2F64.Identity),
-                    FrameKind.Scroll => () => renderer.Submit(scene, new(0, index++ % 250 * 7)),
-                    _ => () => SceneStudy.SubmitChanged(renderer, scene, picture, index++),
-                };
-                var (cpuTime, gpuTime) = request.IsQuick ? MeasureBlock(renderer, prepare, submit, 1, 0) : MeasureBlock(renderer, prepare, submit, 5, block == 0 ? warmUpTime : minTime);
+                Action submit = () => renderer.Submit(scene, newPicture, kind, index++);
+                var (cpuTimes, gpuTimes) = request.IsQuick ? MeasureBlock(renderer, prepare, submit, 1, 0) : MeasureBlock(renderer, prepare, submit, 5, block == 0 ? warmUpTime : minTime);
                 if (block > 0) // The first one gives all methods their final code
                 {
-                    cpu.Add(cpuTime);
-                    gpu.Add(gpuTime);
+                    cpu.Add(cpuTimes);
+                    gpu.Add(gpuTimes);
                 }
             }
         }
-        result.Scenes.AddRange(times.Select(time => new SceneTime(name, time.Item.Renderer.Name, time.Kind, Spread.Of(time.Cpu), Spread.Of(time.Gpu))));
+        result.Scenes.AddRange(times.Select(time => new SceneTime(name, time.Item.Renderer.Name, time.Kind, time.Cpu.Blocks, time.Gpu.Blocks, time.Cpu.High, time.Gpu.High)));
         if (name != NothingPart)
         {
             result.Pictures.AddRange(PictureStudy.Compare(name, [.. items.Select(item => (item.Renderer, item.Picture))], request.Images));
@@ -118,7 +111,7 @@ internal static class GpuStudy
     }
 
     // First frames without a pause, for the time of the processor. They also raise the clock of the GPU. Then the ones for the time of the GPU.
-    private static (double Cpu, double Gpu) MeasureBlock(SceneRenderer renderer, Action prepare, Action submit, int minFrames, double minTime)
+    private static (List<double> Cpu, List<double> Gpu) MeasureBlock(SceneRenderer renderer, Action prepare, Action submit, int minFrames, double minTime)
     {
         var (cpu, gpu) = (new List<double>(), new List<double>());
         var start = Stopwatch.GetTimestamp();
@@ -142,7 +135,24 @@ internal static class GpuStudy
             gpu.Add(renderer.MeasureGpuTime(submit));
         }
         while (gpu.Count < minFrames || Stopwatch.GetElapsedTime(start).TotalSeconds < minTime);
-        return (Spread.Of(cpu).Median, Spread.Of(gpu).Median);
+        return (cpu, gpu);
+    }
+
+    /// <summary>The times of the frames of one kind: the median of each block, and all of them.</summary>
+    private sealed class FrameTimes
+    {
+        private readonly List<double> _medians = [];
+        private readonly List<double> _frames = [];
+
+        public Spread Blocks => Spread.Of(_medians);
+
+        public double High => Spread.GetHigh(_frames);
+
+        public void Add(List<double> block)
+        {
+            _medians.Add(Spread.Of(block).Median);
+            _frames.AddRange(block);
+        }
     }
 
     /// <summary>What a frame costs that shows nothing.</summary>
@@ -166,4 +176,6 @@ internal static class GpuStudy
 /// <param name="Kind">What changed since the frame before.</param>
 /// <param name="Cpu">The time of the processor until the frame is submitted.</param>
 /// <param name="Gpu">The time of the GPU.</param>
-internal sealed record SceneTime(string Scene, string Renderer, FrameKind Kind, Spread Cpu, Spread Gpu);
+/// <param name="CpuHigh">The time of the processor that 95 % of the frames do not exceed.</param>
+/// <param name="GpuHigh">The time of the GPU that 95 % of the frames do not exceed.</param>
+internal sealed record SceneTime(string Scene, string Renderer, FrameKind Kind, Spread Cpu, Spread Gpu, double CpuHigh, double GpuHigh);

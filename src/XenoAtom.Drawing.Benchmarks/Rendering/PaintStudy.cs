@@ -257,7 +257,7 @@ internal static class PaintStudy
             {
                 Measure(name, recorder => recorder.DrawImage(bitmap, target, new ImageOptions { Opacity = alpha }), renderer =>
                 {
-                    var (image, paint) = (renderer.CreateImage(bitmap), new SKPaint { Color = SKColors.Black.WithAlpha((byte)Math.Round(alpha * 255)) });
+                    var (image, paint) = (renderer.Canvas.GetImage(bitmap), new SKPaint { Color = SKColors.Black.WithAlpha((byte)Math.Round(alpha * 255)) });
                     return canvas => canvas.DrawImage(image, new SKRect(0, 0, Scene.Width, Scene.Height), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear), paint);
                 });
             }

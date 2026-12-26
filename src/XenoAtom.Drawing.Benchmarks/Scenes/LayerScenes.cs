@@ -30,7 +30,7 @@ internal sealed class FadingRowsScene : Scene
     public override void Draw(SceneCanvas canvas, SceneFrame frame)
     {
         canvas.FillRect(new(0, 0, Width, Height), s_background, Matrix3x2F64.Identity);
-        var first = frame.Scroll / RowHeight;
+        var first = (int)(frame.Scroll / RowHeight);
         for (var i = first; i < first + 32; i++)
         {
             canvas.BeginLayer(0.3f + i % 8 * 0.08f);

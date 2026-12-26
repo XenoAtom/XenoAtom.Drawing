@@ -17,7 +17,7 @@
     <Compile Include="..\XenoAtom.Drawing.Tests\TestImages.cs" Link="TestImages.cs" />
 
     <!-- The scenes of the benchmarks, without what draws them with Skia. -->
-    <Compile Include="..\XenoAtom.Drawing.Benchmarks\Scenes\*.cs" Exclude="..\XenoAtom.Drawing.Benchmarks\Scenes\SkiaCanvas.cs" LinkBase="Scenes" />
+    <Compile Include="..\XenoAtom.Drawing.Benchmarks\Scenes\**\*.cs" Exclude="..\XenoAtom.Drawing.Benchmarks\Scenes\SkiaCanvas.cs" LinkBase="Scenes" />
   </ItemGroup>
 
   <ItemGroup>

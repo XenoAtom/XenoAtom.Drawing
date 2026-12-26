@@ -46,10 +46,10 @@ internal static class GpuReport
         {
             text.AddSection(3, "The scenes: the GPU");
             text.AddLine("Milliseconds for a frame, with the copies to its buffers.");
-            AddScenes(text, scenes, time => time.Gpu);
+            AddScenes(text, scenes, time => (time.Gpu, time.GpuHigh));
             text.AddSection(3, "The scenes: the processor");
             text.AddLine("Milliseconds until a frame is submitted.");
-            AddScenes(text, scenes, time => time.Cpu);
+            AddScenes(text, scenes, time => (time.Cpu, time.CpuHigh));
         }
 
         PictureDifference[] pictures = [.. results.SelectMany(result => result.Pictures)];
@@ -115,9 +115,10 @@ internal static class GpuReport
         }
     }
 
-    private static void AddScenes(MarkdownText text, SceneTime[] scenes, Func<SceneTime, Spread> getTime)
+    private static void AddScenes(MarkdownText text, SceneTime[] scenes, Func<SceneTime, (Spread Time, double High)> getTime)
     {
         text.AddLine();
+        var movingScenes = Scene.CreateAll().Where(scene => scene.MovesByItself).Select(scene => scene.Name).ToHashSet();
         string[] renderers = [.. scenes.Select(time => time.Renderer).Distinct()];
         text.AddHeader(["Scene", "Changed", .. renderers], labels: 2);
         foreach (var times in scenes.GroupBy(time => (time.Scene, time.Kind)).OrderBy(times => Array.FindIndex(scenes, time => time.Scene == times.Key.Scene)).ThenBy(times => GetOrder(times.Key.Kind)))
@@ -126,15 +127,23 @@ internal static class GpuReport
             {
                 FrameKind.Same => "nothing",
                 FrameKind.Scroll => "the place",
-                FrameKind.Changed => "all",
+                FrameKind.ScrollByParts => "the place, by parts of a pixel",
+                FrameKind.Changed => movingScenes.Contains(times.Key.Scene) ? "what moves" : "all",
                 _ => "first frame",
             };
-            text.AddLine($"| {times.Key.Scene} | {changed} | {string.Join(" | ", renderers.Select(name => times.FirstOrDefault(time => time.Renderer == name) is { } time ? getTime(time).ToString("F3") : ""))} |");
+            text.AddLine($"| {times.Key.Scene} | {changed} | {string.Join(" | ", renderers.Select(name => times.FirstOrDefault(time => time.Renderer == name) is { } time ? Format(time) : ""))} |");
         }
         foreach (var scene in Scene.CreateAll().Where(scene => scene.MissingInSkia is not null && scenes.Any(time => time.Scene == scene.Name)))
         {
             text.AddLine();
             text.AddLine($"**{scene.Name}:** {scene.MissingInSkia}, so it does less work than ours, and its time is no target.");
+        }
+
+        // One slow frame of many is seen while a page scrolls, and a median does not show it
+        string Format(SceneTime sceneTime)
+        {
+            var (time, high) = getTime(sceneTime);
+            return time.ToString("F3") + (sceneTime.Kind is FrameKind.Scroll or FrameKind.ScrollByParts ? string.Create(CultureInfo.InvariantCulture, $", 95 %: {high:F3}") : "");
         }
 
         // The first frame comes last, because all others are more frequent

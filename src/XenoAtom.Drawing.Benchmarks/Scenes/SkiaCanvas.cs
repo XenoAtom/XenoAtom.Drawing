@@ -1,6 +1,5 @@
 using System.Runtime.CompilerServices;
 using SkiaSharp;
-using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
 
 namespace XenoAtom.Drawing.Benchmarks.Scenes;
@@ -11,24 +10,32 @@ internal readonly partial struct SceneColor
     public SKColor Skia => new(Srgb.R, Srgb.G, Srgb.B, Srgb.A);
 }
 
-internal sealed partial class SceneFont
+/// <summary>Draws a scene with Skia. The paths, texts, images and gradients are converted once, and then belong to Skia too.</summary>
+/// <param name="createImage">Brings an opaque or premultiplied image to where Skia draws, or null to draw it from the memory of the processor.</param>
+internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : SceneCanvas, ITextTarget
 {
-    public readonly SKTypeface Skia = SKTypeface.FromFile(TestFonts.GetPath(name));
-}
+    private static readonly SKSamplingOptions s_smooth = new(SKFilterMode.Linear, SKMipmapMode.Linear);
+    private static readonly SKSamplingOptions s_sharp = new(SKFilterMode.Nearest);
+    private static readonly SKSamplingOptions s_cubic = new(SKCubicResampler.CatmullRom);
 
-/// <summary>Draws a scene with Skia. The paths are converted once, and then belong to Skia too.</summary>
-internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
-{
     private readonly ConditionalWeakTable<GeometryPath, SKPath> _paths = [];
     private readonly ConditionalWeakTable<GlyphRun, SKTextBlob> _texts = [];
+    private readonly ConditionalWeakTable<GlyphSource, SKTypeface> _typefaces = [];
+    private readonly ConditionalWeakTable<Bitmap, SKImage> _images = [];
+
+    // Skia may free an image of the GPU only while it does not draw, and the garbage collector does not ask. So these stay as long as this canvas. A page
+    // that is loaded again has new bitmaps with the same pixels, and gets the same image.
+    private readonly List<(Bitmap Bitmap, SKImage Image)> _sources = [];
+    private readonly ConditionalWeakTable<PaintSource, SKPaint> _paints = [];
     private readonly SKPaint _fill = new() { IsAntialias = true };
     private readonly SKPaint _stroke = new() { IsAntialias = true, IsStroke = true };
     private readonly SKPaint _roundStroke = new() { IsAntialias = true, IsStroke = true, StrokeJoin = SKStrokeJoin.Round, StrokeCap = SKStrokeCap.Round };
+    private readonly SKPaint _image = new() { IsAntialias = true };
     private readonly SKPaint _layer = new();
     private readonly Dictionary<double, SKPaint> _blurs = [];
-    private readonly Dictionary<(double Deviation, SKColor? Color), SKPaint> _filters = [];
+    private readonly Dictionary<(double Deviation, SKColor? Color, double Saturation), SKPaint> _filters = [];
     private SKMatrix _root = SKMatrix.Identity;
-    private SceneFont? _font;
+    private TextLayout? _layout;
 
     public SKCanvas Canvas { get; private set; } = null!;
 
@@ -51,6 +58,18 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         SetMatrix(matrix);
         _fill.Color = color.Skia;
         Canvas.DrawRoundRect(ToSkia(rect), (float)radius, (float)radius, _fill);
+    }
+
+    public override void FillRoundedRect(RectF64 rect, double radius, Gradient gradient, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.DrawRoundRect(ToSkia(rect), (float)radius, (float)radius, GetPaint(gradient));
+    }
+
+    public override void FillTiles(RectF64 rect, ImagePattern tiles, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.DrawRect(ToSkia(rect), GetPaint(tiles));
     }
 
     public override void DrawShadow(RectF64 rect, double radius, double deviation, in SceneColor color, in Matrix3x2F64 matrix)
@@ -95,6 +114,12 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         Canvas.DrawPath(GetPath(path), _fill);
     }
 
+    public override void Fill(GeometryPath path, Gradient gradient, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.DrawPath(GetPath(path), GetPaint(gradient));
+    }
+
     public override void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix)
     {
         SetMatrix(matrix);
@@ -103,10 +128,36 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         Canvas.DrawPath(GetPath(path), _roundStroke);
     }
 
-    public override void DrawText(TextLayout layout, SceneFont font, in Matrix3x2F64 matrix)
+    public override void Stroke(GeometryPath path, in Stroke stroke, in SceneColor color, in Matrix3x2F64 matrix)
     {
-        _font = font;
+        SetMatrix(matrix);
+        using var dashes = stroke.Dashes.IsEmpty ? null : SKPathEffect.CreateDash([.. stroke.Dashes.ToArray().Select(length => (float)length)], (float)stroke.DashOffset);
+        using var paint = new SKPaint
+        {
+            IsAntialias = true, IsStroke = true, Color = color.Skia, StrokeWidth = (float)stroke.Width, PathEffect = dashes,
+            StrokeCap = stroke.Cap switch { LineCap.Butt => SKStrokeCap.Butt, LineCap.Round => SKStrokeCap.Round, _ => SKStrokeCap.Square },
+            StrokeJoin = stroke.Join switch { LineJoin.Miter => SKStrokeJoin.Miter, LineJoin.Round => SKStrokeJoin.Round, _ => SKStrokeJoin.Bevel },
+        };
+        Canvas.DrawPath(GetPath(path), paint);
+    }
+
+    public override void DrawText(TextLayout layout, in Matrix3x2F64 matrix)
+    {
+        _layout = layout;
         layout.Draw(this, matrix);
+    }
+
+    public override void DrawText(TextLayout layout, Gradient gradient, in Matrix3x2F64 matrix)
+    {
+        _layout = layout;
+        SetMatrix(matrix);
+        foreach (ref readonly var run in layout.Runs)
+        {
+            if (run.Glyphs is { } glyphs)
+            {
+                Canvas.DrawText(GetText(glyphs), 0, 0, GetPaint(gradient));
+            }
+        }
     }
 
     void ITextTarget.FillRect(RectF64 rect, Color color, in Matrix3x2F64 transform) => FillRect(rect, (ColorRgba8)color, transform);
@@ -115,20 +166,19 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
     {
         SetMatrix(transform);
         _fill.Color = new SceneColor((ColorRgba8)color).Skia;
-        if (!_texts.TryGetValue(glyphs, out var text))
-        {
-            using var skiaFont = new SKFont(_font!.Skia, (float)glyphs.Size) { Subpixel = true, Hinting = SKFontHinting.None, Edging = SKFontEdging.Antialias, LinearMetrics = true, BaselineSnap = false };
-            using var builder = new SKTextBlobBuilder();
-            var buffer = builder.AllocatePositionedRun(skiaFont, glyphs.Count);
-            for (var i = 0; i < glyphs.Count; i++)
-            {
-                buffer.Glyphs[i] = (ushort)glyphs.Glyphs[i];
-                buffer.Positions[i] = ToSkia(glyphs.Positions[i]);
-            }
-            text = builder.Build()!;
-            _texts.Add(glyphs, text);
-        }
-        Canvas.DrawText(text, 0, 0, _fill);
+        Canvas.DrawText(GetText(glyphs), 0, 0, _fill);
+    }
+
+    public override void DrawImage(Bitmap image, RectF64 destination, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.DrawImage(GetImage(image), ToSkia(destination), s_smooth, _image);
+    }
+
+    public override void DrawSprite(Bitmap image, RectF64 source, RectF64 destination, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.DrawImage(GetImage(image), ToSkia(source), ToSkia(destination), s_sharp, _image);
     }
 
     public override void Draw(object picture, in Matrix3x2F64 matrix)
@@ -137,13 +187,11 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
         Canvas.DrawPicture((SKPicture)picture);
     }
 
-    public override void BeginClip(RectF64 rect, double radius)
-    {
-        Canvas.Save();
-        Canvas.SetMatrix(_root);
-        using var roundRect = new SKRoundRect(ToSkia(rect), (float)radius);
-        Canvas.ClipRoundRect(roundRect, SKClipOperation.Intersect, true);
-    }
+    public override void BeginClip(RectF64 rect, double radius) => BeginClip(rect, radius, SKClipOperation.Intersect, Matrix3x2F64.Identity);
+
+    public override void BeginClip(RectF64 rect, double radius, in Matrix3x2F64 matrix) => BeginClip(rect, radius, SKClipOperation.Intersect, matrix);
+
+    public override void BeginClipOut(RectF64 rect, double radius, in Matrix3x2F64 matrix) => BeginClip(rect, radius, SKClipOperation.Difference, matrix);
 
     public override void BeginClip(GeometryPath path, in Matrix3x2F64 matrix)
     {
@@ -156,43 +204,37 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
 
     public override void BeginLayer(float opacity, BlendMode mode)
     {
-        _layer.Color = SKColors.Black.WithAlpha((byte)Math.Round(opacity * 255));
-        _layer.BlendMode = mode switch
-        {
-            BlendMode.SourceOver => SKBlendMode.SrcOver,
-            BlendMode.DestinationIn => SKBlendMode.DstIn,
-            BlendMode.Multiply => SKBlendMode.Multiply,
-            BlendMode.Overlay => SKBlendMode.Overlay,
-            _ => throw new NotSupportedException($"No scene has used {mode} yet"),
-        };
+        SetLayer(opacity, mode);
         Canvas.SaveLayer(_layer);
+    }
+
+    public override void BeginLayer(RectF64 bounds, float opacity, BlendMode mode, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        SetLayer(opacity, mode);
+        Canvas.SaveLayer(ToSkia(bounds), _layer);
+    }
+
+    public override void BeginSaturatedLayer(RectF64 bounds, double saturation, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(matrix);
+        Canvas.SaveLayer(ToSkia(bounds), GetFilter(0, null, saturation));
     }
 
     public override void BeginBlurredLayer(double deviation, SceneColor? color)
     {
-        if (!_filters.TryGetValue((deviation, color?.Skia), out var filter))
-        {
-            var length = (float)deviation;
-            filter = new() { ImageFilter = color is { } value ? SKImageFilter.CreateDropShadowOnly(0, 0, length, length, value.Skia) : SKImageFilter.CreateBlur(length, length) };
-            _filters.Add((deviation, color?.Skia), filter);
-        }
-
         // Skia scales the blur with the matrix of the canvas.
         SetMatrix(Matrix3x2F64.Identity);
-        Canvas.SaveLayer(filter);
+        Canvas.SaveLayer(GetFilter(deviation, color?.Skia, 1));
     }
 
-    public override void DrawBackdrop(RectF64 rect, double radius, double deviation)
-    {
-        if (!_filters.TryGetValue((deviation, null), out var filter))
-        {
-            var length = (float)deviation;
-            _filters.Add((deviation, null), filter = new() { ImageFilter = SKImageFilter.CreateBlur(length, length) });
-        }
+    public override void DrawBackdrop(RectF64 rect, double radius, double deviation) => DrawBackdrop(rect, radius, deviation, 1);
 
+    public override void DrawBackdrop(RectF64 rect, double radius, double deviation, double saturation)
+    {
         // Skia scales the blur with the matrix of the canvas.
         BeginClip(rect, radius);
-        Canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = ToSkia(rect), Backdrop = filter.ImageFilter });
+        Canvas.SaveLayer(new SKCanvasSaveLayerRec { Bounds = ToSkia(rect), Backdrop = GetFilter(deviation, null, saturation).ImageFilter });
         Canvas.Restore();
         EndClip();
     }
@@ -213,6 +255,145 @@ internal sealed class SkiaCanvas : SceneCanvas, ITextTarget
     }
 
     private void SetMatrix(in Matrix3x2F64 matrix) => Canvas.SetMatrix(SKMatrix.Concat(_root, ToSkia(matrix)));
+
+    private void BeginClip(RectF64 rect, double radius, SKClipOperation operation, in Matrix3x2F64 matrix)
+    {
+        Canvas.Save();
+        SetMatrix(matrix);
+        using var roundRect = new SKRoundRect(ToSkia(rect), (float)radius);
+        Canvas.ClipRoundRect(roundRect, operation, true);
+    }
+
+    private void SetLayer(float opacity, BlendMode mode)
+    {
+        _layer.Color = SKColors.Black.WithAlpha((byte)Math.Round(opacity * 255));
+        _layer.BlendMode = mode switch
+        {
+            BlendMode.SourceOver => SKBlendMode.SrcOver,
+            BlendMode.DestinationIn => SKBlendMode.DstIn,
+            BlendMode.Plus => SKBlendMode.Plus,
+            BlendMode.Multiply => SKBlendMode.Multiply,
+            BlendMode.Overlay => SKBlendMode.Overlay,
+            _ => throw new NotSupportedException($"No scene has used {mode} yet"),
+        };
+    }
+
+    private SKPaint GetFilter(double deviation, SKColor? color, double saturation)
+    {
+        if (!_filters.TryGetValue((deviation, color, saturation), out var filter))
+        {
+            var length = (float)deviation;
+            var image = color is { } value ? SKImageFilter.CreateDropShadowOnly(0, 0, length, length, value) : length > 0 ? SKImageFilter.CreateBlur(length, length) : null;
+            if (saturation != 1)
+            {
+                // The numbers of the functions of CSS, https://drafts.csswg.org/filter-effects-1/#saturateEquivalent
+                var (more, less) = ((float)saturation, 1 - (float)saturation);
+                var (red, green, blue) = (0.213f * less, 0.715f * less, 0.072f * less);
+                image = SKImageFilter.CreateColorFilter(SKColorFilter.CreateColorMatrix([red + more, green, blue, 0, 0, red, green + more, blue, 0, 0, red, green, blue + more, 0, 0, 0, 0, 0, 1, 0]), image);
+            }
+            _filters.Add((deviation, color, saturation), filter = new() { ImageFilter = image });
+        }
+        return filter;
+    }
+
+    private SKTextBlob GetText(GlyphRun glyphs)
+    {
+        if (!_texts.TryGetValue(glyphs, out var text))
+        {
+            using var skiaFont = new SKFont(GetTypeface(glyphs), (float)glyphs.Size) { Subpixel = true, Hinting = SKFontHinting.None, Edging = SKFontEdging.Antialias, LinearMetrics = true, BaselineSnap = false };
+            using var builder = new SKTextBlobBuilder();
+            var buffer = builder.AllocatePositionedRun(skiaFont, glyphs.Count);
+            for (var i = 0; i < glyphs.Count; i++)
+            {
+                buffer.Glyphs[i] = (ushort)glyphs.Glyphs[i];
+                buffer.Positions[i] = ToSkia(glyphs.Positions[i]);
+            }
+            text = builder.Build()!;
+            _texts.Add(glyphs, text);
+        }
+        return text;
+    }
+
+    // The file and the axes of the font are in the run of the layout that is drawn.
+    private SKTypeface GetTypeface(GlyphRun glyphs)
+    {
+        if (!_typefaces.TryGetValue(glyphs.Source, out var typeface))
+        {
+            Font? font = null;
+            foreach (ref readonly var run in _layout!.Runs)
+            {
+                font = run.Glyphs == glyphs ? run.Font : font;
+            }
+            typeface = SKTypeface.FromFile(SceneFont.GetFile(font!.Face));
+            if (!font.Options.Variations.IsEmpty)
+            {
+                using var normal = typeface;
+                typeface = normal.Clone(font.Options.Variations.ToArray().Select(axis => new SKFontVariationPositionCoordinate { Axis = SKFourByteTag.Parse(axis.Tag.ToString()), Value = (float)axis.Value }).ToArray());
+            }
+            _typefaces.Add(glyphs.Source, typeface);
+        }
+        return typeface;
+    }
+
+    /// <summary>Gets the image of Skia for a bitmap. It belongs to this canvas.</summary>
+    public SKImage GetImage(Bitmap bitmap) => _images.GetValue(bitmap, bitmap =>
+    {
+        foreach (var source in _sources)
+        {
+            if (source.Bitmap.Size == bitmap.Size && source.Bitmap.Alpha == bitmap.Alpha && source.Bitmap.Pixels.SequenceEqual(bitmap.Pixels))
+            {
+                return source.Image;
+            }
+        }
+        var image = CreateImage(bitmap);
+        _sources.Add((bitmap, image));
+        return image;
+    });
+
+    private SKImage CreateImage(Bitmap bitmap)
+    {
+        // Skia mixes the numbers of sRGB, so they are multiplied by the alpha as they are.
+        var pixels = bitmap.Pixels.ToArray();
+        var isOpaque = bitmap.Alpha == BitmapAlpha.Opaque;
+        for (var i = 0; i < pixels.Length && !isOpaque; i += 4)
+        {
+            var alpha = pixels[i + 3];
+            (pixels[i], pixels[i + 1], pixels[i + 2]) = ((byte)((pixels[i] * alpha + 127) / 255), (byte)((pixels[i + 1] * alpha + 127) / 255), (byte)((pixels[i + 2] * alpha + 127) / 255));
+        }
+        var image = SKImage.FromPixelCopy(new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Rgba8888, isOpaque ? SKAlphaType.Opaque : SKAlphaType.Premul, SKColorSpace.CreateSrgb()), pixels, bitmap.Stride);
+        if (createImage is null)
+        {
+            return image;
+        }
+        using (image)
+        {
+            return createImage(image);
+        }
+    }
+
+    private SKPaint GetPaint(PaintSource source) => _paints.GetValue(source, source => new() { IsAntialias = true, Shader = CreateShader(source) });
+
+    private SKShader CreateShader(PaintSource source)
+    {
+        if (source is ImagePattern tiles)
+        {
+            return GetImage((Bitmap)tiles.Image).ToShader(GetMode(tiles.TileX), GetMode(tiles.TileY), tiles.Filter == ImageFilter.Cubic ? s_cubic : s_smooth, ToSkia(tiles.Transform));
+        }
+        var gradient = (Gradient)source;
+        var stops = gradient.Stops.ToArray();
+        SKColor[] colors = [.. stops.Select(stop => new SceneColor((ColorRgba8)stop.Color).Skia)];
+        float[] offsets = [.. stops.Select(stop => (float)stop.Offset)];
+        var (matrix, mode) = (ToSkia(gradient.Transform), gradient.Spread switch { GradientSpread.Repeat => SKShaderTileMode.Repeat, GradientSpread.Reflect => SKShaderTileMode.Mirror, _ => SKShaderTileMode.Clamp });
+        return gradient switch
+        {
+            LinearGradient linear => SKShader.CreateLinearGradient(ToSkia(linear.Start), ToSkia(linear.End), colors, offsets, mode, matrix),
+            RadialGradient radial => SKShader.CreateTwoPointConicalGradient(ToSkia(radial.StartCenter), (float)radial.StartRadius, ToSkia(radial.EndCenter), (float)radial.EndRadius, colors, offsets, mode, matrix),
+            SweepGradient sweep => SKShader.CreateSweepGradient(ToSkia(sweep.Center), colors, offsets, mode, (float)(sweep.StartAngle * 180 / Math.PI), (float)(sweep.EndAngle * 180 / Math.PI), matrix),
+            _ => throw new NotSupportedException($"No scene has used {source.GetType()} yet"),
+        };
+
+        static SKShaderTileMode GetMode(ImageTile tile) => tile switch { ImageTile.Repeat => SKShaderTileMode.Repeat, ImageTile.Mirror => SKShaderTileMode.Mirror, ImageTile.None => SKShaderTileMode.Decal, _ => SKShaderTileMode.Clamp };
+    }
 
     private SKPath GetPath(GeometryPath path) => _paths.GetValue(path, static path =>
     {

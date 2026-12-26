@@ -47,6 +47,23 @@ internal abstract class SceneRenderer : IDisposable
     /// <summary>Records a frame with a picture, and submits it.</summary>
     public abstract void Submit(object picture, in Matrix3x2F64 matrix);
 
+    /// <summary>Submits a frame of a kind.</summary>
+    /// <param name="scene">The scene, loaded with <see cref="Canvas"/>.</param>
+    /// <param name="picture">The picture of its first frame.</param>
+    /// <param name="kind">What changed since the frame before.</param>
+    /// <param name="index">The number of the frame.</param>
+    public void Submit(Scene scene, object picture, FrameKind kind, int index)
+    {
+        if (scene.TryGetFrame(kind, index, out var frame, out var matrix))
+        {
+            Submit(scene, frame);
+        }
+        else
+        {
+            Submit(picture, matrix);
+        }
+    }
+
     /// <summary>Waits until the GPU is done.</summary>
     public abstract void Wait();
 
