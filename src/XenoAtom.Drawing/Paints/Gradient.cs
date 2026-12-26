@@ -66,11 +66,16 @@ public abstract class Gradient : PaintSource
     /// This has nothing to do with how the finished color is blended. <see cref="ColorInterpolation.EncodedSrgb"/> gives what CSS, SVG and most
     /// programs for drawing show. In <see cref="ColorInterpolation.Linear"/> light, a gradient from black to white is bright very early.
     /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">It is set to something that is not a value of the enumeration.</exception>
     public ColorInterpolation Interpolation
     {
         get;
         init
         {
+            if (value is not (ColorInterpolation.Linear or ColorInterpolation.EncodedSrgb or ColorInterpolation.Oklab))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The interpolation is not a value of the enumeration.");
+            }
             field = value;
             SetValues();
         }

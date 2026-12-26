@@ -232,6 +232,13 @@ public sealed class PaintTests
     }
 
     [TestMethod]
+    [DataRow(-1)]
+    [DataRow(3)]
+    [DataRow(256)]
+    public void AGradient_RefusesASpaceThatDoesNotExist(int value)
+        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Interpolation = (ColorInterpolation)value });
+
+    [TestMethod]
     public void RecordingWithGradients_AllocatesNothing_OnceWarm()
     {
         var recorder = new PictureRecorder();
