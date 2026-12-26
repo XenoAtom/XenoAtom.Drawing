@@ -310,6 +310,54 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    public void Halve_GivesTheMeanOfWhatAPixelCovers()
+    {
+        // A row is made in parts of 512 new pixels.
+        var random = new Random(3);
+        foreach (var width in new[] { 1, 2, 3, 100, 1023, 1024, 1025, 1026, 1027, 2047, 2049, 3000 })
+        {
+            foreach (var height in new[] { 1, 2, 3, 6 })
+            {
+                var size = new Size32(width, height);
+                var numbers = new Half[4 * width * height];
+                foreach (ref var number in numbers.AsSpan())
+                {
+                    number = (Half)random.NextDouble();
+                }
+                var result = ImageShrinker.Halve(MemoryMarshal.AsBytes(numbers.AsSpan()), size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+                Assert.AreEqual(new(Math.Max(1, width / 2), Math.Max(1, height / 2)), result.Size);
+                for (var y = 0; y < result.Size.Height; y++)
+                {
+                    var row = MemoryMarshal.Cast<byte, Half>(result.GetRow(y));
+                    for (var i = 0; i < row.Length; i++)
+                    {
+                        var expected = 0.0;
+                        foreach (var (oldY, shareOfRow) in GetShares(y, height, result.Size.Height))
+                        {
+                            foreach (var (oldX, share) in GetShares(i / 4, width, result.Size.Width))
+                            {
+                                expected += shareOfRow * share * (double)numbers[(oldY * width + oldX) * 4 + i % 4];
+                            }
+                        }
+                        Assert.AreEqual(expected, (double)row[i], 0.0005, $"{size}, pixel {i / 4}, {y}");
+                    }
+                }
+            }
+        }
+
+        // The old pixels that a new one covers, and how much of it each of them is.
+        static IEnumerable<(int Index, double Share)> GetShares(int index, int oldCount, int newCount)
+        {
+            var length = (double)oldCount / newCount;
+            var (start, end) = (index * length, (index + 1) * length);
+            for (var i = (int)start; i < Math.Min(oldCount, end); i++)
+            {
+                yield return (i, Math.Max(0, Math.Min(i + 1, end) - Math.Max(i, start)) / length);
+            }
+        }
+    }
+
+    [TestMethod]
     public void AVeryWideImage_IsDrawnSmaller()
     {
         // No renderer has places for so many pixels in a row, so all of them begin with a smaller level.
