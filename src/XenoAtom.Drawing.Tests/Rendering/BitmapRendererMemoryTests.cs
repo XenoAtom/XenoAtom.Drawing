@@ -115,23 +115,51 @@ public sealed class BitmapRendererMemoryTests
     [DataRow(4)]
     public void Trim_LeavesNothingOfTheFrames(int maxThreads)
     {
-        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
-        var recorder = new PictureRecorder();
-        recorder.DrawImage(new WritableBitmap(new(1000, 1000), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new RectF64(0, 0, 300, 200));
-        var picture = recorder.Finish();
-        Render(renderer, picture);
-        renderer.Trim();
-        var heap = GC.GetTotalMemory(forceFullCollection: true);
+        // Other threads of the test host allocate and free memory too. So what a renderer has is what the heap loses when nobody has the renderer any more, and
+        // the middle one of some rounds counts.
+        var rounds = Enumerable.Range(0, 5).Select(_ => MeasureTrim(maxThreads)).ToArray();
+        Assert.IsGreaterThan(8 * ListUse.LargeSize, GetMedian(rounds.Select(round => round.Freed))); // The copy of the image alone has a half of it
+        Assert.IsLessThan(1 << 16, GetMedian(rounds.Select(round => round.Left)));
 
-        Render(renderer, picture);
-        RenderHuge(renderer, HugeFrame.EdgesInBlurredLayer);
+        static long GetMedian(IEnumerable<long> values) => values.Order().ElementAt(2);
+    }
+
+    /// <summary>Gets how much memory <see cref="BitmapRenderer.Trim"/> frees after a huge frame, and how much more the renderer then has than a new one.</summary>
+    private static (long Freed, long Left) MeasureTrim(int maxThreads)
+    {
+        // Code that the JIT has not optimized can keep the objects of its variables until it returns. So here, only the box has the renderer.
+        var renderer = new StrongBox<BitmapRenderer?>();
+        Create(renderer, maxThreads);
+        var sizeOfNew = Drop(renderer);
+
+        Create(renderer, maxThreads);
+        DrawImageAndHugeFrame(renderer);
         var used = GC.GetTotalMemory(forceFullCollection: true);
-        renderer.Trim();
-        var trimmed = GC.GetTotalMemory(forceFullCollection: true);
-        Assert.IsGreaterThan(8 * ListUse.LargeSize, used - trimmed); // The copy of the image alone has a half of it
-        Assert.IsLessThan(heap + (1 << 16), trimmed);
-        GC.KeepAlive(renderer);
-        GC.KeepAlive(picture);
+        Trim(renderer);
+        var freed = used - GC.GetTotalMemory(forceFullCollection: true);
+        return (freed, Drop(renderer) - sizeOfNew);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Create(StrongBox<BitmapRenderer?> box, int maxThreads) => box.Value = new(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void DrawImageAndHugeFrame(StrongBox<BitmapRenderer?> box)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(new WritableBitmap(new(1000, 1000), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new RectF64(0, 0, 300, 200));
+            Render(box.Value!, recorder.Finish());
+            RenderHuge(box.Value!, HugeFrame.EdgesInBlurredLayer);
+        }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static void Trim(StrongBox<BitmapRenderer?> box) => box.Value!.Trim();
+
+        static long Drop(StrongBox<BitmapRenderer?> box)
+        {
+            var before = GC.GetTotalMemory(forceFullCollection: true);
+            box.Value = null;
+            return before - GC.GetTotalMemory(forceFullCollection: true);
+        }
     }
 
     // Shapes, clips, layers, blurs, glyphs and an image that can change.
