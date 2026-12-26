@@ -73,6 +73,29 @@ public class PipelineSetTests
     }
 
     [TestMethod]
+    public void WithoutAChain_OnlyTheLastItemReplacesOthers()
+    {
+        var factory = new Factory();
+        using var set = new PipelineSet<Item>(factory.Create, 4, isChain: false);
+        factory.LetThrough(1);
+        factory.LetThrough(2);
+        Assert.IsNull(set.TryGet(2));
+        WaitForItem(2);
+        Assert.IsNull(set.TryGet(1)); // The next one cannot draw it
+        WaitForItem(1);
+        CollectionAssert.AreEqual(new[] { 2, 1 }, factory.Begun); // Nobody has asked for the last one
+
+        factory.LetThrough(3);
+        Assert.IsNull(set.TryGet(3));
+        WaitForItem(3);
+        Assert.AreEqual(3, set.TryGet(0)?.Index);
+        factory.LetThrough(0);
+        WaitForItem(0);
+
+        void WaitForItem(int index) => Assert.IsTrue(SpinWait.SpinUntil(() => set.TryGet(index)?.Index == index, s_timeout));
+    }
+
+    [TestMethod]
     public void GetExact_TakesNoLaterItem()
     {
         var factory = new Factory();

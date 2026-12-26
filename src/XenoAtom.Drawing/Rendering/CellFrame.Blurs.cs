@@ -248,9 +248,9 @@ internal sealed partial class CellFrame
             LacksMemory = true;
             return false;
         }
-        _paints.Paints.Add(Unsafe.BitCast<GpuFilter, GpuPaint>(new() { Flags = (uint)GpuPaintKind.FilteredLayer, Texture = (uint)Blurs.Count }));
+        _paints.Add(new GpuFilter { Flags = (uint)GpuPaintKind.FilteredLayer, Texture = (uint)Blurs.Count });
         Blurs.Add(new(_steps[0], surface));
-        AddPixels(new() { Kind = CellItemKind.Rect, Color = new(0, 0, 0, 1), Paint = _paints.Paints.Count }, pixels, Everything);
+        AddPixels(new() { Kind = CellItemKind.Rect, Color = new(0, 0, 0, 1), Paint = _paints.Paints.Length }, pixels, Everything);
         return true;
     }
 

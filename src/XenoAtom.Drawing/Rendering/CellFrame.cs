@@ -339,7 +339,7 @@ internal sealed partial class CellFrame
     private long ListSize => (long)Unsafe.SizeOf<CellItem>() * Items.Count + (long)Unsafe.SizeOf<CellShape>() * Shapes.Count + (long)Unsafe.SizeOf<RectF64>() * Rects.Count
         + (long)Unsafe.SizeOf<CellRowItem>() * RowItems.Count + (long)Unsafe.SizeOf<CellGlyphPlace>() * GlyphPlaces.Count + (long)Unsafe.SizeOf<CellClip>() * Clips.Count
         + (long)Unsafe.SizeOf<CellShape>() * ClipShapes.Count + (long)Unsafe.SizeOf<CellTileClip>() * TileClips.Count
-        + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Count + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count;
+        + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count;
 
     private void ClearItems()
     {

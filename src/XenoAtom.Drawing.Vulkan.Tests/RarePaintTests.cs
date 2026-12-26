@@ -1,0 +1,280 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Tests;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>
+/// The shaders for common paints have no code for the rare ones: <see cref="GpuPaint.IsRare"/>. So each paint must get a shader that knows it, also in the
+/// first frame, and looks the same in all of them.
+/// </summary>
+[TestClass]
+public sealed class RarePaintTests
+{
+    private const int Width = 96;
+    private const int Height = 64;
+
+    // FrameContent.AllPaints, whose shader draws everything but the effects
+    private const int AllPaints = 3;
+
+    private static readonly RectF64 s_rect = new(8, 4, 88, 60);
+    private static readonly Bitmap s_image = TestImages.CreateSmooth(new(1), new(40, 28), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+    private static readonly Bitmap s_largeImage = TestImages.CreateSmooth(new(2), new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+    private static readonly Bitmap s_brightImage = Bitmap.Create(new(9, 7), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, 0, static (pixels, _) =>
+    {
+        var numbers = MemoryMarshal.Cast<byte, Half>(pixels);
+        for (var i = 0; i < numbers.Length / 4; i++)
+        {
+            var color = new Vector4(i % 5 * 0.6f, i % 3 * 0.4f - 0.2f, 0.3f, 0.25f + i % 4 * 0.25f); // Brighter than white, and negative
+            for (var j = 0; j < 4; j++)
+            {
+                numbers[i * 4 + j] = (Half)color[j];
+            }
+        }
+    });
+
+    private static readonly GradientStop[] s_stops =
+    [
+        new(0, Colors.Red.WithAlpha(0.9f)), new(0.2, Colors.Gold.WithAlpha(0.4f)), new(0.5, Colors.Teal.WithAlpha(0.7f)), new(0.7, Colors.White.WithAlpha(0.2f)), new(1, Colors.Navy.WithAlpha(0.8f)),
+    ];
+
+    // Paints of all kinds. EachKindOfPaint_IsHere fails if one is missing.
+    private static readonly (string Name, bool IsRare, Action<PictureRecorder, double> Draw)[] s_paints =
+    [
+        ("Two colors", false, Fill(new LinearGradient(new(10, 0), new(80, 40), Colors.Red.WithAlpha(0.9f), Colors.Blue.WithAlpha(0.5f)))),
+        ("Stops", false, Fill(new LinearGradient(new(10, 0), new(80, 40), s_stops))),
+        ("One center", false, Fill(new RadialGradient(new(40, 30), 45, s_stops))),
+        ("Sweep", false, Fill(new SweepGradient(new(40, 30), s_stops))),
+        ("Two centers", true, Fill(new RadialGradient(new(30, 30), 5, new(50, 35), 40, s_stops))),
+        ("Repeated line", true, Fill(new LinearGradient(new(30, 0), new(50, 10), s_stops) { Spread = GradientSpread.Repeat })),
+        ("Reflected circle", true, Fill(new RadialGradient(new(40, 30), 12, s_stops) { Spread = GradientSpread.Reflect })),
+        ("Image with its size", false, (recorder, opacity) => recorder.DrawImage(s_image, RectF64.FromSize(20, 10, 40, 28), new() { Opacity = opacity })),
+        ("Enlarged image", false, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity })),
+        ("Reduced image", false, (recorder, opacity) => recorder.DrawImage(s_largeImage, s_rect, new() { Opacity = opacity })),
+        ("Nearest pixels", false, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Filter = ImageFilter.Nearest })),
+        ("Part of an image", false, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Source = new(5.5, 4, 22, 19) })),
+        ("Cubic image", true, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, Filter = ImageFilter.Cubic })),
+        ("Bright image", true, (recorder, opacity) => recorder.DrawImage(s_brightImage, s_rect, new() { Opacity = opacity })),
+        ("Nine parts", true, (recorder, opacity) => recorder.DrawImage(s_image, s_rect, new() { Opacity = opacity, NineSliceCenter = new(10, 8, 25, 20) })),
+        ("Pattern without tiles", false, Fill(new ImagePattern(s_image) { TileX = ImageTile.Clamp, TileY = ImageTile.Clamp, Transform = Matrix3x2F64.CreateTranslation(20.3, 10.6) })),
+        ("Repeated columns", true, Fill(new ImagePattern(s_image) { TileX = ImageTile.Repeat, TileY = ImageTile.Clamp, Transform = Matrix3x2F64.CreateScale(0.7) })),
+        ("Repeated rows", true, Fill(new ImagePattern(s_image) { TileX = ImageTile.Clamp, TileY = ImageTile.Repeat, Transform = Matrix3x2F64.CreateScale(0.7) })),
+        ("Mirrored columns", true, Fill(new ImagePattern(s_image) { TileX = ImageTile.Mirror, TileY = ImageTile.Clamp, Transform = Matrix3x2F64.CreateScale(0.7) })),
+        ("Mirrored rows", true, Fill(new ImagePattern(s_image) { TileX = ImageTile.Clamp, TileY = ImageTile.Mirror, Transform = Matrix3x2F64.CreateScale(0.7) })),
+        ("Nothing beside columns", true, Fill(new ImagePattern(s_image) { TileX = ImageTile.None, TileY = ImageTile.Clamp, Transform = Matrix3x2F64.CreateTranslation(20.3, 10.6) })),
+        ("Nothing beside rows", true, Fill(new ImagePattern(s_image) { TileX = ImageTile.Clamp, TileY = ImageTile.None, Transform = Matrix3x2F64.CreateTranslation(20.3, 10.6) })),
+        ("Layer", false, (recorder, opacity) => DrawLayer(recorder, new() { Opacity = opacity })),
+        ("Layer with a blur", false, (recorder, opacity) => DrawLayer(recorder, new() { Opacity = opacity, Blur = 3 })),
+        ("Shadow", false, (recorder, opacity) => recorder.DrawShadow(new(new RectF64(20, 15, 70, 45), 6), new Shadow { Color = Colors.Black.WithAlpha((float)opacity), Blur = 8 })),
+        ("Inner shadow", false, (recorder, opacity) => recorder.DrawShadow(new(new RectF64(20, 15, 70, 45), 6), new Shadow { Color = Colors.Black.WithAlpha((float)opacity), Blur = 8, IsInner = true })),
+    ];
+
+    [TestMethod]
+    public void EachKindOfPaint_IsHere()
+    {
+        var (kinds, spreads, tiles, filters) = (new HashSet<GpuPaintKind>(), new HashSet<GradientSpread>(), new HashSet<(ImageTile, bool)>(), new HashSet<GpuImageFilter>());
+        var builder = new FrameBuilder(new(new()));
+        foreach (var (name, isRare, draw) in s_paints)
+        {
+            builder.Build(Record(draw).Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+            Assert.AreNotEqual(0, builder.Paints.Paints.Length, name);
+            Assert.AreEqual(isRare, builder.Paints.HasRarePaints, name);
+            foreach (ref readonly var paint in builder.Paints.Paints)
+            {
+                var kind = (GpuPaintKind)(paint.Flags & 0xFF);
+                kinds.Add(kind);
+                if (kind == GpuPaintKind.Image)
+                {
+                    tiles.Add(((ImageTile)((paint.Flags >> 8) & 0xF), false));
+                    tiles.Add(((ImageTile)((paint.Flags >> 24) & 0xF), true));
+                    filters.Add((GpuImageFilter)((paint.Flags >> 20) & 0xF));
+                }
+                else if (kind < GpuPaintKind.Shadow)
+                {
+                    spreads.Add((GradientSpread)((paint.Flags >> 8) & 0xF));
+                }
+            }
+        }
+        CollectionAssert.IsSubsetOf(Enum.GetValues<GpuPaintKind>(), kinds.ToArray());
+        CollectionAssert.IsSubsetOf(Enum.GetValues<GradientSpread>(), spreads.ToArray());
+        CollectionAssert.IsSubsetOf(Enum.GetValues<ImageTile>().SelectMany(static tile => new[] { (tile, false), (tile, true) }).ToArray(), tiles.ToArray());
+        CollectionAssert.IsSubsetOf(Enum.GetValues<GpuImageFilter>(), filters.ToArray());
+
+        // A frame without rare paints after one that had some
+        builder.Build(Record(s_paints[0].Draw).Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+        Assert.IsFalse(builder.Paints.HasRarePaints);
+    }
+
+    [TestMethod]
+    public void WhatNobodyKnows_IsRare()
+    {
+        // Numbers that are not used yet: a kind, a spread, a tile and a filter
+        const uint Image = (uint)GpuPaintKind.Image;
+        foreach (var flags in (uint[])[0, 7, 100, 132, 255, (uint)GpuPaintKind.LinearStops | 7 << 8, (uint)GpuPaintKind.SweepStops | 9 << 8, Image | 9 << 8, Image | 9 << 24, Image | 9 << 20])
+        {
+            Assert.IsTrue(GpuPaint.IsRare(flags), flags.ToString("X"));
+        }
+
+        // The target is the same for all paints of a frame.
+        for (var target = 0u; target < 16; target++)
+        {
+            Assert.IsFalse(GpuPaint.IsRare(GpuPaint.CreateFlags(GpuPaintKind.CircleStops, GradientSpread.Pad, (GpuPaintTarget)target)));
+            Assert.IsFalse(GpuPaint.IsRare(GpuPaint.CreateFlags(GpuPaintKind.Image, GradientSpread.Pad, (GpuPaintTarget)target)));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear, false, false)]
+    [DataRow(BlendSpace.Linear, true, false)]
+    [DataRow(BlendSpace.Linear, false, true)]
+    [DataRow(BlendSpace.EncodedSrgb, false, false)]
+    [DataRow(BlendSpace.EncodedSrgb, true, false)]
+    [DataRow(BlendSpace.EncodedSrgb, false, true)]
+    public void EachPaint_LooksTheSameInItsShader(BlendSpace space, bool hasDepth, bool isArea)
+    {
+        // One renderer has exactly the pipelines that a frame asks for, and the other one those for all paints. Then each rare paint is beside a common one.
+        using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R16_G16_B16_A16_UNorm);
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.WaitsForAreas, renderer.MinAreaPixels) = (true, isArea ? 1 : long.MaxValue);
+        using var rentedReference = RentReference(out var reference);
+        var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
+        for (var i = 0; i < s_paints.Length; i++)
+        {
+            Check(target, renderer, reference, options, s_paints[i].Name, Record(s_paints[i].Draw));
+        }
+        for (var i = 0; i < s_paints.Length; i++)
+        {
+            if (s_paints[i].IsRare)
+            {
+                var other = i * 5 % s_paints.Length;
+                Check(target, renderer, reference, options, $"{s_paints[i].Name}, then {s_paints[other].Name}", Record(s_paints[i].Draw, s_paints[other].Draw));
+                Check(target, renderer, reference, options, $"{s_paints[other].Name}, then {s_paints[i].Name}", Record(s_paints[other].Draw, s_paints[i].Draw));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear, false)]
+    [DataRow(BlendSpace.Linear, true)]
+    [DataRow(BlendSpace.EncodedSrgb, false)]
+    [DataRow(BlendSpace.EncodedSrgb, true)]
+    public void RarePaint_IsRightInTheFirstFrames(BlendSpace space, bool isArea)
+    {
+        // No frame waits for the pipeline of an area. Until it is there, the one for all shapes of the frame draws it, so this one must know the paint too.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_UNorm);
+        using var rentedReference = RentReference(out var reference);
+        var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
+        foreach (var (name, isRare, draw) in s_paints)
+        {
+            if (!isRare)
+            {
+                continue;
+            }
+            using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = isArea ? 1 : long.MaxValue }; // One without pipelines
+            Check(target, renderer, reference, options, $"{name}, first frame", Record(draw));
+            Check(target, renderer, reference, options, $"{name}, second frame", Record(draw, s_paints[0].Draw));
+        }
+
+        // The first rare paint comes after frames without one, whose pipelines do not know it.
+        using var other = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = isArea ? 1 : long.MaxValue };
+        Check(target, other, reference, options, "Common paint", Record(s_paints[0].Draw));
+        foreach (var (name, isRare, draw) in s_paints)
+        {
+            if (isRare)
+            {
+                Check(target, other, reference, options, $"{name}, after a common paint", Record(draw));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void SeamlessLayer_KnowsRarePaints(BlendSpace space)
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_UNorm);
+        using var rented = RendererPool.Rent(out var renderer);
+        using var rentedReference = RentReference(out var reference);
+        var options = new RenderOptions { BlendSpace = space, Background = Colors.LightGray };
+        foreach (var (name, _, draw) in s_paints)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                draw(recorder, 0.8);
+                recorder.FillEllipse(new(30, 20, 60.5, 50.5), Colors.Orange.WithAlpha(0.5f));
+            }
+            Check(target, renderer, reference, options, name, recorder);
+        }
+    }
+
+    [TestMethod]
+    public void BothKindsOfNumbers_CanTakeTurns()
+    {
+        // The same target gets linear light in one frame and the numbers of sRGB in the next one, whose pipelines are others.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var rented = RendererPool.Rent(out var renderer);
+        (renderer.WaitsForAreas, renderer.MinAreaPixels) = (true, 1);
+        using var rentedReference = RentReference(out var reference);
+        for (var i = 0; i < 2 * s_paints.Length; i++)
+        {
+            foreach (var isSeamless in (bool[])[false, true])
+            {
+                var recorder = new PictureRecorder();
+                using (isSeamless ? recorder.Layer(new LayerOptions { IsSeamless = true }) : default)
+                {
+                    s_paints[i / 2].Draw(recorder, 0.6);
+                }
+                Check(target, renderer, reference, new() { BlendSpace = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb }, s_paints[i / 2].Name, recorder);
+            }
+        }
+    }
+
+    // Draws everything with the shader for all paints, and nothing as a large area.
+    private static RendererPool.Rented RentReference(out VulkanRenderer renderer)
+    {
+        var rented = RendererPool.Rent(out renderer);
+        (renderer.MinContent, renderer.MinAreaPixels) = (AllPaints, long.MaxValue);
+        return rented;
+    }
+
+    private static Action<PictureRecorder, double> Fill(Paint paint) => (recorder, opacity) => recorder.FillRect(s_rect, paint.MultiplyOpacity((float)opacity));
+
+    private static void DrawLayer(PictureRecorder recorder, LayerOptions options)
+    {
+        using var layer = recorder.Layer(options);
+        recorder.FillRect(new(20, 10, 60, 40), Colors.Red);
+        recorder.FillRect(new(40, 20, 80, 55), Colors.Teal.WithAlpha(0.6f));
+    }
+
+    // Each one as it is, which can be opaque, and transparent.
+    private static PictureRecorder Record(params ReadOnlySpan<Action<PictureRecorder, double>> draws)
+    {
+        var recorder = new PictureRecorder();
+        foreach (var draw in draws)
+        {
+            draw(recorder, 1);
+            draw(recorder, 0.6);
+        }
+        return recorder;
+    }
+
+    private static void Check(GpuTarget target, VulkanRenderer renderer, VulkanRenderer reference, RenderOptions options, string name, PictureRecorder recorder)
+    {
+        var expected = Draw(reference);
+        var actual = Draw(renderer);
+        var isVisible = false;
+        for (var i = 0; i < expected.Length; i++)
+        {
+            isVisible |= expected[i] != expected[0];
+            var error = Vector4.Abs(expected[i] - actual[i]);
+            Assert.IsLessThanOrEqualTo(1e-3f, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"{name}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+        }
+        Assert.IsTrue(isVisible, name);
+
+        Vector4[] Draw(VulkanRenderer renderer) => target.Framebuffer.ColorTargets[0].Target.Format == PixelFormat.R16_G16_B16_A16_Float
+            ? [.. target.Draw<(Half X, Half Y, Half Z, Half W)>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)).Select(static pixel => new Vector4((float)pixel.X, (float)pixel.Y, (float)pixel.Z, (float)pixel.W))]
+            : [.. target.Draw<(ushort X, ushort Y, ushort Z, ushort W)>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)).Select(static pixel => new Vector4(pixel.X, pixel.Y, pixel.Z, pixel.W) / ushort.MaxValue)];
+    }
+}

@@ -40,13 +40,13 @@ internal sealed partial class CellFrame
             return AddImagePaints([ImagePaints.Create(content, command, transform, image, _paints.Target)], index);
         }
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Count, paints);
+        ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
         return AddImagePaints(paints, index);
     }
 
     private int AddImagePaints(Span<GpuPaint> paints, int image)
     {
-        var first = _paints.Paints.Count;
+        var first = _paints.Paints.Length;
         foreach (ref var paint in paints)
         {
             // An image in nine parts also has a paint that says where they are, and maybe some without pixels.
@@ -56,7 +56,7 @@ internal sealed partial class CellFrame
                 part.Texture = (uint)image;
                 _images[image].Prepare((int)part.Level + (part.NextShare > 0 ? 1 : 0));
             }
-            _paints.Paints.Add(paint);
+            _paints.Add(paint);
         }
         return first;
     }

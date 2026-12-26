@@ -31,6 +31,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
     private readonly int _maxStops = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
     private bool _hasNoPlace;
+    private UnsafeList<GpuPaint> _paints = new();
     private UnsafeDictionary<GradientKey, int> _firstStops = new();
     private readonly GradientPiecesCache _pieces = new();
 
@@ -40,17 +41,20 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     /// <summary>Gets whether there is a gradient. A shadow is none.</summary>
     public bool HasGradients { get; private set; }
 
-    /// <summary>What the shaders read.</summary>
-    public UnsafeList<GpuPaint> Paints = new();
+    /// <summary>Gets whether there is a paint that only the shader for all paints knows: <see cref="GpuPaint.IsRare"/>.</summary>
+    public bool HasRarePaints { get; private set; }
+
+    /// <summary>Gets what the shaders read. Only <see cref="Add(in GpuPaint)"/> adds to it.</summary>
+    public Span<GpuPaint> Paints => _paints.AsSpan();
 
     /// <summary>The <see cref="GradientPieces"/> of the gradients, and the numbers of shadows and filters.</summary>
     public UnsafeList<GpuGradientStop> Stops = new();
 
     /// <summary>Gets whether there is no place for another paint.</summary>
-    public bool IsFull => _hasNoPlace || Paints.Count >= _maxCount;
+    public bool IsFull => _hasNoPlace || _paints.Count >= _maxCount;
 
     /// <summary>Gets whether there is a place for an image in nine parts.</summary>
-    public bool HasPlaceForParts => Paints.Count <= _maxCount - PaintsOfParts;
+    public bool HasPlaceForParts => _paints.Count <= _maxCount - PaintsOfParts;
 
     /// <summary>Starts a frame.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
@@ -58,12 +62,12 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     public void Begin(bool isEncoded, bool isClipped, int bits)
     {
-        Paints.Clear();
+        _paints.Clear();
         Stops.Clear();
         _firstStops.Clear();
         _pieces.BeginFrame();
         _hasNoPlace = false;
-        HasGradients = false;
+        (HasGradients, HasRarePaints) = (false, false);
         _firstTaps.Clear();
         Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
@@ -86,12 +90,16 @@ internal sealed partial class PaintTable(uint maxBufferSize)
             SweepGradient gradient => Create(gradient, matrix),
             _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
         };
-        if (_hasNoPlace)
-        {
-            return -1;
-        }
-        Paints.Add(paint);
-        return Paints.Count - 1;
+        return _hasNoPlace ? -1 : Add(paint);
+    }
+
+    /// <summary>Adds a paint, or an image, a layer or a filter in the form of one.</summary>
+    /// <returns>Its index.</returns>
+    public int Add(in GpuPaint paint)
+    {
+        HasRarePaints |= GpuPaint.IsRare(paint.Flags);
+        _paints.AddByRef(paint);
+        return _paints.Count - 1;
     }
 
     /// <summary>Adds the shadow of a rounded rectangle.</summary>
@@ -109,18 +117,18 @@ internal sealed partial class PaintTable(uint maxBufferSize)
             _hasNoPlace = true;
             return -1;
         }
-        Paints.Add(new()
+        var firstStop = (uint)Stops.Count;
+        Stops.Add(new(radiusX, 0));
+        Stops.Add(new(radiusY, 0));
+        return Add(new GpuPaint
         {
             Matrix = new((float)toPaint.M11, (float)toPaint.M12, (float)toPaint.M21, (float)toPaint.M22),
             Offset = new((float)toPaint.M31, (float)toPaint.M32),
             Flags = GpuPaint.CreateFlags(kind, GradientSpread.Pad, Target),
-            FirstStop = (uint)Stops.Count,
+            FirstStop = firstStop,
             Start = color,
             End = new(halfSize, 0, 0),
         });
-        Stops.Add(new(radiusX, 0));
-        Stops.Add(new(radiusY, 0));
-        return Paints.Count - 1;
     }
 
     private GpuPaint Create(LinearGradient gradient, in Matrix3x2F64 matrix)

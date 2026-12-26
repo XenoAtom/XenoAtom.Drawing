@@ -98,10 +98,15 @@ int GetTiledPixel(int index, int first, int end, int size, uint tile)
     return tile == TileNone && (index < 0 || index >= size) ? -1 : clamp(index, first, end - 1);
 }
 
+// Whether something else than its last pixels is outside of an image.
+bool HasTiles(Image image)
+{
+    return HasRarePaints && (image.Flags & TileMask) != 0;
+}
+
 vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
 {
-    // Almost every image. Without its own way, they took 3 to 19 % longer on the GPU.
-    if ((image.Flags & TileMask) == 0)
+    if (!HasTiles(image))
     {
         return texelFetch(TEXTURE(image.Texture), level.Place + clamp(pixel, level.First, level.End - 1), level.Number);
     }
@@ -123,7 +128,7 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
 
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote.
-    if ((image.Flags & TileMask) == 0 && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
+    if (!HasTiles(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
     {
         return textureLod(TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
     }
@@ -178,7 +183,7 @@ vec4 ReadImage(Image image, vec2 pixel)
         // A place between two pixels belongs to the second one, also if the matrix is not exact.
         return ReadPixel(image, GetImageLevel(image, false), ivec2(floor(place + 1.0 / 1024)));
     }
-    if (filterKind == FilterCubic)
+    if (HasRarePaints && filterKind == FilterCubic)
     {
         return ReadCubic(image, place);
     }

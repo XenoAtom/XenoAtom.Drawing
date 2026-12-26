@@ -51,11 +51,23 @@ const uint MaxComparedPieces = 8; // More have a table
 const uint CellsOfTable = 256;
 const uint VectorsOfTable = 66;
 
-// What the target gets for a color in linear light. Both are multiplied by the alpha.
+// Whether the draws can have a rare paint: GpuPaint.IsRare. The code for these made all others slower: an area with an image took 80 % longer with it.
+layout(constant_id = 4) const bool HasRarePaints = true;
+
+// What the numbers of the target are, if the pipeline knows it: 0 for linear light, and 1 for those of sRGB. With 2, each paint says it.
+layout(constant_id = 5) const uint KnownTarget = 2;
+
+bool IsEncoded(uint target)
+{
+    return KnownTarget == 2 ? (target & TargetEncoded) != 0 : KnownTarget == 1;
+}
+
+// What the target gets for the color of an image in linear light. Both are multiplied by the alpha.
 vec4 ToTarget(vec4 color, uint flags)
 {
+    // Only an image with an extended range, which is rare, has colors to cut off.
     uint target = flags >> 16;
-    bool isEncoded = (target & TargetEncoded) != 0, isClipped = (target & TargetClipped) != 0;
+    bool isEncoded = IsEncoded(target), isClipped = HasRarePaints && (target & TargetClipped) != 0;
     if (!isEncoded && !isClipped)
     {
         return color;
@@ -89,7 +101,7 @@ float GetPattern(uvec2 pixel)
 vec4 GetSteps(vec4 color, uint target)
 {
     // The steps are equal for the numbers of sRGB. In light, a step is the derivative of Decode. This formula is less than 2 % wrong: GradientPieces.GetStep.
-    if ((target & TargetEncoded) != 0)
+    if (IsEncoded(target))
     {
         return vec4(1, 1, 1, 0);
     }
@@ -223,7 +235,7 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     {
         place = length(clamp(position, -1e15, 1e15)) * paint.Start.x + paint.Start.y;
     }
-    else if (kind == PaintRadialStops)
+    else if (HasRarePaints && kind == PaintRadialStops)
     {
         if (!GetPlaceBetweenCircles(position, paint.Start, place))
         {
@@ -234,7 +246,7 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     {
         place = GetTurns(position) * paint.Start.x + paint.Start.y;
     }
-    uint spread = (paint.Flags >> 8) & 0xFu, target = paint.Flags >> 16;
+    uint spread = HasRarePaints ? (paint.Flags >> 8) & 0xFu : SpreadPad, target = paint.Flags >> 16;
 
     // Two stops at the start are a hard change there, which a place before it must not see.
     place = spread == SpreadPad ? place : GetPlaceInGradient(place, spread);
@@ -266,6 +278,9 @@ vec4 GetColorOfShadow(Paint paint, uint kind, vec2 pixel, float opacity)
 // Whether a paint of the frame is not one color. Without this constant, all other pixels would take 1 to 5 % longer.
 layout(constant_id = 0) const bool HasPaints = true;
 
+// The kind of all paints of a draw call, if the pipeline is only for this one, or 0.
+layout(constant_id = 6) const uint KnownKind = 0;
+
 #ifdef HAS_IMAGES
 #include "Image.glsl"
 #include "Filter.glsl"
@@ -280,7 +295,7 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
     {
         return texelFetch(TEXTURE(Images[index].Texture), ivec2(gl_FragCoord.xy + Images[index].Offset), 0);
     }
-    if (kind == PaintImageInParts)
+    if (HasRarePaints && kind == PaintImageInParts)
     {
         // The part in which the middle of the pixel is.
         Paint parts = Paints[index];
@@ -305,7 +320,7 @@ vec4 GetColor(vec4 color)
     {
         return color;
     }
-    uint index = uint(color.x), kind = Paints[index].Flags & 0xFFu;
+    uint index = uint(color.x), kind = KnownKind != 0 ? KnownKind : Paints[index].Flags & 0xFFu;
     vec2 pixel = gl_FragCoord.xy - color.yz; // In the page of a layer, the target is somewhere else
 #ifdef HAS_IMAGES
     if (kind >= PaintImage)

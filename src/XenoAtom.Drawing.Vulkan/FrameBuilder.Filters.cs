@@ -236,6 +236,7 @@ internal sealed partial class FrameBuilder
             Scale = new(scaleX, scaleY),
             Offset = new(wayBefore.Width - way.Width * scaleX, wayBefore.Height - way.Height * scaleY),
             Limits = new(limits.Left + border, limits.Top + border, limits.Right - border, limits.Bottom - border),
+            Flags = (uint)GpuPaintKind.FilteredLayer,
         };
     }
 

@@ -350,7 +350,7 @@ public sealed class ShadowRenderingTests
         for (var i = 0; i < 2; i++)
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 100, 100), hasDepth: true);
-            Assert.AreEqual((32, 64, 32), (builder.Paints.Paints.Count, builder.Paints.Stops.Count, builder.Draws.Count)); // 64 bytes for a paint, 32 for a stop
+            Assert.AreEqual((32, 64, 32), (builder.Paints.Paints.Length, builder.Paints.Stops.Count, builder.Draws.Count)); // 64 bytes for a paint, 32 for a stop
         }
     }
 

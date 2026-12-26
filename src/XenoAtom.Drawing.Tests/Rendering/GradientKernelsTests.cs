@@ -37,7 +37,7 @@ public sealed class GradientKernelsTests
             var length = Math.Pow(2, random.Next(1, 12));
             var index = paints.Add(gradient, Matrix3x2F64.CreateScale(length));
             Assert.AreEqual(0, index);
-            ref readonly var paint = ref paints.Paints.UnsafeGetRefAt(index);
+            ref readonly var paint = ref paints.Paints[index];
             var pieces = paints.GetPieces(gradient);
             var opacity = i % 3 == 0 ? (float)random.Next(0, 1) : 1;
             int left = (int)(random.Next(-0.3, 0.3) * length) * 4, top = (int)(random.Next(-0.3, 0.3) * length) * 4;

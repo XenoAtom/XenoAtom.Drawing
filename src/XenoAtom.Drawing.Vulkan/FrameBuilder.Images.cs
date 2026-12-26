@@ -33,7 +33,7 @@ internal sealed partial class FrameBuilder
         {
             for (var i = 0; i < use.PaintCount; i++)
             {
-                AsImage(ref Paints.Paints.UnsafeGetRefAt(use.Paint + i)).Texture = (uint)use.Slot;
+                AsImage(ref Paints.Paints[use.Paint + i]).Texture = (uint)use.Slot;
             }
         }
     }
@@ -75,7 +75,7 @@ internal sealed partial class FrameBuilder
             return Add(image, [ImagePaints.Create(content, command, transform, image.GetPlace(), Paints.Target)]);
         }
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image.GetPlace(), Paints.Target, Paints.Paints.Count, paints);
+        ImagePaints.CreateParts(content, command, transform, image.GetPlace(), Paints.Target, Paints.Paints.Length, paints);
         return Add(image, paints);
     }
 
@@ -83,10 +83,10 @@ internal sealed partial class FrameBuilder
     private int Add(in CachedImage image, ReadOnlySpan<GpuPaint> paints)
     {
         var firstImage = paints.Length == PaintTable.PaintsOfParts ? 1 : 0; // The one before the parts has no texture
-        var index = Paints.Paints.Count;
+        var index = Paints.Paints.Length;
         foreach (ref readonly var paint in paints)
         {
-            Paints.Paints.AddByRef(paint);
+            Paints.Add(paint);
         }
         Images.Add(Draws.Count, image.Page!, index + firstImage, paints.Length - firstImage);
         return index;

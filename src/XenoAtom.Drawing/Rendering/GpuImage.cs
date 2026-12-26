@@ -45,6 +45,9 @@ internal struct GpuImage
     private const double MaxCopyScaleError = 1e-10;
     private const double MaxCopyMoveError = 1e-5;
 
+    // The flag for numbers that can be negative or larger than their alpha.
+    private const uint ExtendedRange = 1u << 28;
+
     /// <summary>From pixels to the ones of the largest level of the image: the two columns.</summary>
     public Vector4 Matrix;
 
@@ -83,6 +86,10 @@ internal struct GpuImage
 
     /// <summary>The share of the next level.</summary>
     public float NextShare;
+
+    // GpuPaint.IsRare, for an image. It is common without tiles, with a simple filter, and with colors that no target has to cut off.
+    internal static bool IsRare(uint flags) => (ImageTile)((flags >> 8) & 0xF) != ImageTile.Clamp || (ImageTile)((flags >> 24) & 0xF) != ImageTile.Clamp
+        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || (flags & ExtendedRange) != 0;
 
     /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
     public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
@@ -157,7 +164,7 @@ internal struct GpuImage
         {
             Matrix = new((float)toPixels.M11, (float)toPixels.M12, (float)toPixels.M21, (float)toPixels.M22),
             Offset = new((float)Reduce(toPixels.M31, image.Size.Width, columns), (float)Reduce(toPixels.M32, image.Size.Height, rows)),
-            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (image.HasExtendedRange ? 1u << 28 : 0),
+            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (image.HasExtendedRange ? ExtendedRange : 0),
             First = Pack(levels.Pixels.Left, levels.Pixels.Top),
             End = Pack(levels.Pixels.Right, levels.Pixels.Bottom),
             NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top),
