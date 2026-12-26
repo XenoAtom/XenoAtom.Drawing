@@ -27,6 +27,8 @@ public abstract class Gradient : PaintSource
     private readonly Vector4[] _values;
     private readonly bool _isVisible;
     private readonly bool _isOpaque;
+    private GradientPieces? _lightPieces;
+    private GradientPieces? _encodedPieces;
 
     private protected Gradient(ReadOnlySpan<GradientStop> stops)
     {
@@ -89,6 +91,18 @@ public abstract class Gradient : PaintSource
 
     /// <summary>Gets the numbers that are mixed for each stop: those of the <see cref="Interpolation"/>, multiplied by the alpha.</summary>
     internal ReadOnlySpan<Vector4> Values => _values;
+
+    /// <summary>The <see cref="Stops"/>. Nobody may change them.</summary>
+    internal GradientStop[] StopArray => _stops;
+
+    /// <summary>Gets the colors as the numbers of a target, if a renderer has already computed them. <see cref="GradientPiecesCache"/> does it.</summary>
+    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    internal GradientPieces? GetPieces(bool isEncoded) => Volatile.Read(ref (isEncoded ? ref _encodedPieces : ref _lightPieces));
+
+    /// <summary>Keeps the colors for the next frames. Several threads can draw the same gradient: the first pieces stay, and all of them have the same colors.</summary>
+    /// <returns>The ones that the gradient has.</returns>
+    internal GradientPieces KeepPieces(bool isEncoded, GradientPieces pieces)
+        => Interlocked.CompareExchange(ref (isEncoded ? ref _encodedPieces : ref _lightPieces), pieces, null) ?? pieces;
 
     /// <inheritdoc />
     internal override bool IsVisible => _isVisible && Transform.IsFinite;

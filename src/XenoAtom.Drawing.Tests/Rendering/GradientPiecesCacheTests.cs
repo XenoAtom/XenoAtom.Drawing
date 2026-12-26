@@ -1,0 +1,150 @@
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+using Colors = XenoAtom.Drawing.Colors; // Other tests have a namespace with this name
+
+/// <summary>Tests which gradients share their pieces, and when the cache frees them.</summary>
+[TestClass]
+public sealed class GradientPiecesCacheTests
+{
+    [TestMethod]
+    public void NewGradientsWithTheSameColors_ShareTheirPieces()
+    {
+        var cache = new GradientPiecesCache();
+        cache.BeginFrame();
+        var first = cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: false);
+        Assert.AreSame(first, cache.GetPieces(Create(7, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: false)); // Another place
+        Assert.AreSame(first, cache.GetPieces(new RadialGradient(new(5, 5), 10, Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold).Stops), isEncoded: false)); // Another kind
+        Assert.AreEqual(1, cache.Count);
+
+        // Everything that the colors depend on
+        GradientPieces[] others =
+        [
+            cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: true),
+            cache.GetPieces(Create(0, ColorInterpolation.Srgb, 0.5, Colors.Gold), isEncoded: false),
+            cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.6, Colors.Gold), isEncoded: false),
+            cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold.WithAlpha(0.5f)), isEncoded: false),
+            cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Teal), isEncoded: false),
+            cache.GetPieces(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Colors.Blue), isEncoded: false),
+        ];
+        Assert.AreEqual(others.Length + 1, others.Append(first).Distinct().Count());
+        Assert.AreEqual(others.Length + 1, cache.Count);
+
+        // The pieces are the ones that a gradient would compute alone.
+        var alone = new GradientPieces(Create(0, ColorInterpolation.Srgb, 0.5, Colors.Gold), isEncoded: false);
+        Assert.IsTrue(alone.Pieces.SequenceEqual(others[1].Pieces, EqualityComparer<GradientPiece>.Create(static (left, right)
+            => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3 && left.Step0 == right.Step0)));
+    }
+
+    [TestMethod]
+    public void AGradientThatStays_DoesNotAskAgain()
+    {
+        var (cache, other) = (new GradientPiecesCache(), new GradientPiecesCache());
+        var gradient = Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold);
+        var pieces = cache.GetPieces(gradient, isEncoded: false);
+        Assert.AreSame(pieces, other.GetPieces(gradient, isEncoded: false)); // Another renderer
+        Assert.AreEqual((1, 0), (cache.Count, other.Count));
+
+        // It keeps them when the entry is freed.
+        BeginFrames(cache, 3 * GradientPiecesCache.MaxAge);
+        Assert.AreEqual(0, cache.Count);
+        Assert.AreSame(pieces, cache.GetPieces(gradient, isEncoded: false));
+        Assert.AreEqual(0, cache.Count);
+    }
+
+    [TestMethod]
+    public void WhatEachFrameUses_Stays()
+    {
+        var cache = new GradientPiecesCache();
+        var used = cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: false);
+        cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Teal), isEncoded: false);
+        for (var i = 0; i < 3 * GradientPiecesCache.MaxAge; i++)
+        {
+            cache.BeginFrame();
+            Assert.AreSame(used, cache.GetPieces(Create(i, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: false));
+        }
+        Assert.AreEqual(1, cache.Count);
+    }
+
+    [TestMethod]
+    public void TheCache_HasALimit()
+    {
+        var cache = new GradientPiecesCache();
+        var random = new RandomNumbers(1);
+        for (var frame = 0; frame < 5; frame++)
+        {
+            cache.BeginFrame();
+            var first = CreateRandom(2);
+            var pieces = cache.GetPieces(first, isEncoded: true);
+            for (var i = 0; i < 1500; i++)
+            {
+                var gradient = CreateRandom(2);
+                Assert.AreSame(cache.GetPieces(gradient, isEncoded: true), gradient.GetPieces(isEncoded: true)); // Also without a place
+                Assert.IsLessThanOrEqualTo(GradientPiecesCache.MaxCount, cache.Count);
+            }
+            Assert.AreSame(pieces, cache.GetPieces(new LinearGradient(default, new(1, 1), first.Stops), isEncoded: true)); // The colors of this frame stay
+        }
+
+        // Large ones reach the limit of the pieces before.
+        cache.BeginFrame();
+        for (var i = 0; i < 40; i++)
+        {
+            cache.GetPieces(CreateRandom(6000), isEncoded: false);
+        }
+        Assert.IsLessThanOrEqualTo(GradientPiecesCache.MaxPieces / 5000, cache.Count);
+
+        LinearGradient CreateRandom(int count) => new(default, new(1, 0),
+            [.. Enumerable.Range(0, count).Select(i => new GradientStop(i / (count - 1.0), Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1))))]);
+    }
+
+    [TestMethod]
+    public void OldEntries_LeaveNothingInMemory()
+    {
+        var cache = new GradientPiecesCache();
+        var weak = Add(cache);
+        BeginFrames(cache, 3 * GradientPiecesCache.MaxAge);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.IsFalse(weak.IsAlive);
+        GC.KeepAlive(cache);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference Add(GradientPiecesCache cache) => new(cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: false));
+    }
+
+    [TestMethod]
+    public void AnimationWithTheSameColors_OnlyAllocatesItsGradients()
+    {
+        var cache = new GradientPiecesCache();
+        var (gradients, allocated) = (new LinearGradient[1000], 0L);
+        for (var frame = 0; frame < 400; frame++)
+        {
+            for (var i = 0; i < gradients.Length; i++)
+            {
+                gradients[i] = Create(i, ColorInterpolation.Oklab, 0.5, i % 2 == 0 ? Colors.Gold : Colors.Teal);
+            }
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            cache.BeginFrame();
+            foreach (var gradient in gradients)
+            {
+                cache.GetPieces(gradient, isEncoded: true);
+            }
+            allocated += frame < 250 ? 0 : GC.GetAllocatedBytesForCurrentThread() - before; // Both dictionaries have their size by then
+        }
+        Assert.AreEqual(0, allocated);
+    }
+
+    private static void BeginFrames(GradientPiecesCache cache, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            cache.BeginFrame();
+        }
+    }
+
+    private static LinearGradient Create(double start, ColorInterpolation interpolation, double offset, Color middle)
+        => new(new(start, 0), new(start + 50, 0), [new(0, Colors.Red), new(offset, middle), new(1, Colors.Blue)]) { Interpolation = interpolation };
+}
