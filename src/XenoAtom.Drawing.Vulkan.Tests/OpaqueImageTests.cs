@@ -78,7 +78,7 @@ public sealed class OpaqueImageTests
                 // Only this way leaves the bytes as they are.
                 var bitmap = new WritableBitmap(s_size, format, BitmapAlpha.Opaque);
                 var pixels = CreatePixels(random, s_size, format == BitmapFormat.RgbaF16Linear, alpha);
-                using (var writer = bitmap.Write())
+                using (var writer = bitmap.LockWrite())
                 {
                     for (var y = 0; y < s_size.Height; y++)
                     {

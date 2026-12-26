@@ -263,7 +263,7 @@ public sealed class ImageDrawingTests
         _recorder.FillRect(new(0, 0, 200, 150), Colors.White);
         _recorder.DrawImage(live, new(0, 0, 20, 20));
         var pixels = new byte[200 * 150 * 4];
-        using (live.Write())
+        using (live.LockWrite())
         {
             Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default));
         }
@@ -443,7 +443,7 @@ public sealed class ImageDrawingTests
             var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < count; i++)
             {
-                using (var writer = live.Write(new(i, i, i + 9, i + 7)))
+                using (var writer = live.LockWrite(new(i, i, i + 9, i + 7)))
                 {
                     writer.GetRow(0).Fill((byte)i);
                 }
@@ -506,7 +506,7 @@ public sealed class ImageDrawingTests
 
     private static void Write(WritableBitmap bitmap, int seed, Rect32 area)
     {
-        using var writer = bitmap.Write(area);
+        using var writer = bitmap.LockWrite(area);
         var random = new Random(seed);
         for (var y = 0; y < area.Height; y++)
         {
@@ -520,7 +520,7 @@ public sealed class ImageDrawingTests
     private static WritableBitmap CreateLiveCopy(Bitmap image)
     {
         var result = new WritableBitmap(image.Size, image.Format, image.Alpha);
-        using var writer = result.Write();
+        using var writer = result.LockWrite();
         for (var y = 0; y < image.Height; y++)
         {
             image.GetRow(y).CopyTo(writer.GetRow(y));

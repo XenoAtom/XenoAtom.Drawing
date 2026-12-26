@@ -506,7 +506,7 @@ public sealed class ImageRenderingTests
         var waiting = new List<(CommandBuffer Commands, byte Value)>();
         for (byte frame = 1; frame <= 5; frame++)
         {
-            using (var writer = bitmap.Write())
+            using (var writer = bitmap.LockWrite())
             {
                 for (var y = 0; y < Height; y++)
                 {
@@ -613,7 +613,7 @@ public sealed class ImageRenderingTests
         static void FailWithAnImageThatIsLost(GpuTarget target, VulkanRenderer renderer, WritableBitmap live)
         {
             var picture = CreatePicture(live, CreateImage(3, new(50, 40), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
-            using var writer = live.Write();
+            using var writer = live.LockWrite();
             target.Commands.Begin();
             Assert.ThrowsExactly<InvalidOperationException>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
             target.Commands.End();
@@ -649,7 +649,7 @@ public sealed class ImageRenderingTests
             var start = GC.GetAllocatedBytesForCurrentThread();
             for (var frame = 0; frame < count; frame++)
             {
-                using (var writer = live.Write(new(frame, frame, frame + 9, frame + 7)))
+                using (var writer = live.LockWrite(new(frame, frame, frame + 9, frame + 7)))
                 {
                     writer.GetRow(0).Fill((byte)frame);
                 }

@@ -304,7 +304,7 @@ public sealed class BitmapRendererTests
             }
             var picture = recorder.Finish();
             var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
-            using (var writer = bitmap.Write())
+            using (var writer = bitmap.LockWrite())
             {
                 for (var y = 0; y < Height; y++)
                 {
@@ -312,7 +312,7 @@ public sealed class BitmapRendererTests
                 }
             }
             new BitmapRenderer().Render(bitmap, picture);
-            using var reader = bitmap.Read();
+            using var reader = bitmap.LockRead();
             var pixels = MemoryMarshal.Cast<byte, Half>(reader.Pixels);
             for (var pixel = 0; pixel < expected.Length; pixel++)
             {

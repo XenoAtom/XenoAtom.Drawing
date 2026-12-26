@@ -297,7 +297,7 @@ public sealed class BitmapRendererTests
 
         _recorder.FillEllipse(new(20.5, 10, 40, 30.5), Colors.White);
         _renderer.Render(target, _recorder, default);
-        using var reader = target.Read();
+        using var reader = target.LockRead();
         Assert.AreEqual(revision + 1, reader.Revision);
         Assert.AreEqual(new Rect32(20, 10, 40, 31), reader.GetChangesSince(revision));
     }
@@ -307,7 +307,7 @@ public sealed class BitmapRendererTests
     {
         var target = new WritableBitmap(new(10, 10), Rgba, BitmapAlpha.Straight);
         _recorder.FillRect(new(0, 0, 5, 5), Colors.White);
-        using (target.Write())
+        using (target.LockWrite())
         {
             Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(target, _recorder, default));
         }
@@ -788,7 +788,7 @@ public sealed class BitmapRendererTests
             var revision = target.Revision;
             _renderer.Render(target, nothing, options);
             Assert.IsFalse(MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels).ContainsAnyExcept(background), $"{background}");
-            using var reader = target.Read();
+            using var reader = target.LockRead();
             Assert.AreEqual(new Rect32(0, 0, 50, 40), reader.GetChangesSince(revision));
             Assert.AreEqual(background.A == 255 ? BitmapAlpha.Opaque : BitmapAlpha.Straight, nothing.ToBitmap(50, 40, options).Alpha);
         }

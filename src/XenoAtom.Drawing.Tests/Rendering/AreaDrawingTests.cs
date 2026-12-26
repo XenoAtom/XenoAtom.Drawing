@@ -72,7 +72,7 @@ public sealed class AreaDrawingTests
             var before = target.ToBitmap();
             var revision = target.Revision;
             _renderer.Render(target, _recorder, options with { Area = area });
-            using var reader = target.Read();
+            using var reader = target.LockRead();
             Assert.AreEqual(changes, reader.GetChangesSince(revision));
             for (var y = 0; y < s_size.Height; y++)
             {

@@ -61,7 +61,7 @@ Bitmap linear = gradient.ConvertTo(BitmapFormat.RgbaF16Linear);
 ```csharp
 var plot = new WritableBitmap(new Size32(640, 480), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
 
-using (var writer = plot.Write(new Rect32(100, 50, 140, 60)))
+using (var writer = plot.LockWrite(new Rect32(100, 50, 140, 60)))
 {
     for (var y = 0; y < writer.Area.Height; y++)
     {
@@ -70,13 +70,13 @@ using (var writer = plot.Write(new Rect32(100, 50, 140, 60)))
 }
 ```
 
-Give the area that changes, and end the change with `using`: only this area is copied to the GPU and drawn again. Other threads wait while one reads or writes, so keep it short. Do not use a row or the pixels after that. In a bitmap that is `Opaque`, write the full alpha, and set the top two bits of `Rgb10Srgb`. `ToBitmap` makes a copy that never changes, for example to save it.
+Give the area that changes: only this area is copied to the GPU and drawn again. The bitmap is locked until the end of `using`, also for a thread that draws it, so keep it short. Do not use a row or the pixels after that. In a bitmap that is `Opaque`, write the full alpha, and set the top two bits of `Rgb10Srgb`. If you already have the pixels, `Write` copies them in one call, and there is no lock to end. `ToBitmap` makes a copy that never changes, for example to save it.
 
 A program that keeps its own copy of the pixels asks for the changes:
 
 ```csharp
 long revision = 0;
-using (var reader = plot.Read())
+using (var reader = plot.LockRead())
 {
     Rect32 changed = reader.GetChangesSince(revision); // the whole bitmap for 0 or a revision that is too old
     revision = reader.Revision;

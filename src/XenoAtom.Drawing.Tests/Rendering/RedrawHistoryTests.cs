@@ -675,7 +675,7 @@ public sealed class RedrawHistoryTests
         history.Update(picture, default);
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
 
-        using (bitmap.Write(new(50, 50, 60, 52)))
+        using (bitmap.LockWrite(new(50, 50, 60, 52)))
         {
         }
         history.Update(picture, default);
@@ -690,10 +690,10 @@ public sealed class RedrawHistoryTests
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
 
         // This thread cannot read what it writes. Afterwards nobody knows what has changed.
-        using (bitmap.Write())
+        using (bitmap.LockWrite())
         {
         }
-        using (bitmap.Read())
+        using (bitmap.LockRead())
         {
             Assert.Throws<InvalidOperationException>(() => history.Update(picture, default));
         }
@@ -717,7 +717,7 @@ public sealed class RedrawHistoryTests
                 recorder.FillEllipse(new(500, 500, 510, 510), pattern);
             }
             recorder.Draw(kept);
-            using (bitmap.Write(new(2, 2, 4, 4)))
+            using (bitmap.LockWrite(new(2, 2, 4, 4)))
             {
             }
             history.Update(recorder, default);
@@ -742,7 +742,7 @@ public sealed class RedrawHistoryTests
         history.EndFrame();
         for (var i = 0; i < 40; i++)
         {
-            using (bitmap.Write(new(0, 0, 1, 1)))
+            using (bitmap.LockWrite(new(0, 0, 1, 1)))
             {
             }
             _ = bitmap.Revision;
@@ -884,7 +884,7 @@ public sealed class RedrawHistoryTests
 
         void Frame(int i)
         {
-            using (bitmap.Write(new(i % 8, 0, 9, 9)))
+            using (bitmap.LockWrite(new(i % 8, 0, 9, 9)))
             {
             }
             if (isRecorder)

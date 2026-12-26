@@ -202,7 +202,7 @@ public sealed class ImageStoreTests
         Assert.IsGreaterThan(3, images.Get(bitmap).Page!.Textures.Count);
         images.Draw(bitmap); // Even when the last frame of the video stays on screen
         Assert.HasCount(3, images.Get(bitmap).Page!.Textures);
-        bitmap.Write().Dispose();
+        bitmap.LockWrite().Dispose();
         images.Draw(bitmap);
         Assert.HasCount(3, images.Get(bitmap).Page!.Textures);
         images.Check(bitmap, bitmap.ToBitmap());
@@ -218,7 +218,7 @@ public sealed class ImageStoreTests
         var before = bitmap.ToBitmap();
 
         // Reading it would throw here, and would wait if another thread was writing.
-        using (var writer = bitmap.Write())
+        using (var writer = bitmap.LockWrite())
         {
             writer.GetRow(3).Fill(255);
             images.Draw(bitmap);
@@ -323,7 +323,7 @@ public sealed class ImageStoreTests
 
         void Draw(int i)
         {
-            using (var writer = live.Write(new(i, i, i + 9, i + 7)))
+            using (var writer = live.LockWrite(new(i, i, i + 9, i + 7)))
             {
                 writer.GetRow(0).Fill((byte)i);
             }

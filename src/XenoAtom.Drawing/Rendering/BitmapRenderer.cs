@@ -205,13 +205,13 @@ public sealed class BitmapRenderer
                 var changes = options.Background is null ? _frame.Bounds : pixels;
                 if (!changes.IsEmpty)
                 {
-                    using var writer = target.Write(changes);
+                    using var writer = target.LockWrite(changes);
                     DrawRows(writer.Target, pixels, options);
                 }
                 return;
             }
 
-            using var allWriter = target.Write(pixels);
+            using var allWriter = target.LockWrite(pixels);
             if (isAtOnce)
             {
                 AddHalves(view);
