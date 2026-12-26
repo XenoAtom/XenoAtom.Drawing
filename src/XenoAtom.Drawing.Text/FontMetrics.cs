@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Text;
 /// <remarks>
 /// They come from the font. Where it has none, they are guessed. Each property says in which direction it is positive, or is a length.
 /// </remarks>
-public readonly struct FontMetrics
+public readonly record struct FontMetrics
 {
     /// <summary>Gets the space that a line needs above the baseline.</summary>
     public double Ascent { get; internal init; }

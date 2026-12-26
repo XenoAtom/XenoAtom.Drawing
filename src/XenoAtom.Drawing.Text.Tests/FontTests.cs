@@ -8,6 +8,18 @@ public sealed class FontTests
     private static readonly FontFace s_latin = FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans));
 
     [TestMethod]
+    public void Metrics_CanBeCompared()
+    {
+        var metrics = new Font(s_latin, 12).Metrics;
+        var same = new Font(s_latin, 12).Metrics;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var areEqual = metrics.Equals(same) && metrics == same && metrics.GetHashCode() == same.GetHashCode();
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.IsTrue(areEqual);
+        Assert.AreNotEqual(new Font(s_latin, 13).Metrics, metrics);
+    }
+
+    [TestMethod]
     public void Metrics_HaveTheUnitOfTheSize()
     {
         // From hb-info, in units of 1/1000
