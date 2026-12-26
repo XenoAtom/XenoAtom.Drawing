@@ -17,6 +17,7 @@ public sealed class LayerRecordingTests
         Assert.AreEqual(1, new LayerOptions().Opacity);
         Assert.AreEqual(0, new LayerOptions { Opacity = 0 }.Opacity);
         Assert.IsFalse(default(LayerOptions).IsSeamless);
+        Assert.IsFalse(default(LayerOptions).IsCutOnce);
         Assert.AreEqual(BlendMode.SourceOver, default(LayerOptions).BlendMode);
         Assert.AreEqual(1, new LayerOptions { IsSeamless = true }.Opacity);
     }
@@ -72,6 +73,41 @@ public sealed class LayerRecordingTests
         Assert.AreEqual("Rect, Rect, Rect", GetKinds(recorder.Content));
         Assert.AreEqual(new RectF64(10, 20, 60, 60), recorder.Bounds);
         Assert.AreEqual(1, recorder.Content.Commands[2].Clip);
+    }
+
+    [TestMethod]
+    public void ALayerThatIsCutOnce_StaysIfItHasSeveralShapes()
+    {
+        var options = new LayerOptions { IsCutOnce = true };
+        Assert.AreEqual("Layer, Rect", GetKinds(Record(recorder =>
+        {
+            using (recorder.Layer(options))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+                recorder.FillRect(s_rect, Colors.Blue);
+            }
+            recorder.FillRect(s_rect, Colors.Lime);
+        }).Content));
+
+        // The one in it is not cut by a clip, but this can come later: a picture can be drawn in one. What is around it is no group because of it.
+        var picture = Record(recorder =>
+        {
+            using var outer = recorder.Layer(1);
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.FillRect(s_rect, Colors.Blue);
+        });
+        Assert.AreEqual("Layer", GetKinds(picture.Content));
+        Assert.AreEqual(PictureEffects.None, picture.Content.Effects);
+        Assert.AreEqual("Rect, Rect", GetKinds(picture.Content.GetContent(picture.Content.GetLayer(picture.Content.Commands[0]))));
+
+        // One shape is cut once in any case, and nothing is cut in an empty one.
+        Assert.AreEqual("Rect", GetKinds(Record(recorder =>
+        {
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(s_rect, Colors.Red);
+        }).Content));
+        Assert.AreEqual("", GetKinds(Record(recorder => recorder.Layer(options).Dispose()).Content));
     }
 
     [TestMethod]
@@ -156,7 +192,7 @@ public sealed class LayerRecordingTests
 
         static void Check(bool expected, Action<PictureRecorder> draw)
         {
-            foreach (var options in (LayerOptions[])[default, new() { Opacity = 0.5f }, new() { BlendMode = BlendMode.Multiply }, new() { IsSeamless = true }, new() { ColorMatrix = ColorMatrix.LuminanceToAlpha }])
+            foreach (var options in (LayerOptions[])[default, new() { Opacity = 0.5f }, new() { BlendMode = BlendMode.Multiply }, new() { IsSeamless = true }, new() { IsCutOnce = true }, new() { ColorMatrix = ColorMatrix.LuminanceToAlpha }])
             {
                 var recorder = new PictureRecorder();
                 var outer = recorder.Layer(0.5f);

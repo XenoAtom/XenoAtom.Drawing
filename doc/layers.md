@@ -19,6 +19,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 | `Opacity` | Multiplies its alpha | |
 | `BlendMode` | Mixes it with what is below it | [Blend modes](#blend-modes) |
 | `Blur`, `ColorMatrix`, `IsLuminanceMask`, `TintColor` | Change its pixels, in this order | [Effects](effects.md), [Masks](#masks) |
+| `IsCutOnce` | Lets a clip around the layer cut it as one | [below](#one-cut-for-a-group) |
 | `IsSeamless` | Leaves no seams between its shapes | [Shapes that share an edge](#shapes-that-share-an-edge) |
 
 - **Layers can be in each other.** An opacity of 0.5 in one of 0.5 gives 0.25.
@@ -27,6 +28,21 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 - **To fade a picture, put a layer around it.** `recorder.Draw(picture)` is no layer: it gives the same pixels as the commands of the picture at this place.
 - **A layer has no [LCD text](rendering.md#text-for-lcd-screens)**, also if the rest of the picture has it. The edges of its text are smooth in the usual way.
 - **With an opacity of 1 and no other option, there is no layer.** Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
+
+## One cut for a group
+
+A clip cuts each shape for itself. At a round corner, a pixel can be half in the clip. One shape then leaves a half of the ground there. Two on top of each other only leave a quarter, and the lower one shines through. With `IsCutOnce`, the clip cuts the finished group, as a browser does with `overflow: hidden`:
+
+```csharp
+using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 200, 120), 16)))
+using (recorder.Layer(new LayerOptions { IsCutOnce = true }))
+{
+    recorder.FillRect(new RectF64(0, 0, 200, 120), Colors.Black);
+    recorder.FillRect(new RectF64(0, 0, 200, 40), Colors.White);
+}
+```
+
+This costs [as much as any layer](#what-a-layer-costs), and text in it is gray. So use it where shapes with different colors lie on top of each other at the edge of a clip. A web engine sets it for the group of an element with round corners and `overflow: hidden`, and only if more than one thing in it reaches the edge.
 
 ## Blend modes
 
@@ -118,7 +134,7 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 
 A renderer needs memory for the pixels of a layer, and draws them twice. So use a layer where shapes overlap, and give the opacity to the paints where they do not. These cost nothing:
 
-- one with an opacity of 1 and no other option,
+- one with an opacity of 1 and no other option, but not with `IsCutOnce`,
 - one with a single shape or image, and no clip in it: the shape gets the opacity itself. With a blend mode, a blur or other colors it can need the layer.
 
 **Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Fast frames](performance.md#what-layers-cost) says more about the costs with the GPU.

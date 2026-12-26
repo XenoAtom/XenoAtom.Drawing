@@ -42,9 +42,10 @@ public sealed partial class PictureRecorder
     /// <summary>Starts a layer: what is drawn next becomes one picture, which is then drawn as a whole.</summary>
     /// <remarks>
     /// <para>
-    /// A clip around the layer cuts the finished picture, and not each shape in it. A renderer needs memory and time for the pixels of a layer, so
-    /// put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, unless something in it needs it as its
-    /// group. Neither does one with only an opacity, a single shape or image, and no clip in it: the shape gets the opacity itself.
+    /// A clip around the layer cuts the finished picture, and not each shape in it, unless the layer changes nothing. A renderer needs memory and time for
+    /// the pixels of a layer, so put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, unless something
+    /// in it needs it as its group, or it has <see cref="LayerOptions.IsCutOnce"/>. Neither does one with only an opacity, a single shape or image, and
+    /// no clip in it: the shape gets the opacity itself.
     /// </para>
     /// <para>
     /// A layer is a group: the <see cref="LayerOptions.BlendMode"/> of a layer in it only sees what this one has drawn before. A picture that is drawn
@@ -68,7 +69,7 @@ public sealed partial class PictureRecorder
         var area = fillsEmpty ? GetClipBounds() : default; // Of the clips around the layer
         _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, Data = data });
         _commands.Add(default);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, options.IsCutOnce ? PictureEffects.IsCutOnce : PictureEffects.None);
         if (fillsEmpty)
         {
             AddTransparent(area);

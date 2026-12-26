@@ -233,6 +233,7 @@ internal sealed class RandomScene
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
             BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
             IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
+            IsCutOnce = Math.Abs(group.Rect.Left) % 2 < 1, // Without another random number, so that all scenes stay the same
             Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
             ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };

@@ -36,13 +36,61 @@ public sealed class LayerRenderingTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AGroupThatIsCutOnce_LeavesTheGroundOnce(PainterKind kind)
+    {
+        // The clip covers a half of the pixels in column 10. There, two shapes that are cut for themselves leave a quarter of the ground.
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var options in (LayerOptions[])[default, new() { IsCutOnce = true }])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_everything, Color.FromLinear(0, 1, 0));
+                using var clip = recorder.Clip(new RectF64(10.5, 10, 100, 100));
+                using var layer = recorder.Layer(options);
+                recorder.FillRect(new(0, 0, 60, 110), Color.FromLinear(1, 0, 0));
+                recorder.FillRect(new(0, 0, 60, 50), Color.FromLinear(0, 0, 1));
+            });
+            CheckPixel(options.IsCutOnce ? new(0, 0.5f, 0.5f, 1) : new(0.25f, 0.25f, 0.5f, 1), pixels[30 * Width + 10], 0.002, "Two shapes at the edge");
+            CheckPixel(new(0.5f, 0.5f, 0, 1), pixels[80 * Width + 10], 0.002, "One shape at the edge");
+            CheckPixel(new(0, 0, 1, 1), pixels[30 * Width + 11], 0.002, "Inside");
+            CheckPixel(new(0, 1, 0, 1), pixels[30 * Width + 9], 0.002, "Outside");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AGroupThatIsCutOnce_IsALayerWithoutAnotherEffect(PainterKind kind)
+    {
+        // An opacity of almost 1 needs the layer too, and changes nothing that can be seen.
+        using var painter = new TestPainter(kind, Width, Height);
+        var expected = Draw(new() { Opacity = MathF.BitDecrement(1) });
+        Compare(expected, Draw(new() { IsCutOnce = true }), 0.001);
+        Assert.IsGreaterThan(0.02f, Enumerable.Zip(expected, Draw(default)).Max(pair => Vector4.Abs(pair.First - pair.Second).Y));
+
+        Vector4[] Draw(LayerOptions options) => painter.Draw(recorder =>
+        {
+            recorder.FillRect(s_everything, Colors.White);
+            using var clip = recorder.Clip(new RoundedRectF64(new RectF64(10.3, 10.6, 150.2, 110.4), 30));
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(s_everything, Colors.Black);
+            recorder.FillRect(new(0, 0, 80, 120), Colors.Red);
+            recorder.FillEllipse(new(5, 40, 100, 130), Colors.Blue);
+        });
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
     public void AnOpenLayer_GivesThePixelsOfAFinishedOne(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height);
         LayerOptions[] options =
         [
-            default, new() { Opacity = 0.5 }, new() { Opacity = 0 }, new() { IsSeamless = true }, new() { BlendMode = BlendMode.Multiply },
+            default, new() { Opacity = 0.5 }, new() { Opacity = 0 }, new() { IsSeamless = true }, new() { IsCutOnce = true }, new() { BlendMode = BlendMode.Multiply },
             new() { BlendMode = BlendMode.Clear }, new() { TintColor = Colors.Teal.WithAlpha(0.5) },
         ];
         foreach (var (outer, inner) in from a in options from b in options select (a, b))
