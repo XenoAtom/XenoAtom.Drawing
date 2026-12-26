@@ -47,6 +47,7 @@ public sealed class Picture
         _objects = content.Objects.ToArray();
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
         Effects = content.Effects;
+        HasSlantedShadow = content.HasSlantedShadow(Matrix3x2F64.Identity);
         HasLiveImages = content.HasLiveImages;
         Bounds = bounds;
         OuterBounds = outerBounds;
@@ -67,9 +68,12 @@ public sealed class Picture
 
     /// <summary>
     /// Gets the bounds with room around the glyphs for what a renderer changes: their places, their heights, and the colors of a pixel, which
-    /// lie side by side. Outside of it, no pixel changes.
+    /// lie side by side. A slanted shadow can reach beyond it, depending on the final transform.
     /// </summary>
     internal RectF64 OuterBounds { get; }
+
+    /// <summary>Whether an outer shadow can reach beyond the usual two pixels, before another transform.</summary>
+    internal bool HasSlantedShadow { get; }
 
     /// <summary>Gets whether nothing is drawn.</summary>
     public bool IsEmpty => _commands.Length == 0;

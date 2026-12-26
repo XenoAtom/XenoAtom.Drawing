@@ -355,6 +355,28 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
+    public void AFailedFilter_DoesNotLeaveStepsInTheNextFrame()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { Blur = 3 }))
+        {
+            recorder.DrawGlyphs(new(new WrongHeight(), 12, [1], [new(30, 30)]), Colors.White);
+        }
+        var cache = new TileCache(new());
+        var builder = new FrameBuilder(cache);
+        var area = new Rect32(25, 20, 40, 35);
+        Assert.ThrowsExactly<NotSupportedException>(() => builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, false,
+            text: new(1, new(SubpixelOrder.None, true)), area: area));
+        cache.Clear();
+        recorder.Clear();
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, false, area: area);
+        Assert.AreEqual(0, Steps(builder).Count);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_steps")]
+        static extern ref XenoAtom.Collections.UnsafeList<FilterStep> Steps(FrameBuilder builder);
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
     public void SourceThatThrows_LeavesTheRendererAsItWas(PainterKind kind)

@@ -139,6 +139,34 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
+    public void FullSizeAtlas_MakesRoomForTheNextArea()
+    {
+        using var target = CreateTarget();
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var font = new InventedFont();
+        var outline = new PathBuilder().AddRect(new(0, 0, 3800, 1400)).Build();
+        // Five glyphs of three parts per row, and 42 rows of 96 pixels. One more needs a new atlas, not a larger one.
+        const int count = 5 * 42;
+        for (uint i = 0; i <= count; i++)
+        {
+            font.Add(i, outline);
+        }
+        var options = Exact(SubpixelOrder.Rgb) with { Background = Colors.Black };
+        var first = Record(new GlyphRun(font, 64, [.. Enumerable.Range(0, count).Select(i => (uint)i)], new PointF64[count]), Colors.White);
+        Draw(target, renderer, first, options with { Area = new Rect32(0, 0, 20, 20) });
+        var next = Record(new GlyphRun(font, 64, [count], [new(50, 100)]), Colors.White);
+        using var other = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        Draw(target, other, next, options);
+        var expected = Draw(target, other, next, options);
+        var part = options with { Area = new Rect32(40, 50, 80, 90) };
+        Draw(target, renderer, next, part);
+        var actual = Draw(target, renderer, next, part);
+        var pixel = 60 * Width + 55;
+        Assert.AreNotEqual(expected[pixel].X, expected[pixel].Z);
+        Assert.AreEqual(expected[pixel], actual[pixel]);
+    }
+
+    [TestMethod]
     public void KeptRun_AndLateRecording_SurviveAtlasReplacement()
     {
         using var target = CreateTarget();

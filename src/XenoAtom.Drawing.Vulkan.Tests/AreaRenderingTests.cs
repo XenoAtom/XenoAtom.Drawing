@@ -244,6 +244,204 @@ public sealed class AreaRenderingTests
     }
 
     [TestMethod]
+    public void SeamlessLayer_KeepsItsSamplesAcrossPages()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            recorder.FillRect(new(10, 10, 40.5, 80), Colors.Teal);
+            for (var i = 0; i < 5; i++)
+            {
+                using var layer = recorder.Layer(0.5f);
+                recorder.FillRect(new(100, 10, 250, 180), Colors.Red);
+                recorder.FillRect(new(110, 30, 240, 160), Colors.Blue);
+            }
+            recorder.FillRect(new(40.5, 10, 90, 80), Colors.Teal);
+        }
+
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(35, 20, 45, 70);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "A fifth page beside the area");
+    }
+
+    [TestMethod]
+    public void SeamlessLayer_MovingAModeChangesTheSharedEdge()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var history = new RedrawHistory();
+        var recorder = new PictureRecorder();
+        RenderOptions options = new() { Background = Colors.White };
+        var before = Draw(300);
+        history.GetArea(new(Width, Height), 0);
+        history.EndFrame();
+        var after = Draw(200);
+        var area = history.GetArea(new(Width, Height), 1);
+        Check(after, before, after, area, $"The mode now separates two shapes, area {area}");
+
+        uint[] Draw(int left)
+        {
+            recorder.Clear();
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                recorder.FillRect(new(10, 10, 40.5, 80), Colors.Teal);
+                using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+                {
+                    recorder.FillRect(new(left, 150, left + 40, 180), Colors.Red);
+                }
+                recorder.FillRect(new(40.5, 10, 90, 80), Colors.Teal);
+            }
+            history.Update(recorder, options);
+            return DrawTwice(target, renderer, recorder, options);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SkewedShadow_IncludesTheWidthOfAPixel(bool nested)
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+        if (nested)
+        {
+            var picture = recorder.Finish();
+            recorder.Clear();
+            recorder.Draw(picture);
+        }
+
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(80, 50, 96, 51);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "The blur in a pixel of a skewed shadow");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void EarlierLayers_DoNotMoveASharedEdge(bool nested)
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        using (nested ? recorder.Layer(new LayerOptions { IsSeamless = true }) : default)
+        using (nested ? recorder.Layer(0.75f) : default)
+        {
+            Record();
+        }
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(35, 20, 45, 70);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "Earlier layers beside the area");
+
+        void Record()
+        {
+            using (recorder.Layer(0.5f))
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    AddInner();
+                }
+            }
+            using (recorder.Layer(new LayerOptions { IsSeamless = true }))
+            {
+                recorder.FillRect(new(10, 10, 40.5, 80), Colors.Teal);
+                AddInner();
+                recorder.FillRect(new(40.5, 10, 90, 80), Colors.Teal);
+            }
+        }
+
+        void AddInner()
+        {
+            using var layer = recorder.Layer(0.5f);
+            recorder.FillRect(new(100, 10, 250, 180), Colors.Red);
+            recorder.FillRect(new(110, 30, 240, 160), Colors.Blue);
+        }
+    }
+
+    [TestMethod]
+    public void SkewedShadow_LayerBoundsCanChangeItsReach()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var history = new RedrawHistory();
+        var recorder = new PictureRecorder();
+        RenderOptions options = new() { Background = Colors.White };
+        var before = Draw(false);
+        history.GetArea(new(Width, Height), 0);
+        history.EndFrame();
+        var after = Draw(true);
+        var area = history.GetArea(new(Width, Height), 1);
+        Check(after, before, after, area, $"The layer extends to the left, area {area}");
+        PixelArea part = new Rect32(80, 50, 96, 51);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = part });
+        Check(after, new uint[after.Length], actual, part, "In the layer");
+
+        uint[] Draw(bool wider)
+        {
+            recorder.Clear();
+            using (recorder.Layer(0.75f))
+            {
+                recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+                recorder.FillRect(new(100, 100, 110, 110), Colors.Teal);
+                if (wider)
+                {
+                    recorder.FillRect(new(20, 100, 30, 110), Colors.Red);
+                }
+            }
+            history.Update(recorder, options);
+            return DrawTwice(target, renderer, recorder, options);
+        }
+    }
+
+    [TestMethod]
+    public void SkewedShadow_BlendedDirectlyReachesBeyondTheLayer()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOver }))
+        {
+            recorder.DrawShadow(new RectF64(0, 0, 20, 2), new Shadow { Color = Colors.Black, Blur = 0.02 }, new Matrix3x2F64(1, 0, 50, 1, 100, 50.4));
+        }
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(80, 50, 96, 51);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "A shadow mixed with a mode without its own page");
+    }
+
+    [TestMethod]
+    public void BackdropInAClippedPicture_ReadsPastTheClip()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.MaxCapacity);
+        var recorder = new PictureRecorder();
+        recorder.DrawBackdrop(new RectF64(40, 30, 180, 160), new Backdrop { Blur = 20 });
+        var picture = recorder.Finish();
+
+        // The clip hides the left half of the glass, not the red below it.
+        recorder.FillRect(new(0, 0, 100, Height), Colors.Red);
+        using (recorder.Clip(new RectF64(100, 30, 180, 160)))
+        {
+            recorder.Draw(picture);
+        }
+        RenderOptions options = new() { Background = Colors.White };
+        PixelArea area = new Rect32(100, 90, 110, 100);
+        var expected = DrawTwice(target, renderer, recorder, options);
+        var actual = DrawTwice(target, renderer, recorder, options with { Area = area });
+        Check(expected, new uint[expected.Length], actual, area, "A blur reads the red through the left edge of the clip");
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void SeamlessLayer_KnowsTheModesBesideTheArea(bool isBackdrop)
@@ -485,6 +683,12 @@ public sealed class AreaRenderingTests
             GpuTarget.Device.Submit(commands).Wait();
             return result;
         }
+    }
+
+    private static uint[] DrawTwice(GpuTarget target, VulkanRenderer renderer, PictureRecorder recorder, RenderOptions options)
+    {
+        target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        return target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
     }
 
     // Some rectangles, small and large ones. Some reach beyond the target.
