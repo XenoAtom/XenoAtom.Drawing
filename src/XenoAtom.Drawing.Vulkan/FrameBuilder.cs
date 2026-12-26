@@ -101,6 +101,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         (_lastColor, _lastValues, _way, _view) = (default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
+        HasVideos = false;
         Layers.Begin(new(view.Width, view.Height));
         foreach (var cells in _drawnCells)
         {
@@ -121,6 +122,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             AddLimit(_cache.MakeTiles(_maxNewEdges));
             _hasDepth = true; // Each one knows whether it can be opaque where it goes
             AddWaitingTiles();
+        }
+        if (HasVideos)
+        {
+            CompleteVideos();
         }
     }
 

@@ -84,6 +84,11 @@ internal sealed class PictureComparer : ILiveImageVisitor
             EndImages();
             return isKnown ? _area : PixelArea.Everything;
         }
+        catch
+        {
+            _ownSlots.Clear(); // Nobody uses them now, and they would keep their contents until the next comparison
+            throw;
+        }
         finally
         {
             Slots = _ownSlots; // The one of a frame would keep its images alive
@@ -95,8 +100,16 @@ internal sealed class PictureComparer : ILiveImageVisitor
     public void Read(in PictureContent content)
     {
         Begin(null);
-        _finder.Find(content, this);
-        EndImages();
+        try
+        {
+            _finder.Find(content, this);
+            EndImages();
+        }
+        catch
+        {
+            _ownSlots.Clear();
+            throw;
+        }
     }
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => GetChanges(image, needsAllPixels);

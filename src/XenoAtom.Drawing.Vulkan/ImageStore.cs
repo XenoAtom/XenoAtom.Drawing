@@ -18,6 +18,11 @@ namespace XenoAtom.Drawing.Vulkan;
 /// The pixels of a <see cref="WritableBitmap"/> change. A recording that is on its way keeps its pixels, because the new ones go to another
 /// texture. Two or three of them take turns, and each one only gets the area that has changed since it was written.
 /// </para>
+/// <para>
+/// The frames of a <see cref="VideoImage"/> also go into textures that take turns. If its planes are in memory, each frame is converted once, as above. The
+/// pixels of planes that are textures count when the GPU executes the commands of the caller, so these commands convert them, in each frame that draws them.
+/// Smaller levels are added when somebody needs them. Whoever reads the others already does not see it.
+/// </para>
 /// </remarks>
 /// <param name="device">The device.</param>
 /// <param name="maxLength">The most bytes that are written together.</param>
@@ -28,6 +33,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
 
     private readonly GraphicsDevice _device = device;
     private readonly ImageWriter _writer = new(device, maxLength);
+    private VideoWriter? _videoWriter; // Most programs have no video
 
     /// <summary>
     /// Gets or sets what is called with each new texture before an image is written. A test fills it with numbers that no draw may read.
@@ -77,9 +83,59 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         cache.OnUploaded();
         foreach (var index in cache.LiveImages)
         {
-            if (cache[index] is { State: null, Page: { } page } && cache.IsFirstUpdate(page))
+            if (cache[index] is { State: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
             {
                 Update(cache, index);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Finds a texture for each video of a frame, and converts the frames whose planes are in memory, before all commands that are submitted later. If there is no
+    /// memory for one, the cache has <see cref="ImageCache.HasFailedImages"/>. A second call for the same frame only adds the levels that it needs now.
+    /// </summary>
+    /// <param name="cache">The images, after <see cref="Upload"/>.</param>
+    /// <param name="slots">What the videos show.</param>
+    /// <param name="recording">The recording that reads them.</param>
+    public void PrepareVideos(ImageCache cache, FrameSlots slots, RecordingToken recording)
+    {
+        foreach (var index in cache.LiveImages)
+        {
+            if (!TryGetVideo(cache, index, slots, out var page, out var frame))
+            {
+                continue;
+            }
+            var next = FindTexture(page, frame, recording) ?? GetFreeTexture(page);
+            DisposeFreeTextures(page, next);
+
+            // The conversion does not make a smaller copy for a video that is larger than a texture. No usual video is.
+            if (page.IsReduced || (next is null && !TryCreateTexture(page, out next)) || !TryPrepareVideo(frame, next, page.NeededLevels, cache.FrameNumber))
+            {
+                cache.Fail(page);
+                continue;
+            }
+            page.Texture = next;
+        }
+    }
+
+    /// <summary>Converts the videos whose planes are textures of the application, with the commands of a recording that reads them.</summary>
+    /// <param name="cache">The images, after <see cref="PrepareVideos"/>.</param>
+    /// <param name="slots">What the videos show.</param>
+    /// <param name="commands">The commands, outside of a pass.</param>
+    public void RecordVideos(ImageCache cache, FrameSlots slots, CommandBuffer commands)
+    {
+        foreach (var index in cache.LiveImages)
+        {
+            if (!TryGetVideo(cache, index, slots, out var page, out var frame) || !frame.HasTextures)
+            {
+                continue;
+            }
+            var texture = page.Texture!;
+            var writtenLevels = texture.WriterFrame == cache.FrameNumber ? texture.WrittenLevels : 0;
+            if (writtenLevels < page.NeededLevels)
+            {
+                _videoWriter!.Record(commands, frame, texture, page.NeededLevels, writtenLevels);
+                (texture.Revision, texture.WrittenLevels, texture.Writer, texture.WriterFrame) = (0, page.NeededLevels, commands.CurrentRecording, cache.FrameNumber);
             }
         }
     }
@@ -109,7 +165,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         foreach (var index in indices)
         {
             ref readonly var image = ref cache[index];
-            _writer.AddLevels(image.Size, new(Point32.Zero, image.Size), image.Place, image.Levels);
+            _writer.AddLevels(image.Size, new(Point32.Zero, image.Size), image.Place, image.Levels, writtenLevels: 1);
         }
         _writer.DrawLevels(commands, texture);
     }
@@ -141,7 +197,55 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     }
 
     /// <inheritdoc />
-    public void Dispose() => _writer.Dispose();
+    public void Dispose()
+    {
+        _videoWriter?.Dispose();
+        _writer.Dispose();
+    }
+
+    // Finds the page of an image and the frame that it shows, if it is a video.
+    private static bool TryGetVideo(ImageCache cache, int index, FrameSlots slots, [NotNullWhen(true)] out ImagePage? page, [NotNullWhen(true)] out VideoFrame? frame)
+    {
+        ref readonly var image = ref cache[index];
+        page = image.Page;
+        frame = page is { IsVideo: true } && image.Source.TryGetTarget(out var source) ? slots.Get(source).Image as VideoFrame : null;
+        return page is not null && frame is not null;
+    }
+
+    // One that has the frame already, or null. With two histories, two windows of a renderer can show different frames of the same video in turns. If the
+    // commands of the caller convert the frames, a recording needs one texture for all of them, because it writes each one before it reads it.
+    private static ImageTexture? FindTexture(ImagePage page, VideoFrame frame, RecordingToken recording)
+    {
+        foreach (var texture in page.Textures)
+        {
+            if (frame.HasTextures ? texture.Writer == recording : texture.Revision == frame.Revision)
+            {
+                return texture;
+            }
+        }
+        return null;
+    }
+
+    // Does all for a video that needs much memory, so that nothing of it can fail later.
+    private bool TryPrepareVideo(VideoFrame frame, ImageTexture texture, int levels, long frameNumber)
+    {
+        try
+        {
+            _videoWriter ??= new(_device, _writer);
+            _videoWriter.Prepare(frame.Video.Format, frameNumber);
+            var writtenLevels = texture.Revision == frame.Revision ? texture.WrittenLevels : 0;
+            if (!frame.HasTextures && writtenLevels < levels)
+            {
+                _videoWriter.Write(frame, texture, levels, writtenLevels);
+                (texture.Revision, texture.WrittenLevels) = (frame.Revision, levels);
+            }
+            return true;
+        }
+        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+        {
+            return false;
+        }
+    }
 
     // Writes as many of the first images as are in a page and fit in a batch.
     private int WriteShared(ImageCache cache, ImagePage page, ReadOnlySpan<int> images)

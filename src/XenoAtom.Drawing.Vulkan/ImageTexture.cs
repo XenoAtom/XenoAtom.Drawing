@@ -15,8 +15,17 @@ internal sealed class ImageTexture : IDisposable
     /// <summary>The recordings that read or write it. Only a texture whose pixels change needs them.</summary>
     public ReaderList Readers = new();
 
-    /// <summary>The <see cref="WritableBitmap.Revision"/> of its pixels, or 0 if they are not known.</summary>
+    /// <summary>The <see cref="WritableBitmap.Revision"/> or the <see cref="VideoFrame.Revision"/> of its pixels, or 0 if they are not known.</summary>
     public long Revision;
+
+    /// <summary>For a video, how many levels have its frame.</summary>
+    public int WrittenLevels;
+
+    /// <summary>For a video whose planes are textures of the application, the recording that writes the frame. Only this one can read it.</summary>
+    public RecordingToken Writer;
+
+    /// <summary>For such a video, the <see cref="ImageCache.FrameNumber"/> in which it was written. Later commands can change the planes.</summary>
+    public long WriterFrame;
 
     /// <summary>Creates a texture whose pixels are not written yet.</summary>
     /// <param name="device">The device.</param>
