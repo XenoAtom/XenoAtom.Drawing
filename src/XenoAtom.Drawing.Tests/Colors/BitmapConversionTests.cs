@@ -198,6 +198,27 @@ public sealed class BitmapConversionTests
     }
 
     [TestMethod]
+    public void NumbersOfSrgb_AreMultipliedAsLight()
+    {
+        var random = new Random(4);
+        for (var i = 0; i < 20_000; i++)
+        {
+            // A blend can leave an opaque pixel with an alpha a little below 1. It keeps its numbers.
+            var alpha = random.Next(4) switch { 0 => 1, 1 => 1 - 1e-6f, _ => random.NextSingle() };
+            var numbers = new System.Numerics.Vector4(random.NextSingle(), random.NextSingle(), random.Next(5) == 0 ? float.NaN : random.NextSingle(), alpha);
+            var bytes = new byte[4];
+            ColorKernels.WriteEncoded([Color.FromLinear(numbers)], BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, bytes);
+            for (var channel = 0; channel < 4; channel++)
+            {
+                double number = float.IsNaN(numbers[channel]) ? 0 : numbers[channel];
+                var light = (number <= 0.04045 ? number / 12.92 : Math.Pow((number + 0.055) / 1.055, 2.4)) * alpha;
+                var expected = channel == 3 || alpha > 0.99999 ? number : light <= 0.0031308 ? light * 12.92 : 1.055 * Math.Pow(light, 1 / 2.4) - 0.055;
+                Assert.AreEqual(expected * 255, bytes[channel], 0.502, $"{numbers}, channel {channel}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void NumbersOfSrgb_InAllFormats()
     {
         // The other formats go through linear light, and so does a color that is multiplied by its alpha there.

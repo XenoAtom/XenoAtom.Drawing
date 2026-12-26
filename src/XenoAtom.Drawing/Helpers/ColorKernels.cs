@@ -20,6 +20,9 @@ internal static class ColorKernels
     // Numbers with the same exponent and the same first 9 bits after it are together. They differ by less than one step of the 10 bits.
     private const int GroupShift10 = 23 - 9;
 
+    // A pixel with so much alpha is opaque in every format. Where shapes are blended, their sums can be a little below 1.
+    private const float OpaqueAlpha = 1 - 1 / 65536f;
+
     // The linear light of all numbers with 10 bits, the smallest linear light that is rounded to each of them, and to what the first number of
     // each group is rounded.
     private static readonly float[] s_linear10 = CreateLinear10();
@@ -166,18 +169,17 @@ internal static class ColorKernels
     /// <param name="colors">The result, as many as there are pixels.</param>
     public static void ReadEncoded(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors)
     {
+        var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.PremultipliedLinear)
         {
             Read(row, format, alpha, colors);
-            foreach (ref var color in colors)
+            foreach (ref var color in result)
             {
-                var (red, green, blue) = color.ToSrgbF32();
-                color = Color.FromLinear(red, green, blue, color.A);
+                color = Encode(color).WithElement(3, color[3]);
             }
             return;
         }
 
-        var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         var pixels = MemoryMarshal.Cast<byte, uint>(row);
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -193,17 +195,28 @@ internal static class ColorKernels
     /// <param name="row">The pixels.</param>
     public static void WriteEncoded(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row)
     {
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.PremultipliedLinear)
+        var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb))
         {
-            foreach (ref var color in colors)
+            foreach (ref var color in source)
             {
-                color = Color.FromSrgbF32(color.R, color.G, color.B, color.A);
+                color = Decode(color).WithElement(3, color[3]);
             }
             Write(colors, format, alpha, row);
             return;
         }
+        if (alpha == BitmapAlpha.PremultipliedLinear)
+        {
+            // The alpha multiplies light, and not the numbers of sRGB. An opaque pixel keeps them.
+            foreach (ref var color in source)
+            {
+                if (!(color[3] >= OpaqueAlpha))
+                {
+                    color = Encode(Decode(color) * color[3]).WithElement(3, color[3]);
+                }
+            }
+        }
 
-        var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         var pixels = MemoryMarshal.Cast<byte, uint>(row);
         var i = 0;
         for (; i + 4 <= source.Length; i += 4)
@@ -229,6 +242,13 @@ internal static class ColorKernels
             PixelKernels.FillAlpha(row, format);
         }
     }
+
+    // The functions for sRGB give any number for NaN. Here it stays, so that it becomes 0 at the end.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Encode(Vector128<float> light) => Vector128.ConditionalSelect(Vector128.Equals(light, light), VectorMath.EncodeSrgb(light), light);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Decode(Vector128<float> numbers) => Vector128.ConditionalSelect(Vector128.Equals(numbers, numbers), VectorMath.DecodeSrgb(numbers), numbers);
 
     // The nearest of 255 steps.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
