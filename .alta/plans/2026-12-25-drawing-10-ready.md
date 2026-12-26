@@ -101,6 +101,7 @@ The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with
 | Light scenes | The file says that the clock was steady, and their ranges are narrow |
 | The column *XenoAtom, sRGB numbers* | On the RTX 4070, the least for such a target takes about as long as one color of Skia. Then ours, times this least, says what our shader costs |
 | The small GPU in the processor, with `--adapter 1` | Nothing is known yet. It shows best what our shaders cost on weak hardware |
+| `Small groups` and `Blurred window` | They take as long as before. All textures of layers with the same size share one depth now, so the GPU cannot draw two of them at the same time any more. On the Mac the difference was below 1 % in both directions, also with five layers as large as the target beside each other |
 | What other programs used of the GPU | The file names them. The CI has shown that the counters of Windows are there, but it has no GPU, so no numbers were seen yet |
 
 ## The paints in the shader

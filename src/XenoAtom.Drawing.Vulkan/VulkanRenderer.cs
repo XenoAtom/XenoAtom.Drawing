@@ -39,6 +39,7 @@ public sealed partial class VulkanRenderer : IDisposable
         true, BlendFactor.One, BlendFactor.InverseSource1Color, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSource1Alpha, BlendFunction.Add));
 
     private readonly GraphicsDevice _device;
+    private readonly OwnedObjects _objects = new(); // All that the constructor creates
     private readonly TileCache _cache = new(new TileBatch());
     private readonly FrameBuilder _frame;
     private readonly EdgeStore _edges;
@@ -91,58 +92,68 @@ public sealed partial class VulkanRenderer : IDisposable
         _device = device;
         var maxBufferSize = device.Adapter.Limits.MaxStructuredBufferRange;
         _maxEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
-        _edges = new(device, minEdgeCapacity);
         _minAtlasCapacity = minAtlasCapacity;
-        _atlas = AtlasStore.IsSupported(device) ? new(device, minAtlasCapacity) : null;
-        _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
-        _noAtlas = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled));
-        _images = new((int)device.Adapter.Limits.MaxTextureSize);
-        _imageStore = new(device);
-        _imageArray = new(device, _noAtlas, maxTextures);
-        _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures, device);
-        _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
-        _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
-        _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
-        _solidShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SolidWithImages_frag : CompiledShaders.Shaders.SolidWithImage_frag)];
-        _areaShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Area_frag)];
-        _areaShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.AreaWithImages_frag : CompiledShaders.Shaders.AreaWithImage_frag)];
-        if ((device.Features & GraphicsFeatures.DualSourceBlend) != 0)
+        try
         {
-            _subpixelShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SubpixelShape_frag)];
-            _subpixelShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SubpixelShapeWithImages_frag : CompiledShaders.Shaders.SubpixelShapeWithImage_frag)];
-            _blendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.BlendedShapeWithImages_frag : CompiledShaders.Shaders.BlendedShapeWithImage_frag)];
+            _edges = _objects.Add(new EdgeStore(device, minEdgeCapacity));
+            _atlas = AtlasStore.IsSupported(device) ? _objects.Add(new AtlasStore(device, minAtlasCapacity)) : null;
+            _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
+            _noAtlas = _objects.Add(device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled)));
+            _images = new((int)device.Adapter.Limits.MaxTextureSize);
+            _imageStore = _objects.Add(new ImageStore(device));
+            _imageArray = _objects.Add(new ImageArray(device, _noAtlas, maxTextures));
+            _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures, device);
+            _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
+            _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
+            _shapeShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.ShapeWithImages_frag : CompiledShaders.Shaders.ShapeWithImage_frag)];
+            _solidShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SolidWithImages_frag : CompiledShaders.Shaders.SolidWithImage_frag)];
+            _areaShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Area_frag)];
+            _areaShadersWithImages = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.AreaWithImages_frag : CompiledShaders.Shaders.AreaWithImage_frag)];
+            if ((device.Features & GraphicsFeatures.DualSourceBlend) != 0)
+            {
+                _subpixelShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SubpixelShape_frag)];
+                _subpixelShadersWithImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SubpixelShapeWithImages_frag : CompiledShaders.Shaders.SubpixelShapeWithImage_frag)];
+                _blendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.BlendedShapeWithImages_frag : CompiledShaders.Shaders.BlendedShapeWithImage_frag)];
+            }
+            HasSecondColor = true;
+            _copyBlendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag : CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag)];
+            _filterShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterStepWithImages_frag : CompiledShaders.Shaders.FilterStepWithImage_frag)];
+            _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
+            _seamlessShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.SeamlessShapes_vert), CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessShapesWithImages_frag : CompiledShaders.Shaders.SeamlessShapesWithImage_frag)];
+            _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
+            _targets = _objects.Add(new WorkingTargets(device));
+            _layerTargets = _objects.Add(new LayerTargets(device));
+            _seamlessLayout = CreateLayout(
+                new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("EntryBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("CellBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex));
+            _layout = CreateLayout(
+                new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+                new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+                new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+                new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+                new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment));
+            _convertLayout = CreateLayout(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment));
         }
-        HasSecondColor = true;
-        _copyBlendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag : CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag)];
-        _filterShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterStepWithImages_frag : CompiledShaders.Shaders.FilterStepWithImage_frag)];
-        _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
-        _seamlessShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.SeamlessShapes_vert), CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessShapesWithImages_frag : CompiledShaders.Shaders.SeamlessShapesWithImage_frag)];
-        _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
-        _targets = new(device);
-        _layerTargets = new(device);
-        _seamlessLayout = device.CreateResourceLayout(new ResourceLayoutDescription(
-            new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("EntryBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("CellBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex)));
-        _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
-            new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-            new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-            new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-            new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-            new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment)));
-        _convertLayout = device.CreateResourceLayout(new ResourceLayoutDescription(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)));
+        catch
+        {
+            _objects.Dispose();
+            throw;
+        }
 
-        Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => device.CreateShader(new ShaderDescription(stage, code));
+        Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => _objects.Add(device.CreateShader(new ShaderDescription(stage, code)));
+
+        ResourceLayout CreateLayout(params ResourceLayoutElementDescription[] elements) => _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(elements)));
     }
 
     /// <summary>Gets the number of tiles in the atlas.</summary>
@@ -291,22 +302,9 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _blendPipelines.Clear();
         _limitPipelines.Clear();
-        _targets.Dispose();
-        _layerTargets.Dispose();
-        _edges.Dispose();
-        _atlas?.Dispose();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
-        _imageStore.Dispose();
-        _imageArray.Dispose();
-        _noAtlas.Dispose();
-        _layout.Dispose();
-        _seamlessLayout.Dispose();
-        _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], _areaShaders[1], _areaShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), .. _convertShaders, .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _filterShaders[1], _limitShaders[1], .. _seamlessShaders])
-        {
-            shader.Dispose();
-        }
+        _objects.Dispose();
     }
 
     private void Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options)
@@ -508,11 +506,12 @@ public sealed partial class VulkanRenderer : IDisposable
     // A glyph with a coverage for each color is gray without an image. The next frames can draw other areas, so it needs one in this frame.
     private bool TryMakeRoomForSubpixels()
     {
-        var capacity = _framesOfAtlas >= MinFramesOfAtlas ? _cache.AtlasCapacity : _cache.AtlasCapacity * 2;
-        if (_atlas is null || capacity > AtlasStore.MaxCapacity)
+        // Even the largest atlas can be full of glyphs from other areas. Try it empty once, but not again in this frame.
+        if (_atlas is null || (_framesOfAtlas == 0 && _cache.AtlasCapacity == AtlasStore.MaxCapacity))
         {
             return false;
         }
+        var capacity = _framesOfAtlas >= MinFramesOfAtlas ? _cache.AtlasCapacity : Math.Min(_cache.AtlasCapacity * 2, AtlasStore.MaxCapacity);
         ReplaceAtlas(capacity);
         return true;
     }

@@ -229,6 +229,25 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void WhatASingleFrameHasDrawn_IsForgottenSoon()
+    {
+        // As a chart that changes in each frame, beside a shape that stays. The cache looks for old tiles every 120 frames.
+        var (shape, chart) = (CreatePath(1), CreatePath(2));
+        var most = 0;
+        for (var frame = 0; frame < 1000; frame++)
+        {
+            if (_cache.BeginFrame())
+            {
+                _cache.Compact(int.MaxValue);
+            }
+            Draw(shape, Matrix3x2F64.Identity, out _, isNewFrame: false);
+            Draw(chart, Matrix3x2F64.CreateScale(1 + frame * 0.001), out _, isNewFrame: false);
+            most = Math.Max(most, _cache.Count);
+        }
+        Assert.IsLessThanOrEqualTo(122, most);
+    }
+
+    [TestMethod]
     public void TilesOfTheSecondFrame_GetSlots()
     {
         _cache.ResetAtlas(100);

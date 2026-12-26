@@ -7,7 +7,7 @@ using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>The textures of the pages with layers. Pages that are not needed at the same time get the same one.</summary>
+/// <summary>The textures of the pages with layers. Pages that are not needed at the same time get the same one, and those of one size share their depth.</summary>
 /// <remarks>As with <see cref="WorkingTargets"/>, a recording clears one before it draws, and reads it before it ends. So all recordings can share them.</remarks>
 internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 {
@@ -170,7 +170,8 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             }
             var (width, height) = (GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height));
             (width, height) = isExact ? (Math.Min(GetExactLength(width), (uint)_maxLength), Math.Min(GetExactLength(height), (uint)_maxLength)) : (width, height);
-            result = new(_device, width, height, Format, hasDepth);
+            var sibling = hasDepth ? _free.Concat(_taken).FirstOrDefault(target => target.HasDepth && target.Texture.Width == width && target.Texture.Height == height) : null;
+            result = new(_device, width, height, Format, hasDepth, sibling);
         }
         result.LastFrame = _frame;
         _taken.Add(result);

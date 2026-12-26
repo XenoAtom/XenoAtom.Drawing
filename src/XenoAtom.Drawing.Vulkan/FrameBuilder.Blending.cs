@@ -33,7 +33,10 @@ internal sealed partial class FrameBuilder
         else if (content.Commands is [var command] && CanBlendDirectly(content, command, mode, transform, area))
         {
             command = command.MultiplyOpacity(opacity);
-            AddBlendedShape(content with { Commands = new(in command) }, mode, Rect32.Intersect(pixels.Inflate(1), area), transform, clip);
+            // Without a page, a slanted shadow can reach beyond the layer's bounds. Only a mode with a copy cuts it there.
+            var affected = command.Kind == PictureCommandKind.Shadow && BlendUse.GetWay(mode, HasSecondColor) != BlendWay.Copy
+                ? area : Rect32.Intersect(pixels.Inflate(1), area);
+            AddBlendedShape(content with { Commands = new(in command) }, mode, affected, transform, clip);
         }
         else
         {

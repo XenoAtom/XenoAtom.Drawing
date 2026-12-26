@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -315,6 +316,7 @@ internal readonly ref struct PictureContent
     /// <param name="matrix">Moves the picture to pixels.</param>
     public RectF64 GetBoundsInPixels(in PictureCommand command, in Matrix3x2F64 matrix)
     {
+        var transform = GetTransform(command.Transform) * matrix;
         RectF64 bounds;
         switch (command.Kind)
         {
@@ -329,10 +331,21 @@ internal readonly ref struct PictureContent
                 bounds = ((GlyphRun)Objects[command.Shape]).Bounds;
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                bounds = ((Picture)Objects[command.Shape]).OuterBounds;
+                var picture = (Picture)Objects[command.Shape];
+                var remaining = MaxShadowVisits;
+                if (HasSlantedShadow(picture, transform, ref remaining))
+                {
+                    goto default;
+                }
+                bounds = picture.OuterBounds;
                 break;
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                bounds = GetLayer(command).OuterBounds;
+                ref readonly var layer = ref GetLayer(command);
+                if (TryGetBlendedShadow(layer, out var shadow))
+                {
+                    return GetBoundsInPixels(shadow, matrix);
+                }
+                bounds = layer.OuterBounds;
                 break;
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop:
@@ -347,7 +360,79 @@ internal readonly ref struct PictureContent
             ref readonly var stroke = ref GetStroke(command.Stroke);
             bounds = bounds.Inflate(command.Kind is PictureCommandKind.Path or PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind == PictureCommandKind.Path) : stroke.Width * 0.5);
         }
-        return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
+        if (command.Kind == PictureCommandKind.Shadow && IsSlanted(transform) && transform.TryInvert(out var inverse))
+        {
+            // The shader adds the blur of a pixel in the space of the shadow. Three standard deviations of it fit in the width of
+            // that pixel, which a shear can stretch far beyond the usual two pixels on the way back.
+            bounds = bounds.Inflate(new InsetsF64(Math.Abs(inverse.M11) + Math.Abs(inverse.M21), Math.Abs(inverse.M12) + Math.Abs(inverse.M22)));
+        }
+        return transform.TransformBounds(bounds).Inflate(RoomOfGlyphs);
+    }
+
+    // A shadow mixed directly with a blend mode has no page that cuts it at the layer's bounds.
+    private bool TryGetBlendedShadow(in PictureLayer layer, out PictureCommand shadow)
+    {
+        shadow = layer.Style.BlendMode != BlendMode.SourceOver && layer.Style.Filter == default && layer.CommandCount == 1
+            ? Layers!.Commands[layer.FirstCommand] : default;
+        return shadow.Kind == PictureCommandKind.Shadow;
+    }
+
+    // Only the axes of a shadow that are not perpendicular can stretch the blur of a pixel beyond the usual room.
+    private static bool IsSlanted(in Matrix3x2F64 matrix)
+        => !matrix.IsAxisAligned && !(Math.Abs(matrix.M11 * matrix.M21 + matrix.M12 * matrix.M22) <= Math.Abs(matrix.Determinant) * 1e-8);
+
+    // One picture can contain exponentially many copies of another. If the answer costs too much, assume the larger bounds.
+    private const int MaxShadowVisits = 4096;
+
+    /// <summary>Whether an outer shadow can reach beyond the recorded bounds and the usual room in pixels.</summary>
+    public bool HasSlantedShadow(in Matrix3x2F64 matrix)
+    {
+        var remaining = MaxShadowVisits;
+        return HasSlantedShadow(matrix, ref remaining);
+    }
+
+    private bool HasSlantedShadow(in Matrix3x2F64 matrix, ref int remaining)
+    {
+        if ((Effects & PictureEffects.HasShadow) == 0)
+        {
+            return false;
+        }
+        foreach (ref readonly var command in Commands)
+        {
+            if (command.Kind == PictureCommandKind.Picture)
+            {
+                if (HasSlantedShadow((Picture)Objects[command.Shape], GetTransform(command.Transform) * matrix, ref remaining))
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                var shape = command;
+                if (command.Kind == PictureCommandKind.Layer && !TryGetBlendedShadow(GetLayer(command), out shape))
+                {
+                    continue;
+                }
+                if (shape.Kind == PictureCommandKind.Shadow && IsSlanted(GetTransform(shape.Transform) * matrix) && GetShadow(shape.Shape).Deviation > 0)
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static bool HasSlantedShadow(Picture picture, in Matrix3x2F64 transform, ref int remaining)
+    {
+        // Moves, rotations, reflections and uniform scales keep angles. Only another transform needs a look inside the picture.
+        if ((picture.Effects & PictureEffects.HasShadow) == 0 || (transform.M11 == transform.M22 && transform.M12 == -transform.M21)
+            || (transform.M11 == -transform.M22 && transform.M12 == transform.M21))
+        {
+            return picture.HasSlantedShadow;
+        }
+        var content = picture.Content;
+        remaining -= content.Commands.Length;
+        return remaining < 0 || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || content.HasSlantedShadow(transform, ref remaining);
     }
 
     /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>

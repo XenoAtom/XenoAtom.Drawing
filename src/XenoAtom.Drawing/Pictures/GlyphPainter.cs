@@ -5,6 +5,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -180,7 +181,8 @@ internal sealed class GlyphPainter : IGlyphPainter
         }
         else
         {
-            image = new(bitmap.Size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied, bitmap.Data);
+            // BitmapAlpha has no value for numbers that are multiplied after encoding.
+            image = Bitmap.Create(bitmap.Size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight, bitmap.Data, static (pixels, source) => PixelKernels.DivideByAlpha8(source, pixels));
         }
         using (ClipToOutline())
         {

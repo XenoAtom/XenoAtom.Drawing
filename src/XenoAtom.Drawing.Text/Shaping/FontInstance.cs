@@ -12,6 +12,9 @@ namespace XenoAtom.Drawing.Text.Shaping;
 /// </summary>
 internal sealed unsafe class FontInstance : GlyphSource
 {
+    /// <summary>The bytes that an instance takes, about: 2 KB of HarfBuzz, and the <see cref="GlyphInfo"/> of the first glyphs.</summary>
+    public const int EstimatedSize = 8 * 1024;
+
     /// <summary>How many parts a unit of the font has. The advances of a variable font are not whole units.</summary>
     private const int PartsPerUnit = 64;
 

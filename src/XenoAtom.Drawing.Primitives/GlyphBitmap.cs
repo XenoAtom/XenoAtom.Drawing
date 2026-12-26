@@ -53,6 +53,9 @@ public enum GlyphBitmapFormat
     /// <summary>An image file. Nearly all fonts have PNG. The first bytes say what it is.</summary>
     File,
 
-    /// <summary>Blue, green, red and alpha, one byte each, in sRGB and multiplied by the alpha.</summary>
+    /// <summary>
+    /// Blue, green, red and alpha, one byte each. The colors are encoded as sRGB, and <b>then</b> multiplied by the alpha, as fonts have them: half
+    /// transparent white is 128 four times. A color that is larger than its alpha counts as the largest one.
+    /// </summary>
     PremultipliedBgra8,
 }
