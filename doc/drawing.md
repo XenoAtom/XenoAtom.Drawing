@@ -41,7 +41,7 @@ There is no current color, no current matrix, and nothing to save and to restore
 layout.Draw(recorder, new PointF64(20, 40));
 ```
 
-`DrawGlyphs` draws one [`GlyphRun`](glyphs.md) of it, or of your own: the glyphs of a font at their places. It takes any paint.
+`DrawGlyphs` draws one [`GlyphRun`](glyphs.md) of it, or of your own: the glyphs of a font at their places. It takes any paint, for example for a [text with a gradient](text.md#text-with-a-gradient).
 
 - A gradient or an image goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.
