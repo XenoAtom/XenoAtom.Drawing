@@ -20,7 +20,7 @@ public abstract class Surroundings
     protected VulkanRenderer renderer = null!;
     protected CommandBuffer commands = null!;
     protected Swapchain swapchain = null!;
-    protected SwapchainSource source = null!;
+    protected nint windowHandle;
     protected RenderOptions options;
     protected double scaleOfTheScreen;
     protected RedrawHistory history = null!;
@@ -33,7 +33,6 @@ public abstract class Surroundings
     protected RectF64 card;
     protected RectF64 field;
     protected RectF64 circle;
-    protected GeometryPath path = null!;
     protected GeometryPath leaf = null!;
     protected GeometryPath heart = null!;
     protected Stroke dashed;

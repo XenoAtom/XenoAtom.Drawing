@@ -7,7 +7,7 @@
 This library opens no window. Any library for windows will do, if it gives you the handle: `SwapchainSource.CreateWin32`, `CreateXlib` and `CreateWayland` take it. A window cannot be drawn to on macOS yet, but files and textures can.
 
 ```csharp
-SwapchainSource source = SwapchainSource.CreateWin32(windowHandle, NativeLibrary.GetMainProgramHandle());
+SwapchainSource source = SwapchainSource.CreateWin32(windowHandle, System.Runtime.InteropServices.NativeLibrary.GetMainProgramHandle());
 
 using var manager = GraphicsManager.Create();
 using var device = manager.GetBestAdapter().CreateDevice();
