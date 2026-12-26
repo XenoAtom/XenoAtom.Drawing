@@ -169,6 +169,18 @@ public sealed class WritableBitmap : ImageSource
     /// <inheritdoc />
     public override string ToString() => $"{nameof(WritableBitmap)} {Width} × {Height}, {Format}, {Alpha}";
 
+    internal override Rect32 GetChangesSince(ref long revision)
+    {
+        if (Revision == revision)
+        {
+            return Rect32.Empty;
+        }
+        using var reader = Read();
+        var changes = reader.GetChangesSince(revision);
+        revision = reader.Revision;
+        return changes;
+    }
+
     private static Bitmap Check(Bitmap bitmap)
     {
         ArgumentNullException.ThrowIfNull(bitmap);

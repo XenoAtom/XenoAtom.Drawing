@@ -17,24 +17,23 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
     DrawFrame(recorder);
 
     commands.Begin();
-    commands.SetFramebuffer(swapchain.Framebuffer);
-    commands.ClearColorTarget(0, RgbaFloat.White);
-    renderer.Render(commands, swapchain.Framebuffer, recorder, new RenderOptions { Transform = Matrix3x2F64.CreateScale(scaleOfTheScreen) });
+    renderer.Render(commands, swapchain.Framebuffer, recorder, new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(scaleOfTheScreen) });
     commands.End();
     device.Submit(commands, swapchain);
     swapchain.Present();
 }
 ```
 
-`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. It draws over what the framebuffer has. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that. All renderers have the same `RenderOptions`, so they are in `XenoAtom.Drawing`.
+`Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. `RenderOptions.Background` replaces what is in the framebuffer: a color for a window, or `default(Color)` for one with transparency. Without it, the picture is drawn over what is there. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that. All renderers have the same `RenderOptions`, so they are in `XenoAtom.Drawing`.
 
 A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
 
-## Three things that make it fast
+## Four things that make it fast
 
 1. **A depth target.** The example asks the swapchain for one with `PixelFormat.R32_Float`. The picture is the same without it, but with it the GPU skips everything that lies below an opaque shape. That can halve its time or better. The renderer clears it and nobody else needs its content.
 2. **A color target with sRGB.** The example asks for it with `ColorSrgb`. See [the formats](#colors-and-formats) for what happens otherwise.
-3. **Objects that stay.** Keep the renderer, and keep each `GeometryPath`, `Bitmap` and `GlyphRun` that you draw again. See below.
+3. **A `Background` in the options,** and not a rectangle as the first shape. The GPU clears the target with it, so it need not load the old pixels, and the color costs nothing for each pixel. If the picture has [layers](#layers), `ClearColorTarget` before `Render` would need a pass of its own.
+4. **Objects that stay.** Keep the renderer, and keep each `GeometryPath`, `Bitmap` and `GlyphRun` that you draw again. See below.
 
 ## What stays on the GPU
 
@@ -148,7 +147,7 @@ Transparent colors and the edges of shapes are mixed in **linear light**, becaus
 
 **LCD text.** Each pixel of most screens has a red, a green and a blue part side by side. With `SubpixelOrder.Rgb` or `Bgr` in the `RenderOptions`, small text uses them, so it is sharper on a screen with few pixels, at the price of slightly colored edges. The default is gray text, because only the program knows its screen. Choose an order if both is true:
 
-- Everything below the text is opaque. A window without transparency is, once it is cleared with an opaque color.
+- Everything below the text is opaque. With an opaque `Background`, a window is.
 - The framebuffer goes to the screen as it is: not a texture that is drawn again at another size, or moved by parts of a pixel.
 
 Text is gray if its baseline is not horizontal, if it is slanted or larger than 64 pixels, or if the device has no `GraphicsFeatures.DualSourceBlend`. It is also gray when drawn into a working target first, for [conversion](#colors-and-formats) or with `IsPrecise` on a non-float target. A letter that a clip cuts in the middle of a pixel is gray too.
@@ -159,7 +158,7 @@ Text is gray if its baseline is not horizontal, if it is slanted or larger than 
 | `R8_G8_B8_A8_UNorm`, `B8_G8_R8_A8_UNorm`, `R10_G10_B10_A2_UNorm`, `R16_G16_B16_A16_UNorm`, `R5_G6_B5_UNorm` | sRGB | converted | **direct** |
 | `R16_G16_B16_A16_Float`, `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted |
 
-*Converted* means that the GPU cannot mix like this in the target. Then the picture is drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. The renderer frees such a target when 120 calls of `Render` in a row did not use it, as after a window was closed or got another size. In a target without sRGB, the finished picture is then mixed with what was there before in the numbers of sRGB, so draw an opaque background as the first shape of the picture.
+*Converted* means that the GPU cannot mix like this in the target. Then the picture is drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. The renderer frees such a target when 120 calls of `Render` in a row did not use it, as after a window was closed or got another size. The picture is mixed with a `Background` in the way that the options say. Without one, the finished picture is mixed with what was there before in the numbers that the target has: for one without sRGB, in the numbers of sRGB.
 
 A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
 

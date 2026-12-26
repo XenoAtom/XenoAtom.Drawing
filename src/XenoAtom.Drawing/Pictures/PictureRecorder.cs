@@ -53,6 +53,9 @@ public sealed partial class PictureRecorder : ITextTarget
     // What this layer does with the pixels below it.
     private PictureEffects _effects;
 
+    // Whether there was an image whose pixels can change.
+    private bool _hasLiveImages;
+
     // The innermost open clip, starting with 1, or 0 for none.
     private int _clip;
 
@@ -366,6 +369,7 @@ public sealed partial class PictureRecorder : ITextTarget
             kind = PictureCommandKind.ImageInParts;
         }
         _depth = Math.Max(_depth, 1);
+        _hasLiveImages |= image.IsLive;
         _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), options.Opacity));
 
         // The size of a rectangle with finite edges can be infinite.
@@ -399,6 +403,7 @@ public sealed partial class PictureRecorder : ITextTarget
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);
             _effects |= picture.Effects;
+            _hasLiveImages |= picture.HasLiveImages;
         }
     }
 
@@ -425,6 +430,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _glyphBounds = default;
         _depth = 0;
         _effects = PictureEffects.None;
+        _hasLiveImages = false;
         _clip = 0;
         _source = -1;
         _layers.RemoveFrom(0);
@@ -443,6 +449,7 @@ public sealed partial class PictureRecorder : ITextTarget
         Objects = _objects.AsSpan(),
         Layers = _layers,
         Effects = effects,
+        HasLiveImages = _hasLiveImages,
     };
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
@@ -562,6 +569,7 @@ public sealed partial class PictureRecorder : ITextTarget
         if (_source < 0 || !ReferenceEquals(_objects[_source], source))
         {
             _source = AddObject(source);
+            _hasLiveImages |= source is ImagePattern { Image.IsLive: true };
         }
         return _source;
     }
