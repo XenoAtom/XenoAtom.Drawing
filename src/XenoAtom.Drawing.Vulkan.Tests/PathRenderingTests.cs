@@ -4,7 +4,7 @@ using XenoAtom.Drawing.Tests.Tiles;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
-/// <summary>Compares what the GPU draws with the exact coverage, and with the version of the shader in C#.</summary>
+/// <summary>Compares what both renderers draw with the exact coverage, and with the version of the shader in C#.</summary>
 [TestClass]
 public sealed class PathRenderingTests
 {
@@ -17,12 +17,13 @@ public sealed class PathRenderingTests
     private static readonly Rect32 s_view = new(0, 0, Width, Height);
 
     [TestMethod]
-    [DataRow(FillRule.NonZero)]
-    [DataRow(FillRule.EvenOdd)]
-    public void PathsWithoutOverlaps_AreExact(FillRule fillRule)
+    [DataRow(PainterKind.Gpu, FillRule.NonZero)]
+    [DataRow(PainterKind.Gpu, FillRule.EvenOdd)]
+    [DataRow(PainterKind.Cpu, FillRule.NonZero)]
+    [DataRow(PainterKind.Cpu, FillRule.EvenOdd)]
+    public void PathsWithoutOverlaps_AreExact(PainterKind kind, FillRule fillRule)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(1);
         for (var i = 0; i < 20; i++)
         {
@@ -35,18 +36,19 @@ public sealed class PathRenderingTests
                 .Build();
             var recorder = new PictureRecorder();
             recorder.Fill(path, fillRule, Color.FromLinear(1, 0.5f, 0.25f, 0.5f));
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
             Check(pixels, new Vector4(0.5f, 0.25f, 0.125f, 0.5f), DrawReference(path, fillRule), AreaError, $"Path {i}");
         }
     }
 
     [TestMethod]
-    [DataRow(FillRule.NonZero)]
-    [DataRow(FillRule.EvenOdd)]
-    public void PathsThatCrossThemselves_AreTheSameAsInCSharp(FillRule fillRule)
+    [DataRow(PainterKind.Gpu, FillRule.NonZero)]
+    [DataRow(PainterKind.Gpu, FillRule.EvenOdd)]
+    [DataRow(PainterKind.Cpu, FillRule.NonZero)]
+    [DataRow(PainterKind.Cpu, FillRule.EvenOdd)]
+    public void PathsThatCrossThemselves_AreTheSameAsInCSharp(PainterKind kind, FillRule fillRule)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(2);
         var differences = 0;
         for (var i = 0; i < 20; i++)
@@ -59,7 +61,7 @@ public sealed class PathRenderingTests
             var path = builder.Build();
             var recorder = new PictureRecorder();
             recorder.Fill(path, fillRule, Color.FromLinear(1, 1, 1));
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
 
             var tiles = new TileList();
             Assert.IsTrue(new PathTiler().TryAdd(path, fillRule, Matrix3x2F64.Identity, s_view, tiles, out var origin));
@@ -75,11 +77,13 @@ public sealed class PathRenderingTests
     }
 
     [TestMethod]
-    [DataRow(64)]
-    [DataRow(128)]
-    public void ThinRepeatedStrip_DoesNotFillAPixel(int count)
+    [DataRow(PainterKind.Gpu, 64)]
+    [DataRow(PainterKind.Gpu, 128)]
+    [DataRow(PainterKind.Cpu, 64)]
+    [DataRow(PainterKind.Cpu, 128)]
+    public void ThinRepeatedStrip_DoesNotFillAPixel(PainterKind kind, int count)
     {
-        // With 64 contours the shader has the edges. With 128 the CPU gives it the coverage.
+        // With 64 contours the shader has the edges. With 128 it gets the coverage.
         var builder = new PathBuilder();
         for (var i = 0; i < count; i++)
         {
@@ -87,20 +91,20 @@ public sealed class PathRenderingTests
         }
         var recorder = new PictureRecorder();
         recorder.Fill(builder.Build(), Colors.White);
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         for (var frame = 0; frame < 2; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
             Assert.AreEqual(1.0 / count, pixels[0].W, 1.0 / TileCoverage.SampleCount);
         }
     }
 
     [TestMethod]
-    public void TileWithManyEdges_IsDrawnFromItsCoverage()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TileWithManyEdges_IsDrawnFromItsCoverage(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var points = new PointF64[1000];
         for (var i = 0; i < points.Length; i++)
         {
@@ -112,15 +116,16 @@ public sealed class PathRenderingTests
         var path = new PathBuilder().AddPolygon(points).Build().Transform(Matrix3x2F64.CreateScale(0.1));
         var recorder = new PictureRecorder();
         recorder.Fill(path, Color.FromLinear(1, 1, 1));
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var pixels = painter.Draw(recorder);
         Check(pixels, Vector4.One, DrawReference(path, FillRule.NonZero), AreaError, "Path");
     }
 
     [TestMethod]
-    public void Pictures_AreDrawnWithTheirMatrices()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Pictures_AreDrawnWithTheirMatrices(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var path = new PathBuilder().MoveTo(new(0, 0)).QuadraticTo(new(15, 0), new(12, 7)).LineTo(new(3, 6)).Build();
         var recorder = new PictureRecorder();
         recorder.Fill(path, Color.FromLinear(1, 1, 1), Matrix3x2F64.CreateTranslation(1, 2));
@@ -129,17 +134,20 @@ public sealed class PathRenderingTests
         var picture = recorder.Finish();
 
         var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(5) * Matrix3x2F64.CreateTranslation(30, 10) };
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+        var pixels = painter.Draw(recorder => recorder.Draw(picture), options);
         var matrix = Matrix3x2F64.CreateTranslation(1, 2) * Matrix3x2F64.CreateRotation(0.3) * options.Transform;
         Check(pixels, Vector4.One, DrawReference(path, FillRule.NonZero, matrix), AreaError, "Picture");
     }
 
     [TestMethod]
-    public void EmptyPicture_DrawsNothing()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void EmptyPicture_DrawsNothing(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, Picture.Empty, default), new(0.25f, 0.5f, 0.75f, 1));
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        recorder.Draw(Picture.Empty);
+        var pixels = painter.Draw(recorder, ground: new(0.25f, 0.5f, 0.75f, 1));
         Assert.IsTrue(pixels.All(pixel => pixel == new Vector4(0.25f, 0.5f, 0.75f, 1)));
     }
 

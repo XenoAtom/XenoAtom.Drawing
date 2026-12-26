@@ -42,6 +42,15 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     /// </summary>
     public Vector4? Background { get; } = background is { } color && target.Alpha == BitmapAlpha.Opaque ? color with { W = 1 } : background;
 
+    /// <summary>Gets the format of the pixels.</summary>
+    public BitmapFormat Format => _format;
+
+    /// <summary>Gets whether the colors of the cells have the numbers of sRGB.</summary>
+    public bool IsEncoded => _isEncoded;
+
+    /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
+    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4;
+
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
     /// <param name="row">The row of cells.</param>
@@ -110,13 +119,87 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
         }
     }
 
+    /// <summary>Converts opaque colors to pixels, as <see cref="Write"/> does.</summary>
+    /// <param name="colors">The colors. They contain anything afterwards.</param>
+    /// <param name="pixels">Gets the pixels.</param>
+    public void ConvertOpaque(Span<Vector4> colors, Span<byte> pixels) => Convert(colors, BitmapAlpha.Opaque, pixels);
+
+    /// <summary>Draws a small glyph over a cell with one color, by looking up its pixels.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="box">The pixels of the cell that the image of the glyph has.</param>
+    /// <param name="image">The image.</param>
+    /// <param name="coverage">Its bytes from the upper left pixel of the box on, as <see cref="CellGlyphs.GetBytes"/> gives them.</param>
+    /// <param name="colors">The pixel for each value of a byte. The first one is the color of the cell.</param>
+    /// <param name="coveredRows">For each column of the cell, a bit for each row that another glyph has covered. This one adds its own.</param>
+    /// <returns><c>false</c> if one of these is covered again. Then the cell is not right, and all of it has to be drawn in another way.</returns>
+    public bool TryDrawGlyph(int column, int row, TileBox box, in CellGlyph image, ReadOnlySpan<byte> coverage, ReadOnlySpan<uint> colors, Span<ushort> coveredRows)
+    {
+        var area = GetArea(column, row);
+        int cellLeft = column * TileSize, cellTop = row * TileSize;
+        int left = Math.Max(box.Left, area.Left - cellLeft), width = Math.Min(box.LastColumn + 1, area.Right - cellLeft) - left;
+        int top = Math.Max(box.Top, area.Top - cellTop), height = Math.Min(box.LastRow + 1, area.Bottom - cellTop) - top;
+        if (width <= 0 || height <= 0)
+        {
+            return true;
+        }
+
+        // These end with the last pixel that is read or written.
+        coverage = coverage.Slice((left - box.Left) * image.Stride + top - box.Top, (image.PartCount - 1) * image.SizeOfPart + (width - 1) * image.Stride + TileSize);
+        var pixels = _pixels.Slice((int)((long)(cellTop + top) * _stride) + (cellLeft + left) * sizeof(uint), (height - 1) * _stride + width * sizeof(uint));
+        coveredRows = coveredRows.Slice(left, width);
+        return image.PartCount > 1
+            ? TryDrawGlyph(pixels, coverage, image.Stride, new SubpixelColors(colors, image.SizeOfPart, _format), coveredRows, top, height)
+            : TryDrawGlyph(pixels, coverage, image.Stride, new GlyphColors(colors), coveredRows, top, height);
+    }
+
+    private bool TryDrawGlyph<T>(Span<byte> pixels, ReadOnlySpan<byte> coverage, int stride, T colors, Span<ushort> coveredRows, int top, int height)
+        where T : struct, IGlyphColors, allows ref struct
+    {
+        ref var first = ref MemoryMarshal.GetReference(pixels);
+        ref var bytes = ref MemoryMarshal.GetReference(coverage);
+        var rows = (1u << height) - 1;
+        foreach (ref var covered in coveredRows)
+        {
+            var ofOthers = (uint)covered >> top & rows;
+            var ofThis = colors.GetCoveredRows(ref bytes) & rows;
+            if ((ofOthers & ofThis) != 0)
+            {
+                return false;
+            }
+            covered |= (ushort)(ofThis << top);
+            if (ofOthers == 0)
+            {
+                // Where nothing is covered, this writes the color that is there.
+                ref var pixel = ref first;
+                for (var y = 0; y < height; y++)
+                {
+                    Unsafe.WriteUnaligned(ref pixel, colors.GetPixel(ref Unsafe.Add(ref bytes, y)));
+                    pixel = ref Unsafe.Add(ref pixel, _stride);
+                }
+            }
+            else
+            {
+                for (; ofThis != 0; ofThis &= ofThis - 1)
+                {
+                    var y = BitOperations.TrailingZeroCount(ofThis);
+                    Unsafe.WriteUnaligned(ref Unsafe.Add(ref first, (nint)y * _stride), colors.GetPixel(ref Unsafe.Add(ref bytes, y)));
+                }
+            }
+            bytes = ref Unsafe.Add(ref bytes, stride);
+            first = ref Unsafe.Add(ref first, sizeof(uint));
+        }
+        return true;
+    }
+
     // The blocks are in the order of TileBlendKernels.ReadBlocks.
     [SkipLocalsInit]
     private void WriteBlocks<T>(int column, int row, ReadOnlySpan<byte> bytes, uint flatBlocks) where T : unmanaged
     {
         var source = MemoryMarshal.Cast<byte, T>(bytes);
         Span<T> rows = stackalloc T[TileSize * BlockSize];
-        var (area, left, top) = (GetArea(column, row), column * TileSize, row * TileSize);
+        var area = GetArea(column, row);
+        var (left, firstRow, endRow) = (area.Left - column * TileSize, area.Top - row * TileSize, area.Bottom - row * TileSize);
         for (var y = 0; y < TileSize; y += BlockSize)
         {
             for (var x = 0; x < TileSize; x += BlockSize)
@@ -137,9 +220,10 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
                 }
                 source = source[(isFlat ? 1 : BlockSize * BlockSize)..];
             }
-            for (var i = Math.Max(top + y, area.Top); i < Math.Min(top + y + BlockSize, area.Bottom); i++)
+            int first = Math.Max(y, firstRow), end = Math.Min(y + BlockSize, endRow);
+            for (var i = first; i < end; i++)
             {
-                rows.Slice((i - top - y) * TileSize + area.Left - left, area.Width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, i, area.Width)));
+                rows.Slice((i - y) * TileSize + left, area.Width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, row * TileSize + i, area.Width)));
             }
         }
     }
@@ -342,6 +426,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     }
 
     // The pixels of cells beside each other that can be read and written. All cells have at least one. The last ones can end after the largest int.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private Rect32 GetArea(int column, int row, int count = 1)
     {
         int left = column * TileSize, top = row * TileSize;
@@ -350,4 +435,50 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
 
     private Span<byte> GetPixels(int left, int y, int width)
         => _pixels.Slice((int)((long)y * _stride) + left * _bytesPerPixel, width * _bytesPerPixel);
+
+    private interface IGlyphColors
+    {
+        /// <summary>Gets a bit for each of 16 pixels below each other that is covered.</summary>
+        uint GetCoveredRows(ref byte coverage);
+
+        uint GetPixel(ref byte coverage);
+    }
+
+    /// <summary>One coverage for all colors of a pixel.</summary>
+    private readonly ref struct GlyphColors(ReadOnlySpan<uint> pixels) : IGlyphColors
+    {
+        private readonly ref uint _pixels = ref MemoryMarshal.GetReference(pixels[..(byte.MaxValue + 1)]);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public uint GetCoveredRows(ref byte coverage)
+            => ~Vector128.Equals(Vector128.LoadUnsafe(ref coverage), Vector128<byte>.Zero).ExtractMostSignificantBits();
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public uint GetPixel(ref byte coverage) => Unsafe.Add(ref _pixels, (int)coverage);
+    }
+
+    /// <summary>A coverage for each color. Each one takes only its own bits of a pixel, and the alpha has the same ones in all pixels.</summary>
+    private readonly ref struct SubpixelColors(ReadOnlySpan<uint> pixels, int sizeOfPart, BitmapFormat format) : IGlyphColors
+    {
+        private readonly ref uint _pixels = ref MemoryMarshal.GetReference(pixels[..(byte.MaxValue + 1)]);
+        private readonly uint _red = format switch { BitmapFormat.Rgba8Srgb => 0xFF, BitmapFormat.Bgra8Srgb => 0xFF0000, _ => 0x3FF };
+        private readonly uint _green = format == BitmapFormat.Rgb10Srgb ? 0xFFC00 : 0xFF00u;
+        private readonly int _sizeOfPart = sizeOfPart;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public uint GetCoveredRows(ref byte coverage)
+        {
+            var all = Vector128.LoadUnsafe(ref coverage) | Vector128.LoadUnsafe(ref coverage, (nuint)_sizeOfPart) | Vector128.LoadUnsafe(ref coverage, (nuint)_sizeOfPart * 2);
+            return ~Vector128.Equals(all, Vector128<byte>.Zero).ExtractMostSignificantBits();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public uint GetPixel(ref byte coverage)
+        {
+            var red = Unsafe.Add(ref _pixels, (int)coverage);
+            var green = Unsafe.Add(ref _pixels, (int)Unsafe.Add(ref coverage, _sizeOfPart));
+            var blue = Unsafe.Add(ref _pixels, (int)Unsafe.Add(ref coverage, _sizeOfPart * 2));
+            return red & _red | green & _green | blue & ~(_red | _green);
+        }
+    }
 }

@@ -26,6 +26,7 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 | | Prepared gradients | 1,024 | After 120 frames without use |
 | | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | With the renderer |
 | `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
+| | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB | The oldest ones, when there are more |
 | | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use |
 | | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | When there is no more place, the oldest ones |

@@ -84,7 +84,7 @@ internal static class CellSamples
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddEdge(in TileEdge edge, int row, ref short left, ref short right)
     {
-        if (!CellCoverage.TryGetSamples(edge, row, out var line, out var first, out var end, out var sign))
+        if (!CellCoverage.TryGetSamples(edge, row, row + 1, out var line, out var first, out var end, out var sign))
         {
             return;
         }
