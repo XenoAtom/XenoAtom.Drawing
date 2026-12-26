@@ -124,9 +124,10 @@ public sealed class TileCacheTests
         {
             var path = CreatePath(i);
             var matrix = Matrix3x2F64.CreateScale(random.Next(5, 12)) * Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateTranslation(random.Next(-500, 500), random.Next(-500, 500));
+            var whole = new TilePlacement(path.Bounds, null, matrix, new(-10_000, -10_000, 10_000, 10_000));
+            var bounds = whole.Bounds.Offset(new(whole.X, whole.Y));
             for (var j = 0; j < 10; j++)
             {
-                var bounds = new TilePlacement(path.Bounds, null, matrix, new(-10_000, -10_000, 10_000, 10_000)).Bounds;
                 var (left, top) = (bounds.Left + random.NextInt(bounds.Width), bounds.Top + random.NextInt(bounds.Height));
                 var part = new TilePlacement(path.Bounds, null, matrix, Rect32.FromSize(left, top, 20 + random.NextInt(300), 20 + random.NextInt(300)));
                 var region = part.GetRegion();
