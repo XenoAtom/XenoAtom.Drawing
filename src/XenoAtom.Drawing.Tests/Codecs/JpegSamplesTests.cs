@@ -33,7 +33,7 @@ public sealed class JpegSamplesTests
             previousSize = size;
 
             var data = TestFiles.Read("Jpeg", fields[0]);
-            var bitmap = Bitmap.Decode(data, new BitmapDecodeOptions { MinimumSize = scale == 8 ? default : size });
+            var bitmap = Bitmap.Decode(data, new BitmapDecodeOptions { MinSize = scale == 8 ? default : size });
             Assert.AreEqual(size, bitmap.Size, line);
             Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha, line);
             if (TestFiles.Hash(GetRgb(bitmap)) != fields[3])

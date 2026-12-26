@@ -49,7 +49,7 @@ public sealed class BitmapDecodeOptions
     /// <value>The default is 0, 0: decode the whole size. A single 0 leaves the choice to the other direction.</value>
     /// <remarks>JPEG can decode at 1/2, 1/4 and 1/8 of its size. PNG cannot, and gives all pixels. The size is that of the upright image.</remarks>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is negative.</exception>
-    public Size32 MinimumSize
+    public Size32 MinSize
     {
         get;
         init

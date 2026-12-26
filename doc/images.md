@@ -12,7 +12,7 @@ BitmapInfo info = BitmapInfo.Read("photo.jpg");
 Console.WriteLine($"{info.Codec.Name}, {info.Size}, {info.Profile}");
 
 // A thumbnail: JPEG decodes 1/2, 1/4 or 1/8 of the size in much less memory
-Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinimumSize = new Size32(320, 0) });
+Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = new Size32(320, 0) });
 ```
 
 ## The types

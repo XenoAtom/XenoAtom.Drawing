@@ -22,7 +22,7 @@ internal static class JpegDecoder
         var orientation = options.IgnoreOrientation ? BitmapOrientation.Normal : reader.Orientation;
 
         // Turning exchanges width and height, in both directions.
-        var scale = GetScale(reader.Size, orientation.Turn(options.MinimumSize));
+        var scale = GetScale(reader.Size, orientation.Turn(options.MinSize));
         var size = new Size32(JpegComponent.DivideUp((long)reader.Size.Width * scale, 8), JpegComponent.DivideUp((long)reader.Size.Height * scale, 8));
 
         long blockCount = 0;
