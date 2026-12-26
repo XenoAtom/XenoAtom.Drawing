@@ -2,8 +2,8 @@
 #include "Shared.glsl"
 
 #ifdef IS_AREA
-// The draw call has only this area. If the GPU knows that all pixels have the same paint, it reads it once: a gradient takes 13 to 26 % less time, and an
-// image less than half.
+// The draw call has only this area. If the GPU knows that all pixels have the same paint, it reads it once. On an Apple M4 Pro, a transparent layer with a
+// gradient takes 7 to 22 % less time, and one with an image 31 to 48 % less.
 layout(push_constant) uniform Constants
 {
     layout(offset = 16) vec4 InColor; // GpuAreaConstants: after the constants of the vertex shader
