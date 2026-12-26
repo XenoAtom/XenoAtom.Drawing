@@ -21,8 +21,15 @@ const uint TileMask = 0x0F000F00u;
 // The texture unit rounds a place to 1/256 of a pixel, and the division by the size of the texture before that is not exact.
 const float MaxPlaceError = 1.0 / 64;
 
-// The numbers can be negative, or larger than their alpha.
+// Which numbers the pixels can have, as in ImageColors: also negative ones and those larger than their alpha, or the primaries of Display P3.
 const uint FlagExtendedRange = 1u << 28;
+const uint FlagDisplayP3 = 2u << 28;
+
+// From the linear light of Display P3 to the one of sRGB, column by column.
+const mat3 DisplayP3ToSrgb = mat3(
+    1.2249401762805598, -0.0420569547096881, -0.0196375545903344,
+    -0.2249401762805598, 1.0420569547096881, -0.0786360455506319,
+    0, 0, 1.0982736001409663);
 
 struct Image
 {
@@ -178,8 +185,7 @@ vec4 ReadCubic(Image image, vec2 place)
     return (image.Flags & FlagExtendedRange) != 0 ? color : vec4(clamp(color.rgb, 0, color.a), color.a);
 }
 
-// The color of a pixel of the target in linear light, multiplied by its alpha.
-vec4 ReadImage(Image image, vec2 pixel)
+vec4 ReadFiltered(Image image, vec2 pixel)
 {
     vec2 place = mat2(image.Matrix.xy, image.Matrix.zw) * pixel + image.Offset;
     uint filterKind = (image.Flags >> 20) & 0xFu;
@@ -195,4 +201,15 @@ vec4 ReadImage(Image image, vec2 pixel)
     }
     vec4 color = ReadLinear(image, false, place);
     return image.NextShare > 0 ? mix(color, ReadLinear(image, true, place), image.NextShare) : color;
+}
+
+// The color of a pixel of the target in linear light, multiplied by its alpha.
+vec4 ReadImage(Image image, vec2 pixel)
+{
+    vec4 color = ReadFiltered(image, pixel);
+    if (HasRarePaints && (image.Flags & FlagDisplayP3) != 0)
+    {
+        color.rgb = DisplayP3ToSrgb * color.rgb;
+    }
+    return color;
 }

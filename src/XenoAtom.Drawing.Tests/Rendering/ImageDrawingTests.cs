@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Tests.Colors;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
 
@@ -27,6 +28,8 @@ public sealed class ImageDrawingTests
     [DataRow(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque, BlendSpace.Linear)]
     [DataRow(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque, BlendSpace.EncodedSrgb)]
     [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, BlendSpace.Linear)]
+    [DataRow(BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque, BlendSpace.Linear)]
+    [DataRow(BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight, BlendSpace.EncodedSrgb)]
     public void AnImageWithItsSize_KeepsItsBytes(BitmapFormat format, BitmapAlpha alpha, BlendSpace blendSpace)
     {
         var bitmap = CreateImage(1, new(150, 97), format, alpha);
@@ -58,7 +61,7 @@ public sealed class ImageDrawingTests
     public void OpaqueImageOnWholePixels_HasTheSameBytesAlone(BlendSpace blendSpace)
     {
         // Where such an image is alone in a cell, its bytes are copied. Below a shape, all pixels are converted, also below one that changes nothing.
-        BitmapFormat[] formats = [BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.Gray8Srgb, BitmapFormat.Rgb10Srgb, BitmapFormat.RgbaF16Linear];
+        var formats = Enum.GetValues<BitmapFormat>();
         var random = new RandomNumbers(5);
         foreach (var format in formats)
         {
@@ -91,6 +94,39 @@ public sealed class ImageDrawingTests
                         var pixels = new byte[stride * s_size.Height];
                         _renderer.Render(new BitmapSpan(pixels, s_size, stride, target, alpha), picture, new() { BlendSpace = blendSpace, Background = Colors.White, Area = area });
                         return pixels;
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void OtherPrimaries_AreConverted()
+    {
+        // At whole pixels, nothing but the primaries keeps the bytes from being copied.
+        BitmapFormat[] formats = [Rgba, BitmapFormat.Bgra8Srgb, BitmapFormat.Rgb10Srgb, BitmapFormat.RgbaF16Linear, BitmapFormat.Rgba8DisplayP3];
+        foreach (var format in formats)
+        {
+            foreach (var targetFormat in formats)
+            {
+                if (format != BitmapFormat.Rgba8DisplayP3 && targetFormat != BitmapFormat.Rgba8DisplayP3)
+                {
+                    continue;
+                }
+                var bitmap = CreateImage(2, new(150, 97), format, BitmapAlpha.Opaque);
+                foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+                {
+                    var target = new WritableBitmap(new(170, 110), targetFormat, BitmapAlpha.Opaque);
+                    _recorder.Clear();
+                    _recorder.DrawImage(bitmap, RectF64.FromSize(16, 5, 150, 97));
+                    _renderer.Render(target, _recorder, new() { BlendSpace = blendSpace });
+                    var pixels = target.ToBitmap();
+                    for (var y = 0; y < bitmap.Height; y++)
+                    {
+                        for (var x = 0; x < bitmap.Width; x++)
+                        {
+                            ColorReference.AssertNearest(ColorReference.Read(bitmap, x, y), pixels, x + 16, y + 5, $"{format} into {targetFormat}, {blendSpace}", tolerance: 0.02);
+                        }
                     }
                 }
             }
@@ -504,7 +540,7 @@ public sealed class ImageDrawingTests
     // Half of them have nine parts.
     private static void DrawRandomImages(RandomNumbers random, PictureRecorder recorder, int count, WritableBitmap live)
     {
-        BitmapFormat[] formats = [Rgba, BitmapFormat.Bgra8Srgb, BitmapFormat.Gray8Srgb, BitmapFormat.Rgb10Srgb, BitmapFormat.RgbaF16Linear];
+        BitmapFormat[] formats = [Rgba, BitmapFormat.Bgra8Srgb, BitmapFormat.Gray8Srgb, BitmapFormat.Rgb10Srgb, BitmapFormat.RgbaF16Linear, BitmapFormat.Rgba8DisplayP3];
         var images = Enumerable.Range(0, 12).Select(ImageSource (i) =>
         {
             var format = formats[i % formats.Length];
@@ -578,7 +614,7 @@ public sealed class ImageDrawingTests
     // Random halves can be NaN or very large, so the ones here come from bytes.
     private static Bitmap CreateImage(int seed, Size32 size, BitmapFormat format, BitmapAlpha alpha)
     {
-        var isByte = format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Gray8Srgb;
+        var isByte = format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Gray8Srgb or BitmapFormat.Rgba8DisplayP3;
         var bitmap = TestImages.CreateRandom(new Random(seed), size, isByte ? format : Rgba, alpha);
         return isByte ? bitmap : bitmap.ConvertTo(format);
     }
@@ -589,7 +625,7 @@ public sealed class ImageDrawingTests
 
         internal override bool IsOpaque => false;
 
-        internal override bool HasExtendedRange => true;
+        internal override ImageColors Colors => ImageColors.Extended;
 
         internal override Bitmap? FallbackBitmap => fallback;
     }

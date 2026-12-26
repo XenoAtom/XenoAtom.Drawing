@@ -157,22 +157,22 @@ internal sealed partial class CellFrame
     // Finds the pixels of an image, and puts it into the list of the frame.
     private ImagePlace GetPlace(ImageSource source, out int index)
     {
-        var (levels, _, hasExtendedRange) = GetLevels(source is ImageSlot slot ? _shared.Images.Slots.Get(slot).Image! : source);
+        var (levels, _, colors) = GetLevels(source is ImageSlot slot ? _shared.Images.Slots.Get(slot).Image! : source);
         index = _images.Count - 1;
         if (index < 0 || _images[index] != levels)
         {
             index++;
             _images.Add(levels);
         }
-        return new(Point32.Zero, levels.Size, levels.LevelCount, hasExtendedRange);
+        return new(Point32.Zero, levels.Size, levels.LevelCount, colors);
     }
 
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
-    private (ImagePyramid Levels, Size32 Size, bool HasExtendedRange) GetLevels(ImageSource source) => source switch
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source) => source switch
     {
-        Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.HasExtendedRange),
-        WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.HasExtendedRange),
-        { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.HasExtendedRange),
+        Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
+        WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
+        { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
 }

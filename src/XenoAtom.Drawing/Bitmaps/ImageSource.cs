@@ -22,8 +22,8 @@ public abstract class ImageSource
     /// <summary>Gets whether all pixels are opaque, so that nothing below them can be seen.</summary>
     internal abstract bool IsOpaque { get; }
 
-    /// <summary>Gets whether a color can have numbers below 0 or above 1.</summary>
-    internal abstract bool HasExtendedRange { get; }
+    /// <summary>Gets which numbers its pixels can have.</summary>
+    internal abstract ImageColors Colors { get; }
 
     /// <summary>Gets whether its pixels can change.</summary>
     internal virtual bool IsLive => true;

@@ -57,6 +57,12 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
     public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null;
 
+    /// <summary>
+    /// Gets whether <see cref="TryDrawGlyph"/> can also be used for glyphs that have a coverage for each color. This one is for the primaries of sRGB, so it
+    /// cannot choose between the bits of others.
+    /// </summary>
+    public bool HasSubpixelsOfFourBytes => HasPixelsOfFourBytes && _format != BitmapFormat.Rgba8DisplayP3;
+
     /// <summary>Gets whether the pixels are the ones of a bitmap, and not of a <see cref="LightSurface"/>.</summary>
     public bool IsBitmap => _surface is null;
 

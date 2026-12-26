@@ -393,6 +393,12 @@ public sealed class ColorProfileTests
             }
         }
 
+        // Nothing has to be converted for a bitmap with the same primaries, although the file rounds them.
+        var inP3 = Bitmap.Decode(InsertParts(plain, (1, 1, profile)), new BitmapDecodeOptions { Format = BitmapFormat.Rgba8DisplayP3 });
+        Assert.AreEqual((BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque), (inP3.Format, inP3.Alpha));
+        Assert.IsTrue(expected.Pixels.SequenceEqual(inP3.Pixels));
+        TestImages.AssertEqual(Bitmap.Decode(InsertParts(plain, (1, 1, profile))), inP3.ConvertTo(BitmapFormat.Rgba8Srgb));
+
         // A part is missing, twice there, or they do not agree how many there are.
         foreach (var file in new[]
         {
@@ -403,6 +409,31 @@ public sealed class ColorProfileTests
             Assert.AreEqual("ICC profile that is damaged", BitmapInfo.Read(file).Profile.Name);
             AssertUnsupported(file, expected);
         }
+    }
+
+    [TestMethod]
+    public void DisplayP3_IsKeptWith8Bits()
+    {
+        var random = new Random(12);
+        var options = new BitmapDecodeOptions { Format = BitmapFormat.Rgba8DisplayP3 };
+        foreach (var alpha in Enum.GetValues<BitmapAlpha>())
+        {
+            // A file has straight colors.
+            var bitmap = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Rgba8DisplayP3, alpha);
+            var file = bitmap.Encode(new PngEncodeOptions());
+            var info = BitmapInfo.Read(file);
+            Assert.AreEqual(("Display P3", 8, alpha != BitmapAlpha.Opaque), (info.Profile.Name, info.BitsPerColor, info.HasAlpha));
+            TestImages.AssertEqual(alpha == BitmapAlpha.Opaque ? bitmap : bitmap.ConvertTo(BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight), Bitmap.Decode(file, options));
+        }
+
+        // Gray is the same with these primaries, and colors of sRGB have other numbers.
+        var gray = Bitmap.Decode(CreatePng(BitmapFormat.Gray8Srgb), options);
+        Assert.IsTrue(Bitmap.Decode(CreatePng(BitmapFormat.Gray8Srgb)).Pixels.SequenceEqual(gray.Pixels));
+        CollectionAssert.AreEqual((byte[])[234, 51, 35, 255], Bitmap.Decode(new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 0, 255]).Encode(new PngEncodeOptions()), options).Pixels.ToArray());
+
+        // JPEG has no place for the primaries, so the colors become those of sRGB.
+        var smooth = TestImages.CreateSmooth(random, new(40, 30), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque);
+        CollectionAssert.AreEqual(smooth.ConvertTo(BitmapFormat.Rgba8Srgb).Encode(new JpegEncodeOptions()), smooth.Encode(new JpegEncodeOptions()));
     }
 
     [TestMethod]

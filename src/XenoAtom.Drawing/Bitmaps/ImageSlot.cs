@@ -78,7 +78,7 @@ public sealed class ImageSlot : ImageSource
     internal override bool IsOpaque => false;
 
     /// <inheritdoc />
-    internal override bool HasExtendedRange => true;
+    internal override ImageColors Colors => ImageColors.Extended;
 
     /// <summary>Shows another image from the next frame on.</summary>
     /// <param name="content">The image, or <c>null</c> to draw nothing. It can be the same again, which changes nothing.</param>

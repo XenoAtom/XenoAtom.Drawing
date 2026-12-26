@@ -131,6 +131,7 @@ Bitmap ramp = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, si
 | `Gray8Srgb` | 1 byte, always opaque | sRGB |
 | `Rgb10Srgb` | A `uint`: 10 bits each for red, green and blue, from low to high. The top two bits are set. Always opaque | sRGB |
 | `RgbaF16Linear` | Four `Half`. Keeps colors that sRGB does not have, below 0 and above 1 | Linear |
+| `Rgba8DisplayP3` | 4 bytes: red, green, blue, alpha, with the primaries of Display P3. Its colors are stronger than those of sRGB | sRGB |
 
 | `BitmapAlpha` | What the alpha means |
 | :--- | :--- |
@@ -140,7 +141,7 @@ Bitmap ramp = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, si
 
 A `Half` that is `NaN` is drawn as 0, and an infinite one as 65,504, the largest `Half`, with its sign. An alpha is limited to 0 to 1. The pixels of a `TextureImage` are taken as they are.
 
-`ConvertTo` gives a bitmap in another format. It clips colors that the format does not have, and gray is the luminance. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
+`ConvertTo` gives a bitmap in another format. It clips colors that the format does not have, and gray is the luminance. The same color has other numbers in `Rgba8DisplayP3` than in `Rgba8Srgb`, so convert such a bitmap, and never only its bytes. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
 
 ### Pixels of other libraries
 

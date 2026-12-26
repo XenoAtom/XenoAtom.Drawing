@@ -13,7 +13,7 @@ public sealed class ImageStoreTests
 {
     private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
     [
-        .. from format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.RgbaF16Linear } from alpha in Enum.GetValues<BitmapAlpha>() select (format, alpha),
+        .. from format in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.RgbaF16Linear, BitmapFormat.Rgba8DisplayP3 } from alpha in Enum.GetValues<BitmapAlpha>() select (format, alpha),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque),
     ];
 

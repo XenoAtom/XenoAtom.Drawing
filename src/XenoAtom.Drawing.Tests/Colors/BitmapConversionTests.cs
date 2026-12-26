@@ -18,7 +18,7 @@ public sealed class BitmapConversionTests
     [TestMethod]
     public void ConvertTo_BetweenAllFormats()
     {
-        Assert.HasCount(11, s_kinds);
+        Assert.HasCount(14, s_kinds);
         var random = new Random(5);
         foreach (var (format, alpha) in s_kinds)
         {
@@ -57,6 +57,8 @@ public sealed class BitmapConversionTests
         });
         TestImages.AssertEqual(source, source.ConvertTo(BitmapFormat.RgbaF16Linear).ConvertTo(BitmapFormat.Rgba8Srgb));
         TestImages.AssertEqual(source, source.ConvertTo(BitmapFormat.Bgra8Srgb).ConvertTo(BitmapFormat.Rgba8Srgb));
+        var wide = new Bitmap(source.Size, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight, source.Pixels);
+        TestImages.AssertEqual(wide, wide.ConvertTo(BitmapFormat.RgbaF16Linear).ConvertTo(BitmapFormat.Rgba8DisplayP3));
 
         // Without alpha, the color of a pixel that was transparent appears again.
         var opaque = source.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);

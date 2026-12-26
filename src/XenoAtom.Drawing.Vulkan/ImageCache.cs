@@ -147,8 +147,8 @@ internal struct CachedImage
 
     public int Levels;
 
-    /// <summary>The range of the pixels that are drawn, which can differ between a texture and its fallback.</summary>
-    public bool HasExtendedRange;
+    /// <summary>The numbers of the pixels that are drawn, which can differ between a texture and its fallback.</summary>
+    public ImageColors Colors;
 
     /// <summary>How many pixels of the page it takes.</summary>
     public long Area;
@@ -157,7 +157,7 @@ internal struct CachedImage
     public long LastFrame;
 
     /// <summary>Gets what a paint needs to know of it.</summary>
-    public readonly ImagePlace GetPlace() => new(Place, Size, Levels, HasExtendedRange);
+    public readonly ImagePlace GetPlace() => new(Place, Size, Levels, Colors);
 }
 
 /// <summary>
@@ -318,7 +318,7 @@ internal sealed class ImageCache
         {
             var page = new ImagePage(_pageCount++, source.Size, source.Levels, isFloat: false, isShared: false, source);
             _pages.Add(page);
-            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, HasExtendedRange = source.HasExtendedRange, Area = (long)source.Size.Width * source.Size.Height });
+            index = AddImage(new() { Source = new(source), Id = source.Id, Page = page, Size = source.Size, Levels = source.Levels, Colors = source.Colors, Area = (long)source.Size.Width * source.Size.Height });
             if (page.OpaqueView is not null)
             {
                 _newImages.Add(index);
@@ -415,7 +415,7 @@ internal sealed class ImageCache
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
     {
         var size = source.Size;
-        var image = new CachedImage { Source = new(source), Id = source.Id, HasExtendedRange = source.HasExtendedRange };
+        var image = new CachedImage { Source = new(source), Id = source.Id, Colors = source.Colors };
         if (ImageLevels.IsShared(size, isLive) && _maxTextureSize >= MinPageSize)
         {
             // Each level begins at a whole pixel, and no two images have a pixel together.

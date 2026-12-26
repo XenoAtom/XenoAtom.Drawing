@@ -34,7 +34,7 @@ public sealed class BitmapInfo
     /// <summary>Gets whether the file has gray only, no colors.</summary>
     public bool IsGray { get; init; }
 
-    /// <summary>Gets what the numbers of the file mean as colors. Decoding converts them to sRGB, or to linear light with its primaries.</summary>
+    /// <summary>Gets what the numbers of the file mean as colors. Decoding converts them to those of the format of the bitmap.</summary>
     /// <value>The default is <see cref="ColorProfile.Srgb"/>, also for a file that says nothing.</value>
     public ColorProfile Profile { get; init; } = ColorProfile.Srgb;
 

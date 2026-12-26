@@ -20,17 +20,30 @@ internal enum GpuImageFilter : uint
     Cubic = 2,
 }
 
+/// <summary>Which numbers the pixels of an image can have, before they are multiplied by their alpha.</summary>
+internal enum ImageColors : byte
+{
+    /// <summary>From 0 to 1, with the primaries of sRGB.</summary>
+    Srgb = 0,
+
+    /// <summary>Any number, with the primaries of sRGB.</summary>
+    Extended = 1,
+
+    /// <summary>From 0 to 1, with the primaries of Display P3. They become the ones of sRGB after the filter, so a texture needs only 8 bits.</summary>
+    DisplayP3 = 2,
+}
+
 /// <summary>What a renderer keeps of an image.</summary>
 /// <param name="place">Where the largest level begins in its texture.</param>
 /// <param name="size">The size of the largest level. It can be smaller than the image.</param>
 /// <param name="levels">The number of levels, with the largest one.</param>
-/// <param name="hasExtendedRange">Whether the numbers can be negative or larger than their alpha.</param>
-internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, bool hasExtendedRange)
+/// <param name="colors">Which numbers its pixels can have.</param>
+internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors)
 {
     public readonly Point32 Place = place;
     public readonly Size32 Size = size;
     public readonly int Levels = levels;
-    public readonly bool HasExtendedRange = hasExtendedRange;
+    public readonly ImageColors Colors = colors;
 }
 
 /// <summary>An image that a draw shows, or a part of it. It has the size of a <see cref="GpuPaint"/>, and a place among them.</summary>
@@ -45,8 +58,8 @@ internal struct GpuImage
     private const double MaxCopyScaleError = 1e-10;
     private const double MaxCopyMoveError = 1e-5;
 
-    // The flag for numbers that can be negative or larger than their alpha.
-    private const uint ExtendedRange = 1u << 28;
+    // Where the ImageColors are in the flags.
+    private const int ColorsShift = 28;
 
     /// <summary>From pixels to the ones of the largest level of the image: the two columns.</summary>
     public Vector4 Matrix;
@@ -56,7 +69,7 @@ internal struct GpuImage
 
     /// <summary>
     /// The bits of <see cref="GpuPaint.Flags"/>, with the <see cref="ImageTile"/> of the columns in the place of the spread. Then the
-    /// <see cref="GpuImageFilter"/> (from bit 20 on), the one of the rows (24), and whether the numbers can be negative or larger than their alpha (28).
+    /// <see cref="GpuImageFilter"/> (from bit 20 on), the one of the rows (24), and the <see cref="ImageColors"/> (28).
     /// </summary>
     public uint Flags;
 
@@ -89,7 +102,10 @@ internal struct GpuImage
 
     // GpuPaint.IsRare, for an image. It is common without tiles, with a simple filter, and with colors that no target has to cut off.
     internal static bool IsRare(uint flags) => (ImageTile)((flags >> 8) & 0xF) != ImageTile.Clamp || (ImageTile)((flags >> 24) & 0xF) != ImageTile.Clamp
-        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || (flags & ExtendedRange) != 0;
+        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || GetColors(flags) != ImageColors.Srgb;
+
+    /// <summary>Gets which numbers the pixels can have.</summary>
+    public static ImageColors GetColors(uint flags) => (ImageColors)(flags >> ColorsShift);
 
     /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
     public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
@@ -180,7 +196,7 @@ internal struct GpuImage
             _ when isCopy => GpuImageFilter.Nearest,
             _ => GpuImageFilter.Linear,
         };
-        if (!image.HasExtendedRange)
+        if (image.Colors == ImageColors.Srgb)
         {
             target &= ~GpuPaintTarget.Clipped; // It is already
         }
@@ -188,7 +204,7 @@ internal struct GpuImage
         {
             Matrix = new((float)toPixels.M11, (float)toPixels.M12, (float)toPixels.M21, (float)toPixels.M22),
             Offset = new((float)Reduce(toPixels.M31, image.Size.Width, columns), (float)Reduce(toPixels.M32, image.Size.Height, rows)),
-            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (image.HasExtendedRange ? ExtendedRange : 0),
+            Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (uint)image.Colors << ColorsShift,
             First = Pack(levels.Pixels.Left, levels.Pixels.Top),
             End = Pack(levels.Pixels.Right, levels.Pixels.Bottom),
             NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top),

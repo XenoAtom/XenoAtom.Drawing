@@ -26,7 +26,7 @@ internal static class JpegEncoder
             throw new NotSupportedException($"The bitmap has {bitmap.Width} × {bitmap.Height} pixels. JPEG allows {MaxSize} × {MaxSize}.");
         }
 
-        if (bitmap.Format.IsLinear)
+        if (bitmap.Format.Colors != ImageColors.Srgb)
         {
             bitmap = bitmap.ConvertTo(BitmapFormat.Rgba8Srgb);
         }

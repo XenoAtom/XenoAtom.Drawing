@@ -41,7 +41,8 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 ![The colors between blue and yellow, red and green, pink and white in three ways, two wheels of hues, and soft lights mixed in both spaces](img/gallery/color-mixing.png)
 
 - An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#how-colors-are-mixed).
-- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1. The primaries of a target are always those of sRGB. A later version can have an option for others.
+- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1.
+- The primaries of a target are those of sRGB. Without a GPU, a target can also be a bitmap in `Rgba8DisplayP3`: its colors are mixed as in a target with floats, and clipped to Display P3 at the end.
 - **The colors of a transparent target are multiplied by their alpha**, in linear light. A number can be a little larger than the alpha because of rounding, so limit the result to 1 after you divide by it.
 
 ### Many transparent layers

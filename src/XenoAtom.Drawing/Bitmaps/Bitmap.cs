@@ -128,7 +128,7 @@ public sealed partial class Bitmap : ImageSource
     internal override bool IsLive => false;
 
     /// <inheritdoc />
-    internal override bool HasExtendedRange => Format == BitmapFormat.RgbaF16Linear;
+    internal override ImageColors Colors => Format.Colors;
 
     /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
     public int Stride { get; }
