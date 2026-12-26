@@ -129,9 +129,9 @@ internal sealed partial class TileCache
             AddImage(source, glyph, SmallGlyphs.GetMatrix(matrix, fraction), look);
         }
         ref var image = ref _images.UnsafeGetRefAt(index);
-        if (image.LastFrame != (int)_frame)
+        if (image.LastFrame != (int)_clock.Frame)
         {
-            image.LastFrame = (int)_frame;
+            image.LastFrame = (int)_clock.Frame;
             var area = GlyphShelves.GetArea((int)(image.Size & 0xFFFF) * SmallGlyphs.GetPartCount(look.Order), (int)(image.Size >> 16));
             _imageDemand += area;
             _imagesInUse += image.Place == GlyphImage.NoPlace ? 0 : area;

@@ -38,6 +38,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>Gets the pictures of the glyphs that have colors of their own.</summary>
     public GlyphPaintings Paintings { get; } = new();
 
+    /// <summary>Gets the colors of the gradients.</summary>
+    public GradientPiecesCache Pieces { get; } = new();
+
     /// <summary>Gets the pictures of the blurs.</summary>
     public LightSurfaces Surfaces { get; } = new(limits.SurfacePixels);
 
@@ -70,14 +73,16 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     /// <summary>Begins a picture, and copies the images whose pixels can change. All parts of the picture draw these copies.</summary>
     /// <param name="content">What to draw.</param>
+    /// <param name="extent">How much of the target is drawn.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Begin(in PictureContent content)
+    public void Begin(in PictureContent content, FrameExtent extent = FrameExtent.Complete)
     {
         (DivisionsLeft, LargeDivisionsLeft, GlyphRestartsLeft) = (limits.Divisions, MaxLargeDivisions, MaxGlyphRestarts);
-        Surfaces.Begin();
+        Surfaces.Begin(extent);
         Paintings.BeginFrame();
-        Images.Update(content);
+        Pieces.BeginFrame(extent);
+        Images.Update(content, extent);
     }
 
     /// <summary>Draws the steps of a blur.</summary>

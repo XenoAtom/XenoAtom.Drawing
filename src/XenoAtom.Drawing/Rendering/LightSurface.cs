@@ -21,8 +21,8 @@ internal sealed class LightSurface(int capacity)
     /// <summary>Gets for how many pixels it has memory.</summary>
     public int Capacity => _colors.Length;
 
-    /// <summary>Gets the last picture that needed it.</summary>
-    public int LastUse { get; private set; }
+    /// <summary>Gets when a frame needed it.</summary>
+    public FrameUse LastUse { get; private set; }
 
     /// <summary>Gets a row of pixels.</summary>
     /// <param name="y">The row. It is one of <see cref="Pixels"/>.</param>
@@ -31,7 +31,7 @@ internal sealed class LightSurface(int capacity)
     /// <summary>Starts a picture. Its colors are what was there before, until they are written.</summary>
     /// <param name="pixels">The pixels, not more than <see cref="Capacity"/>.</param>
     /// <param name="use">The new value of <see cref="LastUse"/>.</param>
-    public void Begin(Rect32 pixels, int use) => (Pixels, LastUse) = (pixels, use);
+    public void Begin(Rect32 pixels, FrameUse use) => (Pixels, LastUse) = (pixels, use);
 }
 
 /// <summary>Gives the surfaces for the blurs of a frame, and keeps their memory for the next frames.</summary>
@@ -49,7 +49,7 @@ internal sealed class LightSurfaces(int maxPixels)
 
     // For how many pixels all surfaces have memory, with the ones that are in use.
     private long _capacity;
-    private int _frame;
+    private FrameClock _clock;
 
     /// <summary>Gets how many pixels one surface can have. A step of a blur needs two.</summary>
     public int MaxPixelsOfOne { get; } = maxPixels / 2;
@@ -60,13 +60,14 @@ internal sealed class LightSurfaces(int maxPixels)
     public long Capacity => _capacity;
 
     /// <summary>Begins a frame. Surfaces that did not come back, because of an exception, are forgotten.</summary>
-    public void Begin()
+    /// <param name="extent">How much of its target it draws.</param>
+    public void Begin(FrameExtent extent = FrameExtent.Complete)
     {
-        _frame++;
+        _clock.Begin(extent);
         (_usedPixels, _capacity) = (0, 0);
         for (var i = _free.Count - 1; i >= 0; i--)
         {
-            if (_frame - _free[i].LastUse > MaxIdleFrames)
+            if (_clock.IsOld(_free[i].LastUse, MaxIdleFrames))
             {
                 RemoveFree(i);
             }
@@ -88,34 +89,28 @@ internal sealed class LightSurfaces(int maxPixels)
         }
         _usedPixels += count;
 
-        // The first one that is no larger than a new one, or the smallest one that is large enough. A much larger one stays free: a finished blur is small,
-        // but it keeps its surface until the frame ends.
-        var (needed, best) = ((int)count, -1);
-        for (var i = 0; i < _free.Count; i++)
+        // Only one of the same size. A larger one stays free: a finished blur is small, but it keeps its surface until the frame ends. And it does not
+        // matter which one it is, so a frame that is drawn again finds as many as it needs, whatever the frames between have taken and left.
+        var capacity = GetCapacity((int)count);
+        LightSurface? surface = null;
+        for (var i = 0; i < _free.Count && surface is null; i++)
         {
-            var capacity = _free[i].Capacity;
-            if (capacity >= needed && capacity <= needed + needed / 4 && (best < 0 || capacity < _free[best].Capacity))
+            if (_free[i].Capacity == capacity)
             {
-                best = i;
-                if (capacity <= needed + needed / 8)
-                {
-                    break; // With thousands of small ones, looking at all of them takes longer than their blurs.
-                }
+                surface = _free[i];
+                RemoveFree(i);
             }
         }
-        LightSurface surface;
-        if (best >= 0)
-        {
-            surface = _free[best];
-            RemoveFree(best);
-        }
-        else
-        {
-            // With some more, a picture can grow a little in each frame.
-            surface = Create(needed + needed / 8);
-        }
-        surface.Begin(pixels, _frame);
+        surface ??= Create(capacity);
+        surface.Begin(pixels, _clock.Use(surface.LastUse));
         return surface;
+    }
+
+    // There are four sizes from each power of two to the next one, so a picture can also grow a little in each frame.
+    private static int GetCapacity(int count)
+    {
+        var step = 1 << (BitOperations.Log2((uint)count) - 2);
+        return (count + step - 1) & -step;
     }
 
     /// <summary>Takes a surface back.</summary>
@@ -135,7 +130,7 @@ internal sealed class LightSurfaces(int maxPixels)
             var oldest = 0;
             for (var i = 1; i < _free.Count; i++)
             {
-                oldest = _free[i].LastUse < _free[oldest].LastUse ? i : oldest;
+                oldest = _free[i].LastUse.Frame < _free[oldest].LastUse.Frame ? i : oldest;
             }
             _capacity -= _free[oldest].Capacity;
             RemoveFree(oldest);
