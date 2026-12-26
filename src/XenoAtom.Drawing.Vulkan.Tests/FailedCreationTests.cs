@@ -31,11 +31,11 @@ public sealed class FailedCreationTests
     [DataRow(true)]
     public void ARendererThatFails_LeavesNothing(bool isLost)
     {
-        using var creations = new Creations(isLost);
+        using var device = new TrackedDevice(isLost);
         var count = 0;
-        while (creations.Fail(count, () => new VulkanRenderer(creations.Device).Dispose()))
+        while (device.Fail(count, () => new VulkanRenderer(device.Device).Dispose()))
         {
-            Assert.AreEqual("", creations.TakeAlive(), $"Creation {count}");
+            Assert.AreEqual("", device.TakeAlive(), $"Creation {count}");
             count++;
         }
         Assert.IsGreaterThan(30, count);
@@ -51,10 +51,10 @@ public sealed class FailedCreationTests
     [DataRow(Content.Seamless, false)]
     public void AFrameThatFails_LeavesNothing_AndTheNextOneIsRight(Content content, bool isLost)
     {
-        using var creations = new Creations(isLost);
-        using var texture = creations.Device.CreateTexture(TextureDescription.Texture2D(4, 4, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.Sampled));
-        creations.Device.UpdateTexture(texture, new uint[16], 0, 0, 0, 4, 4, 1, 0, 0);
-        creations.TakeAlive();
+        using var device = new TrackedDevice(isLost);
+        using var texture = device.Device.CreateTexture(TextureDescription.Texture2D(4, 4, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.Sampled));
+        device.Device.UpdateTexture(texture, new uint[16], 0, 0, 0, 4, 4, 1, 0, 0);
+        device.TakeAlive();
         var picture = CreatePicture(content, new TextureImage(texture, BitmapAlpha.Opaque));
         var expected = Draw(static (_, _) => { });
 
@@ -62,9 +62,9 @@ public sealed class FailedCreationTests
         var hasFailed = true;
         while (hasFailed)
         {
-            var actual = Draw((renderer, draw) => hasFailed = creations.Fail(count, draw));
+            var actual = Draw((renderer, draw) => hasFailed = device.Fail(count, draw));
             CollectionAssert.AreEqual(expected, actual, $"Creation {count}");
-            Assert.AreEqual("", creations.TakeAlive(), $"Creation {count}");
+            Assert.AreEqual("", device.TakeAlive(), $"Creation {count}");
             count++;
         }
         Assert.IsGreaterThan(5, count);
@@ -72,7 +72,7 @@ public sealed class FailedCreationTests
 
         byte[] Draw(Action<VulkanRenderer, Action> before)
         {
-            using var renderer = new VulkanRenderer(creations.Device, minEdgeCapacity: 256, minAtlasCapacity: 256);
+            using var renderer = new VulkanRenderer(device.Device, minEdgeCapacity: 256, minAtlasCapacity: 256);
             if (content == Content.Paths)
             {
                 renderer.RenderToBitmap(CreatePicture(Content.Path, null), Width, Height, s_options); // Its edges move when the next frame needs more room
@@ -85,19 +85,19 @@ public sealed class FailedCreationTests
     [TestMethod]
     public void ATrimThatFails_LeavesNothing_AndTheNextFrameIsRight()
     {
-        using var creations = new Creations(isLost: false);
+        using var device = new TrackedDevice();
         var picture = CreatePicture(Content.Paths, null);
         var count = 0;
         var hasFailed = true;
         while (hasFailed)
         {
-            using (var renderer = new VulkanRenderer(creations.Device))
+            using (var renderer = new VulkanRenderer(device.Device))
             {
                 var expected = renderer.RenderToBitmap(picture, Width, Height, s_options);
-                hasFailed = creations.Fail(count, renderer.Trim);
+                hasFailed = device.Fail(count, renderer.Trim);
                 CollectionAssert.AreEqual(expected.Pixels.ToArray(), renderer.RenderToBitmap(picture, Width, Height, s_options).Pixels.ToArray(), $"Creation {count}");
             }
-            Assert.AreEqual("", creations.TakeAlive(), $"Creation {count}");
+            Assert.AreEqual("", device.TakeAlive(), $"Creation {count}");
             count++;
         }
         Assert.AreEqual(3, count); // The buffer of the edges, the atlas, and nothing else
@@ -148,72 +148,4 @@ public sealed class FailedCreationTests
         var (sin, cos) = Math.SinCos(Math.PI * (points - 1) * i / points);
         return new PointF64(Width / 2 + 30 * cos, Height / 2 + 22 * sin);
     })]).Build();
-
-    /// <summary>A device that knows what was created, and can fail.</summary>
-    private sealed class Creations : IDisposable
-    {
-        private readonly List<GraphicsObject> _objects = []; // Another thread creates pipelines
-        private readonly bool _isLost;
-        private int _countUntilFailure = -1;
-
-        public Creations(bool isLost)
-        {
-            _isLost = isLost;
-            Device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { OnResourceCreated = OnCreated });
-            TakeAlive(); // It has some samplers of its own
-        }
-
-        public GraphicsDevice Device { get; }
-
-        /// <summary>Does something while one creation fails.</summary>
-        /// <returns>Whether there were so many creations. The error does not always get to the caller, because a picture can be drawn without an image.</returns>
-        public bool Fail(int index, Action action)
-        {
-            lock (_objects)
-            {
-                _countUntilFailure = index;
-            }
-            try
-            {
-                action();
-            }
-            catch (GraphicsException ex) when (ex.Data.Contains(this))
-            {
-            }
-            lock (_objects)
-            {
-                var hasFailed = _countUntilFailure < 0;
-                _countUntilFailure = -1;
-                return hasFailed;
-            }
-        }
-
-        /// <summary>Forgets all objects, and gets the kinds of those that are not disposed.</summary>
-        public string TakeAlive()
-        {
-            lock (_objects)
-            {
-                var alive = string.Join(", ", _objects.Where(static item => !item.IsDisposed).Select(static item => item.GetType().Name));
-                _objects.Clear();
-                return alive;
-            }
-        }
-
-        public void Dispose() => Device.Dispose();
-
-        private void OnCreated(GraphicsObject item)
-        {
-            lock (_objects)
-            {
-                _objects.Add(item);
-                if (_countUntilFailure < 0 || _countUntilFailure-- > 0)
-                {
-                    return;
-                }
-            }
-            GraphicsException exception = _isLost ? new GraphicsDeviceLostException() : new GraphicsException("There is no memory.");
-            exception.Data.Add(this, null);
-            throw exception;
-        }
-    }
 }
