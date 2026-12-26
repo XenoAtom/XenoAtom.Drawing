@@ -551,6 +551,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="color">The color.</param>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether it only has numbers from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // Each new color comes here. A call took 2 % more instructions for a frame of small shapes.
     public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
     {
         var values = color.ToLinear();
