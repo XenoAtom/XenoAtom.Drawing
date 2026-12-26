@@ -116,13 +116,22 @@ internal sealed partial class FrameBuilder
     {
         if (_commandsLeft < draws || _clips.Count > _maxClips - clips)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return false;
         }
         _commandsLeft -= draws;
         return true;
     }
 
-    private bool HasPlaceForSteps(int count) => Paints.HasPlaceForFilter(count) && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula - count;
+    private bool HasPlaceForSteps(int count)
+    {
+        if (Paints.HasPlaceForFilter(count) && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula - count)
+        {
+            return true;
+        }
+        AddLimit(RenderLimitKinds.Shapes);
+        return false;
+    }
 
     // Begins the layers of some steps, each one in the one before it. Returns how many have a place.
     private int BeginSteps(int firstStep, int count)
@@ -210,7 +219,7 @@ internal sealed partial class FrameBuilder
         var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, way: default);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
         result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, target);
-        var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null);
+        var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.IsLuminanceMask, filter.Color is { } color ? GetValues(color) : null);
         if (Paints.IsFull)
         {
             _commandsLeft = 0; // This was the last one that has a place

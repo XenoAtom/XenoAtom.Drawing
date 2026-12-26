@@ -62,7 +62,7 @@ internal sealed partial class SvgReader
                 end++;
             }
             var style = letters[start].Style;
-            var font = new Font(s_face, style.FontSize, [], style.GetText("kerning") == "0" ? [new FontFeature("kern", 0)] : []);
+            var font = new Font(s_face, style.FontSize, new FontOptions { Features = style.GetText("kerning") == "0" ? [new FontFeature("kern", 0)] : [] });
             var spacing = style.Get("letter-spacing", 0.0, (string text, SvgStyle own, out double value) => SvgText.TryParseLength(text, own.FontSize, double.NaN, out value));
             // Nobody sees the color. It keeps pieces apart that are equal otherwise
             builder.Append(string.Concat(letters[start..end].Select(letter => letter.Value)), new TextStyle(font, Color.FromLinear(starts.Count, 0, 0)) { LetterSpacing = spacing });

@@ -7,8 +7,8 @@ using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-// The glyphs of a text. Small ones that are not turned are images in the atlas, at a few places within a pixel. The others are tiles. What has
-// colors of its own, such as an emoji, is a picture.
+// The glyphs of a text. Small ones that are not turned are images in the atlas, at a few places within a pixel. The others are tiles, also all of
+// a run that turns one of its glyphs. What has colors of its own, such as an emoji, is a picture.
 internal sealed partial class FrameBuilder
 {
     private const int RoomOfGlyphs = PictureContent.RoomOfGlyphs;
@@ -47,6 +47,11 @@ internal sealed partial class FrameBuilder
         var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
         var color = command.HasSource ? AddPaint(content, command, transform, run.Count) : GetValues(command.Color);
         var isOpaque = _hasDepth && content.IsOpaque(command);
+        if (run.HasRotations)
+        {
+            AddTurnedGlyphs(run, content, command, transform, color, isOpaque, clip);
+            return;
+        }
         if (SmallGlyphs.AreSmall(matrix))
         {
             AddImages(run, content, command, matrix, transform, color, isOpaque, clip);
@@ -61,11 +66,25 @@ internal sealed partial class FrameBuilder
         }
     }
 
+    // Each glyph has a matrix of its own. The paint is the one of the whole run, and does not turn.
+    private void AddTurnedGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Vector4 color, bool isOpaque, int clip)
+    {
+        for (var i = 0; i < run.Count && TryTakeGlyph(); i++)
+        {
+            var toPixels = run.GetGlyphTransform(i) * transform;
+            if (toPixels.IsFinite)
+            {
+                AddGlyphOrPainting(run, i, toPixels, new(toPixels.M31, toPixels.M32), content, command, transform, ref color, isOpaque, clip);
+            }
+        }
+    }
+
     // Copies of a picture can draw the same run again and again, so each glyph counts as a command.
     private bool TryTakeGlyph()
     {
         if (_commandsLeft == 0 || Math.Max(Instances.Count, Solids.Count) >= _maxInstances)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return false;
         }
         _commandsLeft--;
@@ -269,8 +288,13 @@ internal sealed partial class FrameBuilder
     private void AddPainting(
         GlyphRun run, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, in Matrix3x2F64 transform, ref Vector4 color, int clip)
     {
+        if (Paints.IsFull)
+        {
+            AddLimit(RenderLimitKinds.Shapes);
+            return;
+        }
         var textColor = content.GetTextColor(text);
-        if (Paints.IsFull || _cache.Paintings.Get(run.Source, run.Glyphs[index], textColor) is not { } picture)
+        if (_cache.Paintings.Get(run.Source, run.Glyphs[index], textColor) is not { } picture)
         {
             return;
         }
@@ -304,8 +328,13 @@ internal sealed partial class FrameBuilder
     {
         var bounds = SmallGlyphs.GetBounds(source, glyph, matrix, isFitted);
         var placement = new TilePlacement(bounds, null, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), _clips[clip].Pixels);
-        if (placement.Visible.IsEmpty || !TryReserveInnerDraw(clip))
+        if (placement.Visible.IsEmpty)
         {
+            return;
+        }
+        if (!TryReserveInnerDraw(clip))
+        {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
 

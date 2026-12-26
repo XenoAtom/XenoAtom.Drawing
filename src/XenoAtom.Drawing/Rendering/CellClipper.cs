@@ -182,9 +182,9 @@ internal sealed partial class CellClipper
     private void ApplyTiles(in CellClip clip, Span<CellPart> cells)
     {
         var result = _frame!.ClipBatch.GetResult(_frame.TileClips.UnsafeGetRefAt(clip.Index).Tiles);
-        if (result.IsLeftOut)
+        if (result.IsLeftOut || result.HasTooManyLines)
         {
-            cells.Clear(); // There was no memory for it, so what is in it is left out too
+            cells.Clear(); // Nobody knows what it hides, so what is in it is left out too
             return;
         }
 

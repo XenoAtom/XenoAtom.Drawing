@@ -59,35 +59,43 @@ public sealed class GradientRenderingTests
             var recorder = new PictureRecorder();
             recorder.FillRect(s_all, new Paint(gradient).MultiplyOpacity(opacity));
             var pixels = painter.Draw(recorder);
-            Assert.IsTrue(gradient.Transform.TryInvert(out var toGradient));
-            var (count, first) = (0, "");
-            for (var pixel = 0; pixel < pixels.Length; pixel++)
+            if (Compare(pixels, gradient, opacity, error, ref worst) is { } message)
             {
-                // At a hard change, both sides are right, and also what is between two stops that are closer than a float can say where the pixel is.
-                var point = new PointF64(pixel % Width + 0.5, pixel / Width + 0.5);
-                var color = GradientReference.GetColor(gradient, toGradient.Transform(point)) * opacity;
-                var (min, max) = (color, color);
-                if (!(GetDistance(pixels[pixel], min, max) <= error))
-                {
-                    for (var j = 0; j < 9; j++)
-                    {
-                        var other = GradientReference.GetColor(gradient, toGradient.Transform(new PointF64(point.X + (j % 3 - 1) * 0.002, point.Y + (j / 3 - 1) * 0.002))) * opacity;
-                        (min, max) = (Vector4.Min(min, other), Vector4.Max(max, other));
-                    }
-                }
-                var distance = GetDistance(pixels[pixel], min, max);
-                worst = Math.Max(worst, distance);
-                if (!(distance <= error) && count++ == 0)
-                {
-                    first = $"pixel {pixel % Width}, {pixel / Width}: {pixels[pixel]} and not {color}";
-                }
-            }
-            if (count > 0)
-            {
-                wrong.Add($"{i}, {gradient.GetType().Name}, {gradient.Interpolation}, {gradient.Spread}, {gradient.Stops.Length} stops: {count} pixels, {first}");
+                wrong.Add($"{i}, {message}");
             }
         }
         Assert.IsEmpty(wrong, $"{wrong.Count} gradients, worst {worst}:\n{string.Join("\n", wrong.Take(15))}");
+    }
+
+    // Compares pixels with the reference. Returns what is wrong, or null.
+    private static string? Compare(Vector4[] pixels, Gradient gradient, float opacity, float error, ref float worst)
+    {
+        Assert.IsTrue(gradient.Transform.TryInvert(out var toGradient));
+        var (count, first) = (0, "");
+        for (var pixel = 0; pixel < pixels.Length; pixel++)
+        {
+            // At a hard change, both sides are right, and also what is between two stops that are closer than a float can say where the pixel is.
+            var point = new PointF64(pixel % Width + 0.5, pixel / Width + 0.5);
+            var color = GradientReference.GetColor(gradient, toGradient.Transform(point)) * opacity;
+            var (min, max) = (color, color);
+            if (!(GetDistance(pixels[pixel], min, max) <= error))
+            {
+                // The larger step can jump over a color between such stops, and the smaller one finds it.
+                for (var j = 0; j < 18; j++)
+                {
+                    var step = j < 9 ? 0.002 : 0.0001;
+                    var other = GradientReference.GetColor(gradient, toGradient.Transform(new PointF64(point.X + (j % 3 - 1) * step, point.Y + (j / 3 % 3 - 1) * step))) * opacity;
+                    (min, max) = (Vector4.Min(min, other), Vector4.Max(max, other));
+                }
+            }
+            var distance = GetDistance(pixels[pixel], min, max);
+            worst = Math.Max(worst, distance);
+            if (!(distance <= error) && count++ == 0)
+            {
+                first = $"pixel {pixel % Width}, {pixel / Width}: {pixels[pixel]} and not {color}";
+            }
+        }
+        return count == 0 ? null : $"{gradient.GetType().Name}, {gradient.Interpolation}, {gradient.Spread}, {gradient.Stops.Length} stops: {count} pixels, {first}";
 
         static float GetDistance(Vector4 color, Vector4 min, Vector4 max)
         {
@@ -497,6 +505,97 @@ public sealed class GradientRenderingTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void StopsOutside_AreAColorForEachOffset(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        Color first = Colors.Tomato, second = Colors.SeaGreen.WithAlpha(0.4), third = Colors.RoyalBlue;
+        PointF64 start = new(40, 30), end = new(60, 36);
+        var way = end - start;
+        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        {
+            // Without a repetition, the same colors at the same places, with another start and end
+            Check("Both sides", Create(start, end, GradientSpread.Pad, new(-1, first), new(0.5, second), new(2, third)),
+                Create(start - way, end + way, GradientSpread.Pad, new(0, first), new(0.5, second), new(1, third)));
+            Check("All before", Create(start, end, GradientSpread.Pad, new(-1.5, first), new(-1, second), new(-1, first), new(-0.5, third)),
+                Create(start - way * 1.5, start - way * 0.5, GradientSpread.Pad, new(0, first), new(0.5, second), new(0.5, first), new(1, third)));
+            Check("All after", Create(start, end, GradientSpread.Pad, new(1.5, first), new(1.5, second), new(3.5, third)),
+                Create(start + way * 1.5, start + way * 3.5, GradientSpread.Pad, new(0, first), new(0, second), new(1, third)));
+            Check("Far", Create(start, end, GradientSpread.Pad, new(-1e300, first), new(1e300, third)), Create(start, end, GradientSpread.Pad, new GradientStop(0, Mix(first, third, 0.5))));
+            foreach (var spread in new[] { GradientSpread.Repeat, GradientSpread.Reflect })
+            {
+                // What is between 0 and 1 is repeated: also the part of a mix, and what goes on before the first stop and after the last one.
+                Check("Inside", Create(start, end, spread, new(0.25, first), new(0.75, third)), Create(start, end, spread, new(0, first), new(0.25, first), new(0.75, third), new(1, third)));
+                Check("Mix", Create(start, end, spread, new(-1, first), new(2, second)), Create(start, end, spread, new(0, Mix(first, second, 1 / 3.0)), new(1, Mix(first, second, 2 / 3.0))));
+                Check("Half", Create(start, end, spread, new(-1, first), new(0.5, third), new(0.5, second), new(1.5, first)),
+                    Create(start, end, spread, new(0, Mix(first, third, 2 / 3.0)), new(0.5, third), new(0.5, second), new(1, Mix(second, first, 0.5))));
+                Check("Only before", Create(start, end, spread, new(-2, first), new(-1, third)), Create(start, end, spread, new GradientStop(0, third)));
+            }
+
+            // A color that is multiplied by its alpha, in the numbers of the gradient
+            Color Mix(Color from, Color to, double amount) => Color.Lerp(from, to, amount, interpolation);
+
+            LinearGradient Create(PointF64 start, PointF64 end, GradientSpread spread, params ReadOnlySpan<GradientStop> stops) => new(start, end, stops) { Interpolation = interpolation, Spread = spread };
+
+            void Check(string name, Gradient gradient, Gradient expected)
+            {
+                var pixels = Draw(expected);
+                GradientRenderingTests.Check(Draw(gradient), 0.001 + painter.Error, $"{name}, {interpolation}, {gradient.Spread}", (x, y) => pixels[y * Width + x], maxOthers: gradient.Spread == GradientSpread.Pad ? 0 : 3);
+            }
+        }
+
+        Vector4[] Draw(Gradient gradient)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, gradient);
+            return painter.Draw(recorder);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void StopsOutsideOfCircles_HaveTheColorsOfTheReference(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        PointF64 center = new(50.5, 40.5);
+        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        {
+            foreach (var spread in Enum.GetValues<GradientSpread>())
+            {
+                // No circle has a radius below 0, so the center has the color between two stops. The transparent one has a color, which does not count.
+                ReadOnlySpan<GradientStop> tip = [new(-1, Colors.Lime.WithAlpha(0)), new(1, Colors.Blue), new(1.5, Colors.Orange)];
+                CheckAll("Center", new RadialGradient(center, 30, tip) { Interpolation = interpolation, Spread = spread });
+                CheckAll("Ring", new RadialGradient(center, 10, center, 20, tip) { Interpolation = interpolation, Spread = spread });
+                CheckAll("To the center", new RadialGradient(center, 30, center, 10, [new(-0.5, Colors.Red), new(1, Colors.Gold), new(2, Colors.Blue.WithAlpha(0.2))]) { Interpolation = interpolation, Spread = spread });
+
+                // Cones that shrink, to a point that is after the end, and with stops behind it
+                ReadOnlySpan<GradientStop> cone = [new(-0.7, Colors.Red), new(0.5, Colors.Gold.WithAlpha(0.5)), new(1.2, Colors.SeaGreen), new(3, Colors.Blue)];
+                CheckAll("Cone", new RadialGradient(new(20, 40), 16, new(60, 44), 6, cone) { Interpolation = interpolation, Spread = spread });
+                CheckAll("Cone inside", new RadialGradient(center, 40, new(56, 44), 12, cone) { Interpolation = interpolation, Spread = spread });
+                CheckAll("Same size", new RadialGradient(new(30, 40), 14, new(50, 42), 14, cone) { Interpolation = interpolation, Spread = spread });
+                CheckAll("Sweep", new SweepGradient(center, 0.7, 3.1, cone) { Interpolation = interpolation, Spread = spread });
+            }
+        }
+
+        // The color in the center: the middle of a transparent color and an opaque one
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, new RadialGradient(center, 30, [new(-1, Colors.Lime.WithAlpha(0)), new(1, Colors.Blue)]));
+        Assert.IsLessThan(0.001f + (float)painter.Error, Vector4.Distance(Colors.Blue.ToPremultiplied() * 0.5f, painter.Draw(recorder)[40 * Width + 50]));
+
+        void CheckAll(string name, Gradient gradient)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, gradient);
+            var worst = 0f;
+            Assert.IsNull(Compare(painter.Draw(recorder), gradient, 1, 0.002f + (float)painter.Error, ref worst), name);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
     public void AGradientWithoutALength_IsItsLastColor(PainterKind kind)
     {
@@ -516,6 +615,9 @@ public sealed class GradientRenderingTests
                          new SweepGradient(new(50, 50), 1, 1, [new(0, Colors.Red), new(1, Colors.Lime)]) { Spread = spread },
                          new SweepGradient(new(50, 50), 1, 1 + 1e-300, [new(0, Colors.Red), new(1, Colors.Lime)]) { Spread = spread },
                          new SweepGradient(new(50, 50), [new(0.3, Colors.Lime)]) { Spread = spread },
+                         new LinearGradient(new(50, 50), new(50, 50), [new(-5, Colors.Red), new(7, Colors.Blue), new(7, Colors.Lime)]) { Spread = spread },
+                         new LinearGradient(new(50, 50), new(50, 50), [new(0, Colors.Red), new(1e300, Colors.Lime)]) { Spread = spread },
+                         new RadialGradient(new(50, 50), 0, [new(-7, Colors.Red), new(-5, Colors.Lime)]) { Spread = spread },
                      ])
             {
                 var recorder = new PictureRecorder();
@@ -692,18 +794,27 @@ public sealed class GradientRenderingTests
             var last = i == 0 ? 0 : stops[i - 1].Offset;
             stops[i] = new(random.NextInt(8) switch { 0 => last, 1 => last + 1e-5, 2 => random.Next(-0.2, 1.2), _ => (i + random.Next(0, 1)) / stops.Length }, CreateColor(random));
         }
+        if (random.NextInt(4) == 0)
+        {
+            // Before the start and after the end
+            var (first, length) = (random.Next(-2, 0), random.Next(0.5, 4));
+            foreach (ref var stop in stops.AsSpan())
+            {
+                stop = stop with { Offset = first + stop.Offset * length };
+            }
+        }
         var (interpolation, spread) = ((ColorInterpolation)(index % 3), (GradientSpread)(index / 3 % 3));
         var transform = index % 4 < 2 ? Matrix3x2F64.Identity : CreateMatrix(random);
         PointF64 start = CreatePoint(random), end = CreatePoint(random);
-        double radius = random.Next(0, 60), length = (end - start).Length;
+        double radius = random.Next(0, 60), distance = (end - start).Length;
         return random.NextInt(9) switch
         {
             0 or 1 => new LinearGradient(start, end, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
             2 => new SweepGradient(start, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
             3 => new SweepGradient(start, random.Next(-3, 7), random.Next(-3, 7), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
             4 => new RadialGradient(start, radius + 1, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
-            5 => new RadialGradient(start, radius, end, radius + length * random.Next(1.05, 2), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
-            6 => new RadialGradient(start, radius + length * 1.5, end, radius, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            5 => new RadialGradient(start, radius, end, radius + distance * random.Next(1.05, 2), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
+            6 => new RadialGradient(start, radius + distance * 1.5, end, radius, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
             7 => new RadialGradient(start, radius + 1, end, radius + 1, stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
             _ => new RadialGradient(start, radius, end, random.Next(0, 60), stops) { Interpolation = interpolation, Spread = spread, Transform = transform },
         };

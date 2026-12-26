@@ -10,10 +10,13 @@ internal static class StyleMatcher
     /// <summary>Added to the distance of what is only taken when nothing is on the better side.</summary>
     private const double OtherSide = 65_536;
 
+    /// <summary>From this angle on, CSS looks for a steeper font before one that is not so steep. It is also the angle in the place of a missing italic.</summary>
+    private const double SteepAngle = 11;
+
     public static FontEntry? Find(ReadOnlySpan<FontEntry> fonts, FontStyle style)
     {
         FontEntry? best = null;
-        var bestDistance = (Width: double.MaxValue, Slant: 0, Angle: 0.0, Weight: 0.0);
+        var bestDistance = (Width: double.MaxValue, SlantStep: 0, Slant: 0.0, Weight: 0.0);
         foreach (var font in fonts)
         {
             var distance = GetDistance(font, style);
@@ -27,11 +30,62 @@ internal static class StyleMatcher
     }
 
     /// <summary>Gets how far a font is from a style. The first number that differs decides.</summary>
-    public static (double Width, int Slant, double Angle, double Weight) GetDistance(FontEntry font, FontStyle style) => (
-        GetWidthDistance(font.MinimumWidth, font.MaximumWidth, style.Width),
-        GetSlantDistance(font, style.Slant),
-        GetAngleDistance(font, style.Slant),
-        GetWeightDistance(font.MinimumWeight, font.MaximumWeight, (double)style.Weight));
+    public static (double Width, int SlantStep, double Slant, double Weight) GetDistance(FontEntry font, FontStyle style)
+    {
+        var slant = FindSlant(font, style);
+        return (
+            GetWidthDistance(font.MinimumWidth, font.MaximumWidth, style.Width),
+            slant.Step,
+            slant.Distance,
+            GetWeightDistance(font.MinimumWeight, font.MaximumWeight, (double)style.Weight));
+    }
+
+    /// <summary>Finds the letters of a font that come next to the slant of a style.</summary>
+    /// <returns>
+    /// The step of CSS that finds them, how far they are inside of this step, and whether they are the italic ones. If not, the angle by which they
+    /// lean.
+    /// </returns>
+    public static (int Step, double Distance, bool IsItalic, double Angle) FindSlant(FontEntry font, FontStyle style)
+    {
+        var (minimum, maximum) = (font.MinimumAngle, font.MaximumAngle);
+        switch (style.Slant)
+        {
+            case FontSlant.Italic when font.HasItalic:
+                return (0, 0, true, 0);
+
+            case FontSlant.Italic:
+                return maximum > 0 ? FindAngle(1, minimum, maximum, SteepAngle) : (2, -maximum, false, maximum);
+
+            // The rules for letters that lean to the left are the ones for the right, seen in a mirror. Italic letters lean to the right, so they
+            // are the last ones then.
+            case FontSlant.Oblique when style.ObliqueDegrees < 0:
+                if (!font.HasAngles)
+                {
+                    return (2, 0, true, 0);
+                }
+                var mirrored = minimum < 0 ? FindAngle(0, -maximum, -minimum, -style.ObliqueDegrees) : (Step: 1, Distance: minimum, IsItalic: false, Angle: -minimum);
+                return mirrored with { Angle = -mirrored.Angle };
+
+            case FontSlant.Oblique:
+                return font.HasAngles && (maximum > 0 || maximum == style.ObliqueDegrees) ? FindAngle(0, minimum, maximum, style.ObliqueDegrees)
+                    : font.HasItalic ? (1, 0, true, 0)
+                    : (2, -maximum, false, maximum);
+
+            default:
+                return font.HasAngles && maximum >= 0 ? (0, Math.Max(minimum, 0), false, Math.Max(minimum, 0))
+                    : font.HasItalic ? (1, 0, true, 0)
+                    : (2, -maximum, false, maximum);
+        }
+    }
+
+    /// <summary>Finds the angle that comes next to another one, both above 0: from 11 degrees on, first a steeper one, and below, first one that is not so steep.</summary>
+    private static (int Step, double Distance, bool IsItalic, double Angle) FindAngle(int step, double minimum, double maximum, double wanted)
+    {
+        var angle = Math.Clamp(wanted, minimum, maximum);
+        var distance = Math.Abs(angle - wanted);
+        var isBetterSide = angle == wanted || (angle > wanted) == (wanted >= SteepAngle);
+        return (step, isBetterSide ? distance : OtherSide + distance, false, angle);
+    }
 
     private static double GetWidthDistance(double minimum, double maximum, double width)
     {
@@ -45,28 +99,6 @@ internal static class StyleMatcher
         var isNarrower = maximum < width;
         var distance = isNarrower ? width - maximum : minimum - width;
         return isNarrower == width <= 100 ? distance : OtherSide + distance;
-    }
-
-    private static int GetSlantDistance(FontEntry font, FontSlant slant) => slant switch
-    {
-        // None of the requested styles leans the other way. Try even upright before a negative angle.
-        _ when font.MaximumAngle < 0 && !font.HasUpright && !font.HasItalic => 3,
-        FontSlant.Italic => font.HasItalic ? 0 : font.HasOblique ? 1 : 2,
-        FontSlant.Oblique => font.HasOblique ? 0 : font.HasItalic ? 1 : 2,
-        _ => font.HasUpright ? 0 : font.HasOblique ? 1 : 2,
-    };
-
-    private static double GetAngleDistance(FontEntry font, FontSlant slant)
-    {
-        if (!font.HasOblique || (slant == FontSlant.Italic && font.HasItalic) || (slant == FontSlant.Upright && font.HasUpright))
-        {
-            return 0;
-        }
-
-        // At 11 degrees and above CSS tries steeper angles before shallower ones.
-        var target = font.GetAngle(slant);
-        var distance = Math.Clamp(target, font.MinimumAngle, font.MaximumAngle) - target;
-        return distance >= 0 ? distance : OtherSide - distance;
     }
 
     private static double GetWeightDistance(double minimum, double maximum, double weight)

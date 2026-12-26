@@ -33,9 +33,9 @@ public sealed class ShapingCacheTests
             shaper.Shape("Hello", 0, 5, s_latin, true, UnicodeScript.Latin, null),
             shaper.Shape("Hello", 0, 5, s_latin, false, UnicodeScript.Greek, null),
             shaper.Shape("Hello", 0, 5, s_arabic, false, UnicodeScript.Latin, null),
-            shaper.Shape("Hello", 0, 5, new Font(face, 16, [new("wght", 500)], []), false, UnicodeScript.Latin, null),
-            shaper.Shape("Hello", 0, 5, new Font(face, 16, [], [new("liga", 0)]), false, UnicodeScript.Latin, null),
-            shaper.Shape("Hello", 0, 5, new Font(face, 16, [], [new("kern", 0)]), false, UnicodeScript.Latin, null),
+            shaper.Shape("Hello", 0, 5, new Font(face, 16, new FontOptions { Variations = [new("wght", 500)] }), false, UnicodeScript.Latin, null),
+            shaper.Shape("Hello", 0, 5, new Font(face, 16, new FontOptions { Features = [new("liga", 0)] }), false, UnicodeScript.Latin, null),
+            shaper.Shape("Hello", 0, 5, new Font(face, 16, new FontOptions { Features = [new("kern", 0)] }), false, UnicodeScript.Latin, null),
             shaper.Shape("Hello", 0, 4, s_latin, false, UnicodeScript.Latin, null),
             shaper.Shape("hello", 0, 5, s_latin, false, UnicodeScript.Latin, null),
             shaper.Shape("\u0301a", 0, 2, s_latin, false, UnicodeScript.Latin, null),
@@ -101,7 +101,7 @@ public sealed class ShapingCacheTests
     {
         using var shaper = new TextShaper(1 << 14);
         var features = Enumerable.Range(0, 256).Select(i => new FontFeature(FormattableString.Invariant($"s{i:D3}"))).ToArray();
-        var font = new Font(s_latin.Face, 16, [], features);
+        var font = new Font(s_latin.Face, 16, new FontOptions { Features = features });
         shaper.Shape("a", 0, 1, font, false, UnicodeScript.Latin, null);
         Assert.AreEqual(0, shaper.Cache.Count, "The features alone take an eighth of the budget.");
     }

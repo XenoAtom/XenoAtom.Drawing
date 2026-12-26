@@ -98,9 +98,9 @@ internal static class GradientKernels
                     }
                 }
 
-                // Two stops at the start are a hard change there, which a place before it must not see. What is no number is before the start.
+                // Two stops at the start are a hard change there, which a place before it must not see. What is no number is before all stops.
                 place = spread == GradientSpread.Pad
-                    ? Vector128.ConditionalSelect(Vector128.Equals(place, place), place, Vector128.Create(-1f))
+                    ? Vector128.ConditionalSelect(Vector128.Equals(place, place), place, Vector128.Create(-GradientPieces.MaxPlace))
                     : GetPlaceInGradient(place, spread);
                 place.StoreUnsafe(ref firstPlace, i);
                 low = Vector128.MinNative(low, place);

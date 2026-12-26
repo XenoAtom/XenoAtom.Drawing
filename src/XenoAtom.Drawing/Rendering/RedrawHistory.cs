@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// always 1.
 /// </para>
 /// <para>
-/// <b>Frames that are not shown</b> are no problem: do not call <see cref="EndFrame"/> for them, and their changes come again with the next one.
+/// <b>Frames that are not shown</b> are no problem: do not call <see cref="EndFrame()"/> for them, and their changes come again with the next one.
 /// </para>
 /// <para>One thread at a time can use a history. It keeps the picture of the last <c>Update</c> alive, or the objects that were in the recorder.</para>
 /// </remarks>
@@ -29,8 +29,8 @@ namespace XenoAtom.Drawing;
 /// }
 /// int age = AcquireImage(); // For example Swapchain.ImageAge of XenoAtom.Graphics
 /// PixelArea area = history.GetArea(size, age);
-/// DrawAndPresent(recorder, options, area);
-/// history.EndFrame();
+/// RenderResult result = DrawAndPresent(recorder, options, area);
+/// history.EndFrame(result);
 /// </code>
 /// </example>
 public sealed class RedrawHistory
@@ -48,6 +48,7 @@ public sealed class RedrawHistory
     private PixelArea _laterChanges = PixelArea.Empty;
     private Size32 _size;
     private bool _hasGivenArea; // Whether GetArea was called for the frame that has not ended yet
+    private bool _lacksSomething; // Whether something is missing in a frame since the last one that was drawn completely
 
     // What the last call of Update had: a picture, or a copy of a recorder.
     private readonly PictureComparer _comparer = new();
@@ -122,13 +123,13 @@ public sealed class RedrawHistory
     /// <summary>Gets whether the next frame differs from the last one. If not, the window already shows it, and there is nothing to draw.</summary>
     /// <remarks>
     /// <para>
-    /// <b>No change is lost by this question.</b> Only <see cref="EndFrame"/> says that the window has the changes. So a second call gives the same
+    /// <b>No change is lost by this question.</b> Only <see cref="EndFrame()"/> says that the window has the changes. So a second call gives the same
     /// result, and what a hidden window does not draw comes with its next frame. <see cref="GetArea"/> directly after it gives the same area as
     /// without it.
     /// </para>
     /// <para>
     /// A program that always draws whole frames, without <see cref="GetArea"/>, calls this before it draws, and not between drawing and
-    /// <see cref="EndFrame"/>.
+    /// <see cref="EndFrame()"/>.
     /// </para>
     /// </remarks>
     /// <param name="size">The size of the window in pixels. If it is another one than that of the last frame, everything has changed.</param>
@@ -150,7 +151,7 @@ public sealed class RedrawHistory
 
     /// <summary>Gets the pixels that have to be drawn again in an image, so that it has the next frame.</summary>
     /// <remarks>
-    /// Draw what it gives, also after a second call for the same frame: <see cref="EndFrame"/> counts the changes until the last call as shown.
+    /// Draw what it gives, also after a second call for the same frame: <see cref="EndFrame()"/> counts the changes until the last call as shown.
     /// </remarks>
     /// <param name="size">The size of the image. If it is another one than in the last call, everything has to be drawn.</param>
     /// <param name="age">
@@ -184,8 +185,13 @@ public sealed class RedrawHistory
     /// Says that the frame is shown, or that the target has it. Call it once for each frame, after the renderer has drawn the area of
     /// <see cref="GetArea"/>, and never for a frame that was not presented.
     /// </summary>
+    /// <remarks>
+    /// This is for a frame that has everything. If something can be missing, use <see cref="EndFrame(RenderResult)"/>. Otherwise it stays away until
+    /// something changes at its place.
+    /// </remarks>
     public void EndFrame()
     {
+        _lacksSomething &= !_changes.IsEverything;
         _frames[_nextFrame] = _changes.Union(_laterChanges);
         _nextFrame = (_nextFrame + 1) % _frames.Length;
         _frameCount = Math.Min(_frameCount + 1, _frames.Length);
@@ -193,8 +199,33 @@ public sealed class RedrawHistory
         _hasGivenArea = false;
     }
 
+    /// <summary>Says that the frame is shown, as <see cref="EndFrame()"/>, and whether something is missing in it.</summary>
+    /// <remarks>
+    /// What is missing can come back without a change at its place. So after a frame without <see cref="RenderResult.IsComplete"/>, the next change draws
+    /// everything again: something else can have left room for it. With <see cref="RenderLimitKinds.Memory"/>, the next frame draws everything also without a
+    /// change, as after <see cref="Invalidate"/>.
+    /// </remarks>
+    /// <param name="result">What the renderer returned for the frame.</param>
+    public void EndFrame(RenderResult result)
+    {
+        EndFrame();
+        _lacksSomething |= !result.IsComplete;
+        if ((result.OmittedBy & RenderLimitKinds.Memory) != 0)
+        {
+            Invalidate();
+        }
+    }
+
     // Says that the next frame has all changes until now.
-    private void TakeChanges(Size32 size) => (_changes, _laterChanges, _size) = (GetChanges(size), PixelArea.Empty, size);
+    private void TakeChanges(Size32 size)
+    {
+        var changes = GetChanges(size);
+        if (_lacksSomething && !changes.Intersect(new Rect32(Point32.Zero, size)).IsEmpty)
+        {
+            changes = PixelArea.Everything;
+        }
+        (_changes, _laterChanges, _size) = (changes, PixelArea.Empty, size);
+    }
 
     private PixelArea GetChanges(Size32 size) => size == _size ? _changes.Union(_laterChanges) : PixelArea.Everything;
 

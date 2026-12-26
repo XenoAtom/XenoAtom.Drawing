@@ -22,7 +22,7 @@ recorder.FillRoundedRect(card, Colors.White);
 
 - **Set a `Color`.** The default is transparent, so nothing is drawn.
 - **`Blur`** is the one of CSS: the color fades from about this length inside of the edge to this length outside. With 0, the shadow has a sharp edge.
-- **`Spread`** makes the shadow larger than the shape, or smaller with a negative number.
+- **`Spread`** makes the shadow larger than the shape, or smaller with a negative number. Sharp corners stay sharp, and round ones grow with it, small ones by less.
 - **`IsInner`** lets the shadow fall into the shape, as `inset` of CSS. Draw it after the shape: `recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true })`.
 - **A shape can have several shadows.** Interfaces often use a wide and light one with a narrow one, which looks more like a real light.
 - **A matrix changes the whole shadow**, with its blur and its offset.
@@ -73,7 +73,7 @@ recorder.Draw(picture);
 
 ## Other colors
 
-A `ColorMatrix` gives each pixel new numbers: each one is a sum of the old red, green and blue, with a factor for each, and a constant. This draws a picture that is disabled, in weak colors:
+A `ColorMatrix` gives each pixel new numbers: each one is a sum of the old red, green, blue and alpha, with a factor for each, and a constant. This draws a picture that is disabled, in weak colors:
 
 ```csharp
 using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.2), Opacity = 0.6 }))
@@ -82,12 +82,13 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 }
 ```
 
-- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, and `LuminanceToAlpha` for a [mask](layers.md#masks). Any other one is created from its four rows.
-- **The last row, `AlphaFactor`, multiplies the alpha**, and does not replace it as in CSS, SVG and Skia. So a pixel without a color stays empty.
+- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateOpacity`, and `LuminanceToAlpha`, which replaces the alpha by the brightness. A [mask by brightness](layers.md#masks) needs no matrix.
+- **Any other one is created from 20 numbers**, in the order of SVG, CSS and Skia: a row for each of red, green, blue and alpha, with its constant at the end. A constant of 1 is the whole light or the whole alpha, and not 255. All numbers can be negative or larger than 1.
+- **A constant for the alpha fills what is empty:** a pixel without a color has four zeros, and gets the constants. So put a clip around such a layer. Without one, it covers everything.
 - **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix from CSS is made for the numbers of sRGB, and one from a filter of SVG for linear light, unless the file says otherwise.
 
 ## What draws nothing
 
 - A shadow or a backdrop with a number that is infinite or `NaN`, or of an empty rectangle.
-- A layer whose blur or matrix has such a number, and one whose `TintColor` is transparent. A blur of more than about a million pixels leaves nothing that can be seen.
+- A layer whose blur or matrix has such a number, and one whose `TintColor` is transparent. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
 - A shadow with a negative `Spread` that leaves nothing of the shape. If a positive one leaves nothing of the hole of an inner shadow, the shadow is everywhere in the shape.

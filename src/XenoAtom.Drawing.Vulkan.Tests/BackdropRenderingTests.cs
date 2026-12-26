@@ -385,7 +385,7 @@ public sealed class BackdropRenderingTests
                 using var layer = random.NextInt(3) == 0 ? recorder.Layer(new LayerOptions { Blur = random.NextInt(20), IsSeamless = random.NextInt(2) == 0, Opacity = 0.7f }) : default;
                 recorder.FillEllipse(new(20, 10, random.NextFinite(), 90), Colors.Red.WithAlpha(0.5f));
                 var rect = random.NextInt(2) == 0 ? s_view : new RectF64(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
-                var backdrop = new Backdrop { Blur = random.NextInt(3) == 0 ? 10 : random.NextAny(), ColorMatrix = random.NextInt(2) == 0 ? new(CreateRow(), CreateRow(), CreateRow(), CreateRow()) : null };
+                var backdrop = new Backdrop { Blur = random.NextInt(3) == 0 ? 10 : random.NextAny(), ColorMatrix = random.NextInt(2) == 0 ? new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow()) : null };
                 recorder.DrawBackdrop(new(rect, random.NextInt(2) == 0 ? 5 : random.NextAny()), backdrop, random.NextInt(3) == 0 ? CreateMatrix() : Matrix3x2F64.Identity);
             }
             var picture = recorder.Finish();
@@ -428,6 +428,7 @@ public sealed class BackdropRenderingTests
         });
         CheckPixel(new(0, 1, 0, 1), pixels[Width * 50 + 50], 0.01, "Middle");
         CheckPixel(new(0, 1, 0, 1), pixels[0], 0.01, "Corner");
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels | RenderLimitKinds.Shapes }, painter.Result);
     }
 
     private static Picture Record(Action<PictureRecorder> draw)

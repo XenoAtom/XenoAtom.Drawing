@@ -130,6 +130,7 @@ internal sealed partial class CellFrame
         var count = (long)pixels.Width * pixels.Height;
         if (count > _blurredPixelsLeft)
         {
+            AddLimit(RenderLimitKinds.LayerPixels);
             return false;
         }
         _blurredPixelsLeft -= count;
@@ -214,7 +215,7 @@ internal sealed partial class CellFrame
 
         LightSurface? surface = null;
         var hasRoom = true;
-        if (!isLeftOut && !IsFull)
+        if (!isLeftOut && HasPlace())
         {
             _steps.Clear();
             if (BlurPlan.TryAddSteps(bounds, hasMargin, Rect32.Intersect(pixels, _view).Offset(back), deviations, _options.Blurs, ref _steps))
@@ -228,10 +229,12 @@ internal sealed partial class CellFrame
         // Without a picture, its commands and its clips still count.
         _inner ??= new(_limits.GetInner(), _shared);
         options.IsLeftOut = surface is null;
+        _inner.Result = default;
         var hasContent = surface is null
             ? _inner.Draw(content, options, new(0, 0, 1, 1), default)
             : _inner.Draw(content, options, surface.Pixels.Offset(options.Way), new(surface, options.Way));
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+        (_itemLimits, _reducedBy) = (_itemLimits | _inner.Result.OmittedBy, _reducedBy | _inner.Result.ReducedBy);
         _inner.Frame.Clear(); // Its pictures can be used again
         if (surface is null)
         {

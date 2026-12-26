@@ -365,6 +365,7 @@ public sealed class PathClipRenderingTests
             recorder.ClipOut(new PathBuilder().AddRect(new(-50, 20, -40, 40)).AddRect(new(200, 20, 220, 40)).Build());
             recorder.FillRect(s_view, s_white);
         });
+        Assert.AreEqual(default, painter.Result);
         Assert.AreEqual(Vector4.One, pixels[0]);
     }
 
@@ -389,6 +390,7 @@ public sealed class PathClipRenderingTests
                 _ = isPath ? recorder.Clip(new PathBuilder().AddPolygon(new(60, 40), new(100, 40), new(80, 80)).Build()) : recorder.Clip(new RoundedRectF64(new(60, 40, 100, 80), 10));
                 recorder.FillRect(s_view, s_white);
             });
+            Assert.AreEqual(default, painter.Result);
             Assert.AreEqual(Vector4.One, pixels[60 * Width + 80]);
             Assert.AreEqual(Vector4.Zero, pixels[60 * Width + 50]);
         }
@@ -414,6 +416,7 @@ public sealed class PathClipRenderingTests
                     recorder.FillRect(s_view, s_white);
                 });
                 Assert.AreEqual(isVisible ? 1 : 0, pixels.Max(pixel => pixel.X), $"{count} clips");
+                Assert.AreEqual(new RenderResult { OmittedBy = isVisible ? RenderLimitKinds.None : RenderLimitKinds.Nesting }, painter.Result);
             }
         }
     }

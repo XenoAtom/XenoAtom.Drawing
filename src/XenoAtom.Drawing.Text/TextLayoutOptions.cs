@@ -99,6 +99,12 @@ public sealed record TextLayoutOptions
     /// </summary>
     public string? Ellipsis { get; init; }
 
+    /// <summary>
+    /// Gets whether the glyphs of the runs have their text: <see cref="GlyphRun.Text"/> and <see cref="GlyphRun.Clusters"/>. Only a target that
+    /// keeps the text needs it, such as a file in which somebody can search. A screen does not.
+    /// </summary>
+    public bool IncludeTextInGlyphs { get; init; }
+
     private static double ThrowIfNotALength(double value) =>
         value >= 0 && double.IsFinite(value) ? value : throw new ArgumentOutOfRangeException(nameof(value), value, "The distance must be a finite number and not negative.");
 }

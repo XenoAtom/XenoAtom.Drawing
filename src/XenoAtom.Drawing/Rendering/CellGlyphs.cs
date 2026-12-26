@@ -18,7 +18,7 @@ internal enum CellGlyphKind : byte
     /// <summary>It has an image.</summary>
     Image,
 
-    /// <summary>It is too large for an image, so it is drawn as a path.</summary>
+    /// <summary>It is too large for an image, or has too many lines, so it is drawn as a path.</summary>
     Large,
 
     /// <summary>It has colors of its own.</summary>
@@ -103,6 +103,12 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     /// <summary>Gets whether something has found no place. Only <see cref="Clear"/> changes this.</summary>
     public bool IsFull { get; private set; }
 
+    /// <summary>
+    /// Gets whether an image stayed empty since the last call of <see cref="Clear"/> or <see cref="BeginFrame"/>, because its outline has too many lines.
+    /// From now on, it is <see cref="CellGlyphKind.Large"/>.
+    /// </summary>
+    public bool HasTooManyLines { get; private set; }
+
     /// <summary>Sets how many threads can help the one that calls <see cref="Complete"/>.</summary>
     public int MaxHelpers
     {
@@ -128,8 +134,11 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         _bytes.Clear();
         _waiting.Clear();
         _batch.Clear();
-        IsFull = false;
+        (IsFull, HasTooManyLines) = (false, false);
     }
+
+    /// <summary>Says that the images are used for another frame, or for another part of one.</summary>
+    public void BeginFrame() => HasTooManyLines = false;
 
     /// <summary>Gets the number for the glyphs of a source with a size, until <see cref="Clear"/>.</summary>
     /// <param name="source">What gives their outlines.</param>
@@ -246,7 +255,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         for (var part = 0; part < image.PartCount; part++)
         {
             var toImage = SmallGlyphs.GetMatrix(matrix, fraction) * Matrix3x2F64.CreateTranslation(SmallGlyphs.GetShift(look.Order, part) - image.Left, -image.Top);
-            _waiting.Add(new(source, glyph, toImage, look.IsFitted, new(image.Width, image.Height), image.FirstByte + part * sizeOfPart + Room));
+            _waiting.Add(new(index, source, glyph, toImage, look.IsFitted, new(image.Width, image.Height), image.FirstByte + part * sizeOfPart + Room));
         }
         return true;
     }
@@ -291,6 +300,12 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         {
             var tiles = _batch.GetResult(i);
             isLeftOut |= tiles.IsLeftOut;
+            if (tiles.HasTooManyLines)
+            {
+                // The outline says in each later frame that it is not drawn.
+                _glyphs.UnsafeGetRefAt(images[i].Index).Kind = CellGlyphKind.Large;
+                HasTooManyLines = true;
+            }
             Write(tiles, images[i].Size, _bytes.AsSpan()[images[i].FirstByte..]);
         }
         _batch.Clear();
@@ -387,8 +402,9 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         => _bytes.AsSpan().Slice(image.FirstByte, image.PartCount * image.SizeOfPart)[(Room + column * image.Stride + row)..];
 
     // An image that is seen, and whose bytes are not there yet.
-    private readonly struct WaitingImage(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, bool isFitted, Size32 size, int firstByte)
+    private readonly struct WaitingImage(int index, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, bool isFitted, Size32 size, int firstByte)
     {
+        public readonly int Index = index;
         public readonly GlyphSource Source = source;
         public readonly uint Glyph = glyph;
         public readonly Matrix3x2F64 Matrix = matrix;

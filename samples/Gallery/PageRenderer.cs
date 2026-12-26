@@ -16,6 +16,7 @@ internal sealed class PageRenderer(GraphicsDevice device) : IDisposable
     private readonly RedrawHistory _history = new();
     private RenderOptions _options;
     private Size32 _size;
+    private RenderResult _result;
 
     /// <summary>Records the next frame: a page in the middle of the target, as large as it fits.</summary>
     /// <param name="page">The page.</param>
@@ -47,13 +48,13 @@ internal sealed class PageRenderer(GraphicsDevice device) : IDisposable
     public CommandBuffer Render(Framebuffer framebuffer, int age)
     {
         _commands.Begin();
-        _renderer.Render(_commands, framebuffer, _recorder, _options with { Area = _history.GetArea(_size, age) });
+        _result = _renderer.Render(_commands, framebuffer, _recorder, _options with { Area = _history.GetArea(_size, age) });
         _commands.End();
         return _commands;
     }
 
     /// <summary>Says that the frame is shown. Without this call, the next one also draws its changes.</summary>
-    public void EndFrame() => _history.EndFrame();
+    public void EndFrame() => _history.EndFrame(_result);
 
     /// <summary>Makes the next frame a complete one, also if the page stays the same.</summary>
     public void Invalidate() => _history.Invalidate();

@@ -219,9 +219,9 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
         };
     }
 
-    // Without a length, every place is behind the end. Nothing repeats there.
+    // Without a length, every place is behind the last stop. Nothing repeats there.
     private GpuPaint CreateLastColor(Gradient gradient)
-        => Create(GpuPaintKind.LinearStops, gradient, new(0, 0, 0, 0, 1, 0), default, GradientSpread.Pad);
+        => Create(GpuPaintKind.LinearStops, gradient, new(0, 0, 0, 0, GradientPieces.MaxPlace, 0), default, GradientSpread.Pad);
 
     /// <summary>Gets whether the shaders can compute with a matrix. The answer is no if it has a NaN.</summary>
     public static bool IsSmall(in Matrix3x2F64 matrix)

@@ -94,6 +94,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _steps.Clear(); // A glyph or an image in a filter can have thrown before the layer ended.
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
+        (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues, _way, _view) = (default, default, default, view.Size);
@@ -116,7 +117,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         if (_waiting.Count > 0 || _cache.HasWaitingImages)
         {
-            _cache.MakeTiles(_maxNewEdges);
+            AddLimit(_cache.MakeTiles(_maxNewEdges));
             _hasDepth = true; // Each one knows whether it can be opaque where it goes
             AddWaitingTiles();
         }
@@ -129,8 +130,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private void Add<TFrame>(in PictureContent content, in Matrix3x2F64 matrix, int outerClip) where TFrame : struct
     {
         // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || !TryAddClips(content, matrix, outerClip, out var firstClip))
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
+            AddLimit(RenderLimitKinds.Nesting);
+            return;
+        }
+        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
 
@@ -140,6 +147,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
             if (_commandsLeft == 0)
             {
+                AddLimit(RenderLimitKinds.Shapes);
                 break;
             }
             _commandsLeft--;
@@ -154,14 +162,17 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
             if (!TryReserveInnerDraw(clip))
             {
+                AddLimit(RenderLimitKinds.Shapes);
                 break;
             }
             if (Shapes.Count >= _maxShapes || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
             {
+                AddLimit(RenderLimitKinds.Shapes);
                 break;
             }
             if (hasFailedImages && command.HasSource && HasFailed(content, command))
             {
+                AddLimit(RenderLimitKinds.Memory);
                 continue;
             }
 
@@ -496,6 +507,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var count = tiles.SolidCount + tiles.TileCount;
         if (count == 0 || count > _maxInstances - Math.Max(Instances.Count + _laterInstances, Solids.Count))
         {
+            AddLimitOf(tiles);
             return;
         }
 
@@ -559,6 +571,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
             if (index < 0)
             {
+                AddLimit(RenderLimitKinds.Shapes);
                 return default; // Nothing: its colors have no place
             }
         }

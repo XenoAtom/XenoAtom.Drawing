@@ -470,7 +470,7 @@ public sealed class TextDrawingTests
 
     private static BitmapSpan GetSpan(byte[] pixels, BitmapAlpha alpha) => new(pixels, s_size, s_size.Width * 4, Rgba, alpha);
 
-    // Small and large texts, some turned, some with a gradient, some cut by a clip, and with emoji.
+    // Small and large texts, some turned as a whole or glyph by glyph, some with a gradient, some cut by a clip, and with emoji.
     private void DrawRandomTexts(RandomNumbers random, int count, bool clear = true)
     {
         if (clear)
@@ -492,8 +492,11 @@ public sealed class TextDrawingTests
             Paint paint = i % 4 == 0 ? new LinearGradient(new(0, 0), new(100, 0), color, Colors.White) : color.WithAlpha(isTransparent ? 0.6f : 1);
             var glyphs = new uint[12];
             var positions = new PointF64[glyphs.Length];
+            var rotations = new GlyphRotation[glyphs.Length];
             for (var j = 0; j < glyphs.Length; j++)
             {
+                rotations[j] = i % 8 == 3 ? new(j * 0.5) : default;
+
                 // A transparent emoji needs a layer.
                 glyphs[j] = (uint)random.NextInt(isTransparent ? OutlineCount : OutlineCount + 2) + 1;
                 positions[j] = new((j - 6) * size * 0.9, random.Next(-1, 1));
@@ -504,7 +507,7 @@ public sealed class TextDrawingTests
                 1 => _recorder.Clip(new PathBuilder().AddPolygon(new(center.X - 60, center.Y), new(center.X, center.Y - 50), new(center.X + 80, center.Y + 30)).Build()),
                 _ => default,
             };
-            _recorder.DrawGlyphs(new(_font, size, glyphs, positions), paint, matrix);
+            _recorder.DrawGlyphs(new(_font, size, glyphs, positions, rotations), paint, matrix);
         }
     }
 

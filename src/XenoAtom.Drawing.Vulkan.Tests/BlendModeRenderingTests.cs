@@ -754,13 +754,15 @@ public sealed class BlendModeRenderingTests
         using var renderer = new VulkanRenderer(device);
         textures.Clear();
         isFailing = true;
-        var actual = Draw(target, renderer, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true));
+        var actual = Draw(target, renderer, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true), out var result);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Memory }, result);
         for (var i = 0; i < actual.Length; i++)
         {
             Check(expected[i], actual[i], 0.0005, $"{name}, pixel {i % Width}, {i / Width}"); // Without modes, there is no target between that rounds
         }
         isFailing = false;
-        CollectionAssert.AreEqual(all, Draw(target, renderer, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true)), name);
+        CollectionAssert.AreEqual(all, Draw(target, renderer, recorder => Record(recorder, hasLayer: true, hasShape: true, hasMask: true), out result), name);
+        Assert.AreEqual(default, result);
 
         static void Record(PictureRecorder recorder, bool hasLayer, bool hasShape, bool hasMask)
         {
@@ -842,8 +844,9 @@ public sealed class BlendModeRenderingTests
         {
             recorder.FillRect(s_view, Color.FromLinear(1, 0, 0));
             recorder.Draw(picture);
-        });
+        }, out var result);
         Assert.AreEqual(6, renderer.Layers.Passes.Length);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Blending | RenderLimitKinds.Shapes }, result);
 
         // An odd number of times, white makes the other color.
         Check(new(0, 1, 1, 1), pixels[Width * 30 + 30], 0.001, "Middle");
@@ -911,10 +914,14 @@ public sealed class BlendModeRenderingTests
         return recorder.Finish();
     }
 
-    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw)
+    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw) => Draw(target, renderer, draw, out _);
+
+    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw, out RenderResult result)
     {
-        var picture = Record(draw);
-        return target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+        var (picture, resultOfFrame) = (Record(draw), default(RenderResult));
+        var pixels = target.Draw(commands => resultOfFrame = renderer.Render(commands, target.Framebuffer, picture, default));
+        result = resultOfFrame;
+        return pixels;
     }
 
     // Adds a line if pixels outside of a rectangle have another color.

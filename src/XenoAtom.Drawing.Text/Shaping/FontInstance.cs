@@ -174,19 +174,17 @@ internal sealed unsafe class FontInstance : GlyphSource
         return info;
     }
 
-    public FontStyle ReadStyle() => ReadStyle(out _);
-
-    public FontStyle ReadStyle(out float angle)
+    public FontStyle ReadStyle()
     {
-        var weight = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WEIGHT);
+        var weight = (FontWeight)Math.Clamp((int)MathF.Round(hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WEIGHT)), 1, 1000);
         var width = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_WIDTH);
+        width = width > 0 ? width : 100;
         var isItalic = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_ITALIC) > 0;
-        angle = hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_SLANT_ANGLE);
+        var degrees = 0.0 - hb_style_get_value(_font, hb_style_tag_t.HB_STYLE_TAG_SLANT_ANGLE); // A font counts the other way round.
         GC.KeepAlive(this);
-        return new FontStyle(
-            (FontWeight)Math.Clamp((int)MathF.Round(weight), 1, 1000),
-            isItalic ? FontSlant.Italic : angle != 0 ? FontSlant.Oblique : FontSlant.Upright,
-            width > 0 ? width : 100);
+        return isItalic || degrees == 0
+            ? new FontStyle(weight, isItalic ? FontSlant.Italic : FontSlant.Upright, width)
+            : FontStyle.CreateOblique(weight, Math.Clamp(degrees, -90, 90), width);
     }
 
     private FontMetrics ReadMetrics()

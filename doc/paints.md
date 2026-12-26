@@ -34,7 +34,7 @@ recorder.FillEllipse(new RectF64(0, 0, 100, 100), ball);
 
 ### Stops
 
-A gradient takes two colors or a list of stops. A stop is a color at an offset from 0, the start, to 1, the end:
+A gradient takes two colors or a list of stops. A stop is a color at an offset, where 0 is the start and 1 the end:
 
 ```csharp
 recorder.FillRect(card, new LinearGradient(card.TopLeft, card.TopRight, [new(0, Colors.Red), new(0.3, Colors.Gold), new(1, Colors.Teal)]));
@@ -52,6 +52,19 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), stripes);
 ![Pad, Repeat and Reflect](img/spreads.png)
 
 `Pad`, the default, goes on with the first and the last color. `Repeat` starts again, and `Reflect` goes back and forth.
+
+A stop can also be there, with an offset below 0 or above 1. `Pad` shows its color. `Repeat` and `Reflect` repeat what is between 0 and 1, so there it only counts through the mix with the next stop.
+
+**`repeating-linear-gradient` of CSS** repeats what is between its first and its last stop. So let the gradient start and end there:
+
+```csharp
+// repeating-linear-gradient(to right, teal 10px, gold 30px)
+var repeated = new LinearGradient(new(card.Left + 10, 0), new(card.Left + 30, 0), Colors.Teal, Colors.Gold)
+{
+    Spread = GradientSpread.Repeat,
+    Interpolation = ColorInterpolation.EncodedSrgb,
+};
+```
 
 ### Sweeps
 
@@ -98,6 +111,6 @@ A target with 8 bits has 256 steps for each number. In a gradient that changes s
 - A gradient without a length is its last color everywhere: its start is its end, both angles are equal, or its matrix has no inverse.
 - A gradient draws nothing if it has no stops, if one of its numbers is infinite or `NaN`, or if a radius is negative.
 - If no circle of a `RadialGradient` contains the other, some points are on no circle between or beyond them. Nothing is drawn there.
-- A stop with an offset below the one before it counts as if both had the same. Offsets are clipped to 0 to 1.
-- A gradient that repeats within less than two pixels gives a pattern, not a mean color.
+- A stop with an offset below the one before it counts as if both had the same.
+- A gradient that repeats within less than two pixels gives a pattern. Do not rely on it below one pixel: a later version can give the mean color there.
 - A frame has room for the colors of half a million different gradients with two stops.

@@ -15,6 +15,9 @@ namespace XenoAtom.Drawing;
 /// are mixed. So a color that goes over into a transparent one only fades, whatever the light of the transparent one is.
 /// </para>
 /// <para>
+/// The offsets 0 and 1 are the start and the end. Stops can also be before and after them, and <see cref="Spread"/> says what they do there.
+/// </para>
+/// <para>
 /// A gradient without a length, which starts where it ends or whose <see cref="Transform"/> has no inverse, is its last color everywhere.
 /// </para>
 /// </remarks>
@@ -34,12 +37,12 @@ public abstract class Gradient : PaintSource
     {
         _stops = new GradientStop[stops.Length];
         _values = new Vector4[stops.Length];
-        var (offset, isFinite, maxAlpha, minAlpha) = (0.0, true, 0f, 1f);
+        var (offset, isFinite, maxAlpha, minAlpha) = (double.NegativeInfinity, true, 0f, 1f);
         for (var i = 0; i < stops.Length; i++)
         {
             var stop = stops[i];
             isFinite &= double.IsFinite(stop.Offset) && stop.Color.IsFinite;
-            offset = Math.Max(offset, Math.Clamp(stop.Offset, 0, 1));
+            offset = Math.Max(offset, stop.Offset);
             var color = Clamp(stop.Color);
             (maxAlpha, minAlpha) = (Math.Max(maxAlpha, color.A), Math.Min(minAlpha, color.A));
             _stops[i] = new(offset, color);
@@ -54,8 +57,8 @@ public abstract class Gradient : PaintSource
     }
 
     /// <summary>
-    /// Gets the colors in their order. An offset is at least the one before it, and from 0 to 1. Two colors at the same place are a hard change
-    /// from the first one to the second.
+    /// Gets the colors in their order. An offset is at least the one before it. Two colors at the same place are a hard change from the first one to
+    /// the second.
     /// </summary>
     public ReadOnlySpan<GradientStop> Stops => _stops;
 
@@ -82,9 +85,13 @@ public abstract class Gradient : PaintSource
     }
 
     /// <summary>
-    /// Gets what is before the start and after the end, which are the offsets 0 and 1. By default, the first and the last color go on, and so
-    /// they do with a value that does not exist.
+    /// Gets what is before the start and after the end, which are the offsets 0 and 1. By default, and with a value that does not exist, nothing is
+    /// repeated: the stops that are there have their colors, and beyond all stops, the first and the last color go on.
     /// </summary>
+    /// <remarks>
+    /// <see cref="GradientSpread.Repeat"/> and <see cref="GradientSpread.Reflect"/> repeat what is between the offsets 0 and 1, also if the first stop is
+    /// after 0 or the last one before 1. A stop before 0 or after 1 only counts through the mix with the next one.
+    /// </remarks>
     public GradientSpread Spread
     {
         get;

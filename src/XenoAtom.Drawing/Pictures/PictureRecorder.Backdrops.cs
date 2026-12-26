@@ -35,7 +35,12 @@ public sealed partial class PictureRecorder
         }
         using (Clip(area, transform))
         {
-            if (TryAddBounds(transform.TransformBounds(area.Rect)))
+            var bounds = transform.TransformBounds(area.Rect);
+            if (backdrop.ColorMatrix is { FillsEmpty: true })
+            {
+                AddTransparent(bounds);
+            }
+            if (TryAddBounds(bounds))
             {
                 var index = AddNumbers(area.Rect);
                 AddNumbers([deviation, matrix]);

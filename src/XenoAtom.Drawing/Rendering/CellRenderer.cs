@@ -41,6 +41,9 @@ internal sealed class CellRenderer
     /// <summary>Gets the frame, with the part that is drawn now.</summary>
     public CellFrame Frame { get; }
 
+    /// <summary>Gets or sets the limits that were reached in what was drawn until now.</summary>
+    public RenderResult Result { get; set; }
+
     /// <summary>Draws some pixels.</summary>
     /// <param name="content">What to draw.</param>
     /// <param name="options">How to draw it.</param>
@@ -123,8 +126,12 @@ internal sealed class CellRenderer
     public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view)
     {
         var isLimited = _shared.DivisionsLeft <= 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        return CellFrame.CanSee(view) && Frame.TryBuild(content, options, view, isLimited) && !(Frame.LacksMemory && IsLarge(view))
-            && TryDrawBackdrops(isLimited && !IsLarge(view));
+        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited) || (Frame.LacksMemory && IsLarge(view)) || !TryDrawBackdrops(isLimited && !IsLarge(view)))
+        {
+            return false;
+        }
+        Result = Result.Add(Frame.Result); // Not before: a part that is divided and drawn again has everything
+        return true;
     }
 
     // Draws what is below the blurred backdrops, and blurs it. The first one comes first, because the others can read it.

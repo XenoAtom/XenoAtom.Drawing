@@ -62,6 +62,9 @@ internal sealed class StrokeLists
     /// <summary>What cuts the contours into dashes.</summary>
     public DashWalker Dashes;
 
+    /// <summary>Whether a contour of the stroke is solid because it has too many dashes.</summary>
+    public bool HasTooManyDashes;
+
     /// <summary>The last segment that the view hides, if it is a curve. What comes after it can need its end for a join.</summary>
     public StrokeCurve HiddenCurve;
 

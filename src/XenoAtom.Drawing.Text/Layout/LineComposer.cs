@@ -52,6 +52,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
     private UnsafeList<LayoutRun> _runs = new();
     private UnsafeList<uint> _glyphIds = new();
     private UnsafeList<PointF64> _glyphPlaces = new();
+    private UnsafeList<TextRange> _glyphClusters = new(); // Only if the options ask for them.
     private UnsafeList<InlineBox> _boxes = new();
     private UnsafeList<TextDecorationLine> _decorations = new();
 
@@ -98,6 +99,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         _runs.Clear();
         _glyphIds.Clear();
         _glyphPlaces.Clear();
+        _glyphClusters.Clear();
         _boxes.Clear();
         _decorations.Clear();
 
@@ -126,9 +128,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
 
         var width = Align();
         AddBoxesAndDecorations();
-        var runs = CreateRuns();
+        var text = analysis.Text.ToString();
+        var runs = CreateRuns(text);
         ref readonly var last = ref _lines[_lines.Count - 1];
-        return new TextLayout(analysis.Text.ToString(), analysis.Boundaries.ToArray(), advances)
+        return new TextLayout(text, analysis.Boundaries.ToArray(), advances)
         {
             Width = width,
             Height = last.Top + last.Height,
@@ -153,6 +156,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         _runs = new();
         _glyphIds = new();
         _glyphPlaces = new();
+        _glyphClusters = new();
         _boxes = new();
         _decorations = new();
         (_added, _lastAdded) = (null, null);
@@ -508,9 +512,9 @@ internal sealed class LineComposer(TextAnalysis analysis)
             var width = 8.0 * space.Width * (font.Size / space.Instance.PartsPerEm);
             _tabWidth = width > 0 ? width : 4 * font.Size;
         }
-        if (!double.IsFinite(x))
+        if (!double.IsFinite(x) || _tabWidth == 0)
         {
-            return 0;
+            return 0; // Without a width, the font has the size 0
         }
 
         // At a stop, x can be a little before it because of rounding. The tab goes to the next one then.
@@ -894,6 +898,12 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 x += glyph.Advance * scale;
             }
         }
+
+        // In a loop of its own, because the code for it would make the one above slower, also without the option.
+        if (_options.IncludeTextInGlyphs)
+        {
+            AddClusters(piece);
+        }
     }
 
     /// <summary>Moves the glyphs of a piece by the half of the letter spacing that is before a character.</summary>
@@ -924,7 +934,27 @@ internal sealed class LineComposer(TextAnalysis analysis)
             _glyphPlaces.Add(new PointF64(left + (x + glyph.OffsetX) * scale, glyph.OffsetY * scale));
             x += glyph.Advance;
         }
+        for (var i = 0; i < shaped.Glyphs.Length && _options.IncludeTextInGlyphs; i++)
+        {
+            _glyphClusters.Add(new TextRange(piece.Start, piece.End)); // A part without a length
+        }
         return x * scale;
+    }
+
+    /// <summary>Adds the part of the text that each glyph of a piece shows.</summary>
+    private void AddClusters(in Piece piece)
+    {
+        var shaped = piece.Shaped!;
+        var (cluster, part) = (-1, default(TextRange));
+        foreach (ref readonly var glyph in shaped.GetGlyphs(piece.Start - piece.ShapedStart, piece.End - piece.ShapedStart))
+        {
+            if (glyph.Cluster != cluster)
+            {
+                cluster = glyph.Cluster;
+                part = new TextRange(cluster + piece.ShapedStart, shaped.GetClusterEnd(cluster) + piece.ShapedStart);
+            }
+            _glyphClusters.Add(part);
+        }
     }
 
     /// <summary>Gets the space of the line above and below its baseline.</summary>
@@ -1009,7 +1039,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
     }
 
     /// <summary>Makes the runs that the layout gets, with the glyphs at their places in it.</summary>
-    private TextRun[] CreateRuns()
+    private TextRun[] CreateRuns(string text)
     {
         var runs = _runs.AsSpan();
         foreach (ref readonly var line in _lines.AsSpan())
@@ -1045,7 +1075,11 @@ internal sealed class LineComposer(TextAnalysis analysis)
                         last = other;
                     }
                 }
-                all = new GlyphRun(run.Font.Instance, run.Font.Size, _glyphIds.AsSpan()[start..end], _glyphPlaces.AsSpan()[start..end]);
+                ReadOnlySpan<uint> glyphs = _glyphIds.AsSpan()[start..end];
+                ReadOnlySpan<PointF64> places = _glyphPlaces.AsSpan()[start..end];
+                all = _options.IncludeTextInGlyphs
+                    ? new GlyphRun(run.Font.Instance, run.Font.Size, glyphs, places, [], text, _glyphClusters.AsSpan()[start..end])
+                    : new GlyphRun(run.Font.Instance, run.Font.Size, glyphs, places);
             }
 
             result[i] = new TextRun

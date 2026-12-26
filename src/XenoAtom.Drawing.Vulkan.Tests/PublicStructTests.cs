@@ -25,6 +25,17 @@ public sealed class PublicStructTests
         CollectionAssert.AreEquivalent(types.ToArray(), Array.ConvertAll(s_values, static value => value.GetType()));
     }
 
+    /// <summary>
+    /// A struct without a reference can be used with <c>stackalloc</c> and as an unmanaged type argument. So none of the others may get one after a release.
+    /// </summary>
+    [TestMethod]
+    public void OnlySomeStructs_HaveAReference()
+    {
+        Type[] expected = [typeof(FontOptions), typeof(LayerOptions), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions), typeof(Stroke), typeof(TextRun)];
+        var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
+        CollectionAssert.AreEquivalent(expected, s_values.Select(static value => value.GetType()).Where(type => (bool)method.MakeGenericMethod(type).Invoke(null, null)!).ToArray());
+    }
+
     [TestMethod]
     public void EachStruct_CanBeComparedAndWritten() => ForEach(nameof(Compare));
 
@@ -210,7 +221,7 @@ public sealed class PublicStructTests
         var (color, rect, matrix) = (Colors.Teal, new RectF64(1, 2, 3, 5), new Matrix3x2F64(1, 2, 3, 4, 5, 6));
         var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 12);
         var layout = TextLayout.Create("ab", new TextStyle(font));
-        var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16));
+        var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
         return
         [
             // XenoAtom.Drawing.Primitives
@@ -218,6 +229,7 @@ public sealed class PublicStructTests
             new ColorRgba8(1, 2, 3, 4),
             new GlyphColor(color),
             new GlyphColorStop(0.5, new GlyphColor(color)),
+            new GlyphRotation(1),
             new InsetsF64(1, 2, 3, 4),
             new Matrix3x2F32(1, 2, 3, 4, 5, 6),
             matrix,
@@ -232,6 +244,7 @@ public sealed class PublicStructTests
             new SizeF32(1, 2),
             new SizeF64(1, 2),
             new Stroke(2) { Join = LineJoin.Round, MiterLimit = 3, Cap = LineCap.Round, Dashes = [1, 2], DashOffset = 1 },
+            new TextRange(1, 3),
 
             // XenoAtom.Drawing
             new Backdrop { Blur = 2, ColorMatrix = colors },
@@ -240,7 +253,7 @@ public sealed class PublicStructTests
             colors,
             new GradientStop(0.5, color),
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
-            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, TintColor = color },
+            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
@@ -249,12 +262,14 @@ public sealed class PublicStructTests
                 Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
                 SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true,
             },
+            new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
 
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),
             font.Metrics,
-            new FontStyle(FontWeight.Bold, FontSlant.Italic, 75),
+            new FontOptions { Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1 },
+            FontStyle.CreateOblique(FontWeight.Bold, -10, 75),
             new FontVariation("wght", 700),
             new OpenTypeTag("wght"),
             new InlineBox(1, rect),
@@ -262,7 +277,6 @@ public sealed class PublicStructTests
             new TextHit(new TextPosition(1) { IsAfterPrevious = true }, new TextRange(1, 3), true),
             layout.Lines[0],
             new TextPosition(1) { IsAfterPrevious = true },
-            new TextRange(1, 3),
             layout.Runs[0],
         ];
     }

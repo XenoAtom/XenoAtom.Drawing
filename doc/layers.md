@@ -18,7 +18,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 | :--- | :--- | :--- |
 | `Opacity` | Multiplies its alpha | |
 | `BlendMode` | Mixes it with what is below it | [Blend modes](#blend-modes) |
-| `Blur`, `ColorMatrix`, `TintColor` | Change its pixels, in this order | [Effects](effects.md) |
+| `Blur`, `ColorMatrix`, `IsLuminanceMask`, `TintColor` | Change its pixels, in this order | [Effects](effects.md), [Masks](#masks) |
 | `IsSeamless` | Leaves no seams between its shapes | [Shapes that share an edge](#shapes-that-share-an-edge) |
 
 - **Layers can be in each other.** An opacity of 0.5 in one of 0.5 gives 0.25.
@@ -85,10 +85,10 @@ using (recorder.Layer(1)) // keeps the mask away from what was drawn before the 
 
 For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
 
-A mask of SVG shows what is below its bright parts. For this, make its alpha from its brightness:
+A mask of SVG shows what is below its bright parts. With `IsLuminanceMask`, the alpha of the mask is multiplied by its brightness:
 
 ```csharp
-using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.LuminanceToAlpha }))
+using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, IsLuminanceMask = true }))
 {
     recorder.Draw(mask);
 }

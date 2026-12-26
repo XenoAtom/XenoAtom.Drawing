@@ -203,13 +203,13 @@ internal sealed partial class TileCache
         }
     }
 
-    // Lets the GPU write all pixels of the images whose tiles were just made. The atlas can have other ones from before.
-    private void CompleteImages(int maxNewEdges)
+    // Lets the GPU write all pixels of the images whose tiles were just made. The atlas can have other ones from before. Returns why some stay empty.
+    private RenderLimitKinds CompleteImages(int maxNewEdges)
     {
         const int size = TileBuilder.TileSize;
         const int columns = (SmallGlyphs.MaxWidth + size) / size, rows = SmallGlyphs.MaxHeight / size;
         Span<GpuInstance> tiles = stackalloc GpuInstance[columns * rows];
-        var lostImage = false;
+        var limits = RenderLimitKinds.None;
         var waiting = _waitingImages.AsSpan();
         for (var i = 0; i < waiting.Length; i++)
         {
@@ -227,10 +227,11 @@ internal sealed partial class TileCache
                 for (var j = i; j < waiting.Length && waiting[j].Image == index; j++)
                 {
                     var part = j == i ? result : _batch.GetResult(waiting[j].Job);
-                    if (part.IsLeftOut || part.Edges.Length > remaining)
+                    if (part.HasTooManyLines || part.IsLeftOut || part.Edges.Length > remaining)
                     {
+                        // The edges of an image are only needed once, so the next frame has more room for those that are missing now.
+                        limits |= part.HasTooManyLines ? RenderLimitKinds.Paths : RenderLimitKinds.Memory;
                         image.Place = GlyphImage.NoPlace;
-                        lostImage = true;
                         break;
                     }
                     remaining -= part.Edges.Length;
@@ -258,12 +259,23 @@ internal sealed partial class TileCache
                 }
             }
         }
-        if (lostImage)
+        if (limits != RenderLimitKinds.None)
         {
             // A run kept before the tiles were made must look up its images again and retry the missing ones with tiles.
             Generation++;
         }
+        if ((limits & RenderLimitKinds.Paths) != 0)
+        {
+            foreach (var (index, job, _) in waiting)
+            {
+                if (_batch.GetResult(job).HasTooManyLines)
+                {
+                    _images.UnsafeGetRefAt(index).Size = GlyphImage.LargeSize; // Its tiles say in each later frame that it is not drawn
+                }
+            }
+        }
         _waitingImages.Clear();
+        return limits;
     }
 
     private void ClearImages()

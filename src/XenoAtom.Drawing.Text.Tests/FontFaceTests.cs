@@ -35,6 +35,14 @@ public sealed class FontFaceTests
     {
         Assert.AreEqual(default, FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)).Style);
         Assert.AreEqual(new FontStyle(FontWeight.Thin), FontFace.Load(TestFonts.GetPath(TestFonts.Hebrew)).Style);
+
+        // The angle has the sign of CSS. The font counts the other way round, and a damaged one can have any number.
+        var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.Thai));
+        foreach (var (degrees, expected) in new[] { (9.5, 9.5), (-9.5, -9.5), (200.0, 90.0), (-32768.0, -90.0) })
+        {
+            var face = FontFace.Load(FontBuilder.WithStyle(data, "Example", slant: FontSlant.Oblique, degrees: degrees));
+            Assert.AreEqual(FontStyle.CreateOblique(FontWeight.Regular, expected), face.Style);
+        }
     }
 
     [TestMethod]
@@ -225,7 +233,7 @@ public sealed class FontFaceTests
                     {
                         Assert.IsTrue(axis.Minimum <= axis.Default && axis.Default <= axis.Maximum);
                     }
-                    var metrics = new Font(face, 12, [new("wght", 777)], []).Metrics;
+                    var metrics = new Font(face, 12, new FontOptions { Variations = [new("wght", 777)] }).Metrics;
                     Assert.IsTrue(double.IsFinite(metrics.LineHeight));
                     loadedCount++;
                 }

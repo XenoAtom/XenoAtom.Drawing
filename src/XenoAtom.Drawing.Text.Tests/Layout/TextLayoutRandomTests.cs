@@ -30,7 +30,7 @@ public sealed class TextLayoutRandomTests
             var description = AddText(builder, random);
             for (var j = 0; j < 3; j++)
             {
-                var options = CreateOptions(random);
+                var options = CreateOptions(random) with { IncludeTextInGlyphs = j > 0 };
                 var layout = builder.Build(options);
                 LayoutChecker.Check(layout, options, $"Text {i}.{j}: {description} {options}");
             }

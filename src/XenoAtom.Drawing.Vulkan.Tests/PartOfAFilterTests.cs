@@ -141,6 +141,9 @@ public sealed class PartOfAFilterTests
         return string.Join(", ", sizes.Distinct());
     }
 
+    // It also gives a color to what is empty
+    private static readonly ColorMatrix s_fill = new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, 0.8f * Vector4.UnitW, new(0.1f, 0.2f, 0, 0.2f));
+
     private static void AddObjects(PictureRecorder recorder, RandomNumbers random, string kind, int depth)
     {
         for (var i = 0; i < 3; i++)
@@ -150,11 +153,11 @@ public sealed class PartOfAFilterTests
             switch (random.NextInt(depth < 2 ? 4 : 1))
             {
                 case 1:
-                    var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : null };
+                    var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : random.NextInt(4) == 0 ? s_fill : null };
                     recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop);
                     break;
                 case 2:
-                    using (recorder.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : null }))
+                    using (recorder.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 }))
                     {
                         AddObjects(recorder, random, kind, depth + 1);
                     }

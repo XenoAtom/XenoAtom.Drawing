@@ -25,6 +25,7 @@ Color hover = Color.Lerp(accent, Colors.White, 0.2);
 | `Color` | A color with an alpha, in linear light. The type to compute with |
 | `ColorRgba8` | sRGB with 8 bits. The type to store: `#rrggbbaa`, or a pixel of an image |
 | `Colors` | The named colors of CSS |
+| `TextRange` | A part of a text, from a start to an end |
 
 The end of a name is the type of its numbers: `F64` is `double`, `F32` is `float`, `32` is `int`. **Use `F64`.** `F32` is for data of the GPU.
 

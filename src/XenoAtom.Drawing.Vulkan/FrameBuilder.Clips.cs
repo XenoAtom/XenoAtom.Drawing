@@ -140,6 +140,7 @@ internal sealed partial class FrameBuilder
             // The shader looks at all of them for each pixel.
             if (clip.ShapeCount == MaxShapesPerClip)
             {
+                AddLimitOfClip(clip.Pixels);
                 return AddClipThatHidesAll();
             }
             shape.Next = clip.Shape;
@@ -167,9 +168,14 @@ internal sealed partial class FrameBuilder
             : _cache.GetClipTiles(path, clip.FillRule, placement);
         if (_cache[index].Job >= 0)
         {
-            _cache.MakeTiles(_maxNewEdges);
+            AddLimit(_cache.MakeTiles(_maxNewEdges));
         }
         ref readonly var tiles = ref _cache[index];
+        if (tiles.HasTooManyLines)
+        {
+            AddLimit(RenderLimitKinds.Paths);
+            return AddClipThatHidesAll(); // Nobody knows what it hides, so what is in it is missing too
+        }
         if (tiles.Region.IsEmpty)
         {
             return AddClipThatHidesAll(); // There is no place for the tiles
@@ -196,6 +202,7 @@ internal sealed partial class FrameBuilder
         }
         else if (outer.ShapeCount == MaxShapesPerClip)
         {
+            AddLimitOfClip(pixels);
             return AddClipThatHidesAll(); // Too much for a pixel
         }
         Shapes.Add(new() { X = origin.X, Y = origin.Y, Next = outer.Shape, Tiles = ((uint)tiles.Grid << 1) | (isOut ? 1u : 0) });
@@ -213,6 +220,15 @@ internal sealed partial class FrameBuilder
             Inner = inner,
             TileClip = tileClip,
         });
+    }
+
+    // For one that is in too many others, unless it hides everything anyway.
+    private void AddLimitOfClip(Rect32 pixels)
+    {
+        if (!pixels.IsEmpty)
+        {
+            AddLimit(RenderLimitKinds.Nesting);
+        }
     }
 
     private int AddClipThatHidesAll() => AddClip(new ClipState { Shape = GpuShape.None });
@@ -360,6 +376,10 @@ internal sealed partial class FrameBuilder
                 }
             }
         }
+        if (_looksLeft <= 0 && bottom < rect.Bottom)
+        {
+            AddLimit(RenderLimitKinds.Shapes);
+        }
     }
 
     // Adds a part that is completely inside of the tiles, or that they cut.
@@ -367,6 +387,7 @@ internal sealed partial class FrameBuilder
     {
         if (Math.Max(Instances.Count + _laterInstances, Solids.Count) >= _maxInstances)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
         rect = rect.Offset(new(-part.Origin.X, -part.Origin.Y));
@@ -392,8 +413,13 @@ internal sealed partial class FrameBuilder
         var region = Rect32.Intersect(tiles.Region.Offset(item.Place), clip.Pixels);
         var instances = _cache.GetInstances(ref tiles, canUseAtlas: false);
         var instancesInside = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip.Inner].Solid.Contains(region));
-        for (var i = 0; i < instances.Length && _looksLeft > 0 && Instances.Count + _laterInstances < _maxInstances; i++)
+        for (var i = 0; i < instances.Length; i++)
         {
+            if (_looksLeft <= 0 || Instances.Count + _laterInstances >= _maxInstances)
+            {
+                AddLimit(RenderLimitKinds.Shapes);
+                break;
+            }
             ref readonly var instance = ref instances[i];
             var rect = Rect32.Intersect(Rect32.FromSize(origin.X + (int)(instance.Place & 0xFFFF), origin.Y + (int)(instance.Place >> 16), TileSize, TileSize), clip.Pixels);
             if (!rect.IntersectsWith(clip.Drawn))

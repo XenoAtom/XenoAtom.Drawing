@@ -248,15 +248,17 @@ public sealed class OpaqueImageTests
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), Colors.Black);
         recorder.DrawImage(new TextureImage(texture, BitmapAlpha.Opaque), new(0, 0, Width, Height));
-        Check(new(0, 0, 0, 1));
-        Check(new(0, 0, 0, 1));
+        Check(new(0, 0, 0, 1), RenderLimitKinds.Memory);
+        Check(new(0, 0, 0, 1), RenderLimitKinds.Memory);
         hasMemory = true; // The next frame tries again
-        Check(Vector4.One);
-        Check(Vector4.One);
+        Check(Vector4.One, RenderLimitKinds.None);
+        Check(Vector4.One, RenderLimitKinds.None);
 
-        void Check(Vector4 expected)
+        void Check(Vector4 expected, RenderLimitKinds limits)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var result = default(RenderResult);
+            var pixels = target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(new RenderResult { OmittedBy = limits }, result);
             Assert.IsTrue(pixels.All(pixel => pixel == expected), $"{pixels[0]} and not {expected}");
         }
     }

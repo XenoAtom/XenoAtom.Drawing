@@ -72,7 +72,7 @@ internal sealed partial class CellFrame
     }
 
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
-        => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null);
+        => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null) { IsLuminanceMask = filter.IsLuminanceMask };
 
     // Adds what is in a layer, and how the finished layer is drawn.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
@@ -82,8 +82,13 @@ internal sealed partial class CellFrame
         var reachesOut = mode.ReachesOut();
         bounds = RectF64.Intersect(transform.TransformBounds(bounds), Clips[clip].Rect);
         var pixels = bounds.IsEmpty || (mode == BlendMode.SourceOver && layer.Opacity < Paint.MinAlpha) ? Rect32.Empty : Rect32.Intersect(bounds.RoundOut(), visible);
-        if ((pixels.IsEmpty && !reachesOut) || _layerCount >= _options.MaxLayers)
+        if (pixels.IsEmpty && !reachesOut)
         {
+            return;
+        }
+        if (_layerCount >= _options.MaxLayers)
+        {
+            AddLimit(RenderLimitKinds.Nesting);
             return;
         }
         var isBlurred = layer.Deviation > 0;
@@ -101,7 +106,7 @@ internal sealed partial class CellFrame
         // The samples of a blurred layer are in the picture that is blurred.
         var isSeamless = layer.IsSeamless && !isBlurred && !isOneShape;
         var area = reachesOut ? visible : pixels;
-        var (start, isAdded) = (Items.Count, !IsFull && area.IntersectsWith(_view));
+        var (start, isAdded) = (Items.Count, area.IntersectsWith(_view) && HasPlace());
         if (isAdded)
         {
             Items.Add(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = isSeamless, Pixels = Rect32.Intersect(area, _view) });
@@ -189,7 +194,7 @@ internal sealed partial class CellFrame
         }
         var isBlurred = filter.Deviation > 0;
         var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Deviations = BlurFormula.GetDeviations(filter.Deviation, transform) };
-        if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || IsFull || !backdrop.Pixels.IntersectsWith(_view))
+        if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;
         }

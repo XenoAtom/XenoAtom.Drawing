@@ -31,7 +31,7 @@ public sealed class ColorGlyphTests
             var size = i % 3 == 0 ? random.Next(65, 100) : random.Next(10, 64);
             var matrix = (i % 4 == 0 ? Matrix3x2F64.CreateRotation(random.Next(-3, 3)) : Matrix3x2F64.Identity)
                          * Matrix3x2F64.CreateTranslation(random.Next(30, Width - 30), random.Next(40, Height - 20));
-            var run = new GlyphRun(font, size, [1, 10, 10], [new(-size * 0.4, 0), new(0, 0), new(size * 0.7, 3.3)]);
+            var run = new GlyphRun(font, size, [1, 10, 10], [new(-size * 0.4, 0), new(0, 0), new(size * 0.7, 3.3)], i % 4 == 1 ? [new(0.3), new(-2), new(Math.PI / 2)] : []);
             var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, color, matrix);
@@ -424,6 +424,7 @@ public sealed class ColorGlyphTests
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(16, builder.Paints.Paints.Length);
         Assert.AreEqual(16, builder.Instances.Count);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
     }
 
     [TestMethod]
@@ -431,6 +432,7 @@ public sealed class ColorGlyphTests
     {
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(new(CreateFont(), 20, [1, 10, 11, 1], [new(10, 50), new(30, 50), new(60, 50), new(90, 50)]), Colors.White);
+        recorder.DrawGlyphs(new(CreateFont(), 20, [1, 10, 11], [new(10, 80), new(30, 80), new(60, 80)], [new(1), default, new(2)]), Colors.White);
         var cache = new TileCache(new());
         cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
         var builder = new FrameBuilder(cache);
@@ -484,12 +486,17 @@ public sealed class ColorGlyphTests
         for (var i = 0; i < run.Count; i++)
         {
             var position = matrix.Transform(run.Positions[i]);
-            if (matrix.IsAxisAligned && run.Size <= 64)
+            var turn = Matrix3x2F64.Identity;
+            if (!run.Rotations.IsEmpty)
+            {
+                turn = new(run.Rotations[i].Cos, run.Rotations[i].Sin, -run.Rotations[i].Sin, run.Rotations[i].Cos, 0, 0);
+            }
+            else if (matrix.IsAxisAligned && run.Size <= 64)
             {
                 position = new(Math.Floor(position.X * 4 + 0.5) / 4, Math.Floor(position.Y + 0.5));
             }
             position += offset;
-            var toPixels = Matrix3x2F64.CreateScale(run.Size) * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
+            var toPixels = Matrix3x2F64.CreateScale(run.Size) * turn * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
             var painter = new ReferenceGlyphPainter(s_view, toPixels, color.WithAlpha(1), isEncoded);
             if (!run.Source.TryPaint(run.Glyphs[i], painter))
             {

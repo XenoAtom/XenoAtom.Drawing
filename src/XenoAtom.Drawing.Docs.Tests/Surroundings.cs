@@ -70,7 +70,7 @@ public abstract class Surroundings
 
     protected abstract int AcquireImage();
 
-    protected abstract void DrawAndPresent(PictureRecorder recorder, RenderOptions options, PixelArea area);
+    protected abstract RenderResult DrawAndPresent(PictureRecorder recorder, RenderOptions options, PixelArea area);
 
     protected abstract bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info);
 

@@ -16,7 +16,7 @@ public sealed class LayerFilterRecordingTests
     [TestMethod]
     public void Options_ChangeNothingByDefault()
     {
-        Assert.AreEqual((0, null, null), (default(LayerOptions).Blur, default(LayerOptions).ColorMatrix, default(LayerOptions).TintColor));
+        Assert.AreEqual((0, null, false, null), (default(LayerOptions).Blur, default(LayerOptions).ColorMatrix, default(LayerOptions).IsLuminanceMask, default(LayerOptions).TintColor));
         foreach (var options in (LayerOptions[])[new() { Blur = 0 }, new() { Blur = -5 }, new() { ColorMatrix = ColorMatrix.Identity }])
         {
             Assert.AreEqual("Rect", GetKinds(Record(options)));
@@ -85,10 +85,10 @@ public sealed class LayerFilterRecordingTests
     public void WrongNumbers_DrawNothing()
     {
         var wrong = ColorMatrix.Identity;
-        wrong = new(wrong.Red, wrong.Green with { W = float.NaN }, wrong.Blue, wrong.AlphaFactor);
+        wrong = new(wrong.Red, wrong.Green with { W = float.NaN }, wrong.Blue, wrong.Alpha, wrong.Constants);
         foreach (var options in (LayerOptions[])[
             new() { Blur = double.NaN }, new() { Blur = double.PositiveInfinity }, new() { Blur = double.MaxValue }, new() { Blur = double.NegativeInfinity }, new() { ColorMatrix = wrong },
-            new() { ColorMatrix = ColorMatrix.CreateBrightness(float.PositiveInfinity) }, new() { TintColor = Colors.Transparent }, new() { TintColor = Color.FromLinear(float.NaN, 0, 0) }])
+            new() { ColorMatrix = ColorMatrix.CreateBrightness(float.PositiveInfinity) }, new() { ColorMatrix = new(default, default, default, default, new(0, 0, 0, float.PositiveInfinity)) }, new() { TintColor = Colors.Transparent }, new() { TintColor = Color.FromLinear(float.NaN, 0, 0) }])
         {
             var picture = Record(options);
             Assert.AreEqual("", GetKinds(picture));
@@ -102,7 +102,7 @@ public sealed class LayerFilterRecordingTests
     [TestMethod]
     public void AMatrixAndAColor_AreInThePicture()
     {
-        var matrix = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16));
+        var matrix = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 0));
         var recorder = new PictureRecorder();
         for (var i = 0; i < 3; i++)
         {
@@ -130,21 +130,91 @@ public sealed class LayerFilterRecordingTests
         AssertNear(new(0.4f - gray, 1 - gray, 1.6f - gray, 1), Apply(ColorMatrix.CreateSaturation(2)));
         AssertNear(new(0.1f, 0.25f, 0.4f, 1), Apply(ColorMatrix.CreateBrightness(0.5f)));
         AssertNear(new(0, 0, 0, gray), Apply(ColorMatrix.LuminanceToAlpha));
+        AssertNear(color with { W = 0.25f }, Apply(ColorMatrix.CreateOpacity(0.25)));
+        AssertNear(new(0.8f, 0.5f, 0.2f, 1), Apply(new([-1, 0, 0, 0, 1, 0, -1, 0, 0, 1, 0, 0, -1, 0, 1, 0, 0, 0, 1, 0])));
 
         Assert.IsTrue(ColorMatrix.Identity == ColorMatrix.CreateBrightness(1));
         Assert.AreEqual(ColorMatrix.Identity.GetHashCode(), ColorMatrix.CreateBrightness(1).GetHashCode());
         Assert.IsTrue(ColorMatrix.Identity != ColorMatrix.LuminanceToAlpha);
         Assert.IsFalse(ColorMatrix.Identity.Equals(null));
 
-        Vector4 Apply(ColorMatrix matrix) => new(Vector4.Dot(matrix.Red, color), Vector4.Dot(matrix.Green, color), Vector4.Dot(matrix.Blue, color), Vector4.Dot(matrix.AlphaFactor, color));
+        Vector4 Apply(ColorMatrix matrix) => matrix.Constants
+            + new Vector4(Vector4.Dot(matrix.Red, color), Vector4.Dot(matrix.Green, color), Vector4.Dot(matrix.Blue, color), Vector4.Dot(matrix.Alpha, color));
 
         static void AssertNear(Vector4 expected, Vector4 actual) => Assert.IsLessThan(1e-6f, Vector4.Distance(expected, actual), $"{actual} instead of {expected}");
+    }
+
+    [TestMethod]
+    public void TwentyNumbers_AreInTheOrderOfSvg()
+    {
+        double[] numbers = [.. Enumerable.Range(1, 20)];
+        var matrix = new ColorMatrix(numbers);
+        Assert.AreEqual(new ColorMatrix(new(1, 2, 3, 4), new(6, 7, 8, 9), new(11, 12, 13, 14), new(16, 17, 18, 19), new(5, 10, 15, 20)), matrix);
+        foreach (var length in (int[])[0, 4, 5, 16, 19])
+        {
+            Assert.AreEqual("values", Assert.ThrowsExactly<ArgumentException>(() => new ColorMatrix(numbers.AsSpan(0, length))).ParamName);
+        }
+        Assert.ThrowsExactly<ArgumentException>(() => new ColorMatrix([.. numbers, 21]));
+    }
+
+    [TestMethod]
+    public void AMatrixThatGivesAnAlphaToNothing_FillsItsClip()
+    {
+        var fill = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f));
+        RectF64 clip = new(-30, 0, 60, 200);
+        var recorder = new PictureRecorder();
+        foreach (var hasShape in (bool[])[false, true])
+        {
+            using (recorder.Clip(clip))
+            {
+                var layer = recorder.Layer(new LayerOptions { ColorMatrix = fill });
+                if (hasShape)
+                {
+                    recorder.FillRect(s_rect, Colors.Red);
+                }
+                Assert.IsFalse(recorder.IsEmpty);
+                Assert.AreEqual(clip, recorder.Bounds); // Also while the layer is open
+                layer.Dispose();
+            }
+            Assert.IsFalse(recorder.IsEmpty);
+            Assert.AreEqual(clip, recorder.Finish().Bounds);
+        }
+
+        // Without a clip, it is everything. With one in the layer, it is still the outer one.
+        using (recorder.Layer(new LayerOptions { ColorMatrix = fill }))
+        using (recorder.Clip(clip))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        var bounds = recorder.Finish().Bounds;
+        Assert.IsTrue(bounds.IsFinite && bounds.Left < -1e12 && bounds.Top < -1e12 && bounds.Right > 1e12 && bounds.Bottom > 1e12, $"{bounds}");
+
+        // An opacity of 0 hides also what the matrix fills.
+        using (recorder.Layer(new LayerOptions { ColorMatrix = fill, Opacity = 0 }))
+        {
+        }
+        Assert.IsTrue(recorder.Finish().IsEmpty);
+
+        // A backdrop has an area of its own, also over nothing.
+        recorder.DrawBackdrop(s_rect, new Backdrop { ColorMatrix = fill });
+        Assert.AreEqual(s_rect, recorder.Finish().Bounds);
+
+        // The others leave what is empty as it is.
+        foreach (var matrix in (ColorMatrix[])[ColorMatrix.CreateOpacity(5), ColorMatrix.LuminanceToAlpha, new(default, default, default, Vector4.UnitW, new(1, 1, 1, 0)), new(default, default, default, Vector4.UnitW, new(1, 1, 1, -1))])
+        {
+            Assert.AreEqual(s_rect, Record(new() { ColorMatrix = matrix }).Bounds);
+            using (recorder.Layer(new LayerOptions { ColorMatrix = matrix }))
+            {
+            }
+            Assert.IsTrue(recorder.Finish().IsEmpty);
+        }
     }
 
     [TestMethod]
     public void Recording_AllocatesNothing_OnceWarm()
     {
         var recorder = new PictureRecorder();
+        var fill = new ColorMatrix(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f));
         Draw(3);
         var before = GC.GetAllocatedBytesForCurrentThread();
         Draw(100);
@@ -157,7 +227,7 @@ public sealed class LayerFilterRecordingTests
                 recorder.Clear();
                 for (var j = 0; j < 20; j++)
                 {
-                    using var layer = recorder.Layer(new LayerOptions { Blur = 5, ColorMatrix = ColorMatrix.LuminanceToAlpha, TintColor = Colors.Red });
+                    using var layer = recorder.Layer(new LayerOptions { Blur = 5, ColorMatrix = j % 2 == 0 ? ColorMatrix.LuminanceToAlpha : fill, TintColor = Colors.Red });
                     recorder.FillRect(s_rect, Colors.Red);
                     Assert.IsFalse(recorder.Content.Commands.IsEmpty);
                 }

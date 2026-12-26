@@ -4,6 +4,7 @@
 // What the last step does with the colors.
 const uint FilterMatrix = 1;
 const uint FilterOneColor = 2;
+const uint FilterLuminanceMask = 4;
 
 // The largest number of a layer.
 const float MaxLight = 65504;
@@ -95,16 +96,23 @@ vec4 GetColorOfFilter(Filter layer, vec2 pixel)
     uint stop = layer.FirstStop;
     if ((layer.Count & FilterMatrix) != 0)
     {
-        if (color.a < MinAlpha)
-        {
-            return vec4(0);
-        }
-        vec4 light = vec4(color.rgb / color.a, 1);
-        float alpha = min(color.a * max(dot(light, Stops[stop + 3].Color), 0), 1);
-        light.rgb = vec3(dot(light, Stops[stop].Color), dot(light, Stops[stop + 1].Color), dot(light, Stops[stop + 2].Color));
+        // A pixel without a color gets the constants of the matrix.
+        vec4 light = color.a < MinAlpha ? vec4(0) : vec4(color.rgb / color.a, color.a), constants = Stops[stop + 4].Color;
+
+        // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a pixel
+        // that nobody could see before, such as at the end of a blur.
+        vec4 visible = vec4(light.rgb * min(color.a * 255, 1), light.a);
+        float alpha = clamp(dot(visible, Stops[stop + 3].Color) + constants.a, 0, 1);
+        light = constants.a >= MinAlpha ? visible : light;
+        light.rgb = vec3(dot(light, Stops[stop].Color), dot(light, Stops[stop + 1].Color), dot(light, Stops[stop + 2].Color)) + constants.rgb;
         bool isClipped = ((layer.Flags >> 16) & TargetClipped) != 0;
         color = vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);
-        stop += 4;
+        stop += 5;
+    }
+    if ((layer.Count & FilterLuminanceMask) != 0)
+    {
+        // The brightness of the color without its alpha, which is not more than 1.
+        color *= clamp(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(color.a, MinAlpha), 0, 1);
     }
     if ((layer.Count & FilterOneColor) != 0)
     {

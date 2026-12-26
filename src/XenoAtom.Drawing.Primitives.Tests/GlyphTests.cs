@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenoAtom.Drawing.Testing;
 using static XenoAtom.Drawing.Testing.InventedFont;
 
@@ -43,11 +44,29 @@ public sealed class GlyphTests
 
         Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(null!, 1, [], []));
         Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(font, 1, [1, 2], [default]));
-        foreach (var size in new[] { 0, -0.0, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        foreach (var size in new[] { -double.Epsilon, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new GlyphRun(font, size, [], []));
         }
         Assert.AreEqual(double.Epsilon, new GlyphRun(font, double.Epsilon, [], []).Size);
+    }
+
+    [TestMethod]
+    [DataRow(0.0)]
+    [DataRow(-0.0)]
+    public void Run_WithTheSizeZero_DrawsNothing(double size)
+    {
+        // Nobody asks the source, which would fail.
+        var run = new GlyphRun(new NoFont(), size, [Square, Square], [new(5, 6), new(7, 8)], [default, new(1)]);
+        Assert.AreEqual("0", run.Size.ToString(CultureInfo.InvariantCulture));
+        Assert.AreEqual(default, run.Bounds);
+        Assert.AreEqual(0, run.ReachOfGlyphs);
+        Assert.AreEqual(new Matrix3x2F64(0, 0, 0, 0, 5, 6), run.GetGlyphTransform(0));
+
+        // An open contour goes on, and round caps have no point to go around.
+        var path = new PathBuilder().MoveTo(new(1, 1)).AddGlyphs(run).LineTo(new(2, 2)).Build();
+        CollectionAssert.AreEqual(new PointF64[] { new(1, 1), new(2, 2) }, path.Points.ToArray());
+        Assert.IsTrue(new PathBuilder().AddGlyphs(run).Build().Verbs.IsEmpty);
     }
 
     [TestMethod]
@@ -66,6 +85,126 @@ public sealed class GlyphTests
         Assert.AreEqual(new RectF64(2, -8, 12, 0), new GlyphRun(s_icons, 16, [Square, Square], [new(0, 0), new(double.NaN, 0)]).Bounds);
         Assert.IsTrue(new GlyphRun(s_icons, 16, [0, 55], [new(0, 0), new(10, 0)]).Bounds.IsEmpty);
         Assert.IsTrue(new GlyphRun(s_icons, 16, [], []).Bounds.IsEmpty);
+    }
+
+    [TestMethod]
+    public void Rotation_IsExactForQuarters()
+    {
+        Assert.AreEqual((0.0, 1.0, true), (default(GlyphRotation).Sin, default(GlyphRotation).Cos, default(GlyphRotation).IsIdentity));
+        foreach (var (rotation, sin, cos) in new[]
+        {
+            (new GlyphRotation(Math.PI / 2), 1.0, 0.0), (new(Math.PI), 0, -1), (new(-Math.PI / 2), -1, 0), (new(0.5), Math.Sin(0.5), Math.Cos(0.5)),
+            (GlyphRotation.FromDirection(new(0, 3)), 1, 0), (GlyphRotation.FromDirection(new(-2, 0)), 0, -1), (GlyphRotation.FromDirection(new(-3, 4)), 0.8, -0.6),
+        })
+        {
+            Assert.AreEqual(sin, rotation.Sin, 1e-15);
+            Assert.AreEqual(cos, rotation.Cos, 1e-15);
+            Assert.IsFalse(rotation.IsIdentity);
+            if (sin == 0 || cos == 0)
+            {
+                Assert.AreEqual((sin, cos), (rotation.Sin, rotation.Cos));
+            }
+        }
+
+        // Whoever asks for no rotation gets the default.
+        foreach (var rotation in new[] { new GlyphRotation(0), new(-0.0), new(Math.Tau), GlyphRotation.FromDirection(new(5, 0)), GlyphRotation.FromDirection(new(1e-300, -0.0)), GlyphRotation.FromDirection(default) })
+        {
+            Assert.AreEqual(default, rotation);
+            Assert.AreEqual(default(GlyphRotation).GetHashCode(), rotation.GetHashCode());
+        }
+    }
+
+    [TestMethod]
+    public void Direction_CanHaveAnyLength()
+    {
+        foreach (var length in new[] { double.Epsilon, 1e-200, 1, 1e200, double.MaxValue })
+        {
+            var rotation = GlyphRotation.FromDirection(new(length, -length));
+            Assert.AreEqual(-Math.Sqrt(0.5), rotation.Sin, 1e-15);
+            Assert.AreEqual(Math.Sqrt(0.5), rotation.Cos, 1e-15);
+        }
+        foreach (var direction in new SizeF64[] { new(double.NaN, 0), new(0, double.NaN), new(1, double.PositiveInfinity), new(double.NegativeInfinity, 0), new(double.PositiveInfinity, double.PositiveInfinity) })
+        {
+            Assert.IsTrue(double.IsNaN(GlyphRotation.FromDirection(direction).Sin), $"{direction}");
+        }
+        Assert.IsTrue(double.IsNaN(new GlyphRotation(double.PositiveInfinity).Sin));
+    }
+
+    [TestMethod]
+    public void Run_KeepsItsRotations()
+    {
+        GlyphRotation[] rotations = [default, new(Math.PI / 2), new(double.NaN)];
+        var run = new GlyphRun(s_icons, 16, [Square, Square, Square], [new(0, 0), new(100, 5), new(7, 7)], rotations);
+        rotations[1] = default;
+        CollectionAssert.AreEqual(new GlyphRotation[] { default, new(Math.PI / 2), new(double.NaN) }, run.Rotations.ToArray());
+        Assert.AreEqual(new Matrix3x2F64(16, 0, 0, 16, 0, 0), run.GetGlyphTransform(0));
+        Assert.AreEqual(new Matrix3x2F64(0, 16, -16, 0, 100, 5), run.GetGlyphTransform(1));
+        Assert.IsFalse(run.GetGlyphTransform(2).IsFinite);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => run.GetGlyphTransform(3));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => run.GetGlyphTransform(-1));
+
+        // A part has the ones of its glyphs.
+        var part = run.Slice(1, 1);
+        CollectionAssert.AreEqual(new GlyphRotation[] { new(Math.PI / 2) }, part.Rotations.ToArray());
+        Assert.AreEqual(run.GetGlyphTransform(1), part.GetGlyphTransform(0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => part.GetGlyphTransform(1));
+        Assert.IsTrue(run.Slice(0, 1).Rotations.IsEmpty);
+        Assert.AreEqual(run.GetGlyphTransform(0), run.Slice(0, 1).GetGlyphTransform(0));
+        CollectionAssert.AreEqual(new GlyphRotation[] { default, new(Math.PI / 2) }, run.Slice(0, 2).Rotations.ToArray());
+        CollectionAssert.AreEqual(new GlyphRotation[] { new(double.NaN) }, run.Slice(1, 2).Slice(1, 1).Rotations.ToArray());
+
+        // A run that turns nothing is the same as one without rotations.
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [Square, 0], [new(0, 0), new(1, 0)], [default, new(0)]).Rotations.IsEmpty);
+        Assert.IsTrue(new GlyphRun(s_icons, 16, [Square], [new(0, 0)]).Rotations.IsEmpty);
+        Assert.AreEqual(new Matrix3x2F64(16, 0, 0, 16, 3, 4), new GlyphRun(s_icons, 16, [Square], [new(3, 4)]).GetGlyphTransform(0));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [1, 2], [default, default], [default]));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [], [], [default]));
+    }
+
+    [TestMethod]
+    public void Run_KeepsItsText()
+    {
+        // A letter with a mark, the hyphen at the end of a line, and a ligature.
+        const string text = "a\u0301-ffi";
+        TextRange[] clusters = [new(0, 2), new(0, 2), new(3, 3), new(3, 6)];
+        var run = new GlyphRun(s_icons, 16, [1, 1, 1, 1], new PointF64[4], [], text, clusters);
+        clusters[0] = default;
+        Assert.AreSame(text, run.Text);
+        CollectionAssert.AreEqual(new TextRange[] { new(0, 2), new(0, 2), new(3, 3), new(3, 6) }, run.Clusters.ToArray());
+        Assert.IsTrue(run.Rotations.IsEmpty);
+
+        // Two parts of a cluster have the same place in the same text.
+        var (first, second) = (run.Slice(0, 1), run.Slice(1, 3));
+        Assert.AreSame(text, first.Text);
+        Assert.AreSame(text, second.Text);
+        CollectionAssert.AreEqual(new TextRange[] { new(0, 2) }, first.Clusters.ToArray());
+        CollectionAssert.AreEqual(new TextRange[] { new(0, 2), new(3, 3), new(3, 6) }, second.Clusters.ToArray());
+
+        var without = new GlyphRun(s_icons, 16, [1], [default]);
+        Assert.IsNull(without.Text);
+        Assert.IsTrue(without.Clusters.IsEmpty);
+        CollectionAssert.AreEqual(new GlyphRotation[] { new(1) }, new GlyphRun(s_icons, 16, [1], [default], [new(1)], "", [default]).Rotations.ToArray());
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(s_icons, 16, [1], [default], [], null!, [default]));
+        Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [1], [default], [], "a", []));
+        foreach (var cluster in new TextRange[] { new(-1, 0), new(0, 2), new(1, 0), new(2, 2), new(int.MinValue, int.MaxValue) })
+        {
+            Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(s_icons, 16, [1], [default], [], "a", [cluster]));
+        }
+    }
+
+    [TestMethod]
+    public void TurnedGlyphs_HaveBounds()
+    {
+        // The square goes from (2, -8) to (12, 0). A quarter of a turn to the right brings what is above the origin to its right.
+        PointF64[] positions = [new(0, 0), new(100, 5), new(900, 900)];
+        var run = new GlyphRun(s_icons, 16, [Square, Square, Square], positions, [default, new(Math.PI / 2), new(double.NaN)]);
+        Assert.AreEqual(new RectF64(2, -8, 108, 17), run.Bounds);
+        Assert.AreEqual(new RectF64(100, 7, 108, 17), run.Slice(1, 1).Bounds);
+        Assert.IsTrue(run.Slice(2, 1).Bounds.IsEmpty);
+
+        // The corner that is far away reaches farther than each side: (0.75, -0.5) is at (√2 / 2) · (1.25, 0.25).
+        Assert.AreEqual(1.25 * Math.Sqrt(0.5), new GlyphRun(s_icons, 16, [Square], [new(0, 0)], [new(Math.PI / 4)]).ReachOfGlyphs, 1e-15);
     }
 
     [TestMethod]
@@ -406,6 +545,11 @@ public sealed class GlyphTests
         CollectionAssert.AreEqual(expectedPath.Points.ToArray(), path.Points.ToArray());
         CollectionAssert.AreEqual(expectedPath.Verbs.ToArray(), path.Verbs.ToArray());
 
+        // Turned ones, and one that is not drawn.
+        var turned = new GlyphRun(s_icons, 8, [1, 1, 1], [new(10, 20), new(30, 20), new(50, 20)], [new(Math.PI / 2), new(double.NaN), default]);
+        path = new PathBuilder().AddGlyphs(turned).Build();
+        CollectionAssert.AreEqual(new PointF64[] { new(14, 21), new(14, 26), new(10, 26), new(10, 21), new(51, 16), new(56, 16), new(56, 20), new(51, 20) }, path.Points.ToArray());
+
         // Without an outline, a contour that was started goes on.
         builder.Clear().MoveTo(new(7, 7)).AddGlyphs(new(s_icons, 8, [0, 5], [new(1, 1), new(2, 2)])).LineTo(new(8, 8));
         CollectionAssert.AreEqual(new PointF64[] { new(7, 7), new(8, 8) }, builder.Build().Points.ToArray());
@@ -427,6 +571,15 @@ public sealed class GlyphTests
             builder.AddPath(icons[glyph]);
             return true;
         }
+    }
+
+    private sealed class NoFont : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => throw new NotSupportedException();
+
+        public override RectF64 GetBounds(uint glyph) => throw new NotSupportedException();
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => throw new NotSupportedException();
     }
 
     private static InventedFont CreateFont() => new InventedFont(s_red, s_blue, s_green).Add(Square, s_square);

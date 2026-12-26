@@ -22,13 +22,15 @@ public sealed class GradientPiecesTests
         var (worst, message, most) = (0.0, "", 0);
         for (var i = 0; i < 3000; i++)
         {
-            var gradient = CreateGradient(random, 2 + random.NextInt(7), i);
+            // Some have stops before the start and after the end.
+            var (first, last) = i % 5 == 4 ? (-2.5, 3.5) : (0, 1);
+            var gradient = CreateGradient(random, 2 + random.NextInt(7), i, first, last);
             var pieces = GetPieces(gradient, isEncoded);
             most = Math.Max(most, pieces.Pieces.Length);
             for (var j = 0; j < 100; j++)
             {
                 // Also outside, and at the stops and right before them
-                var place = j < 80 ? (float)random.Next(-0.1, 1.1) : (float)gradient.Stops[random.NextInt(gradient.Stops.Length)].Offset;
+                var place = j < 80 ? (float)random.Next(first - 0.1, last + 0.1) : (float)gradient.Stops[random.NextInt(gradient.Stops.Length)].Offset;
                 place = j >= 90 ? MathF.BitDecrement(place) : place;
                 foreach (var isClipped in new[] { true, false })
                 {
@@ -49,17 +51,17 @@ public sealed class GradientPiecesTests
     public void ManyStops_AreFoundAsWithoutATable()
     {
         var random = new RandomNumbers(3);
-        foreach (var count in new[] { 9, 20, 256, 3000, 70_000 })
+        foreach (var (count, first, last) in new (int, double, double)[] { (9, 0, 1), (20, 0, 1), (256, 0, 1), (3000, 0, 1), (70_000, 0, 1), (20, -1, 2), (3000, -7, 0.5), (3000, 0.5, 9), (300, 2, 3), (300, -3, -2) })
         {
             foreach (var isEncoded in new[] { false, true })
             {
-                var gradient = CreateGradient(random, count, 1);
+                var gradient = CreateGradient(random, count, 1, first, last);
                 var pieces = GetPieces(gradient, isEncoded);
                 Assert.IsLessThanOrEqualTo(Math.Max(1 << 16, count + 2), pieces.Pieces.Length); // Two more for hard changes at the ends
                 Assert.AreEqual(pieces.Pieces.Length > GradientPieces.MaxCompared ? GradientPieces.Cells + 1 : 0, pieces.Table.Length);
                 for (var i = 0; i < 2000; i++)
                 {
-                    var place = i % 3 == 0 ? pieces.Pieces[random.NextInt(pieces.Pieces.Length)].Start : (float)random.Next(-0.01, 1.01);
+                    var place = i % 3 == 0 ? pieces.Pieces[random.NextInt(pieces.Pieces.Length)].Start : (float)random.Next(Math.Min(first, 0) - 0.01, Math.Max(last, 1) + 0.01);
                     var expected = 0;
                     while (expected + 1 < pieces.Pieces.Length && pieces.Pieces[expected + 1].Start <= place)
                     {
@@ -95,6 +97,33 @@ public sealed class GradientPiecesTests
         {
             var gradient = new LinearGradient(default, new(1, 0), stops) { Interpolation = interpolation };
             Assert.AreEqual(expected, GetPieces(gradient, isEncoded).Pieces.Length, $"{interpolation}, {stops.Length} stops");
+        }
+    }
+
+    [TestMethod]
+    public void OffsetsThatAreTooLargeForAFloat_KeepTheirColors()
+    {
+        // The share of the second color at places near the start. Behind all stops, the last color wins.
+        Check(-1e300, 1e300, (0, 0.5), (1e30f, 1));
+        Check(-1.7e308, 1.7e308, (0, 0.5), (1e30f, 1)); // Their distance is infinite
+        Check(-3e38, 3e38, (0, 0.5), (1000, 0.5)); // Both are floats, but their distance is none
+        Check(-3e300, 1e300, (0, 0.75), (1, 0.75));
+        Check(0, 1e300, (-1, 0), (1, 0), (1e30f, 1));
+        Check(-1e300, 0, (-1, 1), (1, 1));
+        Check(1e200, 1e300, (0, 0), (1e29f, 0), (1e30f, 1));
+        Check(-1e300, -1e200, (-1e29f, 1), (0, 1));
+        Check(-1e20, 1e20, (0, 0.5), (5e19f, 0.75), (2e20f, 1));
+
+        static void Check(double start, double end, params ReadOnlySpan<(float Place, double Share)> expected)
+        {
+            var gradient = new LinearGradient(default, new(1, 0), [new(start, Color.FromLinear(1, 0, 0)), new(end, Color.FromLinear(0, 0, 1, 0.5))]) { Interpolation = ColorInterpolation.Linear };
+            Assert.AreEqual((start, end), (gradient.Stops[0].Offset, gradient.Stops[1].Offset));
+            var pieces = GetPieces(gradient, isEncoded: false);
+            foreach (var (place, share) in expected)
+            {
+                var color = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: true);
+                Assert.IsLessThan(1e-6f, Vector4.Distance(new((float)(1 - share), 0, (float)(share * 0.5), (float)(1 - share * 0.5)), color), $"{start} to {end}, place {place}: {color}");
+            }
         }
     }
 
@@ -145,8 +174,13 @@ public sealed class GradientPiecesTests
         }
 
         // What nobody can see may have any color, but it must end.
-        foreach (var value in new[] { float.NaN, float.PositiveInfinity, float.MaxValue })
+        foreach (var value in new[] { float.NaN, float.PositiveInfinity, float.NegativeInfinity, float.MaxValue })
         {
+            foreach (var offset in new double[] { value, 0 })
+            {
+                var outside = new LinearGradient(default, new(1, 0), [new(offset, Colors.Red), new(value, Colors.Blue), new(1, Colors.Lime)]);
+                Assert.IsLessThanOrEqualTo(2 * 64, GetPieces(outside, isEncoded: true).Pieces.Length);
+            }
             var gradient = new LinearGradient(default, new(1, 0), [new(0, Color.FromLinear(value, 0, -value, 0.5f)), new(double.NaN, Colors.Red), new(1, Colors.Blue)]);
             Assert.IsLessThanOrEqualTo(2 * 64, GetPieces(gradient, isEncoded: false).Pieces.Length);
             Assert.IsLessThanOrEqualTo(2 * 64, GetPieces(gradient, isEncoded: true).Pieces.Length);
@@ -185,12 +219,12 @@ public sealed class GradientPiecesTests
     // Each renderer has a cache of its own.
     private static GradientPieces GetPieces(Gradient gradient, bool isEncoded) => new GradientPiecesCache().GetPieces(gradient, isEncoded);
 
-    private static LinearGradient CreateGradient(RandomNumbers random, int count, int kind)
+    private static LinearGradient CreateGradient(RandomNumbers random, int count, int kind, double first = 0, double last = 1)
     {
         var stops = new GradientStop[count];
         for (var i = 0; i < count; i++)
         {
-            var offset = i == 0 && kind % 3 > 0 ? 0 : i == count - 1 && kind % 3 > 0 ? 1 : i > 0 && random.NextInt(5) == 0 ? stops[i - 1].Offset : random.Next(0, 1);
+            var offset = i == 0 && kind % 3 > 0 ? first : i == count - 1 && kind % 3 > 0 ? last : i > 0 && random.NextInt(5) == 0 ? stops[i - 1].Offset : random.Next(first, last);
             stops[i] = new(offset, CreateColor(random, kind));
         }
         Array.Sort(stops, static (left, right) => left.Offset.CompareTo(right.Offset));

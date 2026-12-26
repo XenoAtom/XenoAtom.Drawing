@@ -13,6 +13,6 @@ public enum FontSlant
     /// <summary>They lean and have forms of their own, as in handwriting.</summary>
     Italic,
 
-    /// <summary>They lean and have the forms of the upright letters.</summary>
+    /// <summary>They lean and have the forms of the upright letters. <see cref="FontStyle.ObliqueDegrees"/> says how much.</summary>
     Oblique,
 }

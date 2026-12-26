@@ -402,13 +402,53 @@ public sealed class TileCacheTests
         _cache.BeginFrame();
         var strike = _cache.GetStrike(font, s_small, look);
         ref readonly var image = ref _cache.GetImage(strike, font, 1, 0, s_small, look);
-        _cache.MakeTiles(4); // One color fits, but not all three
+        Assert.AreEqual(RenderLimitKinds.Memory, _cache.MakeTiles(4)); // One color fits, but not all three
         Assert.AreEqual(GlyphImage.NoPlace, image.Place);
         Assert.AreEqual(3, _cache.NewAtlasTiles.Length);
         foreach (var tile in _cache.NewAtlasTiles)
         {
             Assert.AreEqual(0u, (tile.Data >> 16) & 255, "An incomplete glyph must not leave a colored edge.");
         }
+    }
+
+    [TestMethod]
+    public void AGlyphWithoutAPlaceForItsEdges_HasOneInTheNextFrame()
+    {
+        // The edges of the first one are not needed any more when its image is there. So the same frame has room for the second one, which then has tiles.
+        var square = new PathBuilder().AddRect(new(100, 100, 200, 200)).Build();
+        var font = new InventedFont().Add(1, square).Add(2, square);
+        _cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        _cache.BeginFrame();
+        _cache.GetImage(_cache.GetStrike(font, s_small), font, 1, 0, s_small);
+        Assert.AreEqual(RenderLimitKinds.None, _cache.MakeTiles(int.MaxValue));
+        var maxEdges = _cache.NewEdges.Length;
+        Assert.AreNotEqual(0, maxEdges);
+
+        _cache.Clear();
+        _cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+        _cache.BeginFrame();
+        var strike = _cache.GetStrike(font, s_small);
+        _cache.GetImage(strike, font, 1, 0, s_small);
+        _cache.GetImage(strike, font, 2, 0, s_small);
+        var generation = _cache.Generation;
+        Assert.AreEqual(RenderLimitKinds.Memory, _cache.MakeTiles(maxEdges));
+        Assert.AreNotEqual(generation, _cache.Generation);
+        _cache.OnUploaded();
+        _cache.OnAtlasWritten();
+
+        _cache.BeginFrame();
+        Assert.AreNotEqual(GlyphImage.NoPlace, _cache.GetImage(strike, font, 1, 0, s_small).Place);
+        var image = _cache.GetImage(strike, font, 2, 0, s_small);
+        Assert.AreEqual((GlyphImage.NoPlace, false), (image.Place, image.IsLarge));
+        var tiles = _cache.GetTiles(font, _cache.GetIdentity(font), 2, new TilePlacement(font.GetBounds(2), null, s_small, s_view));
+        Assert.AreEqual(RenderLimitKinds.None, _cache.MakeTiles(maxEdges));
+        Assert.AreNotEqual(0, _cache[tiles].TileCount);
+
+        // A path without a place for its edges has none in the same frame again, because all paths of a frame need their edges in each frame.
+        _cache.Clear();
+        _cache.BeginFrame();
+        _cache.GetTiles(square, FillRule.NonZero, null, new TilePlacement(square.Bounds, null, Matrix3x2F64.Identity, s_view));
+        Assert.AreEqual(RenderLimitKinds.Shapes, _cache.MakeTiles(1));
     }
 
     [TestMethod]

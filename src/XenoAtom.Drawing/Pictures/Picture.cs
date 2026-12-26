@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 /// A <see cref="PictureRecorder"/> makes it. It has no size and no resolution: except for its images, it is drawn sharp at any scale.
 /// </para>
 /// <para>
-/// One thing can change: the pixels of a <see cref="WritableBitmap"/>, or of another <see cref="ImageSource"/> that is not a
+/// But the pixels of an image in it can change, if it is a <see cref="WritableBitmap"/> or another <see cref="ImageSource"/> that is not a
 /// <see cref="Bitmap"/>. They are the ones that it has when a renderer draws the picture.
 /// </para>
 /// <para>
@@ -62,7 +62,8 @@ public sealed class Picture
     /// <summary>
     /// Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke. Small text can go
     /// beyond it by about a pixel, because a renderer moves it to whole pixels. A layer can also hide what is below the picture and outside of this
-    /// rectangle: see <see cref="LayerOptions.BlendMode"/>.
+    /// rectangle: see <see cref="LayerOptions.BlendMode"/>. A <see cref="ColorMatrix"/> that fills what is empty reaches to the end of its clip, and
+    /// without a clip, the rectangle is huge.
     /// </summary>
     public RectF64 Bounds { get; }
 
@@ -113,7 +114,20 @@ public sealed class Picture
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, width, height, options);
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => ToBitmap(width, height, options, out _);
+
+    /// <summary>Draws the picture into a new bitmap, without a GPU, and says whether everything is in it.</summary>
+    /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale.</param>
+    /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, out result);
 
     internal PictureContent Content => new()
     {

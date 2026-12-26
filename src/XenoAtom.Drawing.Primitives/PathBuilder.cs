@@ -288,22 +288,25 @@ public sealed class PathBuilder : ILineSink
     }
 
     /// <summary>Adds the outlines of glyphs at their places, such as for a clip by a text. Fill them with <see cref="FillRule.NonZero"/>.</summary>
-    /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing.</param>
+    /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing, and no glyph does if the size is 0.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
     public PathBuilder AddGlyphs(GlyphRun glyphs)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
+        if (glyphs.Size == 0)
+        {
+            return this; // A stroke with round caps would draw a dot for a contour that is one point
+        }
         var numbers = glyphs.Glyphs;
-        var positions = glyphs.Positions;
-        var size = glyphs.Size;
         for (var i = 0; i < numbers.Length; i++)
         {
             // The first point of the glyph takes the place of a move at the end.
             var (verbCount, first) = (_verbs.Count, _points.Count - (EndsWithMove ? 1 : 0));
-            if (positions[i].IsFinite && glyphs.Source.TryGetOutline(numbers[i], this) && _verbs.Count > verbCount)
+            var transform = glyphs.GetGlyphTransform(i);
+            if (transform.IsFinite && glyphs.Source.TryGetOutline(numbers[i], this) && _verbs.Count > verbCount)
             {
                 var points = _points.AsSpan()[first..];
-                new Matrix3x2F64(size, 0, 0, size, positions[i].X, positions[i].Y).Transform(points, points);
+                transform.Transform(points, points);
             }
         }
         return this;

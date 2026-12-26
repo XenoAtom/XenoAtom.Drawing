@@ -15,14 +15,22 @@ internal sealed partial class CellFrame
         var (source, deviation) = content.GetShadow(command.Shape);
         ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
         var shadow = new ShadowFormula();
-        if (IsFull || !shadow.TryInitialize(source, deviation, content.GetRect(command.Shape), transform, state.Rect, state.Pixels, transform, default) || !shadow.Pixels.IntersectsWith(_view))
+        var hasPlace = !IsFull;
+        if ((!hasPlace && !IsFirstWithoutPlace)
+            || !shadow.TryInitialize(source, deviation, content.GetRect(command.Shape), transform, state.Rect, state.Pixels, transform, default) || !shadow.Pixels.IntersectsWith(_view))
         {
+            return;
+        }
+        if (!hasPlace)
+        {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
         var color = GetValues(command.Color);
         var paint = _paints.AddShadow(shadow.IsInner ? GpuPaintKind.InnerShadow : GpuPaintKind.Shadow, shadow.ToPaint, shadow.HalfSize, shadow.RadiusX, shadow.RadiusY, color);
         if (paint < 0)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
 

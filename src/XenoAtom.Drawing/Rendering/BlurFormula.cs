@@ -18,7 +18,7 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal static class BlurFormula
 {
-    /// <summary>The largest deviation in pixels. With more, nothing of a picture could be seen any more.</summary>
+    /// <summary>The largest deviation in pixels. A larger one is drawn as this one, with which hardly anything can be seen of a picture.</summary>
     public const double MaxDeviation = 1 << 20;
 
     /// <summary>The most taps of <see cref="GetTaps"/>.</summary>

@@ -14,6 +14,12 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     private readonly double? _textWeightCorrection;
     private readonly bool _isSmallTextExact;
 
+    // Always null: a later version can have options that are objects. The field is here today because of the callers. Without a reference in it,
+    // this type could be used with stackalloc and as an unmanaged type argument, and the first option that is an object would break such code.
+#pragma warning disable CS0169 // Nobody uses it, on purpose
+    private readonly object? _reference;
+#pragma warning restore CS0169
+
     /// <summary>
     /// Gets the matrix from the space of the picture to the pixels of the target, such as the scale of the screen. By default, a unit is a
     /// pixel, and the origin is in the upper left corner. A matrix with an infinite number or <c>NaN</c> draws nothing.

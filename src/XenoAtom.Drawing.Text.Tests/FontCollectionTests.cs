@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Matching;
+using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text.Tests;
 
@@ -42,7 +43,38 @@ public sealed class FontCollectionTests
         Assert.Contains("'No Such Font'", Assert.ThrowsExactly<KeyNotFoundException>(() => collection.GetFont("No Such Font", 16)).Message);
         Assert.Contains("'serif'", Assert.ThrowsExactly<KeyNotFoundException>(() => FontCollection.Empty.GetFont("serif", 16, style)).Message);
         Assert.ThrowsExactly<ArgumentNullException>(() => collection.GetFont(null!, 16));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.GetFont("Noto Sans", 0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.GetFont("Noto Sans", -1));
+        Assert.AreEqual(0, collection.GetFont("Noto Sans", 0).Size);
+    }
+
+    [TestMethod]
+    [DataRow(-10.0)]
+    [DataRow(0.0)]
+    [DataRow(10.0)]
+    [DataRow(25.0)]
+    public void Fonts_KeepTheAngleOfTheirStyle(double degrees)
+    {
+        // The font of the text and the one that helps out have an axis for the angle.
+        var data = FontBuilder.WithTable(CreateData("Example"), "fvar", FontBuilder.CreateAxes(("slnt", -20, 0, 20)));
+        data = FontBuilder.WithTable(data, "CPAL", ColorTables.CreatePalettes(new ColorRgba8[] { new(255, 0, 0, 255) }, new ColorRgba8[] { new(0, 0, 255, 255) }));
+        var other = FontBuilder.WithStyle(File.ReadAllBytes(TestFonts.GetPath(TestFonts.Hebrew)), "Other");
+        other = FontBuilder.WithTable(other, "fvar", FontBuilder.CreateAxes(("slnt", -30, 0, 30)));
+        var collection = FontCollection.FromFaces(FontFace.Load(data), FontFace.Load(other));
+
+        var found = Math.Min(degrees, 20);
+        var expected = degrees == 0 ? default : FontStyle.CreateOblique(FontWeight.Regular, found);
+        var font = collection.GetFont("Example", 16, FontStyle.CreateOblique(FontWeight.Regular, degrees));
+        Assert.AreEqual(new FontVariation("slnt", -found), font.Options.Variations.ToArray().Single());
+        Assert.AreEqual(expected, font.Style);
+        Assert.AreEqual(expected, font.WithSize(30).Style);
+        Assert.AreEqual(expected, font.WithPalette(1).Style);
+        Assert.AreEqual(1, font.WithPalette(1).WithSize(30).Options.Palette);
+
+        using var shaper = new TextShaper();
+        var fallback = collection.FindFallback("\u05D0", font.WithPalette(1), null, shaper);
+        Assert.AreEqual("Other", fallback?.Face.FamilyName);
+        Assert.AreEqual(expected, fallback!.Style);
+        Assert.AreEqual(0, fallback.Options.Palette, "The palettes of another font are other ones.");
     }
 
     [TestMethod]
@@ -50,7 +82,7 @@ public sealed class FontCollectionTests
     {
         var collection = FontCollection.FromFaces(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), FontFace.Load(TestFonts.GetPath(TestFonts.Hebrew)));
         Assert.IsTrue(collection.TryGetFont("Noto Sans", 16, new FontStyle((FontWeight)650, FontSlant.Italic, 50), out var font));
-        CollectionAssert.AreEquivalent(new[] { new FontVariation("wght", 650), new FontVariation("wdth", 62.5) }, font.Variations.ToArray());
+        CollectionAssert.AreEquivalent(new[] { new FontVariation("wght", 650), new FontVariation("wdth", 62.5) }, font.Options.Variations.ToArray());
 
         // The font starts at the weight 100, but nobody asked for a thin one.
         Assert.IsTrue(collection.TryGetFont("Noto Sans Hebrew", 16, out font));
@@ -137,7 +169,7 @@ public sealed class FontCollectionTests
     {
         var collection = FontCollection.Empty;
         Assert.ThrowsExactly<ArgumentNullException>(() => collection.TryGetFont(null!, 16, out _));
-        foreach (var size in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        foreach (var size in new[] { -1, double.NaN, double.PositiveInfinity })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.TryGetFont("Example", size, out _));
         }

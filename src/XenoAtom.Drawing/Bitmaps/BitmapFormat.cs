@@ -5,7 +5,13 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>How the pixels of a bitmap are stored, and whether their numbers are encoded for sRGB or in linear light.</summary>
-/// <remarks>All formats have the primaries of sRGB. An alpha is never encoded.</remarks>
+/// <remarks>
+/// <para>All formats of this version have the primaries of sRGB. An alpha is never encoded.</para>
+/// <para>
+/// Later versions can have more formats, also with other primaries. So code that reads pixels asks for the formats that it knows, and takes
+/// <see cref="Bitmap.ConvertTo(BitmapFormat)"/> for all others.
+/// </para>
+/// </remarks>
 public enum BitmapFormat
 {
     /// <summary>Four bytes: red, green, blue, alpha. The colors are encoded for sRGB.</summary>

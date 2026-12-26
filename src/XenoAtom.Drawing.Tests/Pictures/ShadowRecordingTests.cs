@@ -37,6 +37,74 @@ public sealed class ShadowRecordingTests
     }
 
     [TestMethod]
+    public void OuterShadow_HasTheCornersOfCss()
+    {
+        // The cases of box-shadow-radius-generated.html of web-platform-tests, and the radii of its reference: the top left, top right, bottom right
+        // and bottom left corner, or one for all.
+        (string Name, SizeF64 Size, double Spread, SizeF64[] Radii, SizeF64[] Expected)[] cases =
+        [
+            ("0px", new(50, 50), 50, [new(0, 0)], [new(0, 0)]),
+            ("1px", new(50, 50), 50, [new(1, 1)], [new(3.943412, 3.943412)]),
+            ("100%", new(10, 10), 70, [new(10, 10)], [new(75, 75)]),
+            ("100px / 20px", new(200, 40), 50, [new(100, 20)], [new(150, 70)]),
+            ("20px / 4px", new(200, 40), 50, [new(20, 4)], [new(59.2864, 15.377075)]),
+            ("15px", new(300, 50), 30, [new(15, 15)], [new(41.25375, 41.25375)]),
+            ("25px", new(300, 50), 30, [new(25, 25)], [new(54.861754, 54.861754)]),
+            ("20px 20px 40px 40px", new(300, 60), 30, [new(20, 20), new(20, 20), new(40, 40), new(40, 40)], [new(48.891523, 48.891523), new(48.891523, 48.891523), new(70, 70), new(70, 70)]),
+            ("1px 1px 49px 49px", new(300, 50), 30, [new(1, 1), new(1, 1), new(49, 49), new(49, 49)], [new(3.901119, 3.901119), new(3.901119, 3.901119), new(79, 79), new(79, 79)]),
+            ("0px 0px 30px 30px", new(300, 60), 30, [new(0, 0), new(0, 0), new(30, 30), new(30, 30)], [new(0, 0), new(0, 0), new(60, 60), new(60, 60)]),
+            ("50%", new(300, 50), 30, [new(150, 25)], [new(180, 55)]),
+            ("50% 50% 1px 50%", new(300, 50), 30, [new(150, 25), new(150, 25), new(1, 1), new(150, 25)], [new(180, 55), new(180, 55), new(3.901119, 3.901119), new(180, 55)]),
+            ("10% 90% 5%", new(200, 40), 50, [new(20, 4), new(180, 36), new(10, 2), new(180, 36)], [new(59.2864, 15.377075), new(230, 86), new(34.4256, 7.807437), new(230, 86)]),
+            ("0 50% 50%", new(200, 40), 50, [new(0, 0), new(100, 20), new(100, 20), new(100, 20)], [new(0, 0), new(150, 70), new(150, 70), new(150, 70)]),
+            ("10px", new(250, 30), 100, [new(10, 10)], [new(37.137325, 37.137325)]),
+        ];
+        foreach (var (name, size, spread, radii, expected) in cases)
+        {
+            var shape = Create(RectF64.FromSize(100, 200, size.Width, size.Height), radii);
+            foreach (var blur in new[] { 0, 6 })
+            {
+                var recorder = new PictureRecorder();
+                recorder.DrawShadow(shape, new Shadow { Color = Colors.Black, Offset = new(3, 4), Blur = blur, Spread = spread });
+                var command = Assert.ContainsSingle(recorder.Content.Commands.ToArray());
+                var actual = blur > 0 ? recorder.Content.GetShadow(command.Shape).Source
+                    : recorder.Content.GetRoundedRect(command.Kind, command.Shape);
+                var wanted = Create(shape.Rect.Inflate(spread).Offset(new SizeF64(3, 4)), expected);
+                Assert.AreEqual(wanted.Rect, actual.Rect, name);
+                CheckRadius(wanted.TopLeftRadius, actual.TopLeftRadius, name);
+                CheckRadius(wanted.TopRightRadius, actual.TopRightRadius, name);
+                CheckRadius(wanted.BottomRightRadius, actual.BottomRightRadius, name);
+                CheckRadius(wanted.BottomLeftRadius, actual.BottomLeftRadius, name);
+            }
+        }
+
+        static RoundedRectF64 Create(RectF64 rect, SizeF64[] radii) => new(rect, radii[0], radii[1 % radii.Length], radii[2 % radii.Length], radii[3 % radii.Length]);
+
+        static void CheckRadius(SizeF64 expected, SizeF64 actual, string name)
+        {
+            Assert.AreEqual(expected.Width, actual.Width, 1e-5, name);
+            Assert.AreEqual(expected.Height, actual.Height, 1e-5, name);
+        }
+    }
+
+    [TestMethod]
+    public void OtherSpreads_ChangeTheRadiiByTheirLength()
+    {
+        // The rule for small corners is only for an outer shadow that is larger than its shape.
+        Assert.AreEqual(new RoundedRectF64(new(15, 25, 105, 75), 3), GetSource(new Shadow { Spread = -5 }));
+        Assert.AreEqual(new RoundedRectF64(new(20, 30, 100, 70), 0), GetSource(new Shadow { Spread = -10 }));
+        Assert.AreEqual(new RoundedRectF64(new(15, 25, 105, 75), 3), GetSource(new Shadow { Spread = 5, IsInner = true }));
+        Assert.AreEqual(new RoundedRectF64(new(-10, 0, 130, 100), 28), GetSource(new Shadow { Spread = -20, IsInner = true }));
+
+        static RoundedRectF64 GetSource(Shadow shadow)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawShadow(s_shape, shadow with { Color = Colors.Black, Blur = 4 });
+            return recorder.Content.GetShadow(Assert.ContainsSingle(recorder.Content.Commands.ToArray()).Shape).Source;
+        }
+    }
+
+    [TestMethod]
     [DataRow(double.NaN)]
     [DataRow(double.PositiveInfinity)]
     [DataRow(double.NegativeInfinity)]

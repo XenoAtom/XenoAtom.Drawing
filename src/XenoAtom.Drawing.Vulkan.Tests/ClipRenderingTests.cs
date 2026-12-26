@@ -197,6 +197,7 @@ public sealed class ClipRenderingTests
             }
             recorder.FillRect(new(0, 0, 5, 5), s_white);
             var pixels = painter.Draw(recorder);
+            Assert.AreEqual(new RenderResult { OmittedBy = isVisible ? RenderLimitKinds.None : RenderLimitKinds.Nesting }, painter.Result);
             Assert.AreEqual(1, pixels[0].X);
             Assert.AreEqual(isVisible ? 1 : 0, pixels[60 * Width + 80].X, $"{count} clips");
             Assert.AreEqual(0, pixels[12 * Width + 12].X);

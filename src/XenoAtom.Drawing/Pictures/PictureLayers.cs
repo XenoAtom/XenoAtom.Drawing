@@ -44,10 +44,13 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
 
 /// <summary>What changes the pixels of a finished layer, in this order. The default value changes nothing.</summary>
 /// <param name="Deviation">The standard deviation of a blur in the space of the picture, or 0 for none.</param>
-/// <param name="Matrix">The index of the 16 numbers of a <see cref="ColorMatrix"/> in the picture and 1, or 0 for none.</param>
+/// <param name="Matrix">The index of the numbers of a <see cref="ColorMatrix"/> in the picture and 1, or 0 for none.</param>
 /// <param name="Color">The color of all pixels, or null for their own ones.</param>
 internal readonly record struct PictureLayerFilter(double Deviation, int Matrix, Color? Color)
 {
+    /// <summary>Whether it has <see cref="LayerOptions.IsLuminanceMask"/>, which changes the pixels after the matrix and before the color.</summary>
+    public bool IsLuminanceMask { get; init; }
+
     /// <summary>How far a pixel can be seen after a blur, in standard deviations. Of what is farther away, less than 0.05 % is left out.</summary>
     public const double ReachOfBlur = 3.5;
 

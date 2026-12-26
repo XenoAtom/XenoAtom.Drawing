@@ -18,8 +18,8 @@ void ShowFrame(PictureRecorder recorder)
     {
         return; // The window already shows this
     }
-    // Render and present the recorder here
-    history.EndFrame();
+    RenderResult result = default; // Render and present the recorder here, and keep what Render returns
+    history.EndFrame(result);
 }
 ```
 
@@ -27,6 +27,7 @@ void ShowFrame(PictureRecorder recorder)
 - **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first.
 - **Call `HasChanges` before you draw,** not between drawing and `EndFrame`.
 - **Call `EndFrame` only for a frame that was shown.** The changes of a dropped one come again with the next.
+- **Give `EndFrame` the [`RenderResult`](rendering.md#when-something-is-missing).** What had no place in this frame can have one in a later one, also if nothing changes there. So after a frame that is not complete, the next change draws everything again. If its `OmittedBy` has `RenderLimitKinds.Memory`, the next frame does so also without a change. `EndFrame()` without it is for frames that have everything.
 - **Clear the recorder at the start of the next frame.** The history does not need it after `Update`, but `Render` does.
 
 A frame that is left out does not wait for the display, as `Acquire` and `Present` do. If nothing moves, sleep until the next message of the window or the next tick of a timer.
@@ -46,8 +47,8 @@ history.Update(recorder, options);
 if (history.HasChanges(size))
 {
     PixelArea area = history.GetArea(size, age: 1); // the target has the frame before this one
-    renderer.Render(target, recorder, options with { Area = area });
-    history.EndFrame();
+    RenderResult result = renderer.Render(target, recorder, options with { Area = area });
+    history.EndFrame(result);
 
     area = area.Intersect(new Rect32(Point32.Zero, size)); // the first area is PixelArea.Everything, which has no size
     for (var i = 0; i < area.Count; i++)
@@ -97,13 +98,13 @@ void ShowFrame(uint width, uint height)
     {
         var area = history.GetArea(size, swapchain.ImageAge);
         commands.Begin();
-        renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = area });
+        var result = renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = area });
         commands.End();
         device.Submit(commands, swapchain);
         status = swapchain.Present();
         if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
         {
-            history.EndFrame();
+            history.EndFrame(result);
         }
     }
     needsResize = status != SwapchainStatus.Success;

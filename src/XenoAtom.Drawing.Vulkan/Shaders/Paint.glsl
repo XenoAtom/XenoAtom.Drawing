@@ -194,12 +194,12 @@ uint FindPiece(uint first, uint count, float place)
         vec4 isBehind = vec4(greaterThanEqual(vec4(place), Pieces[first])) + vec4(greaterThanEqual(vec4(place), Pieces[first + 1]));
         return first + 2 + min(uint(dot(isBehind, vec4(1))), count - 1) * VectorsOfPiece;
     }
-    uint low = 0, high = 0, pieces = first + VectorsOfTable;
+    uint low = 0, high = uint(Pieces[first].x), pieces = first + VectorsOfTable; // The table is for 0 to 1, but stops can be before and after it
     if (place >= 0)
     {
         uint cell = uint(min(place * CellsOfTable, CellsOfTable - 1));
         low = uint(Pieces[first + (cell >> 2)][cell & 3u]);
-        high = uint(Pieces[first + ((cell + 1) >> 2)][(cell + 1) & 3u]);
+        high = place < 1 ? uint(Pieces[first + ((cell + 1) >> 2)][(cell + 1) & 3u]) : count - 1;
     }
     while (low < high)
     {

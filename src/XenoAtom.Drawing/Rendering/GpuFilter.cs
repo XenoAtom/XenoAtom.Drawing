@@ -13,11 +13,14 @@ internal enum GpuFilterColors : uint
 {
     None = 0,
 
-    /// <summary>The first four stops have the matrix: what gives red, green and blue, and what the alpha is multiplied by.</summary>
+    /// <summary>The first five stops have the matrix: the factors that give red, green, blue and the alpha, and what is added to them.</summary>
     Matrix = 1,
 
     /// <summary>The next stop has the color of all pixels, multiplied by its alpha.</summary>
     OneColor = 2,
+
+    /// <summary>The alpha is multiplied by the brightness, after the matrix and before the one color.</summary>
+    LuminanceMask = 4,
 }
 
 /// <summary>

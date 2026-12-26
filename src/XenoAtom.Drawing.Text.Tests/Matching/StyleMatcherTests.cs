@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text.Matching;
 
@@ -47,6 +48,29 @@ public sealed class StyleMatcherTests
         var fonts = new[] { FontSlant.Italic, FontSlant.Upright, FontSlant.Oblique }.Select(value => Create(400, 5, value)).ToList();
         Assert.AreEqual(expected, string.Join(' ', TakeAll(fonts, new FontStyle(FontWeight.Regular, slant)).Select(font => font.Style.Slant)));
     }
+
+    // The order of CSS Fonts 4. I stands for the italic font. Letters that lean to the left are found as in a mirror, so the italic font is the last one.
+    [TestMethod]
+    [DataRow(90.0, "20 8 I 0 -8 -20")]
+    [DataRow(14.0, "20 8 I 0 -8 -20")]
+    [DataRow(11.0, "20 8 I 0 -8 -20")]
+    [DataRow(10.9, "8 20 I 0 -8 -20")]
+    [DataRow(8.0, "8 20 I 0 -8 -20")]
+    [DataRow(5.0, "8 20 I 0 -8 -20")]
+    [DataRow(0.0, "0 8 20 I -8 -20")]
+    [DataRow(-5.0, "-8 -20 0 8 20 I")]
+    [DataRow(-10.9, "-8 -20 0 8 20 I")]
+    [DataRow(-11.0, "-20 -8 0 8 20 I")]
+    [DataRow(-90.0, "-20 -8 0 8 20 I")]
+    public void Find_TakesTheNearestAngle(double degrees, string expected)
+        => Assert.AreEqual(expected, TakeAllAngles(FontStyle.CreateOblique(FontWeight.Regular, degrees)));
+
+    [TestMethod]
+    [DataRow(FontSlant.Upright, "0 8 20 I -8 -20")]
+    [DataRow(FontSlant.Italic, "I 20 8 0 -8 -20")]
+    [DataRow(FontSlant.Oblique, "20 8 I 0 -8 -20")]
+    public void Find_TakesTheNearestAngle_ForASlant(FontSlant slant, string expected)
+        => Assert.AreEqual(expected, TakeAllAngles(new FontStyle(FontWeight.Regular, slant)));
 
     [TestMethod]
     public void Find_MatchesTheSlantRangeBeforeTheWeight()
@@ -135,6 +159,35 @@ public sealed class StyleMatcherTests
         Assert.AreEqual(-11, entry.GetVariations(face, new FontStyle(FontWeight.Regular, FontSlant.Italic))[0].Value);
     }
 
+    // The axis counts the other way round: -20 leans to the right.
+    [TestMethod]
+    [DataRow(-20, 20, -10.0, 10.0)]
+    [DataRow(-20, 20, 10.0, -10.0)]
+    [DataRow(-20, 20, 0.0, 0.0)]
+    [DataRow(-20, 20, 60.0, -20.0)]
+    [DataRow(-20, 0, -10.0, 0.0)]
+    [DataRow(5, 20, 14.0, 5.0)] // Only letters that lean to the left
+    [DataRow(5, 20, 0.0, 5.0)]
+    [DataRow(5, 20, -14.0, 14.0)]
+    [DataRow(5, 20, -30.0, 20.0)]
+    public void GetVariations_SetsTheAngle(int minimum, int maximum, double degrees, double expected)
+    {
+        foreach (var hasItalic in new[] { false, true })
+        {
+            var axis = ("slnt", minimum, minimum, maximum);
+            var entry = Create(400, axes: hasItalic ? [axis, ("ital", 0, 0, 1)] : [axis]);
+            var style = FontStyle.CreateOblique(FontWeight.Regular, degrees);
+            var isItalic = hasItalic && minimum == 5 && degrees >= 0; // Before letters that lean the other way
+            var variations = entry.GetVariations(entry.GetFace()!, style).ToDictionary(variation => variation.Tag.ToString(), variation => variation.Value);
+            Assert.AreEqual(isItalic ? 1 : 0, variations.GetValueOrDefault("ital"), $"{hasItalic}");
+            if (!isItalic)
+            {
+                Assert.AreEqual(expected, variations["slnt"], $"{hasItalic}");
+                Assert.AreEqual(-expected, new Font(entry.GetFace()!, 16, new FontOptions { Variations = [new("slnt", expected)] }).Style.ObliqueDegrees);
+            }
+        }
+    }
+
     [TestMethod]
     public void GetVariations_LeavesOtherAxesAlone()
     {
@@ -144,10 +197,17 @@ public sealed class StyleMatcherTests
             new[] { new FontVariation("wght", 600), new FontVariation("slnt", 0), new FontVariation("ital", 1) }, variations);
     }
 
-    private static FontEntry Create(
-        int weight, int widthClass = 5, FontSlant slant = FontSlant.Upright, (string Tag, int Minimum, int Default, int Maximum)[]? axes = null)
+    private static string TakeAllAngles(FontStyle style)
     {
-        var data = FontBuilder.WithStyle(s_font, "Test", weight, widthClass, slant);
+        var fonts = new[] { 8, -20, 0, 20, -8 }.Select(degrees => Create(400, slant: degrees == 0 ? FontSlant.Upright : FontSlant.Oblique, degrees: degrees)).ToList();
+        fonts.Insert(1, Create(400, slant: FontSlant.Italic));
+        return string.Join(' ', TakeAll(fonts, style).Select(font => font.Style.Slant == FontSlant.Italic ? "I" : font.Style.ObliqueDegrees.ToString(CultureInfo.InvariantCulture)));
+    }
+
+    private static FontEntry Create(
+        int weight, int widthClass = 5, FontSlant slant = FontSlant.Upright, (string Tag, int Minimum, int Default, int Maximum)[]? axes = null, double degrees = 12)
+    {
+        var data = FontBuilder.WithStyle(s_font, "Test", weight, widthClass, slant, degrees);
         return new FontEntry(FontFace.Load(axes is null ? data : FontBuilder.WithTable(data, "fvar", FontBuilder.CreateAxes(axes))), path: null);
     }
 

@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
-using System.Numerics;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
@@ -132,7 +131,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         {
             if (colors.Spread == GradientSpread.Pad)
             {
-                AddStop(tip);
+                // Some stops are before the start or after the end then.
                 (first, last) = growth > 0 ? (tip, last > tip ? last : tip + 1) : (first < tip ? first : tip - 1, tip);
             }
             else
@@ -266,19 +265,6 @@ internal sealed class GlyphPainter : IGlyphPainter
             last = first + 1; // One color ends where the other one starts, and goes on.
         }
         return true;
-    }
-
-    // Adds the color that is at an offset. What is on the other side of a start or an end has no effect any more.
-    private void AddStop(double offset)
-    {
-        var next = 0;
-        while (next < _stops.Count && _stops[next].Offset <= offset)
-        {
-            next++;
-        }
-        var (before, after) = (_stops[Math.Max(next - 1, 0)], _stops[Math.Min(next, _stops.Count - 1)]);
-        var part = after.Offset > before.Offset ? (float)((offset - before.Offset) / (after.Offset - before.Offset)) : 0;
-        _stops.Insert(next, new(offset, Color.FromPremultiplied(Vector4.Lerp(before.Color.ToPremultiplied(), after.Color.ToPremultiplied(), part))));
     }
 
     private ReadOnlySpan<GradientStop> GetStops(double first, double last)

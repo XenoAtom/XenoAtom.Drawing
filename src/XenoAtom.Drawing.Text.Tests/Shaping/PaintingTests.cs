@@ -290,7 +290,7 @@ public sealed class PaintingTests
     {
         var face = CreateFace(ColorTables.CreateVariableRadial(s_box, (int)Painted, -200), ColorTables.CreatePalettes(s_palette));
         Assert.AreEqual(GlyphKind.Painting, new Font(face, 16).Instance.GetKind(Painted));
-        var source = new Font(face, 16, [new("wght", 900)], []).Instance;
+        var source = new Font(face, 16, new FontOptions { Variations = [new("wght", 900)] }).Instance;
         var picture = new ReferenceGlyphPainter(new(0, 0, 1, 1), new Matrix3x2F64(10, 0, 0, 10, 0.5, 0), s_text);
         Assert.IsTrue(source.TryPaint(Painted, picture));
         // The radius goes from -100 to 300, so the one of this pixel, 50, has the offset 0.375.
@@ -446,7 +446,7 @@ public sealed class PaintingTests
         var font = FontBuilder.WithSlowOutline(s_letters, Triangle, Slow);
         var paint = new Layers(new Shape(Triangle, new Solid(0, 1)), new Layers([.. Enumerable.Repeat(new Shape(Slow, new Solid(0, 1)), 200)]));
         font = FontBuilder.WithTable(FontBuilder.WithTable(font, "COLR", ColorTables.CreateGraphs(s_box, ((int)Painted, paint))), "CPAL", ColorTables.CreatePalettes(s_palette));
-        var source = new Font(FontFace.Load(font), 10, [new("wght", 700)], []).Instance;
+        var source = new Font(FontFace.Load(font), 10, new FontOptions { Variations = [new("wght", 700)] }).Instance;
         Assert.AreEqual(GlyphKind.Outline, source.GetKind(Triangle));
         Assert.IsFalse(CheckPainting(source, Painted));
     }
@@ -499,7 +499,7 @@ public sealed class PaintingTests
         // Each value that changes with the axes would read them all.
         var graphs = ColorTables.CreateGraphs(s_box, ((int)s_shapes[0], new Shape(s_shapes[1], new Solid(0, 1))));
         var face = CreateFace(ColorTables.WithRegions(graphs, axisCount, regionCount), ColorTables.CreatePalettes(s_palette));
-        Assert.AreEqual(canVary ? GlyphKind.Painting : GlyphKind.Outline, new Font(face, 10, [new("wght", 700)], []).Instance.GetKind(s_shapes[0]));
+        Assert.AreEqual(canVary ? GlyphKind.Painting : GlyphKind.Outline, new Font(face, 10, new FontOptions { Variations = [new("wght", 700)] }).Instance.GetKind(s_shapes[0]));
     }
 
     [TestMethod]
@@ -582,9 +582,9 @@ public sealed class PaintingTests
         Assert.AreEqual(("Night", false, true), (face.Palettes[1].Name, face.Palettes[1].IsForLightBackground, face.Palettes[1].IsForDarkBackground));
         Assert.AreEqual("Night", face.Palettes[1].ToString());
 
-        var font = new Font(face, 10, [], [new("tnum", 1)]);
+        var font = new Font(face, 10, new FontOptions { Features = [new("tnum", 1)] });
         var night = font.WithPalette(1);
-        Assert.AreEqual((0, 1), (font.Palette, night.Palette));
+        Assert.AreEqual((0, 1), (font.Options.Palette, night.Options.Palette));
         Assert.AreNotSame(font.Instance, night.Instance);
         Assert.AreNotEqual(font, night);
         Assert.AreEqual(night, font.WithSize(12).WithPalette(1).WithSize(10));
@@ -597,6 +597,9 @@ public sealed class PaintingTests
 
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => font.WithPalette(2));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => font.WithPalette(-1));
+        Assert.AreEqual(night, new Font(face, 10, font.Options with { Palette = 1 }));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Font(face, 10, new FontOptions { Palette = 2 }));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Font(face, 10, new FontOptions { Palette = -1 }));
         var plain = new Font(ShapingCase.GetFace(TestFonts.NotoSans), 10);
         Assert.IsTrue(plain.Face.Palettes.IsEmpty);
         Assert.AreSame(plain, plain.WithPalette(0));
@@ -653,7 +656,7 @@ public sealed class PaintingTests
         using var builder = new TextLayoutBuilder(FontCollection.FromFaces(face));
         var layout = builder.Append("👨‍👩‍👧", new TextStyle(font)).Build();
         Assert.AreSame(face, layout.Runs[0].Font.Face);
-        Assert.AreEqual(1, layout.Runs[0].Font.Palette);
+        Assert.AreEqual(1, layout.Runs[0].Font.Options.Palette);
         Assert.AreSame(font.Instance, layout.Runs[0].Glyphs!.Source);
     }
 

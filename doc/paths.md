@@ -58,7 +58,7 @@ var dotted = new Stroke(4) { Cap = LineCap.Round, Dashes = [0, 8] };  // dots, 8
 
 - **The width is in the space of the path.** A matrix that scales the path makes its line wider too. A width of 0 draws nothing. For a line of one pixel with any scale, divide 1 by the scale.
 - **The line lies on both sides of the path**, a half of its width on each. To keep a border inside of a rectangle, deflate this one by a half of the width.
-- **`Dashes`** has the lengths of a dash, a gap, a dash, a gap... in the unit of the width, and not as multiples of it. An odd number of lengths is used twice. Each contour starts with `DashOffset`. The line is solid if a length is negative, if all are 0, or if a number is not finite.
+- **`Dashes`** has the lengths of a dash, a gap, a dash, a gap... in the unit of the width, and not as multiples of it. An odd number of lengths is used twice. Each contour starts with `DashOffset`. The line is solid if a length is negative, if all are 0, or if a number is not finite. The stroke copies the lengths into a new array, so keep it in a field instead of creating it in each frame.
 - **Dashes start where the contour starts**: at the left end of the upper edge of a rectangle, and at the right end of an ellipse.
 - **A miter that is longer than `MiterLimit` times the width becomes a bevel**, as in SVG. The default is 4.
 - A contour without a length is a dot with round caps, a square with square caps, and nothing with `Butt`, the default.
@@ -101,7 +101,7 @@ Nothing hangs or throws because a number of a path or a stroke is huge, tiny, in
 
 | What | Limit |
 | :--- | :--- |
-| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid. A recorder only counts those near the view |
+| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid, and the [result of the frame](rendering.md#when-something-is-missing) has the kind `Paths`. A recorder only counts those near the view |
 | Limit of a miter | About 1.4 million times the width |
 | Path with a stroke | Coordinates with half of the width up to $10^{70}$, and a width above $10^{-60}$, after the matrix |
 | Coordinates | A `double` has about 16 digits, so above $10^{12}$ pixels, the rounding of the numbers begins to count |

@@ -18,7 +18,8 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkImage::makeShader` | `ImagePattern` |
 | `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.NineSliceCenter` |
 | `SkSamplingOptions` | `ImageFilter`, see [Filters](images.md#filters) |
-| `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix` |
+| `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix`, with the 20 numbers in the same order |
+| `SkLumaColorFilter` for a mask | `LayerOptions.IsLuminanceMask` |
 | `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.TintColor` |
 | `SkImageFilters::Blur`, `SkMaskFilter::MakeBlur` | `LayerOptions.Blur`, see [Effects](effects.md) |
 | `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `TintColor` for all else |
@@ -29,7 +30,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkPngEncoder`, `SkJpegEncoder` | `Bitmap.Save` and `Encode` |
 | `SkFontMgr`, `SkTypeface`, `SkFont` | `FontCollection`, `FontFace` and `Font`, also with the axes of variable fonts, see [Fonts](fonts.md) |
 | `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout`, see [Text](text.md) |
-| `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun` |
+| `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun`. In the place of an `SkRSXform`, it has a position and a `GlyphRotation` for each glyph |
 | `SkFont::getPath` | `PathBuilder.AddGlyphs` |
 | Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Text for LCD screens](rendering.md#text-for-lcd-screens) |
 | A texture of the program as an image | `TextureImage`, see [Textures of the application](vulkan.md#textures-of-the-application) |

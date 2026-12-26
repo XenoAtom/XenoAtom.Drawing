@@ -92,8 +92,13 @@ internal sealed partial class FrameBuilder
     // The same for the pixels of an area that are not in a rectangle of it.
     private void AddTransparentAround(Rect32 inner, Rect32 area, int clip)
     {
-        if (inner == area || !TryReserveDraws(clip))
+        if (inner == area)
         {
+            return;
+        }
+        if (!TryReserveDraws(clip))
+        {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
         AddAround(inner, area, AddDraw(Vector4.Zero, area.TopLeft, clip), clip);

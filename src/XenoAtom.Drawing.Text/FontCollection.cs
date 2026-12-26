@@ -117,7 +117,7 @@ public sealed class FontCollection
     /// <param name="font">The font, or <see langword="null"/> if there is no such family.</param>
     /// <returns><see langword="true"/> if the collection has the family.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="family"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     public bool TryGetFont(string family, double size, [NotNullWhen(true)] out Font? font) => TryGetFont(family, size, default, out font);
 
     /// <summary>Finds the font of a family that comes next to a style.</summary>
@@ -127,13 +127,13 @@ public sealed class FontCollection
     /// </param>
     /// <param name="size">The size of the font.</param>
     /// <param name="style">
-    /// The style. As in CSS, the width counts first, then the slant, then the weight. The axes of a variable font are set to it. No font is made
-    /// bolder or slanted by force, so the font can have another style.
+    /// The style. As in CSS, the width counts first, then the slant with its angle, then the weight. The axes of a variable font are set to it. No
+    /// font is made bolder or slanted by force, so the font can have another style.
     /// </param>
     /// <param name="font">The font, or <see langword="null"/> if there is no such family.</param>
     /// <returns><see langword="true"/> if the collection has the family.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="family"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     public bool TryGetFont(string family, double size, FontStyle style, [NotNullWhen(true)] out Font? font)
     {
         ArgumentNullException.ThrowIfNull(family);
@@ -158,7 +158,7 @@ public sealed class FontCollection
     /// <param name="size">The size of the font.</param>
     /// <returns>The font.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="family"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     /// <exception cref="KeyNotFoundException">The collection does not have the family.</exception>
     public Font GetFont(string family, double size) => GetFont(family, size, default);
 
@@ -172,7 +172,7 @@ public sealed class FontCollection
     /// <param name="style">The style. The font can have another one, if the family does not have it.</param>
     /// <returns>The font.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="family"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     /// <exception cref="KeyNotFoundException">The collection does not have the family.</exception>
     public Font GetFont(string family, double size, FontStyle style)
         => TryGetFont(family, size, style, out var font) ? font : throw new KeyNotFoundException($"The collection has no font of the family '{family}'.");
@@ -194,7 +194,7 @@ public sealed class FontCollection
         {
             if (StyleMatcher.Find(set.Value.GetFamily(family), style) is { } entry && entry.GetFace() is { } face)
             {
-                return new Font(face, size, entry.GetVariations(face, style), []);
+                return new Font(face, size, new FontOptions { Variations = entry.GetVariations(face, style) });
             }
         }
         return null;

@@ -286,13 +286,7 @@ internal readonly ref struct PictureContent
     public PictureLayerFilter GetBackdrop(int shape) => new(Numbers[shape + 4], (int)Numbers[shape + 5], null);
 
     /// <summary>Gets the matrix of a filter that has one.</summary>
-    public ColorMatrix GetColorMatrix(in PictureLayerFilter filter)
-    {
-        var numbers = Numbers.Slice(filter.Matrix - 1, 16);
-        return new(GetRow(numbers), GetRow(numbers[4..]), GetRow(numbers[8..]), GetRow(numbers[12..]));
-
-        static Vector4 GetRow(ReadOnlySpan<double> row) => new((float)row[0], (float)row[1], (float)row[2], (float)row[3]);
-    }
+    public ColorMatrix GetColorMatrix(in PictureLayerFilter filter) => new(Numbers.Slice(filter.Matrix - 1, ColorMatrix.Length));
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)

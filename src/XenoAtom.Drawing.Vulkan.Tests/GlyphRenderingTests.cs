@@ -60,6 +60,73 @@ public sealed class GlyphRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void TurnedGlyphs_AreTheirTurnedOutlines(PainterKind kind)
+    {
+        // Also the glyphs beside a turned one are exact: not at a quarter of a pixel, and not fitted.
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(11);
+        var textsWithOverlaps = 0;
+        for (var i = 0; i < 40; i++)
+        {
+            var (font, text) = s_texts[i % s_texts.Length];
+            var run = Turn(CreateRun(font, text, i % 7 == 0 ? random.Next(65, 90) : random.Next(6, 40)), j => (i % 5) switch
+            {
+                0 => j == 1 ? Math.PI : 0,
+                1 => (j + 1) * Math.PI / 2,
+                _ => random.Next(-4, 4),
+            });
+            var turn = (i % 3) switch
+            {
+                0 => Matrix3x2F64.CreateRotation(random.Next(-3, 3)),
+                1 => new Matrix3x2F64(1.5, 0.3, 0.2, -0.75, 0, 0),
+                _ => Matrix3x2F64.Identity,
+            };
+            var matrix = turn * Matrix3x2F64.CreateTranslation(random.Next(20, Width / 2), random.Next(20, Height - 20));
+            textsWithOverlaps += Check(painter, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}", isFitted: i % 2 == 0) ? 1 : 0;
+        }
+        Assert.IsInRange(1, 30, textsWithOverlaps);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void GlyphWithARotationThatIsNaN_IsNotDrawn(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var run = CreateRun(TestFonts.NotoSans, "HHH", 40);
+        var turned = Turn(run, j => j == 1 ? double.NaN : 0.5);
+        var recorder = new PictureRecorder();
+        recorder.DrawGlyphs(turned, Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
+        var pixels = painter.Draw(recorder, s_exact);
+        recorder.Clear();
+        recorder.DrawGlyphs(turned.Slice(0, 1), Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
+        recorder.DrawGlyphs(turned.Slice(2, 1), Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
+        CollectionAssert.AreEqual(painter.Draw(recorder, s_exact), pixels);
+        Assert.IsTrue(pixels.Any(pixel => pixel.W > 0.9f));
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ASliceWithoutATurnedGlyph_IsLikeATextThatIsNotTurned(PainterKind kind)
+    {
+        // A small letter is an image at a rounded place. Beside one that is turned, it has its outline at the exact place.
+        using var painter = new TestPainter(kind, Width, Height);
+        var run = CreateRun(TestFonts.NotoSans, "Hello", 13);
+        var (matrix, options) = (Matrix3x2F64.CreateTranslation(20.1, 50.3), new RenderOptions());
+        var expected = painter.Draw(recorder => recorder.DrawGlyphs(run.Slice(0, 4), Colors.White, matrix), options);
+        var turned = Turn(run, j => j == 4 ? 0.5 : 0);
+        CollectionAssert.AreEqual(expected, painter.Draw(recorder => recorder.DrawGlyphs(turned.Slice(0, 4), Colors.White, matrix), options));
+        CollectionAssert.AreNotEqual(expected, painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip(new RectF64(0, 0, matrix.M31 + run.Positions[4].X, Height));
+            recorder.DrawGlyphs(turned, Colors.White, matrix);
+        }, options));
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void Curves_AreFine_AndDoNotJump(PainterKind kind)
     {
         // Up to 64 pixels, the images of glyphs are seen, and above their tiles. Both are compared with curves that have nearly no error.
@@ -138,12 +205,16 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Gpu)]
-    [DataRow(PainterKind.Cpu)]
-    public void Gradient_GoesOverTheWholeRun(PainterKind kind)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void Gradient_GoesOverTheWholeRun(PainterKind kind, bool isTurned)
     {
+        // It does not turn with a glyph.
         using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "MMMMMMM", 20);
+        run = isTurned ? Turn(run, i => i * 0.7 - 1) : run;
         var matrix = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(3, 4);
         var gradient = new LinearGradient(new(0, 0), new(120, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
         var recorder = new PictureRecorder();
@@ -215,10 +286,13 @@ public sealed class GlyphRenderingTests
     [DataRow(PainterKind.Cpu, false)]
     [DataRow(PainterKind.Gpu, true)]
     [DataRow(PainterKind.Cpu, true)]
-    public void Clip_CutsGlyphs(PainterKind kind, bool isFitted)
+    [DataRow(PainterKind.Gpu, false, true)]
+    [DataRow(PainterKind.Cpu, false, true)]
+    public void Clip_CutsGlyphs(PainterKind kind, bool isFitted, bool isTurned = false)
     {
         using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", isFitted ? 14 : 20);
+        run = isTurned ? Turn(run, i => i * 0.4) : run;
         var matrix = Matrix3x2F64.CreateTranslation(5, isFitted ? 14 : 10);
         var clip = new RectF64(20.25, 22.5, 90.75, 30.25);
         var recorder = new PictureRecorder();
@@ -331,7 +405,8 @@ public sealed class GlyphRenderingTests
             // The outline is not where the bounds say, and both have numbers of all kinds.
             var bounds = i % 4 == 0 ? new RectF64(0, 0, 1, 1) : new RectF64(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
             var outline = i % 2 == 0 ? square : new PathBuilder().AddPolygon(Next(), Next(), Next(), Next()).Build();
-            var run = new GlyphRun(new WrongSource(bounds, outline), i % 3 == 0 ? 20 : Math.Abs(random.NextFinite()) + 1e-9, [0, 1, uint.MaxValue], [new(50, 50), Next(), new(double.NaN, 0)]);
+            var run = new GlyphRun(new WrongSource(bounds, outline), i % 3 == 0 ? 20 : Math.Abs(random.NextFinite()) + 1e-9, [0, 1, uint.MaxValue], [new(50, 50), Next(), new(double.NaN, 0)],
+                i % 5 == 0 ? [new(random.NextAny()), GlyphRotation.FromDirection(new(random.NextAny(), random.NextAny())), default] : []);
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, Colors.White);
             recorder.DrawGlyphs(run, Colors.White, new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()));
@@ -462,6 +537,10 @@ public sealed class GlyphRenderingTests
         return builder.Append(text, new TextStyle(font)).Build().Runs[0].Glyphs!;
     }
 
+    /// <summary>Turns each glyph of a run by an angle.</summary>
+    internal static GlyphRun Turn(GlyphRun run, Func<int, double> getAngle)
+        => new(run.Source, run.Size, run.Glyphs, run.Positions, [.. Enumerable.Range(0, run.Count).Select(i => new GlyphRotation(getAngle(i)))]);
+
     // Returns whether contours of a glyph overlap. There, 16 samples decide.
     private static bool Check(TestPainter painter, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message, bool isFitted = false)
     {
@@ -520,24 +599,26 @@ public sealed class GlyphRenderingTests
         return pixels;
     }
 
-    // The renderer rounds the position of a small glyph that is not turned. The outline can be moved after that, by parts of a pixel.
+    // The renderer rounds the position of a small glyph that is not turned, also not by its run. The outline can be moved after that, by parts of a pixel.
     internal static LineRecorder Flatten(GlyphRun run, int index, in Matrix3x2F64 matrix, int parts = 1, double shift = 0, bool isFitted = false, double? tolerance = null)
     {
         var builder = new PathBuilder();
         run.Source.TryGetOutline(run.Glyphs[index], builder);
+        var isTurned = !run.Rotations.IsEmpty;
         var fitted = new PathBuilder();
-        if (isFitted && matrix is { M12: 0, M21: 0 } && new GlyphFit(run.Source, run.Size * matrix.M22).TryFit(builder, fitted))
+        if (isFitted && !isTurned && matrix is { M12: 0, M21: 0 } && new GlyphFit(run.Source, run.Size * matrix.M22).TryFit(builder, fitted))
         {
             builder = fitted;
         }
         var position = matrix.Transform(run.Positions[index]);
-        if (matrix.IsAxisAligned && run.Size * Math.Max(Math.Abs(matrix.M11), Math.Abs(matrix.M12)) <= 64)
+        if (!isTurned && matrix.IsAxisAligned && run.Size * Math.Max(Math.Abs(matrix.M11), Math.Abs(matrix.M12)) <= 64)
         {
             var steps = matrix.M12 == 0 ? new PointF64(4, 1) : new(1, 4);
             position = new(Math.Floor(position.X * steps.X + 0.5) / steps.X, Math.Floor(position.Y * steps.Y + 0.5) / steps.Y);
         }
         var lines = new LineRecorder();
-        var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0) * Matrix3x2F64.CreateScale(run.Size);
+        var (sin, cos) = isTurned ? (run.Rotations[index].Sin, run.Rotations[index].Cos) : (0, 1);
+        var toPixels = new Matrix3x2F64(cos, sin, -sin, cos, 0, 0) * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0) * Matrix3x2F64.CreateScale(run.Size);
         PathFlattener.Flatten(builder, toPixels * Matrix3x2F64.CreateTranslation(position.X + shift, position.Y) * Matrix3x2F64.CreateScale(parts),
             (tolerance ?? PathTiler.GetGlyphTolerance(toPixels)) * parts, ref lines);
         return lines;

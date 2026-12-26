@@ -34,7 +34,7 @@ public sealed partial class PictureRecorder
         }
 
         // What throws the shadow, or the hole into which an inner one falls.
-        var source = shape.Inflate(shadow.IsInner ? -spread : spread).Offset(shadow.Offset);
+        var source = (shadow.IsInner ? shape.Inflate(-spread) : spread > 0 ? GetSpreadShape(shape, spread) : shape.Inflate(spread)).Offset(shadow.Offset);
         if (shadow.IsInner)
         {
             if (blur > 0 && !source.IsEmpty)
@@ -59,6 +59,38 @@ public sealed partial class PictureRecorder
         else
         {
             FillRoundedRect(source, shadow.Color, transform);
+        }
+    }
+
+    /// <summary>
+    /// Gets the shape of an outer shadow that is larger than what throws it. If all radii grew by the spread, a corner that is almost sharp would
+    /// become very round, and jump when its radius reaches 0. This is the rule of "Corner Shaping" in CSS Backgrounds and Borders 3: a radius below
+    /// the spread grows by less, except where the corner has most of the side.
+    /// </summary>
+    private static RoundedRectF64 GetSpreadShape(in RoundedRectF64 shape, double spread)
+    {
+        var (width, height) = (shape.Rect.Width, shape.Rect.Height);
+        return new RoundedRectF64(shape.Rect.Inflate(spread), Grow(shape.TopLeftRadius), Grow(shape.TopRightRadius), Grow(shape.BottomRightRadius), Grow(shape.BottomLeftRadius));
+
+        SizeF64 Grow(SizeF64 radius)
+        {
+            if (radius.Width >= spread && radius.Height >= spread)
+            {
+                return new(radius.Width + spread, radius.Height + spread);
+            }
+            if (!(radius.Width > 0 && radius.Height > 0))
+            {
+                return default; // A sharp corner stays sharp
+            }
+            var part = 2 * Math.Min(radius.Width / width, radius.Height / height);
+            var missing = part < 1 ? 1 - part * part * part : 0;
+            return new(GrowLength(radius.Width, missing), GrowLength(radius.Height, missing));
+        }
+
+        double GrowLength(double length, double missing)
+        {
+            var rest = length < spread ? 1 - length / spread : 0;
+            return length + spread * (1 - rest * rest * rest * missing);
         }
     }
 

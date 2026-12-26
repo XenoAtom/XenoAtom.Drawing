@@ -100,6 +100,10 @@ internal sealed partial class FrameBuilder
             }
             pass.FirstCells = _firstBatches[index++];
             pass.IsSeamless = pass.FirstCells >= 0;
+            if (!pass.IsSeamless)
+            {
+                _reducedBy |= RenderLimitKinds.SeamlessLayers;
+            }
         }
         _hasLists = true;
 

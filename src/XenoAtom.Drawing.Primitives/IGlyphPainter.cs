@@ -20,6 +20,7 @@ namespace XenoAtom.Drawing;
 /// painter blends everything else.
 /// </para>
 /// <para>What a method gets by span is only valid during the call.</para>
+/// <para>Later versions can add members to this interface. They have a body that uses the ones of today, so a painter of today still compiles and works.</para>
 /// </remarks>
 public interface IGlyphPainter
 {

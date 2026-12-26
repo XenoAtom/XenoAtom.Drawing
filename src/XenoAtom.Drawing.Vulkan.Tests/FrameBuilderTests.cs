@@ -187,6 +187,7 @@ public sealed class FrameBuilderTests
         }
         var builder = new FrameBuilder(new TileCache(new()));
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        Assert.AreEqual(default, builder.GetResult());
         Assert.AreEqual(3, builder.Shapes.Count);
         Assert.AreEqual(GpuShape.None, builder.Shapes[0].Next);
         Assert.AreEqual(0u, builder.Shapes[1].Next);
@@ -213,6 +214,7 @@ public sealed class FrameBuilderTests
         var builder = new FrameBuilder(new TileCache(new()), 1024);
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(0, builder.Draws.Count);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
     }
 
     [TestMethod]
@@ -234,6 +236,7 @@ public sealed class FrameBuilderTests
         var builder = new FrameBuilder(new TileCache(new()), 1024);
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(5, builder.Draws.Count);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
     }
 
     [TestMethod]
@@ -334,6 +337,7 @@ public sealed class FrameBuilderTests
             var builder = new FrameBuilder(new TileCache(new()), 1 << 20);
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             Assert.AreEqual(0, builder.Instances.Count);
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
         }
     }
 
@@ -363,12 +367,14 @@ public sealed class FrameBuilderTests
                 draws.Add(instance.DrawIndex / 2);
             }
             Assert.IsTrue(draws.SetEquals([0, 1, 2, 3]), string.Join(", ", draws));
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
 
             // The next frame tries the others again.
             cache.OnUploaded();
             cache.BeginFrame();
             builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: false);
             Assert.AreEqual(12, builder.Draws.Count);
+            Assert.AreEqual(default, builder.GetResult());
         }
     }
 
@@ -389,6 +395,7 @@ public sealed class FrameBuilderTests
         var builder = new FrameBuilder(new TileCache(new()), 1024);
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(1, builder.Draws.Count);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
 
         // Nobody has to look at the ones of a run that is outside.
         recorder.Clear();
@@ -399,6 +406,7 @@ public sealed class FrameBuilderTests
         recorder.DrawGlyphs(run, Colors.Red, Matrix3x2F64.CreateScale(1, -1));
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(1, builder.Draws.Count);
+        Assert.AreEqual(default, builder.GetResult());
     }
 
     [TestMethod]
@@ -422,6 +430,7 @@ public sealed class FrameBuilderTests
         cache.BeginFrame();
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.IsTrue(cache.NewEdges.IsEmpty);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Memory }, builder.GetResult());
         cache.OnAtlasWritten();
 
         recorder.Clear();
@@ -429,6 +438,7 @@ public sealed class FrameBuilderTests
         cache.BeginFrame();
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.IsFalse(cache.NewEdges.IsEmpty, "The square needs its edges, not the empty image of the last frame.");
+        Assert.AreEqual(default, builder.GetResult());
         Assert.AreNotEqual(0, builder.Instances.Count);
     }
 
@@ -564,6 +574,7 @@ public sealed class FrameBuilderTests
         {
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             Assert.AreEqual((16, 16), (builder.Paints.Paints.Length, builder.Draws.Count));
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
         }
     }
 
@@ -589,6 +600,7 @@ public sealed class FrameBuilderTests
             var builder = new FrameBuilder(new TileCache(new()), 1024);
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             Assert.AreEqual(expected, (builder.Paints.Paints.Length, builder.Draws.Count));
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
         }
     }
 
@@ -609,7 +621,41 @@ public sealed class FrameBuilderTests
             builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
             Assert.AreEqual((4 * count, 4, 5), (builder.Paints.Stops.Count, builder.Paints.Paints.Length, builder.Draws.Count));
             Assert.AreEqual(default, builder.Draws[4].Color);
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
         }
+    }
+
+    [TestMethod]
+    [DataRow(0)]
+    [DataRow(1)]
+    [DataRow(10)]
+    [DataRow(80)]
+    public void AFilterWithoutAPlaceForItsNumbers_LeavesOutItsLayer(double blur)
+    {
+        // A blur, a matrix and a color. Each frame has room for one number more, until all have a place. The last ones never go over the end.
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { Blur = blur, ColorMatrix = ColorMatrix.CreateSaturation(0.5), TintColor = Colors.Red, IsLuminanceMask = true }))
+        {
+            recorder.FillRect(new(10, 10, 50, 50), Colors.White);
+        }
+        var completeCount = 0;
+        for (var room = 16; room < 256; room++)
+        {
+            var builder = new FrameBuilder(new TileCache(new()), (uint)(room * Unsafe.SizeOf<GpuGradientStop>()));
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.IsLessThanOrEqualTo(room, builder.Paints.Stops.Count);
+            if (builder.GetResult().IsComplete)
+            {
+                completeCount++;
+                Assert.IsGreaterThanOrEqualTo(6, builder.Paints.Stops.Count);
+                Assert.AreNotEqual(0, builder.Draws.Count);
+                continue;
+            }
+            Assert.AreEqual(0, completeCount, "A larger frame has room too");
+            Assert.AreEqual(RenderLimitKinds.Shapes, builder.GetResult().OmittedBy);
+            Assert.AreEqual(0, builder.Paints.Paints.Length);
+        }
+        Assert.IsTrue(completeCount is > 100 and < 240, $"{completeCount}");
     }
 
     [TestMethod]
@@ -690,6 +736,44 @@ public sealed class FrameBuilderTests
             instances += builder.Instances.Count;
         }
         Assert.IsGreaterThan(size / Unsafe.SizeOf<GpuInstance>(), instances);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AFrameWithoutRoom_LeavesNothingIncompleteInTheCache(bool hasDepth)
+    {
+        // The first frame has room for a few shapes only. The next one has the same picture and the same cache, and is as complete as with a new one.
+        var random = new RandomNumbers(9);
+        var picture = CreatePicture(random, frame: 1, count: 300);
+        var (cache, otherCache) = (CreateCache(), CreateCache());
+        foreach (var size in new uint[] { 192, 1 << 10, 1 << 12, 1 << 14 })
+        {
+            var small = new FrameBuilder(cache, size);
+            Build(small, cache, picture, hasDepth);
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, small.GetResult(), $"{size} bytes");
+            cache.OnUploaded();
+            cache.OnAtlasWritten();
+
+            // The same builder does not remember it either.
+            Build(small, cache, Picture.Empty, hasDepth);
+            Assert.AreEqual(default, small.GetResult());
+        }
+        var (builder, otherBuilder) = (new FrameBuilder(cache), new FrameBuilder(otherCache));
+        Build(builder, cache, picture, hasDepth);
+        Build(otherBuilder, otherCache, picture, hasDepth);
+        Assert.AreEqual(default, builder.GetResult());
+        Assert.AreEqual(GetCounts(otherBuilder), GetCounts(builder));
+
+        static TileCache CreateCache()
+        {
+            var cache = new TileCache(new());
+            cache.ResetAtlas(AtlasStore.DefaultMinCapacity);
+            return cache;
+        }
+
+        static (int, int, int, int, int, int) GetCounts(FrameBuilder builder)
+            => (builder.Instances.Count, builder.Solids.Count, builder.Draws.Count, builder.Clips.Count, builder.Shapes.Count, builder.Paints.Paints.Length);
     }
 
     private static void Build(FrameBuilder builder, TileCache cache, Picture picture, bool hasDepth)

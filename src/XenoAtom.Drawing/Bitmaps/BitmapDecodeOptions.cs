@@ -38,7 +38,7 @@ public sealed class BitmapDecodeOptions
     /// <summary>Gets whether to take the numbers of an image for sRGB if its <see cref="BitmapInfo.Profile"/> cannot be converted.</summary>
     /// <value>
     /// The default is <c>false</c>: such an image is refused, because its colors would be wrong and nobody would know. With <c>true</c>, the
-    /// colors are usually close enough to recognize the image.
+    /// colors are usually close enough to recognize the image. Later versions can convert more profiles.
     /// </value>
     public bool IgnoreUnsupportedProfile { get; init; }
 

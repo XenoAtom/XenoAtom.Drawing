@@ -4,7 +4,7 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 
 1. **Keep what you draw again.** A renderer finds what it has prepared by the object: a `GeometryPath`, a `Bitmap`, and the `GlyphRun` objects of a `TextLayout`. A new object with the same content is prepared again. Only a new gradient costs almost nothing if a renderer has seen its stops before. Whether the frame is recorded again does not matter.
 2. **Move by whole pixels of the screen.** A list that scrolls by 7 pixels needs nothing new. If it scrolls by 7.3 pixels, all its paths are prepared again, and its [text is not steady](text.md#text-that-scrolls).
-3. **Keep the recorder, the renderer and the `TextLayoutBuilder`,** and clear the recorder for the next frame. Then recording and rendering allocate nothing.
+3. **Keep the recorder, the renderer and the `TextLayoutBuilder`,** and clear the recorder for the next frame. Then recording and rendering allocate nothing. What you create in each frame still does, so keep it in fields too: paths, gradients, and each `Stroke` with `Dashes`, because these are an array.
 4. **Draw no frame if [nothing has changed](redraw.md),** or only the part that has.
 5. **Use layers only where shapes overlap,** and put a clip around a large one.
 6. **Set a `Background` in the options** instead of a rectangle as the first shape.
@@ -25,13 +25,18 @@ What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
 
 The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.
 
-**Some things need a larger shader, and then all small shapes of the frame use it:**
+**Some things need a larger shader:**
 
 - a `Clip` with a path, and every `ClipOut`, but not a `Clip` with a rectangle or a rounded rectangle,
 - gradients that repeat, reflect or lie between two different circles,
 - images with tiles, in nine parts, with the `Cubic` filter or with floats.
 
-So the GPU takes longer for the pixels of the other shapes: on an Apple M4 Pro, about 10 % for colors and gradients, and about 40 % for images. Only transparent areas from about 512 × 512 pixels on have shaders of their own.
+The other shapes of the frame stay as fast as they are, because these things have draw calls of their own. There are two exceptions:
+
+- **More than 16 groups of them in a frame,** with other shapes in between. Then what lies between two groups uses the larger shader too, unless it covers about 512 × 512 pixels or more. So draw such things one after the other where you can.
+- **A [seamless layer](layers.md#shapes-that-share-an-edge)** with one of them uses the larger shader for all its shapes.
+
+The GPU then takes longer for the pixels of these other shapes: on an Apple M4 Pro, about 10 % for colors and gradients, and about 40 % for images.
 
 ## What layers cost
 

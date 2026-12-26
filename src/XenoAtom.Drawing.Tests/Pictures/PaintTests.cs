@@ -156,10 +156,10 @@ public sealed class PaintTests
     }
 
     [TestMethod]
-    public void Stops_AreInOrderAndInTheGradient()
+    public void Stops_AreInOrder_AndCanBeOutsideOfTheGradient()
     {
         var gradient = new LinearGradient(new(0, 0), new(9, 9), [new(-1, Colors.Red), new(0.5, Colors.Lime), new(0.2, Colors.Blue), new(7, Colors.White)]);
-        CollectionAssert.AreEqual((double[])[0, 0.5, 0.5, 1], gradient.Stops.ToArray().Select(stop => stop.Offset).ToArray());
+        CollectionAssert.AreEqual((double[])[-1, 0.5, 0.5, 7], gradient.Stops.ToArray().Select(stop => stop.Offset).ToArray());
         Assert.AreEqual(Colors.Blue, gradient.Stops[2].Color);
     }
 

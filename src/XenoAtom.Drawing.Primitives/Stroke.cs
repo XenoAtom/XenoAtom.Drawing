@@ -54,7 +54,8 @@ public readonly struct Stroke : IEquatable<Stroke>
     /// </summary>
     /// <remarks>
     /// The line is also solid if a length is negative, if all are 0, or if a length or the offset is not finite. A dash with a length of 0 is a
-    /// dot with round caps, and a square with square caps. The stroke keeps a copy of the lengths.
+    /// dot with round caps, and a square with square caps. The stroke copies the lengths into a new array. So keep a stroke with dashes, for example in a
+    /// field, instead of creating it in each frame.
     /// </remarks>
     public ReadOnlySpan<double> Dashes
     {

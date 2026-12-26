@@ -19,6 +19,7 @@ public sealed class BlurDrawingTests
     private static readonly Size32 s_size = new(300, 200);
 
     private readonly BitmapRenderer _renderer = new();
+    private RenderResult _result; // Of the last frame
     private readonly PictureRecorder _recorder = new();
 
     [TestMethod]
@@ -246,6 +247,7 @@ public sealed class BlurDrawingTests
         var target = new BitmapSpan(pixels, view.Size, 16 * 4, Rgba, BitmapAlpha.Straight);
         renderer.Draw(_recorder.Content, options, view, new(target, view, false, null));
         Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(byte.MaxValue));
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, renderer.Result);
     }
 
     [TestMethod]
@@ -260,7 +262,9 @@ public sealed class BlurDrawingTests
             _recorder.Clear();
             Draw(hasBlur: true, isBackdrop);
             CollectionAssert.AreNotEqual(expected, Render(_renderer, default));
+            Assert.AreEqual(default, _result);
             CheckEqual(expected, Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 200 }), default), $"Backdrop: {isBackdrop}");
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
         }
 
         void Draw(bool hasBlur, bool isBackdrop)
@@ -295,12 +299,14 @@ public sealed class BlurDrawingTests
         }
         var expected = Render(new(), default);
         var actual = Array.Empty<byte>();
+        var result = default(RenderResult);
         Exception? exception = null;
         var thread = new Thread(() =>
         {
             try
             {
                 actual = Render(_renderer, default);
+                result = _result;
             }
             catch (Exception e)
             {
@@ -312,7 +318,9 @@ public sealed class BlurDrawingTests
         Assert.IsNull(exception, $"{exception}");
         Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
         CollectionAssert.AreNotEqual(expected, actual);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }, result);
         CheckEqual(expected, Render(_renderer, default), "After it");
+        Assert.AreEqual(default, _result);
     }
 
     [TestMethod]
@@ -410,7 +418,7 @@ public sealed class BlurDrawingTests
     private byte[] Render(BitmapRenderer renderer, RenderOptions options, Size32 size)
     {
         var pixels = new byte[size.Width * size.Height * 4];
-        renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
+        _result = renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
         return pixels;
     }
 

@@ -111,7 +111,7 @@ The limits also bound the time. A JPEG can go over all its pixels up to 256 time
 
 ## Colors
 
-**A bitmap is always sRGB, or linear light with the primaries of sRGB.** The decoder converts the numbers of a file, so there is no profile to carry around. Choose `RgbaF16Linear` to keep the strong colors of a photo in Display P3. All other formats clip them.
+**A bitmap is sRGB, or linear light with the primaries of sRGB.** A later version can have formats with other primaries, but you only get them if you ask for them. The decoder converts the numbers of a file, so there is no profile to carry around. Choose `RgbaF16Linear` to keep the strong colors of a photo in Display P3. All other formats clip them.
 
 ```csharp
 var options = new BitmapDecodeOptions { Format = BitmapFormat.RgbaF16Linear };
@@ -128,7 +128,7 @@ What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`
 
 In PQ, white has 203 candelas per square meter, and brighter colors have numbers above 1.
 
-**Other profiles are refused**, such as those for printing, which describe four inks with tables. Their numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary.
+**Other profiles are refused**, such as those for printing, which describe four inks with tables. Their numbers would give wrong colors, and nobody would know. Set `IgnoreUnsupportedProfile` to take the numbers as if there were no profile. `BitmapInfo.Profile` tells before decoding whether this is necessary. A later version can convert more profiles, so a file that is refused today can load then.
 
 ## Other formats
 

@@ -5,7 +5,7 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 - **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), and the lists for the strokes of a thread.
 - **Every cache has a limit.** None of them can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call [`Trim`](#a-hidden-window).
-- **Later frames allocate nothing** if they need no more than the frames before. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
+- **Later frames allocate nothing** if they need no more than the frames before, and if [your code creates nothing](performance.md) in them. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
 - **With a GPU, the process has much more than what is listed here.** On an Apple M4 Pro, a program that draws one card with text at 1280 × 720 pixels grows from 43 to 290 MB with its first frame. The managed heap has 1 MB of it, and the buffers and textures have 24 MB. When the device is disposed, 45 to 60 MB are left.
 
 ## A hidden window
@@ -27,6 +27,8 @@ commands.Reset(); // Only with a GPU: each command buffer that has drawn a frame
 
 "Frames" are frames of the same renderer.
 
+A renderer finds a path, an image or a run of glyphs again by the object, and not by its content. Two equal ones are prepared twice, so keep the objects that you draw again. Only gradients are found by their stops.
+
 | Object | What it keeps | Limit | When it goes |
 | :--- | :--- | :--- | :--- |
 | `TextLayoutBuilder` | Texts that were shaped, with what their fonts need for each size | 4 MB | The ones that were not used for the longest time, when there are more |
@@ -46,14 +48,16 @@ commands.Reset(); // Only with a GPU: each command buffer that has drawn a frame
 | | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the lists of a frame, or with the renderer |
 | | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
 | | Pictures of blurs | What the largest frame needs, up to 640 MB | After 60 frames without use |
-| `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use |
-| | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | When there is no more place, the oldest ones |
+| `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use, but only when their buffer is full or more than half of them are so old |
+| | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | All, when there is no more place. The next frames make what they need again |
 | | Lists of the images of a `GlyphRun` | 32 MB | When there are more, or with the run |
 | | Textures of images | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` is gone |
 | | Textures of layers | What the layers of a frame need | After 120 frames without use |
 | | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | 32 MB on the GPU | After 120 frames without use |
 | | A texture for targets that need a [conversion](vulkan.md#formats) | 4 | After 120 frames without use |
 | | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
+
+While a window only draws small areas ([`RenderOptions.Area`](redraw.md)), such as a caret, no number of frames in this table counts for what its last complete frame needed. It stays, so the next complete frame does not have to make everything again. The same is true for the last area of at least a quarter of the target after that frame. `Trim` frees this memory too.
 
 The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. Of the ones for tiles, those with more than four times the current size go after 120 frames. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB for each of their two kinds, and releases what the last 120 submissions have not used.
 

@@ -37,8 +37,11 @@ internal enum PictureEffects : byte
     /// <summary>A shadow whose reach in pixels depends on the final transform.</summary>
     HasShadow = 64,
 
+    /// <summary>A picture in it, or in one of its layers, was too deep to be recorded. It changes nothing, but a renderer says so.</summary>
+    LacksPicture = 128,
+
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | HasShadow,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | HasShadow | LacksPicture,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>

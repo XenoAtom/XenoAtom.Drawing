@@ -57,10 +57,29 @@ public sealed partial class VulkanRenderer
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(Picture picture, int width, int height, in RenderOptions options)
+    public Bitmap RenderToBitmap(Picture picture, int width, int height, in RenderOptions options) => RenderToBitmap(picture, width, height, options, out _);
+
+    /// <summary>Draws a picture into a new bitmap, waits for the GPU, and says whether everything is in it.</summary>
+    /// <inheritdoc cref="RenderToBitmap(Picture, int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="picture">What to draw.</param>
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale and its background.</param>
+    /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentNullException">The picture is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
+    /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
+    /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
+    /// </exception>
+    public Bitmap RenderToBitmap(Picture picture, int width, int height, in RenderOptions options, out RenderResult result)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return RenderToBitmap(picture.Content, width, height, options);
+        return RenderToBitmap(picture.Content, width, height, options, out result);
     }
 
     /// <summary>Draws what is in a recorder into a new bitmap, and waits for the GPU. A unit of the picture is a pixel.</summary>
@@ -96,13 +115,32 @@ public sealed partial class VulkanRenderer
     /// <exception cref="ObjectDisposedException">
     /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public Bitmap RenderToBitmap(PictureRecorder recorder, int width, int height, in RenderOptions options)
+    public Bitmap RenderToBitmap(PictureRecorder recorder, int width, int height, in RenderOptions options) => RenderToBitmap(recorder, width, height, options, out _);
+
+    /// <summary>Draws what is in a recorder into a new bitmap, waits for the GPU, and says whether everything is in it.</summary>
+    /// <inheritdoc cref="RenderToBitmap(Picture, int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="recorder">What to draw. It can record again after this call.</param>
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale and its background.</param>
+    /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentNullException">The recorder is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
+    /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
+    /// <exception cref="NotSupportedException">The picture has a <see cref="TextureImage"/> of another device, without a <see cref="TextureImage.Fallback"/>.</exception>
+    /// <exception cref="ObjectDisposedException">
+    /// The renderer is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
+    /// </exception>
+    public Bitmap RenderToBitmap(PictureRecorder recorder, int width, int height, in RenderOptions options, out RenderResult result)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        return RenderToBitmap(recorder.Content, width, height, options);
+        return RenderToBitmap(recorder.Content, width, height, options, out result);
     }
 
-    private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options)
+    private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options, out RenderResult result)
     {
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ObjectDisposedException.ThrowIf(_isDisposed, this);
@@ -119,7 +157,7 @@ public sealed partial class VulkanRenderer
         using var staging = _device.CreateTexture(description with { Usage = TextureUsage.Staging });
         using var commands = _device.CreateCommandBuffer();
         commands.Begin();
-        Render(commands, framebuffer, content, options with { Background = options.Background ?? default(Color) }); // A new target is transparent too
+        result = Render(commands, framebuffer, content, options with { Background = options.Background ?? default(Color) }); // A new target is transparent too
         commands.CopyTexture(texture, staging);
         commands.End();
         _device.Submit(commands).Wait();

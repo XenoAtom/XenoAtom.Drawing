@@ -72,10 +72,7 @@ internal static class BlurPlan
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
     public static bool TryAddSteps(RectF64 content, bool hasMargin, Rect32 visible, SizeF64 deviation, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
     {
-        if (!(deviation.Width <= BlurFormula.MaxDeviation && deviation.Height <= BlurFormula.MaxDeviation))
-        {
-            return false;
-        }
+        deviation = Limit(deviation);
         var (varianceX, varianceY) = (deviation.Width * deviation.Width, deviation.Height * deviation.Height);
         var (halvingsX, halvingsY) = (BlurFormula.GetHalvings(varianceX), BlurFormula.GetHalvings(varianceY));
         var count = steps.Count;
@@ -103,6 +100,10 @@ internal static class BlurPlan
         return true;
     }
 
+    // With more, hardly anything can be seen of a picture. But a matrix after the blur can still give a color to it.
+    private static SizeF64 Limit(SizeF64 deviation)
+        => new(deviation.Width <= BlurFormula.MaxDeviation ? deviation.Width : BlurFormula.MaxDeviation, deviation.Height <= BlurFormula.MaxDeviation ? deviation.Height : BlurFormula.MaxDeviation);
+
     /// <summary>Adds the steps of a backdrop, from the last one to the pixels that it reads. There is always one between them and the target.</summary>
     /// <param name="visible">The pixels that it changes. There is at least one.</param>
     /// <param name="deviation">The standard deviations from left to right and from top to bottom, in pixels. With 0, there is no blur.</param>
@@ -110,8 +111,8 @@ internal static class BlurPlan
     /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
     public static void AddStepsOfBackdrop(Rect32 visible, SizeF64 deviation, Rect32 area, ref UnsafeList<FilterStep> steps)
     {
-        var (deviationX, deviationY) = (Math.Min(deviation.Width, BlurFormula.MaxDeviation), Math.Min(deviation.Height, BlurFormula.MaxDeviation));
-        var (varianceX, varianceY) = (deviationX * deviationX, deviationY * deviationY);
+        deviation = Limit(deviation);
+        var (varianceX, varianceY) = (deviation.Width * deviation.Width, deviation.Height * deviation.Height);
         var (halvingsX, halvingsY) = (BlurFormula.GetHalvings(varianceX), BlurFormula.GetHalvings(varianceY));
         var count = steps.Count;
         AddSteps(visible, varianceX, varianceY, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), ref steps);

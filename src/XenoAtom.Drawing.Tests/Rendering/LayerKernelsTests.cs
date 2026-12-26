@@ -80,10 +80,14 @@ public sealed class LayerKernelsTests
         for (var i = 0; i < 200; i++)
         {
             Fill(_layer, random);
+            foreach (ref var number in _layer.AsSpan(0, 4 * TileSize))
+            {
+                number *= 0.005f; // Pixels that are nearly transparent
+            }
             var before = _layer.ToArray();
-            ColorMatrix? matrix = i % 5 == 0 ? null : new(CreateRow(), CreateRow(), CreateRow(), CreateRow());
+            ColorMatrix? matrix = i % 5 == 0 ? null : new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow());
             Vector4? color = i % 3 == 0 ? CreateColor(random) : null;
-            var (filter, isClipped) = (new CellFilter(matrix, color), i % 2 == 0);
+            var (filter, isClipped, isMask) = (new CellFilter(matrix, color) { IsLuminanceMask = i % 4 == 0 }, i % 2 == 0, i % 4 == 0);
             LayerKernels.ApplyFilter(filter, _layer, TileBox.All, isClipped);
             for (var pixel = 0; pixel < TileSize * TileSize; pixel++)
             {
@@ -91,9 +95,16 @@ public sealed class LayerKernelsTests
                 var expected = (Vector4D)from;
                 if (matrix is { } rows)
                 {
-                    var light = from.W > 0 ? new Vector4D(expected.X / expected.W, expected.Y / expected.W, expected.Z / expected.W, 1) : default;
-                    var alpha = Math.Min(expected.W * Math.Max(Dot(light, rows.AlphaFactor), 0), 1);
-                    expected = from.W > 0 ? new(Limit(Dot(light, rows.Red)) * alpha, Limit(Dot(light, rows.Green)) * alpha, Limit(Dot(light, rows.Blue)) * alpha, alpha) : default;
+                    var light = from.W > 0 ? new Vector4D(expected.X / expected.W, expected.Y / expected.W, expected.Z / expected.W, expected.W) : default;
+                    var share = Math.Min(from.W * 255.0, 1); // Below one step of 8 bits, the color counts in proportion
+                    var visible = new Vector4D(light.X * share, light.Y * share, light.Z * share, light.W);
+                    var alpha = Math.Clamp(Dot(visible, rows.Alpha) + rows.Constants.W, 0, 1);
+                    light = rows.FillsEmpty ? visible : light;
+                    expected = new(Limit(Dot(light, rows.Red) + rows.Constants.X) * alpha, Limit(Dot(light, rows.Green) + rows.Constants.Y) * alpha, Limit(Dot(light, rows.Blue) + rows.Constants.Z) * alpha, alpha);
+                }
+                if (isMask && expected.W > 0)
+                {
+                    expected *= Math.Clamp((expected.X * 0.2126 + expected.Y * 0.7152 + expected.Z * 0.0722) / expected.W, 0, 1);
                 }
                 expected = color is { } value ? (Vector4D)value * expected.W : expected;
                 Assert.IsLessThan(2e-5, Vector4D.GetError(expected, actual), $"Filter {i}, {from}: {actual} instead of {expected}");
@@ -103,9 +114,9 @@ public sealed class LayerKernelsTests
             double Limit(double light) => isClipped ? Math.Clamp(light, 0, 1) : light;
         }
 
-        static double Dot(Vector4D light, Vector4 row) => light.X * row.X + light.Y * row.Y + light.Z * row.Z + row.W;
+        static double Dot(Vector4D light, Vector4 row) => light.X * row.X + light.Y * row.Y + light.Z * row.Z + light.W * row.W;
 
-        Vector4 CreateRow() => new((float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-0.3, 0.3));
+        Vector4 CreateRow() => new((float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-1, 1.5), (float)random.Next(-0.5, 0.8));
     }
 
     private static Vector4D GetExpected(BlendMode mode, Vector4 source, Vector4 below, double coverage, bool isClipped)

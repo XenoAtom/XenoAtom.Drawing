@@ -14,11 +14,14 @@ namespace XenoAtom.Drawing;
 /// <param name="Color">What the target gets where the layer is opaque, multiplied by its alpha, or null for the colors of the layer.</param>
 internal readonly record struct CellFilter(ColorMatrix? Matrix, Vector4? Color)
 {
+    /// <summary>Whether the alpha is multiplied by the brightness, after the matrix and before the one color.</summary>
+    public bool IsLuminanceMask { get; init; }
+
     /// <summary>For a <see cref="Backdrop"/> with a blur, the index in <see cref="CellFrame.Blurs"/> and 1. It is read before the colors change.</summary>
     public int Blur { get; init; }
 
     /// <summary>Gets whether it changes colors.</summary>
-    public bool HasColors => Matrix is not null || Color is not null;
+    public bool HasColors => Matrix is not null || IsLuminanceMask || Color is not null;
 }
 
 /// <summary>Mixes finished layers with what is below them, four pixels at once.</summary>
@@ -282,26 +285,39 @@ internal static class LayerKernels
 
     private static PixelColors ApplyFilter(in CellFilter filter, PixelColors colors, bool isClipped)
     {
+        Vector128<float> zero = Vector128<float>.Zero, one = Vector128<float>.One;
         if (filter.Matrix is { } matrix)
         {
-            Vector128<float> zero = Vector128<float>.Zero, one = Vector128<float>.One;
             var hasColor = Vector128.GreaterThanOrEqual(colors.Alpha, Vector128.Create(MinAlpha));
             var divisor = Vector128.ConditionalSelect(hasColor, colors.Alpha, one);
-            var light = new PixelColors(colors.Red / divisor, colors.Green / divisor, colors.Blue / divisor, one);
-            var alpha = Vector128.Min(colors.Alpha * Vector128.Max(GetSum(light, matrix.AlphaFactor), zero), one);
+            var light = new PixelColors(colors.Red / divisor, colors.Green / divisor, colors.Blue / divisor, colors.Alpha);
+            light.Keep(hasColor);
+            var constants = Vector4.Clamp(matrix.Constants, new(-MaxFactor), new(MaxFactor));
+
+            // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a
+            // pixel that nobody could see before, such as at the end of a blur.
+            var share = Vector128.Min(colors.Alpha * 255, one);
+            var visible = new PixelColors(light.Red * share, light.Green * share, light.Blue * share, light.Alpha);
+            var alpha = Clamp(GetSum(visible, matrix.Alpha, constants.W), zero, one);
+            light = matrix.FillsEmpty ? visible : light;
             Vector128<float> smallest = Vector128.Create(isClipped ? 0 : -MaxLight), largest = Vector128.Create(isClipped ? 1 : MaxLight);
-            colors = new PixelColors(Clamp(GetSum(light, matrix.Red), smallest, largest), Clamp(GetSum(light, matrix.Green), smallest, largest),
-                Clamp(GetSum(light, matrix.Blue), smallest, largest), one) * alpha;
-            colors.Keep(hasColor);
+            colors = new PixelColors(Clamp(GetSum(light, matrix.Red, constants.X), smallest, largest), Clamp(GetSum(light, matrix.Green, constants.Y), smallest, largest),
+                Clamp(GetSum(light, matrix.Blue, constants.Z), smallest, largest), one) * alpha;
+        }
+        if (filter.IsLuminanceMask)
+        {
+            // The brightness of the color without its alpha, which is not more than 1.
+            var brightness = colors.Red * 0.2126f + colors.Green * 0.7152f + colors.Blue * 0.0722f;
+            colors *= Clamp(brightness / Vector128.Max(colors.Alpha, Vector128.Create(MinAlpha)), zero, one);
         }
         return filter.Color is { } color ? new PixelColors(color) * colors.Alpha : colors;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetSum(in PixelColors light, Vector4 row)
+    private static Vector128<float> GetSum(in PixelColors light, Vector4 row, float constant)
     {
         row = Vector4.Clamp(row, new(-MaxFactor), new(MaxFactor));
-        return light.Red * row.X + light.Green * row.Y + light.Blue * row.Z + Vector128.Create(row.W);
+        return light.Red * row.X + light.Green * row.Y + light.Blue * row.Z + light.Alpha * row.W + Vector128.Create(constant);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

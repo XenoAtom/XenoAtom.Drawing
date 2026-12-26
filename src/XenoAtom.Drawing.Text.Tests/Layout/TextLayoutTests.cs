@@ -323,6 +323,72 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Text_OfTheSizeZero_HasNoWidth()
+    {
+        // With a tab, a mark, a soft hyphen and another font, in a room without a width.
+        var none = s_latin with { Font = s_latin.Font.WithSize(0), Decorations = TextDecorations.Underline };
+        const string text = "of\tfice x\u0301 co\u00ADop\t\u0628\u0628";
+        foreach (var options in new TextLayoutOptions[] { new(), new() { MaxWidth = 0 }, new() { MaxWidth = 50, Alignment = TextAlignment.Justify, MaxLines = 1 } })
+        {
+            var layout = Build(text, none, options);
+            Assert.AreEqual((0.0, 0.0, 1), (layout.Width, layout.Height, layout.Lines.Length), $"{options}");
+            Assert.IsTrue(GetPlaces(layout).All(place => place.IsFinite && place.Y == 0), $"{options}");
+            Assert.IsTrue(layout.Runs.ToArray().All(run => run.Width == 0 && run.Glyphs is null or { Bounds.IsEmpty: true }), $"{options}");
+            Assert.IsTrue(layout.GetCaret(new TextPosition(3)).IsFinite, $"{options}");
+        }
+
+        // What the caller sets stays: the space between letters and words, and the tabs.
+        Assert.AreEqual(2 * 2.5, Build("abc", none with { LetterSpacing = 2.5 }).Width, Tolerance);
+        Assert.AreEqual(4, Build("a b", none with { WordSpacing = 4 }).Width, Tolerance);
+        Assert.AreEqual(60, Build("a\tb\tc", none, new() { TabWidth = 30 }).Width, Tolerance);
+
+        // Beside other text, it takes no room.
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var mixed = builder.Append("ab", s_latin).Append("office", none).Append("cd", s_latin).Build();
+        var visible = builder.Clear().Append("ab", s_latin).Append("cd", s_latin with { Color = Colors.Red }).Build();
+        Assert.AreEqual(visible.Height, mixed.Height, Tolerance);
+        Assert.AreEqual(visible.Runs[0].Width + visible.Runs[1].Width, mixed.Width, 0.5, "Without kerning between b and c");
+    }
+
+    [TestMethod]
+    public void Glyphs_HaveTheirTextIfSomebodyAsks()
+    {
+        var options = new TextLayoutOptions { IncludeTextInGlyphs = true };
+        var layout = Build("office", s_latin);
+        Assert.IsNull(layout.Runs[0].Glyphs!.Text);
+        Assert.IsTrue(layout.Runs[0].Glyphs!.Clusters.IsEmpty);
+
+        // A ligature has three letters, and a letter with two marks has three glyphs.
+        layout = Build("office", s_latin, options);
+        Assert.AreSame(layout.Text, layout.Runs[0].Glyphs!.Text);
+        AssertClusters([new(0, 1), new(1, 4), new(4, 5), new(5, 6)], layout.Runs[0]);
+        AssertClusters([new(0, 3), new(0, 3), new(0, 3), new(3, 4)], Build("x\u0301\u0323y", s_latin, options).Runs[0]);
+
+        // From left to right, so an Arabic text goes backwards. Its letters can have several glyphs.
+        var word = Build("\u0628\u0628\u0628", s_arabic, options).Runs[0].Glyphs!.Clusters.ToArray();
+        CollectionAssert.AreEqual(new TextRange[] { new(2, 3), new(1, 2), new(0, 1) }, word.Distinct().ToArray());
+        CollectionAssert.AreEqual(word.OrderByDescending(cluster => cluster.Start).ToArray(), word);
+
+        // Each line has its places in the whole text. What is added at its end is not in there.
+        layout = Build("co\u00ADop", s_latin, options with { MaxWidth = Build("co\u2010", s_latin).Width });
+        Assert.AreEqual(3, layout.Runs.Length);
+        AssertClusters([new(3, 3)], layout.Runs[1]);
+        AssertClusters([new(3, 4), new(4, 5)], layout.Runs[2]);
+        Assert.AreSame(layout.Text, layout.Runs[2].Glyphs!.Text);
+        layout = Build("abc def", s_latin, options with { MaxLines = 1, MaxWidth = Build("abc...", s_latin).Width + 1e-6, Ellipsis = "..." });
+        AssertClusters([new(0, 1), new(1, 2), new(2, 3)], layout.Runs[0]);
+        AssertClusters([new(3, 3), new(3, 3), new(3, 3)], layout.Runs[1]);
+
+        // A ligature has the color of its first letter, and also the text of the others.
+        using var builder = new TextLayoutBuilder(s_fonts);
+        layout = builder.Append("of", s_latin).Append("fice", s_latin with { Color = Colors.Red }).Build(options);
+        AssertClusters([new(0, 1), new(1, 4)], layout.Runs[0]);
+        AssertClusters([new(4, 5), new(5, 6)], layout.Runs[1]);
+
+        static void AssertClusters(TextRange[] expected, in TextRun run) => CollectionAssert.AreEqual(expected, run.Glyphs!.Clusters.ToArray());
+    }
+
+    [TestMethod]
     public void MixedDirections_HaveTheirVisualOrder()
     {
         // In memory: abc SHALOM def. On the screen: abc MOLAHS def.
@@ -493,7 +559,7 @@ public sealed class TextLayoutTests
         // No ligature, unless somebody asks for it.
         Assert.AreEqual(3, GetGlyphs(Build("ffi", s_latin with { LetterSpacing = 1 })).Length);
         Assert.AreEqual(1, GetGlyphs(Build("ffi", s_latin)).Length);
-        var font = new Font(s_latin.Font.Face, 16, [], [new FontFeature("liga")]);
+        var font = new Font(s_latin.Font.Face, 16, new FontOptions { Features = [new("liga")] });
         Assert.AreEqual(1, GetGlyphs(Build("ffi", new TextStyle(font) { LetterSpacing = 1 })).Length);
 
         // From right to left too, with no space at the left and right side of the word.

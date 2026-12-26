@@ -57,7 +57,8 @@ internal static class FontBuilder
     /// <param name="weight">The weight, from 1 to 1000.</param>
     /// <param name="widthClass">The width, from 1 for 50 % over 5 for 100 % to 9 for 200 %.</param>
     /// <param name="slant">Whether the letters say that they lean. They do not change.</param>
-    public static byte[] WithStyle(byte[] font, string family, int weight = 400, int widthClass = 5, FontSlant slant = FontSlant.Upright)
+    /// <param name="degrees">The angle of letters that lean, above 0 to the right.</param>
+    public static byte[] WithStyle(byte[] font, string family, int weight = 400, int widthClass = 5, FontSlant slant = FontSlant.Upright, double degrees = 12)
     {
         var tables = ReadTables(font);
         foreach (var tag in (ReadOnlySpan<string>)["fvar", "avar", "gvar", "cvar", "HVAR", "MVAR", "STAT"])
@@ -70,7 +71,7 @@ internal static class FontBuilder
         BinaryPrimitives.WriteUInt16BigEndian(metrics[6..], (ushort)widthClass);
         BinaryPrimitives.WriteUInt16BigEndian(metrics[62..], (ushort)(slant == FontSlant.Italic ? 1 : 0));
         BinaryPrimitives.WriteUInt16BigEndian(tables["head"].AsSpan(44), (ushort)(slant == FontSlant.Italic ? 2 : 0));
-        BinaryPrimitives.WriteInt32BigEndian(tables["post"].AsSpan(4), slant == FontSlant.Upright ? 0 : -12 << 16);
+        BinaryPrimitives.WriteInt32BigEndian(tables["post"].AsSpan(4), slant == FontSlant.Upright ? 0 : (int)(-degrees * 65536));
         tables["name"] = CreateNames((1, English, family), (6, English, $"{family.Replace(" ", "")}-{weight}"));
         return Create(font, tables);
     }

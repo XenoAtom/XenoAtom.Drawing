@@ -37,6 +37,12 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     public bool IsShared { get; } = isShared;
 
+    /// <summary>Gets the size of an image that is too large for a texture, so that the largest level is a smaller copy. It is empty for all others.</summary>
+    public Size32 ReducedFrom { get; init; }
+
+    /// <summary>Gets whether its largest level is a smaller copy of the image.</summary>
+    public bool IsReduced => ReducedFrom != default;
+
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
 
@@ -198,6 +204,7 @@ internal sealed class ImageCache
     private UnsafeList<int> _failedImages = new();
     private long _frame;
     private long _pageCount;
+    private int _reducedPages;
 
     /// <summary>Creates a cache without images.</summary>
     /// <param name="maxTextureSize">The largest width and height of a texture.</param>
@@ -240,6 +247,9 @@ internal sealed class ImageCache
 
     /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
     public bool HasFailedImages => _failedImages.Count > 0;
+
+    /// <summary>Gets whether a page has <see cref="ImagePage.IsReduced"/>. Most programs never have one.</summary>
+    public bool HasReducedImages => _reducedPages > 0;
 
     /// <summary>Whether this frame prepared the image. Skipping a failed image can make room for commands beyond the original paint limit.</summary>
     public bool IsPrepared(ImageSource source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame == _frame && this[index].Page is not null;
@@ -363,8 +373,7 @@ internal sealed class ImageCache
                 _failedImages.Add(i);
             }
         }
-        _pages.Remove(page);
-        _oldPages.Add(page);
+        RemovePage(page);
     }
 
     // Forgets a page with all its images.
@@ -377,8 +386,14 @@ internal sealed class ImageCache
                 Remove(i);
             }
         }
+        RemovePage(page);
+    }
+
+    private void RemovePage(ImagePage page)
+    {
         _pages.Remove(page);
         _oldPages.Add(page);
+        _reducedPages -= page.IsReduced ? 1 : 0;
     }
 
     /// <summary>
@@ -394,6 +409,7 @@ internal sealed class ImageCache
         _newImages.Clear();
         _liveImages.Clear();
         _failedImages.Clear();
+        _reducedPages = 0;
     }
 
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
@@ -417,7 +433,8 @@ internal sealed class ImageCache
             }
             image.Levels = ImageLevels.GetCount(size, isShared: false);
             image.Area = (long)size.Width * size.Height;
-            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false);
+            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false) { ReducedFrom = size == source.Size ? default : source.Size };
+            _reducedPages += image.Page.IsReduced ? 1 : 0;
             _pages.Add(image.Page);
         }
         image.Size = size;

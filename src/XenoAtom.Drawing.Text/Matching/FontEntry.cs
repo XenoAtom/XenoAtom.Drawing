@@ -12,10 +12,6 @@ internal sealed class FontEntry
     private static readonly OpenTypeTag s_slant = new("slnt");
     private static readonly OpenTypeTag s_italic = new("ital");
 
-    // CSS angles are clockwise, the opposite of the OpenType slnt axis.
-    private const double ObliqueAngle = 14;
-    private const double ItalicFallbackAngle = 11;
-
     private readonly string? _path;
     private readonly int _index;
     private readonly FontFace? _face;
@@ -34,11 +30,11 @@ internal sealed class FontEntry
         FamilyName = face.FamilyName;
         FamilyNames = face.ReadFamilyNames();
         HasColor = face.HasColor;
-        Style = face.ReadStyle(out var angle);
-        MinimumAngle = MaximumAngle = -angle;
+        Style = face.Style;
         var weight = (double)Style.Weight;
         (MinimumWeight, MaximumWeight, MinimumWidth, MaximumWidth) = (weight, weight, Style.Width, Style.Width);
-        (HasUpright, HasItalic, HasOblique) = (Style.Slant == FontSlant.Upright, Style.Slant == FontSlant.Italic, Style.Slant == FontSlant.Oblique);
+        HasItalic = Style.Slant == FontSlant.Italic;
+        (HasAngles, MinimumAngle, MaximumAngle) = (!HasItalic, Style.ObliqueDegrees, Style.ObliqueDegrees);
         foreach (var axis in face.Axes)
         {
             if (axis.Tag == s_weight)
@@ -52,14 +48,11 @@ internal sealed class FontEntry
             else if (axis.Tag == s_italic)
             {
                 HasItalic |= axis.Maximum >= 1;
-                HasUpright |= axis.Minimum <= 0;
+                HasAngles |= axis.Minimum <= 0;
             }
             else if (axis.Tag == s_slant)
             {
-                MinimumAngle = -axis.Maximum;
-                MaximumAngle = -axis.Minimum;
-                HasOblique |= MaximumAngle > 0;
-                HasUpright |= MinimumAngle <= 0 && MaximumAngle >= 0;
+                (HasAngles, MinimumAngle, MaximumAngle) = (true, -axis.Maximum, -axis.Minimum); // The axis counts the other way round.
             }
         }
     }
@@ -82,22 +75,17 @@ internal sealed class FontEntry
 
     public double MaximumWidth { get; }
 
-    public bool HasUpright { get; }
-
+    /// <summary>Gets whether the font has italic letters. A variable font can have others too.</summary>
     public bool HasItalic { get; }
 
-    public bool HasOblique { get; }
+    /// <summary>Gets whether the font has letters that are not italic. The angles by which they can lean are from <see cref="MinimumAngle"/> to <see cref="MaximumAngle"/>.</summary>
+    public bool HasAngles { get; }
 
+    /// <summary>Gets the lowest angle in degrees, 0 for upright letters. Letters with an angle below 0 lean to the left.</summary>
     public double MinimumAngle { get; }
 
+    /// <summary>Gets the highest angle in degrees, 0 for upright letters. Letters with an angle above 0 lean to the right.</summary>
     public double MaximumAngle { get; }
-
-    public double GetAngle(FontSlant slant) => slant switch
-    {
-        FontSlant.Oblique => ObliqueAngle,
-        FontSlant.Italic when !HasItalic => ItalicFallbackAngle,
-        _ => 0,
-    };
 
     /// <summary>Tests whether the font may have a character. It is <see langword="false"/> only when the font has none of the 256 characters around it.</summary>
     public bool MayHaveCharacter(int codePoint)
@@ -137,6 +125,7 @@ internal sealed class FontEntry
     /// <summary>Gets the places on the axes that come next to a style.</summary>
     public FontVariation[] GetVariations(FontFace face, FontStyle style)
     {
+        var slant = StyleMatcher.FindSlant(this, style);
         var variations = new FontVariation[face.Axes.Length];
         var count = 0;
         foreach (var axis in face.Axes)
@@ -144,8 +133,8 @@ internal sealed class FontEntry
             double? value =
                 axis.Tag == s_weight ? (double)style.Weight
                 : axis.Tag == s_width ? style.Width
-                : axis.Tag == s_italic ? (style.Slant == FontSlant.Upright || (style.Slant == FontSlant.Oblique && HasOblique) ? 0 : 1)
-                : axis.Tag == s_slant ? -GetAngle(style.Slant)
+                : axis.Tag == s_italic ? (slant.IsItalic ? 1 : 0)
+                : axis.Tag == s_slant ? 0 - slant.Angle
                 : null;
             if (value is { } place)
             {
