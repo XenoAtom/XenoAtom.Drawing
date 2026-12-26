@@ -140,6 +140,76 @@ internal sealed class BlendedCardsScene : Scene
     }
 }
 
+/// <summary>200 icons, each with a soft shadow of its shape.</summary>
+internal sealed class SoftIconsScene : Scene
+{
+    private static readonly SceneColor s_background = new ColorRgba8(245, 246, 250);
+    private static readonly SceneColor s_shadow = new ColorRgba8(0, 0, 0, 90);
+    private static readonly SceneColor[] s_colors = [new ColorRgba8(90, 140, 250), new ColorRgba8(240, 130, 80), new ColorRgba8(70, 190, 150), new ColorRgba8(190, 120, 235)];
+
+    private GeometryPath[] _icons = [];
+
+    public override string Name => "Soft icons";
+
+    public override void Load(SceneCanvas canvas) => _icons = SceneIcons.Create(40);
+
+    public override void Draw(SceneCanvas canvas, SceneFrame frame)
+    {
+        canvas.FillRect(new(0, 0, Width, Height), s_background, Matrix3x2F64.Identity);
+        for (var i = 0; i < 200; i++)
+        {
+            var place = Matrix3x2F64.CreateScale(3) * Matrix3x2F64.CreateTranslation(60 + i % 20 * 150, 60 + i / 20 * 200 - frame.Scroll % 200);
+            canvas.BeginBlurredLayer(6, s_shadow);
+            canvas.Fill(_icons[i % _icons.Length], s_background, place * Matrix3x2F64.CreateTranslation(0, 8));
+            canvas.EndLayer();
+            canvas.Fill(_icons[i % _icons.Length], s_colors[i % 4], place);
+        }
+    }
+}
+
+/// <summary>The dashboard behind a dialog, with a wide blur.</summary>
+internal sealed class BlurredWindowScene : Scene
+{
+    private static readonly SceneColor s_card = new ColorRgba8(255, 255, 255);
+
+    private readonly DashboardScene _dashboard = new();
+
+    public override string Name => "Blurred window";
+
+    public override void Load(SceneCanvas canvas) => _dashboard.Load(canvas);
+
+    public override void Draw(SceneCanvas canvas, SceneFrame frame)
+    {
+        canvas.BeginBlurredLayer(24);
+        _dashboard.Draw(canvas, frame);
+        canvas.EndLayer();
+        canvas.FillRoundedRect(new(800, 500, 2272, 1550), 32, s_card, Matrix3x2F64.Identity);
+    }
+}
+
+/// <summary>The dashboard behind 6 cards of frosted glass.</summary>
+internal sealed class GlassCardsScene : Scene
+{
+    private static readonly SceneColor s_glass = new ColorRgba8(255, 255, 255, 140);
+
+    private readonly DashboardScene _dashboard = new();
+
+    public override string Name => "Glass cards";
+
+    public override void Load(SceneCanvas canvas) => _dashboard.Load(canvas);
+
+    public override void Draw(SceneCanvas canvas, SceneFrame frame)
+    {
+        _dashboard.Draw(canvas, frame);
+        for (var i = 0; i < 6; i++)
+        {
+            var card = RectF64.FromSize(120 + i % 3 * 980, 150 + i / 3 * 950, 800, 700);
+            canvas.DrawBackdrop(card, 32, 20);
+            canvas.FillRoundedRect(card, 32, s_glass, Matrix3x2F64.Identity);
+        }
+    }
+}
+
 /// <summary>The map, without seams between shapes that touch.</summary>
 internal sealed class SeamlessMapScene : Scene
 {

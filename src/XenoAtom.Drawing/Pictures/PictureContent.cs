@@ -47,6 +47,12 @@ internal enum PictureCommandKind
     /// standard deviation. If this is negative, what is outside of the rounded rectangle has the color.
     /// </summary>
     Shadow,
+
+    /// <summary>
+    /// A filter for what is below, which has neither a color nor a stroke: 6 numbers, a rectangle around what changes, the standard deviation of a blur,
+    /// and the index of a matrix as in <see cref="PictureLayerFilter"/>. A clip around it has its shape.
+    /// </summary>
+    Backdrop,
 }
 
 /// <summary>One call of a recorder.</summary>
@@ -113,7 +119,7 @@ internal readonly struct PictureCommand
     public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => Kind is not (PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Layer);
+    public bool CanHaveOpacityOfLayer => Kind is not (PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Layer or PictureCommandKind.Backdrop);
 
     public FillRule FillRule => (FillRule)(_kind >> 4);
 
@@ -212,7 +218,7 @@ internal readonly ref struct PictureContent
     /// <summary>The layers, or null for a finished picture without one.</summary>
     public required PictureLayers? Layers { get; init; }
 
-    /// <summary>What it does with the pixels below it.</summary>
+    /// <summary>What is in it, and what it does with the pixels below it.</summary>
     public required PictureEffects Effects { get; init; }
 
     /// <summary>Gets the layer that a command draws.</summary>
@@ -258,6 +264,18 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the rounded rectangle of a shadow, and the standard deviation of its blur. If this is negative, the outside has the color.</summary>
     public (RoundedRectF64 Source, double Deviation) GetShadow(int shape) => (GetRoundedRect(PictureCommandKind.RoundedRect, shape + 4), Numbers[shape + 16]);
+
+    /// <summary>Gets what a backdrop does.</summary>
+    public PictureLayerFilter GetBackdrop(int shape) => new(Numbers[shape + 4], (int)Numbers[shape + 5], null);
+
+    /// <summary>Gets the matrix of a filter that has one.</summary>
+    public ColorMatrix GetColorMatrix(in PictureLayerFilter filter)
+    {
+        var numbers = Numbers.Slice(filter.Matrix - 1, 16);
+        return new(GetRow(numbers), GetRow(numbers[4..]), GetRow(numbers[8..]), GetRow(numbers[12..]));
+
+        static Vector4 GetRow(ReadOnlySpan<double> row) => new((float)row[0], (float)row[1], (float)row[2], (float)row[3]);
+    }
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)

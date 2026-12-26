@@ -76,7 +76,7 @@ public sealed class Picture
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
     internal int Depth { get; }
 
-    /// <summary>Gets what it does with the pixels below it.</summary>
+    /// <summary>Gets what is in it, and what it does with the pixels below it.</summary>
     internal PictureEffects Effects { get; }
 
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>

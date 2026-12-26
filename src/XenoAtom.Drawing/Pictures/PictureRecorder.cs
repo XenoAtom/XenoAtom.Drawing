@@ -495,6 +495,7 @@ public sealed partial class PictureRecorder : ITextTarget
         else
         {
             _commands.Add(new(kind, fillRule, shape, stroke, matrix, _clip, AddSource(paint.Source), paint.Color.A));
+            _effects |= paint.Source is Gradient ? PictureEffects.HasSlowChanges : PictureEffects.None;
         }
     }
 

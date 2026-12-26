@@ -302,12 +302,15 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb)]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear)]
-    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, BlendSpace.EncodedSrgb)]
-    public void AWideShadow_HasAPatternAgainstBands(PixelFormat format, BlendSpace blendSpace)
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb, false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear, false)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, BlendSpace.EncodedSrgb, false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, BlendSpace.EncodedSrgb, true)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb, BlendSpace.Linear, true)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, BlendSpace.EncodedSrgb, true)]
+    public void AWideShadow_HasAPatternAgainstBands(PixelFormat format, BlendSpace blendSpace, bool isLayer)
     {
-        // A shadow with less than 4 steps of the target. Without the pattern, each one is a band of many pixels.
+        // A shadow with less than 4 steps of the target, by the formula or as a layer with a blur. Without the pattern, each one is a band of many pixels.
         using var target = new GpuTarget(Width, Height, format: format);
         using var exactTarget = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
@@ -332,8 +335,19 @@ public sealed class ShadowRenderingTests
         Assert.IsLessThan(plain.Blocks - 0.1, actual.Blocks, message);
         Assert.IsLessThan(0.1, Math.Abs(actual.Mean - expected.Mean), message);
 
-        static void Record(PictureRecorder recorder, Color color)
-            => recorder.DrawShadow(new(new RectF64(10, 10, 150, 110), 10), new() { Color = color, Blur = 60 });
+        void Record(PictureRecorder recorder, Color color)
+        {
+            var shape = new RoundedRectF64(new(10, 10, 150, 110), 10);
+            if (isLayer)
+            {
+                using var layer = recorder.Layer(new LayerOptions { Blur = 60, Color = color });
+                recorder.FillRoundedRect(shape, Colors.White);
+            }
+            else
+            {
+                recorder.DrawShadow(shape, new() { Color = color, Blur = 60 });
+            }
+        }
 
         void FillPixels(PictureRecorder recorder, bool hasPattern)
         {

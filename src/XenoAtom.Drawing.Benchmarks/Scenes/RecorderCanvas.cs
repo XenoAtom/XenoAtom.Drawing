@@ -38,6 +38,10 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void BeginLayer(float opacity, BlendMode mode) => _scopes.Push(Recorder.Layer(new LayerOptions { Opacity = opacity, BlendMode = mode }));
 
+    public override void DrawBackdrop(RectF64 rect, double radius, double deviation) => Recorder.DrawBackdrop(new(rect, radius), new Backdrop { Blur = 2 * deviation });
+
+    public override void BeginBlurredLayer(double deviation, SceneColor? color) => _scopes.Push(Recorder.Layer(new LayerOptions { Blur = 2 * deviation, Color = color?.Color }));
+
     public override void BeginSeamlessLayer() => _scopes.Push(Recorder.Layer(new LayerOptions { IsSeamless = true }));
 
     public override void EndLayer() => _scopes.Pop().Dispose();

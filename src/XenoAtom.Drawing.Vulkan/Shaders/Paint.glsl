@@ -188,8 +188,9 @@ vec4 GetColorOfStops(uint first, uint count, float place, out bool isChanging)
     return mix(from.Color, to.Color, (place - from.Offset) / (to.Offset - from.Offset));
 }
 
-// Whether the draws can be shadows. The code for them would make all other shapes slower, so shadows have a pipeline of their own.
-layout(constant_id = 3) const bool HasShadows = true;
+// Whether the draws can have an effect: a shadow, or a layer with a filter. The code for it would make all other shapes slower, so effects have a pipeline
+// of their own.
+layout(constant_id = 3) const bool HasEffects = true;
 
 // The color of the pixel, multiplied by its alpha. Returns also whether it is a part of a gradient whose color changes. Only in a fragment shader.
 vec4 GetColorOfPaint(Paint paint, out bool isChanging)
@@ -197,7 +198,7 @@ vec4 GetColorOfPaint(Paint paint, out bool isChanging)
     isChanging = false;
     vec2 position = mat2(paint.Matrix.xy, paint.Matrix.zw) * gl_FragCoord.xy + paint.Offset;
     uint kind = paint.Flags & 0xFFu, spread = (paint.Flags >> 8) & 0xFu;
-    if (HasShadows && kind >= PaintShadow)
+    if (HasEffects && kind >= PaintShadow)
     {
         float share = GetShadow(position, paint.End.xy, Stops[paint.FirstStop].Color, Stops[paint.FirstStop + 1].Color);
         isChanging = share > 0 && share < 1;
@@ -232,9 +233,14 @@ layout(constant_id = 0) const bool HasPaints = true;
 
 #ifdef HAS_IMAGES
 #include "Image.glsl"
+#include "Filter.glsl"
 
 vec4 GetColorOfImage(uint index, uint kind)
 {
+    if (HasEffects && kind == PaintFilteredLayer)
+    {
+        return GetColorOfFilter(Filters[index]);
+    }
     if (kind == PaintLayer)
     {
         return texelFetch(TEXTURE(Images[index].Texture), ivec2(gl_FragCoord.xy + Images[index].Offset), 0);
@@ -264,7 +270,7 @@ vec4 GetColor(vec4 color)
     if (kind >= PaintImage)
     {
         vec4 image = GetColorOfImage(index, kind) * -color.a;
-        return kind == PaintLayer && image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
+        return kind >= PaintLayer && image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
     }
 #endif
     Paint paint = Paints[index];

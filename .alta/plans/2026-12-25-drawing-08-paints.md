@@ -134,12 +134,13 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
 ```
 
 - **`Blur` is the same length everywhere:** twice the standard deviation, as `box-shadow` of CSS. `blur(8px)` of CSS is a `Blur` of 16, and the docs say so.
-- **A layer has at most one blur and one color matrix, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
-- **The drop shadow of any shape** is the picture in a layer with a blur and a matrix that gives all pixels one color, moved, and then the picture itself. The docs show it. It needs no option of its own.
+- **A layer has at most one blur, one color matrix and one color, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
+- **The drop shadow of any shape** is the picture in a layer with a blur and a `Color`, moved, and then the picture itself. The docs show it. At first, a matrix was planned for it. But a color is easier to write, has a color space, and its alpha is multiplied by the one of the layer.
+- **The last row of a color matrix is a factor of the alpha.** So its constant is no alpha that is added everywhere, and a pixel without alpha stays empty.
 - **A mask by luminance** is a layer with `DestinationIn` and `ColorMatrix.LuminanceToAlpha`.
 - **A color matrix works on colors that are not multiplied by their alpha**, in the numbers that the frame mixes, as the blend modes do. A pixel without alpha stays empty, or a matrix could color everything around the layer.
 - **The backdrop is a draw call and no option of a layer**, other than the plan for layers said. Below a layer with an opacity, nothing of the frame can be seen, so an option there would need rules of its own. As a call, it is simple: it reads what the picture, or the layer around it, has drawn before, and replaces it inside of a rounded rectangle. A clip gives it any other shape.
-- **At the edge of the target**, or of the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Beside the card, it does see the pixels, as real glass does.
+- **At the edge of the target**, or where a clip cuts the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Where a layer only ends because its content does, nothing is behind it, so such a layer has one more transparent pixel on each side. Beside the card, it does see the pixels, as real glass does.
 - **A matrix that turns or scales** changes the blur with the shape. If it skews, or scales a turned layer in one direction, the blur is the closest one along the axes of the pixels.
 
 ### The blur
@@ -163,13 +164,20 @@ The last column is what can flicker when small bright points move.
 - **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.
 - **The steps have a pipeline of their own**, without blending and a depth. The code for the last draw is in the pipelines for frames with effects, the ones of the shadows, so other frames do not pay.
 - **A blurred layer is larger than what can be seen of it**: what is outside of the window, or of the clip around it, also reaches in. If this gives a layer more than twice the pixels of the target, it is drawn with half the size, or less.
-- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end.
-- **The reach** of a blur is 3.5 standard deviations. `PictureLayerStyle` has the blur, so `FrameBuilder` and plan 10 can read it.
+- **A part of a frame has the pixels of the whole one**, because plan 10 draws only what has changed. With shapes on whole pixels, they have the same bytes. With other shapes, the numbers of a curve or a gradient are rounded at another place, and a pixel can differ by one step of 255. So nothing may depend on the clip or on the place of a layer in its page:
+  - The smaller copies begin at the pixels of the target, also for a layer in a layer.
+  - Whether the content is drawn smaller depends on its size, the blur and the size of the target, and not on what is visible.
+  - Whether a layer gets the pattern against bands depends on what its picture has: a gradient, a shadow or a blur. The gradients of colored glyphs do not count, because the recorder does not know them.
+  - The GPU rounds a place between two pixels to 1/256 of one. All places that a blur reads are such multiples, and 1/1024 of a pixel more, so an error of the place does not change the result.
+- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end. The builder knows what was drawn in cells of 32 × 32 pixels, so two that nearly touch count as on top of each other.
+- **Without a blur, a pixel is read with `texelFetch`.** The filter of the GPU gives up to 1/256 of the pixels beside it, also for a place in the middle of a pixel. Tests of the color matrix found it.
+- **The reach.** Nothing is drawn farther away than 3.5 standard deviations from the content. The steps read more, up to 6 deviations, because of the grid of the smaller copies. `PictureLayerFilter.GetReach` says how many pixels, for plan 10 and for the renderer on the CPU. The formulas are in `BlurFormula` of `XenoAtom.Drawing`, so both renderers can use them.
 
 ### Tests
 
 - The blur of random pictures against a convolution in `double`: sizes, places on the grid, matrices, clips, and what is outside of the window.
 - An animation of the size, and a layer that moves by a part of a pixel: no pixel changes by more than the exact result does, and one step.
+- Random pictures with blurs and backdrops in layers, once whole and once in a clip: the same bytes for shapes on whole pixels, and at most one step of 255 for all others.
 - Tiny limits, no memory, wrong numbers, and no allocations.
 
 ## The design of seamless layers without a target for samples
@@ -214,7 +222,7 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [ ] Blur and color matrix of a layer.
 - [ ] The backdrop.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
+- [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
 ## Results

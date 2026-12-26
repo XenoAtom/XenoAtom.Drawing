@@ -69,7 +69,11 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (layer.Style.BlendMode == BlendMode.SourceOver)
+        if (layer.Style.Filter != default)
+        {
+            AddFilteredLayer(content, layer, command.Opacity, transform, clip);
+        }
+        else if (layer.Style.BlendMode == BlendMode.SourceOver)
         {
             AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.Style.IsSeamless, transform, clip);
         }
@@ -81,10 +85,9 @@ internal sealed partial class FrameBuilder
 
     private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
-        var bounds = RectF64.Intersect(transform.TransformBounds(outerBounds), _clips[clip].Rect);
-        if (!bounds.IsEmpty && opacity >= Paint.MinAlpha)
+        var pixels = GetPixelsOfLayer(transform.TransformBounds(outerBounds), content.Effects, clip);
+        if (!pixels.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            var pixels = bounds.RoundOut();
             AddLayerInParts(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);
         }
     }
@@ -141,14 +144,9 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        // The clip only cuts the finished layer. In a layer, nothing opaque is below a text, and only the last target gets a pattern. The target
-        // with samples has no depth.
+        // The clip only cuts the finished layer.
         var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
-        var area = pixels.Offset(way);
-        var (hasDepth, isSeamless, look, target, gradientCount) = (_hasDepth, _isSeamless, _textLook, Paints.Target, Paints.GradientCount);
-        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (!use.IsSeamless, use.IsSeamless, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
-        Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
-        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (hasDepth, isSeamless, look, target);
+        AddContent(content, null, use.IsSeamless, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), new(_way.Width + way.Width, _way.Height + way.Height), _view, AddClipOfLayer(pixels.Offset(way)));
 
         var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && !Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula
@@ -159,12 +157,11 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        firstDraw = Draws.Count;
         var color = Vector4.Zero;
         if (hasContent)
         {
             var paintTarget = GetPaintTarget(use.Mode);
-            if (Paints.GradientCount == gradientCount)
+            if ((content.Effects & PictureEffects.HasSlowChanges) == 0)
             {
                 paintTarget &= ~GpuPaintTarget.Dithered;
             }
@@ -174,14 +171,46 @@ internal sealed partial class FrameBuilder
             {
                 _commandsLeft = 0; // This was the last one that has a place
             }
-            Images.Add(firstDraw, page, index, 1);
+            Images.Add(Draws.Count, page, index, 1);
             color = new(index, 0, 0, -use.Opacity);
         }
-        var draw = AddDraw(color, pixels.TopLeft, clip);
+        AddFinishedLayer(use, pixels, color, isEffect: false, clip);
+    }
+
+    private int AddClipOfLayer(Rect32 pixels) => AddClip(new ClipState { Rect = pixels, Pixels = pixels, Solid = pixels, Shape = GpuShape.None });
+
+    // Draws what is in a layer. In it, nothing opaque is below a text, and only the last target gets a pattern. The target with samples has no depth.
+    // With some bounds, the content is a seamless layer in this one.
+    private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, in Matrix3x2F64 transform, Size32 way, Size32 view, int clip)
+    {
+        var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _area, _way, _view);
+        (_hasDepth, _isSeamless, _textLook) = (!isSeamless, isSeamless, _textLook with { Order = SubpixelOrder.None });
+        Paints.Target &= ~GpuPaintTarget.Dithered;
+        (_area, _way, _view) = (_clips[clip].Pixels, way, view);
+        if (seamlessBounds is { } bounds)
+        {
+            AddLayer(content, bounds, 1, isSeamless: true, transform, clip);
+        }
+        else
+        {
+            Add(content, transform, clip);
+        }
+        (_hasDepth, _isSeamless, _textLook, Paints.Target, _area, _way, _view) = outer;
+    }
+
+    // Shows some pixels of a finished layer with a paint, or removes something from the ones below if it is empty.
+    private void AddFinishedLayer(in LayerUse use, Rect32 pixels, Vector4 paint, bool isEffect, int clip)
+    {
+        var firstDraw = Draws.Count;
+        var draw = AddDraw(paint, pixels.TopLeft, clip);
         AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
         if (use.Mode == BlendMode.SourceOver)
         {
-            if (IsLarge(pixels))
+            if (isEffect)
+            {
+                AddEffect(pixels, use.Group, firstDraw);
+            }
+            else if (IsLarge(pixels))
             {
                 AddLargeArea(pixels, isOpaque: false, clip);
             }

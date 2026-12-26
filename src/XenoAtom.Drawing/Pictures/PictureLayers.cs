@@ -23,13 +23,55 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
     public readonly int FirstClip = firstClip;
     public readonly int ClipCount = clipCount;
     public readonly PictureLayerStyle Style = style;
+
+    /// <summary>Gets all that the finished layer can be seen in, with its blur.</summary>
+    public RectF64 OuterBounds => Style.Filter.GetBounds(Bounds);
 }
 
 /// <summary>How a layer is drawn, besides its opacity, which is in its command.</summary>
 /// <param name="IsSeamless">Whether it has <see cref="LayerOptions.IsSeamless"/>.</param>
 /// <param name="BlendMode">A mode that exists, but never <see cref="BlendMode.Destination"/>.</param>
-/// <param name="Effects">What the content does with the pixels below it. The layer keeps this to itself.</param>
-internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects);
+/// <param name="Effects">What is in its content. What this does with the pixels below it, the layer keeps to itself.</param>
+/// <param name="Filter">What changes the finished layer before all that.</param>
+internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects, PictureLayerFilter Filter)
+{
+    /// <summary>Gets whether its shapes give the same picture without the layer, if this one is opaque.</summary>
+    public bool ChangesNothing => this with { Effects = Effects & ~PictureEffects.HasSlowChanges } == default;
+
+    /// <summary>Gets what is in a picture because of the layer.</summary>
+    public PictureEffects OuterEffects => BlendMode.GetEffects() | (Effects & PictureEffects.HasSlowChanges) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None);
+}
+
+/// <summary>What changes the pixels of a finished layer, in this order. The default value changes nothing.</summary>
+/// <param name="Deviation">The standard deviation of a blur in the space of the picture, or 0 for none.</param>
+/// <param name="Matrix">The index of the 16 numbers of a <see cref="ColorMatrix"/> in the picture and 1, or 0 for none.</param>
+/// <param name="Color">The color of all pixels, or null for their own ones.</param>
+internal readonly record struct PictureLayerFilter(double Deviation, int Matrix, Color? Color)
+{
+    /// <summary>How far a pixel can be seen after a blur, in standard deviations. Of what is farther away, less than 0.05 % is left out.</summary>
+    public const double ReachOfBlur = 3.5;
+
+    /// <summary>Gets where something can be seen after the blur.</summary>
+    public RectF64 GetBounds(RectF64 bounds) => Deviation > 0 && !bounds.IsEmpty ? bounds.Inflate(Deviation * ReachOfBlur) : bounds;
+
+    /// <summary>
+    /// Gets how many pixels beside a pixel a renderer can read for it: to the left and to the right, and up and down. Without a blur, there are none.
+    /// </summary>
+    /// <remarks>
+    /// A part of a frame needs what is below a <see cref="Backdrop"/> so far around it. A change of a pixel can be seen as far away, but never beyond
+    /// the bounds of the layer or of the backdrop.
+    /// </remarks>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    public Size32 GetReach(in Matrix3x2F64 matrix)
+    {
+        if (!(Deviation > 0))
+        {
+            return default;
+        }
+        var deviations = BlurFormula.GetDeviations(Deviation, matrix);
+        return new(BlurFormula.GetReach(deviations.Width), BlurFormula.GetReach(deviations.Height));
+    }
+}
 
 /// <summary>
 /// The layers of a picture. The commands and the clips of each one are together, and count from its first clip. So a layer is like a picture of

@@ -4,13 +4,16 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>What a picture does with the pixels below it, besides drawing over them. A layer in it that does this for its own content does not count.</summary>
+/// <summary>
+/// What a renderer must know about a picture before it draws it. The first ones say what it does with the pixels below it, besides drawing over them:
+/// a layer in it that does this for its own content does not count.
+/// </summary>
 [Flags]
 internal enum PictureEffects
 {
     None = 0,
 
-    /// <summary>It has a layer with another mode than <see cref="BlendMode.SourceOver"/>.</summary>
+    /// <summary>It has a layer with another mode than <see cref="BlendMode.SourceOver"/>, or a <see cref="Backdrop"/>.</summary>
     Blends = 1,
 
     /// <summary>One of these modes also changes the pixels where the layer is empty, so the bounds do not say what changes.</summary>
@@ -18,6 +21,15 @@ internal enum PictureEffects
 
     /// <summary>Its layer stays, also if its shapes give the same picture without it: a clip around it has to cut them once, and not each one.</summary>
     IsCutOnce = 4,
+
+    /// <summary>It has a <see cref="Backdrop"/>, which also sees the pixels beside what was drawn.</summary>
+    HasBackdrop = 8,
+
+    /// <summary>
+    /// It has colors that change slowly, also in its layers: a gradient, a shadow or a blur. A finished layer with them gets a pattern against bands.
+    /// The ones of a glyph with colors do not count, because the recorder does not know them.
+    /// </summary>
+    HasSlowChanges = 16,
 }
 
 /// <summary>What the modes do.</summary>

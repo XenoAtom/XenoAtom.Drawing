@@ -136,6 +136,47 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
+    public void SlowChanges_AreKnownInEachLayerAroundThem()
+    {
+        var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
+        Check(true, recorder => recorder.FillRect(s_rect, gradient));
+        Check(true, recorder => recorder.DrawShadow(s_rect, new Shadow { Color = Colors.Black, Blur = 10 }));
+        Check(true, recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 10 }));
+        Check(true, recorder => DrawInLayer(recorder, new() { Blur = 10 }));
+        Check(false, recorder => recorder.FillRect(s_rect, Colors.Red));
+        Check(false, recorder => recorder.DrawShadow(s_rect, new Shadow { Color = Colors.Black }));
+        Check(false, recorder => recorder.DrawBackdrop(s_rect, new Backdrop { ColorMatrix = ColorMatrix.LuminanceToAlpha }));
+        Check(false, recorder => DrawInLayer(recorder, new() { ColorMatrix = ColorMatrix.LuminanceToAlpha }));
+
+        static void DrawInLayer(PictureRecorder recorder, LayerOptions options)
+        {
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+
+        static void Check(bool expected, Action<PictureRecorder> draw)
+        {
+            foreach (var options in (LayerOptions[])[default, new() { Opacity = 0.5f }, new() { BlendMode = BlendMode.Multiply }, new() { IsSeamless = true }, new() { ColorMatrix = ColorMatrix.LuminanceToAlpha }])
+            {
+                var recorder = new PictureRecorder();
+                var outer = recorder.Layer(0.5f);
+                var layer = recorder.Layer(options);
+                recorder.Draw(Record(draw));
+                recorder.FillRect(s_rect, Colors.Red);
+                Assert.AreEqual(expected, HasSlowChanges(recorder.Content.Effects), "Open");
+                layer.Dispose();
+                recorder.FillRect(s_rect, Colors.Red);
+                outer.Dispose();
+                var content = recorder.Content;
+                Assert.AreEqual(expected, HasSlowChanges(content.Effects), "Finished");
+                Assert.AreEqual(expected, HasSlowChanges(content.GetLayer(content.Commands[0]).Style.Effects), "In the layer");
+            }
+        }
+
+        static bool HasSlowChanges(PictureEffects effects) => (effects & PictureEffects.HasSlowChanges) != 0;
+    }
+
+    [TestMethod]
     [DataRow((BlendMode)(-1))]
     [DataRow((BlendMode)28)]
     [DataRow((BlendMode)int.MaxValue)]
