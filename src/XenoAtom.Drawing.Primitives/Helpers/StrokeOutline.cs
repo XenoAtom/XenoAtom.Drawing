@@ -25,9 +25,10 @@ namespace XenoAtom.Drawing.Helpers;
 /// right one.
 /// </para>
 /// <para>
-/// A view hides pieces. Because the outline is a sum, it can stop at the rib before them, and go on at the rib after them, and nothing changes
-/// where somebody sees it. A closed contour starts in the middle of such a part. That one is left out at first, and is the last one in a second
-/// round.
+/// A view hides pieces. Because the outline is a sum, it can stop at a rib between them, and go on at another one, and nothing changes where
+/// somebody sees it. But a join decides where the edges of both of its segments end. So the first piece of a hidden segment stays if somebody
+/// sees the one before it, and the last piece if somebody sees the next one. Then all edges in the view have the ends that they have without
+/// one. A closed contour starts in the middle of such a part. That one is left out at first, and is the last one in a second round.
 /// </para>
 /// <para>
 /// What most segments need is always inlined, because NativeAOT has no profile that tells it, and that of the JIT can be wrong: lines and
@@ -82,10 +83,18 @@ internal partial struct StrokeOutline
     private PointF64 _point;
     private SizeF64 _tangent;
     private SizeF64 _chord;
+    private SizeF64 _chordTangent;
     private int _crossedSide;
     private bool _isLine;
     private bool _hasRib;
     private bool _hasPiece;
+
+    // The hidden segment that ends at the last rib, if there is no piece yet, and the direction before it. A curve is in the lists, and its pieces
+    // are hidden from this one on.
+    private HiddenSegment _hidden;
+    private PointF64 _hiddenStart;
+    private SizeF64 _hiddenTangent;
+    private int _hiddenPiece;
 
     // How much the ribs of the curve can still turn around their middle.
     private double _turnLeft;
@@ -283,7 +292,7 @@ internal partial struct StrokeOutline
             }
 
             ref var inner = ref GetSide(_innerSide);
-            if (TryGetInnerCorner(ref inner, _firstTangent, _firstChord, _firstEndTangent, _firstCrossedSide, out var corner))
+            if (TryGetInnerCorner(inner.Peek(), _firstTangent, _firstChord, _firstEndTangent, _firstCrossedSide, out var corner))
             {
                 inner.Peek() = corner;
                 RemoveFirst(ref inner);
@@ -309,15 +318,12 @@ internal partial struct StrokeOutline
     {
         if (IsSmooth(_firstTangent))
         {
-            _point = _start;
-            _tangent = _firstTangent;
             if (_hasRib)
             {
-                EndBend();
-                var normal = GetNormal(_firstTangent);
-                _lists.Left.Peek() = _start + normal;
-                _lists.Right.Peek() = _start - normal;
+                EndAt(_start, _firstTangent);
             }
+            _point = _start;
+            _tangent = _firstTangent;
         }
         _end = _start;
         _isSecondRound = true;
@@ -366,7 +372,7 @@ internal partial struct StrokeOutline
         var tangent = chord * (1 / Math.Sqrt(length2));
         if (_lists.View.IsLimited && _lists.View.IsHidden(_end, end))
         {
-            SkipSegment(end, tangent, tangent);
+            AddHiddenLine(end, tangent);
             return;
         }
         StartSegment(tangent, true);
@@ -375,6 +381,95 @@ internal partial struct StrokeOutline
     }
 
     // ---- What a view hides ----
+
+    private enum HiddenSegment
+    {
+        None,
+        Line,
+        Curve,
+    }
+
+    // Whether the last segment is hidden, so that nothing of it is there. The first segment of a contour has none before it.
+    private readonly bool IsBehindHidden
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _hasPiece && !_hasRib && _hidden != HiddenSegment.None;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddHiddenLine(PointF64 end, SizeF64 tangent)
+    {
+        var start = _end;
+        if (IsBehindHidden)
+        {
+            // Most hidden lines are behind another one, so the part has ended already.
+            (_hidden, _hiddenStart, _hiddenTangent) = (HiddenSegment.Line, start, _tangent);
+            (_point, _tangent, _end) = (end, tangent, end);
+            IsDone = _isSecondRound;
+            return;
+        }
+        var before = _hasPiece ? _tangent : tangent;
+        if (_hasRib)
+        {
+            StartSegment(tangent, true);
+            AddPiece(end, tangent, true);
+        }
+        SkipSegment(end, tangent, tangent);
+        (_hidden, _hiddenStart, _hiddenTangent) = (HiddenSegment.Line, start, before);
+    }
+
+    // Skips a curve from one of its pieces on. The first one is 1.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SkipCurve(in StrokeCurve curve, int piece, SizeF64 before)
+    {
+        SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
+        (_hidden, _hiddenStart, _hiddenTangent, _hiddenPiece) = (HiddenSegment.Curve, curve.Start, before, piece);
+        _lists.HiddenCurve = curve;
+    }
+
+    // Starts a part with the last piece of the hidden segment, and joins the next segment to it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void StartWithHidden(SizeF64 tangent, bool isLine)
+    {
+        var (end, endTangent, isCurve) = (_point, _tangent, _hidden == HiddenSegment.Curve);
+        (_hidden, _point, _tangent) = (HiddenSegment.None, _hiddenStart, _hiddenTangent);
+        if (isCurve)
+        {
+            // It skips its other pieces, but this is not the end of the second round.
+            var isSecondRound = _isSecondRound;
+            _isSecondRound = false;
+            AddPieces<CutCurve>(_lists.HiddenCurve, LastBefore1, 1, 1, _hiddenPiece);
+            _isSecondRound = isSecondRound;
+        }
+        else
+        {
+            var hiddenTangent = StrokeSpace.Normalize(end - _hiddenStart);
+            StartSegment(hiddenTangent, true);
+            AddPiece(end, hiddenTangent, true);
+        }
+
+        if (_tangent != endTangent)
+        {
+            // A smooth contour is closed here.
+            EndAt(end, endTangent);
+        }
+        if (!IsSmooth(tangent))
+        {
+            AddOuterJoin(tangent, isLine);
+            _tangent = tangent;
+        }
+    }
+
+    // Turns the last rib a little, to the direction of the first one.
+    private void EndAt(PointF64 point, SizeF64 tangent)
+    {
+        EndBend();
+        var normal = GetNormal(tangent);
+        _lists.Left.Peek() = point + normal;
+        _lists.Right.Peek() = point - normal;
+        _point = point;
+        _tangent = tangent;
+    }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void SkipSegment(PointF64 end, SizeF64 startTangent, SizeF64 endTangent)
@@ -410,6 +505,7 @@ internal partial struct StrokeOutline
         _startCap = LineCap.Butt;
         _isCut = true;
         _hasPiece = true;
+        _hidden = HiddenSegment.None;
         IsDone = _isSecondRound;
         _point = point;
         _tangent = tangent;
@@ -427,6 +523,11 @@ internal partial struct StrokeOutline
                 _tangent = tangent;
                 _firstTangent = tangent;
                 _isFirstLine = isLine;
+            }
+            else if (_hidden != HiddenSegment.None)
+            {
+                StartWithHidden(tangent, isLine);
+                return;
             }
             else if (!IsSmooth(tangent))
             {
@@ -541,7 +642,7 @@ internal partial struct StrokeOutline
         if (_innerSide != 0)
         {
             ref var inner = ref GetSide(_innerSide);
-            if (TryGetInnerCorner(ref inner, _tangent, chord, tangent, crossedSide, out var corner))
+            if (TryGetInnerCorner(inner.Peek(), _tangent, chord, tangent, crossedSide, out var corner))
             {
                 inner.Peek() = corner;
             }
@@ -553,6 +654,7 @@ internal partial struct StrokeOutline
             }
             _innerSide = 0;
         }
+        _chordTangent = _tangent;
 
         if (crossedSide != _bendSide)
         {
@@ -631,7 +733,7 @@ internal partial struct StrokeOutline
     // Finds where the inner edges of two pieces meet. Going there directly, and not through the middle of the rib, takes away the part that
     // both pieces cover. It must not take away more, so each piece only gives the half that is nearer to the join.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private readonly bool TryGetInnerCorner(ref UnsafeList<PointF64> side, SizeF64 startTangent, SizeF64 nextChord, SizeF64 nextTangent, int nextCrossedSide, out PointF64 corner)
+    private readonly bool TryGetInnerCorner(PointF64 end, SizeF64 startTangent, SizeF64 nextChord, SizeF64 nextTangent, int nextCrossedSide, out PointF64 corner)
     {
         corner = default;
         if (_crossedSide == _innerSide || nextCrossedSide == _innerSide)
@@ -639,9 +741,11 @@ internal partial struct StrokeOutline
             return false;
         }
 
-        // All relative to the point of the join. The edges go from a to b, and from c to d.
-        SizeF64 a = side[side.Count - 2] - _point, b = side.Peek() - _point;
-        SizeF64 c = GetNormal(startTangent) * _innerSide, d = nextChord + GetNormal(nextTangent) * _innerSide;
+        // All relative to the point of the join. The edges go from a to b, and from c to d. The first one can start at a corner already, but then
+        // this is on the other half of its piece. So a is the end of the rib: the result does not depend on what is before the piece.
+        var reach = _radius * _innerSide;
+        SizeF64 a = GetNormal(_chordTangent, reach) - _chord, b = end - _point;
+        SizeF64 c = GetNormal(startTangent, reach), d = nextChord + GetNormal(nextTangent, reach);
         SizeF64 first = b - a, second = d - c;
         var cross = SizeF64.Cross(first, second);
         var onFirst = SizeF64.Cross(c - a, second) / cross;
@@ -684,7 +788,10 @@ internal partial struct StrokeOutline
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private readonly SizeF64 GetNormal(SizeF64 tangent) => new(tangent.Height * _radius, -tangent.Width * _radius);
+    private readonly SizeF64 GetNormal(SizeF64 tangent) => GetNormal(tangent, _radius);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static SizeF64 GetNormal(SizeF64 tangent, double radius) => new(tangent.Height * radius, -tangent.Width * radius);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly ref UnsafeList<PointF64> GetSide(int side) => ref side > 0 ? ref _lists.Left : ref _lists.Right;

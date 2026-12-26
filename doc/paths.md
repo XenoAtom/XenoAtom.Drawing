@@ -74,7 +74,7 @@ struct LineCounter : ILineSink
 - A contour without a length is a dot with round caps, a square with square caps, and nothing without caps.
 - The tolerance is the same promise for each edge of the outline. Where two edges cross, the corner between them can be farther from its place, because both can be wrong.
 - Fill the outline with `FillRule.NonZero`. It overlaps itself, for example where a stroke crosses itself, but never turns its direction.
-- With a `view`, the stroker leaves out dashes, lines and parts of curves whose stroke does not reach it. In the view, the outline stays the same, except for rounding errors: its edges are on the same lines, and each point has the same winding. Outside of it, the outline is closed in any way. The place of a dash is computed, so a dash that starts a million dashes before the view costs nothing.
+- With a `view`, the stroker leaves out dashes, lines and parts of curves whose stroke does not reach it. An edge that reaches into the view has the same two ends as without one, so a stroke that is drawn in parts has the same pixels as the whole one. For that, the stroker also makes one hidden line, or one short piece of a curve, on each side where the path leaves the view. Outside of the view, the outline is closed in any way. The place of a dash is computed, so a dash that starts a million dashes before the view costs nothing.
 
 ## Points and lengths
 

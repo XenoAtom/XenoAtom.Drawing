@@ -253,11 +253,42 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 - **The alpha** is `Opaque`, or `Premultiplied` in linear light. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a texture that was cleared to transparent.
 - **Smaller copies** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
 - **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive, and a renderer that has drawn it with `Opaque` can keep its memory until the renderer draws its next frame or is disposed. The `TextureImage` itself needs no disposal.
-- **A lost device** takes the texture with it. Create the texture and the `TextureImage` again on the new device, and record the pictures again.
 
 A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.
 
 The texture is 2D and has `TextureUsage.Sampled` and one sample per pixel. Its format has red, green and blue: 8 bits, `R10_G10_B10_A2_UNorm`, `R5_G6_B5_UNorm`, `R16_G16_B16_A16_Float`, `R11_G11_B10_Float`, or compressed with BC1, BC2, BC3 or BC7.
+
+## When the device is lost
+
+A GPU can be reset by its driver, get a new driver, or be unplugged. Then `Submit`, `Present`, a wait for the GPU, or `Render` throws a `GraphicsDeviceLostException`, and so does every later frame. Nothing repairs this device. Dispose it with everything that was created from it, the renderer too, and begin again with a new one:
+
+```csharp
+while (!DrawFrames())
+{
+    // The device was lost. The next round has a new one.
+}
+
+static bool DrawFrames()
+{
+    using var manager = GraphicsManager.Create(); // A new one too: the list of GPUs can have changed
+    using var device = manager.GetBestAdapter().CreateDevice();
+    using var renderer = new VulkanRenderer(device);
+    try
+    {
+        // Create the swapchain, and draw until the window is closed
+        return true;
+    }
+    catch (GraphicsDeviceLostException)
+    {
+        return false;
+    }
+}
+```
+
+- **Pictures, paths, glyphs, gradients and bitmaps stay.** They belong to no device, so the new renderer draws the same ones. Its first frame takes longer, because it copies the images again and cuts the paths again.
+- **A [`TextureImage`](#textures-of-the-application) goes with the device of its texture.** Create both again, and record the pictures that show it again.
+- **A `RedrawHistory` does not know about it.** Call its `Invalidate`, because the images of the new swapchain are empty.
+- `Dispose` works as always, in the usual order: the device last.
 
 ## Colors and formats
 

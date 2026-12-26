@@ -24,10 +24,8 @@ internal sealed class ImageWriter : IDisposable
     private const int MaxBlocksPerDispatch = ushort.MaxValue;
 
     private readonly GraphicsDevice _device;
+    private readonly OwnedObjects _objects = new();
     private readonly CommandBuffer _commands;
-    private readonly ResourceLayout _readLayout;
-    private readonly ResourceLayout _reduceLayout;
-    private readonly Shader[] _shaders;
     private readonly Pipeline[] _pipelines;
 
     // The first one reads the pixels, and each other one makes a level.
@@ -39,28 +37,34 @@ internal sealed class ImageWriter : IDisposable
     public ImageWriter(GraphicsDevice device, int maxLength = DefaultMaxLength)
     {
         _device = device;
-        _commands = device.CreateCommandBuffer();
-        _readLayout = CreateLayout(ResourceKind.StructuredBufferReadOnly);
-        _reduceLayout = CreateLayout(ResourceKind.TextureReadOnly);
-        _shaders =
-        [
-            CreateShader(CompiledShaders.Shaders.ImageRead8_comp), CreateShader(CompiledShaders.Shaders.ImageRead16_comp),
-            CreateShader(CompiledShaders.Shaders.ImageReduce8_comp), CreateShader(CompiledShaders.Shaders.ImageReduce16_comp),
-        ];
-        _pipelines = new Pipeline[_shaders.Length];
-        for (var i = 0; i < _shaders.Length; i++)
-        {
-            _pipelines[i] = device.CreateComputePipeline(new ComputePipelineDescription(_shaders[i], i < 2 ? _readLayout : _reduceLayout));
-        }
         MaxLength = (int)Math.Min(device.Adapter.Limits.MaxStructuredBufferRange, maxLength);
+        try
+        {
+            _commands = _objects.Add(device.CreateCommandBuffer());
+            var (readLayout, reduceLayout) = (CreateLayout(ResourceKind.StructuredBufferReadOnly), CreateLayout(ResourceKind.TextureReadOnly));
+            _pipelines =
+            [
+                CreatePipeline(CompiledShaders.Shaders.ImageRead8_comp, readLayout), CreatePipeline(CompiledShaders.Shaders.ImageRead16_comp, readLayout),
+                CreatePipeline(CompiledShaders.Shaders.ImageReduce8_comp, reduceLayout), CreatePipeline(CompiledShaders.Shaders.ImageReduce16_comp, reduceLayout),
+            ];
+        }
+        catch
+        {
+            _objects.Dispose();
+            throw;
+        }
 
-        Shader CreateShader(ReadOnlySpan<byte> code) => device.CreateShader(new ShaderDescription(ShaderStages.Compute, code.ToArray()));
+        Pipeline CreatePipeline(ReadOnlySpan<byte> code, ResourceLayout layout)
+        {
+            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, code)));
+            return _objects.Add(device.CreateComputePipeline(new ComputePipelineDescription(shader, layout)));
+        }
 
-        ResourceLayout CreateLayout(ResourceKind source) => device.CreateResourceLayout(new ResourceLayoutDescription(
+        ResourceLayout CreateLayout(ResourceKind source) => _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("JobBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
             new ResourceLayoutElementDescription("BlockBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
             new ResourceLayoutElementDescription("Target", ResourceKind.TextureReadWrite, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("Source", source, ShaderStages.Compute)));
+            new ResourceLayoutElementDescription("Source", source, ShaderStages.Compute))));
     }
 
     /// <summary>Gets the most bytes of pixels in a batch.</summary>
@@ -135,20 +139,7 @@ internal sealed class ImageWriter : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose()
-    {
-        foreach (var pipeline in _pipelines)
-        {
-            pipeline.Dispose();
-        }
-        foreach (var shader in _shaders)
-        {
-            shader.Dispose();
-        }
-        _readLayout.Dispose();
-        _reduceLayout.Dispose();
-        _commands.Dispose();
-    }
+    public void Dispose() => _objects.Dispose();
 
     // The shaders read numbers with 32 bits, so each row begins with one.
     private static int GetStride(BitmapFormat format, int width) => (width * format.BytesPerPixel + 3) & ~3;

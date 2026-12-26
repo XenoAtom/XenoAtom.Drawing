@@ -43,6 +43,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [x] `RenderOptions.Area` in the renderer for Vulkan.
 - [x] A render pass that only loads and stores the box around the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0, if this box has at most a quarter of the pixels of the target. In a trial that always did it, a caret and a clock in two corners, or half of the window, took up to 37 % longer.
+- [x] A path that is drawn in parts has the edges of the whole one. The start and the slopes of a whole line decide where it crosses its tiles, also if the view cuts it. And the stroker makes one hidden piece on each side where the path leaves the view, because a join decides where the edges of both of its segments end. In 24,000 random parts of fills and of strokes, no pixel differs any more.
 - [x] The area in the renderer for the CPU. It draws the cells of 16 × 16 pixels that a rectangle touches, as it does for a part of a frame, and writes only the pixels of the rectangle.
 
 **What was decided**

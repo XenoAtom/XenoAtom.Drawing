@@ -26,25 +26,70 @@ internal partial struct StrokeOutline
 
     private const int MaxSampleCount = 32;
 
+    private const double LastBefore1 = 1 - 1.0 / (1L << 53);
+
     // The largest value of t (1 - t) (2 - t) / 6: see CurveFlattener.
     private const double AcrossFactor = 0.0641500299099585;
 
     /// <summary>Adds a curve that starts where the last segment ended.</summary>
-    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void AddCurve(in StrokeCurve curve)
     {
-        // From the start to hiddenEnd, nobody sees the curve. From there to seenEnd, somebody can.
-        double hiddenEnd = 0, seenEnd = 1, viewStep = 1;
         if (_lists.View.IsLimited)
         {
-            (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, 0, ref viewStep);
-            if (hiddenEnd >= 1)
-            {
-                SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
-                return;
-            }
+            AddCurveInView(curve);
         }
-        StartSegment(curve.StartTangent, false);
+        else
+        {
+            AddPieces<SeenCurve>(curve, 0, 1, 1, 0);
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddCurveInView(in StrokeCurve curve)
+    {
+        var viewStep = 1.0;
+        var (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, 0, ref viewStep);
+        if (hiddenEnd <= 0 && seenEnd >= 1)
+        {
+            AddPieces<SeenCurve>(curve, 0, 1, 1, 0);
+        }
+        else if (hiddenEnd >= 1 && !_hasRib)
+        {
+            SkipCurve(curve, 1, GetTangentBefore(curve));
+        }
+        else
+        {
+            AddPieces<CutCurve>(curve, hiddenEnd, seenEnd, viewStep, 0);
+        }
+    }
+
+    private readonly SizeF64 GetTangentBefore(in StrokeCurve curve) => _hasPiece ? _tangent : curve.StartTangent;
+
+    // There are two versions of the loop over the pieces, because the questions about the view cost up to 6 % more instructions, and few curves need them.
+    private interface ICurveKind
+    {
+        /// <summary>Gets whether the view hides a part of the curve.</summary>
+        static abstract bool IsCut { get; }
+    }
+
+    private readonly struct SeenCurve : ICurveKind
+    {
+        public static bool IsCut => false;
+    }
+
+    private readonly struct CutCurve : ICurveKind
+    {
+        public static bool IsCut => true;
+    }
+
+    // From the start to hiddenEnd, nobody sees the curve. From there to seenEnd, somebody can. If hiddenPiece is not 0, it is the first piece that the
+    // view hides, and only the last piece of the curve is added.
+    [SkipLocalsInit]
+    private void AddPieces<TKind>(in StrokeCurve curve, double hiddenEnd, double seenEnd, double viewStep, int hiddenPiece) where TKind : struct, ICurveKind
+    {
+        var tangentBefore = TKind.IsCut ? GetTangentBefore(curve) : default;
+        var needsFirstPiece = TKind.IsCut && _hasRib;
 
         // Between two ribs, the curve bends only to one side.
         Span<double> stops = stackalloc double[3];
@@ -61,6 +106,13 @@ internal partial struct StrokeOutline
         }
         var pieceCount = sum <= MaxPiecesPerCurve / Margin ? Math.Max(1, (int)Math.Ceiling(sum * Margin)) : MaxPiecesPerCurve;
 
+        if (TKind.IsCut && hiddenEnd > 0 && IsBehindHidden && GetPieceIndex(densities[..sampleCount], pieceCount / sum, hiddenEnd) > 1)
+        {
+            // Nobody sees the first piece, and so not the join before it either.
+            _hidden = HiddenSegment.None;
+        }
+        StartSegment(curve.StartTangent, false);
+
         var rib = new Rib { Point = curve.Start, Tangent = curve.StartTangent, Speed = curve.X1, Bend = curve.X2 * 2 };
         var third = curve.X3 * 6;
         var t0 = 0.0;
@@ -70,20 +122,25 @@ internal partial struct StrokeOutline
         double before = 0, density = densities[0];
         for (var i = 1; i <= pieceCount; i++)
         {
-            if (t0 >= seenEnd && seenEnd < 1)
+            var isHidden = false;
+            if (TKind.IsCut)
             {
-                (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, t0, ref viewStep);
-                if (hiddenEnd >= 1)
+                if (t0 >= seenEnd && seenEnd < 1)
                 {
-                    SkipSegment(curve.End, curve.StartTangent, curve.EndTangent);
-                    return;
+                    (hiddenEnd, seenEnd) = _lists.View.FindNext(curve, t0, ref viewStep);
                 }
-            }
-            var isHidden = hiddenEnd > t0;
-            if (isHidden)
-            {
-                // To the last rib that is still hidden, or one before it.
-                i = Math.Max(i, GetPieceIndex(densities[..sampleCount], pieceCount / sum, hiddenEnd) - 1);
+                isHidden = hiddenEnd > t0;
+                if (isHidden && !needsFirstPiece)
+                {
+                    if (hiddenEnd >= 1)
+                    {
+                        SkipCurve(curve, i, tangentBefore);
+                        return;
+                    }
+
+                    // To the last rib that is still hidden, or one before it.
+                    i = Math.Max(i, Math.Max(hiddenPiece, GetPieceIndex(densities[..sampleCount], pieceCount / sum, hiddenEnd)) - 1);
+                }
             }
 
             var target = 1.0;
@@ -102,7 +159,8 @@ internal partial struct StrokeOutline
                 }
             }
 
-            if (isHidden && target <= hiddenEnd)
+            isHidden = isHidden && target <= hiddenEnd;
+            if (isHidden && !needsFirstPiece)
             {
                 rib = GetRib(curve, target, out var isTurning);
                 SkipTo(rib.Point, isTurning ? -rib.Tangent : rib.Tangent);
@@ -156,11 +214,29 @@ internal partial struct StrokeOutline
                 t0 = t1;
                 rib = next;
             }
+            if (isHidden)
+            {
+                // The first piece was only there for the join before it. The part ends behind it, also if the next piece can be seen: the second
+                // round of a closed contour has to end where the first one began.
+                SkipTo(rib.Point, rib.Tangent);
+                if (IsDone)
+                {
+                    return;
+                }
+                rib.Tangent = _tangent;
+                StartPart();
+            }
+            needsFirstPiece = false;
         }
         _end = curve.End;
+        if (TKind.IsCut && hiddenEnd >= 1)
+        {
+            // It has only one piece.
+            SkipCurve(curve, pieceCount, tangentBefore);
+        }
     }
 
-    // The last piece that ends before a place, from the same densities as in AddCurve.
+    // The last piece that ends before a place, from the same densities as in AddPieces.
     private static int GetPieceIndex(ReadOnlySpan<float> densities, double piecesPerDensity, double t)
     {
         var place = t * densities.Length;
