@@ -852,7 +852,7 @@ public sealed class PaintingTests
     /// <summary>Reads the files of the bitmaps for a painter that only takes pixels.</summary>
     private sealed class BitmapReader(IGlyphPainter painter) : IGlyphPainter
     {
-        public void PushTransform(in Matrix3x2F64 matrix) => painter.PushTransform(matrix);
+        public void PushTransform(in Matrix3x2F64 transform) => painter.PushTransform(transform);
         public void PopTransform() => painter.PopTransform();
         public void PushClip(GeometryPath outline) => painter.PushClip(outline);
         public void PushClip(RectF64 rect) => painter.PushClip(rect);
@@ -898,10 +898,10 @@ public sealed class PaintingTests
 
         public void CheckBalance() => Assert.IsEmpty(_open);
 
-        public void PushTransform(in Matrix3x2F64 matrix)
+        public void PushTransform(in Matrix3x2F64 transform)
         {
             Push("transform");
-            Assert.IsTrue(matrix.IsFinite && matrix.TryInvert(out _), matrix.ToString());
+            Assert.IsTrue(transform.IsFinite && transform.TryInvert(out _), transform.ToString());
         }
 
         public void PopTransform() => Pop("transform");

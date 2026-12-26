@@ -244,17 +244,17 @@ public sealed class PathBuilder : ILineSink
     }
 
     /// <summary>Adds an ellipse as a closed contour, clockwise from its right end, as in SVG. Dashes start there.</summary>
-    /// <param name="rect">The rectangle around it. A square gives a circle.</param>
+    /// <param name="bounds">The rectangle around it. A square gives a circle.</param>
     /// <remarks>It becomes eight cubic curves, as precise as those of <see cref="ArcTo"/>.</remarks>
-    public PathBuilder AddEllipse(RectF64 rect)
+    public PathBuilder AddEllipse(RectF64 bounds)
     {
-        var center = rect.Center;
-        PointF64 top = new(center.X, rect.Top), right = new(rect.Right, center.Y), bottom = new(center.X, rect.Bottom), left = new(rect.Left, center.Y);
+        var center = bounds.Center;
+        PointF64 top = new(center.X, bounds.Top), right = new(bounds.Right, center.Y), bottom = new(center.X, bounds.Bottom), left = new(bounds.Left, center.Y);
         MoveTo(right);
-        AddCorner(right, rect.BottomRight, bottom);
-        AddCorner(bottom, rect.BottomLeft, left);
-        AddCorner(left, rect.TopLeft, top);
-        AddCorner(top, rect.TopRight, right);
+        AddCorner(right, bounds.BottomRight, bottom);
+        AddCorner(bottom, bounds.BottomLeft, left);
+        AddCorner(left, bounds.TopLeft, top);
+        AddCorner(top, bounds.TopRight, right);
         return Close();
     }
 
@@ -264,9 +264,9 @@ public sealed class PathBuilder : ILineSink
 
     /// <summary>Adds all contours of another path after a transform. They stay apart from the ones that are here.</summary>
     /// <param name="path">The other path.</param>
-    /// <param name="matrix">What to do with its points.</param>
+    /// <param name="transform">What to do with its points.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
-    public PathBuilder AddPath(GeometryPath path, in Matrix3x2F64 matrix)
+    public PathBuilder AddPath(GeometryPath path, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(path);
         var verbs = path.Verbs;
@@ -282,7 +282,7 @@ public sealed class PathBuilder : ILineSink
         }
         _start = _points.Count + PathData.GetLastContourStart(verbs, path.Points.Length);
         _isOpen = verbs[^1] != PathVerb.Close;
-        matrix.Transform(path.Points, AddBatch(ref _points, path.Points.Length));
+        transform.Transform(path.Points, AddBatch(ref _points, path.Points.Length));
         verbs.CopyTo(AddBatch(ref _verbs, verbs.Length));
         return this;
     }

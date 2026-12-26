@@ -24,8 +24,8 @@ namespace XenoAtom.Drawing;
 public interface IGlyphPainter
 {
     /// <summary>Changes the space of what follows.</summary>
-    /// <param name="matrix">Goes from the new space to the one before.</param>
-    void PushTransform(in Matrix3x2F64 matrix);
+    /// <param name="transform">Goes from the new space to the one before.</param>
+    void PushTransform(in Matrix3x2F64 transform);
 
     /// <summary>Goes back to the space before the last <see cref="PushTransform"/>.</summary>
     void PopTransform();
