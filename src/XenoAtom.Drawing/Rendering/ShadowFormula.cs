@@ -48,7 +48,10 @@ internal struct ShadowFormula
     /// <summary>Finds the shadow in the pixels.</summary>
     /// <param name="source">What throws the shadow, or the hole into which an inner one falls.</param>
     /// <param name="deviation">The standard deviation of the blur, or less than 0 for an inner shadow.</param>
-    /// <param name="shape">For an inner shadow, the shape in which it is.</param>
+    /// <param name="bounds">
+    /// What the shadow can change: all of an outer one up to <see cref="Reach"/>, or the shape in which an inner one is. Nothing is drawn outside, as everything
+    /// else expects it. The formula adds the blur of a pixel, which a slanted matrix can stretch far beyond them.
+    /// </param>
     /// <param name="transform">Moves both to pixels.</param>
     /// <param name="clip">What can be seen.</param>
     /// <param name="visible">The pixels of the clip. The result depends on them, so they must be the same for each part of a frame.</param>
@@ -57,7 +60,7 @@ internal struct ShadowFormula
     /// <returns><c>false</c> if there is nothing to see.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool TryInitialize(
-        in RoundedRectF64 source, double deviation, in RectF64 shape, in Matrix3x2F64 transform, in RectF64 clip, Rect32 visible, in Matrix3x2F64 transformInTarget, Size32 way)
+        in RoundedRectF64 source, double deviation, RectF64 bounds, in Matrix3x2F64 transform, in RectF64 clip, Rect32 visible, in Matrix3x2F64 transformInTarget, Size32 way)
     {
         if (!transformInTarget.TryInvert(out var toPaint))
         {
@@ -69,7 +72,6 @@ internal struct ShadowFormula
         var blurY = GetBlur(deviation, toPaint.M12, toPaint.M22);
         IsInner = deviation < 0;
         var rect = source.Rect;
-        var bounds = IsInner ? shape : rect.Inflate(new InsetsF64(blurX * Reach, blurY * Reach));
         bounds = RectF64.Intersect(transform.TransformBounds(bounds), clip);
         if (bounds.IsEmpty)
         {

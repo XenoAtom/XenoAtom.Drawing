@@ -325,11 +325,6 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
     {
-        // A layer cuts a slanted shadow at its bounds. A change at another place can move that cut.
-        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(matrix) || pair.After.GetContent(after).HasSlantedShadow(matrix)))
-        {
-            return false;
-        }
         var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
         return interrupts || after.Style.Filter is { Deviation: > 0 } or { HasGraph: true } || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
             ? TryCompareInLayer(pair, before, after, matrix, visible, interrupts)
