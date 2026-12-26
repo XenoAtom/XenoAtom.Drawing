@@ -36,7 +36,7 @@ internal sealed class PageScene : Scene
 
                 void Add(TextLayout layout)
                 {
-                    canvas.DrawText(layout, SceneText.Regular, Matrix3x2F64.CreateTranslation(column * width + 40, Math.Round(y)));
+                    canvas.DrawText(layout, Matrix3x2F64.CreateTranslation(column * width + 40, Math.Round(y)));
                     y += layout.Height + 10;
                 }
             }

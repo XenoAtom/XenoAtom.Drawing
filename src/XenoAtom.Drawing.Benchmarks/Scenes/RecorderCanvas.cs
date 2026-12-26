@@ -13,6 +13,10 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void FillRoundedRect(RectF64 rect, double radius, in SceneColor color, in Matrix3x2F64 matrix) => Recorder.FillRoundedRect(new(rect, radius), color.Color, matrix);
 
+    public override void FillRoundedRect(RectF64 rect, double radius, Gradient gradient, in Matrix3x2F64 matrix) => Recorder.FillRoundedRect(new(rect, radius), gradient, matrix);
+
+    public override void FillTiles(RectF64 rect, ImagePattern tiles, in Matrix3x2F64 matrix) => Recorder.FillRect(rect, tiles, matrix);
+
     public override void DrawShadow(RectF64 rect, double radius, double deviation, in SceneColor color, in Matrix3x2F64 matrix)
         => Recorder.DrawShadow(new(rect, radius), new Shadow { Color = color.Color, Blur = 2 * deviation }, matrix);
 
@@ -25,20 +29,51 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void Fill(GeometryPath path, in SceneColor color, in Matrix3x2F64 matrix) => Recorder.Fill(path, color.Color, matrix);
 
+    public override void Fill(GeometryPath path, Gradient gradient, in Matrix3x2F64 matrix) => Recorder.Fill(path, gradient, matrix);
+
     public override void Stroke(GeometryPath path, double width, in SceneColor color, in Matrix3x2F64 matrix)
         => Recorder.Stroke(path, new Stroke(width) { Join = LineJoin.Round, Cap = LineCap.Round }, color.Color, matrix);
 
-    public override void DrawText(TextLayout layout, SceneFont font, in Matrix3x2F64 matrix) => layout.Draw(Recorder, matrix);
+    public override void Stroke(GeometryPath path, in Stroke stroke, in SceneColor color, in Matrix3x2F64 matrix) => Recorder.Stroke(path, stroke, color.Color, matrix);
+
+    public override void DrawText(TextLayout layout, in Matrix3x2F64 matrix) => layout.Draw(Recorder, matrix);
+
+    public override void DrawText(TextLayout layout, Gradient gradient, in Matrix3x2F64 matrix)
+    {
+        foreach (ref readonly var run in layout.Runs)
+        {
+            if (run.Glyphs is { } glyphs)
+            {
+                Recorder.DrawGlyphs(glyphs, gradient, matrix);
+            }
+        }
+    }
+
+    public override void DrawImage(Bitmap image, RectF64 destination, in Matrix3x2F64 matrix) => Recorder.DrawImage(image, destination, matrix);
+
+    public override void DrawSprite(Bitmap image, RectF64 source, RectF64 destination, in Matrix3x2F64 matrix)
+        => Recorder.DrawImage(image, destination, new ImageOptions { Source = source, Filter = ImageFilter.Nearest }, matrix);
 
     public override void Draw(object picture, in Matrix3x2F64 matrix) => Recorder.Draw((Picture)picture, matrix);
 
     public override void BeginClip(RectF64 rect, double radius) => _scopes.Push(Recorder.Clip(new RoundedRectF64(rect, radius)));
+
+    public override void BeginClip(RectF64 rect, double radius, in Matrix3x2F64 matrix) => _scopes.Push(Recorder.Clip(new RoundedRectF64(rect, radius), matrix));
+
+    public override void BeginClipOut(RectF64 rect, double radius, in Matrix3x2F64 matrix) => _scopes.Push(Recorder.ClipOut(new RoundedRectF64(rect, radius), matrix));
 
     public override void BeginClip(GeometryPath path, in Matrix3x2F64 matrix) => _scopes.Push(Recorder.Clip(path, matrix));
 
     public override void EndClip() => _scopes.Pop().Dispose();
 
     public override void BeginLayer(float opacity, BlendMode mode) => _scopes.Push(Recorder.Layer(new LayerOptions { Opacity = opacity, BlendMode = mode }));
+
+    public override void BeginLayer(RectF64 bounds, float opacity, BlendMode mode, in Matrix3x2F64 matrix) => BeginLayer(opacity, mode);
+
+    public override void BeginSaturatedLayer(RectF64 bounds, double saturation, in Matrix3x2F64 matrix) => _scopes.Push(Recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(saturation) }));
+
+    public override void DrawBackdrop(RectF64 rect, double radius, double deviation, double saturation)
+        => Recorder.DrawBackdrop(new(rect, radius), new Backdrop { Blur = 2 * deviation, ColorMatrix = ColorMatrix.CreateSaturation(saturation) });
 
     public override void DrawBackdrop(RectF64 rect, double radius, double deviation) => Recorder.DrawBackdrop(new(rect, radius), new Backdrop { Blur = 2 * deviation });
 

@@ -12,7 +12,7 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
 
     private static readonly SKImageInfo s_info = new(Scene.Width, Scene.Height, SKColorType.Rgba8888, SKAlphaType.Premul, SKColorSpace.CreateSrgb());
 
-    private readonly SkiaCanvas _canvas = new();
+    private readonly SkiaCanvas _canvas;
     private readonly int _samples;
     private readonly SkiaGpu _gpu;
     private readonly GRContext? _ganesh;
@@ -27,6 +27,7 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
     public SkiaSceneRenderer(GraphicsDevice device, int samples)
     {
         _samples = samples;
+        _canvas = new(CreateImage);
         _gpu = SkiaGpu.Create(device);
         if (samples == 0)
         {
@@ -48,7 +49,7 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
 
     public override string Name => GetName(_samples);
 
-    public override SceneCanvas Canvas => _canvas;
+    public override SkiaCanvas Canvas => _canvas;
 
     protected override GpuClock Clock => _gpu.Clock;
 
@@ -60,13 +61,8 @@ internal sealed class SkiaSceneRenderer : SceneRenderer
         _ => $"Skia Graphite, {samples} samples",
     };
 
-    /// <summary>Brings an opaque image to the GPU with all its smaller copies.</summary>
-    public SKImage CreateImage(Bitmap bitmap)
-    {
-        var info = new SKImageInfo(bitmap.Width, bitmap.Height, SKColorType.Rgba8888, SKAlphaType.Opaque, SKColorSpace.CreateSrgb());
-        using var image = SKImage.FromPixelCopy(info, bitmap.Pixels, bitmap.Stride);
-        return _ganesh is not null ? image.ToTextureImage(_ganesh, mipmapped: true) : image.ToTextureImage(_recorder!, mipmapped: true);
-    }
+    // With all its smaller copies. Skia has its images on the GPU before the first frame that shows them, and ours copies them in this frame.
+    private SKImage CreateImage(SKImage image) => _ganesh is not null ? image.ToTextureImage(_ganesh, mipmapped: true) : image.ToTextureImage(_recorder!, mipmapped: true);
 
     public override void Submit(Scene scene, SceneFrame frame)
     {
