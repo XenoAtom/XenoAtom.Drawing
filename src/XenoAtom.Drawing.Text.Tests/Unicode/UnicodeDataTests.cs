@@ -59,6 +59,21 @@ public sealed class UnicodeDataTests
     }
 
     [TestMethod]
+    public void AnEnclosingMark_MakesACharacterStandUpright()
+    {
+        var categories = ReadValues("DerivedGeneralCategory.txt", "gc");
+        var isUpright = new bool[3];
+        for (var codePoint = 0; codePoint < CodePointCount; codePoint++)
+        {
+            if (categories[codePoint][0] == 'M')
+            {
+                TextAnalysis.GetUprights("a" + char.ConvertFromUtf32(codePoint), isUpright);
+                Assert.AreEqual(categories[codePoint] == "Me", isUpright[0], $"U+{codePoint:X4}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void LineBreakGroup_HasTheCharactersThatCssNames()
     {
         var classes = ReadValues("DerivedLineBreak.txt", "lb");

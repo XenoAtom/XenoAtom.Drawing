@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Text.Matching;
 using XenoAtom.Drawing.Text.Unicode;
@@ -18,6 +19,9 @@ public static class TextAnalysis
 {
     /// <summary>After a longer text, the buffers are given back instead of kept.</summary>
     private const int MaximumKeptLength = 1 << 16;
+
+    /// <summary>The marks around a character: all with the category <c>Me</c> of Unicode.</summary>
+    private static readonly SearchValues<char> s_enclosingMarks = SearchValues.Create("\u0488\u0489\u1ABE\u20DD\u20DE\u20DF\u20E0\u20E2\u20E3\u20E4\uA670\uA671\uA672");
 
     [ThreadStatic]
     private static BidiResolver? s_bidiResolver;
@@ -238,8 +242,7 @@ public static class TextAnalysis
             }
 
             // The first character decides. But something in a circle, a square or a key is a sign, whatever it is.
-            var value = properties[start].VerticalOrientation != VerticalOrientation.R
-                || text[start..end].ContainsAnyInRange('\u20DD', '\u20E0') || text[start..end].ContainsAnyInRange('\u20E2', '\u20E4');
+            var value = properties[start].VerticalOrientation != VerticalOrientation.R || text[start..end].ContainsAny(s_enclosingMarks);
             isUpright[start..end].Fill(value);
             start = end;
         }
