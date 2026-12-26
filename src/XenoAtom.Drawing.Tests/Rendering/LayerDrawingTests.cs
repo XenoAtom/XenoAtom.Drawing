@@ -97,6 +97,32 @@ public sealed class LayerDrawingTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AModeOrABackdropFarAway_LeavesNoSeam(bool isBackdrop)
+    {
+        // Two rectangles share an edge in the middle of a pixel, and something between them ends the samples, but only in its own cells.
+        using (_recorder.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            _recorder.FillRect(new(0, 0, 4.5, 200), Colors.Red);
+            if (isBackdrop)
+            {
+                _recorder.DrawBackdrop(new RectF64(200, 100, 260, 140), new Backdrop { Blur = 4 });
+            }
+            else
+            {
+                Mix(BlendMode.Multiply, new(200, 100, 260, 140), Colors.Blue);
+            }
+            _recorder.FillRect(new(4.5, 0, 300, 200), Colors.Red);
+        }
+        var pixels = RenderFloats(default);
+        for (var row = 0; row < 200; row++)
+        {
+            Assert.AreEqual(new(1, 0, 0, 1), pixels[row * 300 + 4], $"Row {row}");
+        }
+    }
+
+    [TestMethod]
     public void OnlySomeModes_RemoveOpaquePixels()
     {
         // The painter does not look at the alpha of a cell that stays opaque.
