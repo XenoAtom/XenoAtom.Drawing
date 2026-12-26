@@ -27,7 +27,7 @@ public sealed class ContentAnalysisTests
             content.Clear();
             content.SetStyle(style);
             content.AddText(text);
-            analysis.Analyze(direction);
+            analysis.Analyze(direction, segmenter: null);
 
             var message = $"{direction}: {string.Concat(text.Select(static unit => $"\\u{(int)unit:X4}"))}";
             var levels = new byte[text.Length];

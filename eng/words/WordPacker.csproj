@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\src\Directory.Build.props" />
+
+  <PropertyGroup>
+    <!-- Writes the lists of XenoAtom.Drawing.Text.Words. It is not a package. See readme.md. -->
+    <OutputType>Exe</OutputType>
+    <RootNamespace>XenoAtom.Drawing.WordPacker</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The library and this program must agree on every bit, so they compile the same definition. -->
+    <Compile Include="..\..\src\XenoAtom.Drawing.Text.Words\WordEdge.cs" />
+  </ItemGroup>
+</Project>

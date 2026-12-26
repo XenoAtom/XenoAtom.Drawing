@@ -19,10 +19,11 @@ internal static class CodeCompiler
         global using System.Threading.Tasks;
         """;
 
-    // The four packages, for a block without usings
+    // The packages, for a block without usings
     private const string Usings = """
         using XenoAtom.Drawing;
         using XenoAtom.Drawing.Text;
+        using XenoAtom.Drawing.Text.Words;
         using XenoAtom.Drawing.Vulkan;
         using XenoAtom.Graphics;
 

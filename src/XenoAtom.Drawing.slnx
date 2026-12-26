@@ -15,6 +15,7 @@
   </Folder>
   <Folder Name="/eng/">
     <Project Path="../eng/unicode/UnicodeGenerator.csproj" />
+    <Project Path="../eng/words/WordPacker.csproj" />
   </Folder>
   <Project Path="XenoAtom.Drawing.Benchmarks.Native/XenoAtom.Drawing.Benchmarks.Native.csproj" />
   <Project Path="XenoAtom.Drawing.Benchmarks/XenoAtom.Drawing.Benchmarks.csproj" />
@@ -30,6 +31,8 @@
   <Project Path="XenoAtom.Drawing.Testing/XenoAtom.Drawing.Testing.csproj" />
   <Project Path="XenoAtom.Drawing.Tests/XenoAtom.Drawing.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Text.Tests/XenoAtom.Drawing.Text.Tests.csproj" />
+  <Project Path="XenoAtom.Drawing.Text.Words.Tests/XenoAtom.Drawing.Text.Words.Tests.csproj" />
+  <Project Path="XenoAtom.Drawing.Text.Words/XenoAtom.Drawing.Text.Words.csproj" />
   <Project Path="XenoAtom.Drawing.Text/XenoAtom.Drawing.Text.csproj" />
   <Project Path="XenoAtom.Drawing.Vulkan.Tests/XenoAtom.Drawing.Vulkan.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.Vulkan/XenoAtom.Drawing.Vulkan.csproj" />

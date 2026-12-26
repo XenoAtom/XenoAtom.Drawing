@@ -29,6 +29,8 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
     public UnsafeList<TextItem> Items = new();
     public UnsafeList<TextParagraph> Paragraphs = new();
 
+    private UnsafeList<LineBreakPart> _parts = new();
+
     // What the methods below work on.
     private TextParagraph _paragraph;
     private ResolvedStyle _style = null!;
@@ -60,7 +62,8 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
 
     /// <summary>Analyzes the text of the content.</summary>
     /// <param name="direction">The direction of the paragraphs.</param>
-    public void Analyze(TextDirection direction)
+    /// <param name="segmenter">What knows the words of scripts without spaces, or <see langword="null"/>.</param>
+    public void Analyze(TextDirection direction, IWordSegmenter? segmenter)
     {
         Items.Clear();
         Paragraphs.Clear();
@@ -87,6 +90,10 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
             boundaries[box.Index] |= TextBoundaries.Character;
         }
         LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
+        if (segmenter is not null)
+        {
+            FindWords(segmenter);
+        }
         TextAnalysis.RemoveInsideCharacters(boundaries);
 
         byte? level = direction switch
@@ -114,6 +121,20 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
             // The line after the last line break has the direction of the one before, so that a caret does not jump while somebody writes.
             Paragraphs.Add(new TextParagraph(text.Length, text.Length, level ?? (Paragraphs.Count > 0 ? _paragraph.Level : (byte)0)));
         }
+    }
+
+    /// <summary>Lets the lines end between the words of a segmenter, which gets the language of each style.</summary>
+    private void FindWords(IWordSegmenter segmenter)
+    {
+        var text = Text;
+        var styles = content.Styles.AsSpan();
+        _parts.Clear();
+        for (var i = 0; i < styles.Length; i++)
+        {
+            var end = i + 1 < styles.Length ? styles[i + 1].Start : text.Length;
+            _parts.Add(new LineBreakPart(new TextRange(styles[i].Start, end), new LineBreakOptions { Language = styles[i].Style.Style.Language, Segmenter = segmenter }));
+        }
+        TailoredLineBreaker.FindWords(text, _properties.AsSpan(0, text.Length), _parts.AsSpan(), TextBoundaries.Line, _boundaries.AsSpan(0, text.Length + 1));
     }
 
     /// <summary>Gets the glyphs of a part of an item, because a line ends inside of it.</summary>
@@ -184,6 +205,7 @@ internal sealed class ContentAnalysis(TextContent content, FontCollection fallba
     {
         Items = new();
         Paragraphs = new();
+        _parts = new();
         _bidiResolver = new();
         (_properties, _boundaries, _levels, _scripts, _advances) = ([], [], [], [], []);
     }

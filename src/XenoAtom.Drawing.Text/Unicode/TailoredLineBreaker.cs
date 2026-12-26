@@ -279,8 +279,8 @@ internal static class TailoredLineBreaker
     /// <summary>Tests whether <see cref="WordBreakMode.KeepAll"/> keeps a character together with others.</summary>
     private static bool IsInWord(CharacterProperties character) => character.IsLetter || character.LineBreak is AL or ALPictographic or DottedCircle or NU or ID;
 
-    /// <summary>Asks the segmenters for the words of the scripts without spaces.</summary>
-    private static void FindWords(
+    /// <summary>Asks the segmenters for the words of the scripts without spaces, after the line breaks and the characters are there.</summary>
+    public static void FindWords(
         ReadOnlySpan<char> text, ReadOnlySpan<CharacterProperties> properties, ReadOnlySpan<LineBreakPart> parts, TextBoundaries kinds, Span<TextBoundaries> boundaries)
     {
         var current = new Parts(parts);

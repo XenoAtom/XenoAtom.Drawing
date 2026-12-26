@@ -42,7 +42,8 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
 | `RedrawHistory` | The last picture, or a copy of the last recorder, and what each `ImageSlot` in it showed | The size of the largest copy | With the object |
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
-| The process | The colors of ICC profiles with tables, as images had them | 4 profiles, with 1 to 2 MB for most of them and 8 MB at most | The one that was not used for the longest time, when there is another |
+| The process | The [words](text.md#words-without-spaces) of Thai, Lao, Khmer and Burmese, once a text needs them | 1.2 MB for all four | Never |
+| | The colors of ICC profiles with tables, as images had them | 4 profiles, with 1 to 2 MB for most of them and 8 MB at most | The one that was not used for the longest time, when there is another |
 | Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |
 | | Prepared gradients | 1,024 | After 120 frames without use |
 | | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | Lists with more than 1 MB get smaller after 120 frames that needed less than a quarter of it. A `BitmapRenderer` then frees everything that it keeps, as with `Trim` |

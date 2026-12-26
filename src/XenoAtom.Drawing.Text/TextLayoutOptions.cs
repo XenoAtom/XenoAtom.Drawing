@@ -62,6 +62,12 @@ public sealed record TextLayoutOptions
         }
     }
 
+    /// <summary>
+    /// Gets what knows the words of a script without spaces, such as Thai. Without it, a line can end between any two characters of such a script.
+    /// </summary>
+    /// <remarks>It gets the <see cref="TextStyle.Language"/> of the text. The package <c>XenoAtom.Drawing.Text.Words</c> has one for Thai, Lao, Khmer and Burmese.</remarks>
+    public IWordSegmenter? Segmenter { get; init; }
+
     /// <summary>Gets the distance from one line to the next one, or 0 for the distance that the fonts of each line ask for.</summary>
     /// <remarks>
     /// With a distance, all lines have the same height, also those with characters from other fonts. Only an inline box can make a line higher.

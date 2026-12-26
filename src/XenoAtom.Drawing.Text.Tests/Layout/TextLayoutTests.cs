@@ -1227,6 +1227,50 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void ASegmenter_SaysWhereLinesEnd()
+    {
+        const string First = "กขคง", Second = "จฉชซฌญฎฏ", Text = First + Second;
+        var thai = new TextStyle(new Font(ShapingCase.GetFace(TestFonts.Thai), 16)) { Language = "th" };
+        using var builder = new TextLayoutBuilder(s_fonts);
+        builder.Append(First, thai).Append(Second, thai with { Color = Colors.Red });
+        var segmenter = new ThreeLetters();
+        var options = new TextLayoutOptions { MaxWidth = builder.Measure(TextLayoutOptions.Default).Width * 0.45, Wrapping = TextWrapping.WrapWholeWords };
+        Assert.AreEqual("5 9 12", GetEnds(options));
+        Assert.AreEqual("3 6 9 12", GetEnds(options with { Segmenter = segmenter }));
+        Assert.AreEqual("5 9 12", GetEnds(options)); // The same text again without words
+        Assert.AreEqual($"{Text} th", string.Join(", ", segmenter.Texts)); // A word goes on where the color changes.
+
+        // Another language is another text
+        segmenter.Texts.Clear();
+        builder.Clear().Append("a " + First, thai).Append(Second + " b", thai with { Language = "nod" });
+        builder.Build(options with { Segmenter = segmenter });
+        Assert.AreEqual($"{Text[..4]} th, {Text[4..]} nod", string.Join(", ", segmenter.Texts));
+
+        string GetEnds(TextLayoutOptions options)
+        {
+            var layout = builder.Build(options);
+            Assert.AreEqual(new SizeF64(layout.Width, layout.Height), builder.Measure(options));
+            return string.Join(' ', layout.Lines.ToArray().Select(line => line.Range.End));
+        }
+    }
+
+    /// <summary>Three letters are a word.</summary>
+    private sealed class ThreeLetters : IWordSegmenter
+    {
+        public List<string> Texts { get; } = [];
+
+        public bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart)
+        {
+            Texts.Add($"{text} {language}");
+            for (var i = 0; i < text.Length; i += 3)
+            {
+                isWordStart[i] = true;
+            }
+            return true;
+        }
+    }
+
+    [TestMethod]
     public void Draw_AllocatesNothing()
     {
         var layout = Build("Some words with a line below them", s_latin with { Decorations = TextDecorations.Underline }, new() { MaxWidth = 80 });

@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>XenoAtom.Drawing.Text.Words.Tests</RootNamespace>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MSTest" />
+    <Using Include="Microsoft.VisualStudio.TestTools.UnitTesting" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The files of ICU, and how the program that packs them reads them -->
+    <None Include="..\..\eng\words\data\*" LinkBase="Data" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\XenoAtom.Drawing.Text.Words\third-party-notices.txt" Link="Data\third-party-notices.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\..\eng\words\WordFile.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Text.Words\XenoAtom.Drawing.Text.Words.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
+  </ItemGroup>
+</Project>

@@ -39,6 +39,7 @@ dotnet run --project samples/Gallery -c Release -- png --output pages
 | :--- | :--- | :--- |
 | `XenoAtom.Drawing` | Records shapes and images, and draws them without a GPU | .NET 11 |
 | `XenoAtom.Drawing.Text` | Finds fonts, and makes lines of a text | One of the other two to draw them. HarfBuzz comes with it |
+| `XenoAtom.Drawing.Text.Words` | Finds the words of Thai, Lao, Khmer and Burmese, which have no spaces between them | `XenoAtom.Drawing.Text` comes with it |
 | `XenoAtom.Drawing.Vulkan` | Draws on the GPU, into a window or a texture | A driver for Vulkan 1.3 or later. macOS has none: [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs) |
 | `XenoAtom.Drawing.Primitives` | Points, colors and paths. It comes with the others | |
 

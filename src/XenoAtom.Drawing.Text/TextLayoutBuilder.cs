@@ -24,6 +24,7 @@ public sealed class TextLayoutBuilder : IDisposable
     private readonly ContentAnalysis _analysis;
     private readonly LineComposer _composer;
     private TextDirection? _analyzedDirection;
+    private IWordSegmenter? _analyzedSegmenter;
 
     /// <summary>Creates a builder that takes characters which a font does not have from <see cref="FontCollection.System"/>.</summary>
     public TextLayoutBuilder()
@@ -150,7 +151,7 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <summary>Frees the memory of the native library. The layouts stay as they are.</summary>
     public void Dispose() => _shaper.Dispose();
 
-    /// <summary>Checks that there is a text, and finds its characters and its glyphs if that was not done for this direction.</summary>
+    /// <summary>Checks that there is a text, and finds its characters and its glyphs if that was not done for this direction and segmenter.</summary>
     private void Analyze(TextLayoutOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -160,11 +161,11 @@ public sealed class TextLayoutBuilder : IDisposable
             throw new InvalidOperationException("The builder has no text and no style. Add a text before, which can be empty.");
         }
 
-        if (_analyzedDirection != options.Direction)
+        if (_analyzedDirection != options.Direction || !ReferenceEquals(_analyzedSegmenter, options.Segmenter))
         {
             _analyzedDirection = null; // Until it is done.
-            _analysis.Analyze(options.Direction);
-            _analyzedDirection = options.Direction;
+            _analysis.Analyze(options.Direction, options.Segmenter);
+            (_analyzedDirection, _analyzedSegmenter) = (options.Direction, options.Segmenter);
         }
     }
 }

@@ -11,7 +11,7 @@ public partial class CodeTests
 
     public static IEnumerable<string> Pages => Repository.GetPages();
 
-    public static IEnumerable<string> Libraries => ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Vulkan"];
+    public static IEnumerable<string> Libraries => ["XenoAtom.Drawing.Primitives", "XenoAtom.Drawing", "XenoAtom.Drawing.Text", "XenoAtom.Drawing.Text.Words", "XenoAtom.Drawing.Vulkan"];
 
     [TestMethod]
     [DynamicData(nameof(Pages))]

@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <Description>The words of Thai, Lao, Khmer and Burmese, for lines of XenoAtom.Drawing.Text that end between two words. These languages have no spaces between them.</Description>
+    <PackageTags>text;line-breaking;word-segmentation;thai;lao;khmer;burmese;unicode</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing.Text\XenoAtom.Drawing.Text.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Text.Words.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Written by eng/words -->
+    <EmbeddedResource Include="Lists\*.br" LogicalName="%(Filename)%(Extension)" />
+    <None Include="third-party-notices.txt" Pack="true" PackagePath="/" />
+  </ItemGroup>
+
+  <!-- The lists have licenses of others, which ask for their text in the package. So a package without it is not made. -->
+  <Target Name="CheckNotices" AfterTargets="Pack">
+    <PropertyGroup>
+      <_CheckedPackage>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(PackageOutputPath)', '$(PackageId).$(PackageVersion).nupkg'))</_CheckedPackage>
+      <_CheckedFolder>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'package'))</_CheckedFolder>
+    </PropertyGroup>
+    <RemoveDir Directories="$(_CheckedFolder)" />
+    <Unzip SourceFiles="$(_CheckedPackage)" DestinationFolder="$(_CheckedFolder)" />
+    <Error
+      Condition="!Exists('$(_CheckedFolder)third-party-notices.txt') Or '$([System.IO.File]::ReadAllText(`$(_CheckedFolder)third-party-notices.txt`).GetHashCode())' != '$([System.IO.File]::ReadAllText(`$(MSBuildProjectDirectory)/third-party-notices.txt`).GetHashCode())'"
+      Text="$(_CheckedPackage) does not have third-party-notices.txt." />
+  </Target>
+</Project>

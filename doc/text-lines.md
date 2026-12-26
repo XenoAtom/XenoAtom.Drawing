@@ -295,7 +295,7 @@ How wide the gaps are, and which scripts have none, is up to the engine. Do this
 - `LineBreakStrictness.Default` is what `TextLayout` does: the rules of Unicode without a change. For `line-break: auto`, take `Normal`, which has what all browsers do: `23/Jan` and `!important` stay together.
 - `Language` matters for Chinese and Japanese with `Loose` and `Normal`.
 - **`overflow-wrap` is no option**, because it depends on the width. It cuts a word only if the word is longer than a whole line: look for the last place with `TextBoundaries.Line` that fits, and only if there is none for the last one with `TextBoundaries.Character`. `LineBreakStrictness.Anywhere` is `line-break: anywhere`, which cuts words also where a space comes before them. For the smallest width of a box, `overflow-wrap: anywhere` counts the places between characters, and `break-word` does not.
-- **Thai, Lao, Khmer and Burmese** have no spaces between words. An `IWordSegmenter` knows the words. Without one, or for a language that it does not know, a line can end between any two of their characters.
+- **Thai, Lao, Khmer and Burmese** have no spaces between words. An `IWordSegmenter` knows the words, such as `DictionaryWordSegmenter.Shared` of the package [`XenoAtom.Drawing.Text.Words`](text.md#words-without-spaces). Without one, or for a language that it does not know, a line can end between any two of their characters.
 
 **How a run is drawn**
 

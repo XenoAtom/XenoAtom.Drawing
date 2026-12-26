@@ -51,11 +51,11 @@ How it is proven:
 
   | | Label | English | Arabic | Text with fallback |
   | :--- | ---: | ---: | ---: | ---: |
-  | `Build` | +0.9 % | −2.7 % | −2.6 % | +2.2 % |
-  | Lines for a new width | −8.1 % | −8.1 % | −9.8 % | −0.6 % |
-  | `Measure` | −4.3 % | −1.2 % | −1.2 % | −1.0 % |
+  | `Build` | +1.1 % | −3.4 % | −3.1 % | +2.0 % |
+  | Lines for a new width | −8.7 % | −9.4 % | −11.0 % | −1.3 % |
+  | `Measure` | −7.1 % | −6.2 % | −6.5 % | −4.3 % |
 
-  With a profile, all are faster, by 1 to 10 %.
+  With a profile, all are faster, by 0.5 to 11 %. The numbers are the ones after the steps for drawing, fonts and words, which are in the same code.
 - **The tables of Unicode** have 61,538 bytes, with the new properties for sentences, vertical text, letters that join and emoji.
 
 **Fonts.** None of these holds back the API above or the drawing below.
@@ -90,7 +90,15 @@ How it is proven:
 
 **Languages without spaces**
 
-- [ ] Words of Thai, Lao, Khmer and Burmese in `XenoAtom.Drawing.Text.Words`, from the lists of ICU in a compact form. The licenses of the lists are read first, because two of them have terms of their own. `TextLayout` takes them too.
+- [x] Words of Thai, Lao, Khmer and Burmese in `XenoAtom.Drawing.Text.Words`, from the lists of ICU 79.1 in a compact form: 179,081 words in 647 KB. `TextLayout` takes them too, with `TextLayoutOptions.Segmenter`.
+  - **The licenses** allow it, and ask for their text in the package. So `eng/words` writes the notices together with the lists, and no package is made without them.
+  - **How a text is divided:** with the fewest unknown letters, then with the fewest words. ICU takes the longest word that lets two more words follow. The result is nearly the same. This is the part of our starts of words that the ICU 78.1 of macOS has too, in articles and in the Universal Declaration of Human Rights:
+
+    | Thai | Lao | Khmer | Burmese |
+    | ---: | ---: | ---: | ---: |
+    | 99.4 % | 99.8 % | 99.6 % | 99.9 % |
+  - **Unknown letters:** up to 12 stay together, because a line that ends inside of a name is wrong. A longer row is another language with the same letters, and can end anywhere.
+  - **The lists are automata**, in which equal ends of words are there once. The first text in a language takes 4 to 8 ms, and a letter then 13 to 26 ns.
 
 ## Left to the engine
 

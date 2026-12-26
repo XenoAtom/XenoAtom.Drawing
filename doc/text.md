@@ -194,6 +194,19 @@ caret = next;
 - **At the side of the layout, the place stays the same.** If each paragraph has a layout of its own, go on there: the right arrow key goes to the start of the next paragraph, the left one to the end of the paragraph before. If `TextLine.IsRightToLeft` is `true` for the line of the caret, it is the other way round.
 - **Keys that delete go in the order of the text.** `layout.GetCharacter(caret.Index)` is the character that `Delete` removes, and `layout.GetCharacter(caret.Index - 1)` the one before the caret, if there is one.
 
+## Words without spaces
+
+A line should end between two words. In Thai, Lao, Khmer and Burmese, nothing in the text says where that is. The package `XenoAtom.Drawing.Text.Words` finds the words with lists that come from [ICU](https://icu.unicode.org/):
+
+```csharp
+var options = new TextLayoutOptions { MaxWidth = 320, Segmenter = DictionaryWordSegmenter.Shared };
+```
+
+- **It costs nothing for other texts.** The list of a language is unpacked when a text first needs it, once for the whole process. On an Apple M4 Pro, that takes 4 to 8 ms, and the words stay in memory: from 0.15 MB for Thai to 0.53 MB for Khmer.
+- **Then a letter costs 13 to 26 ns,** once, when the text is laid out for the first time. Another width needs no words again.
+- **Names and new words are in no list.** A piece with up to 12 unknown letters stays together, and a longer one can end anywhere, because it is probably another language with the same letters.
+- For another list, or a service of the system, write an `IWordSegmenter` of your own. [Lines of your own](text-lines.md) take one too, in `LineBreakOptions`.
+
 ## Rules
 
 **Lines**
@@ -206,7 +219,7 @@ caret = next;
 - A font that was only taken for a missing character can make its line higher. Set a `LineHeight` for even lines.
 - `LetterSpacing` puts a half of the space on each side of a character, as in CSS, but none at the ends of a line and beside a tab.
 - An ellipsis has the style of the last character that is shown.
-- **Thai, Lao, Khmer and Burmese** have no spaces between words, and the library has no dictionary to find the words. So a line can end inside of a word.
+- **Thai, Lao, Khmer and Burmese** have no spaces between words. Without help, a line can end inside of a word: see [words without spaces](#words-without-spaces).
 - For other rules, such as those of CSS, or for lines around a picture, [make the lines yourself](text-lines.md) with the types below the layout.
 
 **Characters and languages**
