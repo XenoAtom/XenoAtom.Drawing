@@ -26,7 +26,56 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 
 `Render` takes a finished `Picture`, or a recorder for a frame that nobody needs later. `RenderOptions.Background` replaces what is in the framebuffer: a color for a window, or `default(Color)` for one with transparency. Without it, the picture is drawn over what is there. By default, a unit of the picture is a pixel; `RenderOptions.Transform` changes that. All renderers have the same `RenderOptions`, so they are in `XenoAtom.Drawing`.
 
+`Render` sets the framebuffer itself, so nothing has to be called between `Begin` and `Render`.
+
+## What it needs
+
 A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
+
+On Windows and Linux, the driver of the GPU has Vulkan. macOS has no Vulkan of its own: install the [Vulkan SDK](https://vulkan.lunarg.com/), whose driver KosmicKrisp translates Vulkan to Metal. Its script sets the variables `VULKAN_SDK`, which says where Vulkan is, and `VK_DRIVER_FILES`, which chooses the driver:
+
+```sh
+source ~/VulkanSDK/<version>/setup-env.sh
+dotnet run
+```
+
+A window cannot be drawn to on macOS yet, but files and textures can.
+
+## A picture in a file
+
+`RenderToBitmap` draws a picture into a [`Bitmap`](images.md), which can be saved:
+
+```csharp
+using var manager = GraphicsManager.Create();
+using var device = manager.GetBestAdapter().CreateDevice();
+using var renderer = new VulkanRenderer(device);
+
+var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
+renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
+```
+
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU.
+
+With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
+
+```csharp
+var description = TextureDescription.Texture2D(1280, 720, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget);
+using var texture = device.CreateTexture(description);
+using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, texture));
+using var staging = device.CreateTexture(description with { Usage = TextureUsage.Staging });
+
+commands.Begin();
+renderer.Render(commands, framebuffer, picture, new RenderOptions { Background = Colors.White });
+commands.CopyTexture(texture, staging);
+commands.End();
+device.Submit(commands).Wait();
+
+var pixels = device.Map<byte>(staging, MapMode.Read);
+var bitmap = new Bitmap(new Size32(1280, 720), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels.Span, (int)pixels.MappedResource.RowPitch);
+device.Unmap(staging);
+```
+
+If the background is not opaque, the bitmap is `BitmapAlpha.Premultiplied`.
 
 ## Four things that make it fast
 
@@ -103,7 +152,6 @@ recorder.FillEllipse(new RectF64(660, 0, 860, 200), new ImagePattern(view));
 // For each frame, with the same picture
 commands.Begin();
 DrawScene(commands, sceneFramebuffer);
-commands.SetFramebuffer(swapchain.Framebuffer);
 renderer.Render(commands, swapchain.Framebuffer, picture, options);
 ```
 

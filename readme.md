@@ -9,7 +9,7 @@ XenoAtom.Drawing is a 2D vector drawing stack for .NET: primitives, paths, text 
 
 ## 📐 Requirements
 
-XenoAtom.Drawing targets `net11.0`. The renderer needs a driver for Vulkan 1.3 or later.
+XenoAtom.Drawing targets `net11.0`. The renderer needs a driver for Vulkan 1.3 or later. macOS has none, so [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs).
 
 ## 🚀 Quick start
 

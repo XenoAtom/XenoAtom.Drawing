@@ -12,7 +12,7 @@ recorder.Stroke(path, new Stroke(2) { Join = LineJoin.Round }, Colors.Black);
 Picture picture = recorder.Finish();
 ```
 
-What comes later is drawn over what came before. +x goes to the right and +y down.
+What comes later is drawn over what came before. +x goes to the right and +y down. The four numbers of a `RectF64` are its edges: left, top, right and bottom. `RectF64.FromSize` takes a corner, a width and a height instead.
 
 ## Each call says everything
 
