@@ -18,13 +18,13 @@ internal sealed class TextContent
     public UnsafeList<(int Start, ResolvedStyle Style)> Styles = new();
 
     /// <summary>The boxes, in the order of the text.</summary>
-    public UnsafeList<InlineBox> Boxes = new();
+    public UnsafeList<Box> Boxes = new();
 
     /// <summary>What a layout needs to know about a box.</summary>
     /// <param name="Index">The place in the text.</param>
     /// <param name="Size">The size.</param>
     /// <param name="Baseline">The distance from the top of the box down to the baseline of the line.</param>
-    public readonly record struct InlineBox(int Index, SizeF64 Size, double Baseline);
+    public readonly record struct Box(int Index, SizeF64 Size, double Baseline);
 
     public void Clear()
     {

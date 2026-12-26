@@ -96,8 +96,12 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose()
+    public void Dispose() => Clear();
+
+    /// <summary>Disposes all textures. The next frame can create others.</summary>
+    public void Clear()
     {
+        Copy = null;
         foreach (var target in (ReadOnlySpan<WorkingTarget>)[.. _free, .. _taken])
         {
             target.Dispose();

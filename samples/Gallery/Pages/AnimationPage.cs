@@ -23,7 +23,7 @@ internal sealed class AnimationPage : Page
         {
             var height = Math.Max(11, 50 + 34 * Math.Sin(i * 0.33 + seconds * 2.1) + 20 * Math.Sin(i * 0.71 - seconds * 3.4));
             var bar = RectF64.FromSize(24 + i * 19, 474 - height, 11, height);
-            recorder.FillRoundedRect(new RoundedRectF64(bar, 5.5), Color.FromOklch(0.75f, 0.14f, 200 + i * 4));
+            recorder.FillRoundedRect(new RoundedRectF64(bar, 5.5), Color.FromOklch(0.75, 0.14, 200 + i * 4));
         }
 
         // A flower that turns, and whose petals breathe
@@ -31,14 +31,14 @@ internal sealed class AnimationPage : Page
         {
             var size = 1.15 + 0.2 * Math.Sin(seconds * 1.8 + i * Math.Tau / 5);
             var place = Matrix3x2F64.CreateScale(size) * Matrix3x2F64.CreateRotation(i * Math.Tau / 10 + seconds * 0.4) * Matrix3x2F64.CreateTranslation(400, 184);
-            recorder.Fill(_petal, Color.FromOklch(0.72f, 0.18f, 340 + i * 9).WithAlpha(0.72f), place);
+            recorder.Fill(_petal, Color.FromOklch(0.72, 0.18, 340 + i * 9).WithAlpha(0.72), place);
         }
         recorder.FillEllipse(new RectF64(382, 166, 418, 202), Colors.Gold);
 
         // Dashes that run around a circle
         var left = Matrix3x2F64.CreateTranslation(140, 184);
         recorder.Stroke(_track, _dashes with { DashOffset = -seconds * 60 }, Colors.DeepSkyBlue, left);
-        recorder.FillEllipse(RectF64.FromSize(-22, -22, 44, 44), Colors.DeepSkyBlue.WithAlpha(0.55f + 0.4f * (float)Math.Sin(seconds * 4)), left);
+        recorder.FillEllipse(RectF64.FromSize(-22, -22, 44, 44), Colors.DeepSkyBlue.WithAlpha(0.55 + 0.4 * Math.Sin(seconds * 4)), left);
 
         // Three moons around a planet
         PointF64 center = new(660, 184);
@@ -46,9 +46,9 @@ internal sealed class AnimationPage : Page
         for (var i = 0; i < 3; i++)
         {
             var radius = 46 + i * 20;
-            recorder.StrokeEllipse(RectF64.FromSize(center.X - radius, center.Y - radius, radius * 2, radius * 2), new Stroke(1), Colors.White.WithAlpha(0.25f));
+            recorder.StrokeEllipse(RectF64.FromSize(center.X - radius, center.Y - radius, radius * 2, radius * 2), new Stroke(1), Colors.White.WithAlpha(0.25));
             var (sin, cos) = Math.SinCos(seconds * (2.2 - i * 0.6) + i * 2);
-            recorder.FillEllipse(RectF64.FromSize(center.X + cos * radius - 7, center.Y + sin * radius - 7, 14, 14), Color.FromOklch(0.85f, 0.1f, 90 + i * 100));
+            recorder.FillEllipse(RectF64.FromSize(center.X + cos * radius - 7, center.Y + sin * radius - 7, 14, 14), Color.FromOklch(0.85, 0.1, 90 + i * 100));
         }
     }
 }

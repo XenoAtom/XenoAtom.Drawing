@@ -148,7 +148,7 @@ public sealed class GeometryPathTests
         Assert.AreEqual(new(0, 0, 10, 8), rect);
 
         // A circle of two arcs, as SVG has it, and one around its center.
-        path = new PathBuilder().MoveTo(new(0, 50)).ArcTo(new(50, 50), 0, true, true, new(100, 50)).ArcTo(new(50, 50), 0, true, true, new(0, 50)).Close().Build();
+        path = new PathBuilder().MoveTo(new(0, 50)).ArcTo(new(50, 50), 0, true, SweepDirection.Clockwise, new(100, 50)).ArcTo(new(50, 50), 0, true, SweepDirection.Clockwise, new(0, 50)).Close().Build();
         Assert.IsTrue(path.TryGetEllipse(out rect));
         Assert.AreEqual(100, rect.Width, 1e-9);
         Assert.AreEqual(PathShape.Ellipse, new PathBuilder().ArcAround(new(3, 4), new(5, 6), 0, 0, -7).Close().Build().Shape);
@@ -185,8 +185,8 @@ public sealed class GeometryPathTests
         AssertGeneral(new PathBuilder().AddRect(new(0, 0, 0, 5)));
 
         // A corner that bends to the inside, and a loop as a corner.
-        AssertGeneral(new PathBuilder().MoveTo(new(0, 0)).LineTo(new(8, 0)).ArcTo(new(2, 2), 0, false, false, new(10, 2)).LinesTo(new(10, 10), new(0, 10)).Close());
-        AssertGeneral(new PathBuilder().MoveTo(new(0, 0)).LineTo(new(8, 0)).ArcTo(new(2, 2), 0, true, true, new(10, 2)).LinesTo(new(10, 10), new(0, 10)).Close());
+        AssertGeneral(new PathBuilder().MoveTo(new(0, 0)).LineTo(new(8, 0)).ArcTo(new(2, 2), 0, false, SweepDirection.Counterclockwise, new(10, 2)).LinesTo(new(10, 10), new(0, 10)).Close());
+        AssertGeneral(new PathBuilder().MoveTo(new(0, 0)).LineTo(new(8, 0)).ArcTo(new(2, 2), 0, true, SweepDirection.Clockwise, new(10, 2)).LinesTo(new(10, 10), new(0, 10)).Close());
 
         // A change of any point that can be seen.
         var random = new RandomNumbers(3);

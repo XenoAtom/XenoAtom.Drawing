@@ -292,7 +292,7 @@ internal sealed class GradientPieces
             }
 
             // The numbers of the target grow evenly, also if a color only fades. And in Oklab with the same alpha, light is a polynomial of degree 3.
-            var isExact = interpolation == (isEncoded ? ColorInterpolation.Srgb : ColorInterpolation.Linear) || Math.Min(from.W, to.W) < Paint.MinAlpha
+            var isExact = interpolation == (isEncoded ? ColorInterpolation.EncodedSrgb : ColorInterpolation.Linear) || Math.Min(from.W, to.W) < Paint.MinAlpha
                 || (interpolation == ColorInterpolation.Oklab && !isEncoded && from.W == to.W);
             _splits = isExact ? 0 : Math.Clamp(MaxCount / stopCount, 1, MaxPiecesOfStops) - 1;
             AddPart(from, to, start, end, 0, 1);
@@ -355,7 +355,7 @@ internal sealed class GradientPieces
         {
             alpha = Mix(from.W, to.W);
             Vector128<float> red = Mix(from.X, to.X), green = Mix(from.Y, to.Y), blue = Mix(from.Z, to.Z);
-            if (interpolation == (isEncoded ? ColorInterpolation.Srgb : ColorInterpolation.Linear))
+            if (interpolation == (isEncoded ? ColorInterpolation.EncodedSrgb : ColorInterpolation.Linear))
             {
                 return new(red, green, blue);
             }
@@ -376,7 +376,7 @@ internal sealed class GradientPieces
             {
                 (red, green, blue) = (VectorMath.EncodeSrgb(red), VectorMath.EncodeSrgb(green), VectorMath.EncodeSrgb(blue));
             }
-            else if (interpolation == ColorInterpolation.Srgb)
+            else if (interpolation == ColorInterpolation.EncodedSrgb)
             {
                 (red, green, blue) = (VectorMath.DecodeSrgb(red), VectorMath.DecodeSrgb(green), VectorMath.DecodeSrgb(blue));
             }

@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers;
-using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Layout;
 using XenoAtom.Drawing.Text.Unicode;
 
@@ -50,14 +49,14 @@ public sealed class TextLayout
     public ReadOnlySpan<TextRun> Runs => RunArray;
 
     /// <summary>Gets the inline boxes that are shown.</summary>
-    public ReadOnlySpan<TextBox> Boxes => BoxArray;
+    public ReadOnlySpan<InlineBox> InlineBoxes => InlineBoxArray;
 
     /// <summary>Gets the lines below and through the text.</summary>
     public ReadOnlySpan<TextDecorationLine> Decorations => DecorationArray;
 
     internal TextLine[] LineArray { get; init; } = [];
 
-    internal TextBox[] BoxArray { get; init; } = [];
+    internal InlineBox[] InlineBoxArray { get; init; } = [];
 
     internal TextDecorationLine[] DecorationArray { get; init; } = [];
 
@@ -90,14 +89,14 @@ public sealed class TextLayout
     /// <summary>Draws the text with its lines below and through it.</summary>
     /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
     /// <param name="position">The place of the top left corner of the layout.</param>
-    /// <remarks>Inline boxes are not drawn: <see cref="Boxes"/> says where they are.</remarks>
+    /// <remarks>Inline boxes are not drawn: <see cref="InlineBoxes"/> says where they are.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
     public void Draw(ITextTarget target, PointF64 position) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y));
 
     /// <summary>Draws the text with its lines below and through it.</summary>
     /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
     /// <param name="transform">The matrix from the space of the layout to the one of the target.</param>
-    /// <remarks>Inline boxes are not drawn: <see cref="Boxes"/> says where they are.</remarks>
+    /// <remarks>Inline boxes are not drawn: <see cref="InlineBoxes"/> says where they are.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
     public void Draw(ITextTarget target, in Matrix3x2F64 transform)
     {
@@ -112,6 +111,39 @@ public sealed class TextLayout
         foreach (ref readonly var line in Decorations)
         {
             target.FillRect(line.Bounds, line.Color, transform);
+        }
+    }
+
+    /// <summary>Draws the text with its lines below and through it, all in one color instead of those of the styles.</summary>
+    /// <inheritdoc cref="Draw(ITextTarget, in Matrix3x2F64, Color)" path="/remarks" />
+    /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
+    /// <param name="position">The place of the top left corner of the layout.</param>
+    /// <param name="color">The color. Emoji and other glyphs that have colors of their own keep them.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+    public void Draw(ITextTarget target, PointF64 position, Color color) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y), color);
+
+    /// <summary>Draws the text with its lines below and through it, all in one color instead of those of the styles.</summary>
+    /// <remarks>
+    /// This is for a text whose color changes while its lines stay, such as the label of a button under the mouse: the layout can be drawn again as it
+    /// is. Inline boxes are not drawn: <see cref="InlineBoxes"/> says where they are.
+    /// </remarks>
+    /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
+    /// <param name="transform">The matrix from the space of the layout to the one of the target.</param>
+    /// <param name="color">The color. Emoji and other glyphs that have colors of their own keep them.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
+    public void Draw(ITextTarget target, in Matrix3x2F64 transform, Color color)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        foreach (ref readonly var run in Runs)
+        {
+            if (run.Glyphs is { } glyphs)
+            {
+                target.DrawGlyphs(glyphs, color, transform);
+            }
+        }
+        foreach (ref readonly var line in Decorations)
+        {
+            target.FillRect(line.Bounds, color, transform);
         }
     }
 
@@ -150,7 +182,7 @@ public sealed class TextLayout
             if (end == run.Range.End || (run.IsRightToLeft ? point.X >= left : point.X < left + width))
             {
                 var isFirstHalf = point.X < left + width / 2 != run.IsRightToLeft;
-                var position = isFirstHalf ? new TextPosition(start) : Normalize(new TextPosition(end, true));
+                var position = isFirstHalf ? new TextPosition(start) : Normalize(new TextPosition(end) { IsAfterPrevious = true });
                 var isInside = point.X >= left && point.X < left + width && point.Y >= line.Top && point.Y < line.Top + line.Height;
                 return new TextHit(position, new TextRange(start, end), isInside);
             }
@@ -161,13 +193,29 @@ public sealed class TextLayout
 
     /// <summary>Gets the place of a caret.</summary>
     /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
-    /// <returns>A rectangle with the height of the line and without a width.</returns>
+    /// <returns>
+    /// A rectangle with the height of the line and without a width, so there is nothing to fill. <see cref="GetCaret(TextPosition, double)"/> gives one
+    /// to draw.
+    /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">The index is not in the text or at its end.</exception>
-    public RectF64 GetCaret(TextPosition position)
+    public RectF64 GetCaret(TextPosition position) => GetCaret(position, 0);
+
+    /// <summary>Gets a caret to draw, as a rectangle to fill.</summary>
+    /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
+    /// <param name="width">The width of the caret.</param>
+    /// <returns>A rectangle with the height of the line, whose left side is at the place.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The index is not in the text or at its end, or <paramref name="width"/> is negative or not finite.
+    /// </exception>
+    public RectF64 GetCaret(TextPosition position, double width)
     {
         ThrowIfOutside(position.Index, nameof(position));
+        if (!(width >= 0 && double.IsFinite(width)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), width, "The width must be finite and not negative.");
+        }
         var (line, x) = Locate(position);
-        return new RectF64(x, LineArray[line].Top, x, LineArray[line].Top + LineArray[line].Height);
+        return RectF64.FromSize(x, LineArray[line].Top, width, LineArray[line].Height);
     }
 
     /// <summary>Gets the line that has a place in the text.</summary>
@@ -189,17 +237,41 @@ public sealed class TextLayout
     /// <exception cref="ArgumentOutOfRangeException">The range is not in the text.</exception>
     public RectF64[] GetSelection(TextRange range)
     {
+        Span<RectF64> few = stackalloc RectF64[16];
+        var count = GetSelection(range, few);
+        if (count <= few.Length)
+        {
+            return few[..count].ToArray();
+        }
+        var all = new RectF64[count];
+        GetSelection(range, all);
+        return all;
+    }
+
+    /// <summary>Gets the area of a selected text without an allocation. An empty range selects nothing, even inside a character.</summary>
+    /// <param name="range">The text. Its end can be before its start. A character that is in it in part counts as a whole.</param>
+    /// <param name="destination">
+    /// Where the rectangles are written, which are those of <see cref="GetSelection(TextRange)"/>. If it is too short, it gets the first ones.
+    /// </param>
+    /// <returns>
+    /// The number of rectangles of the area. It is larger than the length of <paramref name="destination"/> when that is too short: call the method
+    /// again with a longer one.
+    /// </returns>
+    /// <exception cref="ArgumentOutOfRangeException">The range is not in the text.</exception>
+    public int GetSelection(TextRange range, Span<RectF64> destination)
+    {
         ThrowIfOutside(range.Start, nameof(range));
         ThrowIfOutside(range.End, nameof(range));
         if (range.Start == range.End)
         {
-            return [];
+            return 0;
         }
-        var start = GetClusterStart(Math.Min(range.Start, range.End));
-        var end = Math.Max(range.Start, range.End);
-        end = GetClusterStart(end) == end ? end : GetClusterEnd(end);
+        range = range.Normalize();
+        var start = GetClusterStart(range.Start);
+        var end = GetClusterStart(range.End) == range.End ? range.End : GetClusterEnd(range.End);
 
-        var result = new UnsafeList<RectF64>();
+        var count = 0;
+        var last = default(RectF64);
         for (var i = FindLine(start); i < LineArray.Length && LineArray[i].Range.Start < end; i++)
         {
             ref readonly var line = ref LineArray[i];
@@ -207,30 +279,34 @@ public sealed class TextLayout
             var isOpen = false; // Whether the last rectangle can grow.
             foreach (ref readonly var run in RunArray.AsSpan(line.FirstRun, line.RunCount))
             {
-                var first = Math.Max(start, run.Range.Start);
-                var last = Math.Min(end, run.Range.End);
-                if (first >= last)
+                var runStart = Math.Max(start, run.Range.Start);
+                var runEnd = Math.Min(end, run.Range.End);
+                if (runStart >= runEnd)
                 {
                     isOpen = false;
                     continue;
                 }
 
-                var before = Sum(run.Range.Start, first);
-                var width = Sum(first, last);
+                var before = Sum(run.Range.Start, runStart);
+                var width = Sum(runStart, runEnd);
                 var left = run.IsRightToLeft ? run.Left + run.Width - before - width : run.Left + before;
-                if (isOpen && Math.Abs(result[result.Count - 1].Right - left) <= rounding)
+                if (isOpen && Math.Abs(last.Right - left) <= rounding)
                 {
-                    ref var previous = ref result[result.Count - 1];
-                    previous = new RectF64(previous.Left, previous.Top, left + width, previous.Bottom);
+                    last = new RectF64(last.Left, last.Top, left + width, last.Bottom);
                 }
                 else
                 {
-                    result.Add(RectF64.FromSize(left, line.Top, width, line.Height));
+                    last = RectF64.FromSize(left, line.Top, width, line.Height);
+                    count++;
+                }
+                if (count <= destination.Length)
+                {
+                    destination[count - 1] = last;
                 }
                 isOpen = true;
             }
         }
-        return result.ToArray();
+        return count;
     }
 
     /// <summary>Gets what a reader takes for one character: a letter with its accents, or an emoji of several parts.</summary>
@@ -259,31 +335,50 @@ public sealed class TextLayout
             return new TextRange(index, index);
         }
 
-        var properties = ArrayPool<CharacterProperties>.Shared.Rent(Text.Length);
-        var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(Text.Length + 1);
+        var paragraph = GetParagraph(index);
+        var properties = ArrayPool<CharacterProperties>.Shared.Rent(paragraph.Length);
+        var boundaries = ArrayPool<TextBoundaries>.Shared.Rent(paragraph.Length + 1);
         try
         {
-            var words = boundaries.AsSpan(0, Text.Length + 1);
+            var words = boundaries.AsSpan(0, paragraph.Length + 1);
             words.Clear();
-            UnicodeData.GetProperties(Text, properties);
-            WordBreaker.Find(properties.AsSpan(0, Text.Length), words);
-            var start = index;
-            while (start > 0 && (words[start] & TextBoundaries.Word) == 0)
+            UnicodeData.GetProperties(Text.AsSpan(paragraph.Start, paragraph.Length), properties);
+            WordBreaker.Find(properties.AsSpan(0, paragraph.Length), words);
+            var start = index - paragraph.Start;
+            var end = start + 1;
+            while ((words[start] & TextBoundaries.Word) == 0)
             {
                 start--;
             }
-            var end = index + 1;
-            while (end < Text.Length && (words[end] & TextBoundaries.Word) == 0)
+            while ((words[end] & TextBoundaries.Word) == 0)
             {
                 end++;
             }
-            return new TextRange(start, end);
+            return new TextRange(paragraph.Start + start, paragraph.Start + end);
         }
         finally
         {
             ArrayPool<CharacterProperties>.Shared.Return(properties);
             ArrayPool<TextBoundaries>.Shared.Return(boundaries);
         }
+    }
+
+    /// <summary>Gets the paragraph of a character, with its line break. A word is never in two paragraphs.</summary>
+    private TextRange GetParagraph(int index)
+    {
+        var start = index;
+        while (start > 0 && (!IsNewLine(Text[start - 1]) || (Text[start - 1] == '\r' && Text[start] == '\n')))
+        {
+            start--;
+        }
+        var end = index;
+        while (end < Text.Length && !IsNewLine(Text[end]))
+        {
+            end++;
+        }
+        return new TextRange(start, Math.Min(end + (Text.AsSpan(end).StartsWith("\r\n") ? 2 : 1), Text.Length));
+
+        static bool IsNewLine(char character) => WordBreaker.IsNewLine(UnicodeData.GetProperties(character).WordBreak);
     }
 
     private void ThrowIfOutside(int index, string name)

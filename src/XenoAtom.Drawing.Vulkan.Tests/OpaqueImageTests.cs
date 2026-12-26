@@ -26,7 +26,7 @@ public sealed class OpaqueImageTests
         ("Reduced without levels", static (recorder, image) => recorder.DrawImage(image, new(8, 8, 19, 15), new() { Filter = ImageFilter.Linear })),
         ("Nearest", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Filter = ImageFilter.Nearest })),
         ("Cubic", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Filter = ImageFilter.Cubic })),
-        ("In parts", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Center = new RectF64(8, 8, 24, 16) })),
+        ("In parts", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { NineSliceCenter = new RectF64(8, 8, 24, 16) })),
         ("Half transparent", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Opacity = 0.5f })),
         ("Pattern", static (recorder, image) => recorder.FillEllipse(new(2, 2, 60, 44), new ImagePattern(image) { TileX = ImageTile.Mirror, TileY = ImageTile.Repeat, Transform = Matrix3x2F64.CreateRotation(1) })),
         ("Pattern without tiles", static (recorder, image) => recorder.FillEllipse(new(2, 2, 60, 44), new ImagePattern(image) { TileX = ImageTile.None, TileY = ImageTile.None, Transform = Matrix3x2F64.CreateRotation(0.3) })),
@@ -78,7 +78,7 @@ public sealed class OpaqueImageTests
                 // Only this way leaves the bytes as they are.
                 var bitmap = new WritableBitmap(s_size, format, BitmapAlpha.Opaque);
                 var pixels = CreatePixels(random, s_size, format == BitmapFormat.RgbaF16Linear, alpha);
-                using (var writer = bitmap.Write())
+                using (var writer = bitmap.LockWrite())
                 {
                     for (var y = 0; y < s_size.Height; y++)
                     {
@@ -147,7 +147,7 @@ public sealed class OpaqueImageTests
         using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm);
         using var textureWithoutAlpha = CreateTexture(PixelFormat.R11_G11_B10_Float);
         using var opaqueView = device.CreateTextureView(new TextureViewDescription(texture) { Swizzle = TextureSwizzle.Opaque });
-        Check(0, new(texture, BitmapAlpha.Premultiplied));
+        Check(0, new(texture, BitmapAlpha.PremultipliedLinear));
         Check(0, new(textureWithoutAlpha, BitmapAlpha.Opaque));
         Check(0, new(opaqueView, BitmapAlpha.Opaque));
         Check(1, new(texture, BitmapAlpha.Opaque));

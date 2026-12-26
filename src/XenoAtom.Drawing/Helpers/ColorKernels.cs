@@ -77,7 +77,7 @@ internal static class ColorKernels
                 break;
         }
 
-        if (alpha == BitmapAlpha.Premultiplied)
+        if (alpha == BitmapAlpha.PremultipliedLinear)
         {
             foreach (ref var color in colors)
             {
@@ -95,7 +95,7 @@ internal static class ColorKernels
     {
         Debug.Assert(row.Length == colors.Length * format.BytesPerPixel);
         var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
-        if (alpha == BitmapAlpha.Premultiplied)
+        if (alpha == BitmapAlpha.PremultipliedLinear)
         {
             foreach (ref var color in colors)
             {
@@ -166,7 +166,7 @@ internal static class ColorKernels
     /// <param name="colors">The result, as many as there are pixels.</param>
     public static void ReadEncoded(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors)
     {
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.Premultiplied)
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.PremultipliedLinear)
         {
             Read(row, format, alpha, colors);
             foreach (ref var color in colors)
@@ -193,7 +193,7 @@ internal static class ColorKernels
     /// <param name="row">The pixels.</param>
     public static void WriteEncoded(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row)
     {
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.Premultiplied)
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.PremultipliedLinear)
         {
             foreach (ref var color in colors)
             {

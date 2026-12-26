@@ -55,7 +55,7 @@ internal sealed class ClipsPage : Page
         {
             for (var i = 0; i < 24; i++)
             {
-                var color = Color.FromOklch(0.72f, 0.17f, i * 15);
+                var color = Color.FromOklch(0.72, 0.17, i * 15);
                 recorder.FillEllipse(new RectF64(230 - 260 + i * 9, 340 - 260 + i * 9, 230 + 260 - i * 9, 340 + 260 - i * 9), color);
             }
         }
@@ -68,9 +68,9 @@ internal sealed class ClipsPage : Page
         var glass = new RoundedRectF64(new RectF64(480, 290, 700, 410), 18);
         using (recorder.ClipOut(glass))
         {
-            recorder.DrawShadow(glass, new Shadow { Color = Colors.MidnightBlue.WithAlpha(0.45f), Offset = new SizeF64(0, 6), Blur = 22 });
+            recorder.DrawShadow(glass, new Shadow { Color = Colors.MidnightBlue.WithAlpha(0.45), Offset = new SizeF64(0, 6), Blur = 22 });
         }
-        recorder.FillRoundedRect(glass, Colors.White.WithAlpha(0.6f));
+        recorder.FillRoundedRect(glass, Colors.White.WithAlpha(0.6));
         recorder.StrokeRoundedRect(glass, new Stroke(1.5), Colors.White);
     }
 

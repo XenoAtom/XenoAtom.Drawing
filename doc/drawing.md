@@ -64,9 +64,9 @@ using (recorder.Clip(new RectF64(0, 40, 300, 600)))
 ```csharp
 using (recorder.ClipOut(card))
 {
-    recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.2f), Blur = 12 });
+    recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.2), Blur = 12 });
 }
-recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8f));
+recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 ```
 
 - Clips can be in each other, and then all of them count. A clip can have a matrix too, and a path has a `FillRule`.
@@ -98,7 +98,7 @@ var size = new Size32(640, 480);
 void DrawFrame(PictureRecorder recorder)
 {
     history.Update(recorder, options);
-    if (history.GetArea(size, age: 1).IsEmpty)
+    if (!history.HasChanges(size))
     {
         return; // The window already shows this
     }
@@ -107,7 +107,7 @@ void DrawFrame(PictureRecorder recorder)
 }
 ```
 
-`GetArea` gives a `PixelArea`: a few rectangles that do not overlap, or `PixelArea.Everything`. The images of a window are shown in turns, so its second argument says how many frames ago an image was shown. The area then has the changes of all frames since.
+`HasChanges` says whether the frame differs from the last one. Call it before you draw, not between drawing and `EndFrame`. `GetArea` says where the frame differs, as a `PixelArea`: a few rectangles that do not overlap, or `PixelArea.Everything`. The images of a window are shown in turns, so its second argument says how many frames ago an image was shown. The area then has the changes of all frames since.
 
 - **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first. If each of them had its own call, the second one would be compared with the first, and pixels would be missing.
 - **What stays the same must be the same object:** a `Picture`, a `GeometryPath`, a `GlyphRun`, a gradient or an image. For another object with the same content, its pixels count as changed. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.

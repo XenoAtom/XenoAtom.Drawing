@@ -21,7 +21,7 @@ internal static class ImageStudy
 
     private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
     [
-        (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied),
+        (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight),
     ];
 
@@ -224,7 +224,7 @@ internal static class ImageStudy
                 for (var y = 0; y < bitmap.Height; y++)
                 {
                     ColorKernels.Read(bitmap.GetRow(y), bitmap.Format, bitmap.Alpha, colors);
-                    ColorKernels.Write(colors, format, bitmap.Alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.Premultiplied, pixels.Slice(y * stride, stride));
+                    ColorKernels.Write(colors, format, bitmap.Alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear, pixels.Slice(y * stride, stride));
                 }
             }
         }

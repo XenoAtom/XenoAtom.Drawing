@@ -62,6 +62,9 @@ internal sealed class StrokeLists
     /// <summary>What cuts the contours into dashes.</summary>
     public DashWalker Dashes;
 
+    /// <summary>The last segment that the view hides, if it is a curve. What comes after it can need its end for a join.</summary>
+    public StrokeCurve HiddenCurve;
+
     /// <summary>Gets lists. A sink can draw a stroke itself, so the thread does not have them any more until <see cref="Return"/>.</summary>
     public static StrokeLists Rent()
     {

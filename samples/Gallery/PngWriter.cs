@@ -22,15 +22,9 @@ internal sealed class PngWriter : IDisposable
         _manager = GraphicsManager.Create(new GraphicsManagerOptions(debug: isChecked) { SynchronizationValidation = isChecked, DebugLog = Log });
         _device = _manager.GetBestAdapter().CreateDevice();
         _renderer = new VulkanRenderer(_device);
-        if (isChecked && !_manager.EnabledInstanceExtensions.Contains("VK_EXT_layer_settings"))
-        {
-            // The extension comes with the layer, except with an old one. Nothing else says that it is missing
-            Console.Error.WriteLine("The validation layer is not installed, or too old to check the synchronization.");
-            HasFailed = true;
-        }
     }
 
-    /// <summary>Gets whether the validation layer had something to say, or is missing.</summary>
+    /// <summary>Gets whether the validation layer had something to say, is missing, or is too old to check the synchronization.</summary>
     public bool HasFailed { get; private set; }
 
     public void Save(Page page, string path)

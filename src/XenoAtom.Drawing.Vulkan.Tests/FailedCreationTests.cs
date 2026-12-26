@@ -82,6 +82,28 @@ public sealed class FailedCreationTests
         }
     }
 
+    [TestMethod]
+    public void ATrimThatFails_LeavesNothing_AndTheNextFrameIsRight()
+    {
+        using var creations = new Creations(isLost: false);
+        var picture = CreatePicture(Content.Paths, null);
+        var count = 0;
+        var hasFailed = true;
+        while (hasFailed)
+        {
+            using (var renderer = new VulkanRenderer(creations.Device))
+            {
+                var expected = renderer.RenderToBitmap(picture, Width, Height, s_options);
+                hasFailed = creations.Fail(count, renderer.Trim);
+                CollectionAssert.AreEqual(expected.Pixels.ToArray(), renderer.RenderToBitmap(picture, Width, Height, s_options).Pixels.ToArray(), $"Creation {count}");
+            }
+            Assert.AreEqual("", creations.TakeAlive(), $"Creation {count}");
+            count++;
+        }
+        Assert.AreEqual(3, count); // The buffer of the edges, the atlas, and nothing else
+        GpuDevice.CheckMessages();
+    }
+
     private static Picture CreatePicture(Content content, TextureImage? texture)
     {
         var recorder = new PictureRecorder();

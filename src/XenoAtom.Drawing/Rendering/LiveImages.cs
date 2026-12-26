@@ -139,7 +139,7 @@ internal sealed class LiveImages
         public LiveImage(WritableBitmap bitmap)
         {
             _pixels = GC.AllocateUninitializedArray<byte>(bitmap.Height * bitmap.Stride);
-            using (var reader = bitmap.Read())
+            using (var reader = bitmap.LockRead())
             {
                 reader.Pixels.CopyTo(_pixels);
                 _revision = reader.Revision;
@@ -158,7 +158,7 @@ internal sealed class LiveImages
             {
                 return;
             }
-            using (var reader = bitmap.Read())
+            using (var reader = bitmap.LockRead())
             {
                 var changes = reader.GetChangesSince(_revision);
                 var size = bitmap.Format.BytesPerPixel;

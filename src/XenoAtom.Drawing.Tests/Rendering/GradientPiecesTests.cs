@@ -76,7 +76,7 @@ public sealed class GradientPiecesTests
     {
         // Two colors in the numbers of the target, and Oklab in light with the same alpha or a color that only fades, are exact with one.
         Check(1, false, ColorInterpolation.Linear, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
-        Check(1, true, ColorInterpolation.Srgb, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
+        Check(1, true, ColorInterpolation.EncodedSrgb, new(0, Colors.Red), new(1, Colors.Blue.WithAlpha(0.2f)));
         Check(1, false, ColorInterpolation.Oklab, new(0, Colors.Red), new(1, Colors.Blue));
         Check(1, false, ColorInterpolation.Oklab, new(0, Colors.Red.WithAlpha(0.3f)), new(1, Colors.Blue.WithAlpha(0.3f)));
         foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
@@ -234,11 +234,11 @@ public sealed class GradientPiecesTests
             double l = Cube(x + 0.39633778 * y + 0.21580376 * z), m = Cube(x - 0.10556135 * y - 0.06385417 * z), s = Cube(x - 0.08948418 * y - 1.2914855 * z);
             (x, y, z) = (4.0767416 * l - 3.3077116 * m + 0.23096990 * s, -1.2684380 * l + 2.6097574 * m - 0.34131938 * s, -0.0041960761 * l - 0.70341861 * m + 1.7076147 * s);
         }
-        else if (gradient.Interpolation == ColorInterpolation.Srgb && !isEncoded)
+        else if (gradient.Interpolation == ColorInterpolation.EncodedSrgb && !isEncoded)
         {
             (x, y, z) = (Decode(x), Decode(y), Decode(z));
         }
-        if (isEncoded && gradient.Interpolation != ColorInterpolation.Srgb)
+        if (isEncoded && gradient.Interpolation != ColorInterpolation.EncodedSrgb)
         {
             (x, y, z) = (Encode(x), Encode(y), Encode(z));
         }

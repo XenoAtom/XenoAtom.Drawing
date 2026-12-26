@@ -251,6 +251,17 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void GlyphColors_AreEqualIfTheyAlwaysGiveTheSame()
+    {
+        Assert.AreEqual(new GlyphColor(s_red), new GlyphColor(s_red));
+        Assert.AreEqual(new GlyphColor(s_red).GetHashCode(), new GlyphColor(s_red).GetHashCode());
+        Assert.IsTrue(GlyphColor.FromText(0.5f) == GlyphColor.FromText(0.5f));
+        Assert.IsTrue(GlyphColor.FromText(0.5f) != GlyphColor.FromText(1));
+        Assert.IsTrue(new GlyphColor(s_red) != new GlyphColor(s_blue));
+        Assert.AreNotEqual(new GlyphColor(Colors.Black), GlyphColor.FromText(1)); // Equal only for a black text.
+    }
+
+    [TestMethod]
     public void RadialGradient_DoesNotPaintTheTangentOrTheTip()
     {
         var painter = new ReferenceGlyphPainter(new(0, 0, 2, 2), Matrix3x2F64.Identity, s_text);

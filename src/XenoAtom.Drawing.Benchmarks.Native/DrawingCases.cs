@@ -36,7 +36,7 @@ internal static class DrawingCases
         yield return ("Color from Oklab", () => FromOklab(colors, result));
         yield return ("Color to Oklab", () => ToOklab(colors));
         yield return ("Color from sRGB float", () => FromSrgbF32(colors, result));
-        foreach (var interpolation in (ColorInterpolation[])[ColorInterpolation.Linear, ColorInterpolation.Srgb, ColorInterpolation.Oklab])
+        foreach (var interpolation in (ColorInterpolation[])[ColorInterpolation.Linear, ColorInterpolation.EncodedSrgb, ColorInterpolation.Oklab])
         {
             yield return ($"Lerp {interpolation}", () => Lerp(colors, result, interpolation));
         }
@@ -49,7 +49,7 @@ internal static class DrawingCases
         yield return ("Bitmap to linear", () => straight.ConvertTo(BitmapFormat.RgbaF16Linear).Size.Width);
         yield return ("Bitmap to sRGB", () => linear.ConvertTo(BitmapFormat.Rgba8Srgb).Size.Width);
         yield return ("Bitmap to BGRA", () => straight.ConvertTo(BitmapFormat.Bgra8Srgb).Size.Width);
-        yield return ("Bitmap premultiply", () => straight.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied).Size.Width);
+        yield return ("Bitmap premultiply", () => straight.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear).Size.Width);
 
         byte[] jpeg = photo.Encode(JpegEncodeOptions.Default), photoPng = photo.Encode(PngEncodeOptions.Default), windowPng = window.Encode(PngEncodeOptions.Default);
         yield return ("Encode JPEG", () => photo.Encode(JpegEncodeOptions.Default).Length);

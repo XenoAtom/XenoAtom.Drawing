@@ -35,26 +35,26 @@ internal sealed class BackdropsPage : Page
             {
                 var x = 164 + i % 3 * 236 + 110 * Math.Sin(seconds * 0.9 + i * 1.7);
                 var y = 172 + i / 3 * 188 + 76 * Math.Cos(seconds * 0.7 + i * 2.3);
-                recorder.FillEllipse(RectF64.FromSize(x - 34, y - 34, 68, 68), Color.FromOklch(0.78f, 0.17f, 20 + i * 60));
+                recorder.FillEllipse(RectF64.FromSize(x - 34, y - 34, 68, 68), Color.FromOklch(0.78, 0.17, 20 + i * 60));
             }
 
-            DrawPane(recorder, GetPane(0), new Backdrop { Blur = 8 }, Colors.White.WithAlpha(0.3f));
-            DrawPane(recorder, GetPane(1), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) }, Colors.White.WithAlpha(0.45f));
-            DrawPane(recorder, GetPane(2), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateBrightness(0.3f) }, Colors.Black.WithAlpha(0.2f));
-            DrawPane(recorder, GetPane(3), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }, Colors.Black.WithAlpha(0.25f));
+            DrawPane(recorder, GetPane(0), new Backdrop { Blur = 8 }, Colors.White.WithAlpha(0.3));
+            DrawPane(recorder, GetPane(1), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8) }, Colors.White.WithAlpha(0.45));
+            DrawPane(recorder, GetPane(2), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateBrightness(0.3) }, Colors.Black.WithAlpha(0.2));
+            DrawPane(recorder, GetPane(3), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }, Colors.Black.WithAlpha(0.25));
 
             // The clip gives the backdrop its shape
             var bubble = GetPane(4);
             using (recorder.Clip(_bubble, Matrix3x2F64.CreateTranslation(bubble.Left, bubble.Top)))
             {
                 recorder.DrawBackdrop(bubble, new Backdrop { Blur = 24 });
-                recorder.FillRect(bubble, Colors.White.WithAlpha(0.45f));
+                recorder.FillRect(bubble, Colors.White.WithAlpha(0.45));
             }
 
             // The second pane also blurs the edge of the first one
             var pane = GetPane(5);
-            DrawPane(recorder, new RectF64(pane.Left, pane.Top, pane.Right - 48, pane.Bottom - 40), new Backdrop { Blur = 12 }, Colors.White.WithAlpha(0.35f));
-            DrawPane(recorder, new RectF64(pane.Left + 48, pane.Top + 40, pane.Right, pane.Bottom), new Backdrop { Blur = 12 }, Colors.White.WithAlpha(0.35f));
+            DrawPane(recorder, new RectF64(pane.Left, pane.Top, pane.Right - 48, pane.Bottom - 40), new Backdrop { Blur = 12 }, Colors.White.WithAlpha(0.35));
+            DrawPane(recorder, new RectF64(pane.Left + 48, pane.Top + 40, pane.Right, pane.Bottom), new Backdrop { Blur = 12 }, Colors.White.WithAlpha(0.35));
 
             for (var i = 0; i < _texts.Length; i++)
             {
@@ -69,7 +69,7 @@ internal sealed class BackdropsPage : Page
         var pane = new RoundedRectF64(rect, 18);
         recorder.DrawBackdrop(pane, backdrop);
         recorder.FillRoundedRect(pane, color);
-        recorder.StrokeRoundedRect(pane.Deflate(0.5), new Stroke(1), Colors.White.WithAlpha(0.5f)); // The light on the edge of the glass
+        recorder.StrokeRoundedRect(pane.Deflate(0.5), new Stroke(1), Colors.White.WithAlpha(0.5)); // The light on the edge of the glass
     }
 
     private static RectF64 GetPane(int index) => RectF64.FromSize(60 + index % 3 * 236, 92 + index / 3 * 188, 208, 160);

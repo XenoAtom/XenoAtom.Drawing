@@ -37,7 +37,7 @@ internal static class ColorReference
                 color = [ReadHalf(pixel), ReadHalf(pixel[2..]), ReadHalf(pixel[4..]), ReadHalf(pixel[6..])];
                 break;
         }
-        if (bitmap.Alpha == BitmapAlpha.Premultiplied)
+        if (bitmap.Alpha == BitmapAlpha.PremultipliedLinear)
         {
             var alpha = color[3];
             color = alpha == 0 ? [0, 0, 0, 0] : [color[0] / alpha, color[1] / alpha, color[2] / alpha, alpha];
@@ -57,7 +57,7 @@ internal static class ColorReference
     public static void AssertNearest(ReadOnlySpan<double> color, Bitmap bitmap, int x, int y, string message, double tolerance = 0.005)
     {
         var (red, green, blue, alpha) = (color[0], color[1], color[2], bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color[3]);
-        if (bitmap.Alpha == BitmapAlpha.Premultiplied)
+        if (bitmap.Alpha == BitmapAlpha.PremultipliedLinear)
         {
             (red, green, blue) = (red * alpha, green * alpha, blue * alpha);
         }

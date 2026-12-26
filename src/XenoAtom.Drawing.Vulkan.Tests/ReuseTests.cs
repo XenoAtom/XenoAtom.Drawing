@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -105,6 +106,7 @@ public sealed class ReuseTests
         target.Commands.Begin();
         Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
         Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        Assert.ThrowsExactly<ObjectDisposedException>(renderer.Trim);
         target.Commands.End();
     }
 
@@ -291,7 +293,7 @@ public sealed class ReuseTests
                 }
                 for (var i = 0; i < 6; i++)
                 {
-                    using var layer = recorder.Layer(new LayerOptions { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), Color = i % 2 == 0 ? Colors.Black : null, BlendMode = modes[i % 2] });
+                    using var layer = recorder.Layer(new LayerOptions { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), TintColor = i % 2 == 0 ? Colors.Black : null, BlendMode = modes[i % 2] });
                     recorder.Fill(s_paths[i], Colors.Teal, matrix);
                     recorder.DrawBackdrop(new(new RectF64(i * 9, 20, i * 9 + 40, 80), 5), new Backdrop { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f) }, matrix);
                 }
@@ -317,6 +319,81 @@ public sealed class ReuseTests
 
         static GlyphRun CreateGlyphs(double size)
             => new(s_font, size, [.. Enumerable.Range(0, s_paths.Length).Select(i => (uint)i)], [.. Enumerable.Range(0, s_paths.Length).Select(i => new PointF64(i * 4.3, 90))]);
+    }
+
+    [TestMethod]
+    public void MemoryOfAHugeFrame_IsGivenBack()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        var random = new RandomNumbers(8);
+        var pictures = Enumerable.Range(0, 4).Select(i => CreatePicture(random, i)).ToArray();
+        var expected = pictures.Select(picture => DrawAlone(target, picture)).ToArray();
+        DrawFrames(2 * ListUse.FrameCount);
+        var (heap, edgeCapacity) = (GC.GetTotalMemory(forceFullCollection: true), renderer.EdgeCapacity);
+
+        var huge = CreateHugePicture(100_000, 2000);
+        target.Draw(commands => renderer.Render(commands, target.Framebuffer, huge, default));
+        huge = null;
+        var (hugeHeap, hugeEdges, hugeMemory) = (GC.GetTotalMemory(forceFullCollection: true), renderer.EdgeCapacity, GetGpuMemory());
+        Assert.IsGreaterThan(heap + 10 * ListUse.LargeSize, hugeHeap);
+        Assert.IsGreaterThan(8 * edgeCapacity, hugeEdges);
+
+        DrawFrames(4 * ListUse.FrameCount);
+        Assert.IsLessThan(heap + ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+        Assert.IsLessThanOrEqualTo(2 * edgeCapacity, renderer.EdgeCapacity);
+        Assert.IsLessThan(hugeMemory - hugeEdges * (long)Unsafe.SizeOf<TileEdge>() / 2, GetGpuMemory());
+
+        void DrawFrames(int count)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                var i = frame % pictures.Length;
+                CheckSame(expected[i], target.Draw(commands => renderer.Render(commands, target.Framebuffer, pictures[i], default)), $"Frame {frame}");
+            }
+        }
+
+        static long GetGpuMemory() => (long)GpuTarget.Device.GetMemoryStatistics().UsedBytes;
+    }
+
+    [TestMethod]
+    public void HugeFramesInEachSecond_AllocateNothing()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var small = CreateHugePicture(10, 0);
+        var huge = CreateHugePicture(20_000, 0);
+        var commands = target.Commands;
+        DrawFrames(3 * ListUse.FrameCount);
+        Assert.AreEqual(0, DrawFrames(5 * ListUse.FrameCount));
+        GpuDevice.CheckMessages();
+
+        long DrawFrames(int count)
+        {
+            var start = GC.GetAllocatedBytesForCurrentThread();
+            for (var frame = 0; frame < count; frame++)
+            {
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                renderer.Render(commands, target.Framebuffer, frame % 60 == 0 ? huge : small, default);
+                commands.End();
+                GpuTarget.Device.Submit(commands).Wait();
+            }
+            return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    private static Picture CreateHugePicture(int ellipses, int paths)
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < ellipses; i++)
+        {
+            recorder.FillEllipse(new RectF64(i % Width, i / Width % Height, i % Width + 3, i / Width % Height + 3), i % 2 == 0 ? Colors.Teal : Colors.Red);
+        }
+        for (var i = 0; i < paths; i++)
+        {
+            recorder.Fill(s_paths[i % s_paths.Length], Colors.Teal, Matrix3x2F64.CreateScale(0.5 + i * 0.0002)); // Each has its own tiles
+        }
+        return recorder.Finish();
     }
 
     // Keeps all threads of the thread pool busy until it is disposed: the pool starts others too slowly to get through all of these.

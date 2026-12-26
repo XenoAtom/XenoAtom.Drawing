@@ -43,9 +43,14 @@ internal struct DashWalker
     private bool _isDrawing;
     private SizeF64 _tangent;
 
-    // Whether segments are hidden that the walker only measured, and the direction at the end of the last one.
+    // Whether segments are hidden that the walker only measured, the last one of them, and the direction before it. If it is a curve, the lists
+    // have it.
     private bool _isBehind;
-    private SizeF64 _hiddenTangent;
+    private bool _isBehindCurve;
+    private PointF64 _hiddenStart;
+    private PointF64 _hiddenEnd;
+    private double _hiddenPosition;
+    private SizeF64 _hiddenBefore;
 
     // The first dash of a closed contour is drawn last, because the last one can continue into it.
     private bool _isWaiting;
@@ -149,7 +154,7 @@ internal struct DashWalker
         _firstEnd = _isWaiting ? _end : -1;
 
         AddSegments(verbs, points, space, ref outline, ref sink);
-        CatchUp(space.Before.Transform(points[0]), ref outline);
+        CatchUp(ref outline);
         if (_isWaiting)
         {
             // The first dash is longer than the contour.
@@ -249,8 +254,9 @@ internal struct DashWalker
         return true;
     }
 
-    // Goes over the hidden segments before a point. A dash that started there goes on.
-    private void CatchUp(PointF64 point, ref StrokeOutline outline)
+    // Goes over the hidden segments. A dash that started there goes on.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void CatchUp(ref StrokeOutline outline)
     {
         if (_isBehind)
         {
@@ -258,8 +264,36 @@ internal struct DashWalker
             TrySkipTo(_position - Math.Min(_shortest, _sum * _scale), out _);
             if (IsDash && !_isWaiting)
             {
-                outline.BeginHidden(point, _hiddenTangent);
+                BeginBehind(ref outline);
                 _isDrawing = true;
+            }
+        }
+    }
+
+    // Starts with what the dash has of the last hidden segment, because a join with it can be next.
+    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private readonly void BeginBehind(ref StrokeOutline outline)
+    {
+        var segment = new StrokeSegment { Start = _hiddenStart, End = _hiddenEnd, IsCurve = _isBehindCurve, Curve = _isBehindCurve ? _lists.HiddenCurve : default };
+        var start = _index > 0 ? GetEnd(_pattern, _index - 1) : GetEnd(_pattern - 1, Ends.Length - 1);
+        var t = 0.0;
+        if (start > _hiddenPosition)
+        {
+            Span<(double End, double Length)> parts = stackalloc (double, double)[StrokeCurve.MaxPartCount];
+            t = Math.Clamp(new StrokeRuler(in segment, _accuracy, parts).GetParameter(start - _hiddenPosition), 0, 1);
+        }
+        var isOlder = _hiddenPosition > 0 && start < _hiddenPosition - _shortest;
+        outline.BeginHidden(segment.GetPoint(t), isOlder ? StrokeSpace.Normalize(_hiddenBefore) : segment.GetTangent(t));
+        if (t < 1)
+        {
+            if (segment.IsCurve)
+            {
+                outline.AddCurve(segment.Curve.GetPart(t, 1));
+            }
+            else
+            {
+                outline.AddLine(segment.End, t > 0);
             }
         }
     }
@@ -304,7 +338,7 @@ internal struct DashWalker
             ref readonly var segment = ref segments.Current;
             if (isLimited && !_isDrawing && !segment.IsCurve && _lists.View.IsHidden(segment.Start, segment.End))
             {
-                SkipLine(segment.End - segment.Start);
+                SkipLine(segment);
                 continue;
             }
             AddSegment(segment, space, ref outline, ref sink);
@@ -312,14 +346,29 @@ internal struct DashWalker
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void SkipLine(SizeF64 way)
+    private void SkipLine(in StrokeSegment line)
     {
-        var length = StrokeRuler.LengthOf(way);
+        var length = StrokeRuler.LengthOf(line.End - line.Start);
         if (length > 0)
         {
-            _isBehind = true;
-            _hiddenTangent = StrokeSpace.Normalize(way);
+            SetBehind(line);
             _position += length;
+        }
+    }
+
+    // The walker is behind a hidden segment that starts at its position.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void SetBehind(in StrokeSegment segment)
+    {
+        _hiddenBefore = _isBehindCurve ? _lists.HiddenCurve.EndTangent : _hiddenEnd - _hiddenStart;
+        _isBehind = true;
+        _isBehindCurve = segment.IsCurve;
+        _hiddenStart = segment.Start;
+        _hiddenEnd = segment.End;
+        _hiddenPosition = _position;
+        if (segment.IsCurve)
+        {
+            _lists.HiddenCurve = segment.Curve;
         }
     }
 
@@ -350,11 +399,10 @@ internal struct DashWalker
                 }
                 if (hiddenEnd >= 1)
                 {
-                    _isBehind = true;
-                    _hiddenTangent = segment.IsCurve ? segment.Curve.EndTangent : segment.GetTangent(1);
+                    SetBehind(segment);
                     break;
                 }
-                CatchUp(segment.Start, ref outline);
+                CatchUp(ref outline);
 
                 // A little less far than possible, because of rounding errors. A large tolerance can be millions of patterns: one is enough.
                 if (hiddenEnd > t0 && !_isDrawing && TrySkipTo(_position + ruler.GetDistance(hiddenEnd) - Math.Min(_tolerance, _sum * _scale), out var start))

@@ -26,7 +26,7 @@ public sealed class ImageRenderingTests
 
     private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
     [
-        (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied),
+        (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight),
     ];
 
@@ -102,7 +102,7 @@ public sealed class ImageRenderingTests
             Check(0, 1, recorder => recorder.FillEllipse(s_all, new ImagePattern(image) { Filter = filter, Transform = Matrix3x2F64.CreateTranslation(0.25, 0) }));
 
             // Of nine parts, only the corners have their size.
-            Check(4, 9, recorder => recorder.DrawImage(image, RectF64.FromSize(10, 12, 100, 90), options with { Center = new(10, 10, 20, 20) }));
+            Check(4, 9, recorder => recorder.DrawImage(image, RectF64.FromSize(10, 12, 100, 90), options with { NineSliceCenter = new(10, 10, 20, 20) }));
         }
 
         void Check(int count, int total, Action<PictureRecorder> draw)
@@ -247,11 +247,11 @@ public sealed class ImageRenderingTests
             var (left, top) = (i % 5 == 0 ? source.Left : random.Next(source.Left, source.Right - 1), i % 7 == 0 ? source.Top : random.Next(source.Top, source.Bottom - 1));
             var (right, bottom) = (i % 6 == 0 ? source.Right : random.Next(left + 0.5, source.Right), i % 8 == 0 ? source.Bottom : random.Next(top + 0.5, source.Bottom));
             var destination = RectF64.FromSize(random.NextInt(20), random.NextInt(20), i % 3 == 0 ? random.Next(3, 30) : random.Next(60, 130), i % 9 == 0 ? random.Next(3, 20) : random.Next(40, 90));
-            var options = new ImageOptions { Source = source, Center = new(left, top, right, bottom), Scale = random.Next(0.5, 3), Filter = (ImageFilter)(i / 2 % 4) };
+            var options = new ImageOptions { Source = source, NineSliceCenter = new(left, top, right, bottom), NineSlicePixelsPerUnit = random.Next(0.5, 3), Filter = (ImageFilter)(i / 2 % 4) };
             var matrix = CreateMatrix(random, i % 3);
 
             // The corners keep their proportions.
-            var scale = Math.Max(options.Scale, Math.Max((source.Width - (right - left)) / destination.Width, (source.Height - (bottom - top)) / destination.Height));
+            var scale = Math.Max(options.NineSlicePixelsPerUnit, Math.Max((source.Width - (right - left)) / destination.Width, (source.Height - (bottom - top)) / destination.Height));
             double[] columns = [destination.Left, destination.Left + (left - source.Left) / scale, destination.Right - (source.Right - right) / scale, destination.Right];
             double[] rows = [destination.Top, destination.Top + (top - source.Top) / scale, destination.Bottom - (source.Bottom - bottom) / scale, destination.Bottom];
             double[] sourceColumns = [source.Left, left, right, source.Right], sourceRows = [source.Top, top, bottom, source.Bottom];
@@ -265,7 +265,7 @@ public sealed class ImageRenderingTests
                 var part = parts[row * 3 + column] ??= GetReader(painter, image, new(sourceColumns[column], sourceRows[row], sourceColumns[column + 1], sourceRows[row + 1]),
                     new(columns[column], rows[row], columns[column + 1], rows[row + 1]), options.Filter, matrix);
                 return part(place);
-            }, 1, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {options.Center} into {destination}");
+            }, 1, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {options.NineSliceCenter} into {destination}");
         }
         GpuDevice.CheckMessages();
 
@@ -328,7 +328,7 @@ public sealed class ImageRenderingTests
         var opaque = CreateImage(1, new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var other = CreateImage(1, new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         Assert.AreEqual((1, 0), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60))));
-        Assert.AreEqual((1, 0), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60), new() { Center = new(10, 10, 20, 20) })));
+        Assert.AreEqual((1, 0), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60), new() { NineSliceCenter = new(10, 10, 20, 20) })));
         Assert.AreEqual((1, 0), Count(recorder => recorder.FillRect(new(10, 10, 60, 60), new ImagePattern(opaque) { TileX = ImageTile.Repeat })));
         Assert.AreEqual((0, 1), Count(recorder => recorder.DrawImage(opaque, new(10, 10, 60, 60), new() { Opacity = 0.5f })));
         Assert.AreEqual((0, 1), Count(recorder => recorder.DrawImage(other, new(10, 10, 60, 60))));
@@ -366,7 +366,7 @@ public sealed class ImageRenderingTests
                     recorder.FillEllipse(rect, new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror });
                     break;
                 case 2:
-                    recorder.DrawImage(image, rect, new() { Center = new(3, 3, 20, 6) });
+                    recorder.DrawImage(image, rect, new() { NineSliceCenter = new(3, 3, 20, 6) });
                     break;
                 case 3:
                     recorder.Fill(new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).Close().Build(), new ImagePattern(image));
@@ -478,7 +478,7 @@ public sealed class ImageRenderingTests
                 {
                     recorder.DrawImage(image, rect, new()
                     {
-                        Source = random.NextInt(2) == 0 ? null : CreateRect(), Center = random.NextInt(2) == 0 ? null : CreateRect(), Scale = random.NextInt(2) == 0 ? 1 : random.NextAny(),
+                        Source = random.NextInt(2) == 0 ? null : CreateRect(), NineSliceCenter = random.NextInt(2) == 0 ? null : CreateRect(), NineSlicePixelsPerUnit = random.NextInt(2) == 0 ? 1 : random.NextAny(),
                         Filter = (ImageFilter)(random.NextInt(8) - 1), Opacity = random.NextInt(2) == 0 ? 1 : (float)random.NextAny(),
                     }, matrix);
                 }
@@ -506,7 +506,7 @@ public sealed class ImageRenderingTests
         var waiting = new List<(CommandBuffer Commands, byte Value)>();
         for (byte frame = 1; frame <= 5; frame++)
         {
-            using (var writer = bitmap.Write())
+            using (var writer = bitmap.LockWrite())
             {
                 for (var y = 0; y < Height; y++)
                 {
@@ -537,7 +537,7 @@ public sealed class ImageRenderingTests
         var first = CreateImage(1, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
         var next = CreateImage(2, new(3, 3), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
         var recorder = new PictureRecorder();
-        recorder.DrawImage(first, s_all, new() { Center = new(1, 1, 2, 2) });
+        recorder.DrawImage(first, s_all, new() { NineSliceCenter = new(1, 1, 2, 2) });
         recorder.DrawImage(next, s_all);
         var picture = recorder.Finish();
         recorder.Draw(picture);
@@ -613,7 +613,7 @@ public sealed class ImageRenderingTests
         static void FailWithAnImageThatIsLost(GpuTarget target, VulkanRenderer renderer, WritableBitmap live)
         {
             var picture = CreatePicture(live, CreateImage(3, new(50, 40), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
-            using var writer = live.Write();
+            using var writer = live.LockWrite();
             target.Commands.Begin();
             Assert.ThrowsExactly<InvalidOperationException>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
             target.Commands.End();
@@ -649,7 +649,7 @@ public sealed class ImageRenderingTests
             var start = GC.GetAllocatedBytesForCurrentThread();
             for (var frame = 0; frame < count; frame++)
             {
-                using (var writer = live.Write(new(frame, frame, frame + 9, frame + 7)))
+                using (var writer = live.LockWrite(new(frame, frame, frame + 9, frame + 7)))
                 {
                     writer.GetRow(0).Fill((byte)frame);
                 }
@@ -658,7 +658,7 @@ public sealed class ImageRenderingTests
                 for (var i = 0; i < images.Length; i++)
                 {
                     recorder.DrawImage(images[i], new(i * 10, frame % 50, i * 10 + 40, 100));
-                    recorder.DrawImage(images[i], new(i * 10, 50, i * 10 + 30, 100), new() { Center = new(10, 10, 20, 20) });
+                    recorder.DrawImage(images[i], new(i * 10, 50, i * 10 + 30, 100), new() { NineSliceCenter = new(10, 10, 20, 20) });
                     recorder.FillEllipse(new(i * 10, 50, i * 10 + 30, 100), paints[i]);
                 }
                 commands.Begin(CommandBufferBeginFlags.OneTime);

@@ -115,9 +115,9 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
-    public void PartOfALargePath_HasItsTilesWhereTheWholeHasThem()
+    public void PartOfALargePath_HasThePixelsOfTheWhole()
     {
-        // Edges are cut and rounded at the borders of the tiles. So what is visible first must not decide where they are.
+        // What is visible first decides for which part there are tiles. It must not change their coverage.
         var random = new RandomNumbers(3);
         var parts = 0;
         for (var i = 0; i < 40; i++)
@@ -125,15 +125,57 @@ public sealed class TileCacheTests
             var path = CreatePath(i);
             var matrix = Matrix3x2F64.CreateScale(random.Next(5, 12)) * Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateTranslation(random.Next(-500, 500), random.Next(-500, 500));
             var whole = new TilePlacement(path.Bounds, null, matrix, new(-10_000, -10_000, 10_000, 10_000));
+            Assert.AreEqual(whole.Bounds, whole.GetRegion());
+            var expected = GetCoverage(whole, whole.Bounds);
             var bounds = whole.Bounds.Offset(new(whole.X, whole.Y));
             for (var j = 0; j < 10; j++)
             {
                 var (left, top) = (bounds.Left + random.NextInt(bounds.Width), bounds.Top + random.NextInt(bounds.Height));
                 var part = new TilePlacement(path.Bounds, null, matrix, Rect32.FromSize(left, top, 20 + random.NextInt(300), 20 + random.NextInt(300)));
-                var region = part.GetRegion();
-                Assert.IsTrue(region.Contains(part.Visible) && part.Bounds.Contains(region));
-                Assert.AreEqual((0, 0), ((region.Left - part.Bounds.Left) % TileBuilder.TileSize, (region.Top - part.Bounds.Top) % TileBuilder.TileSize), $"Path {i}, visible {part.Visible}, region {region}");
-                parts += region == part.Bounds ? 0 : 1;
+                Assert.IsTrue(part.GetRegion().Contains(part.Visible));
+                parts += part.GetRegion() == part.Bounds ? 0 : 1;
+                var actual = GetCoverage(part, part.Visible);
+                for (var y = 0; y < part.Visible.Height; y++)
+                {
+                    for (var x = 0; x < part.Visible.Width; x++)
+                    {
+                        var (column, row) = (x + part.Visible.Left - whole.Bounds.Left, y + part.Visible.Top - whole.Bounds.Top);
+                        Assert.AreEqual(expected[row * whole.Bounds.Width + column], actual[y * part.Visible.Width + x], $"Path {i}, part {part.Visible}, pixel {x}, {y}");
+                    }
+                }
+            }
+
+            // The coverage of some pixels, from the tiles that the cache would make.
+            byte[] GetCoverage(in TilePlacement placement, Rect32 pixels)
+            {
+                var tiles = new TileList();
+                Assert.IsTrue(new PathTiler(int.MaxValue).TryAdd(path, FillRule.NonZero, placement.Matrix, placement.GetRegion(), tiles, out var origin));
+                var result = new byte[pixels.Width * pixels.Height];
+                var coverage = new byte[TileBuilder.TileSize * TileBuilder.TileSize];
+                foreach (var tile in tiles.Tiles)
+                {
+                    TileCoverage.Compute(tiles.Edges.AsSpan().Slice(tile.FirstEdge, tile.EdgeCount), tile.Winding, FillRule.NonZero, tile.Flags, coverage);
+                    Copy(tile.Column, tile.Row);
+                }
+                coverage.AsSpan().Fill(byte.MaxValue);
+                foreach (var span in tiles.Spans)
+                {
+                    for (var k = 0; k < span.Width; k++)
+                    {
+                        Copy(span.Column + k, span.Row);
+                    }
+                }
+                return result;
+
+                void Copy(int column, int row)
+                {
+                    var tile = Rect32.FromSize(origin.X + column * TileBuilder.TileSize, origin.Y + row * TileBuilder.TileSize, TileBuilder.TileSize, TileBuilder.TileSize);
+                    var visible = Rect32.Intersect(tile, pixels);
+                    for (var y = visible.Top; y < visible.Bottom; y++)
+                    {
+                        coverage.AsSpan((y - tile.Top) * TileBuilder.TileSize + visible.Left - tile.Left, visible.Width).CopyTo(result.AsSpan((y - pixels.Top) * pixels.Width + visible.Left - pixels.Left));
+                    }
+                }
             }
         }
         Assert.IsGreaterThan(200, parts);

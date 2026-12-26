@@ -70,6 +70,9 @@ internal struct CellItem
     /// <summary>Whether its coverage gets the weight of a text.</summary>
     public bool IsText;
 
+    /// <summary>For a small glyph, whether each color of a pixel has a coverage of its own.</summary>
+    public bool HasSubpixels;
+
     /// <summary>Whether it is left out in cells that its clip does not cut. There, another item draws the same.</summary>
     public bool IsOnlyCut;
 

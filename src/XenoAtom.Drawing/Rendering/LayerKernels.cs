@@ -277,7 +277,7 @@ internal static class LayerKernels
             var hasColor = Vector128.GreaterThanOrEqual(colors.Alpha, Vector128.Create(MinAlpha));
             var divisor = Vector128.ConditionalSelect(hasColor, colors.Alpha, one);
             var light = new PixelColors(colors.Red / divisor, colors.Green / divisor, colors.Blue / divisor, one);
-            var alpha = Vector128.Min(colors.Alpha * Vector128.Max(GetSum(light, matrix.Alpha), zero), one);
+            var alpha = Vector128.Min(colors.Alpha * Vector128.Max(GetSum(light, matrix.AlphaFactor), zero), one);
             Vector128<float> smallest = Vector128.Create(isClipped ? 0 : -MaxLight), largest = Vector128.Create(isClipped ? 1 : MaxLight);
             colors = new PixelColors(Clamp(GetSum(light, matrix.Red), smallest, largest), Clamp(GetSum(light, matrix.Green), smallest, largest),
                 Clamp(GetSum(light, matrix.Blue), smallest, largest), one) * alpha;

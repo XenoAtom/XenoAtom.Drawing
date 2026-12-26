@@ -285,17 +285,17 @@ internal static unsafe class PaintingReader
         }
 
         /// <summary>Gives the painter a transform after its push. Without an inverse, everything inside of it has no area and is left out.</summary>
-        public void PushTransform(in Matrix3x2F64 matrix)
+        public void PushTransform(in Matrix3x2F64 transform)
         {
             // Each one can have an inverse and all of them together none.
-            var toGlyph = matrix * _transforms.Peek();
-            if (!matrix.TryInvert(out _) || !toGlyph.TryInvert(out _))
+            var toGlyph = transform * _transforms.Peek();
+            if (!transform.TryInvert(out _) || !toGlyph.TryInvert(out _))
             {
                 _skippedDepth = _depth;
                 return;
             }
             _transforms.Add(toGlyph);
-            Painter.PushTransform(matrix);
+            Painter.PushTransform(transform);
         }
 
         public void PopTransform()

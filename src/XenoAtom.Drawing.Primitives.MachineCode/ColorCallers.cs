@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.MachineCode;
 public static class ColorCallers
 {
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void ColorFromLinear(float r, float g, float b, ref Color result) => result = Color.FromLinear(r, g, b, r);
+    public static void ColorFromLinear(double r, double g, double b, ref Color result) => result = Color.FromLinear(r, g, b, r);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static void ColorFromVector(ref Vector4 value, ref Color result) => result = Color.FromLinear(value);
@@ -31,13 +31,13 @@ public static class ColorCallers
     public static void ColorFromPremultiplied(ref Vector4 value, ref Color result) => result = Color.FromPremultiplied(value);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void ColorWithAlpha(ref Color color, float alpha) => color = color.WithAlpha(alpha);
+    public static void ColorWithAlpha(ref Color color, double alpha) => color = color.WithAlpha(alpha);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void ColorLerp(ref Color from, ref Color to, float amount) => from = Color.Lerp(from, to, amount);
+    public static void ColorLerp(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    public static void ColorLerpInLinearLight(ref Color from, ref Color to, float amount) => from = Color.Lerp(from, to, amount, ColorInterpolation.Linear);
+    public static void ColorLerpInLinearLight(ref Color from, ref Color to, double amount) => from = Color.Lerp(from, to, amount, ColorInterpolation.Linear);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     public static bool ColorEquality(ref Color left, ref Color right) => left == right;

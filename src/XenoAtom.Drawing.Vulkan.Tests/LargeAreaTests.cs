@@ -185,7 +185,7 @@ public sealed class LargeAreaTests
                 var (offset, size) = (count++, image.Size);
                 var destination = RectF64.FromSize(offset, 0, Width - 20, Height - 5);
                 recorder.DrawImage(image, destination, new() { Opacity = 0.5f, Filter = filter });
-                recorder.DrawImage(image, destination, new() { Opacity = 0.4f, Filter = filter, Center = new(size.Width * 0.25, size.Height * 0.25, size.Width * 0.5, size.Height * 0.75) });
+                recorder.DrawImage(image, destination, new() { Opacity = 0.4f, Filter = filter, NineSliceCenter = new(size.Width * 0.25, size.Height * 0.25, size.Width * 0.5, size.Height * 0.75) });
                 var pattern = new ImagePattern(image) { Filter = filter, TileX = ImageTile.Repeat, TileY = (ImageTile)(offset % 4), Transform = Matrix3x2F64.CreateRotation(offset) * Matrix3x2F64.CreateScale(0.7) };
                 recorder.FillRect(destination, new Paint(pattern).MultiplyOpacity(0.3f));
                 using (recorder.Layer(new LayerOptions { Opacity = 0.9f }))

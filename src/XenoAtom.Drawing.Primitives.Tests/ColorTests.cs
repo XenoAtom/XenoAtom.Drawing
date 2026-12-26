@@ -259,7 +259,7 @@ public sealed class ColorTests
         AreClose(Color.FromRec2020(0.54f, 0.9f, 0), Color.FromOklch(0.8072f, 0.3296f, 141.6f), 2e-3);
         AreClose(Color.FromRec2020(0.54f, 0.9f, 0), Color.FromDisplayP3(0.3265f, 0.9165f, -0.1262f), 5e-4);
         Assert.AreEqual("#6c88ea", ((ColorRgba8)Color.FromOklch(0.65f, 0.15f, 270)).ToString());
-        Assert.AreEqual(265.1f, Color.FromLinear(0.5f, 1, 3).ToOklch().Hue, 0.05f);
+        Assert.AreEqual(265.1f, Color.FromLinear(0.5f, 1, 3).ToOklch().HueDegrees, 0.05f);
     }
 
     [TestMethod]
@@ -406,13 +406,13 @@ public sealed class ColorTests
         var before = 0;
         for (var i = 0; i < 400; i++)
         {
-            var hue = Color.FromLinear(pink.R, pink.G, blueLight).ToOklch().Hue;
+            var hue = Color.FromLinear(pink.R, pink.G, blueLight).ToOklch().HueDegrees;
             Assert.IsTrue(hue is >= 0 and < 360, $"{hue:G9}");
             before += hue > 180 ? 1 : 0;
             blueLight = MathF.BitDecrement(blueLight);
         }
         Assert.IsTrue(before is > 100 and < 300, $"{before}");
-        Assert.AreEqual(29.2f, Colors.Red.ToOklch().Hue, 0.05f);
+        Assert.AreEqual(29.2f, Colors.Red.ToOklch().HueDegrees, 0.05f);
     }
 
     [TestMethod]
@@ -450,7 +450,7 @@ public sealed class ColorTests
 
     [TestMethod]
     [DataRow(ColorInterpolation.Linear)]
-    [DataRow(ColorInterpolation.Srgb)]
+    [DataRow(ColorInterpolation.EncodedSrgb)]
     [DataRow(ColorInterpolation.Oklab)]
     public void Lerp_IsExactAtTheEnds_AndForEqualColors(ColorInterpolation interpolation)
     {
@@ -495,7 +495,7 @@ public sealed class ColorTests
     {
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f));
         Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.3f), Color.Lerp(Colors.Red, Colors.Blue, 0.3f, ColorInterpolation.Linear));
-        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.Srgb), 1e-6);
+        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.EncodedSrgb), 1e-6);
         AreClose(Color.FromOklab(0.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorInterpolation.Oklab), 1e-6);
 
         // An amount outside of 0 to 1 continues the line. Colors with 8 bits become linear light first.
@@ -504,6 +504,29 @@ public sealed class ColorTests
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(new ColorRgba8(0, 0, 0), new ColorRgba8(255, 255, 255), 0.5f));
 
         Assert.AreEqual("interpolation", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Color.Lerp(Colors.Red, Colors.Red, 0, (ColorInterpolation)3)).ParamName);
+    }
+
+    [TestMethod]
+    public void Numbers_AreRoundedToFloat()
+    {
+        // 0.1 and 0.7 are other numbers as float and as double.
+        Assert.AreEqual(new Vector4(0.1f, 0.3f, 0.6f, 0.7f), Color.FromLinear(0.1, 0.3, 0.6, 0.7).ToLinear());
+        Assert.AreEqual(new Vector4(0.1f, 0.3f, 0.6f, 1), Color.FromLinear(0.1, 0.3, 0.6).ToLinear());
+        Assert.AreEqual(Color.FromLinear(1, 0, 0, 0.7f), Colors.Red.WithAlpha(0.7));
+        Assert.AreEqual(0.7f, GlyphColor.FromText(0.7).Alpha);
+        foreach (var interpolation in Enum.GetValues<ColorInterpolation>())
+        {
+            Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.7f, interpolation), Color.Lerp(Colors.Red, Colors.Blue, 0.7, interpolation));
+        }
+
+        // The other spaces are computed with double, and only the result is rounded.
+        AreEqual(ColorSpaces.FromDisplayP3(0.1, 0.3, 0.6), Color.FromDisplayP3(0.1, 0.3, 0.6, 0.7));
+        AreEqual(ColorSpaces.FromRec2020(0.1, 0.3, 0.6), Color.FromRec2020(0.1, 0.3, 0.6, 0.7));
+        AreEqual(ColorSpaces.FromHsl(210.1, 0.3, 0.6), Color.FromHsl(210.1, 0.3, 0.6, 0.7));
+        AreEqual(ColorSpaces.FromOklab(0.6, 0.1, -0.1), Color.FromOklab(0.6, 0.1, -0.1, 0.7));
+
+        static void AreEqual((double R, double G, double B) expected, Color actual)
+            => Assert.AreEqual(new Vector4((float)expected.R, (float)expected.G, (float)expected.B, 0.7f), actual.ToLinear());
     }
 
     [TestMethod]

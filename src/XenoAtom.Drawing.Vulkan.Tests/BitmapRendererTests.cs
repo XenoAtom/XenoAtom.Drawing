@@ -286,7 +286,7 @@ public sealed class BitmapRendererTests
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
         var random = new RandomNumbers(7);
         var largest = 0f;
         (edgeCount, differentCount) = (0, 0);
@@ -304,15 +304,15 @@ public sealed class BitmapRendererTests
             }
             var picture = recorder.Finish();
             var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
-            using (var writer = bitmap.Write())
+            using (var writer = bitmap.LockWrite())
             {
                 for (var y = 0; y < Height; y++)
                 {
                     writer.GetRow(y).Clear();
                 }
             }
-            new BitmapRenderer().Render(picture, bitmap);
-            using var reader = bitmap.Read();
+            new BitmapRenderer().Render(bitmap, picture);
+            using var reader = bitmap.LockRead();
             var pixels = MemoryMarshal.Cast<byte, Half>(reader.Pixels);
             for (var pixel = 0; pixel < expected.Length; pixel++)
             {
@@ -401,7 +401,7 @@ public sealed class BitmapRendererTests
         if (format != bitmap.Format)
         {
             var drawn = new WritableBitmap(new(Width, Height), format, BitmapAlpha.Opaque);
-            new BitmapRenderer().Render(picture, drawn, options);
+            new BitmapRenderer().Render(drawn, picture, options);
             bitmap = drawn.ToBitmap().ConvertTo(bitmap.Format);
         }
         var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);

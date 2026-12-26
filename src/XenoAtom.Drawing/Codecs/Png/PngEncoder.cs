@@ -53,7 +53,7 @@ internal static class PngEncoder
         var next = pool.Rent(length + 1);
 
         // A file has no linear light, and its colors are not multiplied by the alpha.
-        var colors = bitmap.Format.IsLinear || bitmap.Alpha == BitmapAlpha.Premultiplied ? new Color[bitmap.Width] : null;
+        var colors = bitmap.Format.IsLinear || bitmap.Alpha == BitmapAlpha.PremultipliedLinear ? new Color[bitmap.Width] : null;
         try
         {
             above.AsSpan(0, length).Clear();

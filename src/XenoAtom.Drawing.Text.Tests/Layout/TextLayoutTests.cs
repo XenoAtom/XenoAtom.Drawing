@@ -130,7 +130,7 @@ public sealed class TextLayoutTests
     {
         var layout = Build($"a{separator}b{separator}c", s_latin);
         AssertTexts([$"a{separator}", $"b{separator}", "c"], GetLines(layout));
-        Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(2, true)));
+        Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(2) { IsAfterPrevious = true }));
     }
 
     [TestMethod]
@@ -253,7 +253,7 @@ public sealed class TextLayoutTests
                 Assert.IsGreaterThan(width - 1, Build(text[..next] + "\u2026", s_latin).Width, $"{width}: {text[..line.ContentEnd]}");
 
                 // What is hidden has its caret before the ellipsis.
-                var end = layout.GetCaret(new TextPosition(line.ContentEnd, true)).Left;
+                var end = layout.GetCaret(new TextPosition(line.ContentEnd) { IsAfterPrevious = true }).Left;
                 Assert.AreEqual(end, layout.GetCaret(new TextPosition(text.Length)).Left);
                 Assert.AreEqual(end, layout.GetCaret(new TextPosition(line.ContentEnd + 1)).Left);
             }
@@ -335,9 +335,9 @@ public sealed class TextLayoutTests
         // Both sides of the place between them: beside c and its space, or beside the first Hebrew letter, which is on the right.
         layout = Build($"abc{Shalom}", s_latin);
         var latin = Build("abc", s_latin).Width;
-        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(3, true)).Left, Tolerance);
+        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(3) { IsAfterPrevious = true }).Left, Tolerance);
         Assert.AreEqual(layout.Width, layout.GetCaret(new TextPosition(3)).Left, Tolerance);
-        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(7, true)).Left, Tolerance);
+        Assert.AreEqual(latin, layout.GetCaret(new TextPosition(7) { IsAfterPrevious = true }).Left, Tolerance);
         Assert.AreEqual(layout.Width, layout.GetCaret(new TextPosition(7)).Left, Tolerance, "The end of the line");
 
         // One selection, two rectangles.
@@ -348,6 +348,52 @@ public sealed class TextLayoutTests
         Assert.AreEqual(1, layout.GetSelection(new TextRange(0, 7)).Length);
         CollectionAssert.AreEqual(selection, layout.GetSelection(new TextRange(5, 2)));
         Assert.AreEqual(0, layout.GetSelection(new TextRange(3, 3)).Length);
+    }
+
+    [TestMethod]
+    public void Range_IsNormalized()
+    {
+        Assert.AreEqual(new TextRange(2, 5), new TextRange(5, 2).Normalize());
+        Assert.AreEqual(new TextRange(2, 5), new TextRange(2, 5).Normalize());
+        Assert.AreEqual(new TextRange(3, 3), new TextRange(3, 3).Normalize());
+        Assert.IsTrue(new TextRange(5, 2).Normalize().Contains(2));
+    }
+
+    [TestMethod]
+    public void Caret_HasAWidth()
+    {
+        var layout = Build("abc\ndef", s_latin);
+        var place = layout.GetCaret(new TextPosition(5));
+        Assert.AreEqual(new RectF64(place.Left, layout.Lines[1].Top, place.Left, layout.Lines[1].Top + layout.Lines[1].Height), place);
+        Assert.AreEqual(new RectF64(place.Left, place.Top, place.Left + 1.5, place.Bottom), layout.GetCaret(new TextPosition(5), 1.5));
+    }
+
+    [TestMethod]
+    public void Selection_FitsInASpan()
+    {
+        // Three lines, and two pieces in the one with both directions.
+        var layout = Build($"abc\nab{Shalom}\nabc", s_latin);
+        var expected = layout.GetSelection(new TextRange(1, 8));
+        Assert.HasCount(3, expected);
+
+        var found = new RectF64[5];
+        for (var length = 0; length <= found.Length; length++)
+        {
+            Array.Clear(found);
+            Assert.AreEqual(3, layout.GetSelection(new TextRange(8, 1), found.AsSpan(0, length)));
+            RectF64[] shown = [.. expected.Take(length), .. new RectF64[found.Length - Math.Min(length, 3)]];
+            CollectionAssert.AreEqual(shown, found, $"{length}");
+        }
+        Assert.AreEqual(0, layout.GetSelection(new TextRange(3, 3), found));
+
+        // More than the array one has on its stack
+        layout = Build(string.Concat(Enumerable.Repeat("a\n", 40)), s_latin);
+        var many = layout.GetSelection(new TextRange(0, layout.Text.Length));
+        CollectionAssert.AreEqual(layout.LineArray[..40].Select(line => line.Top).ToArray(), many.Select(rect => rect.Top).ToArray());
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        layout.GetSelection(new TextRange(0, 8), found);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
 
     [TestMethod]
@@ -372,7 +418,7 @@ public sealed class TextLayoutTests
                 foreach (var end in ends[..^1])
                 {
                     var left = layout.GetCaret(new TextPosition(end)).Left;
-                    Assert.AreEqual(left, layout.GetCaret(new TextPosition(end, true)).Left, 1e-6);
+                    Assert.AreEqual(left, layout.GetCaret(new TextPosition(end) { IsAfterPrevious = true }).Left, 1e-6);
                     Assert.AreEqual(new TextPosition(end), layout.HitTest(new PointF64(left - 0.01, 1)).Position, $"{alignment}, {end}, {left}");
                     Assert.AreEqual(new TextPosition(end), layout.HitTest(new PointF64(left + 0.01, 1)).Position, $"{alignment}, {end}, {left}");
                 }
@@ -384,7 +430,7 @@ public sealed class TextLayoutTests
     public void DirectionChange_KeepsBothCaretsFarFromTheOrigin()
     {
         var layout = Build("abc" + Shalom, s_latin, new TextLayoutOptions { MaxWidth = 1e12, Alignment = TextAlignment.Right });
-        var before = new TextPosition(3, true);
+        var before = new TextPosition(3) { IsAfterPrevious = true };
         var left = layout.GetCaret(before).Left;
         Assert.AreEqual(before, layout.HitTest(new PointF64(left - 0.1, 1)).Position);
         Assert.AreEqual(2, layout.GetSelection(new TextRange(2, 5)).Length);
@@ -402,7 +448,7 @@ public sealed class TextLayoutTests
 
         // The end of the first line, and not the start of the second one.
         var end = layout.HitTest(new PointF64(1000, 1));
-        Assert.AreEqual(new TextPosition(4, true), end.Position);
+        Assert.AreEqual(new TextPosition(4) { IsAfterPrevious = true }, end.Position);
         Assert.IsFalse(end.IsInside);
         Assert.AreEqual(0, layout.GetLineIndex(end.Position));
         Assert.AreEqual(1, layout.GetLineIndex(new TextPosition(4)));
@@ -547,7 +593,7 @@ public sealed class TextLayoutTests
                 foreach (var (part, spacing) in text)
                 {
                     var style = s_latin with { LetterSpacing = isSpaced ? spacing : None };
-                    _ = part == "box" ? builder.AppendBox(new SizeF64(7, 5), 5, style) : builder.Append(part, style);
+                    _ = part == "box" ? builder.AppendInlineBox(new SizeF64(7, 5), 5, style) : builder.Append(part, style);
                 }
                 return builder.Build(options);
             }
@@ -759,12 +805,12 @@ public sealed class TextLayoutTests
     public void Boxes_StandInTheLine()
     {
         using var builder = new TextLayoutBuilder(s_fonts);
-        var layout = builder.Append("a", s_latin).AppendBox(new SizeF64(30, 50), 40, s_latin).Append("b", s_latin).Build();
+        var layout = builder.Append("a", s_latin).AppendInlineBox(new SizeF64(30, 50), 40, s_latin).Append("b", s_latin).Build();
         var a = Build("a", s_latin).Width;
         Assert.AreEqual("a\uFFFCb", layout.Text);
-        Assert.AreEqual(1, layout.Boxes.Length);
-        Assert.AreEqual(1, layout.Boxes[0].Index);
-        Assert.AreEqual(new RectF64(a, 0, a + 30, 50), layout.Boxes[0].Bounds);
+        Assert.AreEqual(1, layout.InlineBoxes.Length);
+        Assert.AreEqual(1, layout.InlineBoxes[0].Index);
+        Assert.AreEqual(new RectF64(a, 0, a + 30, 50), layout.InlineBoxes[0].Bounds);
         Assert.AreEqual(40, layout.Lines[0].Baseline, Tolerance);
         Assert.AreEqual(50, layout.Height, Tolerance);
         Assert.AreEqual(new TextRange(1, 2), layout.HitTest(new PointF64(a + 1, 1)).Character);
@@ -772,10 +818,10 @@ public sealed class TextLayoutTests
         // The line can end on both sides of a box, and hidden boxes are not in the list.
         var options = new TextLayoutOptions { MaxWidth = 30 };
         AssertTexts(["a", "\uFFFC", "b"], GetLines(builder.Build(options)));
-        Assert.AreEqual(0, builder.Build(options with { MaxLines = 1 }).Boxes.Length);
+        Assert.AreEqual(0, builder.Build(options with { MaxLines = 1 }).InlineBoxes.Length);
 
         // The same character without a box is a text.
-        Assert.AreEqual(0, Build("\uFFFC", s_latin).Boxes.Length);
+        Assert.AreEqual(0, Build("\uFFFC", s_latin).InlineBoxes.Length);
     }
 
     [TestMethod]
@@ -841,10 +887,10 @@ public sealed class TextLayoutTests
     {
         using var builder = new TextLayoutBuilder(s_fonts);
         var layout = builder.Append("One\ttwo ", s_latin with { Color = Colors.Red, Decorations = TextDecorations.Underline })
-            .AppendBox(new SizeF64(10, 10), 0, s_latin).Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough })
+            .AppendInlineBox(new SizeF64(10, 10), 0, s_latin).Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough })
             .Build(new() { MaxWidth = 60 });
         Assert.IsGreaterThan(1, layout.Lines.Length);
-        Assert.AreEqual(1, layout.Boxes.Length);
+        Assert.AreEqual(1, layout.InlineBoxes.Length);
         var transform = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateRotation(1);
         var expected = layout.RunArray.Where(run => run.Glyphs is not null).Select(run => (object)(run.Glyphs, run.Style.Color, transform))
             .Concat(layout.DecorationArray.Select(line => (object)(line.Bounds, line.Color, transform))).ToArray();
@@ -863,6 +909,29 @@ public sealed class TextLayoutTests
         var empty = new TextTarget();
         Build("", s_latin).Draw(empty, transform);
         Assert.IsEmpty(empty.Calls);
+    }
+
+    [TestMethod]
+    public void Draw_WithAColor_IgnoresThoseOfTheStyles()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var layout = builder.Append("One\t", s_latin with { Color = Colors.Red, Decorations = TextDecorations.Underline })
+            .Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough }).Build();
+        Assert.HasCount(2, layout.DecorationArray);
+
+        var target = new TextTarget();
+        layout.Draw(target, Matrix3x2F64.CreateScale(2), Colors.Teal);
+        CollectionAssert.AreEqual(GetCalls(Matrix3x2F64.CreateScale(2)), target.Calls);
+
+        target.Calls.Clear();
+        layout.Draw(target, new PointF64(3, 4), Colors.Teal);
+        CollectionAssert.AreEqual(GetCalls(Matrix3x2F64.CreateTranslation(3, 4)), target.Calls);
+
+        object[] GetCalls(Matrix3x2F64 transform) =>
+        [
+            .. layout.RunArray.Where(run => run.Glyphs is not null).Select(run => (object)(run.Glyphs, Colors.Teal, transform)),
+            .. layout.DecorationArray.Select(line => (object)(line.Bounds, Colors.Teal, transform)),
+        ];
     }
 
     [TestMethod]
@@ -906,6 +975,7 @@ public sealed class TextLayoutTests
             {
                 recorder.Clear();
                 layout.Draw(recorder, new PointF64(i, 5));
+                layout.Draw(recorder, new PointF64(i, 5), Colors.Red);
             }
         }
     }
@@ -925,12 +995,12 @@ public sealed class TextLayoutTests
         using var builder = new TextLayoutBuilder(s_fonts);
         Assert.ThrowsExactly<ArgumentNullException>(() => new TextLayoutBuilder(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.Append("a", null!));
-        Assert.ThrowsExactly<ArgumentNullException>(() => builder.AppendBox(default, 0, null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => builder.AppendInlineBox(default, 0, null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.Build(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => new TextStyle(null!));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendBox(new SizeF64(-1, 0), 0, s_latin));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendBox(new SizeF64(0, double.NaN), 0, s_latin));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendBox(default, double.PositiveInfinity, s_latin));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(new SizeF64(-1, 0), 0, s_latin));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(new SizeF64(0, double.NaN), 0, s_latin));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(default, double.PositiveInfinity, s_latin));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_latin with { LetterSpacing = double.NaN });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_latin with { WordSpacing = double.PositiveInfinity });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new TextLayoutOptions { MaxWidth = -1 });
@@ -945,12 +1015,20 @@ public sealed class TextLayoutTests
         var layout = Build("abc", s_latin);
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, default(PointF64)));
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity));
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, default(PointF64), Colors.Red));
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity, Colors.Red));
+        foreach (var width in new[] { -1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(default, width));
+        }
         foreach (var index in new[] { -1, 4 })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetLineIndex(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(index, 0)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index)));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index), new RectF64[1]));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index), 1));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCharacter(index));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetWord(index));
         }

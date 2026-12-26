@@ -23,7 +23,7 @@ public sealed class GradientPiecesCacheTests
         GradientPieces[] others =
         [
             cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold), isEncoded: true),
-            cache.GetPieces(Create(0, ColorInterpolation.Srgb, 0.5, Colors.Gold), isEncoded: false),
+            cache.GetPieces(Create(0, ColorInterpolation.EncodedSrgb, 0.5, Colors.Gold), isEncoded: false),
             cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.6, Colors.Gold), isEncoded: false),
             cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Gold.WithAlpha(0.5f)), isEncoded: false),
             cache.GetPieces(Create(0, ColorInterpolation.Oklab, 0.5, Colors.Teal), isEncoded: false),
@@ -33,7 +33,7 @@ public sealed class GradientPiecesCacheTests
         Assert.AreEqual(others.Length + 1, cache.Count);
 
         // The pieces are the ones that a gradient would compute alone.
-        var alone = new GradientPieces(Create(0, ColorInterpolation.Srgb, 0.5, Colors.Gold), isEncoded: false);
+        var alone = new GradientPieces(Create(0, ColorInterpolation.EncodedSrgb, 0.5, Colors.Gold), isEncoded: false);
         Assert.IsTrue(alone.Pieces.SequenceEqual(others[1].Pieces, EqualityComparer<GradientPiece>.Create(static (left, right)
             => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3)));
     }

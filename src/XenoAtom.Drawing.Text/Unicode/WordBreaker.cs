@@ -97,7 +97,8 @@ internal static class WordBreaker
         }
     }
 
-    private static bool IsNewLine(WordBreakClass value) => value is WordBreakClass.Newline or WordBreakClass.CR or WordBreakClass.LF;
+    /// <summary>Tests whether there is always a boundary before and after a character, except inside of <c>\r\n</c>.</summary>
+    public static bool IsNewLine(WordBreakClass value) => value is WordBreakClass.Newline or WordBreakClass.CR or WordBreakClass.LF;
 
     private static bool IsSkipped(WordBreakClass value) => value is WordBreakClass.Extend or WordBreakClass.Format or WordBreakClass.ZWJ;
 

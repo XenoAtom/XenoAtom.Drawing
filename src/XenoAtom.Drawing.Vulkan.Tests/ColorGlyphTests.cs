@@ -187,7 +187,7 @@ public sealed class ColorGlyphTests
         var actual = painter.Draw(recorder, s_exact);
 
         recorder.Clear();
-        var bitmap = new Bitmap(new(8, 8), BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied, s_pixels);
+        var bitmap = new Bitmap(new(8, 8), BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear, s_pixels);
         recorder.DrawImage(bitmap, new(20.25, 40 - 0.9 * 30, 20.25 + 30, 40 + 0.1 * 30), new() { Opacity = alpha });
         var expected = painter.Draw(recorder, s_exact);
         Assert.IsGreaterThan(alpha / 4, expected.Max(static pixel => pixel.Y));

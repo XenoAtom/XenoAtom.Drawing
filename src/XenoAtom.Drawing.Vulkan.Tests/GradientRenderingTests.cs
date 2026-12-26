@@ -625,7 +625,7 @@ public sealed class GradientRenderingTests
     {
         var pixels = new uint[Width * Height];
         var target = new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(Width, Height), Width * sizeof(uint), format, BitmapAlpha.Opaque);
-        new BitmapRenderer().Render(recorder, target, new() { BlendSpace = blendSpace });
+        new BitmapRenderer().Render(target, recorder, new() { BlendSpace = blendSpace });
         return pixels;
     }
 

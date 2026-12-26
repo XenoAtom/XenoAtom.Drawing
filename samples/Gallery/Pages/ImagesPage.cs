@@ -37,9 +37,9 @@ internal sealed class ImagesPage : Page
         // A print on paper, turned with its shadow
         var turn = Matrix3x2F64.CreateRotation(-0.09, new PointF64(530, 145));
         var paper = RectF64.FromSize(449, 86, 162, 118);
-        recorder.DrawShadow(paper, new Shadow { Color = Colors.Black.WithAlpha(0.45f), Offset = new SizeF64(0, 5), Blur = 16 }, turn);
+        recorder.DrawShadow(paper, new Shadow { Color = Colors.Black.WithAlpha(0.45), Offset = new SizeF64(0, 5), Blur = 16 }, turn);
         recorder.FillRect(paper, Colors.White, turn);
-        recorder.DrawImage(_photo, paper.Deflate(6), new ImageOptions(), turn);
+        recorder.DrawImage(_photo, paper.Deflate(6), turn);
 
         recorder.DrawImage(_photo, RectF64.FromSize(638, 80, 130, 130), new ImageOptions { Source = RectF64.FromSize(420, 130, 150, 150) });
 
@@ -51,7 +51,7 @@ internal sealed class ImagesPage : Page
         recorder.FillRoundedRect(new RoundedRectF64(RectF64.FromSize(578, 258, 190, 100), 14), _mirrored);
 
         // The image has two pixels for a unit, so the matrix makes it half as large. It is sharp on a screen with a scale of 2
-        var parts = new ImageOptions { Center = new RectF64(28, 28, 36, 36) };
+        var parts = new ImageOptions { NineSliceCenter = new RectF64(28, 28, 36, 36) };
         var half = Matrix3x2F64.CreateScale(0.5);
         recorder.DrawImage(_button, RectF64.FromSize(64, 812, 120, 88), parts, half);
         recorder.DrawImage(_button, RectF64.FromSize(224, 812, 360, 88), parts, half);
@@ -60,10 +60,10 @@ internal sealed class ImagesPage : Page
 
     private static Bitmap CreateButton()
     {
-        // A picture can be drawn without a GPU too
+        // A recorder can be drawn without a GPU too
         var recorder = new PictureRecorder();
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(0, 0, 64, 64), 24), Colors.MediumSlateBlue);
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(6, 6, 58, 58), 18), Color.Parse("#ecebff"));
-        return recorder.Finish().ToBitmap(64, 64);
+        return recorder.ToBitmap(64, 64);
     }
 }

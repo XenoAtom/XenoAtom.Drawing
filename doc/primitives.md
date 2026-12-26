@@ -11,7 +11,7 @@ var zoom = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(100, 0);
 Rect32 pixels = zoom.TransformBounds(card).RoundOut();
 
 Color accent = Color.Parse("#336699");
-Color hover = Color.Lerp(accent, Colors.White, 0.2f);
+Color hover = Color.Lerp(accent, Colors.White, 0.2);
 ColorRgba8 stored = (ColorRgba8)hover;
 ```
 
@@ -47,8 +47,9 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 
 **Matrices**
 
-- `first * second` does `first` first, as in `System.Numerics`.
+- `first * second` does `first` first, as in `System.Numerics`. A cast converts to and from its `Matrix3x2`.
 - `default(Matrix3x2F64)` is not the identity. It moves every point to the origin. Start with `Matrix3x2F64.Identity`.
+- `CreateFromRects` moves and scales one rectangle onto another one.
 - A rotation takes radians. With y pointing down, a positive angle turns clockwise.
 - `TryInvert` returns `false` when a matrix makes a line or a point of the plane, or when a number is not finite. A tiny scale has an inverse.
 
@@ -57,7 +58,7 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 - The numbers of a `Color` are linear light, where 0.5 is half of the light. The numbers of `#rrggbb` are not: `Color.FromSrgb` takes them as bytes, and `Color.FromSrgbF32` from 0 to 1. `Color.FromLinear` takes linear light.
 - `Color` is not premultiplied. `ToPremultiplied` and `FromPremultiplied` convert.
 - Red, green and blue are the primaries of sRGB. A color of Display P3 or Rec. 2020 can have numbers below 0 or above 1. They are kept until the cast to `ColorRgba8`, which clips them.
-- `Color.Lerp` goes through linear light. Use `ColorInterpolation.Srgb` to get what CSS does with `#rrggbb` colors, and `ColorInterpolation.Oklab` for steps that look equal.
+- `Color.Lerp` goes through linear light. Use `ColorInterpolation.EncodedSrgb` to get what CSS does with `#rrggbb` colors, and `ColorInterpolation.Oklab` for steps that look equal.
 - The conversions between `Color` and `ColorRgba8` are exact: every `ColorRgba8` survives the way to `Color` and back, and every other color becomes the nearest one.
 
 **Special numbers.** No method hangs or throws because a number is `NaN`, infinite or huge, and the documentation of each method says what it gives. A rectangle with an edge of `NaN` is empty. `==` never finds `NaN` equal, but `Equals` does, as for `double`.

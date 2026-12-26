@@ -34,7 +34,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
 
         // The modes in a group with an effect do not see what is below the group
         var isGroup = style.GetWord("isolation", "auto", "isolate") == "isolate" || ((clip != "none" || mask != "none" || style.GetText("filter") != "none") && HasBlendMode(node));
-        using var layer = opacity < 1 || mode != BlendMode.SourceOver || isGroup ? recorder.Layer(new LayerOptions { Opacity = (float)opacity, BlendMode = mode }) : default;
+        using var layer = opacity < 1 || mode != BlendMode.SourceOver || isGroup ? recorder.Layer(new LayerOptions { Opacity = opacity, BlendMode = mode }) : default;
         DrawClipped(node, clip, space, () => DrawMasked(node, mask, space, () => DrawFiltered(node, style, space)));
     }
 

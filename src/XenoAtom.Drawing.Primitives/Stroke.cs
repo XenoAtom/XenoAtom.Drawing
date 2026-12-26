@@ -20,14 +20,11 @@ namespace XenoAtom.Drawing;
 public readonly struct Stroke : IEquatable<Stroke>
 {
     private readonly double[]? _dashes;
+    private readonly double? _miterLimit;
 
     /// <summary>Creates a stroke with miter joins, without caps and without dashes.</summary>
     /// <param name="width">The width of the line. Half of it is on each side of the path.</param>
-    public Stroke(double width)
-    {
-        Width = width;
-        MiterLimit = 4;
-    }
+    public Stroke(double width) => Width = width;
 
     /// <summary>
     /// Gets the width of the line. Half of it is on each side of the path. A width of 0, a negative one, an infinite one and <c>NaN</c> draw
@@ -40,9 +37,13 @@ public readonly struct Stroke : IEquatable<Stroke>
 
     /// <summary>
     /// Gets how long a miter can be: the distance between its inner and its outer corner, divided by the width. A longer one becomes a bevel.
-    /// The constructor with a width sets it to 4, enough for angles of 29° and more. Below 1, there are no miters.
+    /// The default is 4, enough for angles of 29° and more. Below 1, there are no miters.
     /// </summary>
-    public double MiterLimit { get; init; }
+    public double MiterLimit
+    {
+        get => _miterLimit ?? 4;
+        init => _miterLimit = value;
+    }
 
     /// <summary>Gets what the ends look like.</summary>
     public LineCap Cap { get; init; }

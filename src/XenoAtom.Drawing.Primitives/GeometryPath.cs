@@ -182,12 +182,17 @@ public sealed class GeometryPath
     }
 
     /// <summary>Gets the rectangle around the ellipse if this path is an <see cref="PathShape.Ellipse"/>.</summary>
-    public bool TryGetEllipse(out RectF64 rect)
+    public bool TryGetEllipse(out RectF64 bounds)
     {
         var isEllipse = Shape == PathShape.Ellipse;
-        rect = isEllipse ? Bounds : default;
+        bounds = isEllipse ? Bounds : default;
         return isEllipse;
     }
+
+    /// <summary>Returns whether a point is inside of the path, filled with <see cref="FillRule.NonZero"/>.</summary>
+    /// <inheritdoc cref="Contains(PointF64, FillRule)" path="/remarks" />
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    public bool Contains(PointF64 point) => Contains(point, FillRule.NonZero);
 
     /// <summary>Returns whether a point is inside of the filled path.</summary>
     /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
@@ -226,16 +231,16 @@ public sealed class GeometryPath
     }
 
     /// <summary>Makes a path with transformed points.</summary>
-    /// <param name="matrix">What to do with the points.</param>
+    /// <param name="transform">What to do with the points.</param>
     /// <returns>A new path, or this one if the matrix changes nothing.</returns>
-    public GeometryPath Transform(in Matrix3x2F64 matrix)
+    public GeometryPath Transform(in Matrix3x2F64 transform)
     {
-        if (IsEmpty || matrix.IsIdentity)
+        if (IsEmpty || transform.IsIdentity)
         {
             return this;
         }
         var points = new PointF64[_points.Length];
-        matrix.Transform(_points, points);
+        transform.Transform(_points, points);
         return new(_verbs, points);
     }
 

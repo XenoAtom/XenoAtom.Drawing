@@ -45,7 +45,7 @@ internal sealed partial class PaintTable
             AddRow(rows.Red);
             AddRow(rows.Green);
             AddRow(rows.Blue);
-            AddRow(rows.Alpha);
+            AddRow(rows.AlphaFactor);
         }
         if (color is { } value)
         {

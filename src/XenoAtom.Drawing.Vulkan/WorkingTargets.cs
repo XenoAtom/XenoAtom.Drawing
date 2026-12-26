@@ -67,7 +67,10 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
     }
 
     /// <inheritdoc />
-    public void Dispose()
+    public void Dispose() => Clear();
+
+    /// <summary>Disposes all targets. The next frame can create others.</summary>
+    public void Clear()
     {
         foreach (var target in _targets)
         {
