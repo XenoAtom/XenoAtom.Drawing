@@ -55,7 +55,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     public PictureComparer() => Slots = _ownSlots;
 
-    /// <summary>Gets what the slots showed when they were compared the last time.</summary>
+    /// <summary>Gets what the slots showed when they were compared the last time, if this did not get the table of a frame.</summary>
     public FrameSlots Slots { get; private set; }
 
     /// <summary>Compares two pictures.</summary>
@@ -67,14 +67,21 @@ internal sealed class PictureComparer : ILiveImageVisitor
     public PixelArea Compare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix, FrameSlots? slots = null)
     {
         Begin(slots);
-        var visible = new Rect32(0, 0, 1 << 30, 1 << 30);
-        var isKnown = TryCompare(before, after, matrix, visible, 0) && TryAddBackdrops(after, matrix, visible, 0);
-        if (!isKnown || _hasUnreadImages)
+        try
         {
-            _finder.Find(after, this);
+            var visible = new Rect32(0, 0, 1 << 30, 1 << 30);
+            var isKnown = TryCompare(before, after, matrix, visible, 0) && TryAddBackdrops(after, matrix, visible, 0);
+            if (!isKnown || _hasUnreadImages)
+            {
+                _finder.Find(after, this);
+            }
+            EndImages();
+            return isKnown ? _area : PixelArea.Everything;
         }
-        EndImages();
-        return isKnown ? _area : PixelArea.Everything;
+        finally
+        {
+            Slots = _ownSlots; // The one of a frame would keep its images alive
+        }
     }
 
     /// <summary>Reads the live images of a picture without a comparison. The next one then finds what has changed since now.</summary>
@@ -524,6 +531,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return GetChanges(picture, live); // The same is true for the images in it
             }
             live.Changes = image.GetChangesSince(ref live.Revision);
+            live.Revision = Slots.GetFirstRevision(image, live.Revision);
         }
         return live.Changes;
     }
@@ -581,10 +589,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
     {
         var all = new Rect32(Point32.Zero, image.Size);
         var scale = GetScale(image.Size, image);
-        _images[image.Id] = new() { Revision = 1, Changes = all, LargestScale = scale };
+        _images[image.Id] = new() { Changes = all, LargestScale = scale };
         if (Slots.GetInfo(image).IsCyclic || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
-            return all; // As a slot
+            return all; // As a slot. Without a revision, all of it also changes when the cycle is open again
         }
 
         var changes = Rect32.Empty;

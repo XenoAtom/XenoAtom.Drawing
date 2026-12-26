@@ -78,7 +78,7 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)
     {
-        if (GetPictureImage(image) is { } inner)
+        if (_slots!.GetDrawn(image, needsAllPixels) is PictureImage inner)
         {
             _found.Add(inner);
         }
@@ -86,13 +86,11 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
 
     void IVisibleImageVisitor.Visit(ImageSource image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix)
     {
-        if (GetPictureImage(image) is { } picture)
+        if (_slots!.GetDrawn(image, needsAllPixels: command.Kind != PictureCommandKind.Image) is PictureImage picture)
         {
             Need(picture);
         }
     }
-
-    private PictureImage? GetPictureImage(ImageSource image) => (image.IsSlot ? _slots!.Get(image).Image : image) as PictureImage;
 
     private void Search(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible)
     {
@@ -108,6 +106,7 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
         {
             Need(_found[i]);
         }
+        _found.AsSpan()[first..].Clear(); // Or the list would keep them alive
         _found.UnsafeSetCount(first);
     }
 

@@ -54,7 +54,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | Coverage of tiles, and images of small glyphs | 16 MB on the GPU | All, when there is no more place. The next frames make what they need again |
 | | Lists of the images of a `GlyphRun` | 32 MB | When there are more, or with the run |
 | | Textures of images, also of each [`PictureImage`](images.md#a-picture-as-an-image) | 256 MB on the GPU, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` or `PictureImage` is gone |
-| | Textures into which a `PictureImage` is drawn, before it is copied to its place | The size of the largest one, or two of them if it has a blend mode | After 120 frames without use |
+| | Textures into which a `PictureImage` is drawn, before it is copied to its place | One for each size that differs much, and two if a picture has a blend mode or mixes sRGB numbers | After 120 frames without use |
 | | Textures of layers | What the layers of a frame need | After 120 frames without use |
 | | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | 32 MB on the GPU | After 120 frames without use |
 | | A texture for targets that need a [conversion](vulkan.md#formats) | 4 | After 120 frames without use |
