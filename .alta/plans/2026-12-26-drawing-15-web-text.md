@@ -46,6 +46,7 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 **Drawing**
 
 - [ ] **The look of a run**: without LCD, and at its exact place without fitting. Today both are options of the whole frame. It is a few bits in the command and in the key of the atlas, and no change of a shader.
+- [ ] **`DrawGlyphs` with spans** of glyphs, positions and rotations, which the recorder copies. A text that is new in each frame, such as a counter or a label on a canvas, then needs no `GlyphRun`.
 - [ ] **Gaps for `text-decoration-skip-ink`:** where the ink of a run lies between two heights. This is the default for each underlined link.
 - [ ] **Vertical text:** shaping from top to bottom, and which characters stay upright. In the atlas, places are rounded along the line.
 - [ ] **Text that zooms:** first a benchmark of a page that grows in each frame, with new images of the glyphs and with tiles. Only if neither is fast enough, a design.
@@ -60,4 +61,4 @@ Hyphenation, `letter-spacing`, justification, small capitals, emphasis marks, th
 
 **Tests.** `hb-shape` as the reference for shaping in all directions, the files of Unicode, the exact outlines for gaps, turned and synthetic glyphs.
 
-**Zero allocations:** analysis of any text, shaping of text that is in the cache, all measurements of a `ShapedText`.
+**Zero allocations:** analysis of any text, shaping of text that is in the cache, all measurements of a `ShapedText`, and drawing glyphs that change in each frame.

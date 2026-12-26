@@ -54,7 +54,8 @@ public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform);
 - [ ] **A layer with a matrix.** The case of resvg that is up to 11 of 255 off, a blur on a rotated shape, agrees.
 - [ ] **Content that moves.** A benchmark: a page of text and shapes that grows and turns in each frame, prepared again as today, and as a `PictureImage`. The docs say when which one is better.
 - [ ] **`LayerOptions.Mask`:** one paint whose alpha multiplies the finished layer, for a list that fades out at its end. Today it takes two layers. Only if a benchmark shows the gain.
-- [ ] **Several windows with one renderer.** The caches count the calls of `Render`, so a window that plays a video takes the tiles of a quiet one away after two seconds. An age for each target replaces it. No change of the API.
+- [ ] **Several windows with one renderer.** The caches count the calls of `Render`, so a window that plays a video takes the tiles of a quiet one away after two seconds. An age for each target replaces it, built on `FrameClock`.
+- [ ] **A `PictureImage` with a `BlendSpace` of its own**, if it is simple: a page that mixes sRGB numbers inside of a GUI that mixes light.
 - [ ] The SVG test draws patterns in this way, without its limit of 10,000 tiles.
 - [ ] `Area`, `RedrawHistory`, `Trim`, a lost device, the long run and the limits know the new objects.
 

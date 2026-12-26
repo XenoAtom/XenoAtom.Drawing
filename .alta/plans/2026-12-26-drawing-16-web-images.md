@@ -65,6 +65,7 @@ public sealed class ImageSlot : ImageSource
 - [ ] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
 - [ ] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
 - [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
+- [ ] **Images larger than a texture of the GPU** stay sharp when they are zoomed: only the parts that are visible are uploaded, with the pixels around them, so no seam shows.
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
 - [ ] **`XenoAtom.Drawing.Avif`** with the native library for the systems that the text package has. First check whether a NuGet package ships dav1d for all of them. Its container is read by managed code.
 - [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.

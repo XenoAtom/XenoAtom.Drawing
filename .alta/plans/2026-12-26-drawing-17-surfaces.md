@@ -37,6 +37,8 @@ public sealed class DrawingSurface : IDisposable
 
 - **A recording without such a mode pays nothing** for `BlendsWithTarget`. With one, only the area of the recording is copied.
 - **A snapshot shares the texture.** The surface takes another one when it is drawn into next, and copies the old pixels only if the new ones do not cover them all.
+- **An opaque surface keeps its alpha at 1 after each draw**, also after `Clear` and `DestinationIn`, as a canvas with `alpha: false`.
+- **Where a script splits its calls does not matter:** a surface that is drawn in one recording or in ten has the same pixels, but for the rounding of its format.
 - **Reading never goes through linear light**, so opaque pixels come back with the same bytes.
 - **A canvas can move to the processor.** Chromium does this after the second read. Our renderer without a GPU gives the same pixels within a known tolerance, so an engine can do it too. `WritableBitmap` gets the same snapshot.
 

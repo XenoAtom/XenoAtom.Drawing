@@ -37,12 +37,15 @@ public readonly record struct GradientStop(double Offset, Color Color)
 - [ ] The spaces and the ways around the hue, also for `Color.Lerp`.
 - [ ] Colors and alpha mixed apart. The SVG test puts in 32 stops today.
 - [ ] Color hints.
+- [ ] A gradient whose period is smaller than a pixel gives its mean color, as CSS asks, and no random stripes.
 
 ## Shapes and images
 
 - [ ] **`FillFrame(outer, inner, paint)`**, what is between two rounded rectangles: each border with different widths. It records `ClipOut` and `FillRoundedRect`. A formula for it comes only if a scene with borders shows that it pays, and it must not make the common formula longer.
 - [ ] **`ImagePattern.Source`:** a part of an image that repeats, for `border-image`.
 - [ ] **`ImageOptions.TintColor`:** an icon in one color without a layer.
+- [ ] **`image-rendering: pixelated`:** the nearest pixel up to a whole multiple of the size, then smooth. `Nearest` alone gives pixels of different sizes at a scale such as 2.5.
+- [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
 - [ ] **`BitmapAlpha.PremultipliedSrgb`** for bitmaps and textures, for canvases with WebGL and the pixels of Skia, WPF and Cairo.
 - [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.
 - [ ] **A stroke that does not scale** (`non-scaling-stroke`): an overload of `Stroke` with a matrix for the path alone. The path stays the same object.
