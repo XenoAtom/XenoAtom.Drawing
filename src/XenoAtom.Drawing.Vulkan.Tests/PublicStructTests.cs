@@ -255,6 +255,7 @@ public sealed class PublicStructTests
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),
             font.Metrics,
+            new FontOptions { Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1 },
             new FontStyle(FontWeight.Bold, FontSlant.Italic, 75),
             new FontVariation("wght", 700),
             new OpenTypeTag("wght"),

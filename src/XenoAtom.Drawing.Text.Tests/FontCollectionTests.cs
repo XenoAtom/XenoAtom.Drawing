@@ -50,7 +50,7 @@ public sealed class FontCollectionTests
     {
         var collection = FontCollection.FromFaces(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), FontFace.Load(TestFonts.GetPath(TestFonts.Hebrew)));
         Assert.IsTrue(collection.TryGetFont("Noto Sans", 16, new FontStyle((FontWeight)650, FontSlant.Italic, 50), out var font));
-        CollectionAssert.AreEquivalent(new[] { new FontVariation("wght", 650), new FontVariation("wdth", 62.5) }, font.Variations.ToArray());
+        CollectionAssert.AreEquivalent(new[] { new FontVariation("wght", 650), new FontVariation("wdth", 62.5) }, font.Options.Variations.ToArray());
 
         // The font starts at the weight 100, but nobody asked for a thin one.
         Assert.IsTrue(collection.TryGetFont("Noto Sans Hebrew", 16, out font));

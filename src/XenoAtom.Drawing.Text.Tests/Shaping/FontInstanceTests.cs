@@ -97,11 +97,11 @@ public sealed class FontInstanceTests
     public void Axes_ChangeTheOutline()
     {
         var face = ShapingCase.GetFace(TestFonts.Inter);
-        var thin = new Font(face, 16, [new FontVariation("wght", 100)], []);
-        var black = new Font(face, 16, [new FontVariation("wght", 900)], []);
+        var thin = new Font(face, 16, new FontOptions { Variations = [new("wght", 100)] });
+        var black = new Font(face, 16, new FontOptions { Variations = [new("wght", 900)] });
         var glyph = GetGlyph(thin, "l");
         Assert.IsGreaterThan(2 * thin.Instance.GetBounds(glyph).Width, black.Instance.GetBounds(glyph).Width);
-        Assert.AreSame(thin.Instance, new Font(face, 16, [new FontVariation("wght", 100)], []).Instance);
+        Assert.AreSame(thin.Instance, new Font(face, 16, new FontOptions { Variations = [new("wght", 100)] }).Instance);
     }
 
     [TestMethod]

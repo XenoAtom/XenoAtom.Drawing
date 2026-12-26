@@ -23,7 +23,7 @@ public sealed class TextShaperTests
             foreach (var test in ShapingCase.All)
             {
                 // Inter has an axis for the optical size. The tool does not set it, so the font here has its lowest value then.
-                var font = test.Font.Variations.ToArray().Any(variation => variation.Tag == new OpenTypeTag("opsz")) ? test.Font : test.Font.WithSize(14);
+                var font = test.Font.Options.Variations.ToArray().Any(variation => variation.Tag == new OpenTypeTag("opsz")) ? test.Font : test.Font.WithSize(14);
                 var shaped = shaper.Shape(test.Paragraph, test.Start, test.Length, font, test.IsRightToLeft, test.Script, test.Language);
                 Assert.AreEqual(test.Expected, ShapingCase.Format(shaped, test.Text), $"{test.Name}, cached: {isCached}");
             }
@@ -329,7 +329,7 @@ public sealed class TextShaperTests
                     var face = FontFace.Load(FontFaceTests.Damage(data, random));
                     foreach (var test in tests)
                     {
-                        var shaped = shaper.Shape(test.Paragraph, test.Start, test.Length, new Font(face, 16, test.Font.Variations, []), test.IsRightToLeft, test.Script, null);
+                        var shaped = shaper.Shape(test.Paragraph, test.Start, test.Length, new Font(face, 16, new FontOptions { Variations = test.Font.Options.Variations }), test.IsRightToLeft, test.Script, null);
                         Assert.AreEqual(test.Length, shaped.Length);
                     }
                 }

@@ -39,11 +39,11 @@ public sealed class FallbackTests
     [TestMethod]
     public void Find_KeepsTheSizeTheFeaturesAndTheStyle()
     {
-        var font = new Font(GetFace(TestFonts.NotoSans), 21.5, [new FontVariation("wght", 650)], [new FontFeature("kern", 0)]);
+        var font = new Font(GetFace(TestFonts.NotoSans), 21.5, new FontOptions { Variations = [new("wght", 650)], Features = [new("kern", 0)] });
         var found = Find(s_all, "\u0633\u0644\u0627\u0645", font);
         Assert.IsNotNull(found);
         Assert.AreEqual(21.5, found.Size);
-        Assert.AreEqual(new FontFeature("kern", 0), found.Features.ToArray().Single());
+        Assert.AreEqual(new FontFeature("kern", 0), found.Options.Features.ToArray().Single());
         Assert.AreEqual((FontWeight)650, found.Style.Weight);
     }
 
@@ -105,7 +105,7 @@ public sealed class FallbackTests
         var collection = FontCollection.FromFaces(light, bold);
         var face = GetFace(TestFonts.NotoSans);
         Assert.AreSame(light, Find(collection, "\u0E17", new Font(face, 16))?.Face);
-        Assert.AreSame(bold, Find(collection, "\u0E17", new Font(face, 16, [new FontVariation("wght", 800)], []))?.Face);
+        Assert.AreSame(bold, Find(collection, "\u0E17", new Font(face, 16, new FontOptions { Variations = [new("wght", 800)] }))?.Face);
     }
 
     [TestMethod]

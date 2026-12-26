@@ -194,7 +194,7 @@ public sealed class FontCollection
         {
             if (StyleMatcher.Find(set.Value.GetFamily(family), style) is { } entry && entry.GetFace() is { } face)
             {
-                return new Font(face, size, entry.GetVariations(face, style), []);
+                return new Font(face, size, new FontOptions { Variations = entry.GetVariations(face, style) });
             }
         }
         return null;

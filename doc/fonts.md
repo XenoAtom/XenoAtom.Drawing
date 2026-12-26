@@ -38,7 +38,7 @@ if (!fonts.TryGetFont("Fira Code", 14, bold, out var code))
 var face = FontFace.Load("NotoSans.ttf");
 
 var regular = new Font(face, size: 16);
-var strong = new Font(face, 16, [new FontVariation("wght", 650)], [new FontFeature("tnum")]);
+var strong = new Font(face, 16, new FontOptions { Variations = [new("wght", 650)], Features = [new("tnum")] });
 
 double line = regular.Metrics.LineHeight; // from one baseline to the next one
 bool hasOmega = face.HasCharacter('Ω');
@@ -51,6 +51,8 @@ bool hasOmega = face.HasCharacter('Ω');
 
 ## Variable fonts and features
 
+`FontOptions` has what a `Font` chooses from its face: `Variations`, `Features` and a `Palette`. `font.Options` gives them back, and `new Font(other, 16, font.Options)` uses them for another face.
+
 - **A `FontVariation` is a place on an axis**, such as `wght` 650. `FontFace.Axes` lists the axes with their ranges. A value outside becomes the nearest one inside, and an axis that the face does not have is ignored. A collection sets the axes for the weight, the width and the slant itself.
 - The axis `opsz` is for forms that are made for a size. It follows the size of the font, unless you set it.
 - **A `FontFeature` turns on a feature of OpenType**, such as `tnum` for digits of the same width.
@@ -60,7 +62,7 @@ bool hasOmega = face.HasCharacter('Ω');
 
 Emoji are drawn in their colors, from layers and gradients (`COLR`, versions 0 and 1) or bitmaps (`sbix`, `CBDT`). Pictures in SVG are not read: such a glyph is its outline in the color of the text. So is a picture that needs far more work than those of real fonts.
 
-`FontFace.Palettes` lists the palettes of a color font, and `font.WithPalette(1)` chooses the second one.
+`FontFace.Palettes` lists the palettes of a color font, and `font.WithPalette(1)` chooses the second one, as `Palette` of the `FontOptions` does.
 
 ## The native library
 

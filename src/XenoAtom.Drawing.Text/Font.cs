@@ -5,20 +5,18 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
-using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text;
 
-/// <summary>A <see cref="FontFace"/> with a size, places on its axes, features and a palette: all that text needs to be written with it.</summary>
+/// <summary>A <see cref="FontFace"/> with a size and <see cref="FontOptions"/>: all that text needs to be written with it.</summary>
 /// <remarks>
 /// A font does not change, and several threads can use it. Two fonts with the same values are equal.
 /// </remarks>
 [DebuggerDisplay("{ToString(),nq}")]
 public sealed class Font : IEquatable<Font>
 {
-    private readonly FontVariation[] _variations;
-    private readonly FontFeature[] _features;
+    private readonly FontOptions _options;
 
     /// <summary>Creates a font.</summary>
     /// <param name="face">The face.</param>
@@ -26,36 +24,28 @@ public sealed class Font : IEquatable<Font>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
     public Font(FontFace face, double size)
-        : this(face, size, [], [])
+        : this(face, size, default)
     {
     }
 
-    /// <summary>Creates a font with places on the axes of a variable face, and with features.</summary>
+    /// <summary>Creates a font with places on the axes of a variable face, with features or with a palette.</summary>
     /// <param name="face">The face.</param>
     /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>.</param>
-    /// <param name="variations">
-    /// The places on the axes. An axis that is not here has its default value. Only the axis <c>opsz</c>, for forms that are made for a size,
-    /// follows <paramref name="size"/> then. An axis that the face does not have is ignored.
-    /// </param>
-    /// <param name="features">The features to turn on or off.</param>
-    /// <remarks>When an axis or a feature is there twice, the last one counts.</remarks>
+    /// <param name="options">What the font chooses from its face.</param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
-    public Font(FontFace face, double size, ReadOnlySpan<FontVariation> variations, ReadOnlySpan<FontFeature> features)
-        : this(face, size, Normalize(variations, static variation => variation.Tag), Normalize(features, static feature => feature.Tag), 0)
-    {
-    }
-
-    private Font(FontFace face, double size, FontVariation[] variations, FontFeature[] features, int palette)
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="size"/> is not a finite number above 0, or the face does not have the palette of <paramref name="options"/>.
+    /// </exception>
+    public Font(FontFace face, double size, in FontOptions options)
     {
         ArgumentNullException.ThrowIfNull(face);
         ThrowIfNotASize(size);
+        ThrowIfNotAPalette(face, options.Palette, nameof(options));
 
         Face = face;
         Size = size;
-        _variations = variations;
-        _features = features;
-        Instance = face.GetInstance(variations, size, palette);
+        _options = options;
+        Instance = face.GetInstance(options.Variations, size, options.Palette);
     }
 
     /// <summary>Gets the face.</summary>
@@ -64,14 +54,8 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Gets the size.</summary>
     public double Size { get; }
 
-    /// <summary>Gets the places on the axes that were chosen, in the order of their tags.</summary>
-    public ReadOnlySpan<FontVariation> Variations => _variations;
-
-    /// <summary>Gets the features that were turned on or off, in the order of their tags.</summary>
-    public ReadOnlySpan<FontFeature> Features => _features;
-
-    /// <summary>Gets the number of the palette in <see cref="FontFace.Palettes"/>. It is 0 for a font without palettes.</summary>
-    public int Palette => Instance.Key.Palette;
+    /// <summary>Gets what the font chooses from its face.</summary>
+    public FontOptions Options => _options;
 
     /// <summary>Gets the measures for a line of text, in the unit of <see cref="Size"/>.</summary>
     public FontMetrics Metrics => Instance.UnitMetrics.Scale(Size);
@@ -85,31 +69,28 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Gets the face at the places of its axes.</summary>
     internal FontInstance Instance { get; }
 
-    /// <summary>Gets <see cref="Features"/>. Nobody changes the array.</summary>
-    internal FontFeature[] FeatureArray => _features;
+    /// <summary>Gets the features. Nobody changes the array.</summary>
+    internal FontFeature[] FeatureArray => _options.FeatureArray;
 
     /// <summary>Returns this font with another size.</summary>
     /// <param name="size">The size, usually in logical pixels.</param>
-    /// <returns>A font with the same face, places on the axes, features and palette.</returns>
+    /// <returns>A font with the same face and options.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
-    public Font WithSize(double size) => size.Equals(Size) ? this : new Font(Face, size, _variations, _features, Palette);
+    public Font WithSize(double size) => size.Equals(Size) ? this : new Font(Face, size, _options);
 
     /// <summary>Returns this font with another palette, for the glyphs that have colors.</summary>
     /// <param name="palette">The number of the palette in <see cref="FontFace.Palettes"/>, from 0. A face without palettes takes 0 too.</param>
-    /// <returns>A font with the same face, size, places on the axes and features.</returns>
+    /// <returns>A font with the same face, size and other options.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The face does not have the palette.</exception>
     public Font WithPalette(int palette)
     {
-        if (palette < 0 || palette >= Math.Max(1, Face.Palettes.Length))
-        {
-            throw new ArgumentOutOfRangeException(nameof(palette), palette, $"The face has only this number of palettes: {Face.Palettes.Length}.");
-        }
-        return palette == Palette ? this : new Font(Face, Size, _variations, _features, palette);
+        ThrowIfNotAPalette(Face, palette, nameof(palette));
+        return palette == _options.Palette ? this : new Font(Face, Size, _options with { Palette = palette });
     }
 
     /// <summary>Returns this font with these features before its own ones, which win.</summary>
     internal Font WithFeaturesBefore(ReadOnlySpan<FontFeature> features)
-        => new(Face, Size, _variations, Normalize<FontFeature>([.. features, .. _features], static feature => feature.Tag), Palette);
+        => new(Face, Size, _options with { Features = [.. features, .. _options.Features] });
 
     /// <inheritdoc />
     public bool Equals([NotNullWhen(true)] Font? other) =>
@@ -117,24 +98,13 @@ public sealed class Font : IEquatable<Font>
         || other is not null
         && Instance == other.Instance
         && Size.Equals(other.Size)
-        && _variations.AsSpan().SequenceEqual(other._variations)
-        && _features.AsSpan().SequenceEqual(other._features);
+        && _options.Equals(other._options);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => Equals(obj as Font);
 
     /// <inheritdoc />
-    public override int GetHashCode()
-    {
-        var hash = new HashCode();
-        hash.Add(Instance);
-        hash.Add(Size);
-        foreach (var feature in _features)
-        {
-            hash.Add(feature);
-        }
-        return hash.ToHashCode();
-    }
+    public override int GetHashCode() => HashCode.Combine(Instance, Size, _options);
 
     /// <summary>Compares two fonts.</summary>
     public static bool operator ==(Font? left, Font? right) => left is null ? right is null : left.Equals(right);
@@ -145,20 +115,8 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Returns a text such as <c>Noto Sans Regular, 14, wght=650, tnum=1</c>.</summary>
     public override string ToString()
     {
-        var text = string.Create(CultureInfo.InvariantCulture, $"{Face.FullName}, {Size}");
-        foreach (var variation in _variations)
-        {
-            text += $", {variation}";
-        }
-        foreach (var feature in _features)
-        {
-            text += $", {feature}";
-        }
-        if (Palette != 0)
-        {
-            text += string.Create(CultureInfo.InvariantCulture, $", palette {Palette}");
-        }
-        return text;
+        var options = _options.ToString();
+        return string.Create(CultureInfo.InvariantCulture, $"{Face.FullName}, {Size}{(options.Length > 0 ? ", " : "")}{options}");
     }
 
     internal static void ThrowIfNotASize(double size)
@@ -169,28 +127,11 @@ public sealed class Font : IEquatable<Font>
         }
     }
 
-    /// <summary>Sorts by the tag and keeps the last value of each one, so that two lists that mean the same are equal.</summary>
-    private static T[] Normalize<T>(ReadOnlySpan<T> values, Func<T, OpenTypeTag> getTag)
+    private static void ThrowIfNotAPalette(FontFace face, int palette, string name)
     {
-        var sorted = new UnsafeList<T>(values.Length);
-        foreach (var value in values)
+        if (palette < 0 || palette >= Math.Max(1, face.Palettes.Length))
         {
-            var tag = getTag(value).Value;
-            var place = sorted.Count;
-            while (place > 0 && getTag(sorted[place - 1]).Value > tag)
-            {
-                place--;
-            }
-
-            if (place > 0 && getTag(sorted[place - 1]).Value == tag)
-            {
-                sorted[place - 1] = value;
-            }
-            else
-            {
-                sorted.Insert(place, value);
-            }
+            throw new ArgumentOutOfRangeException(name, palette, $"The face has only this number of palettes: {face.Palettes.Length}.");
         }
-        return sorted.ToArray();
     }
 }

@@ -225,7 +225,7 @@ public sealed class FontFaceTests
                     {
                         Assert.IsTrue(axis.Minimum <= axis.Default && axis.Default <= axis.Maximum);
                     }
-                    var metrics = new Font(face, 12, [new("wght", 777)], []).Metrics;
+                    var metrics = new Font(face, 12, new FontOptions { Variations = [new("wght", 777)] }).Metrics;
                     Assert.IsTrue(double.IsFinite(metrics.LineHeight));
                     loadedCount++;
                 }

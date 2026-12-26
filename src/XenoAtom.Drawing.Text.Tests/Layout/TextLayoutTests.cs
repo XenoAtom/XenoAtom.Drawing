@@ -531,7 +531,7 @@ public sealed class TextLayoutTests
         // No ligature, unless somebody asks for it.
         Assert.AreEqual(3, GetGlyphs(Build("ffi", s_latin with { LetterSpacing = 1 })).Length);
         Assert.AreEqual(1, GetGlyphs(Build("ffi", s_latin)).Length);
-        var font = new Font(s_latin.Font.Face, 16, [], [new FontFeature("liga")]);
+        var font = new Font(s_latin.Font.Face, 16, new FontOptions { Features = [new("liga")] });
         Assert.AreEqual(1, GetGlyphs(Build("ffi", new TextStyle(font) { LetterSpacing = 1 })).Length);
 
         // From right to left too, with no space at the left and right side of the word.

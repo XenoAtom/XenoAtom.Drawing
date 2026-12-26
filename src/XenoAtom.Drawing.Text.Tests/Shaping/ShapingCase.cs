@@ -83,7 +83,7 @@ internal sealed partial class ShapingCase
             {
                 Name = lines[i],
                 Expected = lines[i + 1],
-                Font = new Font(GetFace(fields[0].Trim() + ".ttf"), 16, ReadVariations(fields[4]), ReadFeatures(fields[5])),
+                Font = new Font(GetFace(fields[0].Trim() + ".ttf"), 16, new FontOptions { Variations = ReadVariations(fields[4]), Features = ReadFeatures(fields[5]) }),
                 IsRightToLeft = fields[1].Trim() == "rtl",
                 Script = scripts[new OpenTypeTag(fields[2].Trim()).Value],
                 Language = fields[3].Trim(),
