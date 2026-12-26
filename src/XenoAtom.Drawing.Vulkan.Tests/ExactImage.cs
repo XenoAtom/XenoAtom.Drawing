@@ -15,7 +15,7 @@ internal sealed class ExactImage
         (_isFloat, Size) = (bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Size);
 
         // An image that shares its texture has no levels below about 4 pixels.
-        var count = length <= ImageCache.MaxSharedSize ? Math.Max(1, (int)Math.Log2(length) - 1) : (int)Math.Log2(length) + 1;
+        var count = length <= ImageLevels.MaxSharedSize ? Math.Max(1, (int)Math.Log2(length) - 1) : (int)Math.Log2(length) + 1;
         var (size, pixels) = (bitmap.Size, ReadExact(bitmap));
         while (true)
         {
@@ -36,8 +36,9 @@ internal sealed class ExactImage
     /// <param name="toImage">Moves a pixel of the target to the image.</param>
     /// <param name="columns">What is at the left and at the right.</param>
     /// <param name="rows">What is above and below.</param>
+    /// <param name="isRounded">Whether places are rounded to 1/256 of a pixel before four pixels are mixed, or exact.</param>
     /// <returns>The color at a place of the target.</returns>
-    public Func<PointF64, Vector4D> GetReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns = ImageTile.Clamp, ImageTile rows = ImageTile.Clamp)
+    public Func<PointF64, Vector4D> GetReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns = ImageTile.Clamp, ImageTile rows = ImageTile.Clamp, bool isRounded = false)
     {
         var scale = Math.Max(Math.Sqrt(toImage.M11 * toImage.M11 + toImage.M12 * toImage.M12), Math.Sqrt(toImage.M21 * toImage.M21 + toImage.M22 * toImage.M22));
         var isSmaller = scale > 1.000001;
@@ -81,12 +82,14 @@ internal sealed class ExactImage
         Vector4D ReadLinear(int level, PointF64 place)
         {
             var size = _levels[level].Size;
-            var (x, y) = (place.X * size.Width / Size.Width - 0.5, place.Y * size.Height / Size.Height - 0.5);
+            var (x, y) = (Round(place.X * size.Width / Size.Width) - 0.5, Round(place.Y * size.Height / Size.Height) - 0.5);
             var (left, top) = ((int)Math.Floor(x), (int)Math.Floor(y));
             var (right, bottom) = (x - left, y - top);
             return ReadPixel(level, left, top) * ((1 - right) * (1 - bottom)) + ReadPixel(level, left + 1, top) * (right * (1 - bottom))
                    + ReadPixel(level, left, top + 1) * ((1 - right) * bottom) + ReadPixel(level, left + 1, top + 1) * (right * bottom);
         }
+
+        double Round(double place) => isRounded ? Math.Floor(place * 256 + 0.5) / 256 : place;
 
         Vector4D ReadCubic(PointF64 place)
         {

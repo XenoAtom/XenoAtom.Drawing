@@ -16,7 +16,7 @@ public sealed partial class VulkanRenderer
     /// <param name="height">The height in pixels, at least 1.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The picture is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than a texture of the device can be.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
@@ -48,7 +48,7 @@ public sealed partial class VulkanRenderer
     /// <param name="options">How to draw it, such as its scale and its background.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The picture is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than a texture of the device can be.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
@@ -69,7 +69,7 @@ public sealed partial class VulkanRenderer
     /// <param name="height">The height in pixels, at least 1.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The recorder is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than a texture of the device can be.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
@@ -87,7 +87,7 @@ public sealed partial class VulkanRenderer
     /// <param name="options">How to draw it, such as its scale and its background.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentNullException">The recorder is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than a texture of the device can be.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive, or is larger than what the device can draw into.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">The device is lost, or has no memory for the texture.</exception>
@@ -107,11 +107,8 @@ public sealed partial class VulkanRenderer
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        var limit = (int)_device.Adapter.Limits.MaxTextureSize;
-        if (width > limit || height > limit)
-        {
-            throw new ArgumentOutOfRangeException(width > limit ? nameof(width) : nameof(height), Math.Max(width, height), $"A texture of this device has at most {limit} pixels in each direction.");
-        }
+        CheckLimit(width, nameof(width));
+        CheckLimit(height, nameof(height));
         var size = new Size32(width, height);
         var pixels = BitmapMemory.Allocate(size, format, BitmapAlpha.Straight);
 
@@ -133,5 +130,14 @@ public sealed partial class VulkanRenderer
         return PixelKernels.IsOpaque8(pixels)
             ? Bitmap.FromArray(pixels, size, format, BitmapAlpha.Opaque)
             : Bitmap.FromArray(pixels, size, format, BitmapAlpha.Premultiplied).ConvertTo(format, BitmapAlpha.Straight);
+
+        void CheckLimit(int value, string name)
+        {
+            var limit = _device.Adapter.Limits.MaxRenderTargetSize;
+            if (value > limit)
+            {
+                throw new ArgumentOutOfRangeException(name, value, $"This device can draw into at most {limit} pixels in each direction.");
+            }
+        }
     }
 }

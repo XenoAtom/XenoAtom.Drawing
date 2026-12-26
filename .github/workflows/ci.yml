@@ -57,26 +57,40 @@ jobs:
         env:
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
           DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
-      # Each new renderer compiles its shaders, on a single core. So four processes share the tests, and the last one takes all that the others
-      # do not name.
+      # Each new renderer compiles its shaders, on a single core. So four processes share the tests, about the same time each. A group has the
+      # beginnings of the names of its classes, and the last process takes all that no group names.
       - name: Test the renderer
         if: ${{ runner.os == 'Linux' }}
         run: |
-          frames='FullyQualifiedName~.Reuse'
-          images='FullyQualifiedName~.Vulkan.Tests.Image|FullyQualifiedName~.TextureImage'
-          paints='FullyQualifiedName~.Gradient|FullyQualifiedName~.PathClip|FullyQualifiedName~.Subpixel'
-          others="$(echo "$frames|$images|$paints" | sed 's/~/!~/g; s/|/\&/g')"
+          groups=('Reuse' 'Backdrop Blend Layer Seamless' 'Background Gradient Image PathClip Shadow Shape Subpixel TextureImage')
           processes=()
-          for filter in "$frames" "$images" "$paints" "$others"; do
-            dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --no-build --filter "$filter" &
+          start() {
+            dotnet test XenoAtom.Drawing.Vulkan.Tests -c Release --no-build --filter "$1" &
             processes+=($!)
+          }
+          others=''
+          for group in "${groups[@]}"; do
+            filter=''
+            for name in $group; do
+              filter+="|FullyQualifiedName~.Vulkan.Tests.$name"
+              others+="&FullyQualifiedName!~.Vulkan.Tests.$name"
+            done
+            start "${filter:1}"
           done
+          start "${others:1}"
           result=0
           for process in "${processes[@]}"; do wait "$process" || result=1; done
           exit $result
         env:
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
           DOTNET_EnableHWIntrinsic: ${{ matrix.simd == 'no SIMD' && '0' || '1' }}
+      # As a user publishes it: without a warning, all pages, and a window whose frames allocate nothing. One job is enough, and not the slowest one.
+      - name: Publish the gallery with NativeAOT and draw its pages
+        if: ${{ matrix.os == 'ubuntu-latest' && matrix.simd == 'no AVX2' }}
+        run: |
+          dotnet publish ../samples/Gallery -c Release -r linux-x64 -o "$RUNNER_TEMP/gallery"
+          "$RUNNER_TEMP/gallery/Gallery" png --output "$RUNNER_TEMP/pages" --check
+          "$RUNNER_TEMP/gallery/Gallery" frames
 
   # Packs, and publishes a tag to NuGet. It runs no tests of its own, so a version is only published when all systems have passed them.
   build:

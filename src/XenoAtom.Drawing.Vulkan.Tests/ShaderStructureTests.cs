@@ -21,7 +21,14 @@ public sealed class ShaderStructureTests
         Check<GpuGradientStop>(fragment[7]);
         Assert.AreEqual(Unsafe.SizeOf<TileEdge>(), fragment[4].Single().Stride);
         Check<GpuShape>(ReadBuffers(CompiledShaders.Shaders.SubpixelShape_frag)[3]);
-        Check<GpuShape>(ReadBuffers(CompiledShaders.Shaders.SampledShape_frag)[3]);
+        Check<GpuCell>(ReadBuffers(CompiledShaders.Shaders.SeamlessShapes_vert)[9]);
+        foreach (var seamless in new[] { ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImages_frag) })
+        {
+            Check<GpuInstance>(seamless[0]);
+            Check<GpuDraw>(seamless[1]);
+            Check<GpuClip>(seamless[2]);
+            Check<GpuCellEntry>(seamless[8]);
+        }
         var solid = ReadBuffers(CompiledShaders.Shaders.Solid_vert);
         Check<GpuInstance>(solid[0]);
         Check<GpuDraw>(solid[1]);
@@ -35,20 +42,26 @@ public sealed class ShaderStructureTests
                      ReadBuffers(CompiledShaders.Shaders.SolidWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SolidWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.AreaWithImage_frag), ReadBuffers(CompiledShaders.Shaders.AreaWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SubpixelShapeWithImages_frag),
-                     ReadBuffers(CompiledShaders.Shaders.SampledShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SampledShapeWithImages_frag),
+                     ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImage_frag), ReadBuffers(CompiledShaders.Shaders.SeamlessShapesWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.BlendedShapeWithImages_frag),
                      ReadBuffers(CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag), ReadBuffers(CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag),
                  })
         {
-            // Images are among the paints, and have more members.
-            Assert.AreEqual(2, paints[6].Count());
+            // Images and filters are among the paints. The place of the fourth member of a filter is the one of its flags.
+            Assert.AreEqual(3, paints[6].Count());
             if (paints.Contains(3))
             {
                 Check<GpuShape>(paints[3]);
             }
-            Check<GpuPaint>(paints[6].MinBy(buffer => buffer.Offsets.Length));
-            Check<GpuImage>(paints[6].MaxBy(buffer => buffer.Offsets.Length));
+            Check<GpuPaint>(paints[6].MinBy(static buffer => buffer.Offsets.Length));
+            Check<GpuFilter>(paints[6].Single(IsFilter));
+            Check<GpuImage>(paints[6].Where(static buffer => !IsFilter(buffer)).MaxBy(static buffer => buffer.Offsets.Length));
             Check<GpuGradientStop>(paints[7]);
+        }
+        foreach (var step in new[] { ReadBuffers(CompiledShaders.Shaders.FilterStepWithImage_frag), ReadBuffers(CompiledShaders.Shaders.FilterStepWithImages_frag) })
+        {
+            Check<GpuFilter>(step[6].Single(IsFilter));
+            Check<GpuGradientStop>(step[7]);
         }
         var atlas = ReadBuffers(CompiledShaders.Shaders.Atlas_comp);
         Check<GpuAtlasTile>(atlas[0]);
@@ -59,6 +72,8 @@ public sealed class ShaderStructureTests
             Check<GpuImageBlock>(image[1]);
         }
     }
+
+    private static bool IsFilter((int Stride, int[] Offsets) buffer) => buffer.Offsets[3] == (int)Marshal.OffsetOf<GpuFilter>(nameof(GpuFilter.Flags));
 
     private static void Check<T>(IEnumerable<(int Stride, int[] Offsets)> buffers) where T : unmanaged => Check<T>(buffers.Single());
 

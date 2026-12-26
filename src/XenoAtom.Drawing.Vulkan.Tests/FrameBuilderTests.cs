@@ -723,6 +723,62 @@ public sealed class FrameBuilderTests
         }
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void DeepPicturesAndLayers_FitOntoASmallStack(bool isBlurred)
+    {
+        // Each picture has a layer that has the next picture. Where the stack ends, the rest is not drawn, and nothing else happens.
+        var options = isBlurred ? new LayerOptions { Blur = 1 } : new LayerOptions { Opacity = 0.99f, BlendMode = BlendMode.Overlay };
+        var recorder = new PictureRecorder();
+        var picture = Record(new PictureRecorder());
+        for (var i = 1; i < Picture.MaxDepth; i++)
+        {
+            using (recorder.Layer(options))
+            {
+                recorder.FillRect(new(0, 0, 200, 200), Colors.Green);
+                recorder.Draw(picture);
+            }
+            picture = recorder.Finish();
+        }
+
+        var all = CountDraws(16 << 20);
+        var some = CountDraws(200 << 10);
+        Assert.IsGreaterThan(0, some);
+        Assert.IsLessThanOrEqualTo(all, some);
+
+        int CountDraws(int stackSize)
+        {
+            var count = 0;
+            Exception? exception = null;
+            var thread = new Thread(Run, stackSize);
+            thread.Start();
+            thread.Join();
+            Assert.IsNull(exception, $"{exception}");
+            return count;
+
+            void Run()
+            {
+                try
+                {
+                    var builder = new FrameBuilder(new TileCache(new()));
+                    builder.Build(picture.Content, Matrix3x2F64.Identity, s_view, hasDepth: true);
+                    count = builder.Draws.Count;
+                }
+                catch (Exception ex)
+                {
+                    exception = ex;
+                }
+            }
+        }
+
+        static Picture Record(PictureRecorder recorder)
+        {
+            recorder.FillRect(new(10, 10, 60, 60), Colors.Red);
+            return recorder.Finish();
+        }
+    }
+
     // Paths that come back and new ones, between formula shapes, some of them in a clip.
     private static Picture CreatePicture(RandomNumbers random, int frame, int count = 60)
     {

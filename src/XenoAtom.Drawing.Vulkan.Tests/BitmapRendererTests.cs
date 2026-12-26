@@ -16,6 +16,9 @@ public sealed class BitmapRendererTests
     // for what the two compute in another way.
     private const float MaxCoverageError = 1f / 255;
 
+    // What a color can differ by, in steps of 8 bits, if both read the same pixels of an image.
+    private const int LargeDifference = 5;
+
     private static readonly RectF64 s_area = new(0, 0, Width, Height);
 
     public TestContext TestContext { get; set; } = null!;
@@ -114,6 +117,56 @@ public sealed class BitmapRendererTests
             var (_, largest, message) = Compare(target, renderer, picture, new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear);
             Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
         }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void RandomImages_LookTheSame(BlendSpace blendSpace)
+    {
+        // Each image covers the whole target, so only its colors count and no edge.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(8);
+        var (count, largeCount) = (0, 0);
+        const int pictureCount = 96;
+        for (var i = 0; i < pictureCount; i++)
+        {
+            // Enlarged, reduced, turned, and with their own size.
+            var (bitmap, filter, scale) = (ImageRenderingTests.CreateImage(random), (ImageFilter)(i / 2 % 4), i % 8 < 2 ? 1 : Math.Pow(2, random.Next(-3, 3)));
+            var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
+            var matrix = Matrix3x2F64.CreateScale(scale, scale * random.Next(0.7, 1.4)) * Matrix3x2F64.CreateRotation(i / 8 % 2 * random.Next(0, 6), center);
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_area, NextColor(random).WithAlpha(1));
+            var paint = new ImagePattern(bitmap) { Transform = matrix, Filter = filter, TileX = (ImageTile)random.NextInt(4), TileY = (ImageTile)random.NextInt(4) };
+            if (i % 2 == 0)
+            {
+                recorder.FillRect(s_area, new Paint(paint).MultiplyOpacity(i % 3 == 0 ? 0.5f : 1));
+            }
+            else
+            {
+                // Its middle is in the target, and its shorter side is longer than the diagonal of the target.
+                recorder.DrawImage(bitmap, RectF64.FromSize(Width / 2 - 450, Height / 2 - 450, 900, 900), new() { Filter = filter }, Matrix3x2F64.CreateRotation(random.Next(0, 6), new(Width / 2, Height / 2)));
+            }
+            var differences = Compare(target, renderer, recorder.Finish(), new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear, hasEdges: false);
+            count += differences.Count - differences.LargeCount;
+            largeCount += differences.LargeCount;
+            if (differences.Count > 0)
+            {
+                TestContext.WriteLine($"Image {i}, {bitmap}, {filter}, {(i % 2 == 0 ? $"pattern {paint.TileX} {paint.TileY}" : "image")}: {differences.Count} pixels differ by more than 1, "
+                    + $"{differences.LargeCount} of them by more than {LargeDifference}, and {differences.Largest} at most: {differences.Message}");
+            }
+        }
+        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels differ by 2 to {LargeDifference}, and {largeCount} by more");
+
+        // Large differences: neighbors in these images have nothing in common. A place that is nearly between two pixels, or between two of the 256 steps
+        // of a pixel, can be rounded to the other one on the GPU, because it multiplies and adds in another order. That happens to very few pixels.
+        Assert.IsLessThanOrEqualTo(20, largeCount);
+
+        // Small ones: a cubic curve makes an error of its pixels larger, most of all in a dark color. The GPU keeps an image with a straight alpha
+        // multiplied by it and rounded to 8 bits. And a driver can convert sRGB with a formula that is not exact: the one of Lavapipe is wrong by up to a
+        // third of a step. With it, these are about 1,250 pixels, and with an exact conversion 310.
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 5000, count);
     }
 
     [TestMethod]
@@ -249,14 +302,20 @@ public sealed class BitmapRendererTests
         };
     }
 
-    // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference. A step of the coverage does not count: in linear
-    // light, it is several steps of a dark color.
-    private static (int Count, int Largest, string Message) Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb)
+    // How two pictures differ: the number of pixels that do by more than one step of 8 bits, and by how many at most.
+    private readonly record struct Differences(int Count, int Largest, string Message)
+    {
+        /// <summary>The number of pixels that differ by more than <see cref="LargeDifference"/>.</summary>
+        public int LargeCount { get; init; }
+    }
+
+    // If there are edges, a step of the coverage does not count: in linear light, it is several steps of a dark color.
+    private static Differences Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb, bool hasEdges = true)
     {
         // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
         var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
         var expected = Round(0);
-        var (lowest, highest) = options.BlendSpace == BlendSpace.Linear ? (Round(-MaxCoverageError), Round(MaxCoverageError)) : (expected, expected);
+        var (lowest, highest) = hasEdges && options.BlendSpace == BlendSpace.Linear ? (Round(-MaxCoverageError), Round(MaxCoverageError)) : (expected, expected);
 
         var bitmap = picture.ToBitmap(Width, Height, options);
         Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
@@ -267,18 +326,19 @@ public sealed class BitmapRendererTests
             bitmap = drawn.ToBitmap().ConvertTo(bitmap.Format);
         }
         var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);
-        var (count, largest, place) = (0, 0, 0);
+        var (count, largeCount, largest, place) = (0, 0, 0, 0);
         for (var i = 0; i < expected.Length; i++)
         {
             var (low, high, right) = (lowest[i], highest[i], pixels[i]);
             var difference = Math.Max(GetDistance(low.R, high.R, right.R), Math.Max(GetDistance(low.G, high.G, right.G), GetDistance(low.B, high.B, right.B)));
             count += difference > 1 ? 1 : 0;
+            largeCount += difference > LargeDifference ? 1 : 0;
             if (difference > largest)
             {
                 (largest, place) = (difference, i);
             }
         }
-        return (count, largest, $"pixel {place % Width}, {place / Width} is {pixels[place]} instead of {expected[place]}");
+        return new(count, largest, $"pixel {place % Width}, {place / Width} is {pixels[place]} instead of {expected[place]}") { LargeCount = largeCount };
 
         ColorRgba8[] Round(float change)
         {

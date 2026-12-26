@@ -18,7 +18,10 @@ public enum RandomSceneParts
     Modes = 64,
     Seamless = 128,
     Pictures = 256,
-    All = 511,
+    LongPaths = 512,
+    Filters = 1024,
+    Backdrops = 2048,
+    All = 4095,
 }
 
 /// <summary>Random objects that are drawn over each other, and change from frame to frame as in an application: what stays keeps its objects.</summary>
@@ -127,6 +130,32 @@ internal sealed class RandomScene
         PointF64 Near() => new(center.X + Next(-size, size), center.Y + Next(-size, size));
     }
 
+    // Curves that are many times as long as the scene is wide, cross it near a point and leave it again. They are small, and the matrix makes them that large.
+    private (GeometryPath Path, Matrix3x2F64 Matrix, double Scale) NextLongPath(PointF64 center)
+    {
+        var scale = Next(20, 200);
+        var size = Next(5, 40) * _size.Width / scale;
+        var start = Far();
+        var path = new PathBuilder().MoveTo(start);
+        for (var i = _random.Next(1, 4); i > 0; i--)
+        {
+            // The second control point is where the curve goes through the inner point at t.
+            var (control, end, inner, t) = (Far(), Far(), new PointF64(center.X + Next(-60, 60) / scale, center.Y + Next(-60, 60) / scale), Next(0.3, 0.7));
+            path.CubicTo(control, new(Solve(start.X, control.X, end.X, inner.X, t), Solve(start.Y, control.Y, end.Y, inner.Y, t)), end);
+            start = end;
+        }
+        var matrix = Matrix3x2F64.CreateTranslation(-center.X, -center.Y) * Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateRotation(Next(-3, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y);
+        return (path.Close().Build(), matrix, scale);
+
+        PointF64 Far() => new(center.X + Next(-size, size), center.Y + Next(-size, size));
+
+        static double Solve(double start, double control, double end, double inner, double t)
+        {
+            var u = 1 - t;
+            return (inner - u * u * u * start - 3 * u * u * t * control - t * t * t * end) / (3 * u * t * t);
+        }
+    }
+
     private Paint NextPaint(PointF64 center, double size)
     {
         if (Has(RandomSceneParts.Images) && _random.Next(5) == 0)
@@ -169,7 +198,7 @@ internal sealed class RandomScene
         GroupKind[] kinds =
         [
             .. Has(RandomSceneParts.Clips) ? (GroupKind[])[GroupKind.ClipRect, GroupKind.ClipPath, GroupKind.ClipOut] : [],
-            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
+            .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless | RandomSceneParts.Filters) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
             .. Has(RandomSceneParts.Pictures) ? (GroupKind[])[GroupKind.Picture] : [],
         ];
         if (depth == MaxDepth || kinds.Length == 0 || _random.Next(3) != 0)
@@ -191,21 +220,42 @@ internal sealed class RandomScene
         group.Rect = NextRect(center, 100);
         group.Path = NextPath(center, 150);
         group.Matrix = NextMatrix(center);
+        if (Has(RandomSceneParts.LongPaths) && _random.Next(4) == 0)
+        {
+            (group.Path, group.Matrix, _) = NextLongPath(center);
+        }
         group.Options = new()
         {
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
             BlendMode = Has(RandomSceneParts.Modes) && _random.Next(2) == 0 ? (BlendMode)_random.Next((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver,
             IsSeamless = Has(RandomSceneParts.Seamless) && _random.Next(2) == 0,
+            Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
+            ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };
         group.Picture = null;
     }
 
+    private double NextBlur() => _random.Next(3) == 0 ? 0 : Math.Exp(Next(0, 4));
+
+    private ColorMatrix? NextColorMatrix() => _random.Next(2) == 0 ? ColorMatrix.CreateSaturation((float)Next(0, 2)) : null;
+
     private Action<PictureRecorder> CreateShape()
     {
         var center = NextPoint();
+        if (Has(RandomSceneParts.Backdrops) && _random.Next(6) == 0)
+        {
+            var (area, backdrop, turn) = (NextRect(center, 60), new Backdrop { Blur = NextBlur(), ColorMatrix = NextColorMatrix() }, NextMatrix(center));
+            return recorder => recorder.DrawBackdrop(new RoundedRectF64(area, 5), backdrop, turn);
+        }
         var size = _random.Next(4) == 0 ? 120 : 30;
         var (rect, paint, matrix) = (NextRect(center, size), NextPaint(center, size), NextMatrix(center));
         var stroke = new Stroke(_random.Next(4) == 0 ? 0 : Next(0.5, 8)) { Join = (LineJoin)_random.Next(3), Cap = (LineCap)_random.Next(3), Dashes = _random.Next(4) == 0 ? [3, 2] : [] };
+        if (Has(RandomSceneParts.LongPaths) && _random.Next(4) == 0)
+        {
+            (var longPath, matrix, var scale) = NextLongPath(center);
+            var (longStroke, rule) = (stroke with { Width = Next(2, 30) / scale, Dashes = _random.Next(3) != 0 ? [Next(10, 60) / scale, Next(5, 30) / scale] : [] }, (FillRule)_random.Next(2));
+            return _random.Next(3) == 0 ? recorder => recorder.Fill(longPath, rule, paint, matrix) : recorder => recorder.Stroke(longPath, longStroke, paint, matrix);
+        }
         var kind = _random.Next(14);
         if (kind is 9 or 10 && !Has(RandomSceneParts.Text) || kind is 11 or 12 && !Has(RandomSceneParts.Images) || kind == 13 && !Has(RandomSceneParts.Shadows))
         {

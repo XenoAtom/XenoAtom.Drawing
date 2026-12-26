@@ -55,24 +55,25 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _areaShadersWithImages;
     private readonly Shader[] _subpixelShaders = [];
     private readonly Shader[] _subpixelShadersWithImages = [];
-    private readonly Shader[] _shadersWithSamples;
-    private readonly Shader[] _shadersWithSamplesAndImages;
     private readonly Shader[] _convertShaders;
-    private readonly Shader[] _averageShaders;
     private readonly Shader[] _blendedShaders = [];
     private readonly Shader[] _copyBlendedShaders;
+    private readonly Shader[] _filterShaders;
     private readonly Shader[] _limitShaders;
+    private readonly Shader[] _seamlessShaders;
     private readonly ResourceLayout _layout;
+    private readonly ResourceLayout _seamlessLayout;
     private readonly ResourceLayout _convertLayout;
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
     private readonly Dictionary<(OutputDescription Output, bool HasBackground), Pipeline> _convertPipelines = [];
-    private Pipeline? _averagePipeline;
+    private PipelineSet<Pipelines>? _seamlessPipelines;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
     private readonly int _maxEdges;
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
-    private int _framesOfAtlas;
+    private int _framesOfAtlas = -1; // The first frame has a new atlas too
+    private bool _wasComplete = true;
     private bool _hasFailed;
     private volatile bool _isDisposed;
 
@@ -113,13 +114,23 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         HasSecondColor = true;
         _copyBlendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag : CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag)];
+        _filterShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterStepWithImages_frag : CompiledShaders.Shaders.FilterStepWithImage_frag)];
         _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
-        _shadersWithSamples = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.SampledShape_frag)];
-        _shadersWithSamplesAndImages = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SampledShapeWithImages_frag : CompiledShaders.Shaders.SampledShapeWithImage_frag)];
+        _seamlessShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.SeamlessShapes_vert), CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessShapesWithImages_frag : CompiledShaders.Shaders.SeamlessShapesWithImage_frag)];
         _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
-        _averageShaders = [_convertShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Average_frag)];
         _targets = new(device);
         _layerTargets = new(device);
+        _seamlessLayout = device.CreateResourceLayout(new ResourceLayoutDescription(
+            new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("EntryBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+            new ResourceLayoutElementDescription("CellBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex)));
         _layout = device.CreateResourceLayout(new ResourceLayoutDescription(
             new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
             new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
@@ -139,6 +150,15 @@ public sealed partial class VulkanRenderer : IDisposable
 
     /// <summary>Gets how many slots of the atlas are taken, by tiles and by glyphs.</summary>
     internal int AtlasTaken => _cache.AtlasTaken;
+
+    /// <summary>Gets for how many shapes and glyphs there are tiles.</summary>
+    internal int TileCount => _cache.Count;
+
+    /// <summary>Gets how many edges the last frame has added.</summary>
+    internal int NewEdgeCount => _lastNewEdges;
+
+    /// <summary>Gets for how many edges the buffer on the GPU has a place.</summary>
+    internal int EdgeCapacity => _edges.Capacity;
 
     /// <summary>Gets the number of draw calls that the last frame needed for its images, for each of the two kinds of instances.</summary>
     internal int BatchCount => _frame.Images.Batches.Length;
@@ -162,6 +182,12 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets or sets what the pipelines of each frame can draw at least, as a number of <c>FrameContent</c>. Tests compare them.</summary>
     internal int MinContent { get; set; }
 
+    /// <summary>Gets the lists of the seamless layers.</summary>
+    internal CellLists Lists => _frame.Lists;
+
+    /// <summary>Gets how often the lists were made. They stay as long as nothing in them changes.</summary>
+    internal int ListsCount => _frame.ListsCount;
+
     /// <summary>Gets the number of textures for layers.</summary>
     internal int LayerTargetCount => _layerTargets.Count;
 
@@ -179,7 +205,11 @@ public sealed partial class VulkanRenderer : IDisposable
     /// </para>
     /// <para>
     /// If the picture draws something or has a <see cref="RenderOptions.Background"/>, the command buffer has the framebuffer afterwards, with the
-    /// viewport and the scissor of all its pixels, but another pipeline and other resources than before.
+    /// viewport, the scissor and the render area of all its pixels, but another pipeline and other resources than before.
+    /// </para>
+    /// <para>
+    /// With a <see cref="RenderOptions.Area"/>, the pixels in it are the same as after a frame without it, and the others keep what they have. The
+    /// framebuffer must still have the pixels of an earlier frame: an image of a swapchain has the ones of the last time when it was shown.
     /// </para>
     /// </remarks>
     /// <param name="commands">The command buffer, which is recording.</param>
@@ -189,7 +219,7 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
-    /// <see cref="TextureImage"/> with this target.
+    /// <see cref="TextureImage"/> with this target. Or the options have an area without a background.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
@@ -212,7 +242,7 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
-    /// <see cref="TextureImage"/> with this target.
+    /// <see cref="TextureImage"/> with this target. Or the options have an area without a background.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread reads or writes a <see cref="WritableBitmap"/> of the picture, whose pixels have changed.</exception>
     /// <exception cref="GraphicsException">A command cannot be recorded, or the device fails.</exception>
@@ -239,18 +269,19 @@ public sealed partial class VulkanRenderer : IDisposable
             shapes.Stop(); // All of them, before one waits
             areas.Stop();
         }
+        _seamlessPipelines?.Stop();
         foreach (var (shapes, areas) in _pipelines.Values)
         {
             shapes.Dispose();
             areas.Dispose();
         }
         _pipelines.Clear();
+        _seamlessPipelines?.Dispose();
         foreach (var pipeline in _convertPipelines.Values)
         {
             pipeline.Dispose();
         }
         _convertPipelines.Clear();
-        _averagePipeline?.Dispose();
         foreach (var pipeline in (IEnumerable<Pipeline>)[.. _blendPipelines.Values, .. _limitPipelines.Values])
         {
             pipeline.Dispose();
@@ -267,8 +298,9 @@ public sealed partial class VulkanRenderer : IDisposable
         _imageArray.Dispose();
         _noAtlas.Dispose();
         _layout.Dispose();
+        _seamlessLayout.Dispose();
         _convertLayout.Dispose();
-        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], _areaShaders[1], _areaShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), _shadersWithSamples[1], _shadersWithSamplesAndImages[1], .. _convertShaders, _averageShaders[1], .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _limitShaders[1]])
+        foreach (var shader in (ReadOnlySpan<Shader>)[.. _shapeShaders, .. _solidShaders, _shapeShadersWithImages[1], _solidShadersWithImages[1], _areaShaders[1], _areaShadersWithImages[1], .. _subpixelShaders.Skip(1), .. _subpixelShadersWithImages.Skip(1), .. _convertShaders, .. _blendedShaders.Skip(1), _copyBlendedShaders[1], _filterShaders[1], _limitShaders[1], .. _seamlessShaders])
         {
             shader.Dispose();
         }
@@ -279,6 +311,10 @@ public sealed partial class VulkanRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!options.Area.IsEverything && options.Background is null)
+        {
+            throw new ArgumentException($"{nameof(RenderOptions)}.{nameof(RenderOptions.Area)} needs a {nameof(RenderOptions.Background)}. Without it, the picture would be drawn over its own old pixels.", nameof(options));
+        }
         var target = framebuffer.OutputDescription;
         if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
         {
@@ -295,13 +331,25 @@ public sealed partial class VulkanRenderer : IDisposable
             plan = plan.WithWorkingTarget();
         }
 
+        var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
+        var area = options.Area.Intersect(view);
+        if (area.IsEmpty)
+        {
+            return;
+        }
+        var isComplete = IsEverything(area);
+
+        // A backdrop also reads what is around the area. That is drawn again, but it does not get to the target.
+        var areaToDraw = isComplete ? area : BackdropArea.GetAreaToDraw(content, options.Transform, area, view);
+        var drawsEverything = IsEverything(areaToDraw);
+
         _targets.BeginFrame();
         _layerTargets.BeginFrame();
+        _frame.BeginFrame();
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
         var output = workingTarget?.Framebuffer.OutputDescription ?? target;
-        var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var (depthScale, maxDraws) = output.DepthAttachment switch
         {
             null => (0, 0),
@@ -313,6 +361,14 @@ public sealed partial class VulkanRenderer : IDisposable
         var hasSubpixels = options.SubpixelOrder != SubpixelOrder.None && workingTarget is null && _subpixelShaders.Length > 0;
         var text = new TextOptions(options.TextWeightCorrection, new(hasSubpixels ? options.SubpixelOrder : SubpixelOrder.None, options.IsSmallTextFitted));
 
+        // It replaces what is in the target: at the beginning, by the clear of the pass or as a part of the picture, or in the conversion.
+        Vector4? background = options.Background is { } color ? FrameBuilder.GetValues(color, plan.IsEncoded, plan.IsClipped) : null;
+        if (background is { } values && workingTarget is null)
+        {
+            background = TargetPlan.Round(values, target.ColorAttachments[0].Format);
+        }
+        var backgroundOfPicture = isComplete || workingTarget is not null ? null : background;
+
         // After an exception, nobody knows what is on the GPU.
         var hasFailed = _hasFailed;
         _hasFailed = true;
@@ -322,9 +378,15 @@ public sealed partial class VulkanRenderer : IDisposable
             _images.Clear();
         }
         _images.BeginFrame();
-        MakeRoomForEdges();
+        ImageStore.DisposeOldPages(_images); // Also if this frame fails: the application waits for the memory of its textures
+        MakeRoomForEdges(drawsEverything);
         MakeRoomInAtlas();
+        _wasComplete = drawsEverything;
         Build(content, options.Transform, hasDepth: maxDraws > 0);
+        while (_cache.LacksSubpixels && TryMakeRoomForSubpixels())
+        {
+            Build(content, options.Transform, hasDepth: maxDraws > 0);
+        }
         if (_frame.Draws.Count > maxDraws && maxDraws > 0)
         {
             // Two draws would have the same depth.
@@ -344,6 +406,7 @@ public sealed partial class VulkanRenderer : IDisposable
             // There is no memory for some, so the frame is drawn without them.
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
+        _frame.Layers.FramePage.Target = workingTarget;
         _frame.Layers.Complete(_frame.Draws.Count);
         if (!_layerTargets.TryTakeAll(_frame.Layers, new(view.Width, view.Height)))
         {
@@ -352,35 +415,39 @@ public sealed partial class VulkanRenderer : IDisposable
         _frame.CompleteImages();
         ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
-        if (_frame.Draws.Count == 0)
-        {
-            if (options.Background is { } color)
-            {
-                Clear(commands, framebuffer, color, plan);
-            }
-        }
-        else
+        if (_frame.Draws.Count > 0 || background is not null)
         {
             _edges.AddReader(commands.CurrentRecording);
             _atlas?.AddReader(commands.CurrentRecording);
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
-                Draw(commands, framebuffer, depthScale, hasSubpixels, options.Background is { } background ? new(FrameBuilder.GetValues(background, plan.IsEncoded, plan.IsClipped)) : null, plan.IsClipped);
+                Draw(commands, framebuffer, area, depthScale, hasSubpixels, isComplete && background is { } cleared ? new(cleared) : null, plan.IsClipped);
             }
             else
             {
-                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false, default(RgbaFloat), plan.IsClipped);
-                Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion, options.Background is { } background ? FrameBuilder.GetValues(background, plan.IsEncoded, plan.IsClipped) : null);
+                Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, default(RgbaFloat), plan.IsClipped);
+                Convert(commands, workingTarget.Texture, framebuffer, area, plan.Conversion, background);
+            }
+            if (!isComplete)
+            {
+                commands.SetFullScissorRects();
+                commands.SetRenderArea(0, 0, framebuffer.Width, framebuffer.Height);
+            }
+            if (!_device.IsClipSpaceYInverted)
+            {
+                commands.SetFullViewports(); // The one of the caller has the direction of the device
             }
         }
         _hasFailed = false;
+
+        bool IsEverything(in PixelArea pixels) => pixels.Count == 1 && pixels[0] == view;
 
         void Build(in PictureContent content, in Matrix3x2F64 matrix, bool hasDepth)
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text);
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture);
             }
             catch
             {
@@ -403,9 +470,9 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // Before a frame, while no instance of it has the place of an edge.
-    private void MakeRoomForEdges()
+    private void MakeRoomForEdges(bool isComplete)
     {
-        if (_cache.BeginFrame() || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
+        if (_cache.BeginFrame(isComplete) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
         {
             var copies = _cache.Compact(MaxKeptEdges);
             var count = (long)_cache.EdgeCount + _lastNewEdges;
@@ -414,7 +481,7 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // Starts again with a free atlas when there were too few slots, if a larger one is possible, or if many of them belong to tiles that nobody
-    // draws any more.
+    // draws any more. After a frame that only drew an area, nobody knows how many slots the others need.
     private void MakeRoomInAtlas()
     {
         _framesOfAtlas++;
@@ -427,13 +494,31 @@ public sealed partial class VulkanRenderer : IDisposable
             _cache.ResetAtlas(0);
             return;
         }
-        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, _minAtlasCapacity, AtlasStore.MaxCapacity);
-        if (capacity > _cache.AtlasCapacity || _cache.IsAtlasOld(_framesOfAtlas >= MinFramesOfAtlas ? 0.25 : 0.75))
+        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, _wasComplete ? _minAtlasCapacity : _cache.AtlasCapacity, AtlasStore.MaxCapacity);
+        var isOld = _framesOfAtlas >= MinFramesOfAtlas ? _cache.IsAtlasOld(0.25) : _wasComplete && _cache.IsAtlasOld(0.75);
+        if (capacity > _cache.AtlasCapacity || isOld)
         {
-            _atlas.Replace(capacity);
-            _cache.ResetAtlas(capacity);
-            _framesOfAtlas = 0;
+            ReplaceAtlas(capacity);
         }
+    }
+
+    // A glyph with a coverage for each color is gray without an image. The next frames can draw other areas, so it needs one in this frame.
+    private bool TryMakeRoomForSubpixels()
+    {
+        var capacity = _framesOfAtlas >= MinFramesOfAtlas ? _cache.AtlasCapacity : _cache.AtlasCapacity * 2;
+        if (_atlas is null || capacity > AtlasStore.MaxCapacity)
+        {
+            return false;
+        }
+        ReplaceAtlas(capacity);
+        return true;
+    }
+
+    private void ReplaceAtlas(int capacity)
+    {
+        _atlas!.Replace(capacity);
+        _cache.ResetAtlas(capacity);
+        _framesOfAtlas = 0;
     }
 
     private void ForgetTiles()
@@ -462,32 +547,27 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    // Fills the target of a frame that draws nothing.
-    private static void Clear(CommandBuffer commands, Framebuffer framebuffer, Color color, in TargetPlan plan)
-    {
-        var isEncoded = plan.Conversion switch
-        {
-            ColorConversion.ToSrgb => true,
-            ColorConversion.ToLinear => false,
-            _ => plan.IsEncoded,
-        };
-        commands.SetFramebuffer(framebuffer);
-        commands.SetFullViewports();
-        commands.SetFullScissorRects();
-        commands.ClearColorTarget(0, new(FrameBuilder.GetValues(color, isEncoded, plan.IsClipped)));
-    }
-
-    // Draws the pages with the layers, and the target of the frame. This is the last one. Without a color, it keeps its pixels.
-    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels, RgbaFloat? background, bool isClipped)
+    // Draws the pages with the layers, and an area of the target of the frame. This is the last one. Without a color, it keeps its pixels.
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, PixelArea area, float depthScale, bool hasSubpixels, RgbaFloat? background, bool isClipped)
     {
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
+        BindableResource? entries = null, cells = null;
         var passes = _frame.Layers.Passes;
         TargetChanges = 0;
+        _frame.AddLists();
         for (var i = 0; i < passes.Length; i++)
         {
             // All of them before the first command: if one cannot be created, there is no half frame.
             ref readonly var pass = ref passes[i];
-            if (GetTarget(pass) is { } target)
+            if (GetTarget(pass) is not { } target)
+            {
+                continue;
+            }
+            if (pass.IsSeamless)
+            {
+                GetSeamlessPipeline(pass, target);
+            }
+            else
             {
                 var uses = _frame.Layers.GetUses(pass);
                 foreach (ref readonly var use in uses)
@@ -521,9 +601,9 @@ public sealed partial class VulkanRenderer : IDisposable
                 continue;
             }
             var isFirst = _frame.Layers.IsFirst(i);
-            if (pass.HasSamples)
+            if (pass.IsSeamless)
             {
-                DrawWithSamples(pass, pass.Page!, target, isFirst);
+                DrawSeamlessPass(pass, target, isFirst ? default(RgbaFloat) : null);
                 continue;
             }
             if (!isFirst)
@@ -541,46 +621,62 @@ public sealed partial class VulkanRenderer : IDisposable
         }
 
         // Null for a page without memory.
-        Framebuffer? GetTarget(in LayerPass pass) => pass switch
-        {
-            { Page: null } => framebuffer,
-            { Page.Target: null } => null,
-            { HasSamples: true } => _layerTargets.Samples!.Framebuffer,
-            _ => pass.Page.Target.Framebuffer,
-        };
+        Framebuffer? GetTarget(in LayerPass pass) => pass.Page is null ? framebuffer : pass.Page.Target?.Framebuffer;
 
-        // Some samples at a time, whose average goes into the page. If there already is something in it, the samples first need all of theirs.
-        void DrawWithSamples(LayerPass pass, LayerPage page, Framebuffer samples, bool isNew)
-        {
-            var result = isNew ? page.Target! : _layerTargets.Average!;
-            for (var first = 0; first < LayerTargets.SamplesPerPixel; first += LayerTargets.SamplesPerDraw)
-            {
-                DrawPass(pass, samples, depthScale: 0, hasSubpixels: false, default(RgbaFloat), first);
-                AddAverage(commands, _layerTargets.Samples!.Texture, result.Framebuffer, page.Size, isNew: first == 0);
-            }
-            if (!isNew)
-            {
-                Convert(commands, result.Texture, page.Target!.Framebuffer, ColorConversion.None, background: null, page.Size);
-            }
-        }
-
-        // The color replaces what is in the target.
-        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, RgbaFloat? color, int firstSample = -1)
+        // The color replaces what is in the target. Returns the pixels that the pass can change.
+        PixelArea BeginPass(in LayerPass pass, Framebuffer target, RgbaFloat? color)
         {
             TargetChanges++;
-            var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
-            Pipelines? areas = null, effects = null;
+            var areaOfPass = pass.Page is null ? area : new Rect32(0, 0, (int)target.Width, (int)target.Height);
             commands.SetFramebuffer(target);
+            SetRenderArea(commands, target, areaOfPass);
             if (color is { } value)
             {
                 commands.ClearColorTarget(0, value);
             }
-            commands.SetFullViewports();
+            SetViewport(commands, target);
             commands.SetFullScissorRects();
             if (target.OutputDescription.DepthAttachment is not null)
             {
                 commands.ClearDepthStencil(0);
             }
+            return areaOfPass;
+        }
+
+        // A pixel finds its shapes in the lists of its cell. What was in the page stays below them.
+        void DrawSeamlessPass(in LayerPass pass, Framebuffer target, RgbaFloat? color)
+        {
+            BeginPass(pass, target, color);
+            var instances = _frame.GetInstances(pass, _frame.Instances.AsSpan());
+            if (instances.IsEmpty)
+            {
+                return;
+            }
+            var pipeline = GetSeamlessPipeline(pass, target);
+            BindableResource buffer = Write(instances);
+            entries ??= Write(_frame.Lists.Entries.AsSpan());
+            cells ??= Write(_frame.Lists.Cells.AsSpan());
+            for (var i = 0; i < pass.BatchCount; i++)
+            {
+                var (first, end) = _frame.CellsOfBatches[pass.FirstCells + i];
+                if (first == end)
+                {
+                    continue;
+                }
+                commands.SetPipeline(pipeline.Others);
+                commands.SetGraphicsResources(0, buffer, draws, clips, shapes, _edges.Buffer, _atlas?.Texture ?? _noAtlas, paints, stops, entries.Value, cells.Value);
+                _imageArray.Set(commands, 1, _frame.Images, _frame.Images.Batches[pass.FirstBatch + i]);
+                commands.PushConstant(ShaderStages.Vertex, new GpuConstants(2f / target.Width, 2f / target.Height, 0, 0));
+                commands.Draw(4, (uint)(end - first), 0, (uint)first);
+            }
+        }
+
+        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, RgbaFloat? color)
+        {
+            var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
+            Pipelines? areas = null, effects = null;
+            var areaOfPass = BeginPass(pass, target, color);
+            var scissor = new Rect32(0, 0, (int)target.Width, (int)target.Height);
             DrawInstances(pipelines.Solid, _frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
             DrawInstances(pipelines.Others, _frame.GetInstances(pass, _frame.Instances.AsSpan()), isSolid: false);
 
@@ -636,10 +732,6 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (first < end)
                     {
                         SetPipeline(pipeline!, hasImages, batch);
-                        if (firstSample >= 0)
-                        {
-                            commands.PushConstant(ShaderStages.Fragment, firstSample, (uint)Unsafe.SizeOf<GpuConstants>());
-                        }
                         DrawRange(first, end);
                     }
                 }
@@ -657,7 +749,7 @@ public sealed partial class VulkanRenderer : IDisposable
                             return;
                         }
                         commands.PushConstant(ShaderStages.Vertex | ShaderStages.Fragment, new GpuAreaConstants(GetConstants(first, end), _frame.Draws[use.FirstDraw].Color));
-                        commands.Draw(4, (uint)(end - first), 0, (uint)first);
+                        DrawRectangles(first, end, areaOfPass);
                         return;
                     }
                     if (use.Way == BlendWay.Effect)
@@ -671,7 +763,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     {
                         commands.SetGraphicsResources(2, _layerTargets.Copy?.Texture ?? _noAtlas);
                     }
-                    if (use.Way != BlendWay.Factors)
+                    if (use.Way is BlendWay.SecondColor or BlendWay.Copy)
                     {
                         commands.PushConstant(ShaderStages.Fragment, new GpuBlendConstants((int)use.Mode, color is null ? 0 : 1), (uint)Unsafe.SizeOf<GpuConstants>());
                     }
@@ -680,9 +772,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         // The shader also writes the pixels of a tile that the shape does not cover, and only these have a copy.
                         foreach (ref readonly var part in uses)
                         {
-                            var pixels = part.Pixels;
-                            commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
-                            DrawRange(Math.Max(ImageBatches.Find(part.FirstDraw, instances), first), Math.Min(ImageBatches.Find(part.EndDraw, instances), end));
+                            DrawPart(Math.Max(ImageBatches.Find(part.FirstDraw, instances), first), Math.Min(ImageBatches.Find(part.EndDraw, instances), end), areaOfPass.Intersect(part.Pixels));
                         }
                         return;
                     }
@@ -709,10 +799,26 @@ public sealed partial class VulkanRenderer : IDisposable
                     }
                 }
 
-                void DrawRange(int first, int end)
+                void DrawRange(int first, int end) => DrawPart(first, end, areaOfPass);
+
+                void DrawPart(int first, int end, in PixelArea pixels)
                 {
                     commands.PushConstant(ShaderStages.Vertex, GetConstants(first, end));
-                    commands.Draw(4, (uint)(end - first), 0, (uint)first);
+                    DrawRectangles(first, end, pixels);
+                }
+
+                // All instances once for each rectangle. The scissor cuts them there.
+                void DrawRectangles(int first, int end, in PixelArea pixels)
+                {
+                    for (var i = 0; i < pixels.Count; i++)
+                    {
+                        if (pixels[i] != scissor)
+                        {
+                            scissor = pixels[i];
+                            SetScissor(commands, scissor);
+                        }
+                        commands.Draw(4, (uint)(end - first), 0, (uint)first);
+                    }
                 }
 
                 GpuConstants GetConstants(int first, int end) => new(2f / target.Width, 2f / target.Height, depthScale, first + end - 1);
@@ -723,31 +829,37 @@ public sealed partial class VulkanRenderer : IDisposable
         TransientBufferRange Write<T>(ReadOnlySpan<T> values) where T : unmanaged => commands.WriteTransient(values.IsEmpty ? [default] : values);
     }
 
-    // Adds the average of some samples to the pixels of a target.
-    private void AddAverage(CommandBuffer commands, Texture samples, Framebuffer framebuffer, Size32 size, bool isNew)
+    // A GPU that draws in tiles then only loads and stores the pixels around a small area. For a large one, the whole target was faster on an Apple
+    // M4 Pro: half of it took up to 16 % longer this way, and two small rectangles in opposite corners up to 37 %.
+    private static void SetRenderArea(CommandBuffer commands, Framebuffer framebuffer, in PixelArea area)
     {
-        TargetChanges++;
-        if (_averagePipeline is null)
+        var pixels = area[0];
+        for (var i = 1; i < area.Count; i++)
         {
-            var add = new BlendAttachmentDescription(true, BlendFactor.One, BlendFactor.One, BlendFunction.Add, BlendFactor.One, BlendFactor.One, BlendFunction.Add);
-            _averagePipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                new BlendStateDescription(default, add), DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], _averageShaders), _convertLayout, framebuffer.OutputDescription));
+            pixels = Rect32.Union(pixels, area[i]);
         }
-        commands.SetFramebuffer(framebuffer);
-        if (isNew)
+        if (4L * pixels.Width * pixels.Height <= (long)framebuffer.Width * framebuffer.Height)
         {
-            commands.ClearColorTarget(0, default);
+            commands.SetRenderArea((uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
         }
-        commands.SetFullViewports();
-        commands.SetScissorRect(0, 0, 0, (uint)size.Width, (uint)size.Height);
-        commands.SetPipeline(_averagePipeline);
-        commands.SetGraphicsResources(0, samples);
-        commands.Draw(4, 1, 0, 0);
     }
 
-    // Blends a whole picture over what is in its target, or over a background that replaces it.
-    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion, Vector4? background, Size32? size = null)
+    // In the shaders, -1 is the top. On a device with GraphicsDeviceOptions.PreferStandardClipSpaceYDirection it is the bottom of a viewport, so there the
+    // viewport is upside down.
+    private void SetViewport(CommandBuffer commands, Framebuffer framebuffer)
+    {
+        commands.SetFullViewports();
+        if (!_device.IsClipSpaceYInverted)
+        {
+            commands.SetViewport(0, new(0, framebuffer.Height, framebuffer.Width, -(float)framebuffer.Height, 0, 1));
+        }
+    }
+
+    private static void SetScissor(CommandBuffer commands, Rect32 pixels)
+        => commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
+
+    // Blends an area of a finished picture over what is in its target, or over a background that replaces it.
+    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, PixelArea area, ColorConversion conversion, Vector4? background)
     {
         var key = (framebuffer.OutputDescription, background is not null);
         if (!_convertPipelines.TryGetValue(key, out var pipeline))
@@ -762,20 +874,20 @@ public sealed partial class VulkanRenderer : IDisposable
             _convertPipelines.Add(key, pipeline);
         }
         commands.SetFramebuffer(framebuffer);
-        if (background is not null)
+        SetRenderArea(commands, framebuffer, area);
+        if (background is not null && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
         {
             commands.ClearColorTarget(0, default); // Every pixel is written, so the GPU need not load the old ones
         }
-        commands.SetFullViewports();
-        commands.SetFullScissorRects();
-        if (size is { } area)
-        {
-            commands.SetScissorRect(0, 0, 0, (uint)area.Width, (uint)area.Height);
-        }
+        SetViewport(commands, framebuffer);
         commands.SetPipeline(pipeline);
         commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1));
         commands.SetGraphicsResources(0, source);
-        commands.Draw(4, 1, 0, 0);
+        for (var i = 0; i < area.Count; i++)
+        {
+            SetScissor(commands, area[i]);
+            commands.Draw(4, 1, 0, 0);
+        }
     }
 
     // Those for what the pass has, or others that can draw more until these are ready.
@@ -790,8 +902,36 @@ public sealed partial class VulkanRenderer : IDisposable
         return WaitsForAreas ? areas.Get(content) : areas.TryGet(content);
     }
 
-    // The one for shadows. It can draw everything, so it is there after the first frames.
+    // The one for shadows and layers with a filter. It can draw everything, so it is there after the first frames.
     private Pipelines GetPipelineOfEffects(Framebuffer target, bool hasSubpixels) => GetPipelines(target, hasSubpixels).Shapes.Get((int)FrameContent.Effects);
+
+    // The one for the shapes of a seamless layer. All pages have the same format. Its shader draws the effects too.
+    private Pipelines GetSeamlessPipeline(in LayerPass pass, Framebuffer target)
+    {
+        var content = (int)GetContent(pass);
+        foreach (ref readonly var use in _frame.Layers.GetUses(pass))
+        {
+            content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
+        }
+        _seamlessPipelines ??= CreateSeamlessPipelines(target.OutputDescription);
+        return _seamlessPipelines.Get(Math.Max(content, MinContent));
+    }
+
+    private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output)
+    {
+        return new(content => Create((FrameContent)content), (int)FrameContent.Effects + 1);
+
+        Pipelines Create(FrameContent content)
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
+            return new(null, _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+                new ShaderSetDescription([], _seamlessShaders, GetConstants(content)), [_seamlessLayout, _imageArray.Layout], output)
+            {
+                PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
+            }), HasImages: true);
+        }
+    }
 
     // What all shapes of the pass need. An effect has its own pipeline.
     private FrameContent GetContent(in LayerPass pass) => _frame.HasTileClips ? FrameContent.TileClips
@@ -814,7 +954,6 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         // What comes later has a larger depth. A shape does not blend its edges over its own inside.
         var hasDepth = output.DepthAttachment is not null;
-        var hasSamples = output.SampleCount != TextureSampleCount.Count1;
         var test = hasDepth ? new DepthStencilStateDescription(true, false, ComparisonKind.Greater) : DepthStencilStateDescription.Disabled;
         var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
         var blend = BlendStateDescription.SinglePremultipliedAlphaBlend;
@@ -826,7 +965,7 @@ public sealed partial class VulkanRenderer : IDisposable
             var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content), hasImages) : null;
             try
             {
-                var (shaders, shadersWithImages) = hasSubpixels ? (_subpixelShaders, _subpixelShadersWithImages) : hasSamples ? (_shadersWithSamples, _shadersWithSamplesAndImages) : (_shapeShaders, _shapeShadersWithImages);
+                var (shaders, shadersWithImages) = hasSubpixels ? (_subpixelShaders, _subpixelShadersWithImages) : (_shapeShaders, _shapeShadersWithImages);
                 ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
                 return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content), hasImages), hasImages);
             }
@@ -845,17 +984,15 @@ public sealed partial class VulkanRenderer : IDisposable
 
         Shader[] GetSolidShaders(bool hasImages) => hasImages ? _solidShadersWithImages : _solidShaders;
 
-        SpecializationConstant[] GetConstants(FrameContent content)
-            => [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, hasSamples), new(3, content >= FrameContent.Effects)];
-
         Pipeline CreatePipeline(BlendStateDescription blend, DepthStencilStateDescription depth, Shader[] shaders, SpecializationConstant[] constants, bool hasImages, bool isArea = false) => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-            blend, depth, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
+            blend, depth, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders, constants), hasImages ? [_layout, _imageArray.Layout] : [_layout], output)
         {
-            PushConstantRanges = isArea ? [new(ShaderStages.Vertex | ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuAreaConstants>())]
-                : output.SampleCount == TextureSampleCount.Count1 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
-                : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), sizeof(int))],
+            PushConstantRanges = isArea ? [new(ShaderStages.Vertex | ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuAreaConstants>())] : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
         });
     }
+
+    private static SpecializationConstant[] GetConstants(FrameContent content)
+        => [new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.TileClips), new(2, content >= FrameContent.Effects)];
 
     // What a frame has. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
     // of a color takes 1 to 5 % longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to

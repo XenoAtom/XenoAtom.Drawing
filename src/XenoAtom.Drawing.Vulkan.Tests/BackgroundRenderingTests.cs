@@ -99,6 +99,47 @@ public sealed class BackgroundRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PixelFormat.R16_G16_B16_A16_Float, 65504f, 65504f)]
+    [DataRow(PixelFormat.R11_G11_B10_Float, 65024f, 64512f)]
+    public void NumbersThatAreTooLarge_BecomeTheLargestOne(PixelFormat format, float largest, float largestBlue)
+    {
+        foreach (var value in (float[])[largest, 65519, 65520, 65536, 1e9f, float.PositiveInfinity])
+        {
+            Assert.AreEqual(new(largest, largest, largestBlue), TargetPlan.Round(new(value, value, value, 1), format).AsVector3(), $"{value}");
+        }
+        Assert.AreEqual(largestBlue, TargetPlan.Round(new(largestBlue), format).Z);
+        Assert.IsLessThan(largestBlue, TargetPlan.Round(new(largestBlue * 0.95f), format).Z);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void BackgroundThatIsTooBright_StaysANumber(bool isPartial)
+    {
+        // Something that is almost transparent keeps nearly all of it. An infinite number would be no number after it.
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10, 10, 20, 20), Colors.White.WithAlpha(0.25f));
+        recorder.FillRect(new(30, 10, 40, 20), Colors.White);
+        var options = new RenderOptions { Background = Color.FromLinear(1e6f, 65530, 2, 1), Area = isPartial ? new Rect32(5, 5, 60, 60) : PixelArea.Everything };
+        var pixels = target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        CheckPixel(8, 8, new(65504, 65504, 2, 1));
+        CheckPixel(15, 15, new(49128, 49128, 1.75f, 1));
+        CheckPixel(35, 15, Vector4.One);
+
+        void CheckPixel(int x, int y, Vector4 expected)
+        {
+            var pixel = pixels[y * Width + x];
+            for (var i = 0; i < 4; i++)
+            {
+                var value = (float)BitConverter.UInt16BitsToHalf((ushort)(pixel >> (16 * i)));
+                Assert.AreEqual(expected[i], value, expected[i] / 1000, $"{x}, {y}, number {i}");
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
     public void WithoutAGpu_ItIsTheSame(BlendSpace blendSpace)

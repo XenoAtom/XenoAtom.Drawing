@@ -8,14 +8,18 @@ namespace XenoAtom.Drawing.Docs.Tests;
 /// <summary>Compiles the examples against the libraries.</summary>
 internal static class CodeCompiler
 {
-    // What a new project of a reader has, and the four packages
+    // What a new project of a reader has
+    private const string ImplicitUsings = """
+        global using System;
+        global using System.Collections.Generic;
+        global using System.IO;
+        global using System.Linq;
+        global using System.Threading;
+        global using System.Threading.Tasks;
+        """;
+
+    // The four packages, for a block without usings
     private const string Usings = """
-        using System;
-        using System.Collections.Generic;
-        using System.IO;
-        using System.Linq;
-        using System.Threading;
-        using System.Threading.Tasks;
         using XenoAtom.Drawing;
         using XenoAtom.Drawing.Text;
         using XenoAtom.Drawing.Vulkan;
@@ -42,16 +46,41 @@ internal static class CodeCompiler
     /// <summary>Compiles examples, each one for itself, and returns the errors and the warnings with their places in the docs.</summary>
     public static IEnumerable<string> Compile(IEnumerable<CodeExample> examples)
     {
-        var trees = examples.Select(static (example, i) => CSharpSyntaxTree.ParseText(GetProgram(example, i), path: $"{i}.cs"));
-        return from diagnostic in CSharpCompilation.Create("Docs", trees, s_references, s_options).GetDiagnostics()
+        var diagnostics = new List<Diagnostic>();
+        var classes = new List<string>();
+        foreach (var example in examples)
+        {
+            var source = $"#line {example.Line} \"{example.File}\"\n{example.Text}";
+            var tree = CSharpSyntaxTree.ParseText(source);
+            if (tree.GetCompilationUnitRoot().Usings.Count > 0)
+            {
+                // With its own usings, it is a complete program, which is compiled as it is
+                diagnostics.AddRange(GetDiagnostics([source], OutputKind.ConsoleApplication));
+                continue;
+            }
+
+            // A page can show a type before the statements that use it (CS8803), and a method with an access (CS0106)
+            var errors = tree.GetDiagnostics().Where(static diagnostic => diagnostic.Id is not ("CS8803" or "CS0106")).ToArray();
+            diagnostics.AddRange(errors);
+            if (errors.Length == 0)
+            {
+                classes.Add(GetClass(example, classes.Count));
+            }
+        }
+        diagnostics.AddRange(GetDiagnostics(classes, OutputKind.DynamicallyLinkedLibrary));
+
+        return from diagnostic in diagnostics
                where diagnostic.Severity >= DiagnosticSeverity.Warning
                let place = diagnostic.Location.GetMappedLineSpan()
                orderby place.Path, place.StartLinePosition
                select $"{place.Path}:{place.StartLinePosition.Line + 1}: {diagnostic.Id}: {diagnostic.GetMessage()}";
     }
 
+    private static IEnumerable<Diagnostic> GetDiagnostics(IEnumerable<string> sources, OutputKind kind)
+        => CSharpCompilation.Create("Docs", sources.Prepend(ImplicitUsings).Select(static (source, i) => CSharpSyntaxTree.ParseText(source, path: $"{i}.cs")), s_references, s_options.WithOutputKind(kind)).GetDiagnostics();
+
     /// <summary>Puts the statements of an example into a method, its methods beside that, and its types beside the class.</summary>
-    private static string GetProgram(CodeExample example, int index)
+    private static string GetClass(CodeExample example, int index)
     {
         var tree = CSharpSyntaxTree.ParseText(example.Text);
         var root = tree.GetCompilationUnitRoot();
@@ -69,10 +98,8 @@ internal static class CodeCompiler
             target.Append($"\n#line {line} \"{example.File}\"\n{member.ToFullString()}");
         }
 
-        // A block that begins with its own usings is a complete program
-        var usings = root.Usings.Count == 0 ? Usings : $"{Usings[..Usings.IndexOf("using XenoAtom", StringComparison.Ordinal)]}\n#line {example.Line} \"{example.File}\"\n{root.Usings.ToFullString()}";
         return $$"""
-            {{usings}}
+            {{Usings}}
             #line {{example.Line}} "{{example.File}}"
             namespace Docs.Example{{index}}
             {

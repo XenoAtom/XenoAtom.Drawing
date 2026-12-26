@@ -289,6 +289,12 @@ public sealed class ReuseTests
                     recorder.Fill(s_paths[3], gradient, matrix);
                     recorder.FillEllipse(new(10, 10, 50, 50), Colors.Teal, matrix);
                 }
+                for (var i = 0; i < 6; i++)
+                {
+                    using var layer = recorder.Layer(new LayerOptions { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), Color = i % 2 == 0 ? Colors.Black : null, BlendMode = modes[i % 2] });
+                    recorder.Fill(s_paths[i], Colors.Teal, matrix);
+                    recorder.DrawBackdrop(new(new RectF64(i * 9, 20, i * 9 + 40, 80), 5), new Backdrop { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f) }, matrix);
+                }
                 foreach (var mode in modes)
                 {
                     using (recorder.Layer(new LayerOptions { BlendMode = mode }))
@@ -314,7 +320,7 @@ public sealed class ReuseTests
     }
 
     // Keeps all threads of the thread pool busy until it is disposed: the pool starts others too slowly to get through all of these.
-    private sealed class BusyThreadPool : IDisposable
+    internal sealed class BusyThreadPool : IDisposable
     {
         private readonly ManualResetEvent _isFree = new(false);
 

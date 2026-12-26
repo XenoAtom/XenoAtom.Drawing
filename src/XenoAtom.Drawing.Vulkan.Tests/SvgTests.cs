@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing.Svg;
 using XenoAtom.Graphics;
 
@@ -27,10 +28,43 @@ public sealed class SvgTests
         // So that the CI shows it, where the software driver is slow
         TestContext.DisplayMessage(MessageLevel.Warning, string.Create(CultureInfo.InvariantCulture, $"The SVG files took {Stopwatch.GetElapsedTime(start).TotalSeconds:0.0} s"));
 
+        // How much room each GPU leaves to the limits
+        string GetLargest(string name, Func<SvgResult, double> getValue, double limit) => results.Where(result => result.Outcome == SvgOutcome.Same).MaxBy(getValue) is { } largest
+            ? string.Create(CultureInfo.InvariantCulture, $"{name} {getValue(largest):0.0000} of {limit} ({largest.Name})") : "";
+        TestContext.DisplayMessage(MessageLevel.Warning, "The largest values of the files that agree: " + string.Join(", ", GetLargest("one pixel", result => result.Values.Pixel, SvgComparison.MaxShare),
+            GetLargest("mean square", result => result.Values.Square, SvgComparison.MaxSquare), GetLargest("mean", result => result.Values.Mean, SvgComparison.MaxMean)));
+
         Assert.AreEqual("", string.Join(Environment.NewLine, results.Where(result => result.Outcome == SvgOutcome.Different).Select(result => $"{result.Name}: {result.Text}")));
 
         // Without the counts, nobody would see that the reader gives up a file
         int Count(SvgOutcome outcome) => results.Count(result => result.Outcome == outcome);
-        Assert.AreEqual((709, 31, 420, 24), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.Waiting), Count(SvgOutcome.NotSupported)));
+        Assert.AreEqual((874, 61, 249), (Count(SvgOutcome.Same), Count(SvgOutcome.Explained), Count(SvgOutcome.NotSupported)));
+    }
+
+    [TestMethod]
+    [DataRow(0.0, 0, true)]
+    [DataRow(0.0, 2, true)] // Two roundings
+    [DataRow(0.0, 5, false)]
+    [DataRow(0.1, 0, true)] // The tolerance of a curve
+    [DataRow(0.3, 0, false)]
+    public void Comparison_FindsSmallFaults(double move, int color, bool isSame)
+    {
+        var expected = new Bitmap(new(200, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, MemoryMarshal.AsBytes<ColorRgba8>(DrawSquare(0, 0)));
+        var comparison = new SvgComparison(expected, DrawSquare(move, color), 200);
+        Assert.AreEqual(isSame, comparison.IsSame, comparison.ToString());
+
+        // A square of 30 pixels in the frame that the files have
+        static ColorRgba8[] DrawSquare(double move, int color)
+        {
+            var pixels = new ColorRgba8[200 * 200];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var (x, y) = (i % 200, i / 200);
+                var coverage = y is >= 80 and < 110 ? Math.Clamp(x + 1 - (80 + move), 0, 1) - Math.Clamp(x + 1 - (110 + move), 0, 1) : 0;
+                var value = (byte)Math.Round(255 - coverage * (155 - color));
+                pixels[i] = x is 0 or 199 || y is 0 or 199 ? new(0, 0, 0, 255) : new(value, value, value, 255);
+            }
+            return pixels;
+        }
     }
 }

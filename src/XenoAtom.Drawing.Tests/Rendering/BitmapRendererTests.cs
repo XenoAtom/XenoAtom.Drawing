@@ -680,10 +680,7 @@ public sealed class BitmapRendererTests
     {
         // Nothing may be left out silently. Each line goes away with the step that draws it.
         var rect = new RectF64(2, 2, 18, 18);
-        var image = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Opaque, new byte[4]);
         var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
-        Check("Pattern", recorder => recorder.FillRect(rect, new ImagePattern(image)));
-        Check("Image", recorder => recorder.DrawImage(image, rect));
         Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
         Check("Layer", recorder =>
         {
@@ -693,7 +690,20 @@ public sealed class BitmapRendererTests
                 recorder.FillEllipse(rect, Colors.Black);
             }
         });
+        Check("Layer with a blur", recorder => FillInLayer(recorder, new() { Blur = 4 }));
+        Check("Layer with a color matrix", recorder => FillInLayer(recorder, new() { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
+        Check("Layer with a color", recorder => FillInLayer(recorder, new() { Color = Colors.Black }));
+        Check("Backdrop", recorder => recorder.DrawBackdrop(rect, new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
+        Check("Backdrop with a blur", recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 4 }));
         Check("Shadow", recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 4 }));
+
+        void FillInLayer(PictureRecorder recorder, LayerOptions options)
+        {
+            using (recorder.Layer(options))
+            {
+                recorder.FillRect(rect, Colors.White);
+            }
+        }
 
         void Check(string name, Action<PictureRecorder> draw)
         {
@@ -704,6 +714,19 @@ public sealed class BitmapRendererTests
             Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(_recorder, new BitmapSpan(pixels, new(20, 20), 80, Rgba, BitmapAlpha.Straight), default), name);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
         }
+    }
+
+    [TestMethod]
+    public void Area_IsNotIgnored()
+    {
+        var options = new RenderOptions { Area = new Rect32(0, 0, 5, 5), Background = Colors.White };
+        var pixels = new byte[400];
+        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, new BitmapSpan(pixels, new(10, 10), 40, Rgba, BitmapAlpha.Straight), options));
+        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0));
+        var bitmap = new WritableBitmap(new(10, 10), Rgba, BitmapAlpha.Straight);
+        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, bitmap, options));
+        Assert.AreEqual(default, GetPixel(bitmap.ToBitmap(), 5, 5));
+        Assert.ThrowsExactly<NotImplementedException>(() => Picture.Empty.ToBitmap(10, 10, options));
     }
 
     [TestMethod]

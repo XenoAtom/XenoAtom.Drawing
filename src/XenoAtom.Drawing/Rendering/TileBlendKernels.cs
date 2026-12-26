@@ -218,6 +218,33 @@ internal static class TileBlendKernels
     private static void BlendVector(ref float pixels, nuint index, Vector128<float> color, Vector128<float> rest)
         => (Vector128.LoadUnsafe(ref pixels, index) * rest + color).StoreUnsafe(ref pixels, index);
 
+    /// <summary>Writes pixels into a cell, each of which has its four numbers together.</summary>
+    /// <param name="colors">The 256 colors, column by column.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them are written too.</param>
+    /// <param name="cell">Gets the colors.</param>
+    public static void WriteColumns(ReadOnlySpan<Vector4> colors, TileBox box, Span<float> cell)
+    {
+        ref var pixels = ref MemoryMarshal.GetReference(cell[..CellLength]);
+        ref var source = ref Unsafe.As<Vector4, uint>(ref MemoryMarshal.GetReference(colors[..(TileSize * TileSize)]));
+        nuint firstRow = (nuint)(box.Top & ~3), lastRow = (nuint)box.LastRow;
+        for (var column = (nuint)box.Left; column <= (nuint)box.LastColumn; column++)
+        {
+            for (var row = firstRow; row <= lastRow; row += 4)
+            {
+                var from = (column * TileSize + row) * 4;
+                Vector128<uint> first = Vector128.LoadUnsafe(ref source, from), second = Vector128.LoadUnsafe(ref source, from + 4);
+                Vector128<uint> third = Vector128.LoadUnsafe(ref source, from + 8), fourth = Vector128.LoadUnsafe(ref source, from + 12);
+                Vector128<uint> odd = Vector128Helper.ZipLower(first, third), even = Vector128Helper.ZipLower(second, fourth);
+                var i = column * ColumnLength + row;
+                Vector128Helper.ZipLower(odd, even).AsSingle().StoreUnsafe(ref pixels, i);
+                Vector128Helper.ZipUpper(odd, even).AsSingle().StoreUnsafe(ref pixels, i + TileSize);
+                (odd, even) = (Vector128Helper.ZipUpper(first, third), Vector128Helper.ZipUpper(second, fourth));
+                Vector128Helper.ZipLower(odd, even).AsSingle().StoreUnsafe(ref pixels, i + 2 * TileSize);
+                Vector128Helper.ZipUpper(odd, even).AsSingle().StoreUnsafe(ref pixels, i + 3 * TileSize);
+            }
+        }
+    }
+
     /// <summary>Gets a row of pixels, each with its four numbers together.</summary>
     /// <param name="cell">The cell.</param>
     /// <param name="firstRow">The first of four rows, a multiple of 4.</param>

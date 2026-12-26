@@ -69,7 +69,11 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (layer.Style.BlendMode == BlendMode.SourceOver)
+        if (layer.Style.Filter != default)
+        {
+            AddFilteredLayer(content, layer, command.Opacity, transform, clip);
+        }
+        else if (layer.Style.BlendMode == BlendMode.SourceOver)
         {
             AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.Style.IsSeamless, transform, clip);
         }
@@ -81,47 +85,14 @@ internal sealed partial class FrameBuilder
 
     private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
-        var bounds = RectF64.Intersect(transform.TransformBounds(outerBounds), _clips[clip].Rect);
-        if (!bounds.IsEmpty && opacity >= Paint.MinAlpha)
+        var pixels = GetPixelsOfLayer(transform.TransformBounds(outerBounds), content.Effects, clip);
+        if (!pixels.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            var pixels = bounds.RoundOut();
-            AddLayerInParts(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);
+            AddLayerWithPage(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);
         }
     }
 
-    private void AddLayerInParts(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
-    {
-        var pixels = use.Pixels;
-        if (!use.IsSeamless)
-        {
-            AddLayer(content, pixels, use, transform, clip);
-            return;
-        }
-
-        // The target with samples has a limited size. Whole pixels have no seams, so a larger layer is several ones.
-        var size = Layers.MaxSizeWithSamples;
-        for (var top = pixels.Top; top < pixels.Bottom; top += size.Height)
-        {
-            for (var left = pixels.Left; left < pixels.Right; left += size.Width)
-            {
-                var part = Rect32.Intersect(pixels, Rect32.FromSize(left, top, size.Width, size.Height));
-                if (part.TopLeft == pixels.TopLeft)
-                {
-                    AddLayer(content, part, use, transform, clip);
-                }
-                else if (TryReserveDraws(clip))
-                {
-                    AddLayer(content, part, use with { Pixels = part, Area = part }, transform, clip);
-                }
-                else
-                {
-                    return;
-                }
-            }
-        }
-    }
-
-    // A layer is one command, and each of its other parts needs a draw too.
+    // For a draw that has no command of its own.
     private bool TryReserveDraws(int clip)
     {
         if (_commandsLeft == 0)
@@ -132,23 +103,35 @@ internal sealed partial class FrameBuilder
         return TryReserveInnerDraw(clip);
     }
 
-    // Draws the layer, or one of its parts. The first part also draws around the whole layer.
-    private void AddLayer(in PictureContent content, Rect32 pixels, in LayerUse use, in Matrix3x2F64 transform, int clip)
+    // Draws the content into a page, and then the page.
+    private void AddLayerWithPage(in PictureContent content, in LayerUse use, in Matrix3x2F64 transform, int clip)
     {
-        var firstDraw = Draws.Count;
-        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, use.IsSeamless, out var page, out var place))
+        var (pixels, firstDraw) = (use.Pixels, Draws.Count);
+        var visible = GetVisible(pixels);
+        if (visible.IsEmpty)
+        {
+            // The area can still have pixels around the layer that it changes.
+            if (use.Mode.ReachesOut() && TryBeginBlending(use.Mode, use.Area, Layers.Level))
+            {
+                AddTransparentAround(use.Pixels, use.Area, clip);
+                EndBlending(use.Mode, use.Area, use.Group, firstDraw);
+            }
+            return;
+        }
+
+        // A blend mode or a backdrop ends the samples of the whole layer: a later shape does not know which part of a pixel the ones before it cover. This
+        // is so in the area too, wherever the mode is. So such a layer is drawn completely.
+        var isWhole = use.IsSeamless && (content.Effects & PictureEffects.Blends) != 0;
+        var drawn = isWhole ? pixels : visible;
+        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place))
         {
             return;
         }
 
-        // The clip only cuts the finished layer. In a layer, nothing opaque is below a text, and only the last target gets a pattern. The target
-        // with samples has no depth.
-        var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
-        var area = pixels.Offset(way);
-        var (hasDepth, isSeamless, look, target, gradientCount) = (_hasDepth, _isSeamless, _textLook, Paints.Target, Paints.GradientCount);
-        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (!use.IsSeamless, use.IsSeamless, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
-        Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
-        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (hasDepth, isSeamless, look, target);
+        // The clip only cuts the finished layer. In it, all of its pixels count, but the page only has a place for the ones that are drawn.
+        var way = new Size32(place.X - drawn.Left, place.Y - drawn.Top);
+        var clipOfLayer = AddClipOfLayer(pixels.Offset(way), drawn.Offset(way));
+        AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
 
         var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && !Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula
@@ -159,12 +142,12 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        firstDraw = Draws.Count;
         var color = Vector4.Zero;
         if (hasContent)
         {
+            // The gradients of the picture count, not the ones that are drawn, or a part of the frame would have another pattern.
             var paintTarget = GetPaintTarget(use.Mode);
-            if (Paints.GradientCount == gradientCount)
+            if ((content.Effects & PictureEffects.HasSlowChanges) == 0)
             {
                 paintTarget &= ~GpuPaintTarget.Dithered;
             }
@@ -174,21 +157,63 @@ internal sealed partial class FrameBuilder
             {
                 _commandsLeft = 0; // This was the last one that has a place
             }
-            Images.Add(firstDraw, page, index, 1);
+            Images.Add(Draws.Count, page, index, 1);
             color = new(index, 0, 0, -use.Opacity);
         }
-        var draw = AddDraw(color, pixels.TopLeft, clip);
-        AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
+        AddFinishedLayer(use, visible, color, isEffect: false, clip);
+    }
+
+    // The clip around what is in a layer, in its page, and the pixels of it that the page has.
+    private int AddClipOfLayer(Rect32 pixels, Rect32 drawn) => AddClip(new ClipState { Rect = pixels, Pixels = pixels, Solid = pixels, Shape = GpuShape.None }, drawn);
+
+    // Draws what is in a layer. In it, nothing opaque is below a text, and only the last target gets a pattern. In a seamless layer, nothing is hidden by its depth.
+    // With some bounds, the content is a seamless layer in this one. Whole means all pixels that the page has, and not only the ones of the area.
+    private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, in Matrix3x2F64 transform, Size32 way, Size32 view, int clip)
+    {
+        var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _view);
+        var (firstOfArea, areaCount) = (_firstOfArea, _area.Count);
+        if (isWhole)
+        {
+            _firstOfArea = areaCount;
+            _area.Add(_clips[clip].Drawn.Offset(new(-way.Width, -way.Height)));
+        }
+        (_hasDepth, _isSeamless, _textLook) = (!isSeamless, isSeamless, _textLook with { Order = SubpixelOrder.None });
+        Paints.Target &= ~GpuPaintTarget.Dithered;
+        (_cut, _way, _view) = (_clips[clip].Drawn, way, view);
+        if (seamlessBounds is { } bounds)
+        {
+            AddLayer(content, bounds, 1, isSeamless: true, transform, clip);
+        }
+        else
+        {
+            Add(content, transform, clip);
+        }
+        (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _view) = outer;
+        _firstOfArea = firstOfArea;
+        _area.UnsafeSetCount(areaCount);
+    }
+
+    // Shows the visible pixels of a finished layer with a paint, or removes something from the ones below if it is empty.
+    private void AddFinishedLayer(in LayerUse use, Rect32 visible, Vector4 paint, bool isEffect, int clip)
+    {
+        var pixels = use.Pixels;
+        var firstDraw = Draws.Count;
+        var draw = AddDraw(paint, visible.TopLeft, clip);
+        AddSolid(new(0, 0, visible.Width, visible.Height), visible.TopLeft, draw, isOpaque: false, clip);
         if (use.Mode == BlendMode.SourceOver)
         {
-            if (IsLarge(pixels))
+            if (isEffect)
             {
-                AddLargeArea(pixels, isOpaque: false, clip);
+                AddEffect(visible, use.Group, firstDraw);
+            }
+            else if (IsLarge(visible))
+            {
+                AddLargeArea(visible, isOpaque: false, clip);
             }
         }
         else
         {
-            AddTransparentAround(use.Pixels, use.Area, clip);
+            AddTransparentAround(pixels, use.Area, clip);
             EndBlending(use.Mode, use.Area, use.Group, firstDraw);
         }
     }

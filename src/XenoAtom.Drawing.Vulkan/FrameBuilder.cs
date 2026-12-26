@@ -69,8 +69,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How glyphs are drawn.</param>
-    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default)
+    /// <param name="area">The pixels of the target that it draws. What touches none of them is left out.</param>
+    /// <param name="background">What the target gets below the picture, or null to keep what is there.</param>
+    public void Build(
+        in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default,
+        PixelArea area = default, Vector4? background = null)
     {
+        KeepLastFrame();
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
@@ -81,7 +86,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _commandsLeft = _maxDraws;
         (_hasDepth, _isEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
-        (_lastColor, _lastValues) = (default, default);
+        (_lastColor, _lastValues, _way, _view) = (default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
         Layers.Begin(new(view.Width, view.Height));
@@ -89,7 +94,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             cells?.Segment = -1;
         }
+        BeginArea(area, view);
         BeginClips(view);
+        if (background is { } color)
+        {
+            AddBackground(color);
+        }
         if (matrix.IsFinite)
         {
             Add(content, matrix, 0);
@@ -106,9 +116,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with. The
     // loop itself is a call too, or it would share its registers with all that begins a frame.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
+    private void Add<TFrame>(in PictureContent content, in Matrix3x2F64 matrix, int outerClip) where TFrame : struct
     {
-        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || !TryAddClips(content, matrix, outerClip, out var firstClip))
         {
             return;
         }
@@ -123,7 +134,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
             _commandsLeft--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
-            if (_clips[clip].Pixels.IsEmpty)
+            if (_clips[clip].Drawn.IsEmpty)
+            {
+                continue;
+            }
+            if (typeof(TFrame) == typeof(PartialFrame) && !TouchesArea(content, command, matrix, clip))
             {
                 continue;
             }
@@ -172,7 +187,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Glyphs:
                 return ((GlyphRun)content.Objects[command.Shape]).Bounds;
             case PictureCommandKind.Layer:
-                return content.GetLayer(command).Bounds;
+                return content.GetLayer(command).OuterBounds;
             default:
                 return content.GetRect(command.Shape);
         }
@@ -190,7 +205,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
-        if (picture.Effects != PictureEffects.None)
+        if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
             AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
@@ -221,6 +236,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
             case PictureCommandKind.Shadow:
                 AddShadow(content, command, transform, clip);
+                break;
+            case PictureCommandKind.Backdrop:
+                AddBackdrop(content, command, transform, clip);
                 break;
             default:
                 AddImageShape(content, command, transform, clip);
@@ -484,10 +502,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             return;
         }
 
-        // The atlas only has whole pixels, and no samples.
-        var visible = _clips[clip].Pixels;
+        // The atlas only has whole pixels, and a seamless layer needs their samples.
         var region = tiles.Region.Offset(item.Place);
-        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
+        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip].Solid.Contains(Rect32.Intersect(region, _clips[clip].Pixels)));
+        var visible = _clips[clip].Drawn;
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
         var result = Instances.AsSpan()[count..];
@@ -521,15 +539,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int glyphsLeft = 0)
     {
-        var index = command.IsImage ? AddImage(content, command, transform)
-            : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
-            : Paints.Add(content.GetSource(command), transform);
+        var matrix = GetMatrixInTarget(transform);
+        var index = command.IsImage ? AddImage(content, command, matrix)
+            : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, matrix)
+            : Paints.Add(content.GetSource(command), matrix);
         if (Paints.IsFull)
         {
             // Finish this draw, including its glyphs, but never exceed the command budget.
             _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
         }
-        return new(index, 0, 0, -command.Opacity);
+        return new(index, _way.Width, _way.Height, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.
@@ -551,6 +570,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="color">The color.</param>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether it only has numbers from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)] // Each new color comes here. A call took 2 % more instructions for a frame of small shapes.
     public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
     {
         var values = color.ToLinear();

@@ -127,38 +127,40 @@ A `double` has about 16 digits. So a coordinate above $10^{13}$ times the tolera
 
 ## Speed
 
-On an Apple M4 Pro (ARM64, macOS) and an AMD Ryzen 9 9950X (x64, Windows), with a tolerance of 0.2 pixels, each next to SkiaSharp 4.159. With the default of 0.1, the rows with curves take up to a half longer.
+On an Apple M4 Pro (ARM64, macOS) and an AMD Ryzen 9 9950X (x64, Windows), each next to SkiaSharp 4.159. The times of the M4 Pro are with the default tolerance of 0.1 pixels. The ones of the Ryzen are older and with 0.2. With 0.1, rows with curves took up to a half longer on the M4 Pro.
 
 | Lines of | M4 Pro | Skia | Ryzen | Skia |
 | :--- | ---: | ---: | ---: | ---: |
-| 74 glyphs, 13 pixels | 7.2 µs | 27.0 µs | 9.4 µs | 33.9 µs |
-| 74 glyphs, 32 pixels | 10.0 µs | 31.8 µs | 12.5 µs | 38.5 µs |
-| A circle, 100 pixels | 180 ns | 821 ns | 242 ns | 1002 ns |
-| 1000 random cubic curves, 300 pixels | 180 µs | 373 µs | 207 µs | 491 µs |
+| 74 glyphs, 13 pixels | 9.4 µs | 31.3 µs | 9.4 µs | 33.9 µs |
+| 74 glyphs, 32 pixels | 14.3 µs | 40.9 µs | 12.5 µs | 38.5 µs |
+| A circle, 100 pixels | 204 ns | 812 ns | 242 ns | 1002 ns |
+| 1000 random cubic curves, 300 pixels | 226 µs | 504 µs | 207 µs | 491 µs |
 | A chart with 10,000 lines | 6.1 µs | 53 µs | 2.3 µs | 58 µs |
 
-Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, which makes lines to find a length.
+Skia has no method that gives the lines. Its time is that of `SKPathMeasure`, which makes lines to find a length, with a scale that gives it the same tolerance. For Skia, this is an estimate from a few points of the curve. Here, no line is ever farther away.
 
-| Outline of a stroke | M4 Pro | Skia | Ryzen | Skia |
-| :--- | ---: | ---: | ---: | ---: |
-| A line | 81 ns | 134 ns | 66 ns | 181 ns |
-| A rectangle | 146 ns | 85 ns | 139 ns | 98 ns |
-| A rounded rectangle | 806 ns | 1178 ns | 820 ns | 1636 ns |
-| A circle, 100 pixels | 1.54 µs | 1.07 µs | 1.67 µs | 1.48 µs |
-| 74 glyphs, 32 pixels | 76 µs | 115 µs | 83 µs | 162 µs |
-| 1000 random cubic curves, 300 pixels | 608 µs | 1188 µs | 794 µs | 1561 µs |
-| A chart with 10,000 lines, miter joins | 163 µs | 618 µs | 211 µs | 683 µs |
-| A chart with 10,000 lines, round joins and caps | 195 µs | 960 µs | 210 µs | 1284 µs |
-| A circle with dashes | 5.9 µs | 11.8 µs | 7.2 µs | 14.6 µs |
+| Outline of a stroke | M4 Pro | Skia | Skia, 0.1 pixels | Ryzen | Skia |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| A line | 81 ns | 134 ns | | 66 ns | 181 ns |
+| A rectangle | 146 ns | 85 ns | | 139 ns | 98 ns |
+| A rounded rectangle | 962 ns | 1146 ns | 1149 ns | 820 ns | 1636 ns |
+| A circle, 100 pixels | 2.10 µs | 1.15 µs | 2.19 µs | 1.67 µs | 1.48 µs |
+| 74 glyphs, 32 pixels | 98 µs | 111 µs | 114 µs | 83 µs | 162 µs |
+| 1000 random cubic curves, 300 pixels | 835 µs | 1141 µs | 1357 µs | 794 µs | 1561 µs |
+| A chart with 10,000 lines, miter joins | 163 µs | 618 µs | | 211 µs | 683 µs |
+| A chart with 10,000 lines, round joins and caps | 196 µs | 921 µs | 918 µs | 210 µs | 1284 µs |
+| A circle with dashes | 6.0 µs | 12.0 µs | 12.8 µs | 7.2 µs | 14.6 µs |
+
+As programs call it, the stroker of Skia allows [a quarter of a pixel](https://github.com/google/skia/blob/main/src/core/SkStroke.cpp). This is the column "Skia". In the column beside it, a larger scale gives it our tolerance of 0.1 pixels. Rows without curves do not depend on it.
 
 | Outline of a stroke | M4 Pro, everything | the view | Ryzen, everything | the view |
 | :--- | ---: | ---: | ---: | ---: |
 | A chart with 100,000 lines | 3.2 ms | 0.88 ms | 3.4 ms | 1.50 ms |
 | The same with dashes | 7.0 ms | 0.64 ms | 6.9 ms | 1.5 ms |
-| A map with 40,000 cubic curves | 29 ms | 0.28 ms | 35 ms | 0.30 ms |
-| The same with dashes | 50 ms | 0.35 ms | 50 ms | 0.36 ms |
-| A circle, 200,000 pixels | 55 µs | 0.78 µs | 57 µs | 0.83 µs |
-| The same with dashes | 1330 µs | 3.1 µs | 1611 µs | 3.6 µs |
+| A map with 40,000 cubic curves | 37 ms | 0.34 ms | 35 ms | 0.30 ms |
+| The same with dashes | 59 ms | 0.39 ms | 50 ms | 0.36 ms |
+| A circle, 200,000 pixels | 81 µs | 0.85 µs | 57 µs | 0.83 µs |
+| The same with dashes | 1373 µs | 3.1 µs | 1611 µs | 3.6 µs |
 
 | Is a point inside | M4 Pro | Skia | Ryzen | Skia |
 | :--- | ---: | ---: | ---: | ---: |
@@ -192,4 +194,4 @@ Skia has no method for this question, so its time is that of the whole outline f
 | 1000 random cubic curves | 201 µs | 656 µs | 213 µs | 1143 µs |
 | A chart with 10,000 lines | 712 µs | 2061 µs | 755 µs | 3541 µs |
 
-The outline of Skia still has curves, which have to become lines, and it has a method of its own for a rectangle. Neither the flattener nor the stroker allocates memory once they have run a few times.
+Skia is faster for a rectangle, for which it has a method of its own, and for a single circle. Its outline still has curves, which have to become lines. Neither the flattener nor the stroker allocates memory once they have run a few times.

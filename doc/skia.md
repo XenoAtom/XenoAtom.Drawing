@@ -1,0 +1,57 @@
+# Coming from Skia
+
+Where to find the features of Skia in this library, and which ones it leaves out. The largest difference: a [picture](drawing.md) is recorded first, and a renderer draws it as a whole. So there is no canvas with a state, and nothing to save and to restore.
+
+## What is there
+
+| Skia | Here |
+| :--- | :--- |
+| `SkCanvas`, `SkPictureRecorder`, `SkPicture` | `PictureRecorder` and `Picture`, see [Drawing](drawing.md) |
+| `concat`, `translate`, `scale` | The matrix is a parameter of each call |
+| `clipRect`, `clipRRect`, `clipPath` | `Clip`, and `ClipOut` for `SkClipOp::kDifference`. A clip ends with its `using` |
+| `saveLayer` | `Layer` with `LayerOptions`, see [Layers](layers.md) |
+| `saveLayer` with a backdrop | `DrawBackdrop`, see [Frosted glass](effects.md#frosted-glass) |
+| `SkBlendMode` | `LayerOptions.BlendMode`. A layer with a single shape needs no texture of its own |
+| `SkPaint` | `Paint`: a color, a gradient or an image. The stroke is a value of its own, `Stroke` |
+| `SkGradientShader` | `LinearGradient`, `RadialGradient` for one or two circles, and `SweepGradient`, see [Paints](paints.md) |
+| `SkTileMode` | `GradientSpread` for gradients, and `ImageTile` for images |
+| `SkImage::makeShader` | `ImagePattern` |
+| `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.Center` |
+| `SkSamplingOptions` | `ImageFilter`, see [Images](images.md#filters) |
+| `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix` |
+| `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.Color` |
+| `SkImageFilters::Blur`, `SkMaskFilter::MakeBlur` | `LayerOptions.Blur`, see [Effects](effects.md) |
+| `SkImageFilters::DropShadow` | `DrawShadow` for a rectangle, and a layer with `Blur` and `Color` for all else |
+| `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |
+| `SkPathMeasure`, `SkTrimPathEffect` | `PathMeasure`, with `GetPart` for a part of a path |
+| `SkDashPathEffect` | `Stroke.Dashes` |
+| `SkCodec`, `SkPngEncoder`, `SkJpegEncoder` | `Bitmap` reads and writes PNG and JPEG. An `IBitmapCodec` adds [other formats](images.md#other-formats) |
+| `SkFontMgr`, `SkTypeface`, `SkFont` | `FontCollection`, `FontFace` and `Font`, also with the axes of variable fonts, see [Text](text.md) |
+| `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout` |
+| `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun` |
+| `SkFont::getPath` | `PathBuilder.AddGlyphs` |
+| Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Drawing with the GPU](vulkan.md) |
+| A texture of the program as an image | `TextureImage`, see [Textures of the application](vulkan.md#textures-of-the-application) |
+| `SkPaint::setDither` | Nothing to set: gradients and blurs have [no bands](paints.md#no-bands) |
+
+## What is different
+
+- **Colors are mixed in linear light**, and Skia mixes the numbers of sRGB unless its target has another color space. So transparent shapes and smooth edges look a little different. `BlendSpace.EncodedSrgb` mixes the numbers of sRGB.
+- **Gradients are mixed in Oklab.** With `ColorInterpolation.Srgb`, they have the colors that Skia gives them.
+- **A stroke with a width of 0 draws nothing.** In Skia, it is a line of one pixel with any matrix. For this, divide 1 by the scale of the matrix.
+- **`BlendMode` has no `kModulate`.** `Multiply` is the same where both pictures are opaque.
+- **A layer has one blur, one matrix and one color, in this order.** For another order, or for more of them, put a layer into a layer.
+
+## What is left out
+
+| In Skia | Why, and what to do |
+| :--- | :--- |
+| Shaders of the program (`SkRuntimeEffect`), and noise | A picture is data that any renderer can draw, also one without a GPU. Draw with your own shader into a texture, and show it with `TextureImage` |
+| Matrices with perspective (`SkM44`) | The edges of shapes, the text and what stays on the GPU all need a matrix without it. Draw the picture into a texture, and turn this one in space |
+| Meshes (`drawVertices`, `drawPatch`) | They belong to a 3D engine, which can share its texture |
+| Boolean operations on paths | They are for a design tool, and not for an interface. To draw what two shapes share, or one without the other, use `Clip` and `ClipOut` |
+| Path effects other than dashes and parts | Build the path itself. `PathMeasure.TryGetPoint` gives a place on it and its direction, also for text along a path |
+| Filters for light, displacement, erosion, dilation and convolution, tables for colors, and tiles of a layer (`SkImageFilters::Tile`) | An interface hardly needs them, and most are a shader more on every device. A program can change a `Bitmap` or a texture itself, and an `ImagePattern` repeats an image |
+| Animated images (`SkAnimatedImage`, Skottie) | Show each frame as a `Bitmap`, or write it into a `WritableBitmap` |
+| SVG files, PDF, and pictures in files | This library draws, and reads no documents. It does read and write the text of an SVG path |
+| Drawing without smooth edges | A rectangle on whole pixels is sharp in any case |

@@ -30,7 +30,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 
 ## What it needs
 
-A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has.
+A device with Vulkan 1.3 is needed. Nothing else is, but [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) says which optional features it turns on, and the renderer is faster with `StorageImageExtendedFormats`, which almost every device has. With `GraphicsDeviceOptions.PreferStandardClipSpaceYDirection`, a picture looks the same.
 
 On Windows and Linux, the driver of the GPU has Vulkan. macOS has no Vulkan of its own: install the [Vulkan SDK](https://vulkan.lunarg.com/), whose driver KosmicKrisp translates Vulkan to Metal. Its script sets the variables `VULKAN_SDK`, which says where Vulkan is, and `VK_DRIVER_FILES`, which chooses the driver:
 
@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. So far it draws shapes with colors, gradients and images, and throws a `NotImplementedException` for text, layers, backdrops and shadows.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
@@ -115,9 +115,11 @@ When the same `GlyphRun` object comes back, the renderer can keep the list of it
 
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
-The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
+The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. For LCD text, the texture grows before the frame is recorded, so its letters are only gray if even the largest one is full. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
 
 If a frame has many new paths, threads of the thread pool help to cut them.
+
+In the memory of the processor, the renderer keeps lists with the shapes of a frame and with the tiles. They have the size that the largest frame has needed until `Dispose`. Each of them can get as large as the largest [buffer](#limits), but few frames need more than some megabytes: in all of them together, a shape takes a few hundred bytes, and a tile about 50.
 
 A clip by a path has tiles of its own, which stay in the same way. What is drawn in it is compared with them before it goes to the GPU: what is outside costs nothing there, and what is completely inside costs as much as without the clip.
 
@@ -129,13 +131,52 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 
 **Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window: a rectangle of whole pixels, at least as large as 512 × 512, takes about a fifth less time with them. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
 
+## Drawing only what has changed
+
+With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are exactly those of a complete frame, and all others stay as they are. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
+
+```csharp
+var history = new RedrawHistory();
+
+// For each frame
+recorder.Clear();
+DrawFrame(recorder);
+var options = new RenderOptions { Background = Colors.White };
+history.Update(recorder, options);
+var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
+if (history.GetArea(size, age: 1).IsEmpty)
+{
+    return; // The window already shows this
+}
+if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+{
+    commands.Begin();
+    renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = history.GetArea(size, swapchain.ImageAge) });
+    commands.End();
+    device.Submit(commands, swapchain);
+    if (swapchain.Present() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    {
+        history.EndFrame();
+    }
+}
+```
+
+- **The picture is the one of the whole window,** in every frame. The renderer leaves out what does not touch the area.
+- **The target must still have an earlier frame.** Do not clear it, and give the age of its image to `GetArea`. For an image whose content is undefined, the age is 0, and the area is everything.
+- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent.
+- An empty area records nothing. What is outside of the target does not count.
+- With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
+- A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
+- If the box around the area has at most a quarter of the pixels, the GPU only loads and stores this box, and not the whole target.
+- The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
+
 ## Layers
 
 A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is then drawn like an image. The renderer sorts the work of a frame, so that it changes the target as rarely as possible: all layers that are equally deep in each other share a texture and are drawn together. A frame with a thousand small layers changes the target once more than one without.
 
 - A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
 - Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
-- A [seamless layer](layers.md#shapes-that-share-an-edge) is drawn in parts of at most 2048 × 1024 pixels into a texture with 4 samples for each pixel, one part after the other. All of them share this texture, which needs up to 64 MB. Each part is drawn 4 times with other samples, because some devices have no more than 4 for a pixel, and changes the target 8 times.
+- A [seamless layer](layers.md#shapes-that-share-an-edge) has a texture like any other one, without samples. The processor sorts its shapes into lists, one for each square of 16 × 16 pixels, and the shader goes through the list of a pixel from the front to the back. As long as nothing in the frame changes, the lists stay, and they are freed as the textures are. With an [area](#drawing-only-what-has-changed), they only have the shapes in it.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.
 
 **[Blend modes](layers.md#blend-modes)** have a price that depends on the mode:
@@ -145,11 +186,19 @@ A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is the
 - **The others read what is below them.** The GPU cannot do this while it draws, so the target is interrupted, and the pixels of the layer are copied. Layers beside each other share one interruption, and layers on top of each other need one each. If nothing was drawn below them yet, they need none.
 - In a seamless layer, each mode interrupts it.
 
+**[Blur and colors](effects.md#blur)** are more layers, one around the other:
+
+- **A matrix or a color alone** costs as much as a layer without them.
+- **A small blur is two layers more**, one for each direction. A large one works with copies of half the size, a quarter and so on, which are a layer each. All blurs of a frame that are as large as each other share the changes of the target, and each step counts as one of the 64 layers that can be in each other.
+- **What is outside of the target, or of a clip, also reaches in**, so it needs pixels. If a blur is so large that this would be more than twice the target, its content is drawn with fewer pixels.
+- **An animation of the blur has no jumps**, also where the number of copies changes.
+- **A [backdrop](effects.md#frosted-glass)** has the same steps, and reads what is below it as a blend mode does: the picture, or the layer around it, is drawn into a texture first and interrupted. Backdrops beside each other share the interruption and their steps. One that sees another one needs its own.
+
 ## Recordings
 
 `Render` records the picture and does not submit it. Only the tiles and the images that it prepares go to the GPU at once, with commands of its own. When the command buffer is submitted does not matter: at once, some frames later, more than once, or never. The renderer writes to no place that a recording still reads. A command buffer that is kept keeps the memory that it reads, so reset or dispose it when nobody needs it any more. A renderer can be disposed while the GPU still draws its commands.
 
-One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport and the scissor of all its pixels, but other pipelines and resources.
+One thread at a time can use a renderer. Afterwards, the command buffer still has the framebuffer, with the viewport, the scissor and the render area of all its pixels, but other pipelines and resources.
 
 ## Textures of the application
 
@@ -168,9 +217,9 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
-- **The alpha** is `Opaque`, or `Premultiplied` in linear light. This is what a renderer draws into a texture that was cleared to transparent.
+- **The alpha** is `Opaque`, or `Premultiplied` in linear light. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a texture that was cleared to transparent.
 - **Smaller copies** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
-- **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive. The `TextureImage` itself needs no disposal.
+- **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive, and a renderer that has drawn it with `Opaque` can keep its memory until the renderer draws its next frame or is disposed. The `TextureImage` itself needs no disposal.
 - **A lost device** takes the texture with it. Create the texture and the `TextureImage` again on the new device, and record the pictures again.
 
 A renderer that cannot read the texture, because it has another device or because the texture is disposed, draws the bitmap in `Fallback`, stretched to the size of the texture. Without one, `Render` throws a `NotSupportedException` or an `ObjectDisposedException` before it records anything. A picture cannot show the texture into which it is drawn: this throws an `ArgumentException`.
@@ -238,7 +287,8 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 - A picture can draw another one many times, and that one too, so a small file can stand for billions of shapes. A frame stops after as many commands as there can be shapes in it, at most 16 million. Each glyph counts as one, and the ones that nobody sees count too, except the glyphs of a run that is completely outside.
 - What is in more than 64 clips that are not straight rectangles is not drawn, because each pixel would have to look at all of them. A clip does not count if it is completely inside of the ones around it, and neither do the ones that hide nothing. Straight rectangles have no limit.
 - A clip by a path needs 8 bytes for each square of 16 × 16 pixels in its bounds, also for the empty ones. If all new ones of a frame need more than 32 MB, what is in the last ones is not drawn in this frame.
-- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. The pixels of a seamless layer count four times. What is deeper or beyond that is not drawn.
+- Layers can be 64 deep in each other, and all layers of a frame can have 64 times the pixels of the target. What is deeper or beyond that is not drawn.
+- The lists of all seamless layers in a frame have at most 4,194,304 entries, which are 32 MB. A shape has one for each square of 16 × 16 pixels that it touches, and a large one has one for each 256 × 256 pixels. A layer whose lists do not fit is drawn like any other one, so with seams, and after 4 of these, so are the ones after them. There can also be a seam between shapes with images, if a layer has more images than the device can give to one draw call.
 - Blend modes can interrupt a frame 256 times after each other. In layers beside each other, they do so together, and hundreds of them count as one. What needs one more is not drawn.
 - A frame has at most as many gradients, shadows, images and layers as fit into that buffer, which is 2 million with 128 MB. An image in nine parts counts as ten. At most 524,288 of them can be shadows. The frame ends with the last one that fits.
 - A bitmap that exceeds the smaller of the device limit and 65,535 pixels in either direction is drawn from a smaller copy, with a half, a quarter or less of its size. Each device has at least 4096 pixels in each direction, and most have 16,384. The copy is made before a source rectangle is chosen, so a pixel at its edge can already contain colors from outside it.

@@ -17,12 +17,13 @@ internal static class GpuStudy
     private const string LayersPart = "Layers";
     private const string NothingPart = "Nothing";
     private const string PipelinesPart = "Pipelines";
+    private const string SeamlessPart = "Seamless layers";
 
     /// <summary>Gets the names of all renderers that may not run. Each one is a part that draws a scene with it, so that one that ends its process does not take the numbers of the others with it.</summary>
     public static string[] OtherRenderers { get; } = [.. SceneRenderer.All.Skip(1).Select(renderer => renderer.Name)];
 
     /// <summary>Gets the names of all parts, in the order in which they run.</summary>
-    public static string[] GetParts() => [ClockPart, .. OtherRenderers, LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name), PipelinesPart];
+    public static string[] GetParts() => [ClockPart, .. OtherRenderers, LayersPart, NothingPart, .. Scene.CreateAll().Select(scene => scene.Name), SeamlessPart, PipelinesPart];
 
     /// <summary>Measures a part. It frees nothing, because the process ends after this, also if the device is lost.</summary>
     public static void Measure(PartRequest request, PartResult result)
@@ -38,7 +39,7 @@ internal static class GpuStudy
             Console.SetOut(text);
             PipelineStudy.Run(request.IsQuick ? ["--quick"] : []);
             Console.SetOut(console);
-            result.Text = text.ToString();
+            (result.Title, result.Text) = ("The creation of the pipelines", text.ToString());
             return;
         }
 
@@ -52,6 +53,12 @@ internal static class GpuStudy
         {
             var renderers = SceneRenderer.CreateAll(device, [.. request.Without, .. PaintStudy.LeftOut], result.Notes.Add);
             PaintStudy.MeasureTime(device, renderers, request.IsQuick, times => result.Layers.AddRange(times), result.Pictures.AddRange);
+        }
+        else if (part == SeamlessPart)
+        {
+            var text = new StringWriter { NewLine = "\n" };
+            SeamlessStudy.Measure(device, request.IsQuick, text);
+            (result.Title, result.Text) = ("Seamless layers: the worst cases", text.ToString());
         }
         else if (OtherRenderers.Contains(part))
         {

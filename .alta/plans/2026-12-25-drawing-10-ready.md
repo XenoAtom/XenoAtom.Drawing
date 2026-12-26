@@ -19,22 +19,27 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [ ] **Many small paths.** `Icons` draws 5,000 small paths that can all be seen. An unchanged frame takes 10 to 16 % longer than before the clips with a profile, and 11 to 12 % without one, with only 3 % more instructions (plan 7). But one program with the same code took 229 µs in one process and 271 µs in the next. So one run says little: compare at least ten processes for each build, and look first at what differs between two processes, such as where the buffers lie in memory. When plan 8 no longer changes the loop, find where the cycles go, on ARM64 and x64. Fix it if the cause is in the source. Since the tolerance is 0.1 pixels, a frame where everything changes takes 9 % more instructions and 9 % more time of the GPU (0.591 → 0.646 ms, [plan 2](2026-12-25-drawing-02-paths.md)).
 - [ ] **Memory and start.** Time and memory of a small program until its first frame. Budgets of all caches are documented in one place.
 - [ ] **Long run.** Ten minutes of a changing scene: no growth of memory, no validation message, and no allocation in any thread for frames that are drawn without a snapshot. A lost device is reported as one error and can be recovered from.
-- [ ] **Samples.** `samples/HelloDrawing` is there, the quick start in one file. Still open: `samples/Gallery` shows each feature, draws PNG files without a window, and is published with NativeAOT in the CI. It has a window on Windows only, because the library for it, `NWindows` 0.1.0, supports no other system. On Linux, the CI runs the same frame loop with a surface that nothing shows.
+- [x] **Samples.** `samples/HelloDrawing` is the quick start in one file. `samples/Gallery` shows each feature on a page of its own and draws PNG files without a window. The CI publishes it with NativeAOT on Linux and draws all pages. It has a window on Windows only, because the library for it, `NWindows` 0.1.0, supports no other system. On Linux, the CI runs the same frame loop with a surface that nothing shows, and checks that its frames allocate nothing, once a page has drawn its largest one. Nobody has tried the window itself yet.
 - [ ] **The SVG test.** A small SVG reader in the test helpers (paths, shapes, gradients, clips, masks, groups, text) runs the files of resvg that it understands, and compares them. It is not a product.
-- [ ] **The API as a whole.** Read every public name once, across all four packages: same words for same things, no type that only one internal caller needs, no optional parameter that will hurt later. List of changes, then make them before the first release.
+- [ ] **The API as a whole.** Read every public name once, across all four packages: same words for same things, no type that only one internal caller needs, no optional parameter that will hurt later. List of changes, then make them before the first release. [What to decide](#questions-for-the-api).
 - [ ] **Documentation.** The readme has a picture and a quick start, which is the code of `samples/HelloDrawing`. `XenoAtom.Drawing.Docs.Tests` compiles all code in the readme, in `doc/` and in the examples of the XML docs, and checks the links. A push that changes only the docs runs it in a workflow of its own. Still open: one page for each topic, when all plans are done.
 - [ ] **No task is left open.** The tasks that sessions proposed while they built these plans are done, in this repository and in XenoAtom.Interop.
 - [ ] **Ready for x64.** The primitives are measured and optimized on an AMD Ryzen 9 9950X ([plan 1](2026-12-25-drawing-01-values.md), [plan 2](2026-12-25-drawing-02-paths.md)). The tiles, `Color.ToOklab`, `Color.Lerp` and the dashes of long paths in a view have changed since, only measured on ARM64. All other numbers in the plans are from an Apple M4 Pro, and the CI only shows that the tests pass on x64. After this plan, the user runs everything on an x64 machine and optimizes there if needed. One command, `all`, runs all benchmarks, and all scenes on each GPU, and writes one file. It finds new benchmarks, scenes and renderers by itself. [One page](../../doc/benchmarks/readme.md) says how to run it, how to read the file, and what to look at first. The tests of the renderer run on the GPU that the variable `XENOATOM_DRAWING_GPU` names. Still open: the numbers of this Mac beside the page, and how long the whole run takes.
 - [ ] **First packages.** Version 0.1.0 of all four on nuget.org, published by the tag `0.1.0` through `ci.yml`, which NuGet trusts. Installed and used by a project outside of the repository.
+
+## Questions for the API
+
+- **`ColorMatrix` has no color space of its own.** It takes the numbers that the frame mixes, as [the docs](../../doc/effects.md#other-colors) say. So the same picture has other colors when only `RenderOptions.BlendSpace` changes. The [Filter Effects](https://www.w3.org/TR/filter-effects-1/) of the W3C define theirs in a fixed space: sRGB for the functions of CSS, such as `saturate(0.2)`, and linear light for the filters of SVG, unless a file says otherwise. In the files of resvg, 156 of the 382 with a filter need no more than blur, color matrix, shadow, offset, flood and merge. Up to 19 of these depend on the space, 16 of them because of a matrix. To decide: a property for the space, as gradients have, or the sentence in the docs.
+- **The last row of a `ColorMatrix` multiplies the alpha.** In SVG, it gives the new alpha, and each row can read the old one. No file of resvg uses the alpha for a color. Two of them (`feColorMatrix/without-a-type` and `invalid-type`, with the same matrix) subtract the brightness from twice the alpha. We can draw this where a pixel is opaque, but not at smooth edges.
 
 ## Partial redraws
 
 - [x] A pixel gets the same number when its coverage comes from edges as when it comes from the atlas. Before, the second frame of a picture could differ from the first by one step.
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
-- [ ] `RenderOptions.Area` in the renderer for Vulkan.
-- [ ] A render pass that only loads and stores the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0. In a trial on the Apple M4 Pro, a caret in `Editor` took 0.122 ms of the GPU with it, and 0.173 ms without it. A full redraw took 0.215 ms.
-- [ ] The area in the renderer for the CPU. It has the background.
+- [x] `RenderOptions.Area` in the renderer for Vulkan.
+- [x] A render pass that only loads and stores the box around the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0, if this box has at most a quarter of the pixels of the target. In a trial that always did it, a caret and a clock in two corners, or half of the window, took up to 37 % longer.
+- [ ] The area in the renderer for the CPU. It has the background. Until then, it refuses an area.
 
 **What was decided**
 
@@ -43,6 +48,20 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - **An area has at most 4 rectangles.** Two become one if this adds at most 16,384 pixels.
 - **What is the same must be the same object:** paths, glyph runs, gradients, images and pictures. Everything else is compared by its value.
 - **An area without a background is an error,** because the old pixels would show through.
+- **A part of a frame is built like the whole frame.** The same tiles, formulas and layers in the same order, or a pixel could get another color. What touches no rectangle of the area is left out, and the GPU cuts the rest at each rectangle. So one walk over the picture is enough for all rectangles.
+- **Nothing depends on where a layer or an image lies in its texture.** This place can be another one in a frame that draws only a part. So a gradient or an image in a layer gets the place of the pixel in the target, and the shader rounds the place in an image to 1/256 of a pixel before the texture unit does it.
+- **What an area does not touch keeps its tiles.** They are still on the screen, and the next full frame needs them. Only what the last full frame has drawn stays this way, without the images of small glyphs, which leave with the atlas they are in. A program that never draws a full frame again keeps nothing else for long.
+
+What it gives, in ms of the GPU on an Apple M4 Pro for 3072 × 2048 pixels, as the mean of two runs that differ by at most 3 %:
+
+| | Complete frame | Area, whole render pass | Area, small render pass |
+| :--- | --: | --: | --: |
+| `Editor`, a caret | 0.24 | 0.174 | 0.121 |
+| `List`, a row | 0.33 | 0.186 | 0.128 |
+| `Dashboard`, a card | 0.36 | 0.187 | 0.131 |
+| `Editor`, half of the window (never a small pass) | 0.24 | 0.226 | 0.224 |
+
+The processor needs 0.02 to 0.03 ms for a caret, and 0.05 to 0.07 ms for a complete frame. The comparison with the frame before takes 0.001 ms. `scenes --redraw` measures it.
 
 ## The GPU on Windows
 

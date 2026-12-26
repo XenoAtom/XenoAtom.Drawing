@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
@@ -10,8 +11,8 @@ namespace XenoAtom.Drawing;
 /// <summary>Finds the pixels where two pictures can differ.</summary>
 /// <remarks>
 /// It finds commands that are the same in both and have the same order. What a renderer draws for one of them only depends on the command and on the
-/// pixels below it. So a pixel can only change where one of the others is, before or after. This gives too many pixels in some cases, such as for a
-/// new path with the same points, but never too few.
+/// pixels below it. So a pixel can only change where one of the others is, before or after, or where a blur can bring its colors. This gives too many
+/// pixels in some cases, such as for a new path with the same points, but never too few.
 /// </remarks>
 internal sealed class PictureComparer
 {
@@ -21,7 +22,7 @@ internal sealed class PictureComparer
     // A picture can draw two copies of another, down to 64 levels.
     private const int MaxVisits = 1 << 20;
 
-    // Layers have no limit of their own.
+    // Layers have no limit of their own. A thread can have too little stack for so many levels, so each one asks for it, too.
     private const int MaxDepth = 128;
 
     // How far to look for the next command that is the same, and how often in a row without finding one.
@@ -31,7 +32,12 @@ internal sealed class PictureComparer
     // Every device with Vulkan can have a texture of this size. Of a larger image, it can have a smaller copy.
     private const double MaxTextureSize = 4096;
 
+    // An area has no pixels left of 0 or above it, but a blur can bring their colors into the target. So what is in such a layer is moved by this much.
+    private const int Way = 1 << 28;
+
+    // The changes in the target, or in the layer that is compared now, and how far this one is moved.
     private PixelArea _area;
+    private int _way;
     private int _visitsLeft;
 
     // The images whose pixels can change, by their Id: of this comparison, and of the one before.
@@ -47,8 +53,9 @@ internal sealed class PictureComparer
     {
         (_lastImages, _images) = (_images, _lastImages);
         _images.Clear();
-        (_area, _visitsLeft) = (PixelArea.Empty, MaxVisits);
-        var isKnown = TryCompare(before, after, matrix, new Rect32(0, 0, 1 << 30, 1 << 30), 0);
+        (_area, _way, _visitsLeft) = (PixelArea.Empty, 0, MaxVisits);
+        var visible = new Rect32(0, 0, 1 << 30, 1 << 30);
+        var isKnown = TryCompare(before, after, matrix, visible, 0) && TryAddBackdrops(after, matrix, visible, 0);
         _lastImages.EnsureCapacity(_images.Count); // Both grow in the same frame
         return isKnown ? _area : PixelArea.Everything;
     }
@@ -56,8 +63,10 @@ internal sealed class PictureComparer
     // Returns false if all of both contents can differ, or if this takes too long.
     private bool TryCompare(in PictureContent before, in PictureContent after, in Matrix3x2F64 matrix, RectF64 visible, int depth)
     {
-        // With other effects, a picture can have another way through a target of its own, which rounds each pixel in another way.
-        if (depth == MaxDepth || --_visitsLeft < 0 || before.Effects != after.Effects)
+        // With other effects, a picture can have another way through a target of its own, which rounds each pixel in another way. The ones that are also
+        // in layers only change the look of a layer, which is compared with its style.
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || --_visitsLeft < 0
+            || ((before.Effects ^ after.Effects) & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
             return false;
         }
@@ -142,7 +151,7 @@ internal sealed class PictureComparer
                 ref readonly var before = ref pair.Before.Commands[first];
                 ref readonly var after = ref pair.After.Commands[second];
                 if (before.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer && HasSamePlace(ref pair, before, after)
-                    && (before.Kind == PictureCommandKind.Picture || pair.Before.GetLayer(before).Style == pair.After.GetLayer(after).Style))
+                    && (before.Kind == PictureCommandKind.Picture || HasSameLook(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after))))
                 {
                     if (!TryCompareContent(ref pair, before, after))
                     {
@@ -216,7 +225,7 @@ internal sealed class PictureComparer
         if (!visible.IsEmpty)
         {
             var isSame = before.Kind == PictureCommandKind.Layer
-                ? TryCompare(pair.Before.GetContent(pair.Before.GetLayer(before)), pair.After.GetContent(pair.After.GetLayer(after)), pair.Matrix, visible, pair.Depth + 1)
+                ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), visible)
                 : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, pair.After.GetTransform(after.Transform) * pair.Matrix, visible, pair.Depth + 1);
             if (!isSame)
             {
@@ -225,6 +234,99 @@ internal sealed class PictureComparer
             }
         }
         return _visitsLeft > 0;
+    }
+
+    // Two layers with the same style. The changes in a layer are the ones that can be seen, unless there is a blur: of the finished layer, or of a
+    // backdrop in it, which sees nothing outside of the layer.
+    private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
+        => after.Style.Filter.Deviation > 0 || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
+            ? TryCompareBlurredLayers(pair, before, after, visible)
+            : TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), pair.Matrix, visible, pair.Depth + 1);
+
+    // Not inlined, so that layers without a blur do not need its place on the stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryCompareBlurredLayers(in Pair pair, in PictureLayer before, in PictureLayer after, RectF64 visible)
+    {
+        var first = pair.Before.GetContent(before);
+        var second = pair.After.GetContent(after);
+        var (filter, depth) = (after.Style.Filter, pair.Depth + 1);
+        if (filter.Deviation > 0)
+        {
+            if (before.Bounds != after.Bounds)
+            {
+                return false; // The size of a layer decides how it is blurred
+            }
+            visible = RectF64.Intersect(visible, pair.Matrix.TransformBounds(after.OuterBounds).Inflate(1));
+        }
+
+        var (area, way, move, reach) = (_area, _way, Way - _way, GetReach(filter, pair.Matrix));
+        var inner = visible.Offset(new(move, move)).Inflate(reach);
+        if (inner.Left < 0 || inner.Top < 0)
+        {
+            return false;
+        }
+        (_area, _way) = (PixelArea.Empty, Way);
+        var matrix = pair.Matrix * Matrix3x2F64.CreateTranslation(move, move);
+        var isKnown = visible.IsEmpty || (TryCompare(first, second, matrix, inner, depth) && TryAddBackdrops(second, matrix, inner, depth));
+        var changes = _area;
+        (_area, _way) = (area, way);
+        if (!isKnown || changes.IsEverything)
+        {
+            return false;
+        }
+        for (var i = 0; i < changes.Count; i++)
+        {
+            _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach).Offset(new(-move, -move)), visible).RoundOut());
+        }
+        return true;
+    }
+
+    // A backdrop shows what is below it, also in other pixels. So the changes until now are changes of the ones above them, in the order in which they are
+    // drawn. Those in layers do not count.
+    private bool TryAddBackdrops(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, int depth)
+    {
+        if ((content.Effects & PictureEffects.HasBackdrop) == 0 || _area.IsEmpty)
+        {
+            return true;
+        }
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return false;
+        }
+        foreach (ref readonly var command in content.Commands)
+        {
+            if (--_visitsLeft < 0)
+            {
+                return false;
+            }
+            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop))
+            {
+                continue;
+            }
+            var transform = content.GetTransform(command.Transform) * matrix;
+            var inner = content.GetVisible(command, matrix, visible);
+            if (command.Kind == PictureCommandKind.Picture)
+            {
+                if (!TryAddBackdrops(((Picture)content.Objects[command.Shape]).Content, transform, inner, depth + 1))
+                {
+                    return false;
+                }
+                continue;
+            }
+            var (filter, pixels, changes) = (content.GetBackdrop(command.Shape), RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area);
+            var reach = GetReach(filter, transform);
+            for (var i = 0; i < changes.Count && filter.Deviation > 0; i++)
+            {
+                _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach), pixels).RoundOut());
+            }
+        }
+        return true;
+    }
+
+    private static InsetsF64 GetReach(in PictureLayerFilter filter, in Matrix3x2F64 matrix)
+    {
+        var reach = filter.GetReach(matrix);
+        return new(reach.Width, reach.Height);
     }
 
     private static bool HasSamePlace(ref Pair pair, in PictureCommand before, in PictureCommand after)
@@ -264,13 +366,15 @@ internal sealed class PictureComparer
                 return HasSameNumbers(pair, 13);
             case PictureCommandKind.Shadow:
                 return HasSameNumbers(pair, 17);
+            case PictureCommandKind.Backdrop:
+                return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
             case PictureCommandKind.Path or PictureCommandKind.Glyphs or PictureCommandKind.Picture:
                 return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);
             case PictureCommandKind.Layer:
                 // What is in it is compared later. These numbers only tell it from its neighbors.
                 ref readonly var first = ref pair.Before.Layers!.Layers.UnsafeGetRefAt(before);
                 ref readonly var second = ref pair.After.Layers!.Layers.UnsafeGetRefAt(after);
-                return first.Style == second.Style && first.CommandCount == second.CommandCount && first.Bounds == second.Bounds;
+                return HasSameLook(pair, first, second) && first.CommandCount == second.CommandCount && first.Bounds == second.Bounds;
             default:
                 return false;
         }
@@ -278,6 +382,18 @@ internal sealed class PictureComparer
         bool HasSameNumbers(in Pair pair, int count)
             => MemoryMarshal.Cast<double, long>(pair.Before.Numbers.Slice(before, count)).SequenceEqual(MemoryMarshal.Cast<double, long>(pair.After.Numbers.Slice(after, count)));
     }
+
+    // Whether two layers have the same pixels where their content is the same. The effects say whether there is a pattern against bands, which is in the
+    // whole layer or not at all. And a shape that is alone can be mixed with a mode directly, without the layer. This rounds its colors differently.
+    private static bool HasSameLook(in Pair pair, in PictureLayer first, in PictureLayer second)
+        => HasSameStyle(pair, first.Style, second.Style)
+            && (first.Style.BlendMode == BlendMode.SourceOver || first.CommandCount == 1 == (second.CommandCount == 1));
+
+    private static bool HasSameStyle(in Pair pair, in PictureLayerStyle before, in PictureLayerStyle after)
+        => before with { Filter = before.Filter with { Matrix = 0 } } == after with { Filter = after.Filter with { Matrix = 0 } } && HasSameMatrix(pair, before.Filter, after.Filter);
+
+    private static bool HasSameMatrix(in Pair pair, in PictureLayerFilter before, in PictureLayerFilter after)
+        => before.Matrix == 0 || after.Matrix == 0 ? before.Matrix == after.Matrix : pair.Before.GetColorMatrix(before) == pair.After.GetColorMatrix(after);
 
     // Commands that follow each other often have the same clip.
     private static bool HasSameClip(ref Pair pair, int before, int after)
@@ -318,15 +434,7 @@ internal sealed class PictureComparer
         }
     }
 
-    // The pixels of a command that its clip shows, at most.
-    private static RectF64 GetVisible(in Pair pair, in PictureContent content, in PictureCommand command)
-    {
-        if (command.Clip != 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } clip)
-        {
-            return RectF64.Intersect(pair.Visible, pair.Matrix.TransformBounds(clip));
-        }
-        return pair.Visible;
-    }
+    private static RectF64 GetVisible(in Pair pair, in PictureContent content, in PictureCommand command) => content.GetVisible(command, pair.Matrix, pair.Visible);
 
     private static ImageSource? GetLiveImage(in PictureContent content, in PictureCommand command)
     {

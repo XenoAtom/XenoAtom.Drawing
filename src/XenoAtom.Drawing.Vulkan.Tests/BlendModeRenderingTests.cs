@@ -34,7 +34,6 @@ public sealed class BlendModeRenderingTests
         using var target = new GpuTarget(Width, Height, hasDepth, format);
         using var renderer = new VulkanRenderer(GpuTarget.Device) { HasSecondColor = hasSecondColor, MinAreaPixels = maxPages == 1 ? 1 : 1500, WaitsForAreas = true };
         renderer.Layers.MaxPagesPerLevel = maxPages;
-        renderer.Layers.MaxSizeWithSamples = maxPages == 1 ? new(40, 25) : new(64, 64);
         var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
         var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
         var random = new RandomNumbers(maxPages + (isEncoded ? 10 : 0) + (isFloat ? 20 : 0));
@@ -136,7 +135,7 @@ public sealed class BlendModeRenderingTests
             Assert.IsTrue(uses.ContainsKey((mode, BlendUse.GetWay(mode, renderer.HasSecondColor))), $"{mode}");
         }
         Assert.IsGreaterThan(50, uses[(BlendMode.SourceOver, BlendWay.Area)]);
-        Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
+        Assert.IsGreaterThan(10, mostPasses);
         Assert.IsGreaterThan(0, direct);
 
         static Vector4D[][] CreatePictures() => [.. Enumerable.Range(0, 5).Select(_ => new Vector4D[Width * Height])];

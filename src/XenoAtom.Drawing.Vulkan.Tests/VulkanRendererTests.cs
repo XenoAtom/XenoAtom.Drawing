@@ -48,6 +48,19 @@ public sealed class VulkanRendererTests
 
         void Draw(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, picture);
         ReadOnlySpan<byte> pixels = format == BitmapFormat.RgbaF16Linear ? MemoryMarshal.AsBytes<ulong>(target.Draw<ulong>(Draw)) : MemoryMarshal.AsBytes<uint>(target.Draw<uint>(Draw));
+        if (alpha == BitmapAlpha.Opaque)
+        {
+            // The bitmap would fill in an alpha that is missing
+            for (var i = 0; i < pixels.Length; i += format.BytesPerPixel)
+            {
+                Assert.AreEqual(1, format switch
+                {
+                    BitmapFormat.RgbaF16Linear => (double)MemoryMarshal.Read<Half>(pixels[(i + 6)..]),
+                    BitmapFormat.Rgb10Srgb => (MemoryMarshal.Read<uint>(pixels[i..]) >> 30) / 3.0,
+                    _ => pixels[i + 3] / 255.0,
+                });
+            }
+        }
         var expected = picture.ToBitmap(32, 20);
         var actual = new Bitmap(new Size32(32, 20), format, alpha, pixels).ConvertTo(expected.Format, expected.Alpha);
         for (var i = 0; i < expected.Pixels.Length; i++)
@@ -119,11 +132,12 @@ public sealed class VulkanRendererTests
     public void RenderToBitmap_ChecksItsArguments()
     {
         var renderer = new VulkanRenderer(GpuTarget.Device);
-        var tooLarge = (int)GpuTarget.Device.Adapter.Limits.MaxTextureSize + 1;
-        foreach (var (width, height, name) in new[] { (0, 0, "width"), (0, 1, "width"), (1, 0, "height"), (1, -1, "height"), (tooLarge, 1, "width"), (1, tooLarge, "height") })
+        var tooLarge = (int)GpuTarget.Device.Adapter.Limits.MaxRenderTargetSize + 1;
+        foreach (var (width, height, name) in new[] { (0, 0, "width"), (0, 1, "width"), (1, 0, "height"), (1, -1, "height"), (tooLarge, 1, "width"), (1, tooLarge, "height"), (tooLarge, tooLarge + 1, "width") })
         {
             var exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => renderer.RenderToBitmap(Picture.Empty, width, height));
             Assert.AreEqual(name, exception.ParamName);
+            Assert.AreEqual(name == "width" ? width : height, exception.ActualValue);
             Assert.AreEqual(width == tooLarge || height == tooLarge, exception.Message.Contains($"at most {tooLarge - 1} pixels", StringComparison.Ordinal), exception.Message);
         }
         Assert.ThrowsExactly<ArgumentNullException>(() => renderer.RenderToBitmap((Picture)null!, 1, 1));

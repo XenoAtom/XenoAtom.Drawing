@@ -1,4 +1,4 @@
-// The color of a pixel of a shape. Shape.frag and the ones with images or with subpixels include it.
+// The color of a pixel of a shape. Shape.frag and the ones with images, with subpixels or for seamless layers include it.
 #include "Rounding.glsl"
 #include "Shared.glsl"
 
@@ -6,11 +6,22 @@ layout(set = 0, binding = 3, std430) readonly buffer ShapeBuffer { Shape Shapes[
 layout(set = 0, binding = 4, std430) readonly buffer EdgeBuffer { uvec2 Edges[]; };
 layout(set = 0, binding = 5) uniform texture2D Atlas;
 
+#ifdef IS_SEAMLESS
+layout(location = 0) flat in uvec4 InLists; // The first entry and the number of entries for the cell, and for its block
+
+// For the instance at which the pixel looks.
+vec4 InColor;
+uvec4 InTile;
+ivec2 InCorner;
+vec4 InClip;
+uint InClipShape;
+#else
 layout(location = 0) flat in vec4 InColor;
 layout(location = 1) flat in uvec4 InTile;
 layout(location = 2) flat in ivec2 InCorner;
 layout(location = 3) flat in vec4 InClip;
 layout(location = 4) flat in uint InClipShape;
+#endif
 
 #ifdef HAS_SUBPIXELS
 layout(location = 0, index = 0) out vec4 OutColor;
@@ -133,8 +144,8 @@ uint GetMaskOfShape(Shape shape, Box box)
 #include "Blend.glsl"
 #endif
 
-#ifdef HAS_SAMPLES
-#include "SampledShape.glsl"
+#ifdef IS_SEAMLESS
+#include "SeamlessShapes.glsl"
 #else
 // The share of the pixel that the shape and its clips leave. For text with subpixels, each color has another factor.
 float GetCoverage(vec4 color, inout vec3 coverageOfColors)

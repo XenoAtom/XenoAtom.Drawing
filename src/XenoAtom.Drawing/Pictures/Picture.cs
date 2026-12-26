@@ -77,7 +77,7 @@ public sealed class Picture
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
     internal int Depth { get; }
 
-    /// <summary>Gets what it does with the pixels below it.</summary>
+    /// <summary>Gets what is in it, and what it does with the pixels below it.</summary>
     internal PictureEffects Effects { get; }
 
     /// <summary>Gets whether it can have an image whose pixels change.</summary>
@@ -90,6 +90,8 @@ public sealed class Picture
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height) => ToBitmap(width, height, default);
 
     /// <summary>Draws the picture into a new bitmap, without a GPU.</summary>
@@ -104,6 +106,8 @@ public sealed class Picture
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
+    /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, new(width, height), options);
 
     internal PictureContent Content => new()

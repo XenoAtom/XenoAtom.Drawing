@@ -13,6 +13,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- images           the study of the ways to bring images to the GPU
 // dotnet run -c Release -- scenes           all scenes, with our renderer and with Skia. Names of scenes can follow, and --images <folder>
 // dotnet run -c Release -- scenes --gpu     the time of the GPU for our renderer. Names of scenes can follow
+// dotnet run -c Release -- scenes --redraw  a caret or a row that changes, and only this is drawn again. Names of scenes can follow
 // dotnet run -c Release -- scenes --glyphs  the first frame of the scenes with text, when the renderer has seen no glyph of their fonts.
 //                                           --images <folder> writes the pictures of the docs instead
 // dotnet run -c Release -- pictures         draws each scene once with each renderer, and compares the pictures with ours. Names of scenes can follow,
@@ -22,6 +23,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
 // dotnet run -c Release -- areas            from which size on a transparent rectangle is worth a pipeline of its own
+// dotnet run -c Release -- seamless         what seamless layers cost in their worst cases. The path of an SVG with a map, a folder for the pictures and names of
+//                                           cases can follow, with - for a path that is not wanted
 // dotnet run -c Release -- pipelines        what the creation of the pipelines costs: the longest frame of an animation, and a renderer for one picture.
 //                                           --once image does it for one kind of content, once, as in a program that has just started
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
@@ -81,6 +84,12 @@ if (args is ["pixels", .. var pixelArguments])
 if (args is ["paints", .. var paintArguments])
 {
     PaintStudy.Run(paintArguments);
+    return 0;
+}
+
+if (args is ["seamless", .. var seamlessArguments])
+{
+    SeamlessStudy.Run(seamlessArguments);
     return 0;
 }
 

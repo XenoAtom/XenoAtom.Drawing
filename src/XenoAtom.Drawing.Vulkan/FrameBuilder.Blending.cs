@@ -22,8 +22,7 @@ internal sealed partial class FrameBuilder
     private void AddBlendedLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(transform.TransformBounds(layer.Bounds), _clips[clip].Rect);
-        var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
+        var pixels = GetPixelsOfLayer(transform.TransformBounds(layer.Bounds), content.Effects, clip);
         if (pixels.IsEmpty)
         {
             if (mode.ReachesOut())
@@ -39,7 +38,7 @@ internal sealed partial class FrameBuilder
         else
         {
             var use = new LayerUse { Opacity = opacity, IsSeamless = layer.Style.IsSeamless, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
-            AddLayerInParts(content, use, transform, clip);
+            AddLayerWithPage(content, use, transform, clip);
         }
     }
 
@@ -116,20 +115,27 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    /// <summary>Prepares a level for draws with another mode: they can need what is below them, and they have no samples.</summary>
-    /// <returns>Whether the frame can have them.</returns>
+    /// <summary>Prepares a level for draws with another mode: they can need what is below them, and they are not seamless.</summary>
+    /// <returns>Whether the frame can have them, and draws one of the pixels.</returns>
     private bool TryBeginBlending(BlendMode mode, Rect32 pixels, int level)
-        => Layers.HasSamples(level) || (BlendUse.GetWay(mode, HasSecondColor) == BlendWay.Copy && IsDrawn(pixels, level)) ? Layers.TryInterrupt(level, Draws.Count) : true;
+    {
+        pixels = Rect32.Intersect(pixels, _cut);
+        return !pixels.IsEmpty
+            && (Layers.IsSeamless(level) || (BlendUse.GetWay(mode, HasSecondColor) == BlendWay.Copy && IsDrawn(pixels, level)) ? Layers.TryInterrupt(level, Draws.Count) : true);
+    }
 
     private void EndBlending(BlendMode mode, Rect32 pixels, int group, int firstDraw)
     {
         if (Draws.Count > firstDraw)
         {
-            Layers.AddUse(new() { Mode = mode, Way = BlendUse.GetWay(mode, HasSecondColor), FirstDraw = firstDraw, EndDraw = Draws.Count, Pixels = pixels, Group = group });
+            Layers.AddUse(new()
+            {
+                Mode = mode, Way = BlendUse.GetWay(mode, HasSecondColor), FirstDraw = firstDraw, EndDraw = Draws.Count, Pixels = Rect32.Intersect(pixels, _cut), Group = group,
+            });
         }
         if (_isSeamless)
         {
-            Layers.ContinueWithSamples(Draws.Count);
+            Layers.ContinueSeamless(Draws.Count);
         }
     }
 

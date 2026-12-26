@@ -15,8 +15,11 @@ internal struct LayerPass
     /// <summary>The page, or null for the target of the frame.</summary>
     public LayerPage? Page;
 
-    /// <summary>Whether it is drawn into <see cref="LayerTargets.Samples"/> first.</summary>
-    public bool HasSamples;
+    /// <summary>Whether it has shapes of seamless layers: a pixel looks at all of them at once.</summary>
+    public bool IsSeamless;
+
+    /// <summary>If it is seamless, the place of its first batch in <see cref="FrameBuilder.CellsOfBatches"/>.</summary>
+    public int FirstCells;
 
     /// <summary>The first of its ranges in <see cref="LayerPlan.GetRanges"/>.</summary>
     public int FirstRange;
@@ -47,8 +50,12 @@ internal struct LayerPass
 /// late as possible. All segments with the same time and the same page are one pass, however many layers there are.
 /// </para>
 /// <para>
-/// A blend mode whose shader reads what is below it ends the segment, because a copy is only made between two passes. In a layer with joined
-/// edges, each mode does so and has a segment of its own without samples: it mixes the colors of whole pixels.
+/// A blend mode whose shader reads what is below it ends the segment, because a copy is only made between two passes. In a seamless layer, each
+/// mode does so and has a segment of its own that is not seamless: it mixes the colors of whole pixels.
+/// </para>
+/// <para>
+/// A backdrop ends it too. The first step of its filter is a layer that reads the page of the segment that has ended, so this one must be finished
+/// before it.
 /// </para>
 /// <para>
 /// A page is only for layers that are equally deep in each other. So no pass reads the page that it draws into. No place in it is used twice, and
@@ -63,10 +70,7 @@ internal sealed class LayerPlan
     // How many times the pixels of the target all layers of a frame can have. Copies of a picture could draw the same ones again and again.
     private const int MaxTargetsPerFrame = 64;
 
-    // How often the content of a seamless layer is drawn. Its pixels count so many times.
-    private const int DrawsWithSamples = LayerTargets.SamplesPerPixel / LayerTargets.SamplesPerDraw;
-
-    // For each depth the pages of normal layers, and then the ones with samples.
+    // For each depth the pages of normal layers, and then the ones of seamless layers.
     private readonly LevelPages[] _levels = new LevelPages[2 * (MaxDepth + 1)];
     private readonly List<LayerPage> _pages = [];
     private UnsafeList<Segment> _segments = new();
@@ -83,7 +87,6 @@ internal sealed class LayerPlan
     // The segments from the first pass to the last one: a lower key comes first.
     private UnsafeList<(long Key, int Segment)> _order = new();
     private Size32 _pageSize;
-    private Size32 _pageSizeWithSamples;
     private long _pixelsLeft;
     private int _pageCount;
     private int _interruptsLeft;
@@ -103,9 +106,6 @@ internal sealed class LayerPlan
     /// <summary>Gets or sets how many pages there can be for layers of a depth, before the layers around them are interrupted. Tests have less.</summary>
     public int MaxPagesPerLevel { get; set; } = 4;
 
-    /// <summary>Gets or sets how large a seamless layer can be. The target with its samples needs 32 bytes for each pixel. Tests have less.</summary>
-    public Size32 MaxSizeWithSamples { get; set; } = new(2048, 1024);
-
     /// <summary>
     /// Gets or sets how many passes blend modes can add after each other. Each one costs as much as to copy the whole target, and copies of a picture
     /// could need it again and again. Layers that do not need each other share their passes, so hundreds of them count as one. Nothing is copied
@@ -113,8 +113,17 @@ internal sealed class LayerPlan
     /// </summary>
     public int MaxInterrupts { get; set; } = 256;
 
+    /// <summary>Gets the page of the target of the frame, for a backdrop that reads it. It is not in <see cref="LayerPass.Page"/>.</summary>
+    public LayerPage FramePage { get; } = new() { Index = -1 };
+
+    /// <summary>Gets the size of the target of the frame.</summary>
+    public Size32 TargetSize => _pageSize;
+
     /// <summary>Gets whether there is more than one segment: a layer, or a blend mode that ended the first one.</summary>
     public bool HasLayers => _segments.Count > 1;
+
+    /// <summary>Gets whether a layer is seamless.</summary>
+    public bool HasSeamlessLayers { get; private set; }
 
     /// <summary>Gets how many layers are around what is drawn next.</summary>
     public int Level => _open.Count - 1;
@@ -133,7 +142,7 @@ internal sealed class LayerPlan
     public Span<BlendUse> GetUses(in LayerPass pass) => _usesOfPasses.AsSpan().Slice(pass.FirstUse, pass.UseCount);
 
     /// <summary>Starts a frame.</summary>
-    /// <param name="target">The size of its target. No layer is larger.</param>
+    /// <param name="target">The size of its target. Only what a blur needs from beside it can be larger.</param>
     public void Begin(Size32 target)
     {
         _segments.Clear();
@@ -152,21 +161,21 @@ internal sealed class LayerPlan
             _pages[_pageCount - 1].Target = null;
         }
         _pageSize = target;
-        _pageSizeWithSamples = new(Math.Min(target.Width, MaxSizeWithSamples.Width), Math.Min(target.Height, MaxSizeWithSamples.Height));
         _pixelsLeft = (long)target.Width * target.Height * MaxTargetsPerFrame;
-        Open(null, 0, hasSamples: false);
+        HasSeamlessLayers = false;
+        Open(null, 0, isSeamless: false);
     }
 
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>
     /// <param name="draw">The number of draws until now.</param>
-    /// <param name="hasSamples">Whether it is seamless. Then it is at most as large as <see cref="MaxSizeWithSamples"/>.</param>
+    /// <param name="isSeamless">Whether it is seamless.</param>
     /// <param name="page">Where it goes.</param>
     /// <param name="place">The upper left corner of its place there.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
-    public bool TryBeginLayer(Size32 size, int draw, bool hasSamples, out LayerPage page, out Point32 place)
+    public bool TryBeginLayer(Size32 size, int draw, bool isSeamless, out LayerPage page, out Point32 place)
     {
-        var (level, pixels) = (_open.Count, (long)size.Width * size.Height * (hasSamples ? DrawsWithSamples : 1));
+        var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
         if (level > MaxDepth || pixels > _pixelsLeft)
         {
             (page, place) = (null!, default);
@@ -174,29 +183,29 @@ internal sealed class LayerPlan
         }
         _pixelsLeft -= pixels;
 
-        ref var pages = ref _levels[2 * level + (hasSamples ? 1 : 0)];
-        var maxSize = hasSamples ? _pageSizeWithSamples : _pageSize;
-        if (!TryFindPlace(pages.Last, size, maxSize, out page, out place))
+        ref var pages = ref _levels[2 * level + (isSeamless ? 1 : 0)];
+        if (!TryFindPlace(pages.Last, size, _pageSize, out page, out place))
         {
-            if (pages.Count == (hasSamples ? GetMaxPagesWithSamples() : MaxPagesPerLevel))
+            if (pages.Count == MaxPagesPerLevel)
             {
                 // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones.
-                Interrupt(level - 1, draw, GetSegment(level - 1).HasSamples, endsPages: true);
+                Interrupt(level - 1, draw, GetSegment(level - 1).IsSeamless, endsPages: true);
                 Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
             }
-            page = AddPage(pages.Last, hasSamples);
+            page = AddPage(pages.Last);
             pages = new() { Last = page, Count = pages.Count + 1 };
-            page.TryAdd(size, maxSize, out place);
+            page.TryAdd(size, _pageSize, out place);
         }
-        Open(page, draw, hasSamples);
+        HasSeamlessLayers |= isSeamless;
+        Open(page, draw, isSeamless);
         return true;
     }
 
-    /// <summary>Gets whether what is drawn at a level goes into samples.</summary>
+    /// <summary>Gets whether what is drawn at a level is seamless.</summary>
     /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
-    public bool HasSamples(int level) => GetSegment(level).HasSamples;
+    public bool IsSeamless(int level) => GetSegment(level).IsSeamless;
 
-    /// <summary>Ends the segment of a level, so that the next one can read what is there, or draw without samples.</summary>
+    /// <summary>Ends the segment of a level, so that the next one can read what is there. This one is not seamless.</summary>
     /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
     /// <param name="draw">The number of draws until now.</param>
     /// <returns>Whether the frame could do so once more.</returns>
@@ -211,13 +220,33 @@ internal sealed class LayerPlan
             }
             _interruptsLeft--;
         }
-        Interrupt(level, draw, hasSamples: false, endsPages: false);
+        Interrupt(level, draw, isSeamless: false, endsPages: false);
         return true;
     }
 
-    /// <summary>Draws into samples again, after a segment without them.</summary>
+    /// <summary>Gets where the pixels of a level are.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    public LayerPage GetPage(int level) => GetSegment(level).Page ?? FramePage;
+
+    /// <summary>Gets whether something was drawn at a level before its segment began.</summary>
+    /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
+    public bool HasDrawsBefore(int level) => GetSegment(level).HasDrawsBefore;
+
+    /// <summary>
+    /// Says that the last layer that has begun reads what was drawn at a level before its segment began. <see cref="HasDrawsBefore"/> is true for it.
+    /// </summary>
+    /// <param name="level">How many layers are around it: less than <see cref="Level"/>.</param>
+    public void ReadBelow(int level)
+    {
+        ref var segment = ref GetSegment(Level);
+        segment.Below = GetSegment(level).Previous;
+        segment.Chain = Math.Max(segment.Chain, _segments[segment.Below].Chain + 1);
+        _longestChain = Math.Max(_longestChain, segment.Chain + Level);
+    }
+
+    /// <summary>Goes on with a seamless layer, after a segment that is not seamless.</summary>
     /// <param name="draw">The number of draws until now.</param>
-    public void ContinueWithSamples(int draw) => Interrupt(Level, draw, hasSamples: true, endsPages: false);
+    public void ContinueSeamless(int draw) => Interrupt(Level, draw, isSeamless: true, endsPages: false);
 
     /// <summary>Gets what the segment of a level has drawn.</summary>
     /// <param name="level">How many layers are around it: at most <see cref="Level"/>.</param>
@@ -229,7 +258,7 @@ internal sealed class LayerPlan
         var segment = _open[level];
         if (cells.Segment != segment)
         {
-            cells.Clear(_pageSize);
+            cells.Clear(_segments[segment].Page?.Size ?? _pageSize); // The page of a blur can be larger than the target
             (cells.Segment, cells.Run, cells.Draw) = (segment, _segments[segment].FirstRun, 0);
         }
         for (var i = cells.Run; i < _runs.Count; i++)
@@ -340,10 +369,6 @@ internal sealed class LayerPlan
         }
     }
 
-    // These pages are smaller, so there can be more of them for the same number of pixels.
-    private int GetMaxPagesWithSamples()
-        => MaxPagesPerLevel * ((_pageSize.Width - 1) / _pageSizeWithSamples.Width + 1) * ((_pageSize.Height - 1) / _pageSizeWithSamples.Height + 1);
-
     private static bool TryFindPlace(LayerPage? last, Size32 size, Size32 maxSize, out LayerPage page, out Point32 place)
     {
         for (var candidate = last; candidate is not null; candidate = candidate.Previous)
@@ -358,29 +383,29 @@ internal sealed class LayerPlan
         return false;
     }
 
-    private LayerPage AddPage(LayerPage? previous, bool hasSamples)
+    private LayerPage AddPage(LayerPage? previous)
     {
         if (_pageCount == _pages.Count)
         {
             _pages.Add(new() { Index = _pageCount });
         }
         var page = _pages[_pageCount++];
-        page.Clear(previous, hasSamples);
+        page.Clear(previous);
         return page;
     }
 
     private ref Segment GetSegment(int level) => ref _segments[_open[level]];
 
-    private void Open(LayerPage? page, int draw, bool hasSamples)
+    private void Open(LayerPage? page, int draw, bool isSeamless)
     {
         _open.Add(_segments.Count);
-        AddSegment(page, draw, hasSamples, _chainOfEndedPages + 1, Level);
+        AddSegment(page, draw, isSeamless, _chainOfEndedPages + 1, Level);
     }
 
-    private void AddSegment(LayerPage? page, int draw, bool hasSamples, int chain, int level)
+    private void AddSegment(LayerPage? page, int draw, bool isSeamless, int chain, int level)
     {
         _longestChain = Math.Max(_longestChain, chain + level);
-        _segments.Add(new() { Page = page, HasSamples = hasSamples, Chain = chain, FirstRun = _runs.Count, Reader = -1, Pass = -1 });
+        _segments.Add(new() { Page = page, IsSeamless = isSeamless, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, Below = -1, Pass = -1 });
         AddRun(draw, _segments.Count - 1);
     }
 
@@ -406,7 +431,7 @@ internal sealed class LayerPlan
     }
 
     // Ends the segment of a level. What comes next in the same target goes into another one, and is drawn over it.
-    private void Interrupt(int level, int draw, bool hasSamples, bool endsPages)
+    private void Interrupt(int level, int draw, bool isSeamless, bool endsPages)
     {
         ref var segment = ref GetSegment(level);
         segment.Reader = _segments.Count;
@@ -418,7 +443,8 @@ internal sealed class LayerPlan
         }
         var last = _open[level];
         _open[level] = _segments.Count;
-        AddSegment(segment.Page, draw, hasSamples, (endsPages ? _endedChain : segment.Chain) + 1, level);
+        AddSegment(segment.Page, draw, isSeamless, (endsPages ? _endedChain : segment.Chain) + 1, level);
+        GetSegment(level).Previous = last;
         GetSegment(level).HasDrawsBefore = _segments[last].HasDraws || _segments[last].HasDrawsBefore;
         if (level < Level)
         {
@@ -426,7 +452,7 @@ internal sealed class LayerPlan
         }
     }
 
-    // Each segment has one that needs it, which ended later. Its time is at least one more.
+    // Each segment has one that needs it, which ended later. Its time is at least one more. The first step of a backdrop needs it too.
     private void SetTimes()
     {
         var (max, min) = (0, 0);
@@ -437,8 +463,13 @@ internal sealed class LayerPlan
             {
                 min = max + 1; // Before the first pages of the layers that come after it
             }
-            segment.Time = segment.Reader < 0 ? 0 : Math.Max(_segments[segment.Reader].Time + 1, min);
+            segment.Time = segment.Reader < 0 ? 0 : Math.Max(_segments[segment.Reader].Time + 1, Math.Max(segment.Time, min));
             max = Math.Max(max, segment.Time);
+            if (segment.Below >= 0)
+            {
+                ref var below = ref _segments.UnsafeGetRefAt(segment.Below);
+                below.Time = Math.Max(below.Time, segment.Time + 1);
+            }
         }
     }
 
@@ -451,7 +482,7 @@ internal sealed class LayerPlan
             ref readonly var segment = ref _segments.UnsafeGetRefAt(i);
             if (segment.HasDraws || segment.Reader < 0)
             {
-                _order.Add((((long)-segment.Time << 32) | ((uint)(segment.Page?.Index + 1 ?? 0) << 1) | (segment.HasSamples ? 1u : 0), i));
+                _order.Add((((long)-segment.Time << 32) | ((uint)(segment.Page?.Index + 1 ?? 0) << 1) | (segment.IsSeamless ? 1u : 0), i));
             }
         }
         _order.AsSpan().Sort(static (left, right) => left.Key.CompareTo(right.Key));
@@ -463,7 +494,7 @@ internal sealed class LayerPlan
             if (item.Key != key)
             {
                 key = item.Key;
-                _passes.Add(new() { Page = segment.Page, HasSamples = segment.HasSamples });
+                _passes.Add(new() { Page = segment.Page, IsSeamless = segment.IsSeamless });
             }
             segment.Pass = _passes.Count - 1;
         }
@@ -567,7 +598,7 @@ internal sealed class LayerPlan
         /// <summary>Where it is drawn, or null for the target of the frame.</summary>
         public LayerPage? Page;
 
-        public bool HasSamples;
+        public bool IsSeamless;
 
         /// <summary>How many segments follow each other until this one, with it. It grows with each layer that is shown.</summary>
         public int Chain;
@@ -577,6 +608,12 @@ internal sealed class LayerPlan
 
         /// <summary>The segment that needs it, or -1 for the last one of the frame.</summary>
         public int Reader;
+
+        /// <summary>The segment of the same layer that ended when it began, or -1 for none.</summary>
+        public int Previous;
+
+        /// <summary>The segment whose page it reads as a backdrop, or -1 for none.</summary>
+        public int Below;
 
         /// <summary>Whether the pages of the layers that ended before it can have the memory of the ones that come after it.</summary>
         public bool EndsPages;

@@ -33,10 +33,10 @@ public sealed class LayerPlanTests
         for (var i = 0; i < 20; i++)
         {
             draw++;
-            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, hasSamples: false, out _, out _));
+            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, isSeamless: false, out _, out _));
             for (var j = 0; j < 2; j++)
             {
-                Assert.IsTrue(plan.TryBeginLayer(new(5, 5), draw, hasSamples: false, out _, out _));
+                Assert.IsTrue(plan.TryBeginLayer(new(5, 5), draw, isSeamless: false, out _, out _));
                 draw++;
                 plan.EndLayer(draw);
                 draw++;
@@ -57,9 +57,9 @@ public sealed class LayerPlanTests
         plan.Begin(s_target);
         for (var i = 0; i < LayerPlan.MaxDepth; i++)
         {
-            Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, hasSamples: false, out _, out _));
+            Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, isSeamless: false, out _, out _));
         }
-        Assert.IsFalse(plan.TryBeginLayer(new(1, 1), 100, hasSamples: false, out _, out _));
+        Assert.IsFalse(plan.TryBeginLayer(new(1, 1), 100, isSeamless: false, out _, out _));
         for (var i = 0; i < LayerPlan.MaxDepth; i++)
         {
             plan.EndLayer(101 + i);
@@ -69,25 +69,16 @@ public sealed class LayerPlanTests
 
         plan.Begin(s_target);
         var count = 0;
-        for (; count < 1000 && plan.TryBeginLayer(s_target, count, hasSamples: false, out _, out _); count++)
+        for (; count < 1000 && plan.TryBeginLayer(s_target, count, isSeamless: false, out _, out _); count++)
         {
             plan.EndLayer(count + 1);
         }
         Assert.AreEqual(64, count);
         plan.Complete(count + 1);
 
-        // One with samples is drawn four times.
-        plan.Begin(s_target);
-        for (count = 0; count < 1000 && plan.TryBeginLayer(s_target, count, hasSamples: true, out _, out _); count++)
-        {
-            plan.EndLayer(count + 1);
-        }
-        Assert.AreEqual(16, count);
-        plan.Complete(count + 1);
-
         // The next frame starts again.
         plan.Begin(s_target);
-        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, hasSamples: false, out _, out _));
+        Assert.IsTrue(plan.TryBeginLayer(s_target, 0, isSeamless: false, out _, out _));
         plan.EndLayer(1);
         plan.Complete(2);
         Assert.AreEqual(2, plan.Passes.Length);
@@ -210,7 +201,7 @@ public sealed class LayerPlanTests
 
         void AddLayer(Size32 size, int interrupts, Action? addInner = null)
         {
-            Assert.IsTrue(plan.TryBeginLayer(size, draw++, hasSamples: false, out _, out _));
+            Assert.IsTrue(plan.TryBeginLayer(size, draw++, isSeamless: false, out _, out _));
             for (var i = 0; i < interrupts; i++)
             {
                 Interrupt(plan.Level);
@@ -230,6 +221,40 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    public void BackdropsBesideEachOther_ShareTheirPasses()
+    {
+        // Something is drawn, and three backdrops read it with two steps each.
+        var plan = new LayerPlan();
+        plan.Begin(s_target);
+        Assert.IsFalse(plan.HasDrawsBefore(0));
+        Assert.IsTrue(plan.TryInterrupt(0, 1));
+        Assert.IsTrue(plan.HasDrawsBefore(0));
+        var draw = 1;
+        for (var i = 0; i < 3; i++)
+        {
+            AddBackdrop();
+        }
+
+        // The next one is over one of them.
+        Assert.IsTrue(plan.TryInterrupt(0, draw));
+        AddBackdrop();
+        plan.Complete(draw);
+        CollectionAssert.AreEqual(new[] { 0, 2, 1, 0, 2, 1, 0 }, plan.Passes.ToArray().Select(pass => pass.Page is null ? 0 : pass.Page.Index + 1).ToArray());
+        Assert.AreEqual(new DrawRange(0, 1), plan.GetRanges(plan.Passes[0])[0]);
+        Assert.AreEqual(3, plan.GetRanges(plan.Passes[1]).Length);
+
+        void AddBackdrop()
+        {
+            Assert.IsTrue(plan.TryBeginLayer(new(20, 20), draw, isSeamless: false, out _, out _));
+            Assert.IsTrue(plan.TryBeginLayer(new(10, 10), draw, isSeamless: false, out _, out _));
+            plan.ReadBelow(0);
+            plan.EndLayer(++draw);
+            plan.EndLayer(++draw);
+            draw++;
+        }
+    }
+
+    [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
     [DataRow(4)]
@@ -237,18 +262,19 @@ public sealed class LayerPlanTests
     {
         // Runs the passes as a GPU would, and looks at each place when it is read: it must have all draws of its layer, and nothing else.
         var random = new RandomNumbers(maxPages);
-        var plan = new LayerPlan { MaxPagesPerLevel = maxPages, MaxSizeWithSamples = new(70, 45) };
+        var plan = new LayerPlan { MaxPagesPerLevel = maxPages };
         var mostPasses = 0;
         for (var i = 0; i < 1000; i++)
         {
             plan.Begin(s_target);
             var layers = new List<Layer> { new() };
             var readers = new Dictionary<int, Layer>();
+            var backdrops = new Dictionary<int, (Layer Layer, int Count)>();
             var isLarge = random.NextInt(2) == 0;
             var (draw, left) = (0, random.NextInt(80));
             AddLayers(layers[0], 0);
             plan.Complete(draw);
-            CheckPasses(plan, layers, readers, draw, maxPages, $"Frame {i}");
+            CheckPasses(plan, layers, readers, backdrops, draw, $"Frame {i}");
             mostPasses = Math.Max(mostPasses, plan.Passes.Length);
 
             void AddLayers(Layer layer, int depth)
@@ -261,10 +287,14 @@ public sealed class LayerPlanTests
                         layer.Draws.Add(draw++);
                         continue;
                     }
-                    var hasSamples = random.NextInt(4) == 0;
-                    var size = isLarge && !hasSamples ? new Size32(100 + random.NextInt(101), 50 + random.NextInt(51)) : new(1 + random.NextInt(60), 1 + random.NextInt(40));
-                    Assert.IsTrue(plan.TryBeginLayer(size, draw, hasSamples, out var page, out var place));
-                    Assert.AreEqual(hasSamples, page.HasSamples);
+                    if (layer.Draws.Count > 0 && !plan.IsSeamless(plan.Level) && random.NextInt(4) == 0)
+                    {
+                        AddBackdrop(layer);
+                        continue;
+                    }
+                    var isSeamless = random.NextInt(4) == 0;
+                    var size = isLarge ? new Size32(100 + random.NextInt(101), 50 + random.NextInt(51)) : new(1 + random.NextInt(60), 1 + random.NextInt(40));
+                    Assert.IsTrue(plan.TryBeginLayer(size, draw, isSeamless, out var page, out var place));
                     var inner = new Layer { Page = page, Place = Rect32.FromSize(place.X, place.Y, size.Width, size.Height) };
                     AddLayers(inner, depth + 1);
                     plan.EndLayer(draw);
@@ -276,11 +306,40 @@ public sealed class LayerPlanTests
                     }
                 }
             }
+
+            // Each step is a layer in the one after it, and the first one reads all that the layer around them has.
+            void AddBackdrop(Layer layer)
+            {
+                var level = plan.Level;
+                if (layer.Draws.Count > layer.FinishedCount)
+                {
+                    Assert.IsTrue(plan.TryInterrupt(level, draw));
+                    layer.FinishedCount = layer.Draws.Count;
+                }
+                Assert.IsTrue(plan.HasDrawsBefore(level));
+                var steps = new Layer[1 + random.NextInt(3)];
+                foreach (ref var step in steps.AsSpan())
+                {
+                    var size = new Size32(1 + random.NextInt(60), 1 + random.NextInt(40));
+                    Assert.IsTrue(plan.TryBeginLayer(size, draw, isSeamless: false, out var page, out var place));
+                    step = new() { Page = page, Place = Rect32.FromSize(place.X, place.Y, size.Width, size.Height) };
+                    layers.Add(step);
+                }
+                plan.ReadBelow(level);
+                backdrops.Add(draw, (layer, layer.Draws.Count));
+                for (var i = steps.Length - 1; i >= 0; i--)
+                {
+                    steps[i].Draws.Add(draw++);
+                    plan.EndLayer(draw);
+                    readers.Add(draw, steps[i]);
+                }
+                layer.Draws.Add(draw++);
+            }
         }
         Assert.IsGreaterThan(maxPages == 1 ? 20 : 10, mostPasses);
     }
 
-    private static void CheckPasses(LayerPlan plan, List<Layer> layers, Dictionary<int, Layer> readers, int drawCount, int maxPages, string message)
+    private static void CheckPasses(LayerPlan plan, List<Layer> layers, Dictionary<int, Layer> readers, Dictionary<int, (Layer Layer, int Count)> backdrops, int drawCount, string message)
     {
         var done = new int[drawCount];
         Array.Fill(done, -1);
@@ -311,6 +370,16 @@ public sealed class LayerPlanTests
                         Assert.IsTrue(alive.Contains(layer.Page!), message);
                         Assert.IsTrue(layer.Draws.TrueForAll(inner => done[inner] >= 0), message);
                     }
+                    if (backdrops.TryGetValue(draw, out var below))
+                    {
+                        // What was drawn before it is there, and nothing of what comes later.
+                        Assert.AreNotSame(page, below.Layer.Page, message);
+                        Assert.IsTrue(below.Layer.Page is null || alive.Contains(below.Layer.Page), message);
+                        for (var j = 0; j < below.Layer.Draws.Count; j++)
+                        {
+                            Assert.AreEqual(j < below.Count, done[below.Layer.Draws[j]] >= 0, message);
+                        }
+                    }
                 }
             }
             for (var old = passes[i].LastPages; old is not null; old = old.NextLastPage)
@@ -337,8 +406,7 @@ public sealed class LayerPlanTests
             var places = page.Select(layer => layer.Place).ToArray();
             for (var i = 0; i < places.Length; i++)
             {
-                Assert.IsTrue(!page.Key!.HasSamples || (places[i].Right <= 70 && places[i].Bottom <= 45), message);
-                Assert.IsTrue(places[i].Right <= page.Key.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= s_target.Width && places[i].Bottom <= s_target.Height, message);
+                Assert.IsTrue(places[i].Right <= page.Key!.Size.Width && places[i].Bottom <= page.Key.Size.Height && places[i].Right <= s_target.Width && places[i].Bottom <= s_target.Height, message);
                 for (var j = 0; j < i; j++)
                 {
                     Assert.IsTrue(Rect32.Intersect(places[i], places[j]).IsEmpty, message);
@@ -354,5 +422,8 @@ public sealed class LayerPlanTests
         public Rect32 Place { get; init; }
 
         public List<int> Draws { get; } = [];
+
+        /// <summary>How many of the draws a backdrop can read without another interruption.</summary>
+        public int FinishedCount { get; set; }
     }
 }

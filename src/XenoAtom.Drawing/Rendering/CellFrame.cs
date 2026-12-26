@@ -62,7 +62,10 @@ internal struct CellRowItem
 }
 
 /// <summary>How much memory a frame can take. An area that needs more is divided, and drawn in parts.</summary>
-/// <param name="Items">How many things that are drawn, without the ones below an opaque rectangle over the whole area, and how many clips.</param>
+/// <param name="Items">
+/// How many things that are drawn, without the ones below an opaque rectangle over the whole area, and how many clips. There can be four times as
+/// many paints, because an image in nine parts has ten.
+/// </param>
 /// <param name="Edges">How many edges in tiles, and as many again in the tiles of clips.</param>
 /// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
 /// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
@@ -72,7 +75,7 @@ internal struct CellRowItem
 /// </param>
 internal readonly record struct CellLimits(int Items, int Edges, int RowItems, int Entries, int Divisions)
 {
-    /// <summary>Each amount of memory is about 200 MB.</summary>
+    /// <summary>Each amount of memory is about 200 MB, without the images.</summary>
     public static CellLimits Default => new(1 << 20, 1 << 25, 1 << 23, 1 << 24, 64);
 }
 
@@ -90,7 +93,7 @@ internal sealed partial class CellFrame(CellLimits limits)
     // As many as the smallest device has for the renderer of the GPU.
     private const int MaxCommands = 1 << 22;
 
-    private readonly PaintTable _paints = new(uint.MaxValue);
+    private readonly PaintTable _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue));
 
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
@@ -127,7 +130,7 @@ internal sealed partial class CellFrame(CellLimits limits)
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => Items.Count >= limits.Items || _paints.IsFull;
+    public bool IsFull => Items.Count >= limits.Items || _paints.IsFull || !_paints.HasPlaceForParts;
 
     /// <summary>Gets the paints that are not one color.</summary>
     public PaintTable Paints => _paints;
@@ -210,6 +213,7 @@ internal sealed partial class CellFrame(CellLimits limits)
         Shapes.Clear();
         Rects.Clear();
         _batch.Clear();
+        _images.Clear();
         _paints.Begin(_isEncoded, _isClipped, _ditheredBits);
     }
 
@@ -228,19 +232,16 @@ internal sealed partial class CellFrame(CellLimits limits)
                 break;
             }
             _commandsLeft--;
-            if (command.HasSource && (command.IsImage || content.GetSource(command) is not Gradient))
-            {
-                throw new NotImplementedException();
-            }
             var clip = GetClip(command.Clip, firstClip, outerClip);
             if (clip == Nothing)
             {
                 continue;
             }
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (command.Kind <= PictureCommandKind.Path)
+            if (command.Kind <= PictureCommandKind.Path || command.IsImage)
             {
-                if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
+                // An image is a rectangle with a paint.
+                if ((command is { Kind: PictureCommandKind.Rect, Stroke: 0 } || command.IsImage) && transform.IsAxisAligned)
                 {
                     AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
                 }
@@ -400,7 +401,7 @@ internal sealed partial class CellFrame(CellLimits limits)
             Pixels = pixels,
             Index = index,
             Clip = clip,
-            Paint = command.HasSource ? _paints.Add(content.GetSource(command), transform) + 1 : 0,
+            Paint = command.HasSource ? AddPaint(content, command, transform) + 1 : 0,
             Kind = kind,
             FillRule = kind == CellItemKind.Tiles && command.Kind == PictureCommandKind.Path && command.Stroke == 0 ? command.FillRule : FillRule.NonZero,
             IsOpaque = content.IsOpaque(command),

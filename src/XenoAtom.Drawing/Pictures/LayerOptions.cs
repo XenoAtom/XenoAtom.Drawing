@@ -42,9 +42,33 @@ public readonly struct LayerOptions
     /// background is left, and this is the seam. In a seamless layer, a pixel has 16 samples, and each one gets the color of the last shape that
     /// covers it. So an edge has 17 steps and not 256. Small text keeps its smooth edges.
     /// <para>
-    /// The content is drawn four times, so the layer takes much more time and memory than another one. Put only the shapes into it that share
-    /// edges, and do not use it for a whole window that changes in each frame.
+    /// Each pixel looks at all shapes that are near it, so the layer takes more time than another one. Put only the shapes into it that share edges.
+    /// If there are too many for the lists of a renderer, its docs say when, they are drawn as in any other layer.
     /// </para>
     /// </remarks>
     public bool IsSeamless { get; init; }
+
+    /// <summary>
+    /// Gets how soft the finished layer becomes: a sharp edge fades from about this length inside of it to this length outside. This is twice the
+    /// standard deviation, as in <see cref="Shadow.Blur"/>, so <c>blur(8px)</c> of CSS is 16. With 0 or less, nothing changes. If it is infinite,
+    /// <c>NaN</c> or so large that the layer has no finite bounds, nothing of it is drawn.
+    /// </summary>
+    /// <remarks>
+    /// The length is in the space of the picture, so a matrix that draws the picture twice as large also gives it twice the blur. The layer reaches
+    /// 1.75 times this length beyond its content. A clip around the layer cuts what is blurred, and a clip in it is blurred with the content.
+    /// </remarks>
+    public double Blur { get; init; }
+
+    /// <summary>
+    /// Gets how the colors of the finished layer change, after its blur. The default is <c>null</c>, which changes nothing. If a number of it is
+    /// infinite or <c>NaN</c>, nothing of the layer is drawn.
+    /// </summary>
+    public ColorMatrix? ColorMatrix { get; init; }
+
+    /// <summary>
+    /// Gets the one color that all pixels of the finished layer get, after <see cref="ColorMatrix"/>. Only their alpha stays, and multiplies the one of
+    /// the color. The default is <c>null</c>: they keep their colors.
+    /// </summary>
+    /// <remarks>With <see cref="Blur"/>, this gives the shadow of any shape. A rectangle has a faster one, with <see cref="Shadow"/>.</remarks>
+    public Color? Color { get; init; }
 }

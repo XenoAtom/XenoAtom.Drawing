@@ -23,6 +23,7 @@ public sealed partial class Bitmap : ImageSource
 {
     private readonly byte[] _pixels;
     private readonly Size32 _size;
+    private ImagePyramid? _levels;
 
     /// <summary>Creates a bitmap with a copy of pixels that follow each other without a gap.</summary>
     /// <param name="size">The width and the height, at least one pixel.</param>
@@ -125,6 +126,9 @@ public sealed partial class Bitmap : ImageSource
 
     /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
     public int Stride { get; }
+
+    /// <summary>Gets the image with its smaller levels, for renderers without a GPU.</summary>
+    internal ImagePyramid Levels => _levels ?? Interlocked.CompareExchange(ref _levels, new(new(_pixels, _size, Format, Alpha), isLive: false), null) ?? _levels;
 
     /// <summary>Gets the bytes of all rows, the top one first.</summary>
     public ReadOnlySpan<byte> Pixels => _pixels;

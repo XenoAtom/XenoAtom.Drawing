@@ -1,33 +1,63 @@
 # The files whose pictures are not the ones of resvg, and why. One line per file: name, how much differs (one pixel, mean square, mean: see SvgComparison), what differs,
 # and which side the specification supports.
-paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.823 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/linearGradient/invalid-coordinates-via-href: 0.99 0.823 0.000: resvg takes the end of the other gradient. SVG 2 supports us: the attributes are there, with wrong values, so nothing is copied from the other one.
-paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.903 0.854: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
-paint-servers/linearGradient/invalid-gradientTransform-via-href: 0.99 0.823 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/pattern/invalid-patternTransform: 0.99 0.841 0.691: resvg ignores a matrix without an inverse, we paint nothing. SVG 2 does not say.
-paint-servers/pattern/invalid-patternTransform-via-href: 0.99 0.862 0.001: resvg takes the matrix of the other pattern. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
-paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent: 0.58 0.221 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
-paint-servers/pattern/with-x-and-y: 0.63 0.215 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
-paint-servers/radialGradient/fr=0.5: 0.99 0.947 0.885: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
-paint-servers/radialGradient/invalid-gradientTransform: 0.99 0.780 0.727: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
-paint-servers/radialGradient/negative-r: 0.98 0.540 0.582: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
-painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: 0.99 0.970 0.932: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
-painting/fill/invalid-FuncIRI-with-a-fallback-color: 0.99 0.970 0.932: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
-painting/fill/rgba-0-127-0-50percent: 0.98 0.877 0.859: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
-painting/mix-blend-mode/color: 0.85 0.053 0.064: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
-painting/mix-blend-mode/hue: 0.60 0.028 0.039: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
-painting/mix-blend-mode/saturation: 0.94 0.109 0.113: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
-painting/stroke-width/negative: 0.99 0.437 0.199: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
-painting/stroke/control-points-clamping-1: 0.99 0.100 0.009: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
-painting/stroke/line-as-curve-1: 0.99 0.195 0.040: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
-painting/stroke/line-as-curve-2: 0.99 0.194 0.032: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
-shapes/path/M-A-trimmed: 0.60 0.055 0.003: resvg's line is up to half a pixel beside the long and flat ellipse. SVG 2 supports us: next to an exact line, our largest error of a pixel is 0.14, and the one of resvg 0.5.
-structure/image/no-height-non-square: 0.63 0.132 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=none: 0.96 0.228 0.111: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=xMaxYMax-meet: 0.93 0.199 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=xMaxYMax-slice: 0.96 0.287 0.155: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=xMidYMid-meet: 0.93 0.195 0.085: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=xMidYMid-slice: 0.94 0.245 0.124: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=xMinYMin-meet: 0.93 0.198 0.087: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/image/preserveAspectRatio=xMinYMin-slice: 0.96 0.287 0.155: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
-structure/symbol/with-transform: 0.99 0.933 0.438: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.
+filters/feColorMatrix/type=hueRotate-without-an-angle: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-with-empty-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-with-not-enough-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-with-too-many-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=matrix-without-values: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/type=saturate-without-a-coefficient: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feColorMatrix/without-attributes: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
+filters/feDropShadow/with-offset-clipped: 1.00 0.045 0.011: resvg's shadow ends too early: it has nothing where an exact blur still has 3 of 255. Filter Effects 1 supports us: we have the 3.
+filters/feFlood/complex-transform: 0.93 0.365 0.132: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/feMerge/color-interpolation-filters=linearRGB: 0.45 0.248 0.076: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/feMerge/color-interpolation-filters=sRGB: 0.45 0.186 0.041: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/feMerge/complex-transform: 0.59 0.211 0.060: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes, and does not spread along a slanted direction of its own. Filter Effects 1 supports resvg.
+filters/feOffset/fractional-offset: 0.40 0.129 0.048: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/filter-functions/drop-shadow-function-only-offset: 0.56 0.143 0.036: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/filter-functions/one-invalid-url-in-list: 1.00 0.946 0.952: resvg ignores only the wrong link. Filter Effects 1 supports us: one wrong link, and the whole list is ignored.
+filters/filter-functions/two-exact-urls: 0.33 0.123 0.051: resvg is up to 5 of 255 away from two exact blurs, we are up to 1.5. Filter Effects 1 supports us.
+filters/filter/complex-order-and-xlink-href: 1.00 0.991 0.982: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
+filters/filter/default-color-interpolation-filters: 0.90 0.639 0.261: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/filter/everything-via-xlink-href: 1.00 0.989 0.979: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
+filters/filter/invalid-FuncIRI: 1.00 0.992 0.984: resvg does not draw the element. Filter Effects 1 supports us: with a link to nothing, there is no filter.
+filters/filter/on-a-thin-rect: 0.58 0.298 0.103: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/path-bbox: 0.49 0.160 0.029: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/some-attributes-via-xlink-href: 1.00 0.961 0.264: resvg takes the place of the filter in the link. Filter Effects 1 supports us: a filter has no link.
+filters/filter/subregion-and-primitiveUnits=objectBoundingBox-3: 0.74 0.291 0.113: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/transform-on-shape: 0.38 0.158 0.019: our blur does not spread along a slanted direction of its own (see doc/effects.md): it is up to 11 of 255 away from an exact one, resvg up to 3. Filter Effects 1 supports resvg.
+filters/filter/transform-on-shape-with-filter-region: 0.46 0.200 0.014: our blur does not spread along a slanted direction of its own (see doc/effects.md): it is up to 11 of 255 away from an exact one, resvg up to 3. Filter Effects 1 supports resvg.
+filters/filter/with-region-and-subregion: 0.59 0.345 0.133: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/with-subregion-1: 0.49 0.165 0.044: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
+masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
+paint-servers/linearGradient/gradientTransform=none-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
+paint-servers/linearGradient/invalid-coordinates-via-href: 0.99 0.911 0.000: resvg takes the end of the other gradient. SVG 2 supports us: the attributes are there, with wrong values, so nothing is copied from the other one.
+paint-servers/linearGradient/invalid-gradientTransform: 0.99 0.957 0.945: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/linearGradient/invalid-gradientTransform-via-href: 0.99 0.911 0.000: resvg takes the matrix of the other gradient. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
+paint-servers/pattern/invalid-patternTransform: 1.00 0.870 0.752: resvg ignores a matrix without an inverse, we paint nothing. SVG 2 does not say.
+paint-servers/pattern/invalid-patternTransform-via-href: 1.00 0.904 0.001: resvg takes the matrix of the other pattern. SVG 2 supports us: the attribute is there, with a wrong value, so nothing is copied from the other one.
+paint-servers/pattern/patternUnits=userSpaceOnUse-with-percent: 0.58 0.238 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
+paint-servers/pattern/with-x-and-y: 0.63 0.236 0.001: resvg moves the tiles to whole pixels. SVG 2 supports us: they start at half a pixel.
+paint-servers/radialGradient/fr=0.5: 1.00 0.972 0.945: resvg draws a circle with an edge. SVG 2 supports us: nothing is drawn if the start circle is the end circle.
+paint-servers/radialGradient/invalid-gradientTransform: 0.99 0.878 0.863: resvg ignores a matrix without an inverse, we fill with the last color. SVG 2 does not say.
+paint-servers/radialGradient/negative-r: 1.00 0.697 0.776: resvg fills with the last color. SVG 2 supports us: a wrong value is as none, which is 50 %.
+painting/fill/invalid-FuncIRI-with-a-currentColor-fallback: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
+painting/fill/invalid-FuncIRI-with-a-fallback-color: 1.00 0.992 0.984: resvg takes the color after the link. SVG 2 supports us: a gradient without stops is a valid link and paints nothing.
+painting/fill/rgba-0-127-0-50percent: 1.00 0.946 0.952: resvg reads the alpha of 50% as 1 and the color as black. CSS Color 4 supports us.
+painting/mix-blend-mode/color: 1.00 0.081 0.135: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/mix-blend-mode/hue: 1.00 0.039 0.068: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/mix-blend-mode/saturation: 1.00 0.163 0.232: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/stroke-width/negative: 1.00 0.705 0.499: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
+painting/stroke/control-points-clamping-1: 1.00 0.122 0.012: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
+painting/stroke/line-as-curve-1: 1.00 0.302 0.102: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+painting/stroke/line-as-curve-2: 1.00 0.300 0.081: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
+shapes/path/M-A-trimmed: 0.60 0.082 0.008: resvg's line is up to half a pixel beside the long and flat ellipse. SVG 2 supports us: next to an exact line, our largest error of a pixel is 0.14, and the one of resvg 0.5.
+structure/image/no-height-non-square: 1.00 0.220 0.190: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=none: 1.00 0.313 0.178: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMaxYMax-meet: 1.00 0.249 0.125: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMaxYMax-slice: 1.00 0.362 0.213: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMidYMid-meet: 1.00 0.242 0.120: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMidYMid-slice: 0.94 0.318 0.184: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMinYMin-meet: 1.00 0.247 0.125: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/image/preserveAspectRatio=xMinYMin-slice: 1.00 0.362 0.213: resvg mixes the encoded numbers of the pixels, we mix them in linear light. SVG 2 does not say.
+structure/symbol/with-transform: 1.00 0.970 0.510: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.

@@ -15,13 +15,21 @@ internal sealed class StrokeLists
     [ThreadStatic]
     private static StrokeLists? t_lists;
 
-    // Lists with more points than this are given up when many strokes in a row did not need them.
+    /// <summary>How long lists with more points than <see cref="LargeCount"/> stay when no stroke needs them, in milliseconds.</summary>
+    /// <remarks>Not a number of strokes: a frame can have one stroke with very many points, and thousands of small ones.</remarks>
+    public const long MaxUnusedTime = 10_000;
+
+    /// <summary>How many strokes in a row do not need the large lists until one of them looks at the time. It takes a tenth of a small stroke.</summary>
+    public const int StrokesPerLook = 64;
+
     private const int LargeCount = 1 << 14;
-    private const int MaxUnusedCount = 1000;
 
     private StrokeLists? _next;
     private int _largestCount;
     private int _unusedCount;
+
+    /// <summary>The <see cref="Environment.TickCount64"/> of the first look at the time since a stroke needed the large lists.</summary>
+    public long UnusedSince;
 
     public UnsafeList<PointF64> Left = new(256);
     public UnsafeList<PointF64> Right = new(256);
@@ -71,12 +79,23 @@ internal sealed class StrokeLists
         var isUnused = _largestCount <= LargeCount && Math.Max(Math.Max(Parts.Capacity, DashEnds.Capacity), Math.Max(Left.Capacity, Right.Capacity)) > LargeCount;
         _largestCount = 0;
         _unusedCount = isUnused ? _unusedCount + 1 : 0;
-        if (_unusedCount < MaxUnusedCount)
+        if (_unusedCount == 0 || _unusedCount % StrokesPerLook != 0 || !IsOld())
         {
             // There can be others already, if the sink made a stroke too.
             _next = t_lists;
             t_lists = this;
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool IsOld()
+    {
+        var now = Environment.TickCount64;
+        if (_unusedCount == StrokesPerLook)
+        {
+            UnusedSince = now;
+        }
+        return now - UnusedSince > MaxUnusedTime;
     }
 }
 

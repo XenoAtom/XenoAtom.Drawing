@@ -10,6 +10,7 @@ Paths/commands below are relative to this directory.
 - Tests: one `*.Tests` project beside each library (MSTest)
 - `src/XenoAtom.Drawing.Docs.Tests/`: compiles all code in the docs and checks their links. A block that cannot compile has `<!-- does not compile: reason -->` on the line above it.
 - `samples/HelloDrawing/`: the quick start of the readme, which shows the same code.
+- `samples/Gallery/`: a page for each feature, as PNG files or in a window. A new feature gets a place on a page.
 - Plans: `.alta/plans/`. The overview, `2026-12-25-drawing-00-overview.md`, has the design decisions and the rules for all of them. Read it before you change a design.
 - Docs to keep in sync with behavior: `readme.md` and the docs under `doc/` (e.g., `doc/**/*.md`)
 

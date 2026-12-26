@@ -10,6 +10,8 @@ using (recorder.Layer(0.5f))
 }
 ```
 
+![Left: both shapes with an opacity of a half, and the circle shines through the square. Right: a layer with this opacity around both](img/layers.png)
+
 What is recorded until the end of the scope is in the layer. `LayerOptions` say how the finished picture is drawn, and their default changes nothing.
 
 - **Layers can be in each other**, and pictures with layers can be in layers. An opacity of 0.5 in one of 0.5 gives 0.25.
@@ -33,7 +35,9 @@ using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
 }
 ```
 
-The modes are the ones of SVG and CSS. The source is the layer, and the destination is what is below it:
+The modes are the ones of SVG and CSS. The source is the layer, and the destination is what is below it. Here, the source is a circle, and the destination a square:
+
+![A blue circle over an orange square, with each of the modes](img/blend-modes.png)
 
 | Mode | What remains | Changes pixels where the layer is empty |
 | :--- | :--- | :--- |
@@ -77,6 +81,15 @@ using (recorder.Layer(1))
 
 The layer around both keeps the mask away from what was drawn before the list. A mask that is one rectangle or one image over all that the clip shows, as here, needs no memory. A mask can also have any other content, such as a text or several shapes. For an edge without a gradient, a [clip by a path](drawing.md#clips) is faster.
 
+A mask of SVG shows what is below its bright parts. For this, give the mask the matrix that makes its alpha from its brightness:
+
+```csharp
+using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationIn, ColorMatrix = ColorMatrix.LuminanceToAlpha }))
+{
+    recorder.Draw(mask);
+}
+```
+
 ## Shapes that share an edge
 
 Two shapes that share an edge have a seam between them, a thin line of the background. Where each covers a half of a pixel, the first one leaves a half of the background, and the second one a half of that. In a map or a chart, this can be seen. In a layer with `IsSeamless`, shapes that share an edge leave no seam between them:
@@ -89,11 +102,13 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 }
 ```
 
-In such a layer, a pixel has 16 samples. A shape gives its color to the samples that it covers, and none is left between two shapes with the same edge. This takes much more time than another layer, so do not use it for a window that changes in each frame.
+![Two shapes on black, six times larger. Left: a dark line between them. Right: the same in a seamless layer, without the line](img/seams.png)
+
+In such a layer, a pixel has 16 samples. A shape gives its color to the samples that it covers, and none is left between two shapes with the same edge. This takes more time than another layer, so put only the shapes into it that share edges.
 
 - **The edges must be the same:** the same points, and the same curves between them. The direction does not matter. A shape and what is around it in a [`ClipOut`](drawing.md#clips) of the same shape have no seam either.
 - **An edge has 17 steps** in place of 256. Small text only knows how much of a pixel it covers, and keeps its smooth edges.
-- **It costs much more than another layer:** its content is drawn four times, and each pixel needs memory for its samples. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 13 ms of the GPU in place of 0.8 ms. Put only the shapes that share edges into it.
+- **It costs more than another layer:** a pixel looks at all shapes that are near it, from the front to the back, until nothing behind them can be seen. On an Apple M4 Pro, a map that fills a window of 3072 × 2048 pixels takes 3.3 ms of the GPU in place of 0.6 ms. Many transparent shapes on top of each other cost the most. If something in the frame changes, the processor also sorts the shapes again, which takes about 1 ms for this map.
 - **Another layer in it** is one picture with smooth edges, as an image is. So there are seams between the shapes of two different layers.
 
 ## What a layer costs

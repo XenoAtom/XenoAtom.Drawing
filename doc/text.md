@@ -70,7 +70,7 @@ foreach (var run in layout.Runs)
 }
 ```
 
-The points of the gradient are in the space of the layout, which starts at (0, 0), so it goes over all lines. Emoji keep their colors. The lines below and through the text are in `TextLayout.Decorations`: fill their `Bounds` with `FillRect` and the same paint and matrix.
+The points of the gradient are in the space of the layout, which starts at (0, 0), so it goes over all lines. This is for a text on the left side: for a centered one or one on the right, take the edges from the `Bounds` of its `Lines`. Emoji keep their colors. The lines below and through the text are in `TextLayout.Decorations`: fill their `Bounds` with `FillRect` and the same paint and matrix.
 
 ## Fonts
 

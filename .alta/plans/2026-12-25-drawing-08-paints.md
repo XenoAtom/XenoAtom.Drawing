@@ -134,12 +134,13 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
 ```
 
 - **`Blur` is the same length everywhere:** twice the standard deviation, as `box-shadow` of CSS. `blur(8px)` of CSS is a `Blur` of 16, and the docs say so.
-- **A layer has at most one blur and one color matrix, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
-- **The drop shadow of any shape** is the picture in a layer with a blur and a matrix that gives all pixels one color, moved, and then the picture itself. The docs show it. It needs no option of its own.
+- **A layer has at most one blur, one color matrix and one color, in this order.** Other chains are layers in each other, so there is no type for a list of filters.
+- **The drop shadow of any shape** is the picture in a layer with a blur and a `Color`, moved, and then the picture itself. The docs show it. At first, a matrix was planned for it. But a color is easier to write, has a color space, and its alpha is multiplied by the one of the layer.
+- **The last row of a color matrix is a factor of the alpha.** So its constant is no alpha that is added everywhere, and a pixel without alpha stays empty.
 - **A mask by luminance** is a layer with `DestinationIn` and `ColorMatrix.LuminanceToAlpha`.
 - **A color matrix works on colors that are not multiplied by their alpha**, in the numbers that the frame mixes, as the blend modes do. A pixel without alpha stays empty, or a matrix could color everything around the layer.
 - **The backdrop is a draw call and no option of a layer**, other than the plan for layers said. Below a layer with an opacity, nothing of the frame can be seen, so an option there would need rules of its own. As a call, it is simple: it reads what the picture, or the layer around it, has drawn before, and replaces it inside of a rounded rectangle. A clip gives it any other shape.
-- **At the edge of the target**, or of the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Beside the card, it does see the pixels, as real glass does.
+- **At the edge of the target**, or where a clip cuts the layer around it, a backdrop repeats the last pixels, because nobody has drawn the ones behind them. Where a layer only ends because its content does, nothing is behind it, so such a layer has one more transparent pixel on each side. Beside the card, it does see the pixels, as real glass does.
 - **A matrix that turns or scales** changes the blur with the shape. If it skews, or scales a turned layer in one direction, the blur is the closest one along the axes of the pixels.
 
 ### The blur
@@ -163,38 +164,44 @@ The last column is what can flicker when small bright points move.
 - **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.
 - **The steps have a pipeline of their own**, without blending and a depth. The code for the last draw is in the pipelines for frames with effects, the ones of the shadows, so other frames do not pay.
 - **A blurred layer is larger than what can be seen of it**: what is outside of the window, or of the clip around it, also reaches in. If this gives a layer more than twice the pixels of the target, it is drawn with half the size, or less.
-- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end.
-- **The reach** of a blur is 3.5 standard deviations. `PictureLayerStyle` has the blur, so `FrameBuilder` and plan 10 can read it.
+- **A part of a frame has the pixels of the whole one**, because plan 10 draws only what has changed. With shapes on whole pixels, they have the same bytes. With other shapes, the numbers of a curve or a gradient are rounded at another place, and a pixel can differ by one step of 255. So nothing may depend on the clip or on the place of a layer in its page:
+  - The smaller copies begin at the pixels of the target, also for a layer in a layer.
+  - Whether the content is drawn smaller depends on its size, the blur and the size of the target, and not on what is visible.
+  - Whether a layer gets the pattern against bands depends on what its picture has: a gradient, a shadow or a blur. The gradients of colored glyphs do not count, because the recorder does not know them.
+  - A place in a page is divided by the size of the page in the shader and multiplied by it again in the device, which can change its last bit. Two things protect the colors from it, and both are needed:
+    - **1/1024 of a pixel is added to a place between two pixels**, for GPUs. They round it to 1/256 of a pixel, and Vulkan lets their division be off by 2.5 units in the last place. All places that a blur reads are multiples of 1/256, so an error cannot reach another one.
+    - **A page that a filter reads has a width and a height of $2^i + 2^j$**, for drivers on the CPU, such as Lavapipe. They mix with all bits of the place, but their division is rounded exactly. With such a divisor, the product is exactly the same place again (a theorem of Kahan).
+  - With all bits, the 1/1024 is a little of the next pixel, and a part of a frame has only the pixels that it needs. So it stays within the first and the last pixel, and is not added in a direction in which a step does not mix. And a blur reads an odd number of pixels on each side, so that its last tap has two of them: with an even number, this tap was exactly on the last pixel.
+- **Each step rounds its colors to 16 bits itself**, and so does the last draw, because a backdrop can read it again. Vulkan does not say how a 32-bit float is rounded when it is written to a texture with 16 bits, and Lavapipe cuts off. There, a blur got darker with each step: hundreds of backdrops over each other lost a third of the light, and still an eighth when only the last draw did not round. For the same reason, the last draw gives a color exactly where all pixels that it reads have this one.
+- **A backdrop ends the segment of its target**, as a blend mode does that reads it. Its first step reads the target itself, and needs no copy. Several backdrops beside each other wait for one end. The builder knows what was drawn in cells of 32 × 32 pixels, so two that nearly touch count as on top of each other.
+- **Without a blur, a pixel is read with `texelFetch`.** The filter of the GPU gives up to 1/256 of the pixels beside it, also for a place in the middle of a pixel. Tests of the color matrix found it.
+- **The reach.** Nothing is drawn farther away than 3.5 standard deviations from the content. The steps read more, up to 7 deviations, because of the grid of the smaller copies. `PictureLayerFilter.GetReach` says how many pixels, for plan 10 and for the renderer on the CPU. The formulas are in `BlurFormula` of `XenoAtom.Drawing`, so both renderers can use them.
 
 ### Tests
 
 - The blur of random pictures against a convolution in `double`: sizes, places on the grid, matrices, clips, and what is outside of the window.
 - An animation of the size, and a layer that moves by a part of a pixel: no pixel changes by more than the exact result does, and one step.
+- Random pictures with blurs and backdrops in layers, once whole and once in a clip: the same bytes for shapes on whole pixels, and at most one step of 255 for all others.
 - Tiny limits, no memory, wrong numbers, and no allocations.
 
-## The design of seamless layers without a target for samples
+## The design of seamless layers
 
-Today, the content of a seamless layer is drawn four times into a target with 4 samples for each pixel, and an average follows each time. For the map this is 2 GB of memory traffic in a frame. No other option costs as much: the plain map takes 0.34 ms on an RTX 4070 and 0.47 on an RX 7600 XT, and the seamless one 5.13 and 10.93. Skia has no such layer, so there is nothing to compare with. A target that averages inside of a pass would leave less than half of the traffic, and only on GPUs that work in tiles.
-
-**The samples do not need to be stored.** From the front to the back, a pixel only has to know how much light each of its 16 samples still lets through. So one fragment shader looks at all shapes of a pixel, from the last to the first:
+**No target has samples.** From the front to the back, a pixel only has to know how much light each of its 16 samples still lets through. So one fragment shader looks at all shapes of a pixel, from the last to the first:
 
 1. It begins with 16 shares of 1, and with no color.
-2. For each shape, it finds the mask of the samples that the shape and its clips cover, with the functions of today, and the color of the paint.
+2. For each shape, it finds the mask of the samples that the shape and its clips cover, and the color of the paint.
 3. The color counts with the sum of the shares in the mask, divided by 16. Then each of these shares is multiplied by 1 − alpha.
 4. If no share is left, it stops. What is behind opaque shapes costs nothing, as with a depth.
 
-What comes out is the color of the group and its alpha, so it is blended like any other shape. The 16 shares stay in the registers. Each pixel is written once, with 8 bytes in place of about 320.
+The 16 shares stay in the registers, and each pixel of the page is written once.
 
 **Which shapes a pixel looks at:** the processor sorts the instances of the layer into lists.
-- The cells of a list have 16 × 16 pixels, the size of the tiles of paths, so most instances are in one list. An instance that is larger than a block of 16 × 16 cells goes into the list of each block. The shader goes through the list of its cell and the one of its block together, by the number of the draw.
+- A cell has 16 × 16 pixels, the size of the tiles of paths, so most instances are in one list. A large instance is in the lists of blocks of 256 × 256 pixels. The shader goes through the list of its cell and the one of its block together, by the number of the instance.
 - The lists are filled from the last instance to the first. Behind an opaque rectangle that covers a whole cell or block, nothing is added any more.
-- One quad for each cell with a list. Empty cells draw nothing.
+- Each cell with a list is a quad. Empty cells draw nothing.
+- The lists stay as long as the instances, the clips and the shapes of the frame are the same, byte for byte.
 
-**What goes away:** the target with samples and the one for its average, the four draws, the parts of 2048 × 1024 pixels, and `HasSamples` in `LayerPlan`. A seamless layer that only has shapes needs no page: its cells are drawn into the target around it, with the opacity of the layer. With a blend mode in it, it gets a page like any other layer, and what is between two modes is drawn as one group each.
-
-**Open, to be measured first:** the time of the processor for the lists, the time of the shader where many transparent shapes are on top of each other, and what a device does that cannot choose a texture in an array: there, each other image ends a group.
-
-**Tests:** the ones of today stay as they are, and random groups are compared with a reference that has 16 samples in `double`. Limits of the lists are tested with small numbers.
+**The limits:** all lists of a frame have at most 4,194,304 entries. A layer whose lists do not fit is drawn like any other one, so with seams. If a layer has more images than one draw call can have, each batch of images is drawn alone, and there can be a seam between two of them.
 
 ## Steps
 
@@ -210,11 +217,14 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [x] The other 12 blend modes in `ReferenceGlyphPainter`. The list `Graphs` in `PaintingTests` of `XenoAtom.Drawing.Text.Tests` leaves them out until then: remove that condition, so that the graphs of fonts are compared with all modes.
 - [x] Large transparent areas with a pipeline of their own.
 - [x] Shadows by a formula.
-- [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
-- [ ] Blur and color matrix of a layer.
-- [ ] The backdrop.
-- [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
-- [ ] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs.
+- [x] Seamless layers without a target for samples: the shapes of each square of 16 × 16 pixels are in a list, and one shader goes through it.
+- [x] Blur and color matrix of a layer.
+- [x] The backdrop.
+- [x] Filters that the SVG files of resvg need. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. **Decided: none of the others.** Light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7) and displacement (2) are effects of image editors, not of an interface or a chart. `doc/skia.md` refuses them.
+- [x] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? It is work of the processor, so the tables here and in plan 4 stay as they are. The numbers are at [the end](#blur-colors-and-backdrops).
+- [ ] The blur against Graphite with 4 samples: at most 1.2 times its time on this Mac, with no loss of quality. First check that both do the same: the same deviation, the same area, and a comparable error against an exact normal distribution. Then find where our time goes: the time of each pass, the size and the format of the pages, whole pages that are loaded and stored where a part is enough, and how often the blur halves. What stands against the goal gets a reason with numbers.
+- [x] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
+- [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
 
 ## Results
@@ -315,6 +325,16 @@ So the vertex shader decides. The version for each pixel was measured in more sc
 
 What remains, most in `List`, comes from the better formula for two edges in one pixel. Clips without a grid have it too, and `List` has a rounded one.
 
+**The scene with many clips.** `Cut pictures` has 120 small pictures, each in a clip by a path, and every third one has a second clip in it. The GPU needs one pass and 0.74 ms when nothing changes, 0.85 when all changed, and 0.85 without a depth. The whole frame in ms until the GPU is done, as the median and the range of its rounds:
+
+| | First | Same | Scroll | Changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 0.94 (0.93-0.95) | 0.81 (0.80-0.82) | 0.84 (0.83-0.85) | 0.97 (0.95-0.98) |
+| XenoAtom, no depth | 1.07 (1.06-1.09) | 0.92 (0.92-1.03) | 0.95 (0.94-0.96) | 1.07 (1.06-1.09) |
+| Skia Ganesh | 2.43 (2.37-2.58) | 2.25 (2.23-2.40) | 2.44 (2.40-2.52) | 2.44 (2.36-2.59) |
+| Skia Graphite, 4 samples | 1.10 (1.09-1.11) | 1.04 (1.03-1.07) | 1.17 (1.16-1.20) | 1.27 (1.21-1.31) |
+| Skia Graphite, exact edges | 2.47 (2.41-2.77) | 2.38 (2.28-2.76) | 2.70 (2.53-2.81) | 3.66 (3.58-3.77) |
+
 ### Layers
 
 **Frames without layers do not pay on the GPU.** The time in ms, before and after the layers, as the fastest of 4 rounds in turns. `Dashboard` ran alone in 10 rounds, with the old version twice, because it varies the most: without a depth, its two old versions already are 0.378 and 0.373.
@@ -368,33 +388,65 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 
 ### Seamless layers
 
-- **16 samples are 4 draws with 4 samples each.** The plan had a target with 8 or 16 samples, but Vulkan only guarantees 4 of them, and this Mac has no more. So the content is drawn four times, each time with other samples, and the average of each draw is added to the page of the layer. This gives the same picture on every device, and the target with samples needs 32 bytes for each pixel in place of 128.
+- **The first version drew the content four times**, into a target with 4 samples for each pixel, with an average after each time. Vulkan guarantees no more than 4, and this Mac has no more. The target took 2 GB of memory traffic in a frame of the map, and 13.3 ms. The version with lists replaced it completely.
 - **The samples are those of the tiles**, so a shape and a clip by a path decide at the same places. What is visible of a shape is larger by 1/1024 of a pixel, and what a clip hides is smaller. This is two steps of the coordinates in a tile, so the same edge cannot be rounded into a gap.
 - **Curves have no formula there.** A rounded rectangle, an ellipse or a clip by one has tiles in such a layer, because the lines of the same curve in a path are up to a tenth of a pixel away from the formula.
-- **All such layers of a frame share one target** of at most 2048 × 1024 pixels. A larger layer has several parts, which meet at whole pixels. Their pixels count four times in the limit of a frame.
 - **Without a depth and without the atlas:** the atlas has a coverage for each pixel and no samples.
 - **A layer in such a layer** is a finished picture with a coverage. If a seamless layer is interrupted, because the ones in it need more pages than there are, there are seams between the shapes before and after it. This needs more than 4 pages for one depth.
 
-**What it costs**, for the map of plan 4 over 3072 × 2048 pixels, the time of the GPU in ms:
+**How exact it is**, against 16 samples for each pixel in `double`, in steps of 255. Up to 20,000 random pixels of each picture are those in which the two versions differ. In the table are the ones without a sample at an edge, because there the rounding of the edge decides and not the version:
 
-| | Map | The same map, seamless |
+| | Pixels that differ | First version, mean | Lists, mean | Lists, largest |
+| :--- | --: | --: | --: | --: |
+| The map of plan 4 | 125,186 | 0.57 | 0.45 | 0.57 |
+| A map of Paris, 50,620 shapes | 178,478 | 0.57 | 0.44 | 0.63 |
+| 10,000 transparent shapes in one cell | 215 | 23.45 | 0.48 | 0.48 |
+| 300 transparent shapes as large as the target | 6,288,046 | 4.75 | 0.42 | 0.61 |
+| 2,000 long lines | 835,676 | 0.56 | 0.48 | 0.81 |
+| A large transparent shape before 20,000 small ones | 515,844 | 0.55 | 0.46 | 0.58 |
+| A large opaque shape before 20,000 small ones | 6,291,456 | 0.56 | 0.45 | 0.45 |
+| 300 images | 0 | 0 | 0 | 0 |
+
+A target with 8 bits cannot be nearer than half a step. The first version rounded to 16-bit floats after each shape, and with many transparent shapes these errors add up. Where a sample is at an edge, both versions are equally far from the exact picture.
+
+**What it takes**, in ms on an Apple M4 Pro with a target of 3072 × 2048 pixels, first version → lists. In a frame with a change, everything is sorted again:
+
+| | GPU, nothing changed | GPU, all changed | CPU, nothing changed | CPU, all changed |
+| :--- | --: | --: | --: | --: |
+| The map of plan 4 | 13.31 → 3.27 | 13.62 → 3.33 | 0.71 → 0.33 | 1.86 → 3.21 |
+| A map of Paris, 50,620 shapes | 57.8 → 8.99 | 58.4 → 9.11 | 6.9 → 5.6 | 18.1 → 17.1 |
+| 10,000 transparent shapes in one cell | 165.3 → 33.5 | 164.3 → 33.6 | 1.30 → 1.08 | 4.30 → 3.33 |
+| 300 transparent shapes as large as the target | 1215 → 288 | 1132 → 274 | 0.30 → 0.12 | 0.29 → 0.56 |
+| 2,000 long lines | 33.70 → 11.15 | 30.98 → 10.59 | 0.46 → 0.15 | 0.45 → 1.82 |
+| A large transparent shape before 20,000 small ones | 28.56 → 5.25 | 27.44 → 5.07 | 4.44 → 3.14 | 11.21 → 8.95 |
+| A large opaque shape before 20,000 small ones | 27.89 → 0.65 | 26.83 → 0.79 | 5.72 → 3.10 | 11.73 → 7.89 |
+| 300 images | 3.53 → 1.31 | 4.47 → 1.56 | 0.31 → 0.10 | 0.29 → 0.38 |
+
+- **The GPU is faster in all of them**, by 2.7 to 43 times. Without the layer, the map takes 0.61 ms and Paris 3.25 ms.
+- **The CPU takes up to 1.4 ms more for a frame with a change** (the map and the long lines), because it sorts the shapes into the lists. This is accepted: the slower side of a changed map goes from 13.6 ms to 3.3 ms. Threads could share this work, which plan 10 looks at together with many small paths.
+- **The lists** have about 182,000 entries for the map and 521,000 for Paris. The limit is 4,194,304.
+- **A frame has 2 passes** in place of 25 (9 for the shapes in one cell).
+
+**Frames without such layers do not pay on the GPU.** The time in ms, before the lists and with them, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Fading rows | Small groups | Shadows |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.252 → 0.251 | 0.217 → 0.217 | 0.252 → 0.252 | 0.608 → 0.609 | 0.417 → 0.417 | 0.140 → 0.139 | 0.240 → 0.239 | 0.426 → 0.423 | 0.483 → 0.483 | 0.853 → 0.856 |
+| With a depth, all changed | 0.454 → 0.455 | 0.290 → 0.292 | 0.589 → 0.592 | 0.928 → 0.924 | 0.487 → 0.488 | 0.154 → 0.152 | 0.243 → 0.243 | 0.494 → 0.497 | 0.502 → 0.507 | 0.813 → 0.814 |
+| Without a depth | 0.329 → 0.327 | 0.614 → 0.613 | 0.273 → 0.273 | 0.737 → 0.737 | 0.452 → 0.453 | 0.166 → 0.165 | 0.258 → 0.259 | 0.498 → 0.498 | 0.549 → 0.550 | 1.728 → 1.733 |
+
+**And not on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
 | :--- | --: | --: |
-| Passes | 1 | 25 |
-| With a depth, nothing changed | 0.624 | 13.403 |
-| With a depth, all changed | 0.933 | 13.480 |
-| Without a depth | 0.754 | 13.411 |
+| Dashboard | 766,146 → 766,145 | 710,340 → 710,387 |
+| List | 812,553 → 812,624 | 730,968 → 730,099 |
+| Icons | 4,802,257 → 4,803,391 | 4,173,229 → 4,174,727 |
+| Map | 4,656,140 → 4,656,187 | 4,290,376 → 4,322,437 |
+| Moving shapes | 9,342,249 → 9,342,310 | 8,663,905 → 8,664,589 |
+| Board | 5,303,857 → 5,305,941 | 4,842,989 → 4,842,684 |
 
-These are 2.1 ns for each pixel, 18 times as much as without a depth. It is no way to draw a whole window in each frame, and the docs say so. Four draws of the map would only take about 3 ms. Most of the rest must be memory: each of the four writes 32 bytes for each pixel, reads them again for the average, and adds this to 8 bytes. That is 2 GB for a frame, by calculation. A GPU that works in tiles could build the average before it writes anything, if XenoAtom.Graphics had a target for it in a pass and samples that are not stored. This would leave less than half of the memory traffic. It is not tried.
-
-**Frames without such layers do not pay.** The time in ms, before and after, as the fastest of 4 rounds in turns:
-
-| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Fading rows |
-| :--- | --: | --: | --: | --: | --: | --: | --: | --: |
-| With a depth, nothing changed | 0.267 → 0.268 | 0.234 → 0.256 | 0.269 → 0.268 | 0.605 → 0.606 | 0.429 → 0.429 | 0.157 → 0.157 | 0.256 → 0.257 | 0.404 → 0.400 |
-| With a depth, all changed | 0.470 → 0.472 | 0.308 → 0.308 | 0.609 → 0.608 | 0.932 → 0.931 | 0.502 → 0.501 | 0.174 → 0.175 | 0.261 → 0.259 | 0.468 → 0.470 |
-| Without a depth | 0.367 → 0.371 | 0.640 → 0.640 | 0.320 → 0.318 | 0.755 → 0.754 | 0.485 → 0.488 | 0.202 → 0.203 | 0.299 → 0.302 | 0.480 → 0.484 |
-
-`List` without a change is no loss: this case takes 0.23 to 0.51 ms in both versions, and the measurement of the layers has the same spread.
+`Map` with a profile takes 0.7 % more. Two rounds of the same version differ by 0.5 % there, and without a profile there is no difference, so this is most likely the profile and not the code.
 
 ### Blend modes
 
@@ -465,14 +517,21 @@ The GPU then needs 22 % less time for the largest ones: 47.1 → 36.9.
 
 **`Nested layers`**, the four layers over the whole target, in ms of the GPU, before → after, as the fastest of 3 rounds: 1.043 → 0.960 if nothing changes, 1.011 → 0.937 if everything does, and 1.119 → 1.013 without a depth.
 
-**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the fastest of 4 rounds in turns. The finished layers of the last two scenes are large areas:
+**The other scenes with a target of 3072 × 2048 pixels**, in ms of the GPU, before → after, as the median of 4 rounds in turns, with a steady clock:
 
-| | List | Icons | Map | Moving shapes | Editor | Fading rows |
-| :--- | --: | --: | --: | --: | --: | --: |
-| With a depth, all changed | 0.306 → 0.306 | 0.606 → 0.607 | 0.934 → 0.932 | 0.499 → 0.499 | 0.174 → 0.177 | 0.469 → 0.466 |
-| Without a depth | 0.638 → 0.623 | 0.318 → 0.289 | 0.753 → 0.741 | 0.484 → 0.465 | 0.202 → 0.184 | 0.557 → 0.473 |
+| | With a depth, nothing changed | All changed | Without a depth |
+| :--- | --: | --: | --: |
+| Dashboard | 0.252 → 0.253 | 0.457 → 0.459 | 0.352 → 0.329 |
+| List | 0.218 → 0.218 | 0.294 → 0.295 | 0.627 → 0.607 |
+| Icons | 0.253 → 0.253 | 0.595 → 0.595 | 0.303 → 0.273 |
+| Map | 0.607 → 0.609 | 0.922 → 0.923 | 0.752 → 0.738 |
+| Moving shapes | 0.418 → 0.419 | 0.488 → 0.489 | 0.475 → 0.453 |
+| Editor | 0.140 → 0.140 | 0.154 → 0.153 | 0.185 → 0.168 |
+| Page | 0.240 → 0.241 | 0.246 → 0.244 | 0.285 → 0.263 |
+| Fading rows | 0.382 → 0.383 | 0.463 → 0.464 | 0.471 → 0.463 |
+| Small groups | 0.459 → 0.460 | 0.479 → 0.480 | 0.551 → 0.530 |
 
-If nothing changes, the times are too noisy for this table, so `List` and `Icons` ran alone, 8 times each, beside the old version twice. `List` takes 0.232 with the step, and 0.233 and 0.232 without it. `Icons` takes 0.299, and 0.269 and 0.288 without it, with medians of 0.427 against 0.589 and 0.471: no difference that the noise would let one see.
+With a depth, the step changes nothing in these scenes: the opaque rectangles were already drawn this way. Without a depth, they are now too, and every round shows the gain.
 
 **What is left of the gap in `Nested layers`:** pages with 8 bits for a color in place of 16-bit floats are not faster on this Mac: 0.98 against 0.96 if nothing changes, 0.95 against 0.93 if everything does, and 1.04 against 1.01 without a depth. On the RTX 4070 and the RX 7600 XT the scene takes 0.87 and 1.70 ms, against 0.32 to 0.38 and 0.47 to 0.74 with Skia, before this step. These GPUs may blend 16-bit floats at half the speed, so the test with 8 bits has to be repeated there.
 
@@ -527,7 +586,69 @@ What is left of the difference is the shadow itself, with its change of the pipe
 | Skia Ganesh | 0.30 (0.29-0.35) | 0.25 (0.25-0.27) | 0.25 (0.25-0.27) | 5.66 (5.29-6.59) |
 | Skia Graphite, 4 samples | 0.27 (0.26-0.27) | 0.23 (0.23-0.24) | 0.24 (0.24-0.24) | 0.24 (0.23-0.25) |
 
-Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. Whether other GPUs show the same gap is not known: the next run on Windows measures this scene. If they do, a shadow with four equal corners can keep one corner in the atlas.
+Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. The step "The shader as a whole" of plan 10 does the same for the common case: a shadow with four equal corners and without a turn keeps one blurred corner in the atlas, and what is between is stretched. All others keep the formula.
+
+### Blur, colors and backdrops
+
+**Frames without them do not pay on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 765,235 → 766,177 | 708,794 → 710,511 |
+| List | 811,155 → 812,492 | 728,420 → 730,899 |
+| Icons | 4,797,148 → 4,802,003 | 4,180,855 → 4,190,692 |
+| Map | 4,653,685 → 4,656,055 | 4,288,002 → 4,321,133 |
+| Moving shapes | 9,322,735 → 9,342,810 | 8,642,585 → 8,664,522 |
+| Board | 5,302,809 → 5,303,855 | 4,837,386 → 4,842,986 |
+
+These are at most 0.8 % more. The cycles are between 2.8 % less and 1.6 % more, which is no more than two rounds of the same version differ by.
+
+**Nor on the GPU.** The time in ms, before → after, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Shadows |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.251 → 0.252 | 0.217 → 0.217 | 0.252 → 0.253 | 0.609 → 0.609 | 0.415 → 0.416 | 0.140 → 0.140 | 0.241 → 0.240 | 0.862 → 0.857 |
+| With a depth, all changed | 0.456 → 0.455 | 0.295 → 0.294 | 0.594 → 0.595 | 0.921 → 0.930 | 0.487 → 0.489 | 0.155 → 0.151 | 0.244 → 0.243 | 0.821 → 0.815 |
+| Without a depth | 0.327 → 0.327 | 0.610 → 0.613 | 0.276 → 0.273 | 0.739 → 0.738 | 0.455 → 0.454 | 0.166 → 0.167 | 0.261 → 0.261 | 1.731 → 1.727 |
+
+**Plain layers took up to 11 % longer at first**, though they have no filter. The shader asked for `kind >= PaintLayer`, and the compiler did not see that the code before it had already asked for `kind == PaintLayer`. Now only the pipeline of the effects asks for a layer with a filter. The time in ms, before the blur → now, as the fastest of 5 rounds in turns:
+
+| | Fading rows | Small groups |
+| :--- | --: | --: |
+| With a depth, nothing changed | 0.378 → 0.378 | 0.454 → 0.449 |
+| With a depth, all changed | 0.461 → 0.463 | 0.479 → 0.478 |
+| Without a depth | 0.460 → 0.460 | 0.517 → 0.525 |
+
+**The scenes with a blur.** `Soft icons` has 200 icons, each with a soft shadow of its shape. In `Blurred window`, the dashboard behind a dialog has a wide blur, and in `Glass cards` it lies behind 6 cards of frosted glass. The time of the GPU in ms, as the fastest of 3 rounds:
+
+| | Soft icons | Blurred window | Glass cards |
+| :--- | --: | --: | --: |
+| Passes | 5 | 7 | 7 |
+| With a depth, nothing changed | 0.582 | 0.952 | 1.149 |
+| With a depth, all changed | 0.648 | 1.094 | 1.359 |
+| Without a depth | 0.643 | 1.075 | 1.152 |
+
+The whole frame in ms until the GPU is done, as the median and the range of its rounds:
+
+| | Blurred window, same | Blurred window, changed | Glass cards, same | Glass cards, changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 1.02 (1.01-1.02) | 1.24 (1.23-1.25) | 1.21 (1.20-1.22) | 1.47 (1.43-1.52) |
+| Skia Graphite, 4 samples | 0.48 (0.47-0.48) | 0.49 (0.48-0.50) | 0.66 (0.65-0.69) | 0.69 (0.67-0.70) |
+
+Graphite with 4 samples needs about half of our time, and this has a step of its own above. Ganesh takes 0.85 and 1.11 ms when nothing changes, and 8.38 and 8.63 ms when all changed. Graphite with exact edges takes 8.35 to 8.80 ms in all four cases. `Soft icons` has no numbers of Skia: it did not finish in a minute.
+
+**These 8.4 to 8.8 ms are work of the processor, not a wait for the display**, though a frame at 120 Hz takes nearly as long. The threads are busy for the whole time, the GPU needs a small part of it, and half the size takes less. The dashboard, which is in both scenes, costs the same alone. In ms for a frame, of 10 in a row without a wait between them:
+
+| | Until the GPU is done | Processor, all threads | GPU alone | At half the size |
+| :--- | --: | --: | --: | --: |
+| Ganesh, all changed: Dashboard | 8.19 | 8.39 | 1.02 | 1.42 |
+| Ganesh, all changed: Blurred window | 8.20 | 8.41 | 1.22 | 1.51 |
+| Ganesh, all changed: Glass cards | 8.42 | 8.88 | 1.28 | 1.67 |
+| Graphite with exact edges, nothing changed: Dashboard | 8.93 | 9.13 | 0.61 | 5.66 |
+| Graphite with exact edges, nothing changed: Blurred window | 8.45 | 8.40 | 1.42 | 5.62 |
+| Graphite with exact edges, nothing changed: Glass cards | 8.97 | 9.15 | 1.13 | 5.80 |
+
+A profiler finds the thread at work in all samples, mostly in the same few loops of the library for both. It has no names of functions, but this is most likely where Skia fills the coverage of paths on the processor: Ganesh for paths that have changed, and Graphite with exact edges for all of them in each frame.
 
 ## Not in this plan
 

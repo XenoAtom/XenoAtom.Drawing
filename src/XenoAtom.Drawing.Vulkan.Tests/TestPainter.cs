@@ -25,16 +25,20 @@ internal sealed class TestPainter : IDisposable
     private readonly Half[] _pixels;
     private readonly Size32 _size;
 
-    public TestPainter(PainterKind kind, int width, int height)
+    public TestPainter(PainterKind kind, int width, int height, Func<VulkanRenderer>? createRenderer = null)
     {
+        Kind = kind;
         _size = new(width, height);
         _pixels = new Half[kind == PainterKind.Cpu ? width * height * 4 : 0];
         if (kind != PainterKind.Cpu)
         {
             _target = new(width, height, hasDepth: kind == PainterKind.GpuWithDepth);
-            _renderer = new(GpuTarget.Device);
+            _renderer = createRenderer?.Invoke() ?? new(GpuTarget.Device);
         }
     }
+
+    /// <summary>Gets what draws.</summary>
+    public PainterKind Kind { get; }
 
     /// <summary>Gets how much a number between 0 and 1 is rounded on its way into the result.</summary>
     public double Error => _target is null ? 1.0 / 4096 : 0;

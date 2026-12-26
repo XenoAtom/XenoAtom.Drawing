@@ -23,6 +23,10 @@ namespace XenoAtom.Drawing.Vulkan;
 /// device, and record the pictures again.
 /// </para>
 /// <para>
+/// A renderer that has drawn a texture with <see cref="BitmapAlpha.Opaque"/> can keep its memory until the renderer draws its next frame or is
+/// disposed.
+/// </para>
+/// <para>
 /// A renderer that cannot read the texture takes the <see cref="Fallback"/>. Without one, it throws before it draws anything.
 /// </para>
 /// </remarks>
@@ -43,7 +47,8 @@ public sealed class TextureImage : ImageSource
     /// numbers or as floats with up to 16 bits.
     /// </param>
     /// <param name="alpha">
-    /// What the alpha means: <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.Premultiplied"/>, which means multiplied in linear light.
+    /// What the alpha means: <see cref="BitmapAlpha.Opaque"/>, where the alpha of the texture can be anything and counts as 1, or
+    /// <see cref="BitmapAlpha.Premultiplied"/>, which means multiplied in linear light.
     /// <see cref="VulkanRenderer"/> draws such pixels into a texture that was cleared to transparent.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
@@ -117,8 +122,39 @@ public sealed class TextureImage : ImageSource
     /// <inheritdoc />
     internal override bool HasExtendedRange => _format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float;
 
+    /// <summary>Gets the view of the application, or null if the image has the whole texture.</summary>
+    internal TextureView? View => _view;
+
     /// <summary>Gets what the shaders read.</summary>
     internal BindableResource Resource => _view is null ? Texture : _view;
+
+    /// <summary>
+    /// Gets the view with which the shaders read an alpha of 1 everywhere, or null if <see cref="Resource"/> is right as it is. Each renderer creates
+    /// it for itself.
+    /// </summary>
+    internal TextureViewDescription? OpaqueView
+    {
+        get
+        {
+            // The view of the application can have a swizzle already.
+            var swizzle = _view?.Swizzle ?? default;
+            var isOne = swizzle.Alpha switch
+            {
+                TextureComponent.One => true,
+                TextureComponent.Identity or TextureComponent.Alpha => !HasAlpha(_format),
+                _ => false,
+            };
+            if (Alpha != BitmapAlpha.Opaque || isOne)
+            {
+                return null;
+            }
+            var description = _view is null
+                ? new TextureViewDescription(Texture)
+                : new(Texture, _format, _view.BaseMipLevel, _view.MipLevels, _view.BaseArrayLayer, _view.ArrayLayers);
+            description.Swizzle = swizzle with { Alpha = TextureComponent.One };
+            return description;
+        }
+    }
 
     /// <summary>Gets the number of levels.</summary>
     internal int Levels { get; }
@@ -135,6 +171,9 @@ public sealed class TextureImage : ImageSource
         or PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.R5_G6_B5_UNorm or PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float
         or PixelFormat.BC1_Rgb_UNorm or PixelFormat.BC1_Rgb_UNorm_SRgb or PixelFormat.BC1_Rgba_UNorm or PixelFormat.BC1_Rgba_UNorm_SRgb
         or PixelFormat.BC2_UNorm or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC7_UNorm or PixelFormat.BC7_UNorm_SRgb;
+
+    private static bool HasAlpha(PixelFormat format)
+        => format is not (PixelFormat.R5_G6_B5_UNorm or PixelFormat.R11_G11_B10_Float or PixelFormat.BC1_Rgb_UNorm or PixelFormat.BC1_Rgb_UNorm_SRgb);
 
     private static Texture GetTexture(TextureView view)
     {
