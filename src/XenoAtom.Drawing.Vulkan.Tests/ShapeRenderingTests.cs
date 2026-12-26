@@ -72,6 +72,47 @@ public sealed class ShapeRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void RoundedRects_MatchAfterATinyTurn(PainterKind kind)
+    {
+        // A tiny turn makes the shader use the general formula without moving a side by a whole step of a float.
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(3);
+        for (var i = 0; i < 40; i++)
+        {
+            var rect = new RoundedRectF64(CreateBox(random, random.Next(0.1, 50), random.Next(0.1, 40)), random.Next(0, 20), random.Next(0, 3), 0, random.Next(0, 60));
+            var scaleX = random.Next(0.3, 1.4) * ((i & 2) == 0 ? 1 : -1);
+            var scaleY = random.Next(0.3, 1.4) * ((i & 4) == 0 ? 1 : -1);
+            var stroke = new Stroke(random.Next(0.2, 6)) { Join = LineJoin.Round };
+            var expected = Draw(1e-30);
+            var pixels = Draw(0);
+            for (var pixel = 0; pixel < pixels.Length; pixel++)
+            {
+                // The compiler of a driver can round the last bits of the two formulas in different ways.
+                var difference = Vector4.Abs(pixels[pixel] - expected[pixel]);
+                Assert.IsTrue(Vector4.LessThanOrEqualAll(difference, new(1e-5f)), $"Shape {i}, pixel {pixel % Width}, {pixel / Width}: {pixels[pixel]} and not {expected[pixel]}");
+            }
+
+            Vector4[] Draw(double turn)
+            {
+                var recorder = new PictureRecorder();
+                var matrix = new Matrix3x2F64(scaleX, scaleX * turn, -scaleY * turn, scaleY, scaleX < 0 ? Width - 3.3 : 3.3, scaleY < 0 ? Height - 5.8 : 5.8);
+                if (i % 2 == 0)
+                {
+                    recorder.FillRoundedRect(rect, Colors.White, matrix);
+                }
+                else
+                {
+                    recorder.StrokeRoundedRect(rect, stroke, Colors.White, matrix);
+                }
+                return painter.Draw(recorder);
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
     public void OneCorner_CanReachBeyondTheMiddle(PainterKind kind)

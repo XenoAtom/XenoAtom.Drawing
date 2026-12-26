@@ -25,6 +25,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] The CPU renderer has taken the pieces, and the old way is gone.
   - [x] A picture that begins with its background does not run a shader for it. [The clear](#a-background-as-a-clear) takes 2 to 8 % off a still frame in six of ten scenes.
   - [x] Clips with a shape have a pipeline of their own. [What it gives](#clips-with-a-shape): 3 to 13 % less time for still frames with many small shapes.
+  - [x] [A shorter formula](#a-shorter-formula-for-rounded-rectangles) for rounded rectangles that are not turned.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
 - [x] **Many small paths.** `Icons` takes 6 to 8 % more cycles than before the clips with a profile of the JIT, and 21 to 22 % more without one. The loop waits more for values, in many places at once, so there is no single line to repair. [Where the cycles go](#many-small-paths).
 - [x] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. Both renderers give memory back after a huge frame, and `Trim` frees what a hidden window does not need. A `BitmapRenderer` then makes everything again: the next frame takes as long as the first one of a new renderer, up to 5 ms longer than usual in seven scenes of the benchmarks. With small areas only, what the last complete frame needed stays, and so does what the last area of at least a quarter of the target after it needed: a window shows a spinner for some seconds and then scrolls, and this must not allocate everything again. Before, a window with 40,000 ellipses allocated 27 MB without a GPU and 19 MB with one each time, which took 2 to 6 ms.
@@ -325,6 +326,21 @@ A rounded rectangle or an ellipse as a clip is a formula in the shader. Every sm
 
 For gradients the reason is our pattern against bands, and this is accepted. Two colors in sRGB also need up to 10 pieces in linear light. A reduced image needs two reads, because each level in a shared texture has edges of its own. The shader reads the edges of all images itself. With the sampler there, they would be at 1.56, 1.61 and 2.22.
 
+### A shorter formula for rounded rectangles
+
+When a side is parallel to a side of the pixel, the shader only needs the distance along one axis. It keeps the general formula for the corners and for turned shapes. The inside of a stroke uses the same code as the outside.
+
+Before clips had a pipeline of their own, this saved no time on the Apple M4 Pro. Now two runs of four pairs each gave these GPU times for a still frame, in ms. The two builds took turns. The change is the middle of the four changes, with their range.
+
+| Scene | Before | Now | Change |
+| :--- | --: | --: | --: |
+| `Moving shapes`, first run | 0.487 | 0.436 | -10.5 % (-10.9 to -4.1) |
+| Second run | 0.482 | 0.455 | -6.8 % (-7.3 to -3.8) |
+| `List`, first run | 0.304 | 0.285 | -6.1 % (-7.7 to -5.7) |
+| Second run | 0.302 | 0.288 | -5.0 % (-6.3 to -4.6) |
+
+All 29 pictures had the same pixels. The clock was steady, but other programs used 1.4 and 1.6 cores and 8.0 and 8.4 % of the GPU. Only these two scenes were faster in every pair. In `Dashboard`, `Mixed shapes`, `Board`, `Map`, `Icons` and `Cut pictures` the difference went both ways.
+
 ### A background as a clear
 
 Many pictures begin with a rectangle that fills the target. [`PictureBackground`](../../src/XenoAtom.Drawing.Vulkan/PictureBackground.cs) finds it, and the render pass clears the target with its color. So no shader runs for these pixels. Times of the GPU for a still frame in ms, on the Apple M4 Pro:
@@ -362,7 +378,6 @@ Many pictures begin with a rectangle that fills the target. [`PictureBackground`
 - **The paint from the vertex shader, for small shapes:** a gradient takes 5 to 14 % longer than now, and an image with its own size 21 %.
 - **The sampler at the edges of images:** 4 to 7 % less time for frames with small images, and 17 % for a large reduced one. But then the sampler also reads what is beside the image in its texture, and it depends on the driver how much of that gets in. The place was kept inside by 2⁻²² of the size of the texture. The Mac rounds a place to 1/256 of a pixel, so nothing was seen there. Lavapipe does not round: 1/4096 of the neighbor got in, an image looked different at another place of its texture, and NaN beside an image made its pixel NaN. The last one would also happen with a share of 0. That nothing beside an image has a share in it is a promise, so the shader reads the edges itself.
 - **Repeated images in the shader for common images:** 2 to 5 % more time for frames with plain images. What is common does not pay for what is rare.
-- **A shorter formula for a rounded rectangle that is not turned:** 69 instructions in place of 144 for an AMD GPU. Before the clips had a pipeline of their own, no scene got faster on the Mac with it. Now `Moving shapes` takes 8 % less time and `List` 5 % less, with the same pixels. So it comes as a change of its own.
 - **A pipeline for each kind of gradient:** 0.002 to 0.004 ns. This can come later, if it matters on another GPU.
 
 ### Decisions

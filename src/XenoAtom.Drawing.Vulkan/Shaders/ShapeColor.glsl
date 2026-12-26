@@ -62,6 +62,12 @@ float GetHalfPlane(float value, vec2 gradient)
     return value > 0 ? share : 1 - share;
 }
 
+// The same if the line is parallel to a side of the pixel. Then only one number of the gradient is not 0.
+float GetHalfPlane(float value, float gradient)
+{
+    return clamp(0.5 - value / abs(gradient), 0, 1);
+}
+
 // Whether something covers a pixel neither completely nor not at all, up to rounding errors.
 bool IsPart(float coverage)
 {
@@ -82,11 +88,20 @@ vec2 GetRadius(Shape shape, vec2 side)
 
 // How much of the pixel around a position is in a rounded rectangle. The columns of the matrix say how the position changes from a pixel to
 // the next one.
-float GetRoundedRect(vec2 position, mat2 matrix, vec2 halfSize, vec2 radius, vec2 side)
+float GetRoundedRect(vec2 position, mat2 matrix, bool isTurned, vec2 halfSize, vec2 radius, vec2 side)
 {
     vec2 gradientX = vec2(matrix[0].x, matrix[1].x), gradientY = vec2(matrix[0].y, matrix[1].y);
-    float width = GetHalfPlane(position.x - halfSize.x, gradientX) - GetHalfPlane(position.x + halfSize.x, gradientX);
-    float height = GetHalfPlane(position.y - halfSize.y, gradientY) - GetHalfPlane(position.y + halfSize.y, gradientY);
+    float width, height;
+    if (isTurned)
+    {
+        width = GetHalfPlane(position.x - halfSize.x, gradientX) - GetHalfPlane(position.x + halfSize.x, gradientX);
+        height = GetHalfPlane(position.y - halfSize.y, gradientY) - GetHalfPlane(position.y + halfSize.y, gradientY);
+    }
+    else
+    {
+        width = GetHalfPlane(position.x - halfSize.x, gradientX.x) - GetHalfPlane(position.x + halfSize.x, gradientX.x);
+        height = GetHalfPlane(position.y - halfSize.y, gradientY.y) - GetHalfPlane(position.y + halfSize.y, gradientY.y);
+    }
     float coverage = max(width, 0) * max(height, 0);
 
     vec2 fromCenter = position * side - (halfSize - radius);
@@ -110,10 +125,11 @@ float GetCoverageOfShape(Shape shape, Box box)
     vec2 position = matrix * (box.Corner - vec2(shape.Origin) + box.Size * 0.5) + shape.Offset;
     matrix = mat2(matrix[0] * box.Size.x, matrix[1] * box.Size.y);
     vec2 side = GetSide(shape, position), radius = GetRadius(shape, side), inner = shape.HalfSize - shape.Inset;
-    float coverage = GetRoundedRect(position, matrix, shape.HalfSize, radius, side);
+    bool isTurned = shape.Matrix.y != 0 || shape.Matrix.z != 0;
+    float coverage = GetRoundedRect(position, matrix, isTurned, shape.HalfSize, radius, side);
     if (min(inner.x, inner.y) > 0)
     {
-        coverage -= GetRoundedRect(position, matrix, inner, max(radius - shape.Inset, 0), side);
+        coverage -= GetRoundedRect(position, matrix, isTurned, inner, max(radius - shape.Inset, 0), side);
     }
     return clamp(coverage, 0, 1);
 }
