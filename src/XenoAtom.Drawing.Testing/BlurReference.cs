@@ -1,10 +1,9 @@
 using System.Numerics;
-using XenoAtom.Drawing.Testing;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Testing;
 
 /// <summary>A blur as it should be: a convolution with <see cref="double"/>.</summary>
-internal static class BlurReference
+public static class BlurReference
 {
     /// <summary>Blurs a part of a picture.</summary>
     /// <param name="pixels">The pixels of the picture, row by row.</param>

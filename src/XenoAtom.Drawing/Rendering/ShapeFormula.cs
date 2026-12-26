@@ -160,6 +160,10 @@ internal struct ShapeFormula
         return true;
     }
 
+    /// <summary>Gets the pixels that are completely in a rectangle.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();
+
     /// <summary>Gets a large rectangle in a rounded one.</summary>
     /// <param name="center">The middle of both.</param>
     /// <param name="reachX">Half the width of the rounded one.</param>

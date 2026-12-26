@@ -12,9 +12,10 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Brings finished cells into the pixels of a target, over what is there or instead of it.</summary>
 /// <param name="target">The pixels.</param>
+/// <param name="area">The ones that can be read and written, in the target.</param>
 /// <param name="isEncoded">Whether the colors of the cells have the numbers of sRGB, and not linear light. Then these numbers are mixed here too.</param>
 /// <param name="background">The color that replaces what is there, as the cells have it, or null to draw over it.</param>
-internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vector4? background)
+internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background)
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
@@ -26,7 +27,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
 
     private readonly Span<byte> _pixels = target.Pixels;
     private readonly int _stride = target.Stride;
-    private readonly Size32 _size = target.Size;
+    private readonly Rect32 _area = area;
     private readonly BitmapFormat _format = target.Format;
     private readonly BitmapAlpha _alpha = target.Alpha;
     private readonly int _bytesPerPixel = target.Format.BytesPerPixel;
@@ -34,9 +35,6 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
 
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
     private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.Premultiplied && !isEncoded;
-
-    /// <summary>Gets the size of the target.</summary>
-    public Size32 Size => _size;
 
     /// <summary>
     /// Gets the color with which each cell begins, multiplied by its alpha, or null if what is in the target stays below. Then the target needs all
@@ -66,11 +64,10 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
             WritePremultiplied(colors, bytes);
         }
 
-        int left = column * TileSize, top = row * TileSize;
-        int width = Math.Min(count * TileSize, _size.Width - left), bottom = Math.Min(top + TileSize, _size.Height);
-        for (var y = top; y < bottom; y++)
+        var area = GetArea(column, row, count);
+        for (var y = area.Top; y < area.Bottom; y++)
         {
-            var pixels = GetPixels(left, y, width);
+            var pixels = GetPixels(area.Left, y, area.Width);
             switch (_bytesPerPixel)
             {
                 case 1:
@@ -119,8 +116,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
     {
         var source = MemoryMarshal.Cast<byte, T>(bytes);
         Span<T> rows = stackalloc T[TileSize * BlockSize];
-        int left = column * TileSize, top = row * TileSize;
-        int width = Math.Min(TileSize, _size.Width - left), height = Math.Min(TileSize, _size.Height - top);
+        var (area, left, top) = (GetArea(column, row), column * TileSize, row * TileSize);
         for (var y = 0; y < TileSize; y += BlockSize)
         {
             for (var x = 0; x < TileSize; x += BlockSize)
@@ -141,9 +137,9 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
                 }
                 source = source[(isFlat ? 1 : BlockSize * BlockSize)..];
             }
-            for (var i = y; i < Math.Min(y + BlockSize, height); i++)
+            for (var i = Math.Max(top + y, area.Top); i < Math.Min(top + y + BlockSize, area.Bottom); i++)
             {
-                rows.Slice((i - y) * TileSize, width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(left, top + i, width)));
+                rows.Slice((i - top - y) * TileSize + area.Left - left, area.Width).CopyTo(MemoryMarshal.Cast<byte, T>(GetPixels(area.Left, i, area.Width)));
             }
         }
     }
@@ -158,21 +154,88 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
         const int rowsAtOnce = 4;
         Span<Vector4> colors = stackalloc Vector4[TileSize * rowsAtOnce];
         Span<byte> bytes = stackalloc byte[TileSize * MaxBytesPerPixel];
-        int left = column * TileSize, top = row * TileSize;
-        int width = Math.Min(TileSize, _size.Width - left), height = Math.Min(TileSize, _size.Height - top);
-        for (var y = 0; y < height; y += rowsAtOnce)
+        var (area, left, top) = (GetArea(column, row), column * TileSize, row * TileSize);
+        for (var y = 0; y < TileSize; y += rowsAtOnce)
         {
-            TileBlendKernels.ReadRows(cell, y, colors);
-            for (var i = 0; i < Math.Min(rowsAtOnce, height - y); i++)
+            int first = Math.Max(top + y, area.Top), end = Math.Min(top + y + rowsAtOnce, area.Bottom);
+            if (first >= end)
             {
-                var pixels = GetPixels(left, top + y + i, width);
-                var colorsOfRow = colors.Slice(i * TileSize, width);
+                continue;
+            }
+            TileBlendKernels.ReadRows(cell, y, colors);
+            for (var i = first; i < end; i++)
+            {
+                var pixels = GetPixels(area.Left, i, area.Width);
+                var colorsOfRow = colors.Slice((i - top - y) * TileSize + area.Left - left, area.Width);
                 if (Background is null)
                 {
                     BlendRow(pixels, colorsOfRow, bytes);
                     continue;
                 }
                 WritePremultiplied(colorsOfRow, pixels);
+            }
+        }
+    }
+
+    /// <summary>Puts what is in the target below the pixels of a cell. This is needed before something is drawn that mixes each color in another way.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">Its pixels, as <see cref="TileBlendKernels"/> has them, which get the ones of the target below them.</param>
+    /// <param name="below">Gets the pixels of the target alone, for <see cref="WriteChanges"/>.</param>
+    [SkipLocalsInit]
+    public void ReadBelow(int column, int row, Span<float> cell, Span<float> below)
+    {
+        var (area, left, top) = (GetArea(column, row), column * TileSize, row * TileSize);
+        Span<Vector4> colors = stackalloc Vector4[TileSize];
+        colors = colors[..area.Width];
+        below = below[..TileBlendKernels.CellLength];
+        below.Clear();
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            ReadPremultiplied(GetPixels(area.Left, y, area.Width), colors);
+            for (var x = area.Left; x < area.Right; x++)
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    below[((x - left) * 4 + i) * TileSize + y - top] = colors[x - area.Left][i];
+                }
+            }
+        }
+        for (var x = 0; x < TileSize; x++)
+        {
+            var alphas = cell.Slice((x * 4 + 3) * TileSize, TileSize);
+            for (var i = 0; i < 4; i++) // The alpha is the last one, so the others still see the old one
+            {
+                var first = (x * 4 + i) * TileSize;
+                for (var y = 0; y < TileSize; y++)
+                {
+                    cell[first + y] += below[first + y] * (1 - alphas[y]);
+                }
+            }
+        }
+    }
+
+    /// <summary>Writes the pixels of a cell that are not the ones of the target any more.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">Its pixels.</param>
+    /// <param name="below">What <see cref="ReadBelow"/> gave.</param>
+    [SkipLocalsInit]
+    public void WriteChanges(int column, int row, ReadOnlySpan<float> cell, ReadOnlySpan<float> below)
+    {
+        Span<Vector4> colors = stackalloc Vector4[1];
+        var (area, left, top) = (GetArea(column, row), column * TileSize, row * TileSize);
+        for (var x = area.Left; x < area.Right; x++)
+        {
+            for (var y = area.Top; y < area.Bottom; y++)
+            {
+                var i = (x - left) * 4 * TileSize + y - top;
+                var color = new Vector4(cell[i], cell[i + TileSize], cell[i + 2 * TileSize], cell[i + 3 * TileSize]);
+                if (IsVisible(color - new Vector4(below[i], below[i + TileSize], below[i + 2 * TileSize], below[i + 3 * TileSize])))
+                {
+                    colors[0] = color;
+                    WritePremultiplied(colors, GetPixels(x, y, 1));
+                }
             }
         }
     }
@@ -276,6 +339,13 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
         {
             ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes);
         }
+    }
+
+    // The pixels of cells beside each other that can be read and written. All cells have at least one. The last ones can end after the largest int.
+    private Rect32 GetArea(int column, int row, int count = 1)
+    {
+        int left = column * TileSize, top = row * TileSize;
+        return new(Math.Max(left, _area.Left), Math.Max(top, _area.Top), left + Math.Min(count * TileSize, _area.Right - left), top + Math.Min(TileSize, _area.Bottom - top));
     }
 
     private Span<byte> GetPixels(int left, int y, int width)

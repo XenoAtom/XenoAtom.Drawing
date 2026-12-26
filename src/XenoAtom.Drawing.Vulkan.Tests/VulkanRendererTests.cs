@@ -129,6 +129,31 @@ public sealed class VulkanRendererTests
     }
 
     [TestMethod]
+    public void RenderToBitmap_IsTransparentAroundAnArea()
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new RectF64(0, 0, 64, 20), Colors.Blue);
+        var area = new Rect32(10, 15, 40, 30);
+        foreach (var background in new Color?[] { Color.FromSrgb(200, 100, 50), null })
+        {
+            var bitmap = renderer.RenderToBitmap(recorder, 64, 48, new RenderOptions { Background = background, Area = area });
+            Assert.AreEqual(BitmapAlpha.Straight, bitmap.Alpha);
+            var expected = new byte[64 * 48 * 4];
+            for (var y = area.Top; y < area.Bottom; y++)
+            {
+                for (var x = area.Left; x < area.Right; x++)
+                {
+                    ReadOnlySpan<byte> color = y < 20 ? [0, 0, 255, 255] : background is null ? [0, 0, 0, 0] : [200, 100, 50, 255];
+                    color.CopyTo(expected.AsSpan((y * 64 + x) * 4));
+                }
+            }
+            CollectionAssert.AreEqual(expected, bitmap.Pixels.ToArray());
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
     public void RenderToBitmap_ChecksItsArguments()
     {
         var renderer = new VulkanRenderer(GpuTarget.Device);

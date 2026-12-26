@@ -25,6 +25,7 @@ public enum BitmapFormat
 
     /// <summary>
     /// Four <see cref="Half"/>: red, green, blue, alpha, in linear light. Colors below 0 and above 1 are those that sRGB does not have.
+    /// What is beyond the largest number, 65,504, becomes this number.
     /// </summary>
     RgbaF16Linear = 4,
 }

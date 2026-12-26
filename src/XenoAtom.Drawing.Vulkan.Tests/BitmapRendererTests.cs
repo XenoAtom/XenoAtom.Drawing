@@ -122,6 +122,37 @@ public sealed class BitmapRendererTests
     [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
+    public void RandomShadows_LookTheSame(BlendSpace blendSpace)
+    {
+        // Small and large ones, with corners that are all different.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var random = new RandomNumbers(11);
+        for (var i = 0; i < 40; i++)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_area, NextColor(random).WithAlpha(1));
+            for (var j = 0; j < 6; j++)
+            {
+                var size = new SizeF64(Math.Exp(random.Next(1, 6)), Math.Exp(random.Next(1, 6)));
+                var center = new PointF64(random.Next(0, Width), random.Next(0, Height));
+                var rect = RectF64.FromSize(center.X - size.Width / 2, center.Y - size.Height / 2, size.Width, size.Height);
+                var shape = j % 3 == 0 ? new RoundedRectF64(rect, 0)
+                    : j % 3 == 1 ? new RoundedRectF64(rect, new SizeF64(random.Next(0, size.Width / 2), random.Next(0, size.Height / 2)))
+                    : new RoundedRectF64(rect, NextRadius(size), NextRadius(size), NextRadius(size), NextRadius(size));
+                var shadow = new Shadow { Color = NextColor(random), Blur = Math.Exp(random.Next(-1, 4.5)), Offset = new(random.Next(-9, 9), random.Next(-9, 9)), Spread = random.Next(-3, 6), IsInner = j % 2 == 1 };
+                recorder.DrawShadow(shape, shadow, i % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.Next(0, 6), center));
+            }
+            var (_, largest, message) = Compare(target, renderer, recorder.Finish(), new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear);
+            Assert.IsLessThanOrEqualTo(1, largest, $"Picture {i}: {message}");
+        }
+
+        SizeF64 NextRadius(SizeF64 size) => new(random.Next(0, size.Width / 2), random.Next(0, size.Height / 2));
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
     public void RandomImages_LookTheSame(BlendSpace blendSpace)
     {
         // Each image covers the whole target, so only its colors count and no edge.
@@ -167,6 +198,54 @@ public sealed class BitmapRendererTests
         // multiplied by it and rounded to 8 bits. And a driver can convert sRGB with a formula that is not exact: the one of Lavapipe is wrong by up to a
         // third of a step. With it, these are about 1,250 pixels, and with an exact conversion 310.
         Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 5000, count);
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.None)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.Rgb)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.Bgr)]
+    [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None)]
+    public void RandomTexts_LookTheSame(BlendSpace blendSpace, SubpixelOrder order)
+    {
+        // Small and large, upright, turned by quarters and by any angle, fitted and not, with and without the correction of their weight.
+        using var target = new GpuTarget(Width, Height);
+        if (order != SubpixelOrder.None && (GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) == 0)
+        {
+            Assert.Inconclusive("The device cannot blend with two colors.");
+        }
+        // Without a place for all glyphs, this renderer draws some of them gray.
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, 8 * AtlasStore.DefaultMinCapacity);
+        var random = new RandomNumbers(11);
+        (string Font, string Text)[] texts = [(TestFonts.NotoSans, "Hamburgefonstiv 0123456789 (@&%)"), (TestFonts.Arabic, "مرحبا بالعالم"), (TestFonts.Japanese, "日本語の文字")];
+        const int pictureCount = 24;
+        var count = 0;
+        for (var i = 0; i < pictureCount; i++)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_area, NextColor(random).WithAlpha(1));
+            for (var j = 0; j < 12; j++)
+            {
+                var (font, text) = texts[random.NextInt(texts.Length)];
+                var run = GlyphRenderingTests.CreateRun(font, text, random.NextInt(6) == 0 ? random.Next(65, 120) : random.Next(5, 40));
+                var turn = random.NextInt(6) switch
+                {
+                    0 => Matrix3x2F64.CreateRotation(random.Next(-3, 3)),
+                    1 => new Matrix3x2F64(0, -1, 1, 0, 0, 0),
+                    _ => Matrix3x2F64.Identity,
+                };
+                var matrix = turn * Matrix3x2F64.CreateTranslation(random.Next(-30, Width - 60), random.Next(0, Height - 20));
+                recorder.DrawGlyphs(run, random.NextInt(3) == 0 ? CreateGradient(random) : NextColor(random), matrix);
+            }
+            var options = new RenderOptions { BlendSpace = blendSpace, SubpixelOrder = order, IsSmallTextFitted = i % 2 == 0, TextWeightCorrection = (i % 3) / 2.0 };
+            var (differentCount, largest, message) = Compare(target, renderer, recorder.Finish(), options, BitmapFormat.RgbaF16Linear);
+            count += differentCount;
+            if (differentCount > 0)
+            {
+                TestContext.WriteLine($"Picture {i}: {differentCount} pixels differ by more than 1, {largest} at most: {message}");
+            }
+        }
+        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels");
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 50_000, count);
     }
 
     [TestMethod]

@@ -18,10 +18,11 @@ public sealed class ColorGlyphTests
     private static readonly byte[] s_pixels = CreatePixels(8, 8);
 
     [TestMethod]
-    public void Layers_AreExact()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Layers_AreExact(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var font = CreateFont();
         var random = new RandomNumbers(5);
         for (var i = 0; i < 24; i++)
@@ -37,7 +38,7 @@ public sealed class ColorGlyphTests
             var expected = DrawReference(run, color, matrix);
             for (var frame = 0; frame < 2; frame++)
             {
-                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                var pixels = painter.Draw(recorder, s_exact);
                 CheckPixels(expected, pixels, 0.012, $"Run {i}, frame {frame}");
             }
         }
@@ -45,54 +46,55 @@ public sealed class ColorGlyphTests
 
     // The gradients of a font change in linear light in every frame, and what they draw is blended as the frame does it.
     [TestMethod]
-    [DataRow(BlendSpace.Linear)]
-    [DataRow(BlendSpace.EncodedSrgb)]
-    public void Graphs_AreExact(BlendSpace blendSpace)
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
+    public void Graphs_AreExact(PainterKind kind, BlendSpace blendSpace)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var graphs = new RandomGraphs(9);
         for (var i = 0; i < 150; i++)
         {
             var hasOutlineInOutline = i % 3 == 0;
             var graph = new Layers(graphs.CreateShape(hasOutlineInOutline), graphs.CreateShape(hasOutlineInOutline), graphs.CreateShape());
-            CheckGraph(target, renderer, graphs.Random, graph, i, hasOutlineInOutline, blendSpace);
+            CheckGraph(painter, graphs.Random, graph, i, hasOutlineInOutline, blendSpace);
         }
     }
 
     [TestMethod]
-    [DataRow(BlendSpace.Linear)]
-    [DataRow(BlendSpace.EncodedSrgb)]
-    public void Groups_AreExact(BlendSpace blendSpace)
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void Groups_AreExact(PainterKind kind, BlendSpace blendSpace)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var graphs = new RandomGraphs(11);
         var modes = Enum.GetValues<BlendMode>();
         for (var i = 0; i < modes.Length * 6; i++)
         {
             // Below and above the group, the painting has other shapes, which the mode must not see. Two shapes overlap at the edge of the outline
             // around the group: if it cut each one for itself, there would be too much of them.
-            var (mode, kind) = (modes[i % modes.Length], i / modes.Length % 3);
+            var (mode, groupKind) = (modes[i % modes.Length], i / modes.Length % 3);
             InventedFont.Paint group = new Composite(graphs.CreateShape(), mode, new Layers(graphs.CreateShape(), graphs.CreateShape()));
-            group = kind switch
+            group = groupKind switch
             {
                 0 => group,
                 1 => new Shape(1, group),
                 _ => new Shape(1, new Composite(group, modes[graphs.Random.NextInt(modes.Length)], new Layers(graphs.CreateShape(), graphs.CreatePaint()))),
             };
-            CheckGraph(target, renderer, graphs.Random, new Layers(graphs.CreateShape(), group, graphs.CreateShape()), i, hasSamples: false, blendSpace);
+            CheckGraph(painter, graphs.Random, new Layers(graphs.CreateShape(), group, graphs.CreateShape()), i, hasSamples: false, blendSpace);
         }
     }
 
     [TestMethod]
-    [DataRow(1f)]
-    [DataRow(0.4f)]
-    public void AMode_DoesNotSeeWhatIsBelowTheGlyph(float alpha)
+    [DataRow(PainterKind.Gpu, 1f)]
+    [DataRow(PainterKind.Cpu, 1f)]
+    [DataRow(PainterKind.Gpu, 0.4f)]
+    [DataRow(PainterKind.Cpu, 0.4f)]
+    public void AMode_DoesNotSeeWhatIsBelowTheGlyph(PainterKind kind, float alpha)
     {
         // This font has no group around its modes, and the second glyph lies on the first one.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var color = Colors.Red.WithAlpha(alpha);
         foreach (var mode in Enum.GetValues<BlendMode>())
         {
@@ -101,7 +103,7 @@ public sealed class ColorGlyphTests
                 var run = new GlyphRun(new FontWithoutGroups(mode), 60, [0, 0], [new(20, 80), new(50, 90)]);
                 var recorder = new PictureRecorder();
                 recorder.DrawGlyphs(run, color);
-                var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact with { BlendSpace = blendSpace }));
+                var actual = painter.Draw(recorder, s_exact with { BlendSpace = blendSpace });
                 CheckPixels(DrawReference(run, color, Matrix3x2F64.Identity, default, blendSpace), actual, 0.012, $"{mode}, {blendSpace}");
             }
         }
@@ -132,7 +134,7 @@ public sealed class ColorGlyphTests
     }
 
     // Draws a graph at a random place, and compares it with the reference.
-    private static void CheckGraph(GpuTarget target, VulkanRenderer renderer, RandomNumbers random, InventedFont.Paint graph, int i, bool hasSamples, BlendSpace blendSpace)
+    private static void CheckGraph(TestPainter painter, RandomNumbers random, InventedFont.Paint graph, int i, bool hasSamples, BlendSpace blendSpace)
     {
         var size = i % 2 == 0 ? random.Next(65, 100) : random.Next(20, 64);
         var run = new GlyphRun(CreateFont().Add(12, graph), size, [12], [new(0, 0)]);
@@ -140,7 +142,7 @@ public sealed class ColorGlyphTests
         var color = Color.FromLinear(0.1f, 0.6f, 0.9f, i % 5 == 0 ? 0.4f : 1);
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, color, matrix);
-        var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact with { BlendSpace = blendSpace }));
+        var actual = painter.Draw(recorder, s_exact with { BlendSpace = blendSpace });
 
         // Where a color changes at once, a pixel can be on the other side. So the colors of the places beside it are right too.
         var (min, max) = (new Vector4[Width * Height], new Vector4[Width * Height]);
@@ -170,36 +172,38 @@ public sealed class ColorGlyphTests
     }
 
     [TestMethod]
-    [DataRow(1f)]
-    [DataRow(0.25f)]
-    public void Bitmaps_AreImages(float alpha)
+    [DataRow(PainterKind.Gpu, 1f)]
+    [DataRow(PainterKind.Cpu, 1f)]
+    [DataRow(PainterKind.Gpu, 0.25f)]
+    [DataRow(PainterKind.Cpu, 0.25f)]
+    public void Bitmaps_AreImages(PainterKind kind, float alpha)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var font = CreateFont();
         var recorder = new PictureRecorder();
 
         // On the screen, the glyph starts at 20.25 and stands on 40.
         recorder.DrawGlyphs(new(font, 30, [11], [new(20.3, 40.4)]), Colors.Red.WithAlpha(alpha));
-        var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        var actual = painter.Draw(recorder, s_exact);
 
         recorder.Clear();
         var bitmap = new Bitmap(new(8, 8), BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied, s_pixels);
         recorder.DrawImage(bitmap, new(20.25, 40 - 0.9 * 30, 20.25 + 30, 40 + 0.1 * 30), new() { Opacity = alpha });
-        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        var expected = painter.Draw(recorder, s_exact);
         Assert.IsGreaterThan(alpha / 4, expected.Max(static pixel => pixel.Y));
         CheckPixels(expected, actual, 1 / 255.0, $"Alpha {alpha}");
     }
 
     // What an emoji draws can be in a pass of its own, or need the last place for a texture. The letters after it still have the image of the text.
     [TestMethod]
-    [DataRow(30, 1f)]
-    [DataRow(30, 0.5f)]
-    [DataRow(80, 1f)]
-    [DataRow(80, 0.5f)]
-    public void LettersAfterAnEmoji_HaveTheImageOfTheText(double size, float alpha)
+    [DataRow(PainterKind.Gpu, 30, 1f)]
+    [DataRow(PainterKind.Cpu, 30, 1f)]
+    [DataRow(PainterKind.Gpu, 30, 0.5f)]
+    [DataRow(PainterKind.Gpu, 80, 1f)]
+    [DataRow(PainterKind.Cpu, 80, 1f)]
+    [DataRow(PainterKind.Gpu, 80, 0.5f)]
+    public void LettersAfterAnEmoji_HaveTheImageOfTheText(PainterKind kind, double size, float alpha)
     {
-        using var target = new GpuTarget(Width, Height);
         var font = CreateFont();
         var stripes = new byte[300 * 4];
         for (var i = 0; i < stripes.Length; i++)
@@ -210,7 +214,7 @@ public sealed class ColorGlyphTests
         var paint = new Paint(new ImagePattern(bitmap) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Filter = ImageFilter.Nearest }).MultiplyOpacity(alpha);
         foreach (var maxTextures in new[] { 0, 1 })
         {
-            using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures);
+            using var painter = new TestPainter(kind, Width, Height, () => new(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures));
             foreach (var glyphs in (uint[][])[[10, 1], [11, 1], [1, 10, 1], [1, 11, 1], [10, 11, 1, 1, 11, 10, 1]])
             {
                 var positions = glyphs.Select((_, i) => new PointF64(5 + i * (Width - size) / glyphs.Length, 85)).ToArray();
@@ -220,10 +224,10 @@ public sealed class ColorGlyphTests
                 {
                     single.DrawGlyphs(new(font, size, [glyphs[i]], [positions[i]]), paint);
                 }
-                var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, single, s_exact));
+                var expected = painter.Draw(single, s_exact);
                 for (var frame = 0; frame < 3; frame++)
                 {
-                    var actual = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                    var actual = painter.Draw(recorder, s_exact);
                     CheckPixels(expected, actual, 1 / 255.0, $"{string.Join(", ", glyphs)}, {maxTextures} textures, frame {frame}");
                 }
             }
@@ -231,11 +235,12 @@ public sealed class ColorGlyphTests
     }
 
     [TestMethod]
-    public void TransparentText_IsTransparentEverywhere()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TransparentText_IsTransparentEverywhere(PainterKind kind)
     {
         // The three parts of the glyph do not touch. One has the color of the text, and the others have their own, one of them a gradient.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var font = new InventedFont(Colors.Red).Add(1, new PathBuilder().AddRect(new(0, 0, 400, 1000)).Build()).Add(2, new PathBuilder().AddRect(new(600, 0, 1000, 1000)).Build())
             .Add(3, new PathBuilder().AddRect(new(420, 0, 580, 1000)).Build())
             .Add(10, new Layers(new Shape(1, new Solid(0, 1)), new Shape(2, new Solid(TextColor, 0.5f)),
@@ -246,7 +251,7 @@ public sealed class ColorGlyphTests
         {
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, paint);
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+            var pixels = painter.Draw(recorder, s_exact);
             var (own, text, gradient) = (pixels[60 * Width + 30], pixels[60 * Width + 60], pixels[60 * Width + 45]);
             Assert.IsLessThan(0.003f, Vector4.Distance(new(0.5f, 0, 0, 0.5f), own), $"{own}");
             Assert.IsLessThan(0.003f, Vector4.Distance(new(0, 0, 0.25f, 0.25f), text), $"{text}");
@@ -255,10 +260,11 @@ public sealed class ColorGlyphTests
     }
 
     [TestMethod]
-    public void WhatCannotBeRecorded_IsAnOutline()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatCannotBeRecorded_IsAnOutline(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var outline = new PathBuilder().AddEllipse(new(0, 0, 1000, 700)).Build();
         var plain = new InventedFont().Add(1, outline);
         var damaged = new DamagedFont(plain);
@@ -271,31 +277,32 @@ public sealed class ColorGlyphTests
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(new(font, 40, [1], [new(20, 65)]), Colors.Green);
             recorder.DrawGlyphs(new(font, 80, [1], [new(70, 100)]), Colors.Green);
-            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+            return painter.Draw(recorder, s_exact);
         }
     }
 
     [TestMethod]
-    public void Renderer_DoesNotKeepTheFont()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Renderer_DoesNotKeepTheFont(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var source = Draw(target, renderer);
+        using var painter = new TestPainter(kind, Width, Height);
+        var source = Draw(painter);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         GC.Collect();
         Assert.IsFalse(source.IsAlive);
-        GC.KeepAlive(renderer);
+        GC.KeepAlive(painter);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Draw(GpuTarget target, VulkanRenderer renderer)
+        static WeakReference Draw(TestPainter painter)
         {
             var font = CreateFont();
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(new(font, 20, [10, 11], [new(50, 50), new(80, 50)]), Colors.White);
             for (var frame = 0; frame < 3; frame++)
             {
-                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                painter.Draw(recorder, s_exact);
             }
             return new(font);
         }

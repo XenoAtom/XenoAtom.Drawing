@@ -43,6 +43,7 @@ internal static class GalleryWindow
         window.Events.Paint += (_, e) =>
         {
             // Windows wants the pixels again. Without this, NWindows fills the window with a color
+            presenter.Invalidate();
             mustDraw = true;
             e.Handled = true;
         };

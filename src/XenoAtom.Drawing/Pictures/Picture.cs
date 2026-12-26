@@ -98,14 +98,17 @@ public sealed class Picture
     /// <remarks>
     /// The format is <see cref="BitmapFormat.Rgba8Srgb"/>. Where the picture draws nothing, the bitmap is transparent, and its alpha is
     /// <see cref="BitmapAlpha.Straight"/>, as a PNG has it. If all pixels are opaque, it is <see cref="BitmapAlpha.Opaque"/>. For another format,
-    /// or for many frames, use a <see cref="BitmapRenderer"/>, which also says what it cannot draw yet.
+    /// or for many frames, use a <see cref="BitmapRenderer"/>, which also says what it cannot draw yet. With a <see cref="RenderOptions.Area"/>, all
+    /// other pixels are transparent.
     /// </remarks>
     /// <param name="width">The width in pixels, at least 1.</param>
     /// <param name="height">The height in pixels, at least 1.</param>
     /// <param name="options">How to draw it, such as its scale.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
-    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="ArgumentException">
+    /// One bitmap cannot have so many pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no <see cref="RenderOptions.Background"/>.
+    /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, new(width, height), options);

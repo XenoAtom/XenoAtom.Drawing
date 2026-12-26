@@ -435,7 +435,7 @@ internal static class CellCoverage
 
     // The rows of samples between the ends of an edge, as far as they are in a row of pixels. An edge has its upper end, and not its lower one.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool TryGetSamples(in TileEdge edge, int row, out SampledLine line, out int first, out int end, out int sign)
+    internal static bool TryGetSamples(in TileEdge edge, int row, out SampledLine line, out int first, out int end, out int sign)
     {
         const int half = SampleUnits / 2;
         int x0 = edge.X0, y0 = edge.Y0, x1 = edge.X1, y1 = edge.Y1;
@@ -457,15 +457,19 @@ internal static class CellCoverage
 
     // The first pixel in a row whose sample is at the right of an edge.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static int GetColumnOfSample(in SampledLine line, int row)
+    private static int GetColumnOfSample(in SampledLine line, int row) => (int)MathF.Ceiling(Math.Clamp(GetDistanceOfSample(line, row), 0, TileSize));
+
+    // How far an edge is at the right of the sample that the first pixel has in a row of samples.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static float GetDistanceOfSample(in SampledLine line, int row)
     {
         const int half = SampleUnits / 2;
         var x = line.X + (row * SampleUnits + half - line.Y) * line.Slope;
         var sampleX = Unsafe.Add(ref MemoryMarshal.GetReference(TileCoverage.SampleColumns), row & (TileCoverage.SampleCount - 1)) * SampleUnits + half;
-        return (int)MathF.Ceiling(Math.Clamp((x - sampleX) * PixelsPerUnit, 0, TileSize));
+        return (x - sampleX) * PixelsPerUnit;
     }
 
-    private readonly struct SampledLine(int x, int y, float slope)
+    internal readonly struct SampledLine(int x, int y, float slope)
     {
         public readonly int X = x;
         public readonly int Y = y;

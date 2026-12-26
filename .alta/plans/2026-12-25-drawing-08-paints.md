@@ -159,6 +159,17 @@ A blur with a standard deviation $\sigma$ in pixels goes through smaller copies,
 
 The last column is what can flicker when small bright points move.
 
+- **The content is as large as the target.** Graphics programs often draw it at half or a quarter of the size when the blur is wide. This would save the largest passes, but a content is more than its finished pixels: an edge between two pixels of the target can be inside of a larger one. Then two shapes that share the edge let a quarter of the background through, and a color that is read at one place stands for the ones beside it. The largest error in steps of 255, for standard deviations of 12.8, 18 and 25.6 pixels, with the content once or twice halved so that two halvings are left after it:
+
+| Content | As large as the target | Smaller |
+| :--- | --: | --: |
+| Rows of a table, 23 pixels high | 0.02 | 4.0, 3.1, 8.1 |
+| A white rectangle that covers a black one | 0.35 | 4.6, 3.5, 3.9 |
+| Stripes of one pixel | 0.16 | 2.0, 1.4, 12.1 |
+| An image with `Nearest`, stripes of a gradient | 0.37 | 78 to 128 |
+
+A renderer cannot see in a content that it has such edges, and tables and lists behind a blur are the usual case. Only a content with more pixels than twice the target is drawn smaller, as before. `FineParts` in `XenoAtom.Drawing.Testing` has these pictures for the tests of both renderers.
+
 ### In the frame
 
 - **Each step of a blur is a layer around the one before it**, with a single draw that reads it. So the plan of the layers finds the passes and the memory, and a frame without memory leaves the layer out, without new code. All blurs of a frame that are equally deep share their passes.
@@ -383,6 +394,10 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 | Stored | 0.467 | 0.490 | 1.004 |
 | Not stored | 0.469 | 0.487 | 1.004 |
 | None | 0.522 | 0.531 | 1.152 |
+
+**The partial redraws of plan 10 cost a complete frame about 200 instructions, or 13 ns, for each layer.** That is 3 % of `Small groups`, which has 200 of them, and it stays: a second way only for complete frames would be more code to keep right.
+
+**Without SIMD, 63 layers in each other can need more stack than a thread has**, and then the deepest ones are left out. With a blend mode, and each one in a picture of its own, they need 942 KB on this Mac and 1,155 KB on Windows, where a thread can have 1 MB. With SIMD it is 266 KB. A loop of its own for the levels below the fourth needed only 414 KB in place of the 942, but up to 1.9 % more instructions for a frame, so it was dropped.
 
 **Memory:** a layer over 3840 × 2160 pixels needs 99 MB, 66 MB for the color and 33 MB for the depth. This is calculated, not measured.
 

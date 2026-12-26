@@ -373,7 +373,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
 
         // The formula is only needed around the middle of a large shape.
-        var inner = Rect32.Intersect(RoundIn(formula.Inner), pixels);
+        var inner = Rect32.Intersect(ShapeFormula.RoundIn(formula.Inner), pixels);
         if (HasTiles(clip) || (inner.Width >= MinInnerSize && inner.Height >= MinInnerSize))
         {
             AddFormulaInParts(formula, pixels, inner, content, command, transform, clip);
@@ -612,10 +612,6 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // WriteTransient first takes a span of bytes, even on a device with larger buffers.
     internal static int GetMaxCount<T>(uint bufferSize) where T : unmanaged => (int)Math.Min(bufferSize, int.MaxValue) / Unsafe.SizeOf<T>();
-
-    // The pixels that are completely in a rectangle.
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Rect32 RoundIn(RectF64 rect) => new RectF64(Math.Ceiling(rect.Left), Math.Ceiling(rect.Top), Math.Floor(rect.Right), Math.Floor(rect.Bottom)).RoundOut();
 
     private struct WaitingTiles
     {

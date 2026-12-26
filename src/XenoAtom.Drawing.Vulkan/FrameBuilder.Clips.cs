@@ -86,11 +86,11 @@ internal sealed partial class FrameBuilder
             if (shape.IsRect && transform.IsAxisAligned)
             {
                 var rect = transform.TransformBounds(shape.Rect);
-                return AddClip(rect, RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
+                return AddClip(rect, ShapeFormula.RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
             }
             if (ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
             {
-                return AddClip(formula.Bounds, RoundIn(formula.Inner), ref formula.Shape, parent);
+                return AddClip(formula.Bounds, ShapeFormula.RoundIn(formula.Inner), ref formula.Shape, parent);
             }
         }
         return AddTileClip(content, clip, transform, parent);

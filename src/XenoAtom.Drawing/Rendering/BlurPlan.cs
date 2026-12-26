@@ -5,7 +5,7 @@
 using System.Numerics;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>What a step of a filter does with the picture of the step before it.</summary>
 internal enum FilterStepKind
@@ -48,11 +48,6 @@ internal struct FilterStep
 
     /// <summary>For a blur, its variance in these pixels.</summary>
     public double Variance;
-
-    /// <summary>Where they are: the page of a layer, how far they are moved there, and a clip around them.</summary>
-    public LayerPage Page;
-    public Size32 Way;
-    public int Clip;
 }
 
 /// <summary>How large the pictures of a filter can be.</summary>
@@ -73,7 +68,7 @@ internal static class BlurPlan
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
     /// <param name="deviation">The standard deviations from left to right and from top to bottom, in pixels. With 0, there is no blur.</param>
     /// <param name="limits">How large the pictures can be.</param>
-    /// <param name="steps">The steps are added here, without their places.</param>
+    /// <param name="steps">The steps are added here.</param>
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
     public static bool TryAddSteps(RectF64 content, bool hasMargin, Rect32 visible, SizeF64 deviation, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
     {
@@ -105,7 +100,7 @@ internal static class BlurPlan
     /// <param name="visible">The pixels that it changes. There is at least one.</param>
     /// <param name="deviation">The standard deviations from left to right and from top to bottom, in pixels. With 0, there is no blur.</param>
     /// <param name="area">All pixels that were drawn. Beyond them, the ones at the edge are repeated.</param>
-    /// <param name="steps">The steps are added here, without their places. The last one is a part of the area.</param>
+    /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
     public static void AddStepsOfBackdrop(Rect32 visible, SizeF64 deviation, Rect32 area, ref UnsafeList<FilterStep> steps)
     {
         var (deviationX, deviationY) = (Math.Min(deviation.Width, BlurFormula.MaxDeviation), Math.Min(deviation.Height, BlurFormula.MaxDeviation));
@@ -132,7 +127,8 @@ internal static class BlurPlan
     }
 
     // How often the content is halved before it is drawn, because it would have too many pixels: a huge blur also needs what is far away. This must not
-    // depend on what is visible now, or a part of a frame would get other colors than the whole one.
+    // depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content would also save time, but edges
+    // that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them (FineParts in the tests).
     private static int GetFirst(SizeF64 content, SizeF64 deviation, int halvingsX, int halvingsY, in FilterLimits limits)
     {
         var width = Math.Min(content.Width, limits.View.Width + 2.0 * BlurFormula.GetReach(deviation.Width));

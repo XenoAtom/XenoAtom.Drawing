@@ -30,9 +30,22 @@ internal sealed class SvgNode
 
     public IReadOnlyList<SvgNode> Children { get; init; } = [];
 
+    /// <summary>Gets the bounds of a whole text: the lines in which its letters stand, and not their outlines. Each piece of the text has them too.</summary>
+    public RectF64? TextBounds { get; init; }
+
+    /// <summary>Gets whether the node is a piece of a text, which has no clip, opacity or filter of its own.</summary>
+    public bool IsPiece => TextBounds is not null && Path is not null;
+
+    /// <summary>Gets the bounds to which the paint of a shape or of a piece of a text is relative.</summary>
+    public RectF64 PaintBounds => TextBounds ?? Path!.Bounds;
+
     /// <summary>Gets the bounds of all shapes without their strokes, after a matrix, or <c>null</c> if there are none.</summary>
     public RectF64? GetBounds(in Matrix3x2F64 matrix)
     {
+        if (TextBounds is { } text)
+        {
+            return matrix.TransformBounds(text);
+        }
         var bounds = Path is { IsEmpty: false } ? Path.Transform(matrix).Bounds : Image is not null ? matrix.TransformBounds(ImageRect) : (RectF64?)null;
         foreach (var child in Children)
         {

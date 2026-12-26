@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
@@ -14,6 +15,9 @@ internal sealed partial class FrameBuilder
 {
     // The steps of the filters that are open: each one from the last step to the content, and then the ones in this content.
     private UnsafeList<FilterStep> _steps = new();
+
+    // Where each of these steps is, at the same index.
+    private UnsafeList<FilterPlace> _places = new();
 
     // The pixels of a page are the ones of the target, or 2^n times as large, and moved by this much. Paints and the smaller copies of a blur begin at the
     // pixels of the target, so that it does not matter where the layer around them has its place.
@@ -53,14 +57,31 @@ internal sealed partial class FrameBuilder
             {
                 _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
                 var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
+                AddPlaces();
                 AddSteps(content, layer, use, firstStep, matrix, clip, out isEmpty);
-                _steps.UnsafeSetCount(firstStep);
+                RemoveSteps(firstStep);
             }
         }
         if (isEmpty && mode.ReachesOut())
         {
             AddTransparent(mode, area, clip);
         }
+    }
+
+    // Gives the steps that were added their places, which are found when they begin.
+    private void AddPlaces()
+    {
+        while (_places.Count < _steps.Count)
+        {
+            _places.Add(default);
+        }
+    }
+
+    private void RemoveSteps(int firstStep)
+    {
+        Debug.Assert(_places.Count == _steps.Count);
+        _steps.UnsafeSetCount(firstStep);
+        _places.UnsafeSetCount(firstStep);
     }
 
     // Draws the steps of a layer, if there is a place for all of them. Says also whether its content is empty, which some modes must know.
@@ -78,11 +99,11 @@ internal sealed partial class FrameBuilder
         var isVisible = false;
         if (begun == count)
         {
-            var step = _steps[_steps.Count - 1];
-            var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(step.Way.Width, step.Way.Height);
+            var (step, place) = (_steps[_steps.Count - 1], _places[_steps.Count - 1]);
+            var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
             var reach = layer.Style.Filter.GetReach(transform);
             var view = new Size32(Halve(_view.Width + 2 * reach.Width, step.HalvingsX), Halve(_view.Height + 2 * reach.Height, step.HalvingsY));
-            AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, isWhole: true, matrix, step.Way, view, step.Clip);
+            AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
             isEmpty = !Layers.HasDraws(Draws.Count);
             isVisible = !isEmpty && HasPlaceForSteps(count);
         }
@@ -107,7 +128,7 @@ internal sealed partial class FrameBuilder
     private int BeginSteps(int firstStep, int count)
     {
         var begun = 0;
-        while (begun < count && TryBeginStep(ref _steps.UnsafeGetRefAt(firstStep + begun)))
+        while (begun < count && TryBeginStep(_steps[firstStep + begun], ref _places.UnsafeGetRefAt(firstStep + begun)))
         {
             begun++;
         }
@@ -122,7 +143,7 @@ internal sealed partial class FrameBuilder
             Layers.EndLayer(Draws.Count);
             if (isVisible)
             {
-                AddStep(_steps[firstStep + i - 1], _steps[firstStep + i], use.Group);
+                AddStep(firstStep + i - 1, use.Group);
             }
         }
         if (begun > 0)
@@ -132,33 +153,37 @@ internal sealed partial class FrameBuilder
         }
         if (isVisible)
         {
-            AddLastStep(content, filter, use, _steps[firstStep], hasSlowChanges, clip);
+            AddLastStep(content, filter, use, firstStep, hasSlowChanges, clip);
         }
     }
 
-    private bool TryBeginStep(ref FilterStep step)
+    private bool TryBeginStep(in FilterStep step, ref FilterPlace place)
     {
         const int border = BlurPlan.Border;
         var pixels = step.Pixels;
-        if (!Layers.TryBeginLayer(new(pixels.Width + 2 * border, pixels.Height + 2 * border), Draws.Count, isSeamless: false, out step.Page, out var place))
+        if (!Layers.TryBeginLayer(new(pixels.Width + 2 * border, pixels.Height + 2 * border), Draws.Count, isSeamless: false, out place.Page, out var topLeft))
         {
             return false;
         }
-        step.Way = new(place.X + border - pixels.Left, place.Y + border - pixels.Top);
-        step.Clip = AddClipOfLayer(Rect32.Union(pixels, step.AllPixels).Offset(step.Way), pixels.Offset(step.Way));
+        place.Way = new(topLeft.X + border - pixels.Left, topLeft.Y + border - pixels.Top);
+        place.Clip = AddClipOfLayer(Rect32.Union(pixels, step.AllPixels).Offset(place.Way), pixels.Offset(place.Way));
         return true;
     }
 
-    // Draws a step from the one before it.
-    private void AddStep(in FilterStep step, in FilterStep before, int group)
+    // Draws a step from the one before it, which is the next one in the list.
+    private void AddStep(int index, int group)
     {
+        ref readonly var step = ref _steps.UnsafeGetRefAt(index);
+        ref readonly var before = ref _steps.UnsafeGetRefAt(index + 1);
+        ref readonly var place = ref _places.UnsafeGetRefAt(index);
+        ref readonly var placeBefore = ref _places.UnsafeGetRefAt(index + 1);
         var (first, count) = step.Kind switch
         {
             FilterStepKind.Copy => default,
             FilterStepKind.Halve => Paints.AddTapsToHalve(),
             _ => Paints.AddTaps(step.Variance),
         };
-        var filter = CreateFilter(before, before.HalvingsX - step.HalvingsX, before.HalvingsY - step.HalvingsY, step.Way);
+        var filter = CreateFilter(before, placeBefore.Way, before.HalvingsX - step.HalvingsX, before.HalvingsY - step.HalvingsY, place.Way);
         filter.Step = step.Kind switch
         {
             FilterStepKind.BlurRows => Vector2.UnitX,
@@ -166,21 +191,23 @@ internal sealed partial class FrameBuilder
             _ => new(filter.Scale.X - 1, filter.Scale.Y - 1),
         };
         (filter.FirstStop, filter.Count) = ((uint)first, (uint)count);
-        var (draw, index, pixels) = (Draws.Count, Paints.Add(filter), step.Pixels.Offset(step.Way));
-        AddPage(draw, before, index);
-        AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, AddDraw(new(index, 0, 0, -1), pixels.TopLeft, step.Clip), isOpaque: false, step.Clip);
+        var (draw, paint, pixels) = (Draws.Count, Paints.Add(filter), step.Pixels.Offset(place.Way));
+        AddPage(draw, placeBefore.Page, paint);
+        AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, AddDraw(new(paint, 0, 0, -1), pixels.TopLeft, place.Clip), isOpaque: false, place.Clip);
         Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Filter, FirstDraw = draw, EndDraw = Draws.Count, Pixels = pixels, Group = group });
     }
 
     // Shows the finished layer.
-    private void AddLastStep(in PictureContent content, in PictureLayerFilter filter, in LayerUse use, in FilterStep before, bool hasSlowChanges, int clip)
+    private void AddLastStep(in PictureContent content, in PictureLayerFilter filter, in LayerUse use, int firstStep, bool hasSlowChanges, int clip)
     {
+        ref readonly var before = ref _steps.UnsafeGetRefAt(firstStep);
+        ref readonly var placeBefore = ref _places.UnsafeGetRefAt(firstStep);
         var target = GetPaintTarget(use.Mode);
         if (!hasSlowChanges)
         {
             target &= ~GpuPaintTarget.Dithered;
         }
-        var result = CreateFilter(before, before.HalvingsX, before.HalvingsY, way: default);
+        var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, way: default);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
         result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, GpuPaintSpace.Linear, target);
         var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null);
@@ -188,27 +215,35 @@ internal sealed partial class FrameBuilder
         {
             _commandsLeft = 0; // This was the last one that has a place
         }
-        AddPage(Draws.Count, before, index);
+        AddPage(Draws.Count, placeBefore.Page, index);
         AddFinishedLayer(use, GetVisible(use.Pixels), new(index, _way.Width, _way.Height, -use.Opacity), isEffect: true, clip);
     }
 
     // Says which page a draw reads.
-    private void AddPage(int draw, in FilterStep before, int filter)
+    private void AddPage(int draw, LayerPage page, int filter)
     {
-        Images.Add(draw, before.Page, filter, 1);
-        before.Page.HasFilter = true;
+        Images.Add(draw, page, filter, 1);
+        page.HasFilter = true;
     }
 
     // How a draw reads a step. Its place is moved in its own page, and 2^n of its pixels are one of the step, or 2^-n if they are larger.
-    private static GpuFilter CreateFilter(in FilterStep before, int halvingsX, int halvingsY, Size32 way)
+    private static GpuFilter CreateFilter(in FilterStep before, Size32 wayBefore, int halvingsX, int halvingsY, Size32 way)
     {
         var (scaleX, scaleY) = (MathF.ScaleB(1, -halvingsX), MathF.ScaleB(1, -halvingsY));
-        var (limits, border) = (before.Pixels.Offset(before.Way), before.RepeatsEdge ? 0.5f : -0.5f);
+        var (limits, border) = (before.Pixels.Offset(wayBefore), before.RepeatsEdge ? 0.5f : -0.5f);
         return new()
         {
             Scale = new(scaleX, scaleY),
-            Offset = new(before.Way.Width - way.Width * scaleX, before.Way.Height - way.Height * scaleY),
+            Offset = new(wayBefore.Width - way.Width * scaleX, wayBefore.Height - way.Height * scaleY),
             Limits = new(limits.Left + border, limits.Top + border, limits.Right - border, limits.Bottom - border),
         };
+    }
+
+    /// <summary>Where the picture of a step is: the page of a layer, how far its pixels are moved there, and a clip around them.</summary>
+    private struct FilterPlace
+    {
+        public LayerPage Page;
+        public Size32 Way;
+        public int Clip;
     }
 }

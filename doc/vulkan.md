@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. So far it draws shapes with colors, gradients and images, and throws a `NotImplementedException` for text, layers, backdrops and shadows.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. It does not draw everything yet: for a layer or a backdrop with a blur, it throws a `NotImplementedException`.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
@@ -133,42 +133,73 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 
 ## Drawing only what has changed
 
-With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are exactly those of a complete frame, and all others stay as they are. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
+With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are those of a complete frame, and all others stay as they are. Only a path that is new can differ by [one step in single pixels](#the-quality-of-the-edges), as in any frame. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
 
 ```csharp
 var history = new RedrawHistory();
+var needsResize = false; // Set it when the window gets another size
+
+// When the window needs its pixels again, as WM_PAINT of Windows says
+void OnPaint() => history.Invalidate();
 
 // For each frame
-recorder.Clear();
-DrawFrame(recorder);
-var options = new RenderOptions { Background = Colors.White };
-history.Update(recorder, options);
-var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
-if (history.GetArea(size, age: 1).IsEmpty)
+void ShowFrame(uint width, uint height)
 {
-    return; // The window already shows this
-}
-if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
-{
-    commands.Begin();
-    renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = history.GetArea(size, swapchain.ImageAge) });
-    commands.End();
-    device.Submit(commands, swapchain);
-    if (swapchain.Present() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    if (needsResize)
     {
-        history.EndFrame();
+        swapchain.Resize(width, height);
+        history.Invalidate();
     }
+
+    recorder.Clear();
+    DrawFrame(recorder);
+    var options = new RenderOptions { Background = Colors.White };
+    history.Update(recorder, options);
+    var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
+    if (history.GetArea(size, age: 1).IsEmpty) // What the window lacks: it shows the last frame
+    {
+        return;
+    }
+
+    var status = swapchain.Acquire();
+    if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    {
+        var area = history.GetArea(size, swapchain.ImageAge); // What this image lacks: it can have an older frame
+        commands.Begin();
+        renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = area });
+        commands.End();
+        device.Submit(commands, swapchain);
+        status = swapchain.Present();
+        if (status is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+        {
+            history.EndFrame();
+        }
+    }
+    needsResize = status != SwapchainStatus.Success;
 }
 ```
 
 - **The picture is the one of the whole window,** in every frame. The renderer leaves out what does not touch the area.
-- **The target must still have an earlier frame.** Do not clear it, and give the age of its image to `GetArea`. For an image whose content is undefined, the age is 0, and the area is everything.
+- **The history does not see that a window has lost its pixels.** Call `Invalidate` after a `Resize`, for a new swapchain, and when the system wants the pixels again. Otherwise the frame is left out, and the window stays wrong until something in the picture changes. The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also replaces a swapchain whose surface is lost.
+- **A frame that is left out does not wait for the display,** as `Acquire` and `Present` do. If nothing moves, sleep until the next message of the window or the next tick of a timer.
+- **The target must still have an earlier frame.** Do not clear it. If the content of an image is undefined, its `ImageAge` is 0, and the area is everything. A texture of the application always has the last frame, so its age is 1.
 - **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent.
 - An empty area records nothing. What is outside of the target does not count.
-- With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
 - A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
-- If the box around the area has at most a quarter of the pixels, the GPU only loads and stores this box, and not the whole target.
-- The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
+- An area needs no additional memory, and a complete frame after it is as fast as one after another complete frame.
+
+**What it saves,** in time of the GPU for a window of 3072 × 2048 pixels on an Apple M4 Pro:
+
+| What has changed | Complete frame | Only the area |
+| :--- | ---: | ---: |
+| A caret in an editor | 0.24 ms | 0.12 ms |
+| A row of a list | 0.33 ms | 0.13 ms |
+| A card of a dashboard | 0.36 ms | 0.13 ms |
+| Half of the window | 0.24 ms | 0.22 ms |
+
+It saves the most if a box around all rectangles has at most a quarter of the pixels. With more, it depends on the picture. For half of the window, a page of controls took 0.30 ms instead of 0.47 ms. A page of text took about as long as a complete frame, and so did a page with [frosted glass](effects.md#frosted-glass), whose blur is drawn again.
+
+So a program can pass the area in every frame, however large it is. Compared with a complete frame, the most that we measured was 0.02 ms more for the GPU, with 90 % of the page of text, and 0.04 ms more for the CPU. The comparison of two pictures takes less than 0.01 ms.
 
 ## Layers
 
@@ -270,7 +301,7 @@ Colors outside of sRGB, such as the ones of Display P3, stay as they are in a ta
 
 ## The quality of the edges
 
-An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the area of the shape in it. For a path it is rounded to 8 bits, whether it comes from the edges or from the atlas, so a picture that does not change has the same pixels in every frame. These are the exceptions from the exact area:
+An edge has 256 levels, not the 5 of a target with 4 samples per pixel. The coverage of a pixel is the area of the shape in it. For a path it is rounded to 8 bits, whether it comes from the edges or from the atlas, so a picture that does not change keeps its pixels. One small change is possible: when a path is drawn for the first time, another shader computes its edges than for the next frames, and a GPU can round differently in the two. Then single pixels on these edges differ by one step of 8 bits. These are the exceptions from the exact area:
 
 - Curves become short lines, a tenth of a pixel away from them at most. So a pixel on a curve can have a coverage that is wrong by up to about 0.1. The lines of glyphs are finer: a twentieth of a pixel for text up to 64 pixels, and from there it grows with the size to the tenth at 128 pixels.
 - Where contours of a path overlap **within** one pixel, 16 samples decide. Their mean error is 0.025.

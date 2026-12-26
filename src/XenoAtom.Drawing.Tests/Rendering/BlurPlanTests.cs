@@ -2,7 +2,9 @@ using System.Globalization;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Testing;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+using Colors = XenoAtom.Drawing.Colors;
 
 /// <summary>Follows the steps of a blur with <see cref="double"/>, in one direction, and compares them with the blur that they stand for.</summary>
 [TestClass]

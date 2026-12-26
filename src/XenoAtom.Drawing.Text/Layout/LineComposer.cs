@@ -13,6 +13,10 @@ namespace XenoAtom.Drawing.Text.Layout;
 /// <remarks>
 /// A line gets as much text as fits. The widths of the whole items say where it ends, about. When glyphs depend on each other at that place,
 /// both sides are shaped again, which can change the width: then the end moves, and the line is measured again.
+/// <para>
+/// With letter spacing, the width depends on the characters that stand at the sides, which only the order of the pieces says. So
+/// <see cref="Measure"/> cuts the line into its pieces already.
+/// </para>
 /// </remarks>
 internal sealed class LineComposer(TextAnalysis analysis)
 {
@@ -38,6 +42,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
     private UnsafeList<Piece> _pieces = new();
     private UnsafeList<byte> _pieceLevels = new();
     private int[] _order = [];
+
+    // Only for a text with letter spacing: the one of each piece, and the one on the left and right side of what is added.
+    private UnsafeList<PieceSpacing> _spacings = new();
+    private (double Left, double Right) _addedSpacing;
 
     // What the layout gets.
     private UnsafeList<TextLine> _lines = new();
@@ -68,7 +76,19 @@ internal sealed class LineComposer(TextAnalysis analysis)
         public int ShapedStart;
     }
 
+    /// <summary>The letter spacing of a <see cref="Piece"/>. It is not in there, because most texts have none.</summary>
+    private struct PieceSpacing
+    {
+        /// <summary>The half of the space that is on each side of a character.</summary>
+        public double Half;
+
+        /// <summary>The end of the first character if there is no space before it, or 0.</summary>
+        public int UnspacedEnd;
+    }
+
     private bool KeepsWords => _options.Wrapping == TextWrapping.WrapWholeWords;
+
+    private bool HasLetterSpacing => analysis.LargestLetterSpacing != 0;
 
     public TextLayout Compose(TextLayoutOptions options)
     {
@@ -128,6 +148,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         _order = [];
         _pieces = new();
         _pieceLevels = new();
+        _spacings = new();
         _lines = new();
         _runs = new();
         _glyphIds = new();
@@ -179,9 +200,22 @@ internal sealed class LineComposer(TextAnalysis analysis)
             return hardEnd;
         }
 
-        var end = FindEnd(start, hardEnd, maximum, out var isInWord);
+        var end = FindEnd(start, hardEnd, AddRoom(maximum), out var isInWord);
         Measure(start, end, hardEnd);
         return _width <= maximum ? MoveEndForward(start, end, hardEnd, isInWord) : MoveEndBack(start, end, hardEnd, isInWord);
+    }
+
+    /// <summary>
+    /// Makes a width larger by the letter spacing that a line can lose at its sides, and a little more because of rounding. So the end that is
+    /// found with it is the right one or a later one.
+    /// </summary>
+    private double AddRoom(double width) => HasLetterSpacing ? (width + analysis.LargestLetterSpacing) * (1 + 1e-9) : width;
+
+    /// <summary>Gets the width of a tab, or a little less with letter spacing, for the same reason.</summary>
+    private double GetLeastTabAdvance(int index, int lineStart, double x)
+    {
+        var room = index > lineStart && analysis.Text[index - 1] != '\t' ? analysis.LargestLetterSpacing : 0;
+        return GetTabAdvance(x - room) - room;
     }
 
     /// <summary>Finds the end of a line with the widths of the whole items.</summary>
@@ -200,7 +234,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         isInWord = false;
         for (var i = start; i < hardEnd;)
         {
-            x += text[i] == '\t' ? GetTabAdvance(x) : advances[i];
+            x += text[i] == '\t' ? GetLeastTabAdvance(i, start, x) : advances[i];
             if (!TextAnalysis.IsSpace(properties[i]))
             {
                 contentX = x;
@@ -318,7 +352,8 @@ internal sealed class LineComposer(TextAnalysis analysis)
         {
             var styles = analysis.Content.Styles.AsSpan();
             var style = analysis.FindStyle(start);
-            var room = maximum - GetAdded(_options.Ellipsis!, start, _paragraph.Level).Width;
+            var limitWidth = AddRoom(maximum);
+            var room = limitWidth - GetAdded(_options.Ellipsis!, start, _paragraph.Level).Width;
             var boundaries = analysis.Boundaries;
             var advances = analysis.Advances;
             var properties = analysis.Properties;
@@ -326,8 +361,8 @@ internal sealed class LineComposer(TextAnalysis analysis)
             var x = 0.0;
             for (var i = start; i < limit;)
             {
-                x += text[i] == '\t' ? GetTabAdvance(x) : advances[i];
-                if (x > maximum && !TextAnalysis.IsSpace(properties[i]))
+                x += text[i] == '\t' ? GetLeastTabAdvance(i, start, x) : advances[i];
+                if (x > limitWidth && !TextAnalysis.IsSpace(properties[i]))
                 {
                     break;
                 }
@@ -335,7 +370,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 {
                     // A smaller font can make room for more text, even if the first ellipsis did not fit.
                     style = analysis.FindStyle(i);
-                    room = maximum - GetAdded(_options.Ellipsis!, i, _paragraph.Level).Width;
+                    room = limitWidth - GetAdded(_options.Ellipsis!, i, _paragraph.Level).Width;
                 }
                 i++;
                 if (x <= room && (boundaries[i] & TextBoundaries.Cluster) != 0)
@@ -377,16 +412,12 @@ internal sealed class LineComposer(TextAnalysis analysis)
         }
         return end;
 
-        void MeasureWithEllipsis(int stop)
-        {
-            Measure(start, stop, stop);
-            _added = GetAdded(_options.Ellipsis!, FindPrevious(stop, start, TextBoundaries.Cluster), _paragraph.Level);
-            _width += _added.Width;
-        }
+        void MeasureWithEllipsis(int stop) =>
+            Measure(start, stop, stop, GetAdded(_options.Ellipsis!, FindPrevious(stop, start, TextBoundaries.Cluster), _paragraph.Level));
     }
 
-    /// <summary>Measures a line as it will be: with new glyphs where it cuts a text, with tabs, and with a hyphen.</summary>
-    private void Measure(int start, int end, int hardEnd)
+    /// <summary>Measures a line as it will be: with new glyphs where it cuts a text, with tabs, and with an ellipsis or a hyphen.</summary>
+    private void Measure(int start, int end, int hardEnd, AddedText? ellipsis = null)
     {
         if (_advances.Length < end - start)
         {
@@ -395,7 +426,19 @@ internal sealed class LineComposer(TextAnalysis analysis)
 
         var advances = _advances.AsSpan(0, end - start);
         analysis.Advances[start..end].CopyTo(advances);
-        if (start < end)
+        var contentLength = FindContentEnd(start, end) - start;
+        var text = analysis.Text[start..end];
+        _added = ellipsis ?? (end < hardEnd && end > start && text[^1] == SoftHyphen ? GetAdded("\u2010", end - 1, analysis.Levels[end - 1]) : null);
+        _measuredEnd = end;
+        _contentEnd = start + contentLength;
+        var addedWidth = _added?.Width ?? 0;
+        if (HasLetterSpacing)
+        {
+            AddPieces(start, end);
+            AddSpacings(start);
+            addedWidth += _added is null ? 0 : _addedSpacing.Left + _addedSpacing.Right;
+        }
+        else if (start < end)
         {
             var first = analysis.FindItem(start);
             var last = analysis.FindItem(end - 1);
@@ -406,8 +449,6 @@ internal sealed class LineComposer(TextAnalysis analysis)
             }
         }
 
-        var contentLength = FindContentEnd(start, end) - start;
-        var text = analysis.Text[start..end];
         var hasTabs = text.Contains('\t');
         var width = 0.0;
         var x = 0.0;
@@ -424,10 +465,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
             }
         }
 
-        _added = end < hardEnd && end > start && text[^1] == SoftHyphen ? GetAdded("\u2010", end - 1, analysis.Levels[end - 1]) : null;
-        _measuredEnd = end;
-        _contentEnd = start + contentLength;
-        _width = width + (_added?.Width ?? 0);
+        _width = width + addedWidth;
     }
 
     /// <summary>Gets the glyphs of the part of an item that is in a line.</summary>
@@ -524,7 +562,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
     private void BuildLine(int start, int end, int rangeEnd, bool hasEllipsis, bool isParagraphEnd)
     {
         Debug.Assert(_measuredEnd == end);
-        AddPieces(start, end);
+        if (!HasLetterSpacing)
+        {
+            AddPieces(start, end);
+        }
         if (_options.Alignment == TextAlignment.Justify && !isParagraphEnd && !hasEllipsis)
         {
             Justify(start);
@@ -542,15 +583,9 @@ internal sealed class LineComposer(TextAnalysis analysis)
             }
         }
 
-        if (_order.Length < _pieces.Count)
+        foreach (var index in GetVisualOrder())
         {
-            _order = new int[Math.Max(_pieces.Count, 2 * _order.Length)];
-        }
-        var order = _order.AsSpan(0, _pieces.Count);
-        BidiResolver.GetVisualOrder(_pieceLevels.AsSpan(), order);
-        foreach (var index in order)
-        {
-            x += AddRun(_pieces[index], start, x);
+            x += AddRun(index, start, x);
             MergeLastRun(firstRun);
         }
 
@@ -575,6 +610,18 @@ internal sealed class LineComposer(TextAnalysis analysis)
             FirstRun = firstRun,
             RunCount = _runs.Count - firstRun,
         });
+    }
+
+    /// <summary>Gets the indices of the pieces from left to right.</summary>
+    private ReadOnlySpan<int> GetVisualOrder()
+    {
+        if (_order.Length < _pieces.Count)
+        {
+            _order = new int[Math.Max(_pieces.Count, 2 * _order.Length)];
+        }
+        var order = _order.AsSpan(0, _pieces.Count);
+        BidiResolver.GetVisualOrder(_pieceLevels.AsSpan(), order);
+        return order;
     }
 
     /// <summary>Cuts the line where the item, the style or the direction changes, and where the spaces at its end start.</summary>
@@ -641,6 +688,71 @@ internal sealed class LineComposer(TextAnalysis analysis)
         }
     }
 
+    /// <summary>
+    /// Gets the letter spacing of the pieces, and takes away the half of it at both sides of the line. A tab is such a side too, because the text
+    /// after it starts at its stop.
+    /// </summary>
+    private void AddSpacings(int lineStart)
+    {
+        _spacings.Clear();
+        var half = 0.0;
+        foreach (ref readonly var piece in _pieces.AsSpan())
+        {
+            // What is added counts as one character more, with the space of the one before it.
+            if (piece.Start < piece.End)
+            {
+                half = piece.Kind == TextItemKind.Text ? TextAnalysis.GetLetterSpacing(analysis.Items[analysis.FindItem(piece.Start)].Script, piece.Style.Style) / 2 : 0;
+            }
+            _spacings.Add(new PieceSpacing { Half = half });
+        }
+        _addedSpacing = (half, half);
+
+        var order = GetVisualOrder();
+        ReadOnlySpan<bool> sides = [false, true];
+        foreach (var isRight in sides)
+        {
+            var isAtSide = true;
+            for (var i = 0; i < order.Length; i++)
+            {
+                var index = order[isRight ? order.Length - 1 - i : i];
+                ref readonly var piece = ref _pieces[index];
+                var isHanging = piece.Start >= _contentEnd && piece.Start < piece.End;
+                isAtSide = piece.Kind == TextItemKind.Tab || isHanging || (isAtSide && !TrimSide(piece, ref _spacings[index], lineStart, isRight));
+            }
+        }
+    }
+
+    /// <summary>Takes away the letter spacing beside the first thing with a width, as seen from one side.</summary>
+    /// <returns>Whether the piece has something with a width.</returns>
+    private bool TrimSide(in Piece piece, ref PieceSpacing spacing, int lineStart, bool isRight)
+    {
+        if (piece.Kind != TextItemKind.Text)
+        {
+            return true;
+        }
+        if (piece.Start == piece.End)
+        {
+            (isRight ? ref _addedSpacing.Right : ref _addedSpacing.Left) = 0;
+            return true;
+        }
+
+        var parts = piece.Shaped!.Advances[(piece.Start - piece.ShapedStart)..(piece.End - piece.ShapedStart)];
+        var isAfter = isRight == ((piece.Level & 1) == 0);
+        var unit = isAfter ? parts.LastIndexOfAnyExcept(0) : parts.IndexOfAnyExcept(0);
+        if (unit < 0)
+        {
+            return false;
+        }
+
+        var end = FindNext(piece.Start + unit, piece.End, TextBoundaries.Cluster);
+        _advances[end - 1 - lineStart] -= spacing.Half;
+        if (!isAfter)
+        {
+            spacing.UnspacedEnd = end;
+        }
+        return true;
+    }
+
     /// <summary>Makes the spaces of the line wider, until it has the whole width.</summary>
     private void Justify(int start)
     {
@@ -675,13 +787,15 @@ internal sealed class LineComposer(TextAnalysis analysis)
 
     /// <summary>Adds a run with its glyphs.</summary>
     /// <returns>The width of the run.</returns>
-    private double AddRun(in Piece piece, int lineStart, double x)
+    private double AddRun(int index, int lineStart, double x)
     {
+        ref readonly var piece = ref _pieces[index];
         var glyphStart = _glyphIds.Count;
         var width = 0.0;
         if (piece.Start == piece.End)
         {
-            width = AddGlyphsAsShaped(piece);
+            var (left, right) = HasLetterSpacing ? _addedSpacing : (0, 0);
+            width = left + AddGlyphsAsShaped(piece, left) + right;
         }
         else
         {
@@ -692,6 +806,10 @@ internal sealed class LineComposer(TextAnalysis analysis)
             if (piece.Kind == TextItemKind.Text && piece.Start < _contentEnd)
             {
                 AddGlyphs(piece, lineStart, width);
+                if (HasLetterSpacing)
+                {
+                    AddSpaceBeforeGlyphs(piece, _spacings[index], glyphStart);
+                }
             }
         }
 
@@ -778,8 +896,24 @@ internal sealed class LineComposer(TextAnalysis analysis)
         }
     }
 
+    /// <summary>Moves the glyphs of a piece by the half of the letter spacing that is before a character.</summary>
+    private void AddSpaceBeforeGlyphs(in Piece piece, in PieceSpacing spacing, int glyphStart)
+    {
+        var shaped = piece.Shaped!;
+        var space = new SizeF64(shaped.IsRightToLeft ? -spacing.Half : spacing.Half, 0);
+        var glyphs = shaped.GetGlyphs(piece.Start - piece.ShapedStart, piece.End - piece.ShapedStart);
+        for (var i = 0; i < glyphs.Length; i++)
+        {
+            if (glyphs[i].Cluster + piece.ShapedStart >= spacing.UnspacedEnd)
+            {
+                _glyphPlaces[glyphStart + i] += space;
+            }
+        }
+    }
+
     /// <summary>Adds the glyphs of a hyphen or an ellipsis.</summary>
-    private double AddGlyphsAsShaped(in Piece piece)
+    /// <returns>Their width.</returns>
+    private double AddGlyphsAsShaped(in Piece piece, double left)
     {
         var shaped = piece.Shaped!;
         var scale = piece.Font!.Size / shaped.Instance.PartsPerEm;
@@ -787,7 +921,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
         foreach (ref readonly var glyph in shaped.Glyphs)
         {
             _glyphIds.Add(glyph.Id);
-            _glyphPlaces.Add(new PointF64((x + glyph.OffsetX) * scale, glyph.OffsetY * scale));
+            _glyphPlaces.Add(new PointF64(left + (x + glyph.OffsetX) * scale, glyph.OffsetY * scale));
             x += glyph.Advance;
         }
         return x * scale;

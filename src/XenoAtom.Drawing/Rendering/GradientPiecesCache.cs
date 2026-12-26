@@ -1,0 +1,129 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Finds the <see cref="GradientPieces"/> for a gradient that is new, but has the colors of an earlier one, as an animation creates it in each frame.</summary>
+/// <remarks>
+/// <para>
+/// A gradient keeps its pieces, so only a new one asks here. Each renderer has a cache of its own, so there is no lock.
+/// </para>
+/// <para>
+/// There are at most <see cref="MaxCount"/> entries with together <see cref="MaxPieces"/> pieces, which are 7 MB. An entry leaves when no new gradient has asked
+/// for it for <see cref="MaxAge"/> frames. If there is no place, the ones of earlier frames leave, and otherwise only the gradient keeps the pieces.
+/// </para>
+/// </remarks>
+internal sealed class GradientPiecesCache
+{
+    internal const int MaxCount = 1024;
+    internal const int MaxPieces = 1 << 16;
+    internal const int MaxAge = 120;
+
+    // They take turns, because what stays goes into the other one.
+    private UnsafeDictionary<Key, Entry> _entries = new();
+    private UnsafeDictionary<Key, Entry> _otherEntries = new();
+    private int _pieceCount;
+    private int _frame;
+    private int _lastSweep;
+
+    /// <summary>Gets the number of entries.</summary>
+    internal int Count => _entries.Count;
+
+    /// <summary>Begins a frame, and frees what is too old.</summary>
+    public void BeginFrame()
+    {
+        _frame++;
+        if (_frame - _lastSweep >= MaxAge && _entries.Count > 0)
+        {
+            Sweep(_frame - MaxAge);
+        }
+    }
+
+    /// <summary>Gets the pieces of a gradient.</summary>
+    /// <param name="gradient">The gradient. It keeps them.</param>
+    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public GradientPieces GetPieces(Gradient gradient, bool isEncoded) => gradient.GetPieces(isEncoded) ?? AddPieces(gradient, isEncoded);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private GradientPieces AddPieces(Gradient gradient, bool isEncoded)
+    {
+        var key = new Key(gradient, isEncoded);
+        ref var entry = ref _entries.GetValueRefOrNullRef(key, out var exists);
+        if (exists)
+        {
+            entry.LastFrame = _frame;
+            return gradient.KeepPieces(isEncoded, entry.Pieces);
+        }
+
+        var pieces = gradient.KeepPieces(isEncoded, new(gradient, isEncoded));
+        var count = pieces.Pieces.Length;
+        if (!HasPlace(count) && _lastSweep != _frame)
+        {
+            Sweep(_frame);
+        }
+        if (HasPlace(count))
+        {
+            _entries.Add(key, new() { Pieces = pieces, LastFrame = _frame });
+            _pieceCount += count;
+        }
+        return pieces;
+    }
+
+    private bool HasPlace(int count) => _entries.Count < MaxCount && _pieceCount + count <= MaxPieces;
+
+    // Keeps only the entries that a frame has used since the first one to keep.
+    private void Sweep(int firstFrame)
+    {
+        _lastSweep = _frame;
+        _pieceCount = 0;
+        foreach (var (key, entry) in _entries)
+        {
+            if (entry.LastFrame >= firstFrame)
+            {
+                _otherEntries.Add(key, entry);
+                _pieceCount += entry.Pieces.Pieces.Length;
+            }
+        }
+        _entries.Clear();
+        (_entries, _otherEntries) = (_otherEntries, _entries);
+    }
+
+    private struct Entry
+    {
+        public GradientPieces Pieces;
+        public int LastFrame;
+    }
+
+    // What the pieces depend on. It has the array of the stops and not the gradient, whose other pieces nobody may need.
+    private readonly struct Key : IEquatable<Key>
+    {
+        private readonly GradientStop[] _stops;
+        private readonly int _kind;
+        private readonly int _hash;
+
+        public Key(Gradient gradient, bool isEncoded)
+        {
+            _stops = gradient.StopArray;
+            _kind = (int)gradient.Interpolation << 1 | (isEncoded ? 1 : 0);
+            var hash = (ulong)(uint)_kind << 32 | (uint)_stops.Length;
+            foreach (var part in MemoryMarshal.Cast<GradientStop, ulong>(_stops))
+            {
+                hash = (BitOperations.RotateLeft(hash, 5) ^ part) * 0x9E3779B97F4A7C15;
+            }
+            _hash = (int)(hash >> 32);
+        }
+
+        public bool Equals(Key other) => _hash == other._hash && _kind == other._kind && MemoryMarshal.AsBytes<GradientStop>(_stops).SequenceEqual(MemoryMarshal.AsBytes<GradientStop>(other._stops));
+
+        public override bool Equals(object? obj) => obj is Key other && Equals(other);
+
+        public override int GetHashCode() => _hash;
+    }
+}

@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Testing.Svg;
 /// Reads the part of SVG that the tests need. What it does not understand gives a <see cref="SvgNotSupportedException"/>, and never a wrong picture. It reads
 /// no other file and no address, and refuses a DTD.
 /// </summary>
-internal sealed class SvgReader
+internal sealed partial class SvgReader
 {
     public static readonly XNamespace Namespace = "http://www.w3.org/2000/svg";
     private static readonly XNamespace s_link = "http://www.w3.org/1999/xlink";
@@ -149,6 +149,7 @@ internal sealed class SvgReader
             RectF64 imageRect = default;
             var imageTransform = Matrix3x2F64.Identity;
             IReadOnlyList<SvgNode> children = [];
+            RectF64? textBounds = null;
             switch (name)
             {
                 case "g" or "a" or "switch":
@@ -163,7 +164,10 @@ internal sealed class SvgReader
                 case "image":
                     image = ReadImage(element, style, viewport, out imageRect, out imageTransform);
                     break;
-                case "foreignObject" or "text":
+                case "text":
+                    children = ReadText(element, style, viewport, out textBounds);
+                    break;
+                case "foreignObject":
                     throw new SvgNotSupportedException(name);
                 default:
                     path = ReadShape(element, style, viewport);
@@ -180,6 +184,7 @@ internal sealed class SvgReader
                 ImageRect = imageRect,
                 ImageTransform = imageTransform,
                 Children = children,
+                TextBounds = textBounds,
             };
         }
         finally

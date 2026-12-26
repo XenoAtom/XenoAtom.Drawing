@@ -724,6 +724,33 @@ public sealed class FrameBuilderTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void DeepPictures_GiveTheSameFrame(bool hasDepth)
+    {
+        const int levels = 10;
+        var (cache, otherCache, recorder) = (new TileCache(new()), new TileCache(new()), new PictureRecorder());
+        var (builder, otherBuilder) = (new FrameBuilder(cache), new FrameBuilder(otherCache));
+        for (var seed = 0; seed < 50; seed++)
+        {
+            new RandomScene(seed, new(s_view.Width, s_view.Height), 40, RandomSceneParts.All & ~RandomSceneParts.Images).Record(recorder);
+            var picture = recorder.Finish();
+            var deep = picture;
+            for (var i = 0; i < levels; i++)
+            {
+                recorder.Draw(deep);
+                deep = recorder.Finish();
+            }
+            Build(builder, cache, picture, hasDepth);
+            Build(otherBuilder, otherCache, deep, hasDepth);
+            Assert.AreNotEqual(0, builder.Draws.Count);
+            CheckSame(builder, otherBuilder);
+            cache.OnUploaded();
+            otherCache.OnUploaded();
+        }
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void DeepPicturesAndLayers_FitOntoASmallStack(bool isBlurred)

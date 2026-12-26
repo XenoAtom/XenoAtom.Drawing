@@ -136,6 +136,47 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void Invalidate_DrawsEachImageOnceMore()
+    {
+        var history = new RedrawHistory();
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new RectF64(10, 10, 20, 20), Colors.Red);
+        var picture = recorder.Finish();
+        for (var i = 0; i < 4; i++)
+        {
+            history.Update(picture, default);
+            history.GetArea(s_size, 1);
+            history.EndFrame();
+        }
+        Check(1, 0);
+
+        history.Invalidate();
+        Check(0, 3);
+        Check(0, 3); // The frame was not shown, so nothing has it yet
+        history.EndFrame();
+
+        // The last image has it, and the other two get it with their next turn
+        Check(1, 2);
+        history.EndFrame();
+        Check(2, 1);
+
+        // What comes after the area was asked for is for the next frame
+        history.Invalidate();
+        history.EndFrame();
+        Check(0, 3);
+
+        void Check(int emptyCount, int everythingCount)
+        {
+            history.Update(picture, default);
+            for (var age = 1; age <= emptyCount + everythingCount; age++)
+            {
+                var area = history.GetArea(s_size, age);
+                Assert.IsTrue(age <= emptyCount ? area.IsEmpty : area.IsEverything, $"{age}: {area}");
+            }
+        }
+    }
+
+    [TestMethod]
     public void TheSameContent_ChangesNothing()
     {
         var path = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(50, 0)).LineTo(new(0, 50)).Close().Build();

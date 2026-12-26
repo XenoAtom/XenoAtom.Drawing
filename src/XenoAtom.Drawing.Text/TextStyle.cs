@@ -47,8 +47,14 @@ public sealed record TextStyle
     /// </remarks>
     public string? Language { get; init; }
 
-    /// <summary>Gets the space that is added after each character. It can be negative. Ligatures such as "fi" are off when it is not 0.</summary>
-    /// <remarks>Scripts whose letters join, such as Arabic, get no space, because it would tear the words apart.</remarks>
+    /// <summary>Gets the space between two characters. It can be negative. Ligatures such as "fi" are off when it is not 0.</summary>
+    /// <remarks>
+    /// <para>
+    /// A half of it is on each side of a character, so two characters with different values have the mean of both between them. There is none at
+    /// the left and at the right end of a line, and none beside a tab.
+    /// </para>
+    /// <para>Scripts whose letters join, such as Arabic, get no space, because it would tear the words apart.</para>
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not a finite number.</exception>
     public double LetterSpacing
     {

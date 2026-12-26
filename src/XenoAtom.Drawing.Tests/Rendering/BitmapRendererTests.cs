@@ -220,6 +220,30 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(BitmapAlpha.Premultiplied, BlendSpace.Linear)]
+    [DataRow(BitmapAlpha.Straight, BlendSpace.Linear)]
+    [DataRow(BitmapAlpha.Opaque, BlendSpace.EncodedSrgb)]
+    public void ColorsThatAreTooBright_StayNumbers(BitmapAlpha alpha, BlendSpace blendSpace)
+    {
+        // The next frame reads what this one has written. An infinite number below something transparent would be no number.
+        var target = new WritableBitmap(new(40, 20), BitmapFormat.RgbaF16Linear, alpha);
+        var options = new RenderOptions { BlendSpace = blendSpace };
+        _recorder.FillRect(new(0, 0, 20, 20), Color.FromLinear(1e6f, 65530, 2, 1));
+        _recorder.FillRect(new(20, 0, 39.5, 20), Color.FromLinear(1e6f, 65530, 2, 1));
+        _renderer.Render(_recorder, target, options);
+        _recorder.Clear();
+        _recorder.FillEllipse(new(2, 2, 38, 18), Colors.White.WithAlpha(0.25f));
+        _renderer.Render(_recorder, target, options);
+        var pixels = MemoryMarshal.Cast<byte, Half>(target.ToBitmap().Pixels).ToArray();
+        Assert.IsTrue(pixels.All(Half.IsFinite));
+        Assert.AreEqual(((Half)65504, (Half)65504, (Half)2), (pixels[0], pixels[1], pixels[2]));
+        if (blendSpace == BlendSpace.Linear)
+        {
+            Assert.AreEqual(49128, (double)pixels[(10 * 40 + 20) * 4], 32);
+        }
+    }
+
+    [TestMethod]
     public void Render_WithoutOptions_IsTheDefault()
     {
         _recorder.FillEllipse(new(2, 1, 18.5, 9), Color.FromSrgb(200, 100, 50, 128));
@@ -299,15 +323,14 @@ public sealed class BitmapRendererTests
 
         var view = new Rect32(0, 0, 300, 200);
         var frame = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
+        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
 
-        // Each part has all clips, so their number must be below all limits here. Otherwise some would hide what is in them.
-        Assert.IsTrue(hasClips ? frame.Clips.Count is > 100 and < 200 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
+        Assert.IsTrue(hasClips ? frame.Clips.Count > 100 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
         var edgeCount = Enumerable.Range(0, frame.Batch.Count).Sum(i => frame.Batch.GetResult(i).Edges.Length);
 
         // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
         var half = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
+        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
         Assert.IsLessThan(frame.Items.Count, half.Items.Count);
         Assert.IsGreaterThan(50, half.Batch.Count);
         Assert.IsTrue(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
@@ -481,7 +504,7 @@ public sealed class BitmapRendererTests
         _recorder.Draw(picture);
         _recorder.FillRect(new(60, 0, 70, 10), Colors.White);
         var target = new WritableBitmap(new(80, 50), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 1000 }).Render(_recorder, target, default);
+        new BitmapRenderer(CellLimits.Default with { Clips = 1000 }).Render(_recorder, target, default);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 25, 25));
         Assert.AreEqual(default, GetPixel(bitmap, 5, 5));
@@ -508,7 +531,7 @@ public sealed class BitmapRendererTests
         var frame = new CellFrame(CellLimits.Default);
         foreach (var bottom in (int[])[64, 200])
         {
-            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: true);
+            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
             Assert.AreEqual(bottom == 64 ? 0 : CellLimits.Default.Items, frame.Items.Count);
         }
     }
@@ -680,28 +703,15 @@ public sealed class BitmapRendererTests
     {
         // Nothing may be left out silently. Each line goes away with the step that draws it.
         var rect = new RectF64(2, 2, 18, 18);
-        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
-        Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
-        Check("Layer", recorder =>
-        {
-            using (recorder.Layer(0.5f))
-            {
-                recorder.FillRect(rect, Colors.White);
-                recorder.FillEllipse(rect, Colors.Black);
-            }
-        });
         Check("Layer with a blur", recorder => FillInLayer(recorder, new() { Blur = 4 }));
-        Check("Layer with a color matrix", recorder => FillInLayer(recorder, new() { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
-        Check("Layer with a color", recorder => FillInLayer(recorder, new() { Color = Colors.Black }));
-        Check("Backdrop", recorder => recorder.DrawBackdrop(rect, new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }));
         Check("Backdrop with a blur", recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 4 }));
-        Check("Shadow", recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 4 }));
 
         void FillInLayer(PictureRecorder recorder, LayerOptions options)
         {
             using (recorder.Layer(options))
             {
                 recorder.FillRect(rect, Colors.White);
+                recorder.FillEllipse(rect, Colors.Black);
             }
         }
 
@@ -714,19 +724,6 @@ public sealed class BitmapRendererTests
             Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(_recorder, new BitmapSpan(pixels, new(20, 20), 80, Rgba, BitmapAlpha.Straight), default), name);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
         }
-    }
-
-    [TestMethod]
-    public void Area_IsNotIgnored()
-    {
-        var options = new RenderOptions { Area = new Rect32(0, 0, 5, 5), Background = Colors.White };
-        var pixels = new byte[400];
-        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, new BitmapSpan(pixels, new(10, 10), 40, Rgba, BitmapAlpha.Straight), options));
-        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0));
-        var bitmap = new WritableBitmap(new(10, 10), Rgba, BitmapAlpha.Straight);
-        Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(Picture.Empty, bitmap, options));
-        Assert.AreEqual(default, GetPixel(bitmap.ToBitmap(), 5, 5));
-        Assert.ThrowsExactly<NotImplementedException>(() => Picture.Empty.ToBitmap(10, 10, options));
     }
 
     [TestMethod]

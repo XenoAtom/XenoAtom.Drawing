@@ -80,6 +80,17 @@ public sealed class BitmapConversionTests
     }
 
     [TestMethod]
+    public void ConvertTo_NumbersThatAreTooLarge_BecomeTheLargestOne()
+    {
+        // Without the alpha they are 4 times as large. Three pixels, because the last one takes another way.
+        Half[] values = [(Half)60000, (Half)(-60000), (Half)16376, (Half)0.25];
+        var source = new Bitmap(new(3, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied, MemoryMarshal.AsBytes<Half>([.. values, .. values, .. values]));
+        var result = MemoryMarshal.Cast<byte, Half>(source.ConvertTo(BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight).Pixels).ToArray();
+        Half[] expected = [Half.MaxValue, Half.MinValue, Half.MaxValue, (Half)0.25];
+        CollectionAssert.AreEqual((Half[])[.. expected, .. expected, .. expected], result);
+    }
+
+    [TestMethod]
     public void ConvertTo_GrayIgnoresStraightAlpha()
     {
         Half[] values = [Half.One, Half.One, Half.One, Half.NaN, Half.One, Half.One, Half.One, Half.PositiveInfinity];

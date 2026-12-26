@@ -64,6 +64,28 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
+    [DataRow(FinePart.Rows)]
+    [DataRow(FinePart.RowsOnBlack)]
+    [DataRow(FinePart.CoveredRect)]
+    [DataRow(FinePart.Stripes)]
+    [DataRow(FinePart.StripesOfAGradient)]
+    [DataRow(FinePart.PixelsOfAnImage)]
+    public void FineParts_AreBlurredAsTheyAreDrawn(FinePart part)
+    {
+        using var target = new GpuTarget(FineParts.Size.Width, FineParts.Size.Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var (worst, text) = (0.0, "");
+        foreach (var deviation in FineParts.Deviations)
+        {
+            var picture = FineParts.CreatePicture(part, deviation);
+            var error = FineParts.GetError(Draw(target, renderer, recorder => recorder.Draw(picture)), part, deviation);
+            worst = Math.Max(worst, error);
+            text += string.Create(CultureInfo.InvariantCulture, $"Deviation {deviation}: {error / Step:F3} steps. ");
+        }
+        Assert.IsLessThan(Step, worst, text);
+    }
+
+    [TestMethod]
     public void ARoundedRect_HasTheShadowOfTheFormula()
     {
         using var target = new GpuTarget(Width, Height);
@@ -149,14 +171,15 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    [DataRow(BlendSpace.Linear, PixelFormat.R32_G32_B32_A32_Float)]
-    [DataRow(BlendSpace.EncodedSrgb, PixelFormat.R16_G16_B16_A16_UNorm)]
-    [DataRow(BlendSpace.EncodedSrgb, PixelFormat.R8_G8_B8_A8_UNorm)]
-    public void AMatrixAndAColor_ChangeTheFinishedLayer(BlendSpace space, PixelFormat format)
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear, PixelFormat.R32_G32_B32_A32_Float)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb, PixelFormat.R16_G16_B16_A16_UNorm)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb, PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear, PixelFormat.R32_G32_B32_A32_Float)]
+    public void AMatrixAndAColor_ChangeTheFinishedLayer(PainterKind kind, BlendSpace space, PixelFormat format)
     {
         // The content has all pixels of the target, once as it is, and once with a filter.
+        using var painter = new TestPainter(kind, Width, Height);
         using var target = new GpuTarget(Width, Height, format: format);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
         var random = new RandomNumbers(4);
         var (isEncoded, isClipped, has8Bits) = (space == BlendSpace.EncodedSrgb, format != PixelFormat.R32_G32_B32_A32_Float, format == PixelFormat.R8_G8_B8_A8_UNorm);
         for (var i = 0; i < 40; i++)
@@ -208,10 +231,10 @@ public sealed class LayerFilterRenderingTests
             {
                 PixelFormat.R8_G8_B8_A8_UNorm => [.. target.Draw<uint>(Render).Select(static pixel => new Vector4(pixel & 255, (pixel >> 8) & 255, (pixel >> 16) & 255, pixel >> 24) / 255)],
                 PixelFormat.R16_G16_B16_A16_UNorm => [.. target.Draw<ulong>(Render).Select(static pixel => new Vector4(pixel & 65535, (pixel >> 16) & 65535, (pixel >> 32) & 65535, pixel >> 48) / 65535)],
-                _ => target.Draw(Render),
+                _ => painter.Draw(recorder, options),
             };
 
-            void Render(CommandBuffer commands) => renderer.Render(commands, target.Framebuffer, recorder, options);
+            void Render(CommandBuffer commands) => painter.Renderer!.Render(commands, target.Framebuffer, recorder, options);
         }
 
         Vector4D Apply(ColorMatrix matrix, Vector4D pixel)
@@ -233,13 +256,14 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    public void AMaskByLuminance_ShowsWhatIsBelowItsBrightParts()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AMaskByLuminance_ShowsWhatIsBelowItsBrightParts(PainterKind kind)
     {
         // The example of the docs
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var below = Color.FromLinear(0.8f, 0.4f, 0.2f, 0.9f);
-        var pixels = Draw(target, renderer, recorder =>
+        var pixels = painter.Draw(recorder =>
         {
             using var group = recorder.Layer(new LayerOptions { IsSeamless = true });
             recorder.FillRect(new(0, 0, Width, Height), below);
@@ -289,17 +313,18 @@ public sealed class LayerFilterRenderingTests
     }
 
     [TestMethod]
-    [DataRow(BlendSpace.Linear)]
-    [DataRow(BlendSpace.EncodedSrgb)]
-    public void EachMode_MixesTheFinishedFilter(BlendSpace space)
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void EachMode_MixesTheFinishedFilter(PainterKind kind, BlendSpace space)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(9);
         foreach (var mode in Enum.GetValues<BlendMode>())
         {
             var (below, content) = (CreateContent(random), CreateContent(random));
-            var filter = new LayerOptions { Blur = random.NextInt(3) * 7, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), Color = (int)mode % 3 == 0 ? Colors.Orange : null };
+            var filter = new LayerOptions { Blur = random.NextInt(3) * (kind == PainterKind.Cpu ? 0 : 7) /* TODO: blur */, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), Color = (int)mode % 3 == 0 ? Colors.Orange : null };
 
             // One layer for both, or one for each. A step of a 16-bit float is more after the way back from sRGB.
             var error = space == BlendSpace.Linear ? 0.004 : 0.009;
@@ -320,7 +345,7 @@ public sealed class LayerFilterRenderingTests
                     using var layer = hasTwoLayers ? recorder.Layer(filter) : default;
                     recorder.Draw(content);
                 }
-                return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = space }));
+                return painter.Draw(recorder, new() { BlendSpace = space });
             }
         }
     }

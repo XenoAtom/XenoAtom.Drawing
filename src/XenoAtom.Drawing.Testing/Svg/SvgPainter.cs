@@ -23,6 +23,11 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             DrawChildren(node, space);
             return;
         }
+        if (node.IsPiece)
+        {
+            DrawContent(node, style, space);
+            return;
+        }
         var opacity = style.Get("opacity", 1.0, SvgText.TryParseShare);
         var mode = GetBlendMode(style);
         var (clip, mask) = (style.GetText("clip-path"), style.GetText("mask"));
@@ -76,7 +81,7 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
 
     private void DrawShape(SvgNode node, SvgStyle style, GeometryPath path, in Matrix3x2F64 matrix)
     {
-        if (style.GetWord("shape-rendering", "auto", "geometricPrecision", "optimizeSpeed", "crispEdges") is "optimizeSpeed" or "crispEdges")
+        if (style.GetWord(node.IsPiece ? "text-rendering" : "shape-rendering", "auto", "geometricPrecision", "optimizeLegibility", "optimizeSpeed", "crispEdges") is "optimizeSpeed" or "crispEdges")
         {
             throw new SvgNotSupportedException("shapes without smooth edges");
         }
@@ -92,11 +97,11 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         var fill = GetPaint(node, style, "fill", "black", out var pattern);
         if (pattern is not null)
         {
-            DrawPattern(pattern, node, path, GetRule(style, "fill-rule"), GetOpacity(style, "fill"), matrix);
+            DrawPattern(pattern, node, path, GetRule(node, style, "fill-rule"), GetOpacity(style, "fill"), matrix);
         }
         else if (fill is { } paint)
         {
-            recorder.Fill(path, GetRule(style, "fill-rule"), paint, matrix);
+            recorder.Fill(path, GetRule(node, style, "fill-rule"), paint, matrix);
         }
 
         var line = GetPaint(node, style, "stroke", "none", out pattern);
