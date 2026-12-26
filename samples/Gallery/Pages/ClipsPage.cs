@@ -66,8 +66,10 @@ internal sealed class ClipsPage : Page
             DrawPhoto(recorder, SampleImages.Beach, GetCell(6));
         }
 
+        // The stripes lie on the ground at the round corners. The layer lets the clip cut both once, so the ground does not shine through there.
         // The shadow of a pane would make it dark, because one can look through it
         using (recorder.Clip(new RoundedRectF64(GetCell(7), 14)))
+        using (recorder.Layer(new LayerOptions { IsCutOnce = true }))
         {
             recorder.FillRect(GetCell(7), Color.Parse("#ffd9a0"));
             for (var i = 0; i < 9; i++)
