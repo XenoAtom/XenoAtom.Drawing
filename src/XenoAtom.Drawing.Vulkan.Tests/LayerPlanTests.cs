@@ -181,6 +181,33 @@ public sealed class LayerPlanTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AColorMatrix_LeavesRoomForEveryPixelOfTheLargestTarget(bool isBackdrop)
+    {
+        // Without a device the builder has a limit of 4096. Neither a copy nor a matrix reads outside its input.
+        var view = new Rect32(0, 0, 4096, 8);
+        var recorder = new PictureRecorder();
+        if (isBackdrop)
+        {
+            recorder.FillRect(view, Colors.White);
+            recorder.DrawBackdrop((RectF64)view, new Backdrop { ColorMatrix = ColorMatrix.LuminanceToAlpha });
+        }
+        else
+        {
+            using var layer = recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.LuminanceToAlpha });
+            recorder.FillRect(view, Colors.White);
+        }
+        var builder = new FrameBuilder(new TileCache(new()));
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: true);
+        builder.Layers.Complete(builder.Draws.Count);
+        var pass = builder.Layers.Passes.ToArray().Single(pass => pass.Page is not null);
+        Assert.IsLessThanOrEqualTo(view.Width, pass.Page!.Size.Width);
+        var input = builder.GetInstances(pass, isBackdrop ? builder.Instances.AsSpan() : builder.Solids.AsSpan());
+        Assert.AreEqual(view.Width, input[0].Bounds.Width);
+    }
+
+    [TestMethod]
     public void ALayerThatIsLeftOut_DoesNotTakeTheOneAroundIt()
     {
         var recorder = new PictureRecorder();

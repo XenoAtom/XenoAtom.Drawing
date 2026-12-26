@@ -159,7 +159,7 @@ internal sealed partial class FrameBuilder
 
     private bool TryBeginStep(in FilterStep step, ref FilterPlace place)
     {
-        const int border = BlurPlan.Border;
+        var border = step.RepeatsEdge ? 0 : BlurPlan.Border; // Nothing is read beyond one that repeats its edge
         var pixels = step.Pixels;
         if (!Layers.TryBeginLayer(new(pixels.Width + 2 * border, pixels.Height + 2 * border), Draws.Count, isSeamless: false, out place.Page, out var topLeft))
         {
