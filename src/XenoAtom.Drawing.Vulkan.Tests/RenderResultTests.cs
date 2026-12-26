@@ -123,6 +123,12 @@ public sealed class RenderResultTests
         painter.Draw(static recorder => recorder.FillRect(s_view, Colors.White));
         Assert.AreEqual(default, painter.Result);
 
+        // Only a part of such an image can be valid. Here, each pixel of the copy also shows others, so nothing is drawn.
+        var slot = new ImageSlot(size);
+        slot.SetContent(image, new(0, 0, size.Width, 1));
+        painter.Draw(recorder => recorder.DrawImage(slot, new RectF64(0, 0, size.Width, size.Height)));
+        Assert.AreEqual(reduced, painter.Result);
+
         // Each side counts for itself, also if the image is turned, or drawn in parts of which some are empty.
         var turned = Matrix3x2F64.CreateRotation(Math.PI / 2, new(Height / 2, Height / 2));
         foreach (var (scaleX, scaleY, isReduced) in new[] { (1, 1, true), (0.5, 0.5, false), (1, 0.25, true), (0.25, 1, true), (0.5, 1, true) })
@@ -149,6 +155,12 @@ public sealed class RenderResultTests
         {
             painter.Draw(recorder => recorder.DrawImage(image, place, options, transform));
             Assert.AreEqual(isReduced ? reduced : default, painter.Result, $"{image.Size} in {place}, {transform}");
+
+            // A slot reports the same as its content.
+            var slot = new ImageSlot(image.Size);
+            slot.SetContent(image);
+            painter.Draw(recorder => recorder.DrawImage(slot, place, options, transform));
+            Assert.AreEqual(isReduced ? reduced : default, painter.Result, $"Slot, {image.Size} in {place}, {transform}");
         }
     }
 
@@ -237,9 +249,10 @@ public sealed class RenderResultTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AnImageWithoutMemory_ComesBack(bool knowsResult)
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void AnImageWithoutMemory_ComesBack(bool knowsResult, bool isInSlot)
     {
         var hasMemory = false;
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
@@ -257,7 +270,9 @@ public sealed class RenderResultTests
         var image = Bitmap.Create(new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(byte.MaxValue));
         var options = new RenderOptions { Background = Colors.Black };
         var recorder = new PictureRecorder();
-        recorder.DrawImage(image, s_view);
+        var slot = new ImageSlot(new(30, 20));
+        slot.SetContent(image);
+        recorder.DrawImage(isInSlot ? slot : image, s_view);
         var history = new RedrawHistory();
         history.Update(recorder, options);
         Assert.AreEqual((new RenderResult { OmittedBy = RenderLimitKinds.Memory }, 0), DrawFrame());

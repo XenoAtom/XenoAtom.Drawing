@@ -20,6 +20,17 @@ internal static class SampleImages
         ".##-----##.",
         "...#####...");
 
+    /// <summary>Gets the same cat with closed eyes.</summary>
+    public static Bitmap SleepyCat { get; } = CreatePixelArt(
+        "#.........#",
+        "##.......##",
+        "###########",
+        "###########",
+        "##o#####o##",
+        "####-n-####",
+        ".##-----##.",
+        "...#####...");
+
     private static Bitmap CreateLandscape(Size32 size) => Bitmap.Create(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, size, static (bytes, size) =>
     {
         var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bytes);

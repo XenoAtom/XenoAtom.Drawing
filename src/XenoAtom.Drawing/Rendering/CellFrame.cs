@@ -148,6 +148,9 @@ internal sealed partial class CellFrame
     private readonly CellShared _shared;
     private readonly PaintTable _paints;
 
+    // Counts how often the items were cleared, also within a frame
+    private int _clearCount;
+
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch;
     private CellFrameOptions _options;
@@ -358,6 +361,7 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
+        _clearCount++;
         (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         Items.Clear();
         Shapes.Clear();
@@ -417,6 +421,7 @@ internal sealed partial class CellFrame
             AddLimit(RenderLimitKinds.Shapes);
             return;
         }
+        var canHaveSlots = content.HasLiveImages;
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
@@ -428,6 +433,10 @@ internal sealed partial class CellFrame
             _commandsLeft--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
             if (clip == Nothing)
+            {
+                continue;
+            }
+            if (canHaveSlots && command.HasSource && TryAddSlot(content, command, matrix, clip))
             {
                 continue;
             }

@@ -15,6 +15,69 @@ internal sealed partial class CellFrame
     /// <summary>Gets the images that the paints show. <see cref="GpuImage.Texture"/> is the index of one.</summary>
     public ReadOnlySpan<ImagePyramid> Images => _images.AsSpan();
 
+    // Draws a command with a slot. Returns false if it has none, or if it is drawn as if the slot were an image.
+    [SkipLocalsInit]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryAddSlot(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
+    {
+        if (FrameSlots.GetImage(content, command) is not ImageSlot slot)
+        {
+            return false;
+        }
+        var shown = _shared.Images.Slots.Get(slot);
+        if (shown.IsCyclic && !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), GetView(clip)).IsEmpty)
+        {
+            AddLimit(RenderLimitKinds.Nesting);
+        }
+        if (command.Kind != PictureCommandKind.Image)
+        {
+            return !shown.IsWhole;
+        }
+        Span<double> numbers = stackalloc double[8];
+        if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var inner))
+        {
+            return true;
+        }
+        object image = shown.Image!;
+        var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
+        var innerContent = content with { Numbers = numbers, Objects = new(in image) };
+        if (shown.IsWhole)
+        {
+            AddImageShape(innerContent, inner, transform, clip);
+            return true;
+        }
+        var (levels, size, hasExtendedRange) = GetLevels(shown.Image!);
+        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, levels.Size);
+        if (!valid.IsEmpty)
+        {
+            var (first, clearCount) = (_paints.Paints.Length, _clearCount);
+            AddImageShape(innerContent, inner, transform, clip);
+            if (clearCount != _clearCount)
+            {
+                first = 0; // It hides all that was there, so the list began anew
+            }
+            ImagePaints.Cut(_paints.Paints[first..], innerContent, inner, new(Point32.Zero, levels.Size, levels.LevelCount, hasExtendedRange), valid);
+        }
+        return true;
+    }
+
+    // An image is a rectangle with a paint.
+    private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        if (transform.IsAxisAligned)
+        {
+            AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
+        }
+        else if (!IsFull)
+        {
+            AddShapeOrPath(content, command, transform, clip);
+        }
+        else
+        {
+            AddLimitOf(content, command, transform, clip);
+        }
+    }
+
     // Returns the index of the first paint of a command that has a source.
     private int AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
@@ -64,13 +127,7 @@ internal sealed partial class CellFrame
     // Finds the pixels of an image, and puts it into the list of the frame.
     private ImagePlace GetPlace(ImageSource source, out int index)
     {
-        var (levels, hasExtendedRange) = source switch
-        {
-            Bitmap bitmap => (bitmap.Levels, bitmap.HasExtendedRange),
-            WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.HasExtendedRange),
-            { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.HasExtendedRange),
-            _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
-        };
+        var (levels, _, hasExtendedRange) = GetLevels(source is ImageSlot slot ? _shared.Images.Slots.Get(slot).Image! : source);
         index = _images.Count - 1;
         if (index < 0 || _images[index] != levels)
         {
@@ -79,4 +136,13 @@ internal sealed partial class CellFrame
         }
         return new(Point32.Zero, levels.Size, levels.LevelCount, hasExtendedRange);
     }
+
+    // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
+    private (ImagePyramid Levels, Size32 Size, bool HasExtendedRange) GetLevels(ImageSource source) => source switch
+    {
+        Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.HasExtendedRange),
+        WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.HasExtendedRange),
+        { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.HasExtendedRange),
+        _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
+    };
 }

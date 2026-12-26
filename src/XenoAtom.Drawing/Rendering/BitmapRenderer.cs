@@ -139,7 +139,7 @@ public sealed class BitmapRenderer
     public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return Render(target, picture.Content, options);
+        return Render(target, picture.Content, options, options.GetSlots(picture));
     }
 
     /// <summary>Draws a picture over pixels that belong to somebody else.</summary>
@@ -167,7 +167,7 @@ public sealed class BitmapRenderer
     public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        return Render(target, picture.Content, options);
+        return Render(target, picture.Content, options, options.GetSlots(picture));
     }
 
     /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
@@ -193,7 +193,7 @@ public sealed class BitmapRenderer
     public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        return Render(target, recorder.Content, options);
+        return Render(target, recorder.Content, options, options.GetSlots(recorder));
     }
 
     /// <summary>Draws what is in a recorder over pixels that belong to somebody else.</summary>
@@ -221,10 +221,10 @@ public sealed class BitmapRenderer
     public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        return Render(target, recorder.Content, options);
+        return Render(target, recorder.Content, options, options.GetSlots(recorder));
     }
 
-    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options)
+    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
     {
         ArgumentNullException.ThrowIfNull(target);
         var all = new Rect32(Point32.Zero, target.Size);
@@ -234,9 +234,9 @@ public sealed class BitmapRenderer
             return default;
         }
         var extent = FrameClock.GetExtent(area, all.Size);
-        _shared.Begin(content, extent);
         try
         {
+            _shared.Begin(content, extent, slots);
             var pixels = GetBounds(area);
             if (area.Count > 1)
             {
@@ -268,7 +268,7 @@ public sealed class BitmapRenderer
         }
     }
 
-    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options)
+    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
     {
         if (target.Size.Width <= 0)
         {
@@ -281,9 +281,9 @@ public sealed class BitmapRenderer
             return default;
         }
         var extent = FrameClock.GetExtent(area, all.Size);
-        _shared.Begin(content, extent);
         try
         {
+            _shared.Begin(content, extent, slots);
             Draw(content, all, area, target, options);
             return _renderer.Result.Add(content.Effects);
         }
@@ -297,6 +297,7 @@ public sealed class BitmapRenderer
     {
         _renderer.Frame.Clear();
         _renderer.Result = default;
+        _shared.Images.EndFrame();
         if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {
             Trim();
@@ -348,14 +349,14 @@ public sealed class BitmapRenderer
     private static bool IsEncoded(in RenderOptions options) => options.BlendSpace == BlendSpace.EncodedSrgb;
 
     /// <summary>Draws a picture into a new bitmap.</summary>
-    internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options, out RenderResult result)
+    internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var size = new Size32(width, height);
         var pixels = new byte[BitmapMemory.GetLength(size, format, BitmapAlpha.Straight)];
-        result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) });
+        result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) }, slots);
         return Bitmap.FromArray(pixels, size, format, PixelKernels.IsOpaque8(pixels) ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
     }
 }

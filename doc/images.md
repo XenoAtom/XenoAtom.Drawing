@@ -12,6 +12,7 @@ photo.Save("photo.png"); // the extension chooses the format
 | :--- | :--- |
 | `Bitmap` | Pixels that never change. All threads can use it, and there is nothing to dispose |
 | `WritableBitmap` | [Pixels that change](#pixels-that-change): a video, a plot, or what a program paints itself |
+| `ImageSlot` | [An image whose content is replaced](#images-that-are-replaced): one that is still loading, or an animation |
 | `TextureImage` | [A texture on the GPU](vulkan.md#textures-of-the-application), such as a 3D view |
 
 **Keep the `Bitmap` that you draw again.** A renderer copies its pixels to the GPU once, and finds them by the object. [Image files](image-files.md) has more about loading and saving: thumbnails, animations, limits, color profiles and other formats.
@@ -204,5 +205,50 @@ using (var reader = plot.LockRead())
     {
         ReadOnlySpan<byte> row = reader.GetRow(y); // all pixels of the row, also the ones beside the area
     }
+}
+```
+
+## Images that are replaced
+
+An `ImageSlot` is an image that gets its content later, and as often as you want. The picture that draws it is recorded once:
+
+```csharp
+var slot = new ImageSlot(new Size32(4000, 3000)); // the size of the photo
+recorder.DrawImage(slot, new RectF64(0, 0, 400, 300)); // draws nothing yet
+
+slot.SetContent(thumbnail);
+slot.SetContent(photo); // later, when it is there
+```
+
+- **Its size never changes.** The picture sees only this size, for example in `Source` and in a pattern. A content with another size is stretched to it.
+- **Every image can be the content:** a `Bitmap`, a `WritableBitmap`, a texture, or another slot. `null` draws nothing, and so does a slot that contains itself. The [`RenderResult`](rendering.md#when-something-is-missing) then has `Nesting`.
+- **Any thread can call `SetContent`.** A renderer reads each slot once for a frame, so a frame never shows two contents.
+- **A [`RedrawHistory`](redraw.md) finds the pixels that change.** If another thread sets the content, see [Images that another thread replaces](redraw.md#images-that-another-thread-replaces).
+
+### Showing an image while it arrives
+
+A [`BitmapDecoder`](image-files.md#files-that-arrive-in-parts) says which pixels it already has. The slot shows only these:
+
+```csharp
+BitmapDecodeResult result = decoder.Decode(0, target);
+slot.SetContent(target, result.Available);
+```
+
+What is outside of this area has no effect. It is not mixed into the pixels at the border, and not into the smaller copies for `LinearMipmap`.
+
+**A pattern and an image in nine parts need all pixels,** and draw nothing before. To show them while they arrive, use a bitmap with an alpha, which is transparent where nothing was decoded, and leave the area out: `slot.SetContent(target)`.
+
+### Showing an animation
+
+Decode the frames into two bitmaps in turns, and give the slot the one that is ready. So another thread can decode the next frame while a renderer reads this one:
+
+```csharp
+WritableBitmap[] targets = [decoder.CreateTarget(), decoder.CreateTarget()];
+
+// When it is time for a frame
+void ShowFrame(int frame)
+{
+    decoder.Decode(frame, targets[frame % 2]);
+    slot.SetContent(targets[frame % 2]);
 }
 ```

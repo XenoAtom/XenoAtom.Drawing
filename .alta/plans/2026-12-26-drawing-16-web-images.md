@@ -67,7 +67,7 @@ public sealed class ImageSlot : ImageSource
 
 ## Steps
 
-- [ ] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
+- [x] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
 - [ ] **Which images a frame used**, and how large, if an option asks for it. An engine decodes only those.
 - [x] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
 - [x] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
@@ -111,6 +111,12 @@ public sealed class ImageSlot : ImageSource
 | The tables of a profile become one grid from its channels to sRGB: 33 to 65 points a side for RGB, 17 to 23 for CMYK. The last four grids are kept | A color takes 16 to 22 ns, whatever the profile has. A grid takes 12 to 21 ms, once |
 | If a profile has tables and a matrix, the tables count. The black point is not moved | The tables are the more exact ones. Skia, which Chrome uses, does not move it either |
 | Between the points, the grid is not exact where a color is nearly 0 in sRGB, because the curve is the steepest there. Beside lcms2 with its exact way, a CMYK profile of macOS differs by 0.19 of 255 in the mean, and 0.2 % of the colors by more than 2 | The grids of lcms2 itself, its default, differ by 0.21, and 0.8 % |
+| A frame reads each slot once, into a table that the renderer and `RedrawHistory` share. With `RenderOptions.History`, `Render` takes the table of the last `Update` | A frame never shows two contents, also when another thread replaces one between the two calls |
+| The number of a slot only grows after somebody has read it, and each reader keeps the numbers that it has seen. The slot keeps no list of its changes | It need not know its readers. One that has missed a change draws the whole slot again |
+| The content is asked when the lock of the slot is free again | Two threads that begin at two slots with each other inside would wait for ever |
+| A slot that contains itself draws nothing and counts as changed in each frame | Any other slot of the cycle can have ended it |
+| A changed pixel at the border of an image also changes what a `Source` outside of the image shows, and one in a smaller copy changes all pixels that this copy gives. `RedrawHistory` missed both, also for a `WritableBitmap` | The review found it with random scenes |
+| A usual image gets its paint as before. Only a slot with a part of its content changes the finished one | The other way cost the scene with the most images 0.26 % more instructions, this one 0.09 % |
 
 ## Times
 
@@ -131,6 +137,8 @@ GIF and APNG did not change these times. An animation of 640 × 360 pixels, whos
 | :--- | ---: | ---: | ---: |
 | A view that moves over a photo | 2.56 to 2.66 | 2.78 to 2.80 | 10.98 to 11.06 |
 | A window of which a small part changes | 0.36 | 0.23 | 0.46 |
+
+The APNG of the photo has 2.1 MB for what the GIF has in 0.3 MB. Inflating it takes 9.3 of the 11 ms, and the filters take most of the rest.
 
 A decoder of a GIF allocates 35 KB, and one of an APNG 3 KB.
 

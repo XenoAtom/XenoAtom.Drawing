@@ -10,6 +10,9 @@ internal sealed class AnimationPage : Page
     private readonly LinearGradient _night = new(new(0, 0), new(0, Height), Color.Parse("#171c3f"), Color.Parse("#3b2a5e"));
     private readonly Stroke _dashes = new(5) { Dashes = [22, 14], Cap = LineCap.Round };
 
+    // The page draws this image in each frame, and only its content changes
+    private readonly ImageSlot _cat = new(SampleImages.Cat.Size);
+
     public override bool IsAnimated => true;
 
     public override Color Background { get; } = Color.Parse("#171c3f");
@@ -40,9 +43,11 @@ internal sealed class AnimationPage : Page
         recorder.Stroke(_track, _dashes with { DashOffset = -seconds * 60 }, Colors.DeepSkyBlue, left);
         recorder.FillEllipse(RectF64.FromSize(-22, -22, 44, 44), Colors.DeepSkyBlue.WithAlpha(0.55 + 0.4 * Math.Sin(seconds * 4)), left);
 
-        // Three moons around a planet
+        // Three moons around a planet with a cat that blinks
         PointF64 center = new(660, 184);
         recorder.FillEllipse(RectF64.FromSize(center.X - 26, center.Y - 26, 52, 52), Colors.Orange);
+        _cat.SetContent(seconds % 2.6 < 0.2 ? SampleImages.SleepyCat : SampleImages.Cat);
+        recorder.DrawImage(_cat, RectF64.FromSize(center.X - 16.5, center.Y - 12, 33, 24), new ImageOptions { Filter = ImageFilter.Nearest });
         for (var i = 0; i < 3; i++)
         {
             var radius = 46 + i * 20;

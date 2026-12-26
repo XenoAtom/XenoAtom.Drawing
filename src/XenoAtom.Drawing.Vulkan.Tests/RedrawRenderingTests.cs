@@ -16,6 +16,8 @@ public sealed class RedrawRenderingTests
     [DataRow(RandomSceneParts.LongPaths | RandomSceneParts.Clips | RandomSceneParts.Pictures, 12, false)]
     [DataRow(RandomSceneParts.Text | RandomSceneParts.Pictures, 12, false)]
     [DataRow(RandomSceneParts.Images | RandomSceneParts.Pictures, 12, true)]
+    [DataRow(RandomSceneParts.Images | RandomSceneParts.Slots | RandomSceneParts.Pictures, 12, true)]
+    [DataRow(RandomSceneParts.Images | RandomSceneParts.Slots | RandomSceneParts.Layers | RandomSceneParts.Clips | RandomSceneParts.Filters, 8, false)]
     [DataRow(RandomSceneParts.Clips | RandomSceneParts.Shadows, 12, false)]
     [DataRow(RandomSceneParts.Layers | RandomSceneParts.Seamless, 10, true)]
     [DataRow(RandomSceneParts.Modes, 8, false)]
