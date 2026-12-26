@@ -397,6 +397,15 @@ internal sealed partial class CellFrame
     // Says that something is not drawn. In a layer that has no place itself, or that is not in the view, nothing is missing.
     private void AddLimit(RenderLimitKinds kind) => _itemLimits |= _isLeftOut ? RenderLimitKinds.None : kind;
 
+    // Says what is missing in something that was drawn before this frame, and that it shows.
+    private void AddLimits(RenderResult result)
+    {
+        if (!_isLeftOut)
+        {
+            (_itemLimits, _reducedBy) = (_itemLimits | result.OmittedBy, _reducedBy | result.ReducedBy);
+        }
+    }
+
     // Whether a shape without a place needs a look, because it is the first one that is missing if it can be seen. A picture can have millions after it.
     private bool IsFirstWithoutPlace => _isLimited && !_isLeftOut && (_itemLimits & RenderLimitKinds.Shapes) == 0;
 

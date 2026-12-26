@@ -45,14 +45,19 @@ internal sealed partial class FrameBuilder
         {
             return false;
         }
-        if (source is not ImageSlot slot)
+        if (!source.IsSlot)
         {
-            return LacksMemory(source);
+            return source is PictureImage picture && !HasPixels(picture, content, command, matrix, clip) || LacksMemory(source);
         }
+        var slot = source;
         var shown = Slots.Get(slot);
         if (shown.IsCyclic && !IsOutside(content.GetBoundsInPixels(command, matrix), clip))
         {
             AddLimit(RenderLimitKinds.Nesting);
+        }
+        if (shown.Image is PictureImage inPicture && !HasPixels(inPicture, content, command, matrix, clip))
+        {
+            return true;
         }
         if (command.Kind != PictureCommandKind.Image)
         {
@@ -76,19 +81,55 @@ internal sealed partial class FrameBuilder
             return true;
         }
         var place = GetImage(slot).GetPlace();
-        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, GetDrawable(slot).Size, place.Size);
+        var drawable = GetDrawable(slot);
+        var size = drawable is PictureImage { PixelSize: var pixelSize } ? pixelSize : drawable.Size;
+        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, place.Size);
         if (!valid.IsEmpty)
         {
             var first = Paints.Paints.Length;
             AddImageShape(innerContent, inner, transform, clip);
             ImagePaints.Cut(Paints.Paints[first..], innerContent, inner, place, valid);
         }
-        else if (place.Size != GetDrawable(slot).Size)
+        else if (place.Size != drawable.Size)
         {
             // The image is larger than a texture, and no pixel of its smaller copy only covers valid ones.
             _reducedBy |= RenderLimitKinds.ImageSize;
         }
         return true;
+    }
+
+    // Whether a picture image can be drawn here. If something is missing in it, the frame says so too.
+    private bool HasPixels(PictureImage image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
+    {
+        if (IsOutside(content.GetBoundsInPixels(command, matrix), clip))
+        {
+            return false; // Then it may have no pixels
+        }
+        if (Slots.GetInfo(image).IsCyclic)
+        {
+            AddLimit(RenderLimitKinds.Nesting);
+            return false;
+        }
+        if (GetState(image) is not { } state)
+        {
+            return false;
+        }
+        (_omittedBy, _reducedBy) = (_omittedBy | state.Result.OmittedBy, _reducedBy | state.Result.ReducedBy);
+        return state.HasPixels;
+    }
+
+    // What is known of the pixels of a picture image, or null if this frame does not need it.
+    private PictureImageState? GetState(PictureImage image) => _images.FindPicture(image) is >= 0 and var index ? _images[index].State : null;
+
+    // Whether an image has no pixels in some places: a slot without a content, or with a part of one, or a picture that is not drawn.
+    private bool HasHoles(ImageSource image)
+    {
+        if (image.IsSlot)
+        {
+            var shown = Slots.Get(image);
+            return !shown.IsWhole || HasHoles(shown.Image!);
+        }
+        return image is PictureImage picture && GetState(picture) is not { HasPixels: true };
     }
 
     // When rebuilding after an upload failure, only use images that were prepared in this frame.
@@ -157,15 +198,20 @@ internal sealed partial class FrameBuilder
         Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
         WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
+        PictureImage picture => _images.GetPicture(picture),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     }];
 
     // What a slot shows, and what stands for an image that this device cannot read.
     private ImageSource GetDrawable(ImageSource source)
     {
-        if (source is ImageSlot slot)
+        if (source is Bitmap)
         {
-            source = Slots.Get(slot).Image!;
+            return source; // Most images
+        }
+        if (source.IsSlot)
+        {
+            source = Slots.Get(source).Image!;
         }
         if (source is TextureImage texture && (texture.IsDisposed || texture.Texture.Device != _device))
         {

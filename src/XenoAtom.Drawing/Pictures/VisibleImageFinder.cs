@@ -1,0 +1,87 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Finds the images that a frame can show and whose pixels can change, or are not there yet: the ones with <see cref="ImageSource.IsLive"/>.</summary>
+/// <remarks>
+/// It uses the bounds of clips and shapes, so it can also find an image that lies just beside the pixels that are visible, but it never misses one. It has no
+/// state and allocates nothing, so a visitor can begin another search. <see cref="LiveImageFinder"/> finds the images that nobody can see too.
+/// </remarks>
+internal static class VisibleImageFinder
+{
+    /// <summary>How many commands a frame looks at, at most. Pictures can draw each other, so a small picture can have a huge number of them.</summary>
+    public const int MaxVisits = 1 << 20;
+
+    // As in BackdropArea: a thread can have too little stack.
+    private const int MaxDepth = 128;
+
+    /// <summary>Gives the images to a visitor, in the order in which they are drawn. The same one can come several times.</summary>
+    /// <param name="content">What is drawn. What it draws of a picture image is this image, and not the ones in it.</param>
+    /// <param name="matrix">Moves it to pixels.</param>
+    /// <param name="visible">The pixels that can be seen.</param>
+    /// <param name="visitor">What gets the images.</param>
+    /// <param name="visitsLeft">How many commands it may still look at, which begins with <see cref="MaxVisits"/>.</param>
+    /// <returns><c>false</c> if this takes too long, or if the thread has too little stack. Then the visitor did not get all of them.</returns>
+    public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, ref int visitsLeft)
+        => TryFind(content, matrix, visible, visitor, 0, ref visitsLeft);
+
+    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, int depth, ref int visitsLeft)
+    {
+        if (!content.HasLiveImages || visible.IsEmpty)
+        {
+            return true;
+        }
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return false;
+        }
+        foreach (ref readonly var command in content.Commands)
+        {
+            if (--visitsLeft < 0)
+            {
+                return false;
+            }
+            if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer)
+            {
+                var transform = content.GetTransform(command.Transform) * matrix;
+                var inner = content.GetVisible(command, matrix, visible);
+                var isComplete = command.Kind == PictureCommandKind.Picture
+                    ? TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, depth + 1, ref visitsLeft)
+                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content.GetLayer(command), transform, inner), visitor, depth + 1, ref visitsLeft);
+                if (!isComplete)
+                {
+                    return false;
+                }
+            }
+            else if (LiveImageFinder.GetImage(content, command) is { } image
+                && !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), content.GetVisible(command, matrix, visible)).IsEmpty)
+            {
+                visitor.Visit(image, content, command, matrix);
+            }
+        }
+        return true;
+    }
+
+    // The blur of a layer brings the colors of what is beside the visible pixels into them.
+    private static RectF64 GetVisibleInLayer(in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
+    {
+        var pixels = RectF64.Intersect(visible, transform.TransformBounds(layer.OuterBounds).Inflate(1));
+        SizeF64 reach = layer.Style.Filter.GetReach(transform);
+        return pixels.IsEmpty ? default : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
+    }
+}
+
+/// <summary>Gets the images that <see cref="VisibleImageFinder"/> finds.</summary>
+internal interface IVisibleImageVisitor
+{
+    /// <summary>Does something with an image that can be visible.</summary>
+    /// <param name="image">The image. It can be a slot.</param>
+    /// <param name="content">The picture or the layer that draws it.</param>
+    /// <param name="command">The command that draws it, as an image or in a pattern.</param>
+    /// <param name="matrix">Moves the picture to pixels. The command can have a matrix of its own before it.</param>
+    void Visit(ImageSource image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix);
+}

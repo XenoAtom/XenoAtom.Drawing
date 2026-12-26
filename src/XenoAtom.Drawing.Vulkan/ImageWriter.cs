@@ -122,10 +122,7 @@ internal sealed class ImageWriter : IDisposable
     public Batch Begin(ImageTexture texture, int length)
     {
         Debug.Assert(length <= MaxLength);
-        foreach (var pass in _passes)
-        {
-            pass.Clear();
-        }
+        BeginLevels();
         _commands.Begin(CommandBufferBeginFlags.OneTime);
         try
         {
@@ -138,8 +135,64 @@ internal sealed class ImageWriter : IDisposable
         }
     }
 
+    /// <summary>Starts to make levels in the commands of somebody else: after this call, <see cref="AddLevels"/> for each image, and then <see cref="DrawLevels"/>.</summary>
+    public void BeginLevels()
+    {
+        foreach (var pass in _passes)
+        {
+            pass.Clear();
+        }
+    }
+
+    /// <summary>Makes the smaller levels of an image, after all pixels of the largest one are written.</summary>
+    /// <param name="size">The size of the image.</param>
+    /// <param name="area">The pixels that have changed. The others of the smaller levels stay.</param>
+    /// <param name="place">Where the first pixel of the image is in the texture. It can be divided by 2 for each level.</param>
+    /// <param name="levels">The number of levels of the image, with the largest one.</param>
+    public void AddLevels(Size32 size, Rect32 area, Point32 place, int levels)
+    {
+        for (var level = 1; level < levels; level++)
+        {
+            var next = GetNextSize(size);
+            area = GetNextArea(area, size, next);
+            GetPass(level).Add(new()
+            {
+                Area = GpuImage.Pack(area.Left, area.Top),
+                AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
+                Place = GpuImage.Pack(place.X >> level, place.Y >> level),
+                SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
+                SourceSize = GpuImage.Pack(size.Width, size.Height),
+            }, area.Size);
+            size = next;
+        }
+    }
+
+    /// <summary>Records the work of all calls of <see cref="AddLevels"/>.</summary>
+    /// <param name="commands">Where to record it.</param>
+    /// <param name="texture">The texture with the images.</param>
+    public void DrawLevels(CommandBuffer commands, ImageTexture texture)
+    {
+        for (var level = 1; level < texture.Levels; level++)
+        {
+            Dispatch(commands, level, texture, texture.GetSource(level - 1));
+        }
+    }
+
     /// <inheritdoc />
     public void Dispose() => _objects.Dispose();
+
+    private static Size32 GetNextSize(Size32 size) => new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
+
+    // The pixels of the next level that cover a part of the area.
+    private static Rect32 GetNextArea(Rect32 area, Size32 size, Size32 next)
+    {
+        return new(Floor(area.Left, size.Width, next.Width), Floor(area.Top, size.Height, next.Height),
+            Ceiling(area.Right, size.Width, next.Width), Ceiling(area.Bottom, size.Height, next.Height));
+
+        static int Floor(int value, int size, int next) => (int)((long)value * next / size);
+
+        static int Ceiling(int value, int size, int next) => (int)(((long)value * next + size - 1) / size);
+    }
 
     // The shaders read numbers with 32 bits, so each row begins with one.
     private static int GetStride(BitmapFormat format, int width) => (width * format.BytesPerPixel + 3) & ~3;
@@ -153,7 +206,7 @@ internal sealed class ImageWriter : IDisposable
         return _passes[level];
     }
 
-    private void Dispatch(int level, ImageTexture texture, BindableResource source)
+    private void Dispatch(CommandBuffer commands, int level, ImageTexture texture, BindableResource source)
     {
         var pass = GetPass(level);
         if (pass.Blocks.Count == 0)
@@ -161,13 +214,13 @@ internal sealed class ImageWriter : IDisposable
             return;
         }
 
-        _commands.SetPipeline(_pipelines[(level == 0 ? 0 : 2) + (texture.IsFloat ? 1 : 0)]);
-        var jobs = _commands.WriteTransient<GpuImageJob>(pass.Jobs.AsSpan());
+        commands.SetPipeline(_pipelines[(level == 0 ? 0 : 2) + (texture.IsFloat ? 1 : 0)]);
+        var jobs = commands.WriteTransient<GpuImageJob>(pass.Jobs.AsSpan());
         for (ReadOnlySpan<GpuImageBlock> blocks = pass.Blocks.AsSpan(); !blocks.IsEmpty; blocks = blocks[Math.Min(blocks.Length, MaxBlocksPerDispatch)..])
         {
             var part = blocks[..Math.Min(blocks.Length, MaxBlocksPerDispatch)];
-            _commands.SetComputeResources(0, jobs, _commands.WriteTransient(part), texture.GetTarget(level), source);
-            _commands.Dispatch((uint)part.Length, 2, 1);
+            commands.SetComputeResources(0, jobs, commands.WriteTransient(part), texture.GetTarget(level), source);
+            commands.Dispatch((uint)part.Length, 2, 1);
         }
     }
 
@@ -255,37 +308,15 @@ internal sealed class ImageWriter : IDisposable
             _length += target.Length;
         }
 
-        /// <summary>Makes the smaller levels of an image, after all pixels of the batch are written.</summary>
-        /// <param name="size">The size of the image.</param>
-        /// <param name="area">The pixels that have changed. The others of the smaller levels stay.</param>
-        /// <param name="place">Where the first pixel of the image is in the texture. It can be divided by 2 for each level.</param>
-        /// <param name="levels">The number of levels of the image, with the largest one.</param>
-        public readonly void AddLevels(Size32 size, Rect32 area, Point32 place, int levels)
-        {
-            for (var level = 1; level < levels; level++)
-            {
-                var next = GetNextSize(size);
-                area = GetNextArea(area, size, next);
-                _writer.GetPass(level).Add(new()
-                {
-                    Area = GpuImage.Pack(area.Left, area.Top),
-                    AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
-                    Place = GpuImage.Pack(place.X >> level, place.Y >> level),
-                    SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
-                    SourceSize = GpuImage.Pack(size.Width, size.Height),
-                }, area.Size);
-                size = next;
-            }
-        }
+        /// <inheritdoc cref="ImageWriter.AddLevels" />
+        public readonly void AddLevels(Size32 size, Rect32 area, Point32 place, int levels) => _writer.AddLevels(size, area, place, levels);
 
         /// <summary>Lets the GPU do the work, before all commands that are submitted later.</summary>
         public void Submit()
         {
             var commands = _writer._commands;
-            for (var level = 0; level < _texture.Levels; level++)
-            {
-                _writer.Dispatch(level, _texture, level == 0 ? _buffer : _texture.GetSource(level - 1));
-            }
+            _writer.Dispatch(commands, 0, _texture, _buffer);
+            _writer.DrawLevels(commands, _texture);
             commands.End();
             _texture.Readers.Add(commands.CurrentRecording);
             _writer._device.Submit(commands);
@@ -299,19 +330,6 @@ internal sealed class ImageWriter : IDisposable
                 _isDone = true;
                 _writer._commands.Reset();
             }
-        }
-
-        private static Size32 GetNextSize(Size32 size) => new(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-
-        // The pixels of the next level that cover a part of the area.
-        private static Rect32 GetNextArea(Rect32 area, Size32 size, Size32 next)
-        {
-            return new(Floor(area.Left, size.Width, next.Width), Floor(area.Top, size.Height, next.Height),
-                Ceiling(area.Right, size.Width, next.Width), Ceiling(area.Bottom, size.Height, next.Height));
-
-            static int Floor(int value, int size, int next) => (int)((long)value * next / size);
-
-            static int Ceiling(int value, int size, int next) => (int)(((long)value * next + size - 1) / size);
         }
     }
 }
