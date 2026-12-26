@@ -211,6 +211,17 @@ internal sealed class TileBatch : SharedWork
         };
     }
 
+    /// <summary>Gets how much of some pixels a shape covers, before <see cref="Run"/>. Its tiles are made for this alone.</summary>
+    /// <param name="index">What <c>Add</c> returned.</param>
+    /// <param name="pixels">The pixels, in place of the view of the shape.</param>
+    /// <returns>Whether the shape covers all cells of these pixels, or none. It is null for a part of them, and if there are too many tiles or edges.</returns>
+    public bool? GetCover(int index, Rect32 pixels)
+    {
+        var job = _jobs[index];
+        job.View = pixels;
+        return _workers[0].GetCover(job); // The one of the calling thread
+    }
+
     /// <summary>Forgets all shapes and their tiles.</summary>
     public void Clear()
     {
@@ -356,6 +367,26 @@ internal sealed class TileBatch : SharedWork
             }
             spans[first..end].CopyTo(spans);
             Tiles.Spans.UnsafeSetCount(job.FirstSpan + end - first);
+        }
+
+        public bool? GetCover(in Job job)
+        {
+            var (tileCount, spanCount, edgeCount) = (Tiles.Tiles.Count, Tiles.Spans.Count, Tiles.Edges.Count);
+            bool? isCovered = null;
+            if (MakeTiles(job, out _) && Tiles.Tiles.Count == tileCount)
+            {
+                var covered = 0L;
+                foreach (var span in Tiles.Spans.AsSpan()[spanCount..])
+                {
+                    covered += span.Width;
+                }
+                var cells = CellFrame.GetCellIndices(job.View);
+                isCovered = covered == 0 ? false : covered == (long)cells.Width * cells.Height ? true : null;
+            }
+            Tiles.Tiles.UnsafeSetCount(tileCount);
+            Tiles.Spans.UnsafeSetCount(spanCount);
+            Tiles.Edges.UnsafeSetCount(edgeCount);
+            return isCovered;
         }
 
         private bool MakeTiles(in Job job, out Point32 origin)
