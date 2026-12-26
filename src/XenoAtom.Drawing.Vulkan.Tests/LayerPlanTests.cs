@@ -112,7 +112,9 @@ public sealed class LayerPlanTests
         {
             Assert.IsTrue(plan.TryBeginLayer(new(1, 1), i, isSeamless: false, out _, out _));
         }
+        Assert.AreEqual(RenderLimitKinds.None, plan.OmittedBy);
         Assert.IsFalse(plan.TryBeginLayer(new(1, 1), 100, isSeamless: false, out _, out _));
+        Assert.AreEqual(RenderLimitKinds.Nesting, plan.OmittedBy);
         for (var i = 0; i < LayerPlan.MaxDepth; i++)
         {
             plan.EndLayer(101 + i);
@@ -127,10 +129,12 @@ public sealed class LayerPlanTests
             plan.EndLayer(count + 1);
         }
         Assert.AreEqual(64, count);
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, plan.OmittedBy);
         plan.Complete(count + 1);
 
         // The next frame starts again.
         plan.Begin(s_target);
+        Assert.AreEqual(RenderLimitKinds.None, plan.OmittedBy);
         Assert.IsTrue(plan.TryBeginLayer(s_target, 0, isSeamless: false, out _, out _));
         plan.EndLayer(1);
         plan.Complete(2);
@@ -294,7 +298,9 @@ public sealed class LayerPlanTests
 
         void Check(int expectedPasses)
         {
+            Assert.AreEqual(RenderLimitKinds.None, plan.OmittedBy);
             Assert.IsFalse(plan.TryInterrupt(0, draw));
+            Assert.AreEqual(RenderLimitKinds.Blending, plan.OmittedBy);
             plan.Complete(draw);
             Assert.AreEqual(expectedPasses, plan.Passes.Length);
         }

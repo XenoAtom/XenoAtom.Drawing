@@ -48,6 +48,9 @@ internal sealed class TestPainter : IDisposable
     /// <summary>Gets how much a number between 0 and 1 is rounded on its way into the result.</summary>
     public double Error => _target is null ? 1.0 / 4096 : 0;
 
+    /// <summary>Gets what the renderer said about the last picture.</summary>
+    public RenderResult Result { get; private set; }
+
     /// <summary>Draws a picture on nothing, or on a color.</summary>
     public Vector4[] Draw(Action<PictureRecorder> draw, RenderOptions options = default)
     {
@@ -61,7 +64,7 @@ internal sealed class TestPainter : IDisposable
     {
         if (_target is not null)
         {
-            return _target.Draw(commands => _renderer!.Render(commands, _target.Framebuffer, recorder, options), new(ground.X, ground.Y, ground.Z, ground.W));
+            return _target.Draw(commands => Result = _renderer!.Render(commands, _target.Framebuffer, recorder, options), new(ground.X, ground.Y, ground.Z, ground.W));
         }
         for (var i = 0; i < _pixels.Length; i++)
         {
@@ -90,7 +93,7 @@ internal sealed class TestPainter : IDisposable
     }
 
     private void Render(PictureRecorder recorder, RenderOptions options)
-        => _bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), recorder, options);
+        => Result = _bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), recorder, options);
 
     public void Dispose()
     {

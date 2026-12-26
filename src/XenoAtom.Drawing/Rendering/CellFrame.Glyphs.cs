@@ -73,6 +73,7 @@ internal sealed partial class CellFrame
     {
         if (_commandsLeft == 0)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return false;
         }
         _commandsLeft--;
@@ -111,15 +112,18 @@ internal sealed partial class CellFrame
             }
             position = SmallGlyphs.RoundPosition(position, matrix);
             var fraction = SmallGlyphs.GetFraction(position, out var pixel);
-            var index = seen.Contains(position) && !_isLeftOut
-                ? Glyphs.GetIndex(strike ??= Glyphs.GetStrike(source, matrix, look), source, glyphs[i], fraction, matrix, look)
-                : -1;
+            var isSeen = seen.Contains(position) && !_isLeftOut;
+            var index = isSeen ? Glyphs.GetIndex(strike ??= Glyphs.GetStrike(source, matrix, look), source, glyphs[i], fraction, matrix, look) : -1;
             if (index < 0)
             {
                 // It is in another part of the frame, or there is no place for it. The commands of a picture still count.
                 if (_shared.Paintings.IsPainting(source, glyphs[i]))
                 {
                     AddPainting(source, glyphs[i], textColor, matrix, position + origin, clip);
+                }
+                else if (isSeen)
+                {
+                    AddLimit(RenderLimitKinds.Shapes);
                 }
                 continue;
             }
@@ -138,7 +142,7 @@ internal sealed partial class CellFrame
 
             int left = pixel.X + image.Left + origin.Width, top = pixel.Y + image.Top + origin.Height;
             var pixels = Rect32.Intersect(Rect32.FromSize(left, top, image.Width, image.Height), visible);
-            if (IsFull || !pixels.IntersectsWith(_view))
+            if (!pixels.IntersectsWith(_view) || !HasPlace())
             {
                 continue;
             }
@@ -159,6 +163,10 @@ internal sealed partial class CellFrame
             {
                 GlyphPlaces.Add(new(index, left, top));
                 AddItem(text with { HasSubpixels = image.PartCount > 1 }, CellItemKind.Glyph, GlyphPlaces.Count - 1, pixels, clip);
+            }
+            else
+            {
+                AddLimit(RenderLimitKinds.Shapes);
             }
         }
     }
@@ -227,10 +235,23 @@ internal sealed partial class CellFrame
     // One glyph with the tiles of its outline.
     private void AddGlyph(in CellItem text, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, int clip, bool isFitted)
     {
+        var hasPlace = !IsFull;
+        if (!hasPlace && !IsFirstWithoutPlace)
+        {
+            return;
+        }
         var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
-        if (!IsFull && GetPixels(SmallGlyphs.GetBounds(source, glyph, matrix, isFitted), null, toPixels, clip) is { IsEmpty: false } pixels)
+        if (GetPixels(SmallGlyphs.GetBounds(source, glyph, matrix, isFitted), null, toPixels, clip) is not { IsEmpty: false } pixels)
+        {
+            return;
+        }
+        if (hasPlace)
         {
             AddItem(text, CellItemKind.Tiles, _batch.Add(source, glyph, toPixels, Rect32.Intersect(pixels, GetView(clip)), isFitted), pixels, clip);
+        }
+        else
+        {
+            AddLimit(RenderLimitKinds.Shapes);
         }
     }
 }

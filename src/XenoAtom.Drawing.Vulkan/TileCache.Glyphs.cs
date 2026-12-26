@@ -203,8 +203,8 @@ internal sealed partial class TileCache
         }
     }
 
-    // Lets the GPU write all pixels of the images whose tiles were just made. The atlas can have other ones from before.
-    private void CompleteImages(int maxNewEdges)
+    // Lets the GPU write all pixels of the images whose tiles were just made. The atlas can have other ones from before. Returns whether all have a place.
+    private bool TryCompleteImages(int maxNewEdges)
     {
         const int size = TileBuilder.TileSize;
         const int columns = (SmallGlyphs.MaxWidth + size) / size, rows = SmallGlyphs.MaxHeight / size;
@@ -264,6 +264,7 @@ internal sealed partial class TileCache
             Generation++;
         }
         _waitingImages.Clear();
+        return !lostImage;
     }
 
     private void ClearImages()

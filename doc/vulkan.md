@@ -188,19 +188,19 @@ static bool DrawFrames()
 
 ## Limits
 
-Shapes and numbers never make `Render` throw. An image that is not there can: a [texture of the application](#textures-of-the-application), or a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) that the same thread still reads or writes. What does not fit is not drawn, and the rest of the frame is:
+Shapes and numbers never make `Render` throw. An image that is not there can: a [texture of the application](#textures-of-the-application), or a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) that the same thread still reads or writes. What does not fit is not drawn, and the rest of the frame is. The [`RenderResult`](rendering.md#when-something-is-missing) has the kind of each limit that was reached:
 
-| What | Limit |
-| :--- | :--- |
-| Shapes in a frame | 4 million, or more if the device has buffers with more than 128 MB |
-| Tiles of 16 × 16 pixels at the edges of paths in a frame | 8 million, in the same way |
-| Gradients, shadows, images and layers in a frame | 2 million, in the same way. At most 524,288 of them can be shadows |
-| Clips in each other that are not straight rectangles | 64. A clip that is completely inside of the ones around it does not count |
-| New clips by a path in a frame | 32 MB, with 8 bytes for each square of 16 × 16 pixels in their bounds |
-| Layers in each other | 64, and a blur counts as several |
-| All layers of a frame | 64 times the pixels of the target. A layer as large as a 4K target needs 66 MB |
-| Blend modes and backdrops on top of each other | 256. The ones beside each other count as one |
-| [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams |
-| Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy |
+| What | Limit | Kind |
+| :--- | :--- | :--- |
+| Shapes in a frame | 4 million, or more if the device has buffers with more than 128 MB | `Shapes` |
+| Tiles of 16 × 16 pixels at the edges of paths in a frame | 8 million, in the same way | `Shapes` |
+| Gradients, shadows, images and layers in a frame | 2 million, in the same way. At most 524,288 of them can be shadows | `Shapes` |
+| Clips in each other that are not straight rectangles | 64. A clip that is completely inside of the ones around it does not count | `Nesting` |
+| New clips by a path in a frame | 32 MB, with 8 bytes for each square of 16 × 16 pixels in their bounds | `Shapes` |
+| Layers in each other | 64, and a blur counts as several | `Nesting` |
+| All layers of a frame | 64 times the pixels of the target. A layer as large as a 4K target needs 66 MB | `LayerPixels` |
+| Blend modes and backdrops on top of each other | 256. The ones beside each other count as one | `Blending` |
+| [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
+| Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy | `ImageSize` |
 
-If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again.
+If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The kind is `Memory`.

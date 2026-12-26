@@ -87,3 +87,33 @@ The renderer does not know what is below a text, and assumes the opposite of its
 - A blur and a shadow differ from the real one by about one step of 255. Only a shadow of a rectangle whose corners are ellipses of clearly different sizes is less exact: by up to about 3 steps, and by up to about 9 in a long thin bar.
 - The place in an image is rounded to 1/256 of a pixel.
 - When a path is drawn for the first time, single pixels on its edges can differ by one step of 255 from the next frames.
+
+## When something is missing
+
+No picture is too large for `Render`. What goes over a limit is left out, or drawn in a lower quality, and the `RenderResult` says so:
+
+```csharp
+Bitmap bitmap = renderer.RenderToBitmap(recorder, 1280, 720, options, out RenderResult result);
+if (!result.IsComplete)
+{
+    Console.WriteLine($"Something is missing: {result.OmittedBy}"); // for example Nesting
+}
+```
+
+`Render` returns it, and `ToBitmap` has the same overload. `OmittedBy` has the limits because of which something is missing, and `ReducedBy` those of a lower quality. Both are combinations of `RenderLimitKinds`:
+
+| Kind | Too many of these | What happens |
+| :--- | :--- | :--- |
+| `Shapes` | Shapes, glyphs, clips or edges in a frame | The last ones are missing |
+| `Nesting` | Clips, layers or pictures in each other | What is in the innermost ones is missing |
+| `LayerPixels` | Pixels of all layers and blurs | The last ones are missing |
+| `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
+| `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
+| `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
+| `ImageSize` | Pixels of an image in one direction, with a GPU | The image is less sharp |
+| `Memory` | Images and layers for the memory of the GPU | They are missing, and the next frame tries again |
+
+- **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).
+- **A limit can also be there when nobody sees a difference**, because what is missing is outside of the view or below an opaque shape.
+- **Later versions can have more kinds.** So ask for the ones that you mean, as in `result.OmittedBy.HasFlag(RenderLimitKinds.Memory)`, and use `IsComplete` and `HasFullQuality` for all others.
+- **With a `RedrawHistory`**, a frame that lacks something because of `Memory` [needs a call](redraw.md#a-window-with-a-swapchain).

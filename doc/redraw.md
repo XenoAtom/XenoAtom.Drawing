@@ -111,6 +111,7 @@ void ShowFrame(uint width, uint height)
 ```
 
 - **The history does not see that a window has lost its pixels.** Call `Invalidate` after a `Resize`, for a new swapchain, and when the system wants the pixels again. Otherwise the window stays wrong until something in the picture changes.
+- **It does not see either that something was missing.** Call `Invalidate` if the `OmittedBy` of the [`RenderResult`](rendering.md#when-something-is-missing) has `RenderLimitKinds.Memory`. The next frame then tries again to get memory for the image or the layer. The other limits are the same in the next frame, so do not do this for them.
 - **Do not clear the image.** The pixels outside of the area are the ones of its last frame.
 - **A texture of your own** always has the last frame, so its age is 1, as the one of the bitmap above.
 

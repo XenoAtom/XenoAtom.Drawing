@@ -158,6 +158,12 @@ internal sealed partial class CellFrame
     private int _commandsLeft;
     private long _blurredPixelsLeft;
     private bool _isLimited;
+
+    // The limits because of which items are missing. An opaque rectangle over the whole view removes them with the items below it, but not the ones of the
+    // clips: later items can have the same clip.
+    private RenderLimitKinds _itemLimits;
+    private RenderLimitKinds _clipLimits;
+    private RenderLimitKinds _reducedBy;
     private Color _lastColor;
     private Vector4 _lastValues;
 
@@ -202,6 +208,9 @@ internal sealed partial class CellFrame
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
     public bool IsFull => _isLeftOut || Items.Count >= _limits.Items || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull || (LacksMemory && !_isLimited);
+
+    /// <summary>Gets the limits that count in the part of the frame that is built.</summary>
+    public RenderResult Result => new() { OmittedBy = _itemLimits | _clipLimits | (LacksMemory ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None), ReducedBy = _reducedBy };
 
     /// <summary>Gets how far the pixels are from the ones in which a blur begins, as <see cref="CellFrameOptions.Way"/>.</summary>
     public Size32 Way => _options.Way;
@@ -285,11 +294,17 @@ internal sealed partial class CellFrame
             return false;
         }
         _clipBatch.Run(_limits.Edges);
-        if (!isLimited && !HasAllClips())
+        if (!HasAllClips())
         {
-            return false;
+            if (!isLimited)
+            {
+                return false;
+            }
+            _clipLimits |= RenderLimitKinds.Shapes;
         }
         _batch.Run(_limits.Edges);
+        _itemLimits |= _batch.HasTooManyLines || _clipBatch.HasTooManyLines ? RenderLimitKinds.Paths : RenderLimitKinds.None;
+        _reducedBy |= _batch.HasTooManyDashes ? RenderLimitKinds.Paths : RenderLimitKinds.None;
         return TryAddRows(isLimited);
     }
 
@@ -343,6 +358,7 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
+        (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         Items.Clear();
         Shapes.Clear();
         Rects.Clear();
@@ -358,12 +374,46 @@ internal sealed partial class CellFrame
         _paints.Begin(_options.IsEncoded, _options.IsClipped, _options.DitheredBits);
     }
 
+    // Whether there is a place for something that can be seen. A part of a frame that is not limited is divided when it is full, and not drawn.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool HasPlace()
+    {
+        if (!IsFull)
+        {
+            return true;
+        }
+        AddLimit(RenderLimitKinds.Shapes);
+        return false;
+    }
+
+    // Says that something is not drawn. In a layer that has no place itself, or that is not in the view, nothing is missing.
+    private void AddLimit(RenderLimitKinds kind) => _itemLimits |= _isLeftOut ? RenderLimitKinds.None : kind;
+
+    // Whether a shape without a place needs a look, because it is the first one that is missing if it can be seen. A picture can have millions after it.
+    private bool IsFirstWithoutPlace => _isLimited && !_isLeftOut && (_itemLimits & RenderLimitKinds.Shapes) == 0;
+
+    // Says that a command has no place, if something of it can be seen.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddLimitOf(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)
+    {
+        if (IsFirstWithoutPlace && !RectF64.Intersect(content.GetBoundsInPixels(command, matrix), GetView(clip)).IsEmpty)
+        {
+            _itemLimits |= RenderLimitKinds.Shapes;
+        }
+    }
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
     {
         // Pictures and layers can be 64 deep in each other, and a thread can have too little stack for so many.
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || !TryAddClips(content, matrix, outerClip, out var firstClip))
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
+            AddLimit(RenderLimitKinds.Nesting);
+            return;
+        }
+        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
         foreach (ref readonly var command in content.Commands)
@@ -371,6 +421,7 @@ internal sealed partial class CellFrame
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
             if (_commandsLeft == 0)
             {
+                AddLimit(RenderLimitKinds.Shapes);
                 break;
             }
             _commandsLeft--;
@@ -390,6 +441,10 @@ internal sealed partial class CellFrame
                 else if (!IsFull)
                 {
                     AddShapeOrPath(content, command, transform, clip);
+                }
+                else
+                {
+                    AddLimitOf(content, command, matrix, clip);
                 }
             }
             else if (command.Kind == PictureCommandKind.Picture)
@@ -512,12 +567,8 @@ internal sealed partial class CellFrame
             // Nobody sees what is below it. In a layer, the rest of the layer stays, so only the painter leaves it out.
             ClearItems();
         }
-        else if (IsFull)
-        {
-            return;
-        }
         var pixels = rect.RoundOut();
-        if (IsVisible(pixels, clip))
+        if (IsVisible(pixels, clip) && HasPlace())
         {
             AddItem(content, command, CellItemKind.Rect, AddRect(rect), pixels, transform, clip);
         }
@@ -566,6 +617,7 @@ internal sealed partial class CellFrame
         var paint = -1;
         if (command.HasSource && (paint = AddPaint(content, command, transform)) < 0)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return default; // Nothing: its colors have no place
         }
         return new()
@@ -649,6 +701,7 @@ internal sealed partial class CellFrame
                 if (isLimited)
                 {
                     EndLayersInRows(i);
+                    _itemLimits |= RenderLimitKinds.Shapes;
                 }
                 return isLimited;
             }
@@ -668,9 +721,13 @@ internal sealed partial class CellFrame
 
             // The tiles and the spans come row by row.
             var result = _batch.GetResult(item.Index);
-            if (result.IsLeftOut && !isLimited)
+            if (result.IsLeftOut)
             {
-                return false;
+                if (!isLimited)
+                {
+                    return false;
+                }
+                _itemLimits |= RenderLimitKinds.Shapes;
             }
             var tiles = result.Tiles;
             var spans = result.Spans;

@@ -1,0 +1,78 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+/// <summary>What a renderer says about a frame: whether it has everything that is in the picture.</summary>
+/// <remarks>
+/// <para>
+/// No picture makes a renderer fail because it is too large. What goes over one of its limits is omitted, or is drawn in a lower quality, and this result
+/// says so. The limits are far beyond what a program draws itself. So look at the result if you draw the pictures of somebody else, and in your tests.
+/// </para>
+/// <para>
+/// It can also name a limit that makes no difference, because what is missing is outside of the view or below an opaque shape. With a
+/// <see cref="RenderOptions.Area"/>, a limit that only counts beside this area can be missing.
+/// </para>
+/// </remarks>
+public readonly record struct RenderResult
+{
+    /// <summary>Gets the limits because of which something of the picture is missing in the frame.</summary>
+    public RenderLimitKinds OmittedBy { get; init; }
+
+    /// <summary>Gets the limits because of which something was drawn in a lower quality than usual. Nothing is missing because of them.</summary>
+    public RenderLimitKinds ReducedBy { get; init; }
+
+    /// <summary>Gets whether everything was drawn. The quality can still be lower than usual.</summary>
+    public bool IsComplete => OmittedBy == RenderLimitKinds.None;
+
+    /// <summary>Gets whether everything that was drawn has its usual quality. Something can still be missing.</summary>
+    public bool HasFullQuality => ReducedBy == RenderLimitKinds.None;
+
+    /// <summary>Adds the limits of another part of the frame.</summary>
+    internal RenderResult Add(in RenderResult other) => new() { OmittedBy = OmittedBy | other.OmittedBy, ReducedBy = ReducedBy | other.ReducedBy };
+
+    /// <summary>Adds what the picture itself lacks, because the recorder had no place for it.</summary>
+    internal RenderResult Add(PictureEffects effects)
+        => (effects & PictureEffects.LacksPicture) == 0 ? this : this with { OmittedBy = OmittedBy | RenderLimitKinds.Nesting };
+}
+
+/// <summary>The kinds of limits that a frame can reach. The docs of the renderers have their numbers.</summary>
+/// <remarks>
+/// Later versions can have more kinds. So look for the ones that you mean with <see cref="Enum.HasFlag"/>, or use <see cref="RenderResult.IsComplete"/>, but
+/// do not expect that a value is one of these.
+/// </remarks>
+[Flags]
+public enum RenderLimitKinds
+{
+    /// <summary>None.</summary>
+    None = 0,
+
+    /// <summary>Too many shapes, glyphs, clips, colors of gradients, or edges of paths. The last ones are omitted.</summary>
+    Shapes = 1,
+
+    /// <summary>Clips, layers or pictures that are too deep in each other. What is in the innermost ones is omitted.</summary>
+    Nesting = 2,
+
+    /// <summary>Layers and blurs with too many pixels together. The last ones are omitted.</summary>
+    LayerPixels = 4,
+
+    /// <summary>
+    /// With a GPU, too many blend modes or backdrops on top of each other, because each one needs a copy of what is below it. The last ones are omitted.
+    /// </summary>
+    Blending = 8,
+
+    /// <summary>A path or a stroke that has too many lines alone, and is omitted. Or a stroke with so many dashes that it is drawn as a solid line.</summary>
+    Paths = 16,
+
+    /// <summary>With a GPU, a layer with <see cref="LayerOptions.IsSeamless"/> in which too much lies on top of each other. It is drawn, but with seams.</summary>
+    SeamlessLayers = 32,
+
+    /// <summary>With a GPU, an image that is larger than a texture can be. It is drawn from a smaller copy, which is less sharp.</summary>
+    ImageSize = 64,
+
+    /// <summary>
+    /// No memory of the GPU for an image or a layer, which is omitted. The next frame that draws it tries again: see <see cref="RedrawHistory.EndFrame"/>.
+    /// </summary>
+    Memory = 128,
+}

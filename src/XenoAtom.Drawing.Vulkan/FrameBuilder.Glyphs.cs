@@ -66,6 +66,7 @@ internal sealed partial class FrameBuilder
     {
         if (_commandsLeft == 0 || Math.Max(Instances.Count, Solids.Count) >= _maxInstances)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return false;
         }
         _commandsLeft--;
@@ -269,8 +270,13 @@ internal sealed partial class FrameBuilder
     private void AddPainting(
         GlyphRun run, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand text, in Matrix3x2F64 transform, ref Vector4 color, int clip)
     {
+        if (Paints.IsFull)
+        {
+            AddLimit(RenderLimitKinds.Shapes);
+            return;
+        }
         var textColor = content.GetTextColor(text);
-        if (Paints.IsFull || _cache.Paintings.Get(run.Source, run.Glyphs[index], textColor) is not { } picture)
+        if (_cache.Paintings.Get(run.Source, run.Glyphs[index], textColor) is not { } picture)
         {
             return;
         }
@@ -304,8 +310,13 @@ internal sealed partial class FrameBuilder
     {
         var bounds = SmallGlyphs.GetBounds(source, glyph, matrix, isFitted);
         var placement = new TilePlacement(bounds, null, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), _clips[clip].Pixels);
-        if (placement.Visible.IsEmpty || !TryReserveInnerDraw(clip))
+        if (placement.Visible.IsEmpty)
         {
+            return;
+        }
+        if (!TryReserveInnerDraw(clip))
+        {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
 

@@ -192,6 +192,7 @@ public sealed partial class PictureRecorder
         }
         else
         {
+            _effects |= open.Opacity >= Paint.MinAlpha ? style.Effects & PictureEffects.LacksPicture : PictureEffects.None;
             commands = [];
             clips = [];
             style = style with { Filter = default }; // Without a pixel, it changes nothing

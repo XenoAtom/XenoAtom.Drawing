@@ -27,6 +27,7 @@ internal sealed partial class FrameBuilder
         }
         if (paint < 0)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             return;
         }
 

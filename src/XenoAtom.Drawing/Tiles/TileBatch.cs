@@ -25,6 +25,12 @@ internal readonly ref struct TileBatchResult
 
     /// <summary>Whether the shape was left out, because the batch has too many edges.</summary>
     public bool IsLeftOut { get; init; }
+
+    /// <summary>Whether the shape has no tiles, because it alone has more lines than a <see cref="TileBuilder"/> takes.</summary>
+    public bool HasTooManyLines { get; init; }
+
+    /// <summary>Whether a stroke is solid in some places, because it has too many dashes there.</summary>
+    public bool HasTooManyDashes { get; init; }
 }
 
 /// <summary>Makes the tiles of many shapes. If there is enough to do, the thread pool helps.</summary>
@@ -80,6 +86,12 @@ internal sealed class TileBatch : SharedWork
 
     /// <summary>Gets the number of shapes.</summary>
     public int Count => _jobs.Count;
+
+    /// <summary>Gets whether one of the shapes has <see cref="TileBatchResult.HasTooManyLines"/>, after <see cref="Run"/>.</summary>
+    public bool HasTooManyLines { get; private set; }
+
+    /// <summary>Gets whether one of the shapes has <see cref="TileBatchResult.HasTooManyDashes"/>, after <see cref="Run"/>.</summary>
+    public bool HasTooManyDashes { get; private set; }
 
     /// <summary>Adds the inside of a path, or its stroke.</summary>
     /// <param name="path">The path.</param>
@@ -145,6 +157,7 @@ internal sealed class TileBatch : SharedWork
         }
         _maxEdges = maxEdges;
         _edgeCount = 0;
+        (HasTooManyLines, HasTooManyDashes) = (false, false);
         var helperCount = GetHelperCount(_chunks.Count, _cost);
         AddWorkers(helperCount + 1);
         try
@@ -197,6 +210,8 @@ internal sealed class TileBatch : SharedWork
             Edges = tiles.Edges.AsSpan().Slice(job.FirstEdge, job.EdgeCount),
             FirstEdge = job.FirstEdge,
             Origin = job.Origin,
+            HasTooManyLines = job.HasTooManyLines,
+            HasTooManyDashes = job.HasTooManyDashes,
         };
     }
 
@@ -225,6 +240,7 @@ internal sealed class TileBatch : SharedWork
         _shapes.Clear();
         _chunks.Clear();
         _cost = 0;
+        (HasTooManyLines, HasTooManyDashes) = (false, false);
     }
 
     /// <summary>Gets about how many bytes the lists have needed since the last call, up to the last <see cref="Clear"/>.</summary>
@@ -262,6 +278,8 @@ internal sealed class TileBatch : SharedWork
 
         public Point32 Origin;
         public bool IsLeftOut;
+        public bool HasTooManyLines;
+        public bool HasTooManyDashes;
     }
 
     private struct Shape
@@ -287,6 +305,7 @@ internal sealed class TileBatch : SharedWork
         public void ApplyLimit()
         {
             batch._edgeCount = 0;
+            (batch.HasTooManyLines, batch.HasTooManyDashes) = (false, false);
             foreach (ref var job in batch._jobs.AsSpan())
             {
                 if (batch._edgeCount >= batch._maxEdges)
@@ -300,6 +319,8 @@ internal sealed class TileBatch : SharedWork
                 else
                 {
                     batch._edgeCount += GetCost(job);
+                    batch.HasTooManyLines |= job.HasTooManyLines;
+                    batch.HasTooManyDashes |= job.HasTooManyDashes;
                 }
             }
         }
@@ -315,10 +336,16 @@ internal sealed class TileBatch : SharedWork
             }
 
             (job.FirstTile, job.FirstSpan, job.FirstEdge) = (Tiles.Tiles.Count, Tiles.Spans.Count, Tiles.Edges.Count);
-            if (MakeTiles(job, out job.Origin))
+            if (!MakeTiles(job, out job.Origin))
             {
-                (job.TileCount, job.SpanCount, job.EdgeCount) = (Tiles.Tiles.Count - job.FirstTile, Tiles.Spans.Count - job.FirstSpan, Tiles.Edges.Count - job.FirstEdge);
-                Interlocked.Add(ref batch._edgeCount, GetCost(job));
+                (job.HasTooManyLines, batch.HasTooManyLines) = (true, true); // All threads only set it
+                return;
+            }
+            (job.TileCount, job.SpanCount, job.EdgeCount) = (Tiles.Tiles.Count - job.FirstTile, Tiles.Spans.Count - job.FirstSpan, Tiles.Edges.Count - job.FirstEdge);
+            Interlocked.Add(ref batch._edgeCount, GetCost(job));
+            if (job.Stroke.HasValue && _tiler.HasTooManyDashes)
+            {
+                (job.HasTooManyDashes, batch.HasTooManyDashes) = (true, true);
             }
         }
 
@@ -346,6 +373,7 @@ internal sealed class TileBatch : SharedWork
             return isCovered;
         }
 
+        // Returns false if the shape has more lines than a TileBuilder takes.
         private bool MakeTiles(in Job job, out Point32 origin)
         {
             if (job.Path is { } path)
@@ -361,7 +389,7 @@ internal sealed class TileBatch : SharedWork
                 if (!glyphs.TryGetOutline(job.Glyph, _path))
                 {
                     origin = default;
-                    return false;
+                    return true;
                 }
                 var isFitted = job.IsFitted && new GlyphFit(glyphs, job.Matrix.M22).TryFit(_path, _fittedPath);
                 return _tiler.TryAddGlyph(isFitted ? _fittedPath : _path, job.Matrix, job.View, Tiles, out origin);

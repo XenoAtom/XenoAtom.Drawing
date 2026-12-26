@@ -1,0 +1,216 @@
+using System.Numerics;
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan.Tests;
+
+/// <summary>Checks what the renderers say about a frame that lacks something. The limits have tests of their own, which look at the result too.</summary>
+[TestClass]
+public sealed class RenderResultTests
+{
+    private const int Width = 128, Height = 64;
+    private static readonly Rect32 s_view = new(0, 0, Width, Height);
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AStrokeWithTooManyDashes_HasALowerQuality(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var line = new PathBuilder().MoveTo(new(10, 30)).LineTo(new(110, 30)).Build();
+        var solid = painter.Draw(recorder => recorder.Stroke(line, new Stroke(8), Colors.White));
+        Assert.AreEqual(default, painter.Result);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            // From the second frame on, a renderer can have its tiles from the last one.
+            var pixels = painter.Draw(recorder => recorder.Stroke(line, new Stroke(8) { Dashes = [1e-5, 1e-5] }, Colors.White));
+            Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.Paths }, painter.Result);
+            CollectionAssert.AreEqual(solid, pixels);
+        }
+        Assert.IsTrue(painter.Result.IsComplete);
+        Assert.IsFalse(painter.Result.HasFullQuality);
+
+        painter.Draw(recorder => recorder.Stroke(line, new Stroke(8) { Dashes = [1, 1] }, Colors.White));
+        Assert.AreEqual(default, painter.Result);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void APathWithTooManyLines_IsOmitted(PainterKind kind, bool isClip)
+    {
+        var points = new PointF64[TileBuilder.MaxEdges + 2];
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = new(20 + i % 7, 20 + i % 5);
+        }
+        var path = new PathBuilder().AddPolygon(points).Build();
+        using var painter = new TestPainter(kind, Width, Height);
+        for (var frame = 0; frame < 2; frame++)
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using (isClip ? recorder.Clip(path) : default)
+                {
+                    recorder.Fill(isClip ? new PathBuilder().AddEllipse(new(0, 0, 60, 60)).Build() : path, Colors.White);
+                }
+                recorder.FillRect(new(100, 0, 110, 10), Colors.White);
+            });
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Paths }, painter.Result);
+            Assert.AreEqual(100, pixels.Count(static pixel => pixel != Vector4.Zero));
+        }
+        Assert.IsFalse(painter.Result.IsComplete);
+        Assert.IsTrue(painter.Result.HasFullQuality);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnImageLargerThanATexture_IsLessSharp(PainterKind kind)
+    {
+        // Without a GPU, there is no such limit.
+        var size = new Size32((int)GpuTarget.Device.Adapter.Limits.MaxTextureSize + 2, 4);
+        var image = Bitmap.Create(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(byte.MaxValue));
+        var reduced = new RenderResult { ReducedBy = kind == PainterKind.Cpu ? RenderLimitKinds.None : RenderLimitKinds.ImageSize };
+        using var painter = new TestPainter(kind, Width, Height);
+        for (var frame = 0; frame < 2; frame++)
+        {
+            painter.Draw(recorder => recorder.DrawImage(image, new RectF64(0, 0, size.Width, size.Height)));
+            Assert.AreEqual(reduced, painter.Result);
+
+            // The copy has half of the pixels in each direction, so nobody sees it at half of the size.
+            painter.Draw(recorder => recorder.DrawImage(image, new RectF64(0, 0, size.Width / 2, size.Height / 2)));
+            Assert.AreEqual(default, painter.Result);
+        }
+        painter.Draw(static recorder => recorder.FillRect(s_view, Colors.White));
+        Assert.AreEqual(default, painter.Result);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void APictureThatIsTooDeep_IsMissing(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, Colors.White);
+        var deepest = recorder.Finish();
+        while (deepest.Depth < Picture.MaxDepth)
+        {
+            recorder.Draw(deepest);
+            deepest = recorder.Finish();
+        }
+
+        // The picture has nothing else, so it is empty. But it is not complete, and neither is what draws it.
+        recorder.Draw(deepest);
+        Assert.IsTrue(recorder.IsEmpty);
+        Check(isComplete: false);
+        var picture = recorder.Finish();
+        Assert.AreEqual((true, RectF64.Empty), (picture.IsEmpty, picture.Bounds));
+        Check(isComplete: true);
+        recorder.Draw(picture);
+        recorder.FillRect(new(0, 0, 10, 10), Colors.White);
+        Check(isComplete: false);
+        recorder.Clear();
+        Check(isComplete: true);
+        foreach (var (options, isComplete) in new (LayerOptions, bool)[]
+        {
+            (new() { Opacity = 0.5 }, false),
+            (new() { BlendMode = BlendMode.DestinationIn }, false),
+            (new() { Opacity = 0 }, true), // Nobody would see it
+        })
+        {
+            foreach (var isAlone in new[] { true, false })
+            {
+                using (recorder.Layer(options))
+                {
+                    recorder.Draw(picture);
+                    if (!isAlone)
+                    {
+                        recorder.FillRect(new(0, 0, 10, 10), Colors.White);
+                        recorder.FillRect(new(5, 5, 20, 20), Colors.White);
+                    }
+                    Check(isComplete);
+                }
+                Check(isComplete);
+                recorder.Clear();
+            }
+        }
+
+        void Check(bool isComplete)
+        {
+            painter.Draw(recorder);
+            Assert.AreEqual(new RenderResult { OmittedBy = isComplete ? RenderLimitKinds.None : RenderLimitKinds.Nesting }, painter.Result);
+        }
+    }
+
+    [TestMethod]
+    public void NewBitmaps_ComeWithTheirResult()
+    {
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        foreach (var expected in new RenderResult[] { default, new() { ReducedBy = RenderLimitKinds.Paths } })
+        {
+            double[] dashes = expected == default ? [] : [1e-5, 1e-5];
+            recorder.StrokeLine(new(10, 30), new(110, 30), new Stroke(8) { Dashes = dashes }, Colors.White);
+            var picture = recorder.Finish();
+            recorder.Draw(picture);
+            var bitmaps = new Bitmap[4];
+            var results = new RenderResult[4];
+            bitmaps[0] = renderer.RenderToBitmap(picture, Width, Height, default, out results[0]);
+            bitmaps[1] = renderer.RenderToBitmap(recorder, Width, Height, default, out results[1]);
+            bitmaps[2] = picture.ToBitmap(Width, Height, default, out results[2]);
+            bitmaps[3] = recorder.ToBitmap(Width, Height, default, out results[3]);
+            recorder.Clear();
+            for (var i = 0; i < results.Length; i++)
+            {
+                Assert.AreEqual(expected, results[i]);
+                Assert.AreEqual(800, bitmaps[i].Pixels.Count(byte.MaxValue) / 4);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AnImageWithoutMemory_ComesBackAfterInvalidate()
+    {
+        var hasMemory = false;
+        using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (!hasMemory && resource is Texture { Width: 300, Height: 200 })
+                {
+                    throw new GraphicsException("There is no memory.");
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var image = Bitmap.Create(new(300, 200), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(byte.MaxValue));
+        var options = new RenderOptions { Background = Colors.Black };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(image, s_view);
+        var history = new RedrawHistory();
+        history.Update(recorder, options);
+        Assert.AreEqual((new RenderResult { OmittedBy = RenderLimitKinds.Memory }, 0), DrawFrame());
+
+        // The picture stays the same, so the history knows of no change. Only the program can say that the frame was not complete.
+        hasMemory = true;
+        history.Update(recorder, options);
+        Assert.IsFalse(history.HasChanges(s_view.Size));
+        history.Invalidate();
+        Assert.IsTrue(history.HasChanges(s_view.Size));
+        Assert.AreEqual((default(RenderResult), 1), DrawFrame());
+
+        (RenderResult Result, float Red) DrawFrame()
+        {
+            var result = default(RenderResult);
+            var area = history.GetArea(s_view.Size, age: 1);
+            var pixels = target.DrawOver<Vector4>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area }));
+            history.EndFrame();
+            Assert.IsTrue(pixels.All(pixel => pixel == pixels[0]));
+            return (result, pixels[0].X);
+        }
+    }
+}

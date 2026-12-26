@@ -57,10 +57,12 @@ A path is cut into cells again in each frame, also if the same object comes back
 
 ## Memory and limits
 
-- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example.
+The names in brackets are the kinds of limits in the [`RenderResult`](rendering.md#when-something-is-missing) of a frame that lacks something.
+
+- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example (`Shapes`), or a blur (`LayerPixels`).
 - **What a renderer keeps** for the next frame is in [Memory](memory.md#what-is-kept).
-- **A picture** is drawn up to its first 4,194,304 commands. What is in more than 64 clips or 64 layers is not drawn.
-- **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. The layers and backdrops after that are left out.
+- **A picture** is drawn up to its first 4,194,304 commands (`Shapes`). What is in more than 64 clips or 64 layers is not drawn (`Nesting`).
+- **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. The layers and backdrops after that are left out (`LayerPixels`).
 
 The time has no limit: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. A program that draws the pictures of strangers has to limit them itself.
 

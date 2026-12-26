@@ -107,6 +107,7 @@ internal sealed partial class CellFrame
 
     private void ClearClips()
     {
+        _clipLimits = RenderLimitKinds.None;
         Clips.Clear();
         ClipShapes.Clear();
         TileClips.Clear();
@@ -196,7 +197,7 @@ internal sealed partial class CellFrame
         {
             if (!HasPlaceForShape(ref clip.Shape, ref clip.ShapeCount))
             {
-                return Nothing;
+                return HideAll(RenderLimitKinds.Nesting);
             }
             (clip.Kind, clip.Index, clip.Outer) = (CellClipKind.Shape, ClipShapes.Count, parent);
             ClipShapes.Add(new(shape));
@@ -226,7 +227,7 @@ internal sealed partial class CellFrame
             : _clipBatch.Add(path, clip.FillRule, null, transform, GetView(parent));
         if (!HasPlaceForShape(ref outer.Shape, ref outer.ShapeCount))
         {
-            return HasEffect(tiles, isOut, outer.Pixels) ? Nothing : parent;
+            return HasEffect(tiles, isOut, outer.Pixels) ? HideAll(RenderLimitKinds.Nesting) : parent;
         }
         TileClips.Add(new() { Tiles = tiles, FillRule = path is null ? FillRule.NonZero : clip.FillRule, Path = path, Transform = transform });
         return AddClip(new CellClip
@@ -277,7 +278,7 @@ internal sealed partial class CellFrame
         // Each part of a frame has all clips, so dividing it does not help. The same ones hide everything in each part.
         if (Clips.Count >= _limits.Clips)
         {
-            return Nothing;
+            return HideAll(RenderLimitKinds.Shapes);
         }
         if (clip.Kind != CellClipKind.Rect)
         {
@@ -286,6 +287,13 @@ internal sealed partial class CellFrame
         }
         Clips.Add(clip);
         return Clips.Count - 1;
+    }
+
+    // Gets the clip for what is not drawn because of a limit.
+    private int HideAll(RenderLimitKinds kind)
+    {
+        _clipLimits |= _isLeftOut ? RenderLimitKinds.None : kind;
+        return Nothing;
     }
 
     // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.

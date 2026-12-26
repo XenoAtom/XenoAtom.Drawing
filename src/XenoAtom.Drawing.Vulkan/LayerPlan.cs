@@ -128,6 +128,9 @@ internal sealed class LayerPlan
     /// <summary>Gets whether a layer is seamless.</summary>
     public bool HasSeamlessLayers { get; private set; }
 
+    /// <summary>Gets the limits because of which it left out a layer, or what is mixed with another mode.</summary>
+    public RenderLimitKinds OmittedBy { get; private set; }
+
     /// <summary>Gets how many layers are around what is drawn next.</summary>
     public int Level => _open.Count - 1;
 
@@ -165,7 +168,7 @@ internal sealed class LayerPlan
         }
         _pageSize = target;
         _pixelsLeft = (long)target.Width * target.Height * MaxTargetsPerFrame;
-        HasSeamlessLayers = false;
+        (HasSeamlessLayers, OmittedBy) = (false, RenderLimitKinds.None);
         Open(null, 0, isSeamless: false);
     }
 
@@ -181,6 +184,7 @@ internal sealed class LayerPlan
         var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
         if (level > MaxDepth || pixels > _pixelsLeft)
         {
+            OmittedBy |= level > MaxDepth ? RenderLimitKinds.Nesting : RenderLimitKinds.LayerPixels;
             (page, place) = (null!, default);
             return false;
         }
@@ -228,6 +232,7 @@ internal sealed class LayerPlan
         {
             if (_interruptsLeft == 0)
             {
+                OmittedBy |= RenderLimitKinds.Blending;
                 return false;
             }
             _interruptsLeft--;
@@ -323,9 +328,10 @@ internal sealed class LayerPlan
         LeaveOut(groups);
     }
 
-    /// <summary>Leaves out all layers and shapes that need a copy of what is below them, after <see cref="Complete"/>.</summary>
+    /// <summary>Leaves out all layers and shapes that need a copy of what is below them, after <see cref="Complete"/>. There is no memory for it.</summary>
     public void LeaveOutCopies()
     {
+        OmittedBy |= RenderLimitKinds.Memory;
         var groups = new HashSet<int>();
         for (var i = 0; i < _passes.Count; i++)
         {

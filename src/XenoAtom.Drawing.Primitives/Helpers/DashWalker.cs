@@ -84,6 +84,7 @@ internal struct DashWalker
         var count = dashes.Length + (long)(dashes.Length & 1) * dashes.Length;
         if (count > MaxDashesPerContour || !double.IsFinite(stroke.DashOffset))
         {
+            lists.HasTooManyDashes |= count > MaxDashesPerContour;
             return false;
         }
 
@@ -127,6 +128,7 @@ internal struct DashWalker
         var patternCount = Math.Ceiling(longest / _sum);
         if (!(longest > 0 && patternCount <= MaxPatternsPerContour))
         {
+            _lists.HasTooManyDashes |= longest > 0;
             return false;
         }
 
@@ -134,6 +136,7 @@ internal struct DashWalker
         var maxPatternCount = MaxDashesPerContour / (_lists.DashEnds.Count * Math.Max(1, outline.CapLineCount / SmallCapLineCount));
         if (patternCount > maxPatternCount && !(_lists.View.IsLimited && CountSeenPatterns(verbs, points, space, outline.Shortest2) <= maxPatternCount))
         {
+            _lists.HasTooManyDashes = true;
             return false;
         }
 

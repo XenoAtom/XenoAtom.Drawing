@@ -44,6 +44,7 @@ internal sealed partial class FrameBuilder
     {
         if (command.Kind == PictureCommandKind.ImageInParts && !Paints.HasPlaceForParts)
         {
+            AddLimit(RenderLimitKinds.Shapes);
             _commandsLeft = 0;
         }
         else if (transform.IsAxisAligned)

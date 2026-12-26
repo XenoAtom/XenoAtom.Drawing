@@ -51,6 +51,7 @@ internal sealed partial class FrameBuilder
     public void RemoveLayersWithoutTarget()
     {
         var (paints, draws) = (new HashSet<int>(), new List<int>());
+        AddLimit(RenderLimitKinds.Memory);
         Images.RemoveLayersWithoutTarget(paints, draws);
         Layers.LeaveOut(draws);
         var count = 0;
@@ -121,7 +122,12 @@ internal sealed partial class FrameBuilder
 
         var isWhole = content.Effects.InterruptsSamples(use.IsSeamless);
         var drawn = isWhole ? pixels : visible;
-        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place))
+        if (_clips.Count >= _maxClips)
+        {
+            AddLimit(RenderLimitKinds.Shapes);
+            return;
+        }
+        if (!Layers.TryBeginLayer(new(drawn.Width, drawn.Height), firstDraw, use.IsSeamless, out var page, out var place))
         {
             return;
         }
@@ -132,7 +138,7 @@ internal sealed partial class FrameBuilder
         AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
 
         var hasContent = Layers.HasDraws(Draws.Count);
-        var isVisible = (hasContent || use.Mode.ReachesOut()) && !Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula
+        var isVisible = (hasContent || use.Mode.ReachesOut()) && HasPlaceForLayer()
             && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level - 1));
         Layers.EndLayer(Draws.Count);
         if (!isVisible)
@@ -158,6 +164,16 @@ internal sealed partial class FrameBuilder
             color = new(index, 0, 0, -use.Opacity);
         }
         AddFinishedLayer(use, visible, color, isEffect: false, clip);
+    }
+
+    private bool HasPlaceForLayer()
+    {
+        if (!Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula)
+        {
+            return true;
+        }
+        AddLimit(RenderLimitKinds.Shapes);
+        return false;
     }
 
     // The clip around what is in a layer, in its page, and the pixels of it that the page has.

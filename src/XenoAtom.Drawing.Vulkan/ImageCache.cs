@@ -37,6 +37,9 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 
     public bool IsShared { get; } = isShared;
 
+    /// <summary>Gets whether its largest level is a smaller copy of the image, which is too large for a texture.</summary>
+    public bool IsReduced { get; init; }
+
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
 
@@ -241,6 +244,9 @@ internal sealed class ImageCache
     /// <summary>Gets whether an image of this frame has no page, because there was no memory for it.</summary>
     public bool HasFailedImages => _failedImages.Count > 0;
 
+    /// <summary>Gets whether a page can have <see cref="ImagePage.IsReduced"/>. Most programs never have one.</summary>
+    public bool HasReducedImages { get; private set; }
+
     /// <summary>Whether this frame prepared the image. Skipping a failed image can make room for commands beyond the original paint limit.</summary>
     public bool IsPrepared(ImageSource source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame == _frame && this[index].Page is not null;
 
@@ -394,6 +400,7 @@ internal sealed class ImageCache
         _newImages.Clear();
         _liveImages.Clear();
         _failedImages.Clear();
+        HasReducedImages = false;
     }
 
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
@@ -417,7 +424,8 @@ internal sealed class ImageCache
             }
             image.Levels = ImageLevels.GetCount(size, isShared: false);
             image.Area = (long)size.Width * size.Height;
-            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false);
+            image.Page = new(_pageCount++, size, image.Levels, isFloat, isShared: false) { IsReduced = size != source.Size };
+            HasReducedImages |= image.Page.IsReduced;
             _pages.Add(image.Page);
         }
         image.Size = size;

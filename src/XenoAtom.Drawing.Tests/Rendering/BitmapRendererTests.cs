@@ -455,15 +455,19 @@ public sealed class BitmapRendererTests
             var limits = CellLimits.Default with { Divisions = int.MaxValue };
             limits = limit switch
             {
-                1 => limits with { Items = Math.Max(frame.Items.Count / divisor, 200) }, // Fewer than this are in each cell
+                1 => limits with { Items = Math.Max(frame.Items.Count / divisor, 250) }, // Each cell has fewer, and a place for the colors of its gradients
                 2 => limits with { Edges = edgeCount / divisor },
                 3 => limits with { RowItems = Math.Max((frame.RowItems.Count - 1) / divisor, 200) },
                 4 => limits with { Entries = 800 / divisor },
                 _ => limits with { Items = frame.Items.Count, Edges = edgeCount / 2 / divisor },
             };
             target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
-            new BitmapRenderer(limits).Render(target, _recorder, options);
+            var result = new BitmapRenderer(limits).Render(target, _recorder, options);
             CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray(), $"{limits}");
+            if (!hasClips)
+            {
+                Assert.AreEqual(default, result); // A clip without a place counts, also if nothing in it can be seen
+            }
         }
     }
 
@@ -620,7 +624,8 @@ public sealed class BitmapRendererTests
         _recorder.FillRect(new(2, 2, 14, 14), new LinearGradient(new(0, 0), new(16, 0), stops));
         var picture = _recorder.Finish();
         var target = new WritableBitmap(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        new BitmapRenderer(CellLimits.Default with { Items = 10 }).Render(target, picture);
+        var result = new BitmapRenderer(CellLimits.Default with { Items = 10 }).Render(target, picture);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, result);
         Assert.IsTrue(target.ToBitmap().Pixels.SequenceEqual(new PictureRecorder().Finish().ToBitmap(16, 16, new RenderOptions { Background = Colors.Teal }).Pixels));
         Assert.IsFalse(target.ToBitmap().Pixels.SequenceEqual(picture.ToBitmap(16, 16).Pixels));
     }
@@ -658,7 +663,7 @@ public sealed class BitmapRendererTests
         Assert.IsTrue(batch.GetResult(batch.Count - 1).IsLeftOut);
 
         var target = new WritableBitmap(view.Size, Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(limits).Render(target, _recorder);
+        Assert.AreEqual(default, new BitmapRenderer(limits).Render(target, _recorder), "The parts of the frame have a place for all of them");
         Assert.IsTrue(_recorder.ToBitmap(16, 128).Pixels.SequenceEqual(target.ToBitmap().Pixels));
     }
 
@@ -716,7 +721,8 @@ public sealed class BitmapRendererTests
         _recorder.Draw(picture);
         _recorder.FillRect(new(60, 0, 70, 10), Colors.White);
         var target = new WritableBitmap(new(80, 50), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Clips = 1000 }).Render(target, _recorder, default);
+        var result = new BitmapRenderer(CellLimits.Default with { Clips = 1000 }).Render(target, _recorder, default);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, result);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 25, 25));
         Assert.AreEqual(default, GetPixel(bitmap, 5, 5));
@@ -745,6 +751,7 @@ public sealed class BitmapRendererTests
         {
             frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
             Assert.AreEqual(bottom == 64 ? 0 : CellLimits.Default.Items, frame.Items.Count);
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, frame.Result);
         }
     }
 
@@ -756,8 +763,9 @@ public sealed class BitmapRendererTests
             _recorder.FillRect(new(0, 0, 19, 19), Color.FromSrgb((byte)i, 0, 0)); // The pixels beside it are why the ones below it count
         }
         var target = new WritableBitmap(new(20, 20), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 50 }).Render(target, _recorder, default);
+        var result = new BitmapRenderer(CellLimits.Default with { Items = 50 }).Render(target, _recorder, default);
         Assert.AreEqual(new ColorRgba8(49, 0, 0), GetPixel(target.ToBitmap(), 18, 18));
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, result);
     }
 
     [TestMethod]
@@ -770,7 +778,7 @@ public sealed class BitmapRendererTests
         _recorder.FillRect(new(0, 0, 4000, 4000), Color.FromSrgb(10, 20, 30));
         _recorder.FillRect(new(8, 8, 20, 20), Color.FromSrgb(40, 50, 60));
         var target = new WritableBitmap(new(3840, 2160), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(target, _recorder, default);
+        Assert.AreEqual(default, _renderer.Render(target, _recorder, default));
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 0, 0));
         Assert.AreEqual(new ColorRgba8(40, 50, 60), GetPixel(bitmap, 10, 10));
@@ -785,7 +793,8 @@ public sealed class BitmapRendererTests
         _recorder.Draw(CreateMany(new(100, 100, 101, 101), Color.FromSrgb(200, 100, 50, 3), 14));
         _recorder.FillRect(new(150, 20, 170, 40), Color.FromSrgb(40, 50, 60));
         var target = new WritableBitmap(new(200, 200), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 1 << 14 }).Render(target, _recorder, default);
+        var result = new BitmapRenderer(CellLimits.Default with { Items = 1 << 14 }).Render(target, _recorder, default);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, result);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 99, 100));
         Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 100, 100));
@@ -806,7 +815,8 @@ public sealed class BitmapRendererTests
         _recorder.FillRect(new(40, 0, 50, 10), Colors.White);
         _recorder.FillRect(new(40, 40, 50, 50), Colors.White);
         var target = new WritableBitmap(new(128, 128), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 50, Divisions = divisions }).Render(target, _recorder, default);
+        var result = new BitmapRenderer(CellLimits.Default with { Items = 50, Divisions = divisions }).Render(target, _recorder, default);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, result);
         Assert.AreEqual(isDivided ? new ColorRgba8(255, 255, 255) : default, GetPixel(target.ToBitmap(), 45, 5));
         Assert.AreEqual(new ColorRgba8(255, 255, 255), GetPixel(target.ToBitmap(), 45, 45));
     }
@@ -974,6 +984,29 @@ public sealed class BitmapRendererTests
         Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(default(BitmapSpan), Picture.Empty, default));
         Assert.AreEqual("width", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Picture.Empty.ToBitmap(0, 5)).ParamName);
         Assert.AreEqual("height", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _recorder.ToBitmap(5, -1)).ParamName);
+    }
+
+    [TestMethod]
+    public void AFrameAfterAFullOne_IsComplete()
+    {
+        // The renderer keeps the images of the letters, also the ones of a frame that has no place for all of them.
+        var renderer = new BitmapRenderer(CellLimits.Default with { Items = 30, Divisions = 0 });
+        var target = new WritableBitmap(new(200, 60), Rgba, BitmapAlpha.Straight);
+        var font = new InventedFont();
+        for (var i = 0; i < 100; i++)
+        {
+            font.Add((uint)i, new PathBuilder().AddPolygon(new(0, 0), new(500, i * 5), new(300, 700)).Build());
+        }
+        foreach (var (count, limit) in new[] { (100, RenderLimitKinds.Shapes), (20, RenderLimitKinds.None), (100, RenderLimitKinds.Shapes), (30, RenderLimitKinds.None) })
+        {
+            _recorder.Clear();
+            var letters = Enumerable.Range(0, count).ToArray();
+            _recorder.DrawGlyphs(new(font, 14, [.. letters.Select(static i => (uint)i)], [.. letters.Select(static i => new PointF64(10 + i % 20 * 9, 20 + i / 20 * 9))]), Colors.Red);
+            var result = renderer.Render(target, _recorder, new RenderOptions { Background = Colors.White });
+            Assert.AreEqual(new RenderResult { OmittedBy = limit }, result, $"{count} letters");
+            var expected = _recorder.ToBitmap(200, 60, new RenderOptions { Background = Colors.White });
+            Assert.AreEqual(limit == RenderLimitKinds.None, target.ToBitmap().Pixels.SequenceEqual(expected.Pixels), $"{count} letters");
+        }
     }
 
     private void DrawRandomShapes(RandomNumbers random, int count, bool hasClips = false)

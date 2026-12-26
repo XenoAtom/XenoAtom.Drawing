@@ -726,6 +726,7 @@ public sealed class LayerFilterRenderingTests
         }
         var pixels = painter.Draw(recorder => recorder.Draw(picture));
         CheckPixel(new(0, 1, 0, 1), pixels[Width * 50 + 50], 0.002, "Middle");
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels | RenderLimitKinds.Shapes }, painter.Result);
     }
 
     // Some shapes with many edges, also beyond the target.

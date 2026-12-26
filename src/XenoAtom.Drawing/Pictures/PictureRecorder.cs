@@ -415,7 +415,8 @@ public sealed partial class PictureRecorder : ITextTarget
 
     /// <summary>Draws another picture.</summary>
     /// <param name="picture">
-    /// The picture. Pictures can be <see cref="Picture.MaxDepth"/> deep in each other. One that would be deeper is not drawn.
+    /// The picture. Pictures can be <see cref="Picture.MaxDepth"/> deep in each other. One that would be deeper is not drawn, and the
+    /// <see cref="RenderResult"/> of each frame with this picture says so.
     /// </param>
     /// <param name="transform">
     /// The matrix from the space of that picture to the one of this picture. A renderer reuses the most when it moves the picture by whole
@@ -425,6 +426,7 @@ public sealed partial class PictureRecorder : ITextTarget
     public void Draw(Picture picture, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(picture);
+        _effects |= picture.Depth < Picture.MaxDepth ? picture.Effects & PictureEffects.LacksPicture : PictureEffects.LacksPicture;
         if (picture.Depth is > 0 and < Picture.MaxDepth
             && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
         {
@@ -440,7 +442,8 @@ public sealed partial class PictureRecorder : ITextTarget
     public Picture Finish()
     {
         EndLayers(0);
-        var picture = IsEmpty ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, Math.Max(_depth, 1));
+        var isEmpty = IsEmpty;
+        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1));
         Clear();
         return picture;
     }
@@ -466,7 +469,20 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
     /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => BitmapRenderer.Draw(Content, width, height, options);
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => ToBitmap(width, height, options, out _);
+
+    /// <summary>Draws what was recorded into a new bitmap, without a GPU, and says whether everything is in it. The recorder keeps its content.</summary>
+    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
+    /// <param name="width">The width in pixels, at least 1.</param>
+    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="options">How to draw it, such as its scale.</param>
+    /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
+    /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
+    /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
+    public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, out result);
 
     /// <summary>Forgets everything recorded, and starts again with nothing. The memory stays for the next picture.</summary>
     public void Clear()

@@ -424,6 +424,7 @@ public sealed class LayerRenderingTests
         using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
         using var otherRenderer = new VulkanRenderer(device);
         var recorder = new PictureRecorder();
+        var result = default(RenderResult);
         Record(hasInner: true, hasOuter: true, hasLast: true);
         var all = Draw(otherRenderer);
         Assert.HasCount(3, textures);
@@ -438,18 +439,20 @@ public sealed class LayerRenderingTests
             Record(hasInner: true, hasOuter: true, hasLast: true);
             isFailing = index => index == i || i == 3;
             CollectionAssert.AreEqual(expected, Draw(renderer), $"Texture {i}");
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Memory }, result);
             var lost = i switch { 0 => textures[..1], 1 => textures[..2], 2 => textures[2..], _ => textures };
             Assert.IsTrue(lost.All(static texture => texture.IsDisposed));
             Assert.IsTrue(textures.Except(lost).All(static texture => !texture.IsDisposed), "What another page still needs");
 
             isFailing = static _ => false;
             CollectionAssert.AreEqual(all, Draw(renderer), $"After texture {i}");
+            Assert.AreEqual(default, result);
         }
 
         Vector4[] Draw(VulkanRenderer renderer)
         {
             textures.Clear();
-            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            return target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, recorder, default));
         }
 
         void Record(bool hasInner, bool hasOuter, bool hasLast)
@@ -535,8 +538,10 @@ public sealed class LayerRenderingTests
             }
             picture = recorder.Finish();
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default));
+        var result = default(RenderResult);
+        var pixels = target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, picture, default));
         CheckPixel(new(0, 1, 0, 1), pixels[Width * 50 + 50], 0.001, "Middle");
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels | RenderLimitKinds.Shapes }, result);
     }
 
     [TestMethod]

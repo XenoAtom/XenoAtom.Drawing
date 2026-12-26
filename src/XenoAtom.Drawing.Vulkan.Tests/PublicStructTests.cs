@@ -247,6 +247,7 @@ public sealed class PublicStructTests
                 Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
                 SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true,
             },
+            new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
 
             // XenoAtom.Drawing.Text

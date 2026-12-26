@@ -119,12 +119,14 @@ public static class PathStroker
         return outline.Build();
     }
 
-    private static void Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    /// <summary>Gives the outline of a stroke to a sink, without most of what is outside of a view.</summary>
+    /// <returns><c>false</c> if a contour is solid because it has too many dashes.</returns>
+    internal static bool Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         PathFlattener.CheckTolerance(tolerance);
         if (!StrokeSpace.TryCreate(points, stroke, transform, tolerance, out var space, out var bounds))
         {
-            return;
+            return true;
         }
 
         var lists = StrokeLists.Rent();
@@ -132,8 +134,9 @@ public static class PathStroker
         {
             if (!lists.View.TrySet(view, bounds, space, stroke))
             {
-                return;
+                return true;
             }
+            lists.HasTooManyDashes = false;
             var outline = new StrokeOutline(space, stroke, lists);
             var hasDashes = stroke.DashArray is not null && DashWalker.TryCreate(stroke, space, lists);
             var pointIndex = 0;
@@ -169,6 +172,7 @@ public static class PathStroker
                 }
                 outline.Write(space, ref sink);
             }
+            return !lists.HasTooManyDashes;
         }
         finally
         {

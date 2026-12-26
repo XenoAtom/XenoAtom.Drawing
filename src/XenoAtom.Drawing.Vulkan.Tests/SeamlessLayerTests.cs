@@ -408,12 +408,22 @@ public sealed class SeamlessLayerTests
                 }
             }
             Assert.IsTrue(isKnown, $"{limit} entries");
+            Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.SeamlessLayers }, DrawAll(limited));
         }
         Assert.IsLessThanOrEqualTo(0.006, GetDifference(none, Draw(target, limited, all)));
         few.Lists.MaxEntries = 0;
         Assert.IsLessThanOrEqualTo(0.006, GetDifference(none, Draw(target, few, all)));
+        Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.SeamlessLayers }, DrawAll(few));
         limited.Lists.MaxEntries = needed;
         CollectionAssert.AreEqual(expected, Draw(target, limited, all));
+        Assert.AreEqual(default, DrawAll(limited));
+
+        RenderResult DrawAll(VulkanRenderer renderer)
+        {
+            var result = default(RenderResult);
+            target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, all, default));
+            return result;
+        }
 
         Picture Record((bool First, bool Second, bool Third) isSeamless)
         {

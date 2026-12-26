@@ -184,6 +184,10 @@ public sealed class RedrawHistory
     /// Says that the frame is shown, or that the target has it. Call it once for each frame, after the renderer has drawn the area of
     /// <see cref="GetArea"/>, and never for a frame that was not presented.
     /// </summary>
+    /// <remarks>
+    /// If <see cref="RenderResult.OmittedBy"/> of the frame has <see cref="RenderLimitKinds.Memory"/>, also call <see cref="Invalidate"/>. Otherwise an
+    /// image or a layer that had no memory stays away until something changes there. The other limits need nothing: the next frame has them too.
+    /// </remarks>
     public void EndFrame()
     {
         _frames[_nextFrame] = _changes.Union(_laterChanges);

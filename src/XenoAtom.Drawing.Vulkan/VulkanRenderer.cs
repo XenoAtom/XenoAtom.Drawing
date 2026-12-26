@@ -262,6 +262,7 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <param name="framebuffer">Where to draw.</param>
     /// <param name="picture">What to draw.</param>
     /// <param name="options">How to draw it.</param>
+    /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
@@ -273,10 +274,10 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer or an argument is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public void Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
+    public RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, Picture picture, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        Render(commands, framebuffer, picture.Content, options);
+        return Render(commands, framebuffer, picture.Content, options);
     }
 
     /// <summary>Records the commands that draw what is in a recorder into a framebuffer.</summary>
@@ -285,6 +286,7 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <param name="framebuffer">Where to draw.</param>
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <param name="options">How to draw it.</param>
+    /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
     /// <exception cref="ArgumentException">
     /// The framebuffer does not have exactly one color target, or this has several samples or a format that is not supported. Or the picture has a
@@ -296,10 +298,10 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <exception cref="ObjectDisposedException">
     /// The renderer or an argument is disposed, or the texture of a <see cref="TextureImage"/> without a <see cref="TextureImage.Fallback"/>.
     /// </exception>
-    public void Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
+    public RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, PictureRecorder recorder, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        Render(commands, framebuffer, recorder.Content, options);
+        return Render(commands, framebuffer, recorder.Content, options);
     }
 
     /// <summary>Frees the memory that the next frame can get again: tiles, images, layers and lists. The pipelines stay.</summary>
@@ -378,7 +380,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _objects.Dispose();
     }
 
-    private void Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options)
+    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
@@ -407,7 +409,7 @@ public sealed partial class VulkanRenderer : IDisposable
         var area = options.Area.Intersect(view);
         if (area.IsEmpty)
         {
-            return;
+            return default;
         }
         var isComplete = IsEverything(area);
 
@@ -521,6 +523,7 @@ public sealed partial class VulkanRenderer : IDisposable
             }
         }
         _hasFailed = false;
+        return _frame.GetResult().Add(content.Effects);
 
         bool IsEverything(in PixelArea pixels) => pixels.Count == 1 && pixels[0] == view;
 

@@ -101,7 +101,7 @@ Nothing hangs or throws because a number of a path or a stroke is huge, tiny, in
 
 | What | Limit |
 | :--- | :--- |
-| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid. A recorder only counts those near the view |
+| Dashes and gaps of a contour | 262,144, and fewer if they have round caps that need many lines. With more, the line is solid, and the [result of the frame](rendering.md#when-something-is-missing) has the kind `Paths`. A recorder only counts those near the view |
 | Limit of a miter | About 1.4 million times the width |
 | Path with a stroke | Coordinates with half of the width up to $10^{70}$, and a width above $10^{-60}$, after the matrix |
 | Coordinates | A `double` has about 16 digits, so above $10^{12}$ pixels, the rounding of the numbers begins to count |

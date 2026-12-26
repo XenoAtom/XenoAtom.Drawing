@@ -88,7 +88,7 @@ recorder.Draw(picture, Matrix3x2F64.CreateScale(0.5) * Matrix3x2F64.CreateTransl
 
 So a part that stays the same, such as the content of a list that scrolls, is recorded only once. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture](vulkan.md#textures-of-the-application) in a picture can still change.
 
-Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
+Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn, and the [result of each frame](rendering.md#when-something-is-missing) with this picture says so.
 
 **A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. It keeps its memory, so later frames allocate nothing. A [`RedrawHistory`](redraw.md) finds out what has to be drawn again:
 
@@ -106,7 +106,7 @@ A wrong number in a file or in a layout does not end a program. These draw nothi
 - a shape with a number that is infinite or `NaN` in its points, its paint, its matrix or the width of its stroke,
 - an empty rectangle, a stroke without a width, and a paint without alpha,
 - everything in a `Clip` that is empty or not finite. Such a `ClipOut` hides nothing,
-- a path or a stroke with more than 4 million edges in the view, such as very short dashes along a very long path.
+- a path or a stroke with more than 4 million edges in the view, such as very short dashes along a very long path. The [result of the frame](rendering.md#when-something-is-missing) says this one.
 
 A line without a length has its caps, if they are round or square. The dashes and the miter limit of a [stroke](paths.md#strokes) never hide it. [Images](images.md#what-draws-nothing) and [gradients](paints.md#special-cases) have some rules of their own.
 

@@ -22,6 +22,7 @@ public sealed class LayerDrawingTests
     private static readonly BlendMode[] s_modes = Enum.GetValues<BlendMode>();
 
     private readonly BitmapRenderer _renderer = new();
+    private RenderResult _result; // Of the last frame
     private readonly PictureRecorder _recorder = new();
 
     [TestMethod]
@@ -270,12 +271,14 @@ public sealed class LayerDrawingTests
         }
         var expected = Render(new(), default);
         var actual = Array.Empty<byte>();
+        var result = default(RenderResult);
         Exception? exception = null;
         var thread = new Thread(() =>
         {
             try
             {
                 actual = Render(_renderer, default);
+                result = _result;
             }
             catch (Exception e)
             {
@@ -287,7 +290,9 @@ public sealed class LayerDrawingTests
         Assert.IsNull(exception, $"{exception}");
         Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
         CollectionAssert.AreNotEqual(expected, actual);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }, result);
         CollectionAssert.AreEqual(expected, Render(_renderer, default));
+        Assert.AreEqual(default, _result);
     }
 
     [TestMethod]
@@ -380,7 +385,7 @@ public sealed class LayerDrawingTests
     private byte[] Render(BitmapRenderer renderer, RenderOptions options)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
+        _result = renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
         return pixels;
     }
 

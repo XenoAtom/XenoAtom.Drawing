@@ -43,6 +43,12 @@ internal struct CachedTiles
     /// <summary>Whether more than one frame drew them.</summary>
     public bool IsReused;
 
+    /// <summary>Whether there are none, because the shape has more lines than a <see cref="TileBuilder"/> takes.</summary>
+    public bool HasTooManyLines;
+
+    /// <summary>Whether a stroke is solid in some places, because it has too many dashes there.</summary>
+    public bool HasTooManyDashes;
+
     /// <summary>How many tiles have a slot of the atlas, or -1 if nobody has looked yet which ones are worth it.</summary>
     public int AtlasCount;
 
@@ -230,6 +236,7 @@ internal sealed partial class TileCache(TileBatch batch)
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
     private bool _wasAtlasFull;
+    private bool _hasTooManyDashes;
     private int _atlasDemand;
     private int _atlasInUse;
 
@@ -493,16 +500,38 @@ internal sealed partial class TileCache(TileBatch batch)
 
     /// <summary>Makes all tiles that are not ready.</summary>
     /// <param name="maxNewEdges">The most edges that <see cref="NewEdges"/> can have. The shapes after them have no tiles in this frame.</param>
-    public void MakeTiles(int maxNewEdges)
+    /// <returns>Whether there was a place for all of them.</returns>
+    public bool MakeTiles(int maxNewEdges)
     {
         _batch.Run(maxNewEdges - _newEdges.Count);
+        var hasAll = true;
         foreach (ref var tiles in _entries.AsSpan()[_firstWaiting..])
         {
-            Complete(ref tiles, _batch.GetResult(tiles.Job), maxNewEdges);
+            hasAll &= TryComplete(ref tiles, _batch.GetResult(tiles.Job), maxNewEdges);
         }
         _firstWaiting = _entries.Count;
-        CompleteImages(maxNewEdges);
+        hasAll &= TryCompleteImages(maxNewEdges);
         _batch.Clear();
+        return hasAll;
+    }
+
+    /// <summary>Gets whether this frame has a stroke that is solid because of too many dashes.</summary>
+    public bool HasTooManyDashes()
+    {
+        if (!_hasTooManyDashes)
+        {
+            return false;
+        }
+        var isDrawn = _hasTooManyDashes = false;
+        foreach (ref readonly var entry in _entries.AsSpan())
+        {
+            if (entry.HasTooManyDashes)
+            {
+                _hasTooManyDashes = true;
+                isDrawn |= entry.LastUse.Frame == _clock.Frame;
+            }
+        }
+        return isDrawn;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -538,8 +567,8 @@ internal sealed partial class TileCache(TileBatch batch)
         return _entries.Count - 1;
     }
 
-    // Turns the tiles that were just made into instances.
-    private void Complete(ref CachedTiles tiles, in TileBatchResult result, int maxNewEdges)
+    // Turns the tiles that were just made into instances. Returns whether there is a place for them.
+    private bool TryComplete(ref CachedTiles tiles, in TileBatchResult result, int maxNewEdges)
     {
         const int size = TileBuilder.TileSize;
         tiles.Job = -1;
@@ -549,9 +578,11 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             // The next frame does not find it, and tries again.
             (tiles.Region, tiles.GridSize) = (default, default);
-            return;
+            return false;
         }
 
+        (tiles.HasTooManyLines, tiles.HasTooManyDashes) = (result.HasTooManyLines, result.HasTooManyDashes);
+        _hasTooManyDashes |= result.HasTooManyDashes;
         tiles.Origin = result.Origin;
         tiles.SolidCount = result.Spans.Length;
         tiles.TileCount = result.Tiles.Length;
@@ -578,6 +609,7 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             AddGrid(ref tiles);
         }
+        return true;
     }
 
     // Gives slots to the tiles that are worth it, if there are enough.

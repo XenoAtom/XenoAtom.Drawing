@@ -424,6 +424,7 @@ public sealed class ColorGlyphTests
         builder.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
         Assert.AreEqual(16, builder.Paints.Paints.Length);
         Assert.AreEqual(16, builder.Instances.Count);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, builder.GetResult());
     }
 
     [TestMethod]

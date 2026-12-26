@@ -24,6 +24,9 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     // Which bits of the first pixel the origin keeps.
     private readonly int _originMask = hasSharedGrid ? -TileBuilder.TileSize : -1;
 
+    /// <summary>Gets whether a contour of the last stroke is solid because it has too many dashes.</summary>
+    public bool HasTooManyDashes { get; private set; }
+
     /// <inheritdoc cref="TileBuilder.TakeListSize" />
     public long TakeListSize() => _builder.TakeListSize();
 
@@ -107,15 +110,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
     /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
     public bool TryAdd(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
-    {
-        if (!TryBegin(GetStrokeBounds(path.Bounds, stroke, matrix), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
-        {
-            return !isTooLarge;
-        }
-        var sink = new Sink(_builder);
-        PathStroker.Stroke(path, stroke, matrix * toUnits, Tolerance, unitView, ref sink);
-        return _builder.End(FillRule.NonZero, isConvex: false, result);
-    }
+        => TryAdd(path.Verbs, path.Points, path.Bounds, stroke, matrix, view, result, out origin);
 
     /// <summary>Makes the tiles of the stroke of a path that is still in its builder.</summary>
     /// <param name="path">The path.</param>
@@ -127,13 +122,18 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
     /// <returns><c>false</c> if the outline has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
     public bool TryAdd(PathBuilder path, RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
+        => TryAdd(path.Verbs, path.Points, bounds, stroke, matrix, view, result, out origin);
+
+    private bool TryAdd(
+        ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds, in Stroke stroke, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
     {
+        HasTooManyDashes = false;
         if (!TryBegin(GetStrokeBounds(bounds, stroke, matrix), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
         {
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
-        PathStroker.Stroke(path, stroke, matrix * toUnits, Tolerance, unitView, ref sink);
+        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
     }
 
