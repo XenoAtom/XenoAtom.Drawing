@@ -22,9 +22,6 @@ public enum SvgOutcome
 
     /// <summary>The reader does not understand the file.</summary>
     NotSupported,
-
-    /// <summary>The reader waits for a part of the library.</summary>
-    Waiting,
 }
 
 /// <summary>What became of a file of the suite.</summary>
@@ -69,7 +66,7 @@ public static class SvgSuite
             catch (SvgNotSupportedException ex)
             {
                 results.Add(differences.ContainsKey(name) ? new(name, SvgOutcome.Different, $"in the list of differences, but not drawn: {ex.Message}")
-                    : new(name, ex.IsWaiting ? SvgOutcome.Waiting : SvgOutcome.NotSupported, ex.Message));
+                    : new(name, SvgOutcome.NotSupported, ex.Message));
                 continue;
             }
 
