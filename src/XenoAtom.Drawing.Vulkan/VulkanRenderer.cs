@@ -105,7 +105,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
     private int _framesOfAtlas = -1; // The first frame has a new atlas too
-    private bool _wasComplete = true;
+    private FrameExtent _lastExtent = FrameExtent.Complete;
     private bool _hasFailed;
     private volatile bool _isDisposed;
 
@@ -319,7 +319,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
-        (_listUse, _lastNewEdges, _framesOfAtlas, _wasComplete) = (default, 0, -1, true);
+        (_listUse, _lastNewEdges, _framesOfAtlas, _lastExtent) = (default, 0, -1, FrameExtent.Complete);
         _edges.Trim();
         _atlas?.Trim(_minAtlasCapacity);
         _hasFailed = false;
@@ -404,17 +404,19 @@ public sealed partial class VulkanRenderer : IDisposable
 
         // A backdrop also reads what is around the area. That is drawn again, but it does not get to the target.
         var areaToDraw = isComplete ? area : BackdropArea.GetAreaToDraw(content, options.Transform, area, view);
-        var drawsEverything = IsEverything(areaToDraw);
 
-        _targets.BeginFrame();
-        _layerTargets.BeginFrame();
+        // A caret on a glass panel draws the whole panel again, but this is still a small area.
+        var extent = IsEverything(areaToDraw) ? FrameExtent.Complete : FrameClock.GetExtent(area, view.Size);
+
+        _targets.BeginFrame(extent);
+        _layerTargets.BeginFrame(extent);
         _edges.BeginFrame();
         _atlas?.BeginFrame();
-        if (_listUse.EndFrame(_frame.ListSize))
+        if (_listUse.EndFrame(_frame.ListSize, _lastExtent))
         {
             _frame = CreateFrame();
         }
-        _frame.BeginFrame();
+        _frame.BeginFrame(extent);
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
@@ -448,9 +450,9 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _images.BeginFrame();
         ImageStore.DisposeOldPages(_images); // Also if this frame fails: the application waits for the memory of its textures
-        MakeRoomForEdges(drawsEverything);
+        MakeRoomForEdges(extent);
         MakeRoomInAtlas();
-        _wasComplete = drawsEverything;
+        _lastExtent = extent;
         Build(content, options.Transform, hasDepth: maxDraws > 0);
         while (_cache.LacksSubpixels && TryMakeRoomForSubpixels())
         {
@@ -542,9 +544,9 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // Before a frame, while no instance of it has the place of an edge.
-    private void MakeRoomForEdges(bool isComplete)
+    private void MakeRoomForEdges(FrameExtent extent)
     {
-        if (_cache.BeginFrame(isComplete) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
+        if (_cache.BeginFrame(extent) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
         {
             var copies = _cache.Compact(MaxKeptEdges);
             var count = (long)_cache.EdgeCount + _lastNewEdges;
@@ -566,8 +568,9 @@ public sealed partial class VulkanRenderer : IDisposable
             _cache.ResetAtlas(0);
             return;
         }
-        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, _wasComplete ? _minAtlasCapacity : _cache.AtlasCapacity, AtlasStore.MaxCapacity);
-        var isOld = _framesOfAtlas >= MinFramesOfAtlas ? _cache.IsAtlasOld(0.25) : _wasComplete && _cache.IsAtlasOld(0.75);
+        var wasComplete = _lastExtent == FrameExtent.Complete;
+        var capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)_cache.AtlasDemand) * 2L, wasComplete ? _minAtlasCapacity : _cache.AtlasCapacity, AtlasStore.MaxCapacity);
+        var isOld = _framesOfAtlas >= MinFramesOfAtlas ? _cache.IsAtlasOld(_lastExtent == FrameExtent.Small ? 1 : 0.25) : wasComplete && _cache.IsAtlasOld(0.75);
         if (capacity > _cache.AtlasCapacity || isOld)
         {
             ReplaceAtlas(capacity);

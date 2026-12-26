@@ -30,7 +30,7 @@ renderer.Render(target, recorder, new RenderOptions { Background = Colors.White 
 
 The target is a [`WritableBitmap`](images.md#pixels-that-change), or a `BitmapSpan` over memory of somebody else, such as the pixels of a window, a video frame, or a file that is mapped into memory. All formats of a `BitmapSpan` can be drawn into, also the ones with half floats or with a stride.
 
-- **With a `Background`,** all pixels are written, and none is read. So do not clear the target before.
+- **With a `Background`,** all pixels of the target are written, or of the `Area`, and none is read. So do not clear the target before.
 - **Without one,** the picture is drawn over what is there. Pixels that it does not touch are neither read nor written.
 - **With an `Area`,** only its pixels are written, and they are the ones of a complete frame. A [`RedrawHistory`](redraw.md) finds what has changed. A new bitmap is transparent outside of the area.
 
@@ -50,10 +50,10 @@ var renderer = new BitmapRenderer { MaxThreads = 1 };
 
 1. **A `Background`,** or a first shape that fills the target with one color. What lies below something opaque is not drawn.
 2. **A renderer that stays.** It keeps the images of small glyphs, and its memory. An object that is drawn again, such as a `Bitmap`, keeps the smaller copies of itself.
-3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to a quarter more time. Text costs the same.
+3. **`BlendSpace.EncodedSrgb`,** if its colors are fine for you. Colors are blended in linear light by default, which takes up to 30 % more time. Text costs the same.
 4. **Text over one color.** Its pixels are looked up in a table. Text over a gradient or an image takes several times as long.
 
-A path is cut into cells again in each frame, also if the same object comes back. So, unlike with the GPU, it does not matter whether a list scrolls by whole pixels.
+A path is cut into cells again in each frame, also if the same object comes back. So, unlike with the GPU, a list that scrolls by parts of a pixel takes no more time. Its text looks better [with whole pixels](text.md#text-that-scrolls), though.
 
 ## Memory and limits
 

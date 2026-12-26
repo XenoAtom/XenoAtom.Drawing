@@ -10,7 +10,8 @@ namespace XenoAtom.Drawing;
 
 /// <summary>The paints of a frame that are not one color, as the shaders read them. It knows no object of the GPU.</summary>
 /// <param name="maxBufferSize">How many bytes a shader can read from a buffer.</param>
-internal sealed partial class PaintTable(uint maxBufferSize)
+/// <param name="pieces">What finds the colors of gradients again. It begins its frames for itself, because one frame can fill this table several times.</param>
+internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache pieces)
 {
     /// <summary>An image in nine parts has a paint for each, and one that says where they are.</summary>
     public const int PaintsOfParts = 10;
@@ -33,7 +34,9 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     private bool _hasNoPlace;
     private UnsafeList<GpuPaint> _paints = new();
     private UnsafeDictionary<GradientKey, int> _firstStops = new();
-    private readonly GradientPiecesCache _pieces = new();
+
+    /// <summary>Gets what finds the colors of gradients again.</summary>
+    public GradientPiecesCache Pieces { get; } = pieces;
 
     /// <summary>Gets or sets what the target gets: the one of the frame, or a layer.</summary>
     public GpuPaintTarget Target { get; set; }
@@ -56,7 +59,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     /// <summary>Gets whether there is a place for an image in nine parts.</summary>
     public bool HasPlaceForParts => _paints.Count <= _maxCount - PaintsOfParts;
 
-    /// <summary>Starts a frame.</summary>
+    /// <summary>Starts with an empty table.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
@@ -65,7 +68,6 @@ internal sealed partial class PaintTable(uint maxBufferSize)
         _paints.Clear();
         Stops.Clear();
         _firstStops.Clear();
-        _pieces.BeginFrame();
         _hasNoPlace = false;
         (HasGradients, HasRarePaints) = (false, false);
         _firstTaps.Clear();
@@ -74,7 +76,7 @@ internal sealed partial class PaintTable(uint maxBufferSize)
     }
 
     /// <summary>Gets the colors of a gradient as the numbers of the <see cref="Target"/>.</summary>
-    public GradientPieces GetPieces(Gradient gradient) => _pieces.GetPieces(gradient, (Target & GpuPaintTarget.Encoded) != 0);
+    public GradientPieces GetPieces(Gradient gradient) => Pieces.GetPieces(gradient, (Target & GpuPaintTarget.Encoded) != 0);
 
     /// <summary>Adds a paint.</summary>
     /// <param name="source">What has the colors. It is visible.</param>

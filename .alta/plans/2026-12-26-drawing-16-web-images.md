@@ -1,0 +1,84 @@
+---
+title: "Drawing 16: images, animations and video of the web"
+status: ready
+created: 2026-12-26
+summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP, ICO and AVIF, all ICC profiles, and video frames in YUV.
+---
+
+# Drawing 16: images, animations and video of the web
+
+Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). Most of it needs no other plan, and touches the renderers little.
+
+## The problem
+
+- A codec takes one complete file and gives one bitmap. A page shows a file while it arrives, plays animations, and shows the part of a damaged file that is there.
+- A picture holds the decoded pixels. An engine records a picture before the pixels exist, and gives memory back while the picture stays.
+- [GIF is 17 % of the images of the web, WebP 12 %](https://almanac.httparchive.org/en/2024/media), and we read neither. ICO, AVIF and animated PNG are missing too.
+- A frame of a video is three or two planes of YUV, and we take only RGB.
+
+## The types
+
+```csharp
+public interface IBitmapCodec
+{
+    // What exists stays. A codec that only has Decode gets a decoder that waits for the whole file.
+    BitmapDecoder CreateDecoder(in BitmapDecodeOptions options) => new WholeFileDecoder(this, options);
+}
+
+public abstract class BitmapDecoder : IDisposable
+{
+    public abstract BitmapDecodeStatus Update(ReadOnlyMemory<byte> data, bool isComplete);
+    public abstract BitmapInfo? Info { get; }     // null: the header has not arrived
+    public abstract Size32 DecodedSize { get; }   // for the options that ask for less
+    public abstract int FrameCount { get; }       // those that are known so far
+    public abstract int? LoopCount { get; }       // 0: for ever
+    public abstract BitmapFrameInfo GetFrame(int index);  // how long, complete, needs an earlier one
+    public abstract BitmapDecodeResult Decode(int frame, WritableBitmap target, CancellationToken cancellationToken);
+}
+
+public readonly struct BitmapDecodeResult
+{
+    public Rect32 Available { get; }              // has pixels to show, maybe as a preview
+    public Rect32 Changed { get; }                // differs from the last call
+    public bool IsFinal { get; }                  // the frame does not change any more
+}
+
+/// <summary>An image whose content can be replaced. The pictures that draw it stay the same.</summary>
+public sealed class ImageSlot : ImageSource
+{
+    public ImageSlot(Size32 size);                 // never changes
+    public ImageSource? Content { get; }           // null: draws nothing
+    public void SetContent(ImageSource? content);
+    public void SetContent(ImageSource? content, Rect32 validArea);
+}
+```
+
+## Decisions
+
+- **A preview is not final.** Interlaced PNG and progressive JPEG first show the whole image in low quality, and a turned photo grows by columns. So a decoder says what can be shown, what has changed, and whether it is final, in the coordinates of the turned bitmap. Only final pixels are those of the complete file.
+- **`Update` takes what is new**, and keeps nothing of the memory of the caller after it returns.
+- **The frames of a decoder are finished.** How GIF, APNG and WebP clear and blend their frames stays inside. The clock, very short times, and animations that run together belong to the engine.
+- **The target belongs to the caller**, so an animation with two or three bitmaps allocates nothing.
+- **The content of a slot can have another number of pixels than its size.** This is a smaller decode, a placeholder, or a video of another size. The renderer never calls back for pixels.
+- **A slot follows the contract of [plan 12](2026-12-26-drawing-12-pages.md#decisions)** for its generation, its valid area, cycles and its memory. If the valid area gets smaller, the old one is drawn again too. An old content that was opaque never hides what is below a new one.
+- **What reads a complete file stays as it is.** A damaged one throws, unless `BitmapDecodeOptions.AllowIncomplete` is set. An animated PNG gives its default image, which need not be a frame of the animation.
+- **Managed decoders for GIF, APNG, BMP, ICO and WebP**, because a decoder reads files of strangers. **AVIF is native** (dav1d) and a package of its own, `XenoAtom.Drawing.Avif`: no managed decoder for AV1 is realistic. Its docs say that it belongs into a process without rights. JPEG XL can follow in the same way, when an engine asks for it.
+- **A video frame becomes an ordinary texture before the frame**, with a pass for each new frame of the video. Then corners, filters and opacity work as for each image, and no shader changes.
+
+## Steps
+
+- [ ] **`ImageSlot`**, in both renderers, with the changed area for `RedrawHistory`. A slot gives the same pixels as its content. `TextureImage` gets `Invalidate()` and an option to count as changed only then, so a paused video does not draw all the time.
+- [ ] **Which images a frame used**, and how large, if an option asks for it. An engine decodes only those.
+- [ ] **The decoder**, for PNG and JPEG first: files in parts, scans of a progressive JPEG, incomplete files. Each test file is cut at every length: nothing crashes, all final pixels are those of the whole file, and a preview stays in the area that it names.
+- [ ] **APNG, GIF, BMP, ICO and CUR.** Density and hot spot in `BitmapInfo`.
+- [ ] **WebP**, with loss, without loss, alpha and animation. libwebp is the exact reference. `Vector128` after the tests, and a benchmark beside libwebp.
+- [ ] **ICC profiles with tables, and CMYK**, turned into one grid when a file is decoded, and kept by the hash of the profile. lcms2 is the reference. HLG as in [CSS Color HDR](https://drafts.csswg.org/css-color-hdr-1/).
+- [ ] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
+- [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed: only the parts that are visible are uploaded, with the pixels around them, so no seam shows.
+- [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU.
+- [ ] **`XenoAtom.Drawing.Avif`** with the native library for the systems that the text package has. First check whether a NuGet package ships dav1d for all of them. Its container is read by managed code.
+- [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
+
+**Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `jpegxl`, `avif`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
+
+**Zero allocations:** an animation in a slot, a video, and a decoder that goes from frame to frame.

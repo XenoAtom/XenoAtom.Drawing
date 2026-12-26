@@ -332,7 +332,7 @@ public sealed class ReuseTests
         DrawFrames(2 * ListUse.FrameCount);
         var (heap, edgeCapacity) = (GC.GetTotalMemory(forceFullCollection: true), renderer.EdgeCapacity);
 
-        var huge = CreateHugePicture(100_000, 2000);
+        var huge = CreateHugePicture(100_000, 20_000);
         target.Draw(commands => renderer.Render(commands, target.Framebuffer, huge, default));
         huge = null;
         var (hugeHeap, hugeEdges, hugeMemory) = (GC.GetTotalMemory(forceFullCollection: true), renderer.EdgeCapacity, GetGpuMemory());
@@ -354,6 +354,29 @@ public sealed class ReuseTests
         }
 
         static long GetGpuMemory() => (long)GpuTarget.Device.GetMemoryStatistics().UsedBytes;
+    }
+
+    [TestMethod]
+    public void MuchLargerPagesFromBefore_Go()
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
+        foreach (var (factor, isTooLarge) in ((int, bool)[])[(4, false), (8, true)])
+        {
+            edges.Replace(factor * MinCapacity, []);
+            atlas.Replace(factor * MinAtlasCapacity);
+            var (largeBuffer, largeTexture) = (edges.Buffer, atlas.Texture);
+            edges.Replace(MinCapacity, []);
+            atlas.Replace(MinAtlasCapacity);
+            for (var frame = 1; frame <= 2 * ListUse.FrameCount; frame++)
+            {
+                edges.BeginFrame();
+                atlas.BeginFrame();
+                Assert.AreEqual(isTooLarge && frame >= ListUse.FrameCount, largeBuffer.IsDisposed, $"{factor} times, frame {frame}");
+                Assert.AreEqual(isTooLarge && frame >= ListUse.FrameCount, largeTexture.IsDisposed, $"{factor} times, frame {frame}");
+            }
+            Assert.IsFalse(edges.Buffer.IsDisposed || atlas.Texture.IsDisposed);
+        }
     }
 
     [TestMethod]
@@ -413,6 +436,144 @@ public sealed class ReuseTests
                 GpuTarget.Device.Submit(commands).Wait();
             }
             return GC.GetAllocatedBytesForCurrentThread() - start;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void LargeFrameAfterManySmallAreas_CreatesNothing(bool isComplete)
+    {
+        // A window shows a spinner for some seconds, and then it scrolls: all of it, or what is below a toolbar. The first frame has nothing yet.
+        var size = new Size32(640, 400);
+        using var device = new TrackedDevice();
+        using var target = new GpuTarget(size.Width, size.Height, hasDepth: true, device: device.Device);
+        using var renderer = new VulkanRenderer(device.Device);
+        var scene = new PictureRecorder();
+        new RandomScene(2, new(400, 200), 40, RandomSceneParts.All).Record(scene);
+        var (picture, huge, recorder) = (scene.Finish(), CreateHugePicture(20_000, 100), new PictureRecorder());
+        var complete = new RenderOptions { Background = Colors.White };
+        PixelArea small = new Rect32(16, 16, 48, 40), large = isComplete ? PixelArea.Everything : new Rect32(0, 100, size.Width, size.Height);
+        var commands = target.Commands;
+        Submit(complete);
+        DrawFrames(5, large);
+        for (var round = 0; round < 3; round++)
+        {
+            var allocated = DrawFrames(300, small);
+            Assert.IsTrue(round == 0 || allocated == 0, $"{allocated} bytes for small areas, round {round}"); // The first small area is something new
+            device.TakeAlive();
+
+            // The device frees the buffers for the uploads of the large frame after 120 submissions, and gets them again: some objects of 100 to 200 bytes.
+            Assert.IsLessThan(2048, DrawFrames(1, large), $"Round {round}");
+            Assert.AreEqual("", device.TakeAlive(), $"Round {round}");
+        }
+        GpuDevice.CheckMessages();
+
+        long DrawFrames(int count, PixelArea area)
+        {
+            var allocated = 0L;
+            for (var frame = 0; frame < count; frame++)
+            {
+                recorder.Clear();
+                recorder.FillRect(new(16, 16, 48, 40), Colors.Teal);
+                recorder.Draw(picture, Matrix3x2F64.CreateTranslation(200, 170));
+                recorder.Draw(huge, Matrix3x2F64.CreateTranslation(10, 200));
+                for (var i = 0; i < 50; i++)
+                {
+                    // An animation creates its gradients again in each frame.
+                    recorder.FillRect(RectF64.FromSize(i * 12, 380, 10, 10), new LinearGradient(new(0, 0), new(0, 400), Colors.Red.WithAlpha(i / 50f), Colors.Blue));
+                }
+                allocated += Submit(complete with { Area = area });
+            }
+            return allocated;
+        }
+
+        long Submit(in RenderOptions options)
+        {
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            commands.Begin(CommandBufferBeginFlags.OneTime);
+            renderer.Render(commands, target.Framebuffer, recorder, options);
+            commands.End();
+            device.Device.Submit(commands).Wait();
+            return GC.GetAllocatedBytesForCurrentThread() - before;
+        }
+    }
+
+    [TestMethod]
+    public void CaretOnAGlassPanel_IsASmallArea()
+    {
+        // The backdrop reads the pixels around the caret, so the whole panel is drawn again: a third of the window. The layer beside it is larger, so it has
+        // textures of its own.
+        using var device = new TrackedDevice();
+        using var target = new GpuTarget(640, 400, hasDepth: true, device: device.Device);
+        using var renderer = new VulkanRenderer(device.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 640, 400), Colors.Teal);
+        recorder.DrawBackdrop(new RectF64(10, 60, 300, 380), new Backdrop { Blur = 5 });
+        using (recorder.Layer(new LayerOptions { Opacity = 0.5f }))
+        {
+            recorder.FillEllipse(new(310, 45, 600, 360), Colors.Red);
+            recorder.FillEllipse(new(320, 60, 635, 395), Colors.Blue);
+        }
+        DrawFrames(5, new Rect32(0, 40, 640, 400));
+        for (var round = 0; round < 3; round++)
+        {
+            DrawFrames(130, new Rect32(40, 100, 42, 120));
+            device.TakeAlive();
+            DrawFrames(1, new Rect32(0, 40, 640, 400));
+            Assert.AreEqual("", device.TakeAlive(), $"Round {round}");
+        }
+
+        void DrawFrames(int count, PixelArea area)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new RenderOptions { Background = Colors.White, Area = area }));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void FullAtlas_StaysWhileSmallAreasAreDrawn()
+    {
+        // An animation has filled it. Some time later, it starts again if much of it is of no use any more, but a small area cannot say this.
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, MinCapacity, MinAtlasCapacity);
+        var recorder = new PictureRecorder();
+        var pathCount = 0;
+        while (renderer.AtlasCount < MinAtlasCapacity / 4)
+        {
+            pathCount++;
+            DrawFrames(2, 0, default);
+        }
+        var used = -1;
+        for (var step = 1; renderer.AtlasCount != used; step++)
+        {
+            used = renderer.AtlasCount;
+            DrawFrames(2, step, default);
+        }
+        Assert.IsInRange(MinAtlasCapacity * 3 / 4, MinAtlasCapacity, used);
+
+        DrawFrames(300, 0, new Rect32(0, 0, 20, 20));
+        Assert.AreEqual(used, renderer.AtlasCount);
+        DrawFrames(1, 0, default);
+        Assert.AreEqual(used, renderer.AtlasCount);
+
+        void DrawFrames(int count, int step, PixelArea area)
+        {
+            recorder.Clear();
+            for (var i = 0; i < pathCount; i++)
+            {
+                recorder.Fill(s_paths[i], Colors.Teal);
+            }
+            if (step > 0)
+            {
+                recorder.Fill(s_paths[29], Colors.Red, Matrix3x2F64.CreateScale(0.5 + step * 0.01));
+            }
+            for (var i = 0; i < count; i++)
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new RenderOptions { Background = Colors.White, Area = area }));
+            }
         }
     }
 

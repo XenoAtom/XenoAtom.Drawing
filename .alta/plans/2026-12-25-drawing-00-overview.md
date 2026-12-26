@@ -2,12 +2,12 @@
 title: "Drawing 0: the order of the plans, the design, and the rules for all of them"
 status: in-progress
 created: 2026-12-25
-summary: Ten plans build the vector drawing stack of XenoAtom - primitives, paths, a Vulkan renderer, text, images, effects and a CPU renderer. This one gives their order, the decisions they share, and the rules of work.
+summary: Ten plans build the vector drawing stack of XenoAtom - primitives, paths, a Vulkan renderer, text, images, effects and a CPU renderer. Nine more add what a web engine needs. This one gives their order, the decisions they share, and the rules of work.
 ---
 
 # Drawing 0: the order of the plans, the design, and the rules for all of them
 
-When these plans are done, a .NET program can draw shapes, text and images on the GPU with the quality and the speed of the best libraries, through a small API. A GUI framework will be built on it later.
+When these plans are done, a .NET program can draw shapes, text and images on the GPU with the quality and the speed of the best libraries, through a small API. A GUI framework will be built on it later, and maybe a web engine.
 
 The reasons behind the design are on one page: [A drawing stack for XenoAtom](../../artifacts/drawing-stack/index.html). **Read this overview before any of the plans.** Each plan then contains what is needed to build it.
 
@@ -30,6 +30,28 @@ flowchart LR
 
 **What can be built at the same time:** 1, 3 and 5. Then 2, and the codecs of 7. Then 4, beside the part of 6 that draws nothing. Then the rest of 6, 7 and 8, where the color glyphs of 6 come last, because they need gradients (8) and bitmaps (7). Then 9, then 10.
 
+### For a web engine
+
+```mermaid
+flowchart LR
+    P10["10 Ready to use"] --> R(["0.1.0"])
+    P11["11 Contracts"] --> R
+    P11 --> P12["12 Pages"] --> P13["13 Filters"]
+    P13 --> P18["18 Planes in space"]
+    P13 & P15 -. "canvas" .-> P17
+    P10 -- "rare shapes" --> P14
+    P11 --> P14["14 Shapes and paints"] --> P17["17 Surfaces<br/>and output"]
+    P11 --> P15["15 Text"]
+    P11 --> P16["16 Images"]
+    S["19 Scenes"] -. "judge all plans" .-> P12
+    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>PDF, guide"]
+```
+
+- **0.1.0 waits for plan 11**, because it has all that would break a caller later. It does not wait for the others, which only add. What we promise is that programs still compile and run, and that a picture keeps its look. Single pixels can change by a rounding, and text with a new version of HarfBuzz or Unicode.
+- **What can be built at the same time:** 12, 15 and 16, and the scenes of 19. Then 13, and then 18, because a plane with a backdrop needs what 13 decides about its areas. Both start when the base of 12 has passed its tests. 14 comes when the rare shapes of plan 10 have draw calls of their own.
+- **Three things are decided once, for all:** the contract of what changes and is kept ([plan 12](2026-12-26-drawing-12-pages.md#decisions), also for 16 and 17), the price of work ([plan 19](2026-12-26-drawing-19-pages-of-the-web.md#2-pages-that-want-to-harm)), and the space in which something is mixed ([plan 17](2026-12-26-drawing-17-surfaces.md#2-the-colors-of-the-screen), also for 13, 14 and 16).
+- **At most three of these plans at once**, because all sessions share one Mac for their measurements.
+
 ## Steps
 
 Each step is one plan. Tick it here when its own plan is `done`.
@@ -42,8 +64,17 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 6. [Text](2026-12-25-drawing-06-text.md): fonts, shaping, paragraphs, glyph atlas, LCD text, color glyphs.
 - [x] 7. [Images](2026-12-25-drawing-07-images.md): bitmaps, PNG and JPEG, sampling, mipmaps.
 - [x] 8. [Paints, clips, layers and effects](2026-12-25-drawing-08-paints.md).
-- [ ] 9. [CPU renderer](2026-12-25-drawing-09-cpu.md): the same pictures without a driver.
+- [x] 9. [CPU renderer](2026-12-25-drawing-09-cpu.md): the same pictures without a driver.
 - [ ] 10. [Ready to use](2026-12-25-drawing-10-ready.md): partial redraws, comparison with Skia, samples, documentation.
+- [ ] 11. [Contracts](2026-12-26-drawing-11-contracts.md): what must be right before the first packages.
+- [ ] 12. [Pages](2026-12-26-drawing-12-pages.md): pictures that become pixels with a size and a matrix of their own.
+- [ ] 13. [Filters](2026-12-26-drawing-13-filters.md): graphs of filters, and backdrops as part of a layer.
+- [ ] 14. [Shapes and paints](2026-12-26-drawing-14-shapes.md) of CSS and SVG.
+- [ ] 15. [Text for a web engine](2026-12-26-drawing-15-web-text.md): the parts below `TextLayout`, web fonts, vertical text.
+- [ ] 16. [Images of the web](2026-12-26-drawing-16-web-images.md): files in parts, animations, more formats, video.
+- [ ] 17. [Surfaces and output](2026-12-26-drawing-17-surfaces.md): the canvas of HTML, wide gamut and HDR.
+- [ ] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
+- [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, PDF, guide.
 
 ## Decisions they share
 
@@ -59,6 +90,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | Internal collections | `XenoAtom.Collections`, which has no dependency itself. `AGENTS.md` says how to use it |
 | HarfBuzz | A native library is fine. The binding belongs to XenoAtom.Interop |
 | GUI | Later, not in these plans |
+| Web engine | Decided on 2026-12-26: the library must have all that the rendering of web pages needs, and nearly no allocations in the steady state. The engine itself (HTML, CSS, layout, scripts, network) is not in these plans |
 
 ### Packages
 
@@ -102,21 +134,25 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 
 The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves a quarter to a third of the CPU work, and the CPU time saved is at least 11 times the GPU time added. These numbers come from a small Metal program with two shapes and without the upload, so plan 4 measures again, in the real renderer. The bar is the fastest Skia that runs on the same machine.
 
-## Possible after 0.1.0
+## Possible later
 
-The [review of the API](2026-12-25-drawing-10-ready.md#the-review-of-the-api) left these out. Each one can be added without breaking a caller.
+The [review of the API](2026-12-25-drawing-10-ready.md#the-review-of-the-api) left these out, and no plan has them. Each one can be added without breaking a caller.
 
-- `BitmapAlpha.PremultipliedSrgb`, for pixels of Skia, WPF and Cairo without a conversion by hand, and for a transparent window without a target in sRGB
-- A method that puts a `RectF64` on whole pixels, for a scale of the screen
-- `ImageOptions.TintColor`, for icons in the color of a theme without a layer
-- A way to switch off the text for LCD screens for a part of a picture
 - A step of the caret to the left or to the right on the screen, for lines with Arabic and English
 - `TextLayoutBuilder.Measure`, which gives only the size of a text
-- A `Picture` as a paint, for patterns that stay sharp at each scale
-- `miter-clip` as a `LineJoin`
-- A fixed color space for a `ColorMatrix`, instead of the numbers that the frame mixes
-- Gradients that mix their colors without the alpha
-- Small text without a GPU that draws each glyph once, and not again for each cell of 16 × 16 pixels that it touches. `Page` takes 4.15 ms on one thread, and 2.07 ms with SkiaSharp.
+- `miter-clip` as a `LineJoin`, which no browser draws
+
+## Rules for the plans of the web
+
+Four analyses, and one by Codex on its own, compared the library with the specifications, Chromium, WebRender and Skia. Their reports are in `tmp/web-engine/` of the main checkout (not in git). They have the tables of features, the use on real pages, more of the API, the sources and the licenses. **Read the report of your part before you start.** Where it differs from a plan, the plan counts.
+
+1. **What is common does not pay for what is rare.** The five scenes `Dashboard`, `Moving shapes`, `Map`, `Board` and `Icons` need at most 0.1 % more instructions, and no more GPU time or memory. The shaders for shapes, text and images do not grow. A new feature has a pipeline of its own, which is made when a frame first needs it.
+2. **No allocations in the steady state.** Each plan names the frames that a test checks with `GC.GetAllocatedBytesForCurrentThread()`, with threads and without. An object of a caller, such as a filter, is made once and kept.
+3. **Both renderers draw the same.** Each feature works with a GPU and without. A slow and exact reference in `double` judges both.
+4. **A feature is done when it works with the rest:** `Area` and `RedrawHistory`, `Picture.Bounds`, `Trim`, threads, a lost device, the long run, and a page of the Gallery.
+5. **Nothing disappears without a word.** What a limit leaves out is in `RenderResult`. Endless, huge and empty numbers never hang or crash.
+6. **The engine knows CSS, the library knows pixels.** Names, units, percentages, inheritance and layout stay outside. If an engine can compose a feature from what is there, exactly and without a loss of speed, it is not added.
+7. **Tests of others:** the files of resvg that are left out today, and cases of web-platform-tests (3-clause BSD), written as calls of our API. Files of WebRender (MPL 2.0) are read and not copied.
 
 ## Rules for every plan
 

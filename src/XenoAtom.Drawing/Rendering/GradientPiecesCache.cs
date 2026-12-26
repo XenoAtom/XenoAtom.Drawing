@@ -15,7 +15,8 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// There are at most <see cref="MaxCount"/> entries with together <see cref="MaxPieces"/> pieces, which are 7 MB. An entry leaves when no new gradient has asked
-/// for it for <see cref="MaxAge"/> frames. If there is no place, the ones of earlier frames leave, and otherwise only the gradient keeps the pieces.
+/// for it for <see cref="MaxAge"/> frames, see <see cref="FrameClock"/>. If there is no place, the ones of earlier frames leave, and otherwise only the
+/// gradient keeps the pieces.
 /// </para>
 /// </remarks>
 internal sealed class GradientPiecesCache
@@ -28,19 +29,20 @@ internal sealed class GradientPiecesCache
     private UnsafeDictionary<Key, Entry> _entries = new();
     private UnsafeDictionary<Key, Entry> _otherEntries = new();
     private int _pieceCount;
-    private int _frame;
-    private int _lastSweep;
+    private FrameClock _clock;
+    private long _lastSweep;
 
     /// <summary>Gets the number of entries.</summary>
     internal int Count => _entries.Count;
 
     /// <summary>Begins a frame, and frees what is too old.</summary>
-    public void BeginFrame()
+    /// <param name="extent">How much of its target it draws.</param>
+    public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
-        _frame++;
-        if (_frame - _lastSweep >= MaxAge && _entries.Count > 0)
+        _clock.Begin(extent);
+        if (_clock.Frame - _lastSweep >= MaxAge && _entries.Count > 0)
         {
-            Sweep(_frame - MaxAge);
+            Sweep(hasNoPlace: false);
         }
     }
 
@@ -57,19 +59,19 @@ internal sealed class GradientPiecesCache
         ref var entry = ref _entries.GetValueRefOrNullRef(key, out var exists);
         if (exists)
         {
-            entry.LastFrame = _frame;
+            entry.LastUse = _clock.Use(entry.LastUse);
             return gradient.KeepPieces(isEncoded, entry.Pieces);
         }
 
         var pieces = gradient.KeepPieces(isEncoded, new(gradient, isEncoded));
         var count = pieces.Pieces.Length;
-        if (!HasPlace(count) && _lastSweep != _frame)
+        if (!HasPlace(count) && _lastSweep != _clock.Frame)
         {
-            Sweep(_frame);
+            Sweep(hasNoPlace: true);
         }
         if (HasPlace(count))
         {
-            _entries.Add(key, new() { Pieces = pieces, LastFrame = _frame });
+            _entries.Add(key, new() { Pieces = pieces, LastUse = _clock.Use(default) });
             _pieceCount += count;
         }
         return pieces;
@@ -77,14 +79,14 @@ internal sealed class GradientPiecesCache
 
     private bool HasPlace(int count) => _entries.Count < MaxCount && _pieceCount + count <= MaxPieces;
 
-    // Keeps only the entries that a frame has used since the first one to keep.
-    private void Sweep(int firstFrame)
+    // Keeps only the entries that are not too old, or only the ones of this frame.
+    private void Sweep(bool hasNoPlace)
     {
-        _lastSweep = _frame;
+        _lastSweep = _clock.Frame;
         _pieceCount = 0;
         foreach (var (key, entry) in _entries)
         {
-            if (entry.LastFrame >= firstFrame)
+            if (hasNoPlace ? entry.LastUse.Frame == _clock.Frame : !_clock.IsOld(entry.LastUse, MaxAge))
             {
                 _otherEntries.Add(key, entry);
                 _pieceCount += entry.Pieces.Pieces.Length;
@@ -97,7 +99,7 @@ internal sealed class GradientPiecesCache
     private struct Entry
     {
         public GradientPieces Pieces;
-        public int LastFrame;
+        public FrameUse LastUse;
     }
 
     // What the pieces depend on. It has the array of the stops and not the gradient, whose other pieces nobody may need.
