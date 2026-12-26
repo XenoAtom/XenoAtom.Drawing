@@ -20,8 +20,9 @@ internal sealed partial class FrameBuilder
     private const int MaxKeptGlyphs = 1 << 21;
 
     // A program can make all runs anew for each frame. So a run is only kept when it comes back: here are the hash codes of the ones that were
-    // drawn once.
-    private readonly int[] _seenRuns = new int[1 << 12];
+    // drawn once, and the frame that drew them.
+    private readonly (int Hash, uint Frame)[] _seenRuns = new (int, uint)[1 << 12];
+    private uint _frame = 1;
     private readonly ConditionalWeakTable<GlyphRun, RunImages> _runs = [];
     private int _keptGlyphs;
     private uint _textWeight;
@@ -60,9 +61,10 @@ internal sealed partial class FrameBuilder
 
         var glyphs = run.Glyphs;
         var positions = run.Positions;
+        var strike = 0UL;
         for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
         {
-            AddGlyphOrPainting(run, i, matrix, transform.Transform(positions[i]), content, command, transform, ref color, isOpaque, clip);
+            AddGlyphOrPainting(run, i, ref strike, matrix, transform.Transform(positions[i]), content, command, transform, ref color, isOpaque, clip);
         }
     }
 
@@ -74,7 +76,8 @@ internal sealed partial class FrameBuilder
             var toPixels = run.GetGlyphTransform(i) * transform;
             if (toPixels.IsFinite)
             {
-                AddGlyphOrPainting(run, i, toPixels, new(toPixels.M31, toPixels.M32), content, command, transform, ref color, isOpaque, clip);
+                var strike = 0UL;
+                AddGlyphOrPainting(run, i, ref strike, toPixels, new(toPixels.M31, toPixels.M32), content, command, transform, ref color, isOpaque, clip);
             }
         }
     }
@@ -134,6 +137,7 @@ internal sealed partial class FrameBuilder
         var glyphs = run.Glyphs;
         var positions = run.Positions;
         var draw = -1;
+        var tileStrike = 0UL;
         for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
         {
             var position = toPlace.Transform(positions[i]);
@@ -143,7 +147,7 @@ internal sealed partial class FrameBuilder
                 // line has many glyphs outside of the view.
                 if (hasFarInk && matrix.TransformBounds(run.Source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
                 {
-                    AddGlyphOrPainting(run, i, matrix, SmallGlyphs.RoundPosition(position, matrix) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
+                    AddGlyphOrPainting(run, i, ref tileStrike, matrix, SmallGlyphs.RoundPosition(position, matrix) + origin, content, command, transform, ref color, isOpaque, clip, look.IsFitted);
                     draw = -1;
                 }
                 continue;
@@ -176,7 +180,7 @@ internal sealed partial class FrameBuilder
             if (cell != ClipCell.Inside || image.Place == GlyphImage.NoPlace || !solid.Contains(part))
             {
                 // It is too large, the atlas has no room, or only a part of a pixel is visible. The tiles are at the same place.
-                AddGlyph(run.Source, glyphs[i], matrix, onScreen, color, isOpaque, cell == ClipCell.Inside ? inner : clip, look.IsFitted);
+                AddGlyph(ref tileStrike, run.Source, glyphs[i], matrix, onScreen, color, isOpaque, cell == ClipCell.Inside ? inner : clip, look.IsFitted);
                 draw = -1;
                 continue;
             }
@@ -205,11 +209,17 @@ internal sealed partial class FrameBuilder
         }
         var hash = RuntimeHelpers.GetHashCode(run);
         ref var seen = ref _seenRuns[hash & (_seenRuns.Length - 1)];
-        if (seen != hash)
+        if (seen.Hash != hash)
         {
-            seen = hash;
+            // Several runs can have the same place. A run has it until the next frame ends, and is kept there if it comes back. If each one took it from the one
+            // before it, none of them would ever be kept.
+            if (_frame - seen.Frame > 1)
+            {
+                seen = (hash, _frame);
+            }
             return null;
         }
+        seen = (0, _frame - 2); // Free for the next one
 
         _keptGlyphs += run.Count;
         if (_keptGlyphs > MaxKeptGlyphs)
@@ -271,8 +281,8 @@ internal sealed partial class FrameBuilder
 
     // One glyph of which nothing is known.
     private void AddGlyphOrPainting(
-        GlyphRun run, int index, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, ref Vector4 color,
-        bool isOpaque, int clip, bool isFitted = false)
+        GlyphRun run, int index, ref ulong strike, in Matrix3x2F64 matrix, PointF64 position, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform,
+        ref Vector4 color, bool isOpaque, int clip, bool isFitted = false)
     {
         if (_cache.IsPainting(run.Source, run.Glyphs[index]))
         {
@@ -280,7 +290,7 @@ internal sealed partial class FrameBuilder
         }
         else
         {
-            AddGlyph(run.Source, run.Glyphs[index], matrix, position, color, isOpaque, clip, isFitted);
+            AddGlyph(ref strike, run.Source, run.Glyphs[index], matrix, position, color, isOpaque, clip, isFitted);
         }
     }
 
@@ -323,8 +333,9 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // One glyph with the tiles of its outline.
-    private void AddGlyph(GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in Vector4 color, bool isOpaque, int clip, bool isFitted = false)
+    // One glyph with the tiles of its outline. All glyphs of a run with the same matrix have the same strike, which is 0 until the first one needs it.
+    private void AddGlyph(
+        ref ulong strike, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, in Vector4 color, bool isOpaque, int clip, bool isFitted = false)
     {
         var bounds = SmallGlyphs.GetBounds(source, glyph, matrix, isFitted);
         var placement = new TilePlacement(bounds, null, new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y), _clips[clip].Pixels);
@@ -338,7 +349,11 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        var index = _cache.GetTiles(source, _cache.GetIdentity(source), glyph, placement, isFitted);
+        if (strike == 0)
+        {
+            strike = _cache.GetTileStrike(source, matrix, isFitted);
+        }
+        var index = _cache.GetTiles(strike, source, glyph, placement, isFitted);
         ref readonly var cached = ref _cache[index];
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);

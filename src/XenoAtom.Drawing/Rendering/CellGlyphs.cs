@@ -95,6 +95,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, costPerHelper);
     private readonly float[] _coverage = new float[TileSize * TileSize];
     private UnsafeDictionary<GlyphStrike, uint> _strikes = new();
+    private readonly ulong _factorOfKeys = GlyphImageKey.CreateFactor();
     private UnsafeDictionary<GlyphImageKey, int> _indices = new();
     private UnsafeList<CellGlyph> _glyphs = new();
     private UnsafeList<byte> _bytes = new();
@@ -174,7 +175,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         {
             return -1; // The strike can be wrong
         }
-        var key = new GlyphImageKey(strike, glyph, fraction);
+        var key = new GlyphImageKey(strike, glyph, fraction, _factorOfKeys);
         ref var index = ref _indices.GetValueRefOrNullRef(key, out var exists);
         if (exists)
         {

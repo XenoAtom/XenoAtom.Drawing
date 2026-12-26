@@ -31,13 +31,18 @@ internal readonly struct GlyphStrike(object identity, in Matrix3x2F64 matrix, Gl
 /// <param name="strike">A number for the <see cref="GlyphStrike"/>, below 2^24.</param>
 /// <param name="glyph">The number of the glyph.</param>
 /// <param name="fraction">Its place within a pixel, from <see cref="SmallGlyphs.GetFraction"/>.</param>
-internal readonly struct GlyphImageKey(uint strike, uint glyph, uint fraction) : IEquatable<GlyphImageKey>
+/// <param name="factor">What <see cref="CreateFactor"/> gave, the same number for all keys of a table.</param>
+internal readonly struct GlyphImageKey(uint strike, uint glyph, uint fraction, ulong factor) : IEquatable<GlyphImageKey>
 {
-    private readonly ulong _value = ((ulong)((strike << 8) | fraction) << 32) | glyph;
+    // An odd factor gives another product for each number.
+    private readonly ulong _value = (((ulong)((strike << 8) | fraction) << 32) | glyph) * factor;
 
     public bool Equals(GlyphImageKey other) => _value == other._value;
 
     public override bool Equals(object? obj) => obj is GlyphImageKey other && Equals(other);
 
-    public override int GetHashCode() => (int)((_value * 0x9E3779B97F4A7C15) >> 32);
+    public override int GetHashCode() => (int)(_value >> 32);
+
+    /// <summary>Creates a random factor. A text from the web can choose its glyphs, but it cannot know which ones have the same hash code.</summary>
+    public static ulong CreateFactor() => ((ulong)Random.Shared.NextInt64() << 1) | 1;
 }
