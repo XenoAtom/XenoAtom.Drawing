@@ -5,7 +5,10 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>What a whole text can be drawn to. A library for text calls it, and the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c> is one.</summary>
-/// <remarks>What comes later is drawn over what came before.</remarks>
+/// <remarks>
+/// <para>What comes later is drawn over what came before.</para>
+/// <para>Later versions can add members to this interface. They have a body that uses the ones of today, so a target of today still compiles and works.</para>
+/// </remarks>
 public interface ITextTarget
 {
     /// <summary>Draws glyphs of one font with one color.</summary>

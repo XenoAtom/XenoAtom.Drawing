@@ -27,6 +27,8 @@ commands.Reset(); // Only with a GPU: each command buffer that has drawn a frame
 
 "Frames" are frames of the same renderer.
 
+A renderer finds a path, an image or a run of glyphs again by the object, and not by its content. Two equal ones are prepared twice, so keep the objects that you draw again. Only gradients are found by their stops.
+
 | Object | What it keeps | Limit | When it goes |
 | :--- | :--- | :--- | :--- |
 | `TextLayoutBuilder` | Texts that were shaped, with what their fonts need for each size | 4 MB | The ones that were not used for the longest time, when there are more |

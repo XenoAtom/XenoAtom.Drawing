@@ -74,6 +74,8 @@ recorder.DrawGlyphs(run, Colors.Black);
 - **Keep pixels by the source and the whole scale of the glyph on the screen**, not by the size of the run. A size of 12 on a display with a scale of 2 and a size of 24 with a scale of 1 then share their pixels.
 - **A cache holds a source weakly**, for example in a `ConditionalWeakTable`. Otherwise it keeps the file of a font mapped that nobody uses any more.
 
+**Later versions can add members** to `ITextTarget` and `IGlyphPainter`. They have a body that uses the members of today, so what you write now still compiles and works.
+
 ## Paintings
 
 `TryPaint` calls the painter step by step: push and pop of a transform, a clip or a group, fills with a color or a gradient, and bitmaps. This is enough for the layers, the bitmaps and the graphs (`COLR` version 1) of color fonts.

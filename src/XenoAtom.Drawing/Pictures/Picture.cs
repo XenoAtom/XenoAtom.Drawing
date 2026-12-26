@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 /// A <see cref="PictureRecorder"/> makes it. It has no size and no resolution: except for its images, it is drawn sharp at any scale.
 /// </para>
 /// <para>
-/// One thing can change: the pixels of a <see cref="WritableBitmap"/>, or of another <see cref="ImageSource"/> that is not a
+/// But the pixels of an image in it can change, if it is a <see cref="WritableBitmap"/> or another <see cref="ImageSource"/> that is not a
 /// <see cref="Bitmap"/>. They are the ones that it has when a renderer draws the picture.
 /// </para>
 /// <para>

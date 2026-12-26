@@ -38,7 +38,7 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 ```
 
 - An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#how-colors-are-mixed).
-- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1.
+- Colors outside of sRGB, such as the ones of Display P3, stay as they are in a target with floats. Other targets clip each number to the range from 0 to 1. The primaries of a target are always those of sRGB. A later version can have an option for others.
 - **The colors of a transparent target are multiplied by their alpha**, in linear light. A number can be a little larger than the alpha because of rounding, so limit the result to 1 after you divide by it.
 
 ### Many transparent layers
@@ -87,6 +87,7 @@ The renderer does not know what is below a text, and assumes the opposite of its
 - A blur and a shadow differ from the real one by about one step of 255. Only a shadow of a rectangle whose corners are ellipses of clearly different sizes is less exact: by up to about 3 steps, and by up to about 9 in a long thin bar.
 - The place in an image is rounded to 1/256 of a pixel.
 - When a path is drawn for the first time, single pixels on its edges can differ by one step of 255 from the next frames.
+- **A new version can change pixels a little**, for example because an edge is more exact. So compare pictures in a test with a tolerance.
 
 ## When something is missing
 

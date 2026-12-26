@@ -70,6 +70,8 @@ Emoji are drawn in their colors, from layers and gradients (`COLR`, versions 0 a
 
 The glyphs and their places come from [HarfBuzz](https://harfbuzz.github.io/), a native library. The package brings it for Windows, macOS and Linux, also for Alpine, so there is nothing to do. An application published for one platform gets one file of 2 to 4 MB.
 
+**Another version of HarfBuzz or of Unicode can give a text other glyphs, widths and lines.** So does a new version of this library, which has its own tables of Unicode. If you save a document, save its text, and not the places of its glyphs or where its lines end.
+
 To use the HarfBuzz of the system instead, version 7.0 or later, leave the binaries out in the project of the application:
 
 ```xml

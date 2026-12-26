@@ -201,6 +201,6 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | All layers of a frame | 64 times the pixels of the target. A layer as large as a 4K target needs 66 MB | `LayerPixels` |
 | Blend modes and backdrops on top of each other | 256. The ones beside each other count as one | `Blending` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
-| Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy | `ImageSize` |
+| Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp | `ImageSize` |
 
 If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The kind is `Memory`.

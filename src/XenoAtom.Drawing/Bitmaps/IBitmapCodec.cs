@@ -17,6 +17,7 @@ namespace XenoAtom.Drawing;
 /// The files come from strangers. A codec has to survive any bytes: it throws a <see cref="BitmapDecodeException"/>, in a time and with a memory
 /// that fit the size of the file and the image. Many threads can call the same codec at the same time.
 /// </para>
+/// <para>Later versions can add members to this interface. They have a body, so a codec of today still compiles and works.</para>
 /// </remarks>
 public interface IBitmapCodec
 {
