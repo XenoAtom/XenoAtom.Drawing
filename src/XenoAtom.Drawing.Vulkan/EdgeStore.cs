@@ -18,9 +18,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// What moves goes to another buffer. The old one stays alive while a recording needs it, and is written again only when none does.
 /// </para>
 /// </remarks>
-/// <param name="device">The device.</param>
-/// <param name="minCapacity">The number of edges for which there is always a place, a power of two.</param>
-internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDisposable
+internal sealed class EdgeStore : IDisposable
 {
     /// <summary>A good number of edges for <c>minCapacity</c>: 2 MB.</summary>
     public const int DefaultMinCapacity = 1 << 18;
@@ -30,11 +28,29 @@ internal sealed class EdgeStore(GraphicsDevice device, int minCapacity) : IDispo
 
     private static readonly uint s_edgeSize = (uint)Unsafe.SizeOf<TileEdge>();
 
-    private readonly GraphicsDevice _device = device;
-    private readonly CommandBuffer _commands = device.CreateCommandBuffer();
+    private readonly GraphicsDevice _device;
+    private readonly CommandBuffer _commands;
     private readonly List<Page> _freePages = [];
-    private readonly int _minCapacity = minCapacity;
-    private Page _page = new(device, minCapacity);
+    private readonly int _minCapacity;
+    private Page _page;
+
+    /// <summary>Creates the buffer.</summary>
+    /// <param name="device">The device.</param>
+    /// <param name="minCapacity">The number of edges for which there is always a place, a power of two.</param>
+    public EdgeStore(GraphicsDevice device, int minCapacity)
+    {
+        (_device, _minCapacity) = (device, minCapacity);
+        _commands = device.CreateCommandBuffer();
+        try
+        {
+            _page = new(device, minCapacity);
+        }
+        catch
+        {
+            _commands.Dispose();
+            throw;
+        }
+    }
 
     /// <summary>Gets the buffer for the shaders.</summary>
     public DeviceBuffer Buffer => _page.Buffer;
