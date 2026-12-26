@@ -241,14 +241,86 @@ public sealed class PathFlattenerTests
             count += all.LineCount;
             countInView += some.LineCount;
 
-            // Long curves are divided at other places, so the lines are not the same ones, but both are within the tolerance.
+            // What is one line in the view is outside of it. The rest are the same lines.
             foreach (var fillRule in Enum.GetValues<FillRule>())
             {
                 var (difference, pixel) = all.ToRasterizer().Rasterize(new(0, 0, 40, 30), fillRule).FindLargestDifference(some.ToRasterizer().Rasterize(new(0, 0, 40, 30), fillRule));
-                Assert.IsTrue(difference <= 2 * Tolerance * 1.5, $"Round {round}, {fillRule}: {difference} at {pixel}");
+                Assert.IsTrue(difference <= 1e-9, $"Round {round}, {fillRule}: {difference} at {pixel}");
             }
         }
-        Assert.IsTrue(countInView < count / 3, $"{countInView} of {count} lines");
+        
+        // The view is small, but a piece with up to 128 steps has all of its lines, wherever it is seen.
+        Assert.IsTrue(countInView < count / 2, $"{countInView} of {count} lines");
+    }
+
+    [TestMethod]
+    public void AView_MovesNoPoint()
+    {
+        // The edge of a shape that scrolls would move otherwise.
+        var random = new RandomNumbers(8);
+        foreach (var (size, rounds) in new[] { (40.0, 500), (400, 500), (4000, 500), (40_000, 100), (1e7, 10) })
+        {
+            for (var round = 0; round < rounds; round++)
+            {
+                PointF64 Next() => new(random.Next(0, size), random.Next(0, size));
+                PointF64 p0 = Next(), p1 = Next(), p2 = Next(), p3 = Next();
+                var (corner, width, height) = (Next(), random.Next(0.001, 1) * size, random.Next(0.001, 1) * size);
+                var view = new RectF64(corner.X - width / 2, corner.Y - height / 2, corner.X + width / 2, corner.Y + height / 2);
+                var radius = new SizeF64(random.Next(0.5, 1) * size, random.Next(0.5, 1) * size);
+                Check(new PathBuilder().MoveTo(p0).CubicTo(p1, p2, p3), $"Cubic {round} of size {size}");
+                Check(new PathBuilder().MoveTo(p0).QuadraticTo(p1, p2), $"Quadratic {round} of size {size}");
+                Check(new PathBuilder().MoveTo(p0).ArcTo(radius, random.Next(0, 180), round % 2 == 0, true, p3), $"Arc {round} of size {size}");
+
+                void Check(PathBuilder path, string message)
+                {
+                    LineRecorder all = new(), some = new();
+                    PathFlattener.Flatten(path, Matrix3x2F64.Identity, Tolerance, ref all);
+                    PathFlattener.Flatten(path, Matrix3x2F64.Identity, Tolerance, view, ref some);
+
+                    // The view leaves out points that are outside of it, and adds none.
+                    var (points, next) = (some.Single, 0);
+                    foreach (var point in all.Single)
+                    {
+                        if (next < points.Length && points[next] == point)
+                        {
+                            next++;
+                        }
+                        else
+                        {
+                            Assert.IsFalse(point.X > view.Left && point.X < view.Right && point.Y > view.Top && point.Y < view.Bottom, $"{message}: {point} is missing in {view}");
+                        }
+                    }
+                    Assert.AreEqual(points.Length, next, $"{message}: a point is only there in {view}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void MovedByWholePixels_HasTheSameLines()
+    {
+        // Quadratic curves up to 2000 pixels need at most 128 steps. A longer one is divided as a cubic one, which rounds its points. If they have
+        // few bits, as here, its lines can end a little earlier or later: up to 0.01 pixels along the curve, and a millionth across it.
+        var random = new RandomNumbers(9);
+        foreach (var largest in new[] { 40, 400, 4000 })
+        {
+            for (var round = 0; round < 500; round++)
+            {
+                var size = round % 2 == 0 ? Math.Min(largest, 2000) : largest;
+                PointF64 Next() => new(random.NextInt(size * 1024) / 1024.0, random.NextInt(size * 1024) / 1024.0);
+                var path = (round % 2 == 0 ? new PathBuilder().MoveTo(Next()).QuadraticTo(Next(), Next()) : new PathBuilder().MoveTo(Next()).CubicTo(Next(), Next(), Next())).Build();
+                var move = new SizeF64(random.NextInt(10_000) - 5000, random.NextInt(10_000) - 5000);
+                var view = new RectF64(0, 0, size * 0.4, size * 0.3);
+                LineRecorder lines = new(), moved = new();
+                PathFlattener.Flatten(path, Matrix3x2F64.Identity, Tolerance, view, ref lines);
+                PathFlattener.Flatten(path, Matrix3x2F64.CreateTranslation(move.Width, move.Height), Tolerance, view.Offset(move), ref moved);
+                Assert.HasCount(lines.Single.Length, moved.Single);
+                for (var i = 0; i < lines.Single.Length; i++)
+                {
+                    Assert.IsLessThanOrEqualTo(1e-9, PointF64.Distance(lines.Single[i] + move, moved.Single[i]), $"Point {i} of round {round}, size {size}");
+                }
+            }
+        }
     }
 
     [TestMethod]
