@@ -11,7 +11,7 @@ internal sealed class EffectsPage : Page
     [
         ColorMatrix.CreateSaturation(0),
         ColorMatrix.CreateSaturation(2),
-        ColorMatrix.CreateBrightness(2),
+        ColorMatrix.CreateBrightness(1.7),
         CreateTint(1.15f, 0.8f, 0.5f),
     ];
 
@@ -22,20 +22,27 @@ internal sealed class EffectsPage : Page
         0, 0, 1, 0, 0,
         0, 0, 0, 18, -7]);
 
-    private readonly Bitmap _photo = SampleImages.Landscape;
-    private readonly GeometryPath _heart = GeometryPath.Parse("M12 21.4 10.6 20C5.4 15.4 2 12.3 2 8.5 2 5.4 4.4 3 7.5 3c1.7 0 3.4.8 4.5 2.1C13.1 3.8 14.8 3 16.5 3 19.6 3 22 5.4 22 8.5c0 3.8-3.4 6.9-8.6 11.5z");
+    private static readonly RectF64 s_sign = new(32, 344, 268, 442);
+
     private readonly TextLayout _word;
     private readonly TextLayout _icons;
-    private readonly Picture _captions = Captions.Create("Blur and colors",
-        ("Without a layer", 112, 188), ("Blur 4", 304, 188), ("Blur 16", 496, 188), ("Blur 16, in a clip", 688, 188),
-        ("CreateSaturation(0)", 112, 332), ("CreateSaturation(2)", 304, 332), ("CreateBrightness(2)", 496, 332), ("A matrix of its own", 688, 332),
-        ("The shadow of a text: Blur and TintColor", 160, 456), ("A glow", 312, 456), ("Drops: Blur and alpha", 408, 456), ("Icons that are disabled: ColorMatrix and Opacity", 624, 456));
+    private readonly GeometryPath _tube;
+    private readonly Picture _wall = CreateWall();
+    private readonly Picture _captions = Captions.Create("Blur and colors", "`LayerOptions` blur the finished picture of a layer, and give it other colors",
+        ("without a layer", 118, 188), ("`Blur = 4`", 306, 188), ("`Blur = 16`", 494, 188), ("`Blur = 16`, in a clip", 682, 188),
+        ("`CreateSaturation(0)`", 118, 318), ("`CreateSaturation(2)`", 306, 318), ("`CreateBrightness(1.7)`", 494, 318), ("a matrix of its own", 682, 318),
+        ("a glow: `Blur` and `TintColor`", 150, 450), ("drops: `Blur`, then a matrix", 359, 450), ("the shadow of a text", 526, 450), ("icons that are disabled", 693, 450));
 
     public EffectsPage()
     {
         using var builder = new TextLayoutBuilder(Fonts.Fallback);
-        _word = builder.Append("Shadow", new TextStyle(Fonts.GetSans(56, 800), Colors.MediumSlateBlue)).Build();
-        _icons = builder.Clear().Append("😀❤️👍", new TextStyle(new Font(Fonts.Emoji, 36))).Build();
+        _word = builder.Append("Floating", new TextStyle(Fonts.GetDisplay(32, 800), Palette.Indigo)).Build();
+        _icons = builder.Clear().Append("🚀🎨🌻", new TextStyle(new Font(Fonts.Emoji, 31))).Build();
+
+        // The lines of a neon sign are the outlines of letters
+        var sign = builder.Clear().Append("OPEN", new TextStyle(Fonts.GetDisplay(58, 500)) { LetterSpacing = 6 }).Build();
+        _tube = new PathBuilder().AddGlyphs(sign.Runs[0].Glyphs!).Build();
+        _tube = _tube.Transform(Matrix3x2F64.CreateTranslation(s_sign.Center - _tube.Bounds.Center));
     }
 
     public override void Draw(PictureRecorder recorder, double seconds)
@@ -43,68 +50,99 @@ internal sealed class EffectsPage : Page
         recorder.Draw(_captions);
 
         // A layer becomes larger by its blur, and a clip around it cuts it again
-        DrawPhoto(recorder, 0, 76);
+        DrawPhoto(recorder, SampleImages.City, 0, 84);
         using (recorder.Layer(new LayerOptions { Blur = 4 }))
         {
-            DrawPhoto(recorder, 1, 76);
+            DrawPhoto(recorder, SampleImages.City, 1, 84);
         }
         using (recorder.Layer(new LayerOptions { Blur = 16 }))
         {
-            DrawPhoto(recorder, 2, 76);
+            DrawPhoto(recorder, SampleImages.City, 2, 84);
         }
-        using (recorder.Clip(GetCell(3, 76)))
+        using (recorder.Clip(GetCell(3, 84)))
         using (recorder.Layer(new LayerOptions { Blur = 16 }))
         {
-            DrawPhoto(recorder, 3, 76);
+            DrawPhoto(recorder, SampleImages.City, 3, 84);
         }
 
         for (var i = 0; i < s_matrices.Length; i++)
         {
             using (recorder.Layer(new LayerOptions { ColorMatrix = s_matrices[i] }))
             {
-                DrawPhoto(recorder, i, 220);
+                DrawPhoto(recorder, SampleImages.Balloons, i, 214);
             }
         }
 
-        // The layer has only one color, and is drawn below the text
-        var place = new PointF64(160 - _word.Width / 2, 404 - _word.Height / 2);
-        using (recorder.Layer(new LayerOptions { Blur = 8, TintColor = Colors.Black.WithAlpha(0.6) }))
+        // The light of a sign: the same lines three times, less and less blurred
+        using (recorder.Clip(new RoundedRectF64(s_sign, 12)))
         {
-            _word.Draw(recorder, new PointF64(place.X + 2, place.Y + 5));
+            recorder.Draw(_wall);
+            using (recorder.Layer(new LayerOptions { Blur = 40, TintColor = Palette.Pink, BlendMode = BlendMode.Plus }))
+            {
+                recorder.Stroke(_tube, new Stroke(12), Colors.Black);
+            }
+            using (recorder.Layer(new LayerOptions { Blur = 9, TintColor = Color.Parse("#ff3d8f"), BlendMode = BlendMode.Plus }))
+            {
+                StrokeOutside(recorder, _tube, new Stroke(3), Colors.Black);
+            }
+            StrokeOutside(recorder, _tube, new Stroke(2.2) { Join = LineJoin.Round }, Color.Parse("#ffe3ef"));
+        }
+
+        // The blur joins what is close to each other, and the matrix gives it an edge again
+        DrawCard(recorder, GetCard(0));
+        using (recorder.Layer(new LayerOptions { Blur = 10, ColorMatrix = s_hardEdge }))
+        {
+            recorder.FillEllipse(GetCircle(new(326, 402), 24), Palette.Indigo);
+            recorder.FillEllipse(GetCircle(new(363, 389), 15), Palette.Sky);
+            recorder.FillEllipse(GetCircle(new(386, 406), 12), Palette.Teal);
+            recorder.FillEllipse(GetCircle(new(390, 377), 9), Palette.Teal);
+            recorder.FillEllipse(GetCircle(new(412, 363), 8), Palette.Teal);
+        }
+
+        // The layer has only one color, and is drawn below the text
+        DrawCard(recorder, GetCard(1));
+        var place = new PointF64(526 - _word.Width / 2, 390 - _word.Height / 2);
+        using (recorder.Layer(new LayerOptions { Blur = 9, TintColor = Palette.Ink.WithAlpha(0.5) }))
+        {
+            _word.Draw(recorder, new PointF64(place.X, place.Y + 10));
         }
         _word.Draw(recorder, place);
 
-        // A heart of 24 × 24 units, three times as large. The matrix is not around the layer, so it does not change the blur
-        var heart = Matrix3x2F64.CreateScale(3) * Matrix3x2F64.CreateTranslation(276, 368);
-        using (recorder.Layer(new LayerOptions { Blur = 24, TintColor = Colors.DeepPink }))
-        {
-            recorder.Fill(_heart, Colors.Black, heart);
-        }
-        recorder.Fill(_heart, Colors.HotPink, heart);
-
-        // The blur joins two circles that are close to each other, and the matrix gives them an edge again
-        using (recorder.Layer(new LayerOptions { Blur = 16, ColorMatrix = s_hardEdge }))
-        {
-            var way = 30 + 12 * Math.Sin(seconds * 1.5);
-            recorder.FillEllipse(RectF64.FromSize(396 - 24, 404 - 24, 48, 48), Colors.DeepSkyBlue);
-            recorder.FillEllipse(RectF64.FromSize(396 + way - 14, 404 - 14, 28, 28), Colors.DeepSkyBlue);
-        }
-
-        _icons.Draw(recorder, new PointF64(480, 404 - _icons.Height / 2));
+        DrawCard(recorder, GetCard(2));
+        _icons.Draw(recorder, new PointF64(693 - _icons.Width / 2, 352));
         using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturation(0.1), Opacity = 0.45 }))
         {
-            _icons.Draw(recorder, new PointF64(768 - _icons.Width, 404 - _icons.Height / 2));
+            _icons.Draw(recorder, new PointF64(693 - _icons.Width / 2, 393));
         }
     }
 
-    private void DrawPhoto(PictureRecorder recorder, int column, double top) => recorder.DrawImage(_photo, GetCell(column, top));
+    private static void DrawPhoto(PictureRecorder recorder, Bitmap photo, int column, double top) => recorder.DrawImage(photo, GetCell(column, top), new ImageOptions { Source = new RectF64(0, 30, 720, 432) });
 
-    private static RectF64 GetCell(int column, double top) => RectF64.FromSize(32 + column * 192, top, 160, 104);
+    private static RectF64 GetCell(int column, double top) => RectF64.FromSize(32 + column * 188, top, 172, 98);
+
+    private static RectF64 GetCard(int index) => RectF64.FromSize(284 + index * 167, 344, 150, 98);
 
     // Each new number is the brightness of the pixel, with its own factor
     private static ColorMatrix CreateTint(float red, float green, float blue)
     {
         var brightness = new Vector4(0.2126f, 0.7152f, 0.0722f, 0);
         return new ColorMatrix(brightness * red, brightness * green, brightness * blue, Vector4.UnitW, Vector4.Zero);
+    }
+
+    private static Picture CreateWall()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_sign, Color.Parse("#120d1f"));
+        var random = new Random(6);
+        for (var row = 0; row < 9; row++)
+        {
+            for (var x = s_sign.Left - row % 2 * 15; x < s_sign.Right; x += 30)
+            {
+                var color = Color.Lerp(Color.Parse("#3b2540"), Color.Parse("#4d3049"), random.NextDouble());
+                recorder.FillRoundedRect(new RoundedRectF64(RectF64.FromSize(x, 345 + row * 11.2, 28.4, 9.6), 1), color);
+            }
+        }
+        recorder.FillRect(s_sign, new RadialGradient(s_sign.Center, 150, Colors.Black.WithAlpha(0), Colors.Black.WithAlpha(0.75)));
+        return recorder.Finish();
     }
 }
