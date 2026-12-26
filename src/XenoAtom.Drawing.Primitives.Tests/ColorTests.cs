@@ -37,7 +37,7 @@ public sealed class ColorTests
             }
             Check(next - 1, value);
 
-            void Check(uint bits, int expected) => Assert.AreEqual((uint)expected, SrgbTables.Steps[i] + bits - first >> SrgbTables.BucketShift, $"{i}, {bits:X}");
+            void Check(uint bits, int expected) => Assert.AreEqual((uint)expected, SrgbTables.Steps[i] + bits >> SrgbTables.BucketShift, $"{i}, {bits:X}");
         }
         Assert.AreEqual(255, value);
         Assert.AreEqual((SrgbTables.HighestBits - SrgbTables.LowestBits >> SrgbTables.BucketShift) + 1, (uint)SrgbTables.Steps.Length);
@@ -125,6 +125,13 @@ public sealed class ColorTests
         Assert.AreEqual(new ColorRgba8(0, number, 0, 0), (ColorRgba8)Color.FromLinear(0, value, 0, 0));
         Assert.AreEqual(new ColorRgba8(0, 0, number, 0), (ColorRgba8)Color.FromLinear(0, 0, value, 0));
         Assert.AreEqual(new ColorRgba8(0, 0, 0, number), (ColorRgba8)Color.FromLinear(0, 0, 0, value));
+
+        // Enough colors for vectors of each width.
+        var colors = new Color[7];
+        var result = new ColorRgba8[7];
+        Array.Fill(colors, Color.FromLinear(value, 0.5f, value, value));
+        Color.ToSrgb(colors, result);
+        CollectionAssert.AreEqual(Enumerable.Repeat(new ColorRgba8(number, 188, number, number), 7).ToArray(), result);
     }
 
     [TestMethod]
