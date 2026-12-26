@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -148,7 +149,7 @@ internal sealed partial class CellFrame
     private readonly PaintTable _paints;
 
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
-    private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
+    private readonly TileBatch _batch;
     private CellFrameOptions _options;
 
     // The pixels whose items are needed: the ones to draw, and what their backdrops read.
@@ -182,11 +183,19 @@ internal sealed partial class CellFrame
     {
         (_limits, _shared) = (limits, shared);
         _paints = new((uint)Math.Min((4L * limits.Items + PaintTable.PaintsOfParts) * Unsafe.SizeOf<GpuPaint>(), uint.MaxValue), hasPieces: false);
-        Glyphs = new(limits.GlyphBytes, shared.Paintings);
+        _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, shared.CostPerHelper, hasSharedGrid: true);
+        _clipBatch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, shared.CostPerHelper, hasSharedGrid: true);
+        Glyphs = new(limits.GlyphBytes, shared.Paintings, shared.CostPerHelper);
     }
 
     /// <summary>Gets the cells to draw: their columns and rows, where the ones at 0 begin with the pixel 0.</summary>
     public Rect32 Cells { get; private set; }
+
+    /// <summary>Gets how many items the cells of a row can have together. A row with more is drawn in parts.</summary>
+    public int MaxEntries => _limits.Entries;
+
+    /// <summary>Gets about how long one thread draws the <see cref="Cells"/>, in the units of <see cref="SharedWork"/>.</summary>
+    public long CostOfRows => 5L * Cells.Width * Cells.Height + 20L * RowItems.Count;
 
     /// <summary>Gets a rectangle around all pixels that the frame can change.</summary>
     public Rect32 Bounds { get; private set; }
@@ -256,6 +265,7 @@ internal sealed partial class CellFrame
         }
         var isDrawn = !options.IsLeftOut;
         _keepsGlyphs = _shared.GlyphRestartsLeft > 0;
+        _batch.MaxHelpers = _clipBatch.MaxHelpers = Glyphs.MaxHelpers = Math.Min(_shared.MaxHelpers, TileBatch.MostHelpers);
         var pixels = GetPixelsToBuild(content, view);
         AddAll(content, pixels, !isDrawn);
         if (isDrawn && _keepsGlyphs && Glyphs.IsFull)

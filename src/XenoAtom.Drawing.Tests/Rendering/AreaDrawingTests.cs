@@ -141,6 +141,7 @@ public sealed class AreaDrawingTests
     [TestMethod]
     public void NextFrames_AllocateNothing()
     {
+        _renderer.MaxThreads = 1; // ThreadedDrawingTests has this test with more
         LayerDrawingTests.DrawRandomLayers(_recorder, new(5), 200);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);

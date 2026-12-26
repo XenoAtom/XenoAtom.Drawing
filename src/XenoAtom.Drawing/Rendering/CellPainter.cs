@@ -19,8 +19,7 @@ namespace XenoAtom.Drawing;
 /// is one color. Its pixels are needed only from the first other item on. While a layer is drawn, it has pixels of its own.
 /// </para>
 /// </remarks>
-/// <param name="maxEntries">How many items the cells of a row can have together. A row with more is drawn in parts.</param>
-internal sealed partial class CellPainter(int maxEntries)
+internal sealed partial class CellPainter
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int TileShift = 4;
@@ -68,7 +67,10 @@ internal sealed partial class CellPainter(int maxEntries)
     {
         var top = frame.GetTopItem(row);
         PrepareLayers(frame.LayerDepth, frame.SeamlessLevels);
-        _textColors.Begin(target, frame.TextWeight);
+        if (target.HasPixelsOfFourBytes)
+        {
+            _textColors.Begin(target, frame.TextWeight);
+        }
         if (top >= 0 || target.Background is not null)
         {
             _isSeamless = false;
@@ -76,11 +78,12 @@ internal sealed partial class CellPainter(int maxEntries)
         }
     }
 
-    /// <summary>Draws what a blurred backdrop reads: what is below it, in the same layer.</summary>
+    /// <summary>Draws a row of what a blurred backdrop reads: what is below it, in the same layer.</summary>
     /// <param name="frame">The frame. All blurred backdrops below this one have their pictures.</param>
     /// <param name="backdrop">The backdrop.</param>
-    /// <param name="target">What gets the pixels of <see cref="CellBackdrop.Source"/>.</param>
-    public void DrawBelow(CellFrame frame, in CellBackdrop backdrop, in CellTarget target)
+    /// <param name="row">The row of cells. It has some pixels of <see cref="CellBackdrop.Source"/>.</param>
+    /// <param name="target">What gets these pixels.</param>
+    public void DrawRowBelow(CellFrame frame, in CellBackdrop backdrop, int row, in CellTarget target)
     {
         PrepareLayers(frame.LayerDepth, frame.SeamlessLevels >> backdrop.LayerCount);
         _isSeamless = backdrop.IsInSeamlessLayer;
@@ -89,10 +92,7 @@ internal sealed partial class CellPainter(int maxEntries)
             _levels[0].PrepareSamples();
         }
         var cells = CellFrame.GetCellIndices(backdrop.Source);
-        for (var row = cells.Top; row < cells.Bottom; row++)
-        {
-            DrawCells(frame, frame.RowsBelow[backdrop.FirstRowBelow + row - cells.Top], row, cells.Left, cells.Width, target);
-        }
+        DrawCells(frame, frame.RowsBelow[backdrop.FirstRowBelow + row - cells.Top], row, cells.Left, cells.Width, target);
     }
 
     private void DrawCells(CellFrame frame, int top, int row, int firstColumn, int columnCount, in CellTarget target)
@@ -113,7 +113,7 @@ internal sealed partial class CellPainter(int maxEntries)
         _clipper.Begin(frame, row, firstColumn, columnCount);
         for (var i = top; i >= 0 && _openCount > 0;)
         {
-            if (_entries.Count > maxEntries - columnCount && columnCount > 1)
+            if (_entries.Count > frame.MaxEntries - columnCount && columnCount > 1)
             {
                 var half = columnCount / 2;
                 DrawCells(frame, top, row, firstColumn, half, target);

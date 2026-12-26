@@ -63,10 +63,34 @@ public sealed class BitmapRenderer
     }
 
     /// <summary>Creates a renderer that takes another amount of memory at most.</summary>
-    internal BitmapRenderer(CellLimits limits)
+    /// <param name="limits">How much memory it can take.</param>
+    /// <param name="costPerHelper">How much work there must be for each thread that helps.</param>
+    internal BitmapRenderer(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper)
     {
-        _shared = new(limits);
+        _shared = new(limits, costPerHelper) { MaxHelpers = Environment.ProcessorCount - 1 };
         _renderer = new(limits, _shared);
+    }
+
+    /// <summary>Gets or sets how many threads draw a picture at most. At first, this is the number of processors.</summary>
+    /// <remarks>
+    /// <para>
+    /// The thread that calls this renderer always draws. If a picture takes longer than about a tenth of a millisecond, threads of the
+    /// <see cref="ThreadPool"/> help it, if they are free. None stays alive for this. The number does not change a single bit of the pixels. A server that
+    /// draws many pictures at the same time sets 1: then each picture takes one thread, and all of them together the least time.
+    /// </para>
+    /// <para>
+    /// For each thread that has helped, the renderer keeps about 200 KB, and 4 KB for each level of layers in each other, or 64 KB if the layer is seamless.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The number is less than 1.</exception>
+    public int MaxThreads
+    {
+        get => _shared.MaxHelpers + 1;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            _shared.MaxHelpers = value - 1;
+        }
     }
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>

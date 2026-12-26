@@ -81,7 +81,7 @@ internal sealed partial class CellFrame
     private const int Nothing = 1;
 
     // The tiles of clips stay when an opaque rectangle removes all items.
-    private readonly TileBatch _clipBatch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
+    private readonly TileBatch _clipBatch;
     private UnsafeList<int> _clipIndices = new();
     private int _clipsLeft;
 
