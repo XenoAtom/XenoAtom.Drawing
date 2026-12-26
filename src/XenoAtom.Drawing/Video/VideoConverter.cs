@@ -57,6 +57,9 @@ public sealed class VideoConverter
     private readonly SampleConverter? _converter;
     private SampleConverter? _srgbConverter;
 
+    // The numbers of sRGB with 8 bits for all numbers with 16 bits, if the video only has another curve than sRGB
+    private byte[] _curveTable = [];
+
     /// <summary>Creates a converter for the frames of a video whose planes have only visible pixels.</summary>
     /// <param name="size">The width and the height of a frame, at least one pixel.</param>
     /// <param name="format">What the numbers in the planes mean.</param>
@@ -143,9 +146,16 @@ public sealed class VideoConverter
         // Usual video needs one step. The colors of others, and of bitmaps with other numbers, are converted afterwards. Until then they have 16 bits: they are only
         // rounded once to the numbers of the bitmap, and the steps of 8 bits would be visible after a curve such as PQ.
         var hasAlpha = !planes.Alpha.IsEmpty && target.Alpha != BitmapAlpha.Opaque;
-        var isDirect = _converter is null && target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb && !(hasAlpha && target.Alpha == BitmapAlpha.PremultipliedLinear);
+        var isSrgb8 = target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
+        var isMultiplied = hasAlpha && target.Alpha == BitmapAlpha.PremultipliedLinear;
+        var isDirect = !isMultiplied && (_converter is null && isSrgb8 || Format.Profile.IsDisplayP3 && target.Format == BitmapFormat.Rgba8DisplayP3);
         var isPacked = _converter is null && target.Format == BitmapFormat.Rgb10Srgb;
-        var converter = isDirect || isPacked ? null : _converter ?? (_srgbConverter ??= new(RowLayout.Rgba16, ColorProfile.Srgb));
+        var hasTable = !isMultiplied && _converter is not null && Format.Profile.HasOnlyOneCurve && isSrgb8;
+        if (hasTable && _curveTable.Length == 0)
+        {
+            _curveTable = CreateCurveTable(_converter!);
+        }
+        var converter = isDirect || isPacked || hasTable ? null : _converter ?? (_srgbConverter ??= new(RowLayout.Rgba16, ColorProfile.Srgb));
         if (!isDirect && _pixels.Length == 0)
         {
             _pixels = new byte[Size.Width * 8];
@@ -161,7 +171,7 @@ public sealed class VideoConverter
         var alpha = hasAlpha ? _alpha : [];
 
         // Blue comes first if the two color differences exchange their places.
-        var isBlueFirst = isDirect && target.Format == BitmapFormat.Bgra8Srgb;
+        var isBlueFirst = (isDirect || hasTable) && target.Format == BitmapFormat.Bgra8Srgb;
         var coefficients = isBlueFirst ? _coefficients.SwapRedBlue() : _coefficients;
         _rowNumbers.AsSpan().Fill(-1);
         for (var y = 0; y < Size.Height; y++)
@@ -182,10 +192,15 @@ public sealed class VideoConverter
             var row = target.Pixels.Slice(checked((int)((long)y * target.Stride)), Size.Width * target.Format.BytesPerPixel);
             if (isDirect)
             {
-                VideoKernels.ToRgba8(_y, u, v, alpha, coefficients, row);
+                VideoKernels.ToRgba8(_y, u, v, alpha, Format.BitDepth, coefficients, row);
                 continue;
             }
             VideoKernels.ToRgba16(_y, u, v, alpha, coefficients, _pixels);
+            if (hasTable)
+            {
+                VideoKernels.Color16ToRgba8(MemoryMarshal.Cast<byte, ushort>(_pixels.AsSpan()), _curveTable, row);
+                continue;
+            }
             if (converter is null)
             {
                 PixelKernels.Color16ToRgb10(MemoryMarshal.Cast<byte, ushort>(_pixels.AsSpan()), 4, row);
@@ -201,6 +216,30 @@ public sealed class VideoConverter
                 ColorKernels.Write(_colors, target.Format, target.Alpha, row);
             }
         }
+    }
+
+    // Does what the converter does for each number, so a video looks the same with the table and without.
+    private static byte[] CreateCurveTable(SampleConverter converter)
+    {
+        const int Count = 256;
+        Span<ushort> numbers = stackalloc ushort[Count * 4];
+        Span<Color> colors = stackalloc Color[Count];
+        Span<byte> pixels = stackalloc byte[Count * 4];
+        var table = new byte[ushort.MaxValue + 1];
+        for (var start = 0; start < table.Length; start += Count)
+        {
+            for (var i = 0; i < numbers.Length; i++)
+            {
+                numbers[i] = (ushort)(start + i / 4);
+            }
+            converter.Convert(MemoryMarshal.AsBytes(numbers), colors);
+            ColorKernels.Write(colors, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels);
+            for (var i = 0; i < Count; i++)
+            {
+                table[start + i] = pixels[i * 4];
+            }
+        }
+        return table;
     }
 
     // Gets the bytes of a row that belong to an area.

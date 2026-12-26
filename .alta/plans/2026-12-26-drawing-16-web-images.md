@@ -76,7 +76,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **Bitmaps with 8 bits in Display P3**, for the photos of phones. Half the memory of today's way with 16-bit floats.
 - [ ] **Images larger than a texture of the GPU** are reduced today, and then stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
 - [ ] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. The same conversion for bitmaps, without a GPU, is done: `VideoConverter`.
-- [ ] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 takes 1.20 ms on one thread, and 0.32 ms with vImage of macOS. The step finds out where the factor of four comes from, and takes the part that does not change the pixels.
+- [x] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 took 1.20 ms on one thread, and 0.32 ms with vImage of macOS. [Where the factor of four comes from](#times): vImage does less, and whole numbers are faster than floats.
 - [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
 - [ ] Limits for the frames of an animation together, and a fuzzer for each new decoder.
 
@@ -183,6 +183,9 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | `BitmapInfo.BitmapFormat` and `VideoFormat.BitmapFormat` name the smallest format that keeps the colors: 8 bits of sRGB or Display P3 for a source with 8 bits whose colors fit, and half floats for everything else | More bits would show bands, and BT.2020, Adobe RGB and HDR would lose colors |
 | The primaries of BT.601 count as those of sRGB there, but are converted exactly. What sRGB does not have is cut off | They reach outside of it by less than 7 % of the light of a primary |
 | A color that goes through a curve or a matrix, or is multiplied by an alpha, has 16 bits until then | It is rounded to 8 bits only once |
+| `VideoConverter` interpolates the color differences, though vImage does not and is faster | It is the better picture: without it, colored edges have steps of two pixels |
+| Samples with 8 bits are converted with whole numbers of 32 bits, those with more bits with floats | The factors are rounded, which moves a color by 0.001 of a step at most, and by up to 0.02 with 12 bits. Whole numbers with 16 bits save 7 % more, but change 0.16 % of the numbers |
+| For a profile that only has another curve than sRGB, a table has the result for each number with 16 bits. The code for all profiles fills it | The pixels are the same, and no color goes through floats |
 | The picture is a part of the planes. The filter of the color differences never reads a sample that belongs to no visible pixel | Decoders give 1920 × 1088 pixels for 1920 × 1080, with anything in the last rows |
 | The primaries belong to `BitmapFormat`, as `Rgba8DisplayP3`, and not to a property beside it | Code that compares two formats before it copies pixels is right without knowing of them |
 | Textures and smaller copies keep the numbers of Display P3. Both renderers convert a color after the filter, in the code for rare paints | The primaries only change by a matrix in linear light, so the order does not matter, and 8 bits are enough. The five scenes take the same number of instructions with a GPU, and at most 0.03 % more without |
@@ -227,11 +230,17 @@ A JPEG with four inks and a CMYK profile, 2048 × 2048 pixels, takes 92 ms, and 
 
 `VideoConverter` turns a frame of 1920 × 1080 pixels into these bitmaps, without allocations:
 
-| Planes | Bitmap | Now |
-| :--- | :--- | ---: |
-| NV12, BT.709 | 8 bits of sRGB | 1.25 |
-| I420, BT.709 | 8 bits of sRGB | 1.23 |
-| P010, BT.709 | 8 bits of sRGB | 1.27 |
-| P010, BT.2020 with PQ | Half floats | 8.82 |
+| Planes | Bitmap | Before | Now |
+| :--- | :--- | ---: | ---: |
+| NV12, BT.709 | 8 bits of sRGB | 1.21 | 0.98 |
+| I420, BT.709 | 8 bits of sRGB | 1.20 | 0.97 |
+| P010, BT.709 | 8 bits of sRGB | 1.24 | 1.27 |
+| NV12, with the curve of BT.1886 | 8 bits of sRGB | 8.40 | 3.17 |
+| P010, BT.2020 with PQ | Half floats | 8.61 | 8.83 |
 
-vImage of macOS takes 0.32 ms for the first one, and we take 1.20 ms in the same program. The results differ by 2 of 255 at most, and by 0.035 on average.
+The code for P010 is the same as before. Its times differ by up to 3 % from run to run.
+
+vImage of macOS takes 0.32 ms for the first one, and we take 0.98 ms in the same program. The results differ by 2 of 255 at most, and by 0.035 on average. The factor has two reasons:
+
+- **vImage does less.** It gives each block of 2 × 2 pixels one color difference, so most of a color is the same for four pixels. We interpolate, which needs 0.31 ms alone for loading, mixing and enlarging, and then calculate each pixel.
+- **We calculate with more bits.** Whole numbers with 32 bits have replaced floats, which took 1.19 ms instead of 0.94 ms in an experiment. With 16 bits it would be 0.87 ms, but 0.16 % of the numbers would not be the nearest ones.

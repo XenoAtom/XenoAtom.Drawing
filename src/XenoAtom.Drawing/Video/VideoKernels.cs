@@ -2,10 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.Arm;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -155,11 +157,16 @@ internal static class VideoKernels
     /// <param name="u">The first color difference.</param>
     /// <param name="v">The second one.</param>
     /// <param name="alpha">The alpha, or nothing if all pixels are opaque.</param>
+    /// <param name="bitDepth">How many bits the samples had.</param>
     /// <param name="coefficients">What to do with them, for colors from 0 to 1.</param>
     /// <param name="target">Gets four bytes for each pixel.</param>
-    public static void ToRgba8(ReadOnlySpan<ushort> y, ReadOnlySpan<ushort> u, ReadOnlySpan<ushort> v, ReadOnlySpan<ushort> alpha, in VideoCoefficients coefficients, Span<byte> target)
+    public static void ToRgba8(ReadOnlySpan<ushort> y, ReadOnlySpan<ushort> u, ReadOnlySpan<ushort> v, ReadOnlySpan<ushort> alpha, int bitDepth, in VideoCoefficients coefficients, Span<byte> target)
     {
-        if (coefficients.IsIdentity)
+        if (bitDepth == 8 && !coefficients.IsIdentity)
+        {
+            ConvertBytes(y, u, v, alpha, coefficients, target);
+        }
+        else if (coefficients.IsIdentity)
         {
             Convert<ToBytes, NoMatrix>(y, u, v, alpha, coefficients.ScaleAndRound(byte.MaxValue), target);
         }
@@ -187,6 +194,97 @@ internal static class VideoKernels
         {
             Convert<ToNumbers, WithMatrix>(y, u, v, alpha, coefficients.ScaleAndRound(ushort.MaxValue), target);
         }
+    }
+
+    /// <summary>Converts red, green, blue and alpha from 16 to 8 bits.</summary>
+    /// <param name="colors">Four numbers for each pixel.</param>
+    /// <param name="table">What a color becomes, for all of its numbers. An alpha becomes the nearest number.</param>
+    /// <param name="target">Gets four bytes for each pixel.</param>
+    public static void Color16ToRgba8(ReadOnlySpan<ushort> colors, ReadOnlySpan<byte> table, Span<byte> target)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(table.Length, ushort.MaxValue);
+        ArgumentOutOfRangeException.ThrowIfLessThan(target.Length, colors.Length);
+        ref var values = ref MemoryMarshal.GetReference(table);
+        for (var i = 0; i <= colors.Length - 4; i += 4)
+        {
+            var pixel = colors.Slice(i, 4);
+            uint red = Unsafe.Add(ref values, pixel[0]), green = Unsafe.Add(ref values, pixel[1]), blue = Unsafe.Add(ref values, pixel[2]), alpha = (pixel[3] + 128u) / 257;
+            BinaryPrimitives.WriteUInt32LittleEndian(target[i..], red | green << 8 | blue << 16 | alpha << 24);
+        }
+    }
+
+    // Most videos have 8 bits, and whole numbers do them faster than floats. The factors are rounded, which moves a color by about 0.001 of its steps at most.
+    // With more bits, it would be up to 0.02, because the samples are larger.
+    private static void ConvertBytes(ReadOnlySpan<ushort> y, ReadOnlySpan<ushort> u, ReadOnlySpan<ushort> v, ReadOnlySpan<ushort> alpha, in VideoCoefficients coefficients, Span<byte> target)
+    {
+        var width = target.Length / 4;
+        var roundedWidth = (width + BlockWidth - 1) & -BlockWidth;
+        ArgumentOutOfRangeException.ThrowIfLessThan(y.Length, roundedWidth);
+        ArgumentOutOfRangeException.ThrowIfLessThan(u.Length, roundedWidth);
+        ArgumentOutOfRangeException.ThrowIfLessThan(v.Length, roundedWidth);
+        if (!alpha.IsEmpty)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(alpha.Length, roundedWidth);
+        }
+        ref var fromY = ref MemoryMarshal.GetReference(y);
+        ref var fromU = ref MemoryMarshal.GetReference(u);
+        ref var fromV = ref MemoryMarshal.GetReference(v);
+        ref var to = ref MemoryMarshal.GetReference(target);
+        var matrix = new WholeMatrix(coefficients);
+        Span<byte> last = stackalloc byte[BlockWidth * 4];
+        for (var x = 0; x < width; x += BlockWidth)
+        {
+            var opacity = alpha.IsEmpty ? Vector128<byte>.AllBitsSet
+                : Vector128Helper.NarrowFitting(Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(alpha), (nuint)x), Vector128.LoadUnsafe(ref MemoryMarshal.GetReference(alpha), (nuint)x + 8));
+            var (red0, red1, green0, green1, blue0, blue1) = Multiply(ref Unsafe.Add(ref fromY, x), ref Unsafe.Add(ref fromU, x), ref Unsafe.Add(ref fromV, x), matrix);
+            var (red2, red3, green2, green3, blue2, blue3) = Multiply(ref Unsafe.Add(ref fromY, x + 8), ref Unsafe.Add(ref fromU, x + 8), ref Unsafe.Add(ref fromV, x + 8), matrix);
+            var isWhole = x + BlockWidth <= width;
+            WriteBytes(Narrow(red0, red1, red2, red3), Narrow(green0, green1, green2, green3), Narrow(blue0, blue1, blue2, blue3), opacity,
+                ref (isWhole ? ref Unsafe.Add(ref to, x * 4) : ref MemoryMarshal.GetReference(last)));
+            if (!isWhole)
+            {
+                last[..((width - x) * 4)].CopyTo(target[(x * 4)..]);
+            }
+        }
+
+        // 8 pixels
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector128<int> Red0, Vector128<int> Red1, Vector128<int> Green0, Vector128<int> Green1, Vector128<int> Blue0, Vector128<int> Blue1) Multiply(ref ushort y, ref ushort u, ref ushort v, in WholeMatrix matrix)
+        {
+            var (y0, y1) = Widen(ref y);
+            var (u0, u1) = Widen(ref u);
+            var (v0, v1) = Widen(ref v);
+            var (brightness0, brightness1) = (y0 * matrix.Luma, y1 * matrix.Luma);
+            return (
+                brightness0 + matrix.RedOffset + v0 * matrix.RedV, brightness1 + matrix.RedOffset + v1 * matrix.RedV,
+                brightness0 + matrix.GreenOffset + u0 * matrix.GreenU + v0 * matrix.GreenV, brightness1 + matrix.GreenOffset + u1 * matrix.GreenU + v1 * matrix.GreenV,
+                brightness0 + matrix.BlueOffset + u0 * matrix.BlueU, brightness1 + matrix.BlueOffset + u1 * matrix.BlueU);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static (Vector128<int>, Vector128<int>) Widen(ref ushort numbers)
+        {
+            var values = Vector128.LoadUnsafe(ref numbers);
+            return (Vector128.WidenLower(values).AsInt32(), Vector128.WidenUpper(values).AsInt32());
+        }
+
+        // Drops what is behind the point, and clips.
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector128<byte> Narrow(Vector128<int> a, Vector128<int> b, Vector128<int> c, Vector128<int> d) => AdvSimd.Arm64.IsSupported
+            ? Vector128Helper.NarrowToBytes(AdvSimd.Arm64.UnzipOdd(a.AsInt16(), b.AsInt16()), AdvSimd.Arm64.UnzipOdd(c.AsInt16(), d.AsInt16()), WholeMatrix.FractionBits - 16)
+            : Vector128Helper.NarrowToBytes(Vector128Helper.NarrowFitting(a >> WholeMatrix.FractionBits, b >> WholeMatrix.FractionBits), Vector128Helper.NarrowFitting(c >> WholeMatrix.FractionBits, d >> WholeMatrix.FractionBits));
+    }
+
+    // Writes 16 pixels.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void WriteBytes(Vector128<byte> red, Vector128<byte> green, Vector128<byte> blue, Vector128<byte> alpha, ref byte target)
+    {
+        var (redGreen0, redGreen1) = (Vector128Helper.ZipLower(red, green).AsUInt16(), Vector128Helper.ZipUpper(red, green).AsUInt16());
+        var (blueAlpha0, blueAlpha1) = (Vector128Helper.ZipLower(blue, alpha).AsUInt16(), Vector128Helper.ZipUpper(blue, alpha).AsUInt16());
+        Vector128Helper.ZipLower(redGreen0, blueAlpha0).AsByte().StoreUnsafe(ref target);
+        Vector128Helper.ZipUpper(redGreen0, blueAlpha0).AsByte().StoreUnsafe(ref target, 16);
+        Vector128Helper.ZipLower(redGreen1, blueAlpha1).AsByte().StoreUnsafe(ref target, 32);
+        Vector128Helper.ZipUpper(redGreen1, blueAlpha1).AsByte().StoreUnsafe(ref target, 48);
     }
 
     private static void Convert<TWriter, TMatrix>(ReadOnlySpan<ushort> y, ReadOnlySpan<ushort> u, ReadOnlySpan<ushort> v, ReadOnlySpan<ushort> alpha, in VideoCoefficients coefficients, Span<byte> target)
@@ -274,6 +372,34 @@ internal static class VideoKernels
         public readonly Vector128<float> BlueOffset = Vector128.Create(coefficients.BlueOffset);
     }
 
+    // The same as whole numbers, for colors from 0 to 255 and samples with 8 bits. Black, white and gray have no error from the color differences, because the
+    // offsets come from the rounded factors. No sum is larger than 32 bits: the colors are between -300 and 850.
+    private readonly struct WholeMatrix
+    {
+        public const int FractionBits = 21;
+
+        public readonly Vector128<int> Luma;
+        public readonly Vector128<int> RedV;
+        public readonly Vector128<int> GreenU;
+        public readonly Vector128<int> GreenV;
+        public readonly Vector128<int> BlueU;
+        public readonly Vector128<int> RedOffset;
+        public readonly Vector128<int> GreenOffset;
+        public readonly Vector128<int> BlueOffset;
+
+        public WholeMatrix(in VideoCoefficients coefficients)
+        {
+            var (luma, redV, greenU, greenV, blueU) = (Scale(coefficients.Luma), Scale(coefficients.RedV), Scale(coefficients.GreenU), Scale(coefficients.GreenV), Scale(coefficients.BlueU));
+            var offset = (1 << (FractionBits - 1)) - coefficients.Black * luma;
+            (Luma, RedV, GreenU, GreenV, BlueU) = (Vector128.Create(luma), Vector128.Create(redV), Vector128.Create(greenU), Vector128.Create(greenV), Vector128.Create(blueU));
+            RedOffset = Vector128.Create(offset - coefficients.Middle * redV);
+            GreenOffset = Vector128.Create(offset - coefficients.Middle * (greenU + greenV));
+            BlueOffset = Vector128.Create(offset - coefficients.Middle * blueU);
+
+            static int Scale(float factor) => (int)Math.Round((double)factor * byte.MaxValue * (1 << FractionBits));
+        }
+    }
+
     private interface IMatrix
     {
         static abstract (Vector128<float> Red, Vector128<float> Green, Vector128<float> Blue) Apply(Vector128<float> y, Vector128<float> u, Vector128<float> v, in Matrix matrix);
@@ -325,16 +451,7 @@ internal static class VideoKernels
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Write(Vector128<short> red0, Vector128<short> red1, Vector128<short> green0, Vector128<short> green1, Vector128<short> blue0, Vector128<short> blue1,
             Vector128<short> alpha0, Vector128<short> alpha1, ref byte target)
-        {
-            var (red, green, blue) = (Vector128Helper.NarrowToBytes(red0, red1), Vector128Helper.NarrowToBytes(green0, green1), Vector128Helper.NarrowToBytes(blue0, blue1));
-            var alpha = Vector128Helper.NarrowToBytes(alpha0, alpha1);
-            var (redGreen0, redGreen1) = (Vector128Helper.ZipLower(red, green).AsUInt16(), Vector128Helper.ZipUpper(red, green).AsUInt16());
-            var (blueAlpha0, blueAlpha1) = (Vector128Helper.ZipLower(blue, alpha).AsUInt16(), Vector128Helper.ZipUpper(blue, alpha).AsUInt16());
-            Vector128Helper.ZipLower(redGreen0, blueAlpha0).AsByte().StoreUnsafe(ref target);
-            Vector128Helper.ZipUpper(redGreen0, blueAlpha0).AsByte().StoreUnsafe(ref target, 16);
-            Vector128Helper.ZipLower(redGreen1, blueAlpha1).AsByte().StoreUnsafe(ref target, 32);
-            Vector128Helper.ZipUpper(redGreen1, blueAlpha1).AsByte().StoreUnsafe(ref target, 48);
-        }
+            => WriteBytes(Vector128Helper.NarrowToBytes(red0, red1), Vector128Helper.NarrowToBytes(green0, green1), Vector128Helper.NarrowToBytes(blue0, blue1), Vector128Helper.NarrowToBytes(alpha0, alpha1), ref target);
     }
 
     private readonly struct ToNumbers : IWriter

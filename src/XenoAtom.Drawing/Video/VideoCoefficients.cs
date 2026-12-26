@@ -28,6 +28,12 @@ internal readonly struct VideoCoefficients
 
     public float BlueOffset { get; init; }
 
+    /// <summary>The number of black in the brightness.</summary>
+    public int Black { get; init; }
+
+    /// <summary>The number of a color difference that is 0, multiplied by the sum of the weights.</summary>
+    public int Middle { get; init; }
+
     /// <summary>What a color difference is multiplied by without a matrix.</summary>
     public float ColorLuma { get; init; }
 
@@ -66,6 +72,7 @@ internal readonly struct VideoCoefficients
         return new()
         {
             Luma = (float)(1 / range), RedV = (float)(redV / weights), GreenU = (float)(greenU / weights), GreenV = (float)(greenV / weights), BlueU = (float)(blueU / weights),
+            Black = (int)black, Middle = (int)(middle * weights),
             Alpha = 1f / largest, RedOffset = (float)(offset - middle * redV), GreenOffset = (float)(offset - middle * (greenU + greenV)), BlueOffset = (float)(offset - middle * blueU),
         };
     }

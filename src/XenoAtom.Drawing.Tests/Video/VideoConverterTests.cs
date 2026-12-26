@@ -260,6 +260,34 @@ public sealed class VideoConverterTests
     [TestMethod]
     [DataRow(8)]
     [DataRow(10)]
+    [DataRow(12)]
+    public void ACurveAlone_GivesTheSameAsAnyProfile(int bitDepth)
+    {
+        // The second profile has the same curve three times, but not as the same object, so its colors are converted one by one.
+        var random = new Random(10);
+        var size = new Size32(67, 9);
+        var profile = ColorProfile.FromCicp(1, 1);
+        var others = ColorProfile.Create("The same", [ToneCurve.CreateGamma(2.4), ToneCurve.CreateGamma(2.4), ToneCurve.CreateGamma(2.4)], null);
+        Assert.IsTrue(profile.HasOnlyOneCurve);
+        Assert.IsFalse(others.HasOnlyOneCurve);
+        var format = new VideoFormat { BitDepth = bitDepth, Profile = profile };
+        var frame = new Frame(random, size, format, hasPairs: true, hasAlpha: true);
+        var (converter, otherConverter) = (new VideoConverter(size, format), new VideoConverter(size, format with { Profile = others }));
+        foreach (var targetFormat in new[] { BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb })
+        {
+            foreach (var alpha in Enum.GetValues<BitmapAlpha>())
+            {
+                var (actual, expected) = (new WritableBitmap(size, targetFormat, alpha), new WritableBitmap(size, targetFormat, alpha));
+                converter.Convert(frame.Planes, actual);
+                otherConverter.Convert(frame.Planes, expected);
+                TestImages.AssertEqual(expected.ToBitmap(), actual.ToBitmap());
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(8)]
+    [DataRow(10)]
     public void ColorsWithACurve_AreRoundedOnce(int bitDepth)
     {
         // BT.709 has the primaries of sRGB, and the curve of a display for television. In 8 bits, each color has to be the nearest one.
