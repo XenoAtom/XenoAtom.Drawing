@@ -336,6 +336,35 @@ public sealed class BlendModeRenderingTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void OneShapeWithAMode_IsCutOnlyOnceAtItsOwnEdge(PainterKind kind)
+    {
+        // The clip and the shape both cover half of the pixel, and it is the same half.
+        using var painter = new TestPainter(kind, Width, Height);
+        var rect = new RectF64(4.5, 0, 40, Height);
+        var path = new PathBuilder().AddPolygon(new(4.5, -1), new(40, -1), new(39, Height + 1), new(4.5, Height + 1)).Build();
+        foreach (var isPath in (bool[])[false, true])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_everything, Colors.White);
+                using var clip = isPath ? recorder.Clip(path) : recorder.Clip(rect);
+                using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOut });
+                if (isPath)
+                {
+                    recorder.Fill(path, Colors.Black);
+                }
+                else
+                {
+                    recorder.FillRect(rect, Colors.Black);
+                }
+            });
+            Check(new Vector4(0.5f), pixels[4], isPath ? 1.0 / 255 : 0, $"Path: {isPath}");
+        }
+    }
+
     // A color of Display P3 can have such numbers. Multiplied by white, it stays what it is.
     [TestMethod]
     public void ColorsBeyondSrgb_GiveTheSameInEachWay() => CheckPairs(s_modes, s_wideColors);
