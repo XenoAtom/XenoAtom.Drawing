@@ -49,7 +49,7 @@ public sealed class ShadowRenderingTests
                 Spread = i % 4 == 0 ? random.Next(-10, 10) : 0,
                 IsInner = isInner,
             };
-            var source = shape.Inflate(new(isInner ? -shadow.Spread : shadow.Spread)).Offset(shadow.Offset);
+            var source = shape.Inflate(isInner ? -shadow.Spread : shadow.Spread).Offset(shadow.Offset);
             var recorder = new PictureRecorder();
             recorder.DrawShadow(shape, shadow, matrix);
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
@@ -104,8 +104,8 @@ public sealed class ShadowRenderingTests
                 if (isInner)
                 {
                     // The hole is the source, and what has it is larger.
-                    recorder.DrawShadow(source.Inflate(new(1e4)), shadow with { Spread = 1e4 });
-                    source = source.Inflate(new(1e4)).Deflate(new(1e4));
+                    recorder.DrawShadow(source.Inflate(1e4), shadow with { Spread = 1e4 });
+                    source = source.Inflate(1e4).Deflate(1e4);
                 }
                 else
                 {
@@ -170,7 +170,7 @@ public sealed class ShadowRenderingTests
                 recorder.FillRect(new(150, 0, 160, 10), Colors.Black); // Two objects need a page
             }
             var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
-            var source = shape.Inflate(new(shadow.Spread)).Offset(shadow.Offset);
+            var source = shape.Inflate(shadow.Spread).Offset(shadow.Offset);
             var count = 0;
             for (var y = 20; y < Height; y++)
             {

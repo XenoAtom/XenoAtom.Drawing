@@ -37,7 +37,7 @@ public sealed partial class PictureRecorder
         }
 
         // What throws the shadow, or the hole into which an inner one falls.
-        var source = shape.Inflate(new(shadow.IsInner ? -spread : spread)).Offset(shadow.Offset);
+        var source = shape.Inflate(shadow.IsInner ? -spread : spread).Offset(shadow.Offset);
         if (shadow.IsInner)
         {
             if (blur > 0 && !source.IsEmpty)

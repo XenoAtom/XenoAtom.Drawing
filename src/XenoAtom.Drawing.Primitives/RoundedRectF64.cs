@@ -160,6 +160,10 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         }
     }
 
+    /// <summary>Moves all edges to the outside. The radii of round corners grow with them, sharp corners stay sharp.</summary>
+    /// <param name="amount">The distance. A negative one makes the shape smaller, as <see cref="Deflate(double)"/> does.</param>
+    public RoundedRectF64 Inflate(double amount) => Inflate(new InsetsF64(amount));
+
     /// <summary>Moves each edge to the outside by its own distance. The radii of round corners grow with them, sharp corners stay sharp.</summary>
     public RoundedRectF64 Inflate(InsetsF64 insets) => new(
         _rect.Inflate(insets),
@@ -167,6 +171,10 @@ public readonly struct RoundedRectF64 : IEquatable<RoundedRectF64>, ISpanFormatt
         Grow(_topRight, insets.Right, insets.Top),
         Grow(_bottomRight, insets.Right, insets.Bottom),
         Grow(_bottomLeft, insets.Left, insets.Bottom));
+
+    /// <summary>Moves all edges to the inside. The radii shrink with them, down to a sharp corner. The shape is empty when nothing is left of it.</summary>
+    /// <param name="amount">The distance. A negative one makes the shape larger, as <see cref="Inflate(double)"/> does.</param>
+    public RoundedRectF64 Deflate(double amount) => Inflate(-amount);
 
     /// <summary>
     /// Moves each edge to the inside by its own distance. The radii shrink with them, down to a sharp corner: the inner side of a border in

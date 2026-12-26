@@ -12,7 +12,7 @@ recorder.Stroke(path, new Stroke(2) { Join = LineJoin.Round }, Colors.Black);
 Picture picture = recorder.Finish();
 ```
 
-What comes later is drawn over what came before. +x goes to the right and +y down.
+What comes later is drawn over what came before. To clear the target before that, set `RenderOptions.Background`: `PictureRecorder.Clear` only removes what was recorded. +x goes to the right and +y down. The four numbers of a `RectF64` are its edges: left, top, right and bottom. `RectF64.FromSize` takes a corner, a width and a height instead.
 
 ## Each call says everything
 
@@ -41,7 +41,7 @@ There is no current color, no current matrix, and nothing to save and to restore
 layout.Draw(recorder, new PointF64(20, 40));
 ```
 
-`DrawGlyphs` draws one [`GlyphRun`](glyphs.md) of it, or of your own: the glyphs of a font at their places. It takes any paint.
+`DrawGlyphs` draws one [`GlyphRun`](glyphs.md) of it, or of your own: the glyphs of a font at their places. It takes any paint, for example for a [text with a gradient](text.md#text-with-a-gradient).
 
 - A gradient or an image goes over the whole run, not over each glyph.
 - The glyphs are drawn one after the other. Where two of them overlap, a transparent paint is there twice.

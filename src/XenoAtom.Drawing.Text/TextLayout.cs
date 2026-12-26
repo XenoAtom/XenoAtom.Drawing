@@ -9,7 +9,10 @@ using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text;
 
-/// <summary>A text as lines, with the place of everything in it. A <see cref="TextLayoutBuilder"/> makes it.</summary>
+/// <summary>
+/// A text as lines, with the place of everything in it. <see cref="Create(ReadOnlySpan{char}, TextStyle)"/> makes it of a text with one style, and a
+/// <see cref="TextLayoutBuilder"/> of one with several.
+/// </summary>
 /// <remarks>
 /// <para>The layout starts at 0, 0. X goes to the right and Y down, in the unit of the size of the fonts.</para>
 /// <para>A layout does not change, and several threads can use it.</para>
@@ -59,6 +62,30 @@ public sealed class TextLayout
     internal TextDecorationLine[] DecorationArray { get; init; } = [];
 
     internal TextRun[] RunArray { get; init; } = [];
+
+    /// <summary>Makes a layout of a text with one style. Its lines end only where the text has a line break.</summary>
+    /// <inheritdoc cref="Create(ReadOnlySpan{char}, TextStyle, TextLayoutOptions)" path="/remarks" />
+    /// <param name="text">The text. It can be empty.</param>
+    /// <param name="style">Its style.</param>
+    /// <returns>The layout.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="style"/> is <see langword="null"/>.</exception>
+    public static TextLayout Create(ReadOnlySpan<char> text, TextStyle style) => Create(text, style, TextLayoutOptions.Default);
+
+    /// <summary>Makes a layout of a text with one style.</summary>
+    /// <remarks>
+    /// This is for a single text. For many, keep a <see cref="TextLayoutBuilder"/>: it has its memory already, and remembers the last texts. Characters
+    /// that the font does not have come from <see cref="FontCollection.System"/>. A builder can have other fonts for them.
+    /// </remarks>
+    /// <param name="text">The text. It can be empty.</param>
+    /// <param name="style">Its style.</param>
+    /// <param name="options">The width of the lines and all that belongs to it.</param>
+    /// <returns>The layout.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="style"/> or <paramref name="options"/> is <see langword="null"/>.</exception>
+    public static TextLayout Create(ReadOnlySpan<char> text, TextStyle style, TextLayoutOptions options)
+    {
+        using var builder = new TextLayoutBuilder();
+        return builder.Append(text, style).Build(options);
+    }
 
     /// <summary>Draws the text with its lines below and through it.</summary>
     /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>

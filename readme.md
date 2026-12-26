@@ -9,7 +9,7 @@ XenoAtom.Drawing is a 2D vector drawing stack for .NET: primitives, paths, text 
 
 ## 📐 Requirements
 
-XenoAtom.Drawing targets `net11.0`. The renderer needs a driver for Vulkan 1.3 or later.
+XenoAtom.Drawing targets `net11.0`. The renderer needs a driver for Vulkan 1.3 or later. macOS has none, so [install one there](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs).
 
 ## 🚀 Quick start
 
@@ -38,39 +38,16 @@ var wave = new PathBuilder()
 recorder.Stroke(wave, new Stroke(6) { Cap = LineCap.Round }, Colors.White.WithAlpha(0.5f));
 recorder.FillEllipse(new RectF64(356, 226, 380, 250), Colors.White);
 
-if (!FontCollection.System.TryGetFont("sans-serif", 48, new FontStyle(FontWeight.Bold), out var font))
-{
-    throw new InvalidOperationException("This computer has no fonts. FontFace.Load takes a file.");
-}
-using var text = new TextLayoutBuilder();
-text.Append("Hello, Drawing!\n", new TextStyle(font, Colors.White));
-text.Append("Shapes, a gradient, a shadow and text", new TextStyle(font.WithSize(22), Colors.White.WithAlpha(0.8f)));
-text.Build(new TextLayoutOptions { LineHeight = 42 }).Draw(recorder, new PointF64(112, 100));
+var font = FontCollection.System.GetFont("sans-serif", 48, new FontStyle(FontWeight.Bold));
+TextLayout.Create("Hello, Drawing!", new TextStyle(font, Colors.White)).Draw(recorder, new PointF64(112, 92));
+TextLayout.Create("Shapes, a gradient, a shadow and text", new TextStyle(font.WithSize(22), Colors.White.WithAlpha(0.8f))).Draw(recorder, new PointF64(112, 150));
 
-// Create a device, and a texture with two pixels for each unit
-const int Scale = 2;
-var size = new Size32(640 * Scale, 360 * Scale);
+// Draw it with the GPU, with two pixels for each unit
 using var manager = GraphicsManager.Create();
 using var device = manager.GetBestAdapter().CreateDevice();
 using var renderer = new VulkanRenderer(device);
-var description = TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget);
-using var texture = device.CreateTexture(description);
-using var framebuffer = device.CreateFramebuffer(new FramebufferDescription(null, texture));
-using var staging = device.CreateTexture(description with { Usage = TextureUsage.Staging });
-
-// Draw the picture, copy the texture to memory that the CPU can read, and wait for the GPU
-using var commands = device.CreateCommandBuffer();
-commands.Begin();
-renderer.Render(commands, framebuffer, recorder, new RenderOptions { Background = Color.Parse("#eef2f8"), Transform = Matrix3x2F64.CreateScale(Scale) });
-commands.CopyTexture(texture, staging);
-commands.End();
-device.Submit(commands).Wait();
-
-// Save the pixels
-var pixels = device.Map<byte>(staging, MapMode.Read);
-var bitmap = new Bitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels.Span, stride: (int)pixels.MappedResource.RowPitch);
-device.Unmap(staging);
-bitmap.Save("hello.png");
+var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform = Matrix3x2F64.CreateScale(2) };
+renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 ```
 
 ## 📖 Documentation

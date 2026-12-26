@@ -146,6 +146,30 @@ public sealed class FontCollection
         return font is not null;
     }
 
+    /// <summary>Gets the regular font of a family that must be there.</summary>
+    /// <param name="family">The name of the family, see <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>.</param>
+    /// <param name="size">The size of the font.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="family"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="KeyNotFoundException">The collection does not have the family.</exception>
+    public Font GetFont(string family, double size) => GetFont(family, size, default);
+
+    /// <summary>Gets the font of a family that must be there, the one that comes next to a style.</summary>
+    /// <remarks>
+    /// Each computer has other fonts, and some have none. For a font that can be missing, call
+    /// <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>.
+    /// </remarks>
+    /// <param name="family">The name of the family, see <see cref="TryGetFont(string, double, FontStyle, out Font?)"/>.</param>
+    /// <param name="size">The size of the font.</param>
+    /// <param name="style">The style. The font can have another one, if the family does not have it.</param>
+    /// <returns>The font.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="family"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="KeyNotFoundException">The collection does not have the family.</exception>
+    public Font GetFont(string family, double size, FontStyle style)
+        => TryGetFont(family, size, style, out var font) ? font : throw new KeyNotFoundException($"The collection has no font of the family '{family}'.");
+
     /// <summary>Finds a font for a text that another font does not have, with <see cref="FallbackFinder"/>.</summary>
     internal Font? FindFallback(ReadOnlySpan<char> text, Font font, string? language, TextShaper shaper)
     {

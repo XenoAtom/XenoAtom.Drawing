@@ -6,6 +6,15 @@ The package is in development.
 
 ![A title, a paragraph with straight sides, and Arabic, Japanese, Devanagari and emoji in it](img/text.png)
 
+A text with one style needs one call:
+
+```csharp
+var title = new TextStyle(FontCollection.System.GetFont("sans-serif", 32), Colors.Black);
+TextLayout.Create("Hello", title).Draw(recorder, new PointF64(20, 40));
+```
+
+A `TextLayoutBuilder` makes a text with several styles, or many texts:
+
 ```csharp
 using var builder = new TextLayoutBuilder(); // one for many texts
 
@@ -34,7 +43,7 @@ layout.Draw(recorder, new PointF64(20, y));
 
 Without this, the lines jump by a pixel, each at another moment, because a renderer can round the place of each glyph. Move everything that scrolls together by the same rounded number, and draw the same `TextLayout` object again: then a frame needs nothing new.
 
-Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.Boxes` has their places. To draw to something else than a recorder, implement `ITextTarget`. To choose the paints yourself, such as a gradient, draw the glyphs of `TextLayout.Runs` one by one.
+Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.Boxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
 
 It also answers the questions of an editor:
 
@@ -44,6 +53,24 @@ RectF64 caret = layout.GetCaret(hit.Position);          // where the caret stand
 TextRange word = layout.GetWord(hit.Character.Start);   // what a double click selects
 RectF64[] area = layout.GetSelection(word);             // several ones for several lines or directions
 ```
+
+## Text with a gradient
+
+`Draw` fills each glyph with the color of its style. For another paint, draw the runs of the layout yourself:
+
+```csharp
+var sunset = new LinearGradient(new(0, 0), new(layout.Width, 0), Colors.DeepPink, Colors.Orange);
+var place = Matrix3x2F64.CreateTranslation(20, 40);
+foreach (var run in layout.Runs)
+{
+    if (run.Glyphs is { } glyphs) // a tab has none
+    {
+        recorder.DrawGlyphs(glyphs, sunset, place);
+    }
+}
+```
+
+The points of the gradient are in the space of the layout, which starts at (0, 0), so it goes over all lines. Emoji keep their colors. The lines below and through the text are in `TextLayout.Decorations`: fill their `Bounds` with `FillRect` and the same paint and matrix.
 
 ## Fonts
 
@@ -57,13 +84,15 @@ double line = font.Metrics.LineHeight; // from one baseline to the next one
 bool hasOmega = face.HasCharacter('Ω');
 ```
 
-`FontCollection` finds a font by its name:
+`FontCollection` finds a font by its name. `GetFont` throws a `KeyNotFoundException` if the family is not there:
 
 ```csharp
 var fonts = FontCollection.Combine(FontCollection.FromFolder("fonts"), FontCollection.System);
-if (fonts.TryGetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold), out var bold))
+var bold = fonts.GetFont("Noto Sans", 16, new FontStyle(FontWeight.Bold));
+
+if (!fonts.TryGetFont("Fira Code", 14, out var code))
 {
-    // ...
+    code = fonts.GetFont("monospace", 14); // a usual font of this kind
 }
 ```
 
