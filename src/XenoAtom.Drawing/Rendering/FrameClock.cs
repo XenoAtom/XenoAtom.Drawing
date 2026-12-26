@@ -18,11 +18,21 @@ internal enum FrameExtent
 }
 
 /// <summary>When something was used, as <see cref="FrameClock.Use"/> gives it. The default value is for something that no frame has used yet.</summary>
-/// <param name="Frame">The last frame that used it.</param>
-/// <param name="LargeFrame">
-/// The last frame that used it and was at least large. If the last complete frame has used it, this is that one, because it counts for longer.
-/// </param>
-internal readonly record struct FrameUse(long Frame, long LargeFrame);
+/// <remarks>Each path has one, so it is a single number for the processor. After 2^32 frames, the numbers begin again: only their differences count.</remarks>
+/// <param name="frame">The last frame that used it.</param>
+/// <param name="largeFrame">The value of <see cref="LargeFrame"/>.</param>
+internal readonly struct FrameUse(uint frame, uint largeFrame)
+{
+    private readonly ulong _value = frame | ((ulong)largeFrame << 32);
+
+    /// <summary>Gets the last frame that used it.</summary>
+    public uint Frame => (uint)_value;
+
+    /// <summary>
+    /// Gets the last frame that used it and was at least large. If the last complete frame has used it, this is that one, because it counts for longer.
+    /// </summary>
+    public uint LargeFrame => (uint)(_value >> 32);
+}
 
 /// <summary>Counts the frames of something that keeps memory for the next ones, and says what is too old there.</summary>
 /// <remarks>
@@ -32,15 +42,18 @@ internal readonly record struct FrameUse(long Frame, long LargeFrame);
 internal struct FrameClock
 {
     // The last complete frame, and the last one that was at least large. The current one counts too.
-    private long _complete;
-    private long _large;
+    private uint _complete;
+    private uint _large;
 
     // The same without the current frame, which has not used everything yet.
-    private long _completeBefore;
-    private long _largeBefore;
+    private uint _completeBefore;
+    private uint _largeBefore;
+
+    // What each thing gets that a complete frame uses.
+    private FrameUse _completeUse;
 
     /// <summary>Gets the number of the current frame. The first one has the number 1.</summary>
-    public long Frame { get; private set; }
+    public uint Frame { get; private set; }
 
     /// <summary>Gets how much of its target the current frame draws.</summary>
     public FrameExtent Extent { get; private set; }
@@ -50,6 +63,7 @@ internal struct FrameClock
     public void Begin(FrameExtent extent)
     {
         Frame++;
+        _completeUse = new(Frame, Frame);
         Extent = extent;
         (_completeBefore, _largeBefore) = (_complete, _large);
         _large = extent == FrameExtent.Small ? _large : Frame;
@@ -58,7 +72,9 @@ internal struct FrameClock
 
     /// <summary>Gets what to keep for something that the current frame uses.</summary>
     /// <param name="lastUse">What it had before.</param>
-    public readonly FrameUse Use(FrameUse lastUse)
+    public readonly FrameUse Use(FrameUse lastUse) => Extent == FrameExtent.Complete ? _completeUse : UseInArea(lastUse);
+
+    private readonly FrameUse UseInArea(FrameUse lastUse)
         => new(Frame, Extent == FrameExtent.Small || (lastUse.LargeFrame == _complete && _complete > 0) ? lastUse.LargeFrame : Frame);
 
     /// <summary>Gets whether the last complete frame before this one, or the last large one after that, has used something.</summary>
@@ -68,7 +84,7 @@ internal struct FrameClock
     /// <summary>Gets whether nothing has needed something for so long that it can go.</summary>
     /// <param name="lastUse">What <see cref="Use"/> gave.</param>
     /// <param name="maxAge">How many frames it stays without a use.</param>
-    public readonly bool IsOld(FrameUse lastUse, int maxAge) => Frame - lastUse.Frame > maxAge && !IsKept(lastUse);
+    public readonly bool IsOld(FrameUse lastUse, int maxAge) => Frame - lastUse.Frame > (uint)maxAge && !IsKept(lastUse);
 
     /// <summary>Gets how much of a target an area is.</summary>
     /// <param name="area">The pixels to draw. All of them are in the target.</param>

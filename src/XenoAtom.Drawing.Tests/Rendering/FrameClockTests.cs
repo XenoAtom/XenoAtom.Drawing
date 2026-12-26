@@ -107,6 +107,37 @@ public sealed class FrameClockTests
     }
 
     [TestMethod]
+    public void AfterTheLargestNumber_TheRuleIsTheSame()
+    {
+        // Two clocks with the same frames. The numbers of the second one begin again after 100 frames.
+        object late = new FrameClock();
+        typeof(FrameClock).GetProperty(nameof(FrameClock.Frame))!.SetValue(late, uint.MaxValue - 100);
+        _clock = (FrameClock)late;
+        var expected = new FrameClock();
+        var random = new Random(1);
+        var uses = new (FrameUse Expected, FrameUse Actual)[20];
+        var oldCount = 0;
+        for (var frame = 0; frame < 1000; frame++)
+        {
+            // Nothing keeps what the frame with the number 0 has used, so it is a small one.
+            var extent = _clock.Frame == uint.MaxValue ? FrameExtent.Small : random.Next(20) switch { 0 => FrameExtent.Complete, 1 => FrameExtent.Large, _ => FrameExtent.Small };
+            expected.Begin(extent);
+            _clock.Begin(extent);
+            foreach (ref var use in uses.AsSpan())
+            {
+                Assert.AreEqual(frame > 0 && expected.IsOld(use.Expected, MaxAge), frame > 0 && IsOld(use.Actual), $"Frame {frame}");
+                oldCount += IsOld(use.Actual) ? 1 : 0;
+                if (frame == 0 || random.Next(20) == 0)
+                {
+                    use = (expected.Use(use.Expected), _clock.Use(use.Actual));
+                }
+            }
+        }
+        Assert.IsGreaterThan(1000, oldCount);
+        Assert.IsLessThan(1000u, _clock.Frame);
+    }
+
+    [TestMethod]
     public void Extent_IsTheShareOfTheTarget()
     {
         var size = new Size32(40, 10);

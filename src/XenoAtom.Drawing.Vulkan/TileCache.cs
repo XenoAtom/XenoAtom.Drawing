@@ -50,7 +50,7 @@ internal struct CachedTiles
     public bool IsInAtlas;
 
     /// <summary>The last frame that wanted the slots.</summary>
-    public long LastAtlasFrame;
+    public uint LastAtlasFrame;
 
     /// <summary>Whether they are for a clip, and have a grid.</summary>
     public bool IsClip;
@@ -332,7 +332,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var oldCount = 0;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            oldCount += IsKept(entry, _clock.Frame - 1 - MaxAge) ? 0 : 1;
+            oldCount += IsKept(entry, MaxAge) ? 0 : 1;
         }
         return oldCount * 2 > _entries.Count;
     }
@@ -374,16 +374,15 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <returns>The edges that must move to another buffer. <see cref="EdgeCount"/> counts the ones that are there afterwards.</returns>
     public ReadOnlySpan<EdgeCopy> Compact(int maxEdges)
     {
-        var lastFrame = _clock.Frame - 1;
-        var minFrame = lastFrame - MaxAge;
+        var maxAge = MaxAge;
         var keptEdges = 0L;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            keptEdges += IsKept(entry, minFrame) ? entry.EdgeCount : 0;
+            keptEdges += IsKept(entry, maxAge) ? entry.EdgeCount : 0;
         }
         if (keptEdges > maxEdges)
         {
-            minFrame = lastFrame;
+            maxAge = 0;
         }
 
         _copies.Clear();
@@ -394,7 +393,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var cells = _cells.AsSpan();
         foreach (ref readonly var old in entries)
         {
-            if (!IsKept(old, minFrame))
+            if (!IsKept(old, maxAge))
             {
                 _newIndices.Add(-1);
                 continue;
@@ -454,7 +453,7 @@ internal sealed partial class TileCache(TileBatch batch)
     }
 
     // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.
-    private bool IsKept(in CachedTiles entry, long minFrame) => entry.LastUse.Frame >= (entry.IsReused ? minFrame : _clock.Frame - 1) || _clock.IsKept(entry.LastUse);
+    private bool IsKept(in CachedTiles entry, int maxAge) => _clock.Frame - 1 - entry.LastUse.Frame <= (entry.IsReused ? (uint)maxAge : 0) || _clock.IsKept(entry.LastUse);
 
     /// <summary>Gets the tiles of a path.</summary>
     /// <param name="path">The path.</param>
