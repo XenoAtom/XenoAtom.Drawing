@@ -177,6 +177,70 @@ internal readonly ref struct CellTarget(BitmapSpan target, bool isEncoded, Vecto
         }
     }
 
+    /// <summary>Puts what is in the target below the pixels of a cell. This is needed before something is drawn that mixes each color in another way.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">Its pixels, as <see cref="TileBlendKernels"/> has them, which get the ones of the target below them.</param>
+    /// <param name="below">Gets the pixels of the target alone, for <see cref="WriteChanges"/>.</param>
+    [SkipLocalsInit]
+    public void ReadBelow(int column, int row, Span<float> cell, Span<float> below)
+    {
+        Span<Vector4> colors = stackalloc Vector4[TileSize];
+        int left = column * TileSize, top = row * TileSize;
+        int width = Math.Min(TileSize, _size.Width - left), height = Math.Min(TileSize, _size.Height - top);
+        below = below[..TileBlendKernels.CellLength];
+        below.Clear();
+        for (var y = 0; y < height; y++)
+        {
+            ReadPremultiplied(GetPixels(left, top + y, width), colors[..width]);
+            for (var x = 0; x < width; x++)
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    below[(x * 4 + i) * TileSize + y] = colors[x][i];
+                }
+            }
+        }
+        for (var x = 0; x < TileSize; x++)
+        {
+            var alphas = cell.Slice((x * 4 + 3) * TileSize, TileSize);
+            for (var i = 0; i < 4; i++) // The alpha is the last one, so the others still see the old one
+            {
+                var first = (x * 4 + i) * TileSize;
+                for (var y = 0; y < TileSize; y++)
+                {
+                    cell[first + y] += below[first + y] * (1 - alphas[y]);
+                }
+            }
+        }
+    }
+
+    /// <summary>Writes the pixels of a cell that are not the ones of the target any more.</summary>
+    /// <param name="column">The cell in its row.</param>
+    /// <param name="row">The row of cells.</param>
+    /// <param name="cell">Its pixels.</param>
+    /// <param name="below">What <see cref="ReadBelow"/> gave.</param>
+    [SkipLocalsInit]
+    public void WriteChanges(int column, int row, ReadOnlySpan<float> cell, ReadOnlySpan<float> below)
+    {
+        Span<Vector4> colors = stackalloc Vector4[1];
+        int left = column * TileSize, top = row * TileSize;
+        int width = Math.Min(TileSize, _size.Width - left), height = Math.Min(TileSize, _size.Height - top);
+        for (var x = 0; x < width; x++)
+        {
+            for (var y = 0; y < height; y++)
+            {
+                var i = x * 4 * TileSize + y;
+                var color = new Vector4(cell[i], cell[i + TileSize], cell[i + 2 * TileSize], cell[i + 3 * TileSize]);
+                if (IsVisible(color - new Vector4(below[i], below[i + TileSize], below[i + 2 * TileSize], below[i + 3 * TileSize])))
+                {
+                    colors[0] = color;
+                    WritePremultiplied(colors, GetPixels(left + x, top + y, 1));
+                }
+            }
+        }
+    }
+
     // Draws the pixels of a row over the ones that are there. One that nothing has touched keeps its bytes, also a color behind an alpha of 0.
     [SkipLocalsInit]
     private void BlendRow(Span<byte> pixels, Span<Vector4> colors, Span<byte> bytes)

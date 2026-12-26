@@ -1,0 +1,237 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+using XenoAtom.Collections;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Where the image of a small glyph is.</summary>
+/// <param name="Glyph">The index of the image in <see cref="CellFrame.Glyphs"/>.</param>
+/// <param name="Left">The pixel of the target in which its first column is.</param>
+/// <param name="Top">The one of its first row.</param>
+internal readonly record struct CellGlyphPlace(int Glyph, int Left, int Top);
+
+// The glyphs of a text. Small ones that are not turned are images, at the places of SmallGlyphs. The others are tiles. What has colors of its own, such as
+// an emoji, is a picture. Nothing here depends on the view of a part of a frame, except which items there are.
+internal sealed partial class CellFrame
+{
+    private readonly GlyphPaintings _paintings = new();
+    private GlyphLook _textLook;
+
+    // Whether the glyphs of other frames, and the ones below a cover, stay.
+    private bool _keepsGlyphs = true;
+
+    // Whether the picture of a glyph is added. A rectangle in it that covers everything must not remove what the rest of the text needs.
+    private bool _isInPainting;
+
+    /// <summary>The places of small glyphs.</summary>
+    public UnsafeList<CellGlyphPlace> GlyphPlaces = new();
+
+    /// <summary>Gets the images of small glyphs. They stay for the next frames.</summary>
+    public CellGlyphs Glyphs { get; }
+
+    /// <summary>Gets how much the weight of a text is corrected, from 0 to 1.</summary>
+    public float TextWeight { get; private set; }
+
+    /// <summary>Gets the image of an item that is a small glyph.</summary>
+    /// <param name="item">The item.</param>
+    /// <param name="place">Gets its place in the target.</param>
+    public ref readonly CellGlyph GetGlyph(in CellItem item, out CellGlyphPlace place)
+    {
+        place = GlyphPlaces.UnsafeGetRefAt(item.Index);
+        return ref Glyphs[place.Glyph];
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddGlyphs(GlyphRun run, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        if (RectF64.Intersect(transform.TransformBounds(run.Bounds).Inflate(PictureContent.RoomOfGlyphs), Clips[clip].Rect).IsEmpty)
+        {
+            return;
+        }
+        var size = run.Size;
+        var matrix = new Matrix3x2F64(transform.M11 * size, transform.M12 * size, transform.M21 * size, transform.M22 * size, 0, 0);
+
+        // All glyphs have one paint. If there is no place for it, there is none for an item either.
+        var text = IsFull ? default : CreateItem(content, command, transform);
+        text.IsText = true;
+        if (SmallGlyphs.AreSmall(matrix))
+        {
+            AddSmallGlyphs(run, text, content.GetTextColor(command), matrix, transform, clip);
+            return;
+        }
+        var positions = run.Positions;
+        for (var i = 0; i < positions.Length && TryTakeGlyph(); i++)
+        {
+            AddGlyphOrPainting(run, i, text, content.GetTextColor(command), matrix, transform.Transform(positions[i]), clip, isFitted: false);
+        }
+    }
+
+    // Copies of a picture can draw the same run again and again, so each glyph counts as a command.
+    private bool TryTakeGlyph()
+    {
+        if (_commandsLeft == 0)
+        {
+            return false;
+        }
+        _commandsLeft--;
+        return true;
+    }
+
+    private void AddSmallGlyphs(GlyphRun run, in CellItem text, Color textColor, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, int clip)
+    {
+        var toPlace = SmallGlyphs.GetMatrixFromOrigin(transform, out var origin, out _);
+        var look = SmallGlyphs.GetLook(_textLook, matrix);
+        var visible = Clips[clip].Pixels;
+        RectF64 near = visible.Offset(new(-origin.Width, -origin.Height));
+        near = near.Inflate(PictureContent.RoomOfGlyphs);
+        var reach = near.Inflate(SmallGlyphs.Reach);
+
+        // The same for the view, but with the real reach of these glyphs: those of the other parts of a frame need no place here.
+        RectF64 seen = _view.Offset(new(-origin.Width, -origin.Height));
+        var scale = Math.Max(Math.Abs(matrix.M11) + Math.Abs(matrix.M12), Math.Abs(matrix.M21) + Math.Abs(matrix.M22));
+        seen = seen.Inflate(PictureContent.RoomOfGlyphs + run.ReachOfGlyphs * scale);
+        var hasFarInk = run.ReachOfGlyphs >= SmallGlyphs.Reach / SmallGlyphs.MaxSize;
+        var source = run.Source;
+        uint? strike = null; // Also takes a place, so only for a glyph that is seen
+        var glyphs = run.Glyphs;
+        var positions = run.Positions;
+        for (var i = 0; i < glyphs.Length && TryTakeGlyph(); i++)
+        {
+            var position = toPlace.Transform(positions[i]);
+            if (!reach.Contains(position))
+            {
+                // No image reaches the clip from here, but an outline that is far away from its origin does. No common font has one.
+                if (hasFarInk && matrix.TransformBounds(source.GetBounds(glyphs[i])).Offset(position - default(PointF64)).IntersectsWith(near))
+                {
+                    AddGlyphOrPainting(run, i, text, textColor, matrix, SmallGlyphs.RoundPosition(position, matrix) + origin, clip, look.IsFitted);
+                }
+                continue;
+            }
+            position = SmallGlyphs.RoundPosition(position, matrix);
+            var fraction = SmallGlyphs.GetFraction(position, out var pixel);
+            var index = seen.Contains(position)
+                ? Glyphs.GetIndex(strike ??= Glyphs.GetStrike(source, matrix, look), source, glyphs[i], fraction, matrix, look)
+                : -1;
+            if (index < 0)
+            {
+                // It is in another part of the frame, or there is no place for it. The commands of a picture still count.
+                if (_paintings.IsPainting(source, glyphs[i]))
+                {
+                    AddPainting(source, glyphs[i], textColor, matrix, position + origin, clip);
+                }
+                continue;
+            }
+            var image = Glyphs[index];
+            switch (image.Kind)
+            {
+                case CellGlyphKind.Empty:
+                    continue;
+                case CellGlyphKind.Large:
+                    AddGlyph(text, source, glyphs[i], matrix, position + origin, clip, look.IsFitted);
+                    continue;
+                case CellGlyphKind.Painting:
+                    AddPainting(source, glyphs[i], textColor, matrix, position + origin, clip);
+                    continue;
+            }
+
+            int left = pixel.X + image.Left + origin.Width, top = pixel.Y + image.Top + origin.Height;
+            var pixels = Rect32.Intersect(Rect32.FromSize(left, top, image.Width, image.Height), visible);
+            if (IsFull || !pixels.IntersectsWith(_view))
+            {
+                continue;
+            }
+            ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
+            var isWhole = state.Solid.Contains(pixels);
+            if (!isWhole)
+            {
+                // Only the samples of an outline say what is left of a pixel that both cut. It is at the same place, and gray.
+                var hasColorsBeside = look.Order != SubpixelOrder.None && HasTiles(clip);
+                AddGlyph(text with { IsOnlyCut = hasColorsBeside }, source, glyphs[i], matrix, position + origin, clip, look.IsFitted);
+                if (!hasColorsBeside)
+                {
+                    continue;
+                }
+            }
+            if (Glyphs.TryUse(index, source, glyphs[i], fraction, matrix, look))
+            {
+                GlyphPlaces.Add(new(index, left, top));
+                AddItem(text, CellItemKind.Glyph, GlyphPlaces.Count - 1, pixels, clip);
+            }
+        }
+    }
+
+    // Which cells such a clip cuts is only known later.
+    private bool HasTiles(int clip)
+    {
+        for (var i = Clips[clip].Shape; i != 0; i = Clips[i].Next)
+        {
+            if (Clips[i].Kind == CellClipKind.Tiles)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // One glyph of which nothing is known.
+    private void AddGlyphOrPainting(
+        GlyphRun run, int index, in CellItem text, Color textColor, in Matrix3x2F64 matrix, PointF64 position, int clip, bool isFitted)
+    {
+        var glyph = run.Glyphs[index];
+        if (_paintings.IsPainting(run.Source, glyph))
+        {
+            AddPainting(run.Source, glyph, textColor, matrix, position, clip);
+        }
+        else
+        {
+            AddGlyph(text, run.Source, glyph, matrix, position, clip, isFitted);
+        }
+    }
+
+    // One glyph with colors of its own.
+    private void AddPainting(GlyphSource source, uint glyph, Color textColor, in Matrix3x2F64 matrix, PointF64 position, int clip)
+    {
+        if (_paintings.Get(source, glyph, textColor) is not { } picture)
+        {
+            return;
+        }
+        var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
+        if (RectF64.Intersect(toPixels.TransformBounds(picture.OuterBounds), Clips[clip].Rect).IsEmpty)
+        {
+            return;
+        }
+        if ((picture.Effects & ~PictureEffects.HasSlowChanges) != PictureEffects.None)
+        {
+            throw new NotImplementedException(); // A layer: a glyph changes nothing below it
+        }
+        var isInPainting = _isInPainting;
+        _isInPainting = true;
+        if (textColor.A >= 1)
+        {
+            Add(picture.Content, toPixels, clip);
+        }
+        else if (picture.Content.Commands is [var command] && command.CanHaveOpacityOfLayer)
+        {
+            command = command.MultiplyOpacity(textColor.A);
+            Add(picture.Content with { Commands = new(in command) }, toPixels, clip);
+        }
+        else
+        {
+            throw new NotImplementedException(); // A layer, because its parts can overlap
+        }
+        _isInPainting = isInPainting;
+    }
+
+    // One glyph with the tiles of its outline.
+    private void AddGlyph(in CellItem text, GlyphSource source, uint glyph, in Matrix3x2F64 matrix, PointF64 position, int clip, bool isFitted)
+    {
+        var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
+        if (!IsFull && GetPixels(SmallGlyphs.GetBounds(source, glyph, matrix, isFitted), null, toPixels, clip) is { IsEmpty: false } pixels)
+        {
+            AddItem(text, CellItemKind.Tiles, _batch.Add(source, glyph, toPixels, pixels, isFitted), pixels, clip);
+        }
+    }
+}

@@ -299,7 +299,7 @@ public sealed class BitmapRendererTests
 
         var view = new Rect32(0, 0, 300, 200);
         var frame = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
+        Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
 
         // Each part has all clips, so their number must be below all limits here. Otherwise some would hide what is in them.
         Assert.IsTrue(hasClips ? frame.Clips.Count is > 100 and < 200 : frame.Clips.Count == 2, $"{frame.Clips.Count} clips");
@@ -307,7 +307,7 @@ public sealed class BitmapRendererTests
 
         // Too many shapes divide the columns first, so these parts have several rows. There are many paths in them, also with tiles beside them.
         var half = new CellFrame(CellLimits.Default);
-        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
+        Assert.IsTrue(half.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 160, 200), view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
         Assert.IsLessThan(frame.Items.Count, half.Items.Count);
         Assert.IsGreaterThan(50, half.Batch.Count);
         Assert.IsTrue(Enumerable.Range(0, half.Batch.Count).Any(i => half.Batch.GetResult(i).Tiles.ToArray().Any(tile => half.Batch.GetResult(i).Origin.X + tile.Column * 16 >= 160)));
@@ -508,7 +508,7 @@ public sealed class BitmapRendererTests
         var frame = new CellFrame(CellLimits.Default);
         foreach (var bottom in (int[])[64, 200])
         {
-            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: true);
+            frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, new(0, 0, 200, bottom), new(0, 0, 200, 200), isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
             Assert.AreEqual(bottom == 64 ? 0 : CellLimits.Default.Items, frame.Items.Count);
         }
     }
@@ -680,8 +680,9 @@ public sealed class BitmapRendererTests
     {
         // Nothing may be left out silently. Each line goes away with the step that draws it.
         var rect = new RectF64(2, 2, 18, 18);
-        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build());
-        Check("Text", recorder => recorder.DrawGlyphs(new(font, 10, [1], [new(5, 15)]), Colors.White));
+        var font = new InventedFont(Colors.Red, Colors.Blue).Add(1, new PathBuilder().AddRect(new(0, 0, 500, 1000)).Build())
+            .Add(2, new InventedFont.Layers(new InventedFont.Shape(1, new InventedFont.Solid(0, 1)), new InventedFont.Shape(1, new InventedFont.Solid(1, 1))));
+        Check("Transparent emoji", recorder => recorder.DrawGlyphs(new(font, 10, [2], [new(5, 15)]), Colors.White.WithAlpha(0.5f)));
         Check("Layer", recorder =>
         {
             using (recorder.Layer(0.5f))

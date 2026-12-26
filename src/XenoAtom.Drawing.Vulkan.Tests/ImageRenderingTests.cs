@@ -304,10 +304,6 @@ public sealed class ImageRenderingTests
                 Filter = (ImageFilter)random.NextInt(4),
             };
             var matrix = CreateMatrix(random, i % 3);
-            if (kind == PainterKind.Cpu && i % 7 >= 5)
-            {
-                continue; // It has no text yet
-            }
             var paint = i % 4 == 0 ? new Paint(image).MultiplyOpacity(0.5f) : image;
             Action<PictureRecorder, Paint> draw = (i % 7) switch
             {

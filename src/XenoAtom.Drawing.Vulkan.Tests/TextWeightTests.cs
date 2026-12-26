@@ -34,16 +34,17 @@ public sealed class TextWeightTests
     }
 
     [TestMethod]
-    public void TextOverItsOpposite_IsAsWithEncodedBlending()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TextOverItsOpposite_IsAsWithEncodedBlending(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var glyphs = CreateRun("Hamburg", 16);
-        var coverage = Draw(target, renderer, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection);
+        var coverage = Draw(painter, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection);
         foreach (var isBlack in (bool[])[true, false])
         {
             var (text, ground) = isBlack ? (0f, 1f) : (1f, 0f);
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, Record(glyphs, Color.FromLinear(text, text, text)), default), new(ground, ground, ground, 1));
+            var pixels = painter.Draw(Record(glyphs, Color.FromLinear(text, text, text)), default, new(ground, ground, ground, 1));
             for (var i = 0; i < pixels.Length; i++)
             {
                 var expected = coverage[i].W * text + (1 - coverage[i].W) * ground;
@@ -53,12 +54,13 @@ public sealed class TextWeightTests
     }
 
     [TestMethod]
-    public void Weight_IsTheSame_ForImagesAndTiles()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Weight_IsTheSame_ForImagesAndTiles(PainterKind kind)
     {
         // Glyphs are images up to 64 pixels, and tiles above. The tiles of the first frame have edges, and later they come from the atlas. A
         // text that is turned has tiles too.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         foreach (var (size, angle) in ((double, double)[])[(12, 0), (63.9, 0), (64.1, 0), (90, 0), (20, 0.1)])
         {
             var glyphs = CreateRun(size > 60 ? "eg" : "Hamburg", size);
@@ -67,8 +69,8 @@ public sealed class TextWeightTests
             {
                 for (var frame = 0; frame < 3; frame++)
                 {
-                    var coverage = Draw(target, renderer, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection, matrix);
-                    var pixels = Draw(target, renderer, glyphs, color, default, matrix);
+                    var coverage = Draw(painter, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection, matrix);
+                    var pixels = Draw(painter, glyphs, color, default, matrix);
                     Assert.IsTrue(coverage.Any(pixel => pixel.W is > 0.3f and < 0.7f));
                     for (var i = 0; i < pixels.Length; i++)
                     {
@@ -80,14 +82,15 @@ public sealed class TextWeightTests
     }
 
     [TestMethod]
-    public void Gradient_HasTheWeightOfTheColorAtThePixel()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Gradient_HasTheWeightOfTheColorAtThePixel(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var glyphs = CreateRun("Hamburg", 16);
         var gradient = new LinearGradient(new(0, 0), new(100, 0), Color.FromLinear(0, 0, 0), Color.FromLinear(1, 1, 1)) { Interpolation = ColorInterpolation.Linear };
-        var coverage = Draw(target, renderer, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection);
-        var pixels = Draw(target, renderer, glyphs, gradient, default);
+        var coverage = Draw(painter, glyphs, Color.FromLinear(1, 1, 1), s_noCorrection);
+        var pixels = Draw(painter, glyphs, gradient, default);
         for (var i = 0; i < pixels.Length; i++)
         {
             var light = (float)Math.Clamp((i % Width + 0.5) / 100, 0, 1);
@@ -97,18 +100,19 @@ public sealed class TextWeightTests
     }
 
     [TestMethod]
-    public void WhereNothingIsToCorrect_NothingChanges()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhereNothingIsToCorrect_NothingChanges(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var glyphs = CreateRun("HAMLET", 16); // Without curves, which are finer in a glyph than in a path
         var black = Color.FromLinear(0, 0, 0);
 
         // A path is not fitted to pixels either.
-        var expected = Draw(target, renderer, glyphs, black, s_noCorrection with { IsSmallTextFitted = false });
+        var expected = Draw(painter, glyphs, black, s_noCorrection with { IsSmallTextFitted = false });
 
         // With encoded blending. The target has linear light, so the picture is converted, with 16 bits.
-        var encoded = Draw(target, renderer, glyphs, black, new() { BlendSpace = BlendSpace.EncodedSrgb, IsSmallTextFitted = false });
+        var encoded = Draw(painter, glyphs, black, new() { BlendSpace = BlendSpace.EncodedSrgb, IsSmallTextFitted = false });
 
         // A path with the shape of the text
         var path = new PathBuilder();
@@ -120,7 +124,7 @@ public sealed class TextWeightTests
         }
         var recorder = new PictureRecorder();
         recorder.Fill(path.Build(), black);
-        var shape = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var shape = painter.Draw(recorder, default);
         for (var i = 0; i < expected.Length; i++)
         {
             Assert.AreEqual(expected[i].W, encoded[i].W, 0.002);
@@ -144,8 +148,8 @@ public sealed class TextWeightTests
         return recorder;
     }
 
-    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, GlyphRun glyphs, Paint paint, RenderOptions options, Matrix3x2F64? matrix = null)
-        => target.Draw(commands => renderer.Render(commands, target.Framebuffer, Record(glyphs, paint, matrix), options));
+    private static Vector4[] Draw(TestPainter painter, GlyphRun glyphs, Paint paint, RenderOptions options, Matrix3x2F64? matrix = null)
+        => painter.Draw(Record(glyphs, paint, matrix), options);
 
     private static float GetWeighted(double coverage, Color color) => GetWeighted(coverage, 0.2126 * color.R + 0.7152 * color.G + 0.0722 * color.B);
 

@@ -36,6 +36,10 @@ internal sealed class CellPainter(int maxEntries)
     private readonly float[] _coverage = new float[TileSize * TileSize];
     private readonly float[] _colors = new float[TileBlendKernels.CellLength];
 
+    // For a text with a coverage for each color: the three coverages, and the pixels of the target.
+    private readonly float[] _coverageOfColors = new float[3 * TileSize * TileSize];
+    private readonly float[] _below = new float[TileBlendKernels.CellLength];
+
     // For each cell of the row, the first entry of its list, or -1, and whether it is closed.
     private UnsafeList<int> _first = new();
     private UnsafeList<bool> _isClosed = new();
@@ -88,6 +92,9 @@ internal sealed class CellPainter(int maxEntries)
                     break;
                 case CellItemKind.Rect:
                     AddRect(frame, rowItem.Item, item, row, clip);
+                    break;
+                case CellItemKind.Glyph:
+                    AddGlyph(rowItem.Item, item, clip);
                     break;
                 default:
                     AddShape(frame, rowItem.Item, item, row, clip);
@@ -153,6 +160,11 @@ internal sealed class CellPainter(int maxEntries)
     {
         var result = frame.Batch.GetResult(item.Index);
         var origin = (result.Origin.X >> TileShift) - _firstColumn;
+        if (item.IsOnlyCut)
+        {
+            AddTilesInCutCells(result, rowItem, origin, clip);
+            return;
+        }
         foreach (ref readonly var span in result.Spans.Slice(rowItem.FirstSpan, rowItem.SpanCount))
         {
             int first = origin + span.Column, end = Math.Min(first + span.Width, _columnCount);
@@ -167,6 +179,43 @@ internal sealed class CellPainter(int maxEntries)
             if ((uint)column < (uint)_columnCount)
             {
                 Add(column, rowItem.Item, i, closes: false, clip);
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddTilesInCutCells(in TileBatchResult result, in CellRowItem rowItem, int origin, ReadOnlySpan<CellPart> clip)
+    {
+        foreach (ref readonly var span in result.Spans.Slice(rowItem.FirstSpan, rowItem.SpanCount))
+        {
+            int first = origin + span.Column, end = Math.Min(first + span.Width, _columnCount);
+            for (var column = Math.Max(first, 0); column < end; column++)
+            {
+                if (clip[column] == CellPart.Some)
+                {
+                    Add(column, rowItem.Item, WholeCell, closes: false, clip);
+                }
+            }
+        }
+        for (var i = rowItem.FirstTile; i < rowItem.FirstTile + rowItem.TileCount; i++)
+        {
+            var column = origin + result.Tiles[i].Column;
+            if ((uint)column < (uint)_columnCount && clip[column] == CellPart.Some)
+            {
+                Add(column, rowItem.Item, i, closes: false, clip);
+            }
+        }
+    }
+
+    // An image has no edges that a clip can cut. Another item is there for the cells where one does.
+    private void AddGlyph(int index, in CellItem item, ReadOnlySpan<CellPart> clip)
+    {
+        var (first, end) = GetColumns(item.Pixels);
+        for (var column = first; column < end; column++)
+        {
+            if (clip.IsEmpty || clip[column] == CellPart.All)
+            {
+                Add(column, index, tile: 0, closes: false, clip: default);
             }
         }
     }
@@ -242,6 +291,7 @@ internal sealed class CellPainter(int maxEntries)
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var cell = _cell.AsSpan();
         TileBlendKernels.Fill(cell, color);
+        var hasBelow = false;
         for (; i >= 0; i = _entries[i].Next)
         {
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
@@ -263,8 +313,25 @@ internal sealed class CellPainter(int maxEntries)
                 }
                 continue;
             }
+            if (item.Kind == CellItemKind.Glyph && frame.GetGlyph(item, out _).PartCount > 1)
+            {
+                if (!isOpaque && !hasBackground && !hasBelow)
+                {
+                    // A pixel with one alpha cannot say how much of each color is seen below it.
+                    target.ReadBelow(_firstColumn + column, row, cell, _below);
+                    hasBelow = true;
+                }
+                DrawSubpixels(frame, item, left, top, cell, isOpaque);
+                continue;
+            }
+
             var box = entry.Tile == WholeCell ? TileBox.All : GetCoverage(frame, item, entry.Tile, left, top);
-            if (entry.IsCut && !_clipper.TryCut(item, entry.Tile, column, _coverage, ref box))
+            var hasWeight = item.IsText && frame.TextWeight > 0;
+            if (hasWeight)
+            {
+                ApplyWeight(frame, item, left, top, box);
+            }
+            if (entry.IsCut && !_clipper.TryCut(item, entry.Tile, column, _coverage, _colors, ref box))
             {
                 continue;
             }
@@ -274,7 +341,10 @@ internal sealed class CellPainter(int maxEntries)
             }
             else
             {
-                ComputeColors(frame, item, left, top, box, _colors);
+                if (!hasWeight)
+                {
+                    ComputeColors(frame, item, left, top, box, _colors);
+                }
                 TileBlendKernels.Blend(cell, _coverage, _colors, box, isOpaque);
             }
         }
@@ -282,11 +352,51 @@ internal sealed class CellPainter(int maxEntries)
         {
             target.Write(_firstColumn + column, row, cell);
         }
+        else if (hasBelow)
+        {
+            target.WriteChanges(_firstColumn + column, row, cell, _below);
+        }
         else
         {
             target.Blend(_firstColumn + column, row, cell);
         }
         return false;
+    }
+
+    // Gives the coverage of a text its weight. If it has a paint, this needs the colors, and they stay.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ApplyWeight(CellFrame frame, in CellItem item, int left, int top, TileBox box)
+    {
+        if (item.Paint == 0)
+        {
+            TextKernels.ApplyWeight(_coverage, TextKernels.GetLight(item.Color), frame.TextWeight, box);
+        }
+        else
+        {
+            ComputeColors(frame, item, left, top, box, _colors);
+            TextKernels.ApplyWeight(_coverage, _colors, frame.TextWeight, box);
+        }
+    }
+
+    // Draws a small glyph with a coverage for each color of a pixel.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void DrawSubpixels(CellFrame frame, in CellItem item, int left, int top, Span<float> cell, bool isOpaque)
+    {
+        ref readonly var image = ref frame.GetGlyph(item, out var place);
+        var box = GetBox(item.Pixels, left, top);
+        for (var part = 0; part < 3; part++)
+        {
+            frame.Glyphs.Read(image, part, left - place.Left, top - place.Top, box, _coverageOfColors.AsSpan(part * TileSize * TileSize, TileSize * TileSize));
+        }
+        if (item.Paint == 0)
+        {
+            TileBlendKernels.Fill(_colors, item.Color);
+        }
+        else
+        {
+            ComputeColors(frame, item, left, top, box, _colors);
+        }
+        TextKernels.BlendSubpixels(cell, _coverageOfColors, _colors, frame.TextWeight, box, isOpaque);
     }
 
     private void ComputeColors(CellFrame frame, in CellItem item, int left, int top, TileBox box, Span<float> colors)
@@ -313,9 +423,13 @@ internal sealed class CellPainter(int maxEntries)
             return tile.Box;
         }
 
-        var pixels = item.Pixels;
-        var box = new TileBox(Math.Max(pixels.Left - left, 0), Math.Max(pixels.Top - top, 0), Math.Min(pixels.Right - left, TileSize) - 1, Math.Min(pixels.Bottom - top, TileSize) - 1);
-        if (item.Kind == CellItemKind.Shape)
+        var box = GetBox(item.Pixels, left, top);
+        if (item.Kind == CellItemKind.Glyph)
+        {
+            ref readonly var image = ref frame.GetGlyph(item, out var place);
+            frame.Glyphs.Read(image, 0, left - place.Left, top - place.Top, box, _coverage);
+        }
+        else if (item.Kind == CellItemKind.Shape)
         {
             frame.Shapes.UnsafeGetRefAt(item.Index).Compute(left, top, box, _coverage);
         }
@@ -325,6 +439,10 @@ internal sealed class CellPainter(int maxEntries)
         }
         return box;
     }
+
+    // The pixels of an item that are in a cell.
+    private static TileBox GetBox(Rect32 pixels, int left, int top)
+        => new(Math.Max(pixels.Left - left, 0), Math.Max(pixels.Top - top, 0), Math.Min(pixels.Right - left, TileSize) - 1, Math.Min(pixels.Bottom - top, TileSize) - 1);
 
     // What an item does in a cell. The next one is drawn over it.
     private readonly struct Entry(int next, int item, int tile, bool isCut)
