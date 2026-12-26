@@ -57,11 +57,18 @@ public sealed class RedrawHistory
 
     /// <summary>Adds pixels that have changed.</summary>
     /// <remarks>
-    /// Use it for what <see cref="Update(Picture, in RenderOptions)"/> cannot see, or instead of it if the program knows its changes. With
-    /// <see cref="PixelArea.Everything"/>, all images are drawn completely once.
+    /// Use it for what <see cref="Update(Picture, in RenderOptions)"/> cannot see, or instead of it if the program knows its changes. If a window has
+    /// lost its pixels, call <see cref="Invalidate"/>.
     /// </remarks>
     /// <param name="area">The pixels, such as a <see cref="Rect32"/>.</param>
     public void Add(in PixelArea area) => _laterChanges = _laterChanges.Union(area);
+
+    /// <summary>Makes the next frame a complete one, also if its picture is the same as before. All images are then drawn completely once.</summary>
+    /// <remarks>
+    /// A history does not see that a window has lost its pixels. So call this after its images were replaced, by a resize or with a new swapchain,
+    /// also if they have the same size as before. And call it when the system asks for the pixels again, as Windows does with <c>WM_PAINT</c>.
+    /// </remarks>
+    public void Invalidate() => Add(PixelArea.Everything);
 
     /// <summary>Compares a picture with the one of the last call, and adds the pixels that can differ.</summary>
     /// <remarks>
