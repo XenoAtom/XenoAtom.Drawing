@@ -11,7 +11,8 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// <para>
 /// For a single image, call <see cref="Picture.ToBitmap(int, int)"/>. Keep a renderer for many frames: it keeps its memory, so that it allocates
-/// nothing any more after the first ones. There is nothing to dispose. Only one thread at a time can use a renderer.
+/// nothing any more after the first ones. If the last 120 frames needed much less than one before them, it frees all of it and begins again, as with
+/// <see cref="Trim"/>. There is nothing to dispose. Only one thread at a time can use a renderer.
 /// </para>
 /// <para>
 /// A picture is drawn over what is in the target. Pixels that it does not touch are neither read nor written, and what an opaque shape hides is
@@ -54,8 +55,11 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 public sealed class BitmapRenderer
 {
-    private readonly CellShared _shared;
-    private readonly CellRenderer _renderer;
+    private readonly CellLimits _limits;
+    private readonly int _costPerHelper;
+    private CellShared _shared;
+    private CellRenderer _renderer;
+    private ListUse _listUse;
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -67,6 +71,7 @@ public sealed class BitmapRenderer
     /// <param name="costPerHelper">How much work there must be for each thread that helps.</param>
     internal BitmapRenderer(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper)
     {
+        (_limits, _costPerHelper) = (limits, costPerHelper);
         _shared = new(limits, costPerHelper) { MaxHelpers = Environment.ProcessorCount - 1 };
         _renderer = new(limits, _shared);
     }
@@ -91,6 +96,19 @@ public sealed class BitmapRenderer
             ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
             _shared.MaxHelpers = value - 1;
         }
+    }
+
+    /// <summary>Frees the memory that the next frame can get again: lists, images of glyphs, copies of bitmaps, and pictures of blurs.</summary>
+    /// <remarks>
+    /// Call it when nothing will be drawn for a while, or when the system asks for memory. A renderer only looks for old things when it draws, so without this
+    /// call, it keeps what the last frames had. The next frame has the same pixels as without this call, but it takes as long as a first one. The garbage
+    /// collector frees the memory when it runs next. <see cref="MaxThreads"/> stays.
+    /// </remarks>
+    public void Trim()
+    {
+        // A thread that comes too late to help can still have the old objects, so they are not changed.
+        var shared = new CellShared(_limits, _costPerHelper) { MaxHelpers = _shared.MaxHelpers };
+        (_renderer, _shared, _listUse) = (new(_limits, shared), shared, default);
     }
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
@@ -235,7 +253,7 @@ public sealed class BitmapRenderer
         }
         finally
         {
-            _renderer.Frame.Clear();
+            EndFrame();
         }
     }
 
@@ -258,7 +276,16 @@ public sealed class BitmapRenderer
         }
         finally
         {
-            _renderer.Frame.Clear();
+            EndFrame();
+        }
+    }
+
+    private void EndFrame()
+    {
+        _renderer.Frame.Clear();
+        if (_listUse.EndFrame(_shared.TakeListSize()))
+        {
+            Trim();
         }
     }
 

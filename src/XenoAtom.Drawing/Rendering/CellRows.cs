@@ -67,6 +67,17 @@ internal sealed unsafe class CellRows(int costPerHelper) : SharedWork(maxHelpers
         }
     }
 
+    /// <summary>Gets about how many bytes the lists of all threads have needed since the last call.</summary>
+    public long TakeListSize()
+    {
+        var size = 0L;
+        foreach (var painter in _painters)
+        {
+            size += painter.TakeListSize();
+        }
+        return size;
+    }
+
     protected override void Work(int chunk, int worker)
     {
         ref readonly var target = ref Unsafe.AsRef<CellTarget>(_target);

@@ -324,13 +324,22 @@ internal sealed partial class CellFrame
         {
             Glyphs.Clear(); // An exception came before they were complete
         }
+        var size = ListSize;
         ClearItems();
         ClearClips();
+        _shared.AddListSize(size + _batch.TakeListSize() + _clipBatch.TakeListSize());
         RowItems.Clear();
         _rows.Clear();
         _inner?.Frame.Clear(); // Only an exception left something in it
         Bounds = Rect32.Empty;
     }
+
+    // About how many bytes are in the lists, without the tiles. Those that are not counted have less than these. The glyphs are kept for other frames, so
+    // they do not count, and neither do the lists that make them: new lists forget the glyphs, and what makes them again must not count as a large frame.
+    private long ListSize => (long)Unsafe.SizeOf<CellItem>() * Items.Count + (long)Unsafe.SizeOf<CellShape>() * Shapes.Count + (long)Unsafe.SizeOf<RectF64>() * Rects.Count
+        + (long)Unsafe.SizeOf<CellRowItem>() * RowItems.Count + (long)Unsafe.SizeOf<CellGlyphPlace>() * GlyphPlaces.Count + (long)Unsafe.SizeOf<CellClip>() * Clips.Count
+        + (long)Unsafe.SizeOf<CellShape>() * ClipShapes.Count + (long)Unsafe.SizeOf<CellTileClip>() * TileClips.Count
+        + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Count + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count;
 
     private void ClearItems()
     {

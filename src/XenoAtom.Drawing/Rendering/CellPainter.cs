@@ -47,6 +47,7 @@ internal sealed partial class CellPainter
     private UnsafeList<int> _first = new();
     private UnsafeList<byte> _hiddenFrom = new();
     private UnsafeList<Entry> _entries = new();
+    private int _mostEntries;
     private int _openCount;
 
     // The level of the next items.
@@ -93,6 +94,14 @@ internal sealed partial class CellPainter
         }
         var cells = CellFrame.GetCellIndices(backdrop.Source);
         DrawCells(frame, frame.RowsBelow[backdrop.FirstRowBelow + row - cells.Top], row, cells.Left, cells.Width, target);
+    }
+
+    /// <summary>Gets about how many bytes the lists have needed for a row since the last call. Those that are not counted are small.</summary>
+    public long TakeListSize()
+    {
+        var size = (long)_mostEntries * Unsafe.SizeOf<Entry>();
+        _mostEntries = 0;
+        return size;
     }
 
     private void DrawCells(CellFrame frame, int top, int row, int firstColumn, int columnCount, in CellTarget target)
@@ -155,6 +164,8 @@ internal sealed partial class CellPainter
                     break;
             }
         }
+
+        _mostEntries = Math.Max(_mostEntries, _entries.Count);
 
         // Cells beside each other often have the same color, such as the background.
         var (start, count, last) = (0, 0, default(Vector4));

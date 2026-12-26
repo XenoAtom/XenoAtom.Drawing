@@ -1,0 +1,225 @@
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+using Colors = XenoAtom.Drawing.Colors;
+
+/// <summary>Tests that a <see cref="BitmapRenderer"/> gives memory back, by itself and with <see cref="BitmapRenderer.Trim"/>, and that this changes no pixel.</summary>
+[TestClass]
+public sealed class BitmapRendererMemoryTests
+{
+    /// <summary>What a frame has very many of. Each one is in a list of another object.</summary>
+    public enum HugeFrame
+    {
+        Shapes,
+        LinesOfAPath,
+        EdgesOfPaths,
+        EdgesOfClips,
+        EdgesInBlurredLayer,
+        ItemsInCells,
+    }
+
+    private static readonly Size32 s_size = new(300, 200);
+
+    private readonly InventedFont _font = new InventedFont(Colors.Red) { Heights = (540, 710) }
+        .Add(1, new PathBuilder().AddEllipse(new(50, 0, 450, 540)).Build())
+        .Add(2, new PathBuilder().AddPolygon(new(20, 0), new(480, 0), new(250, 710)).Build());
+
+    [TestMethod]
+    [DataRow(HugeFrame.Shapes, 1)]
+    [DataRow(HugeFrame.LinesOfAPath, 1)]
+    [DataRow(HugeFrame.EdgesOfPaths, 1)]
+    [DataRow(HugeFrame.EdgesOfClips, 1)]
+    [DataRow(HugeFrame.EdgesInBlurredLayer, 1)]
+    [DataRow(HugeFrame.ItemsInCells, 1)]
+    [DataRow(HugeFrame.LinesOfAPath, 4)]
+    [DataRow(HugeFrame.EdgesOfPaths, 4)]
+    [DataRow(HugeFrame.ItemsInCells, 4)]
+    public void MemoryOfAHugeFrame_IsGivenBack(HugeFrame kind, int maxThreads)
+    {
+        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
+        var pictures = Enumerable.Range(0, 4).Select(i => CreatePicture(i, 3)).ToArray();
+        var expected = pictures.Select(picture => Render(new(), picture)).ToArray();
+        DrawFrames(2 * ListUse.FrameCount);
+        var heap = GC.GetTotalMemory(forceFullCollection: true);
+
+        RenderHuge(renderer, kind);
+        Assert.IsGreaterThan(heap + 4 * ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+
+        DrawFrames(4 * ListUse.FrameCount);
+        Assert.IsLessThan(heap + ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
+        Assert.AreEqual(maxThreads, renderer.MaxThreads);
+
+        void DrawFrames(int count)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                var i = frame % pictures.Length;
+                Assert.IsTrue(expected[i].AsSpan().SequenceEqual(Render(renderer, pictures[i])), $"Frame {frame}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(HugeFrame.Shapes)]
+    [DataRow(HugeFrame.EdgesOfPaths)]
+    [DataRow(HugeFrame.ItemsInCells)]
+    public void HugeFramesInEachSecond_AllocateNothing(HugeFrame kind)
+    {
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var small = CreatePicture(0, 3);
+        var (huge, hugeSize) = CreateHugePicture(kind);
+        WritableBitmap target = new(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), hugeTarget = new(hugeSize, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        DrawFrames(3 * ListUse.FrameCount);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        DrawFrames(5 * ListUse.FrameCount);
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        void DrawFrames(int count)
+        {
+            for (var frame = 0; frame < count; frame++)
+            {
+                if (frame % 60 == 0)
+                {
+                    renderer.Render(hugeTarget, huge);
+                }
+                else
+                {
+                    renderer.Render(target, small);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void TheFrameAfterTrim_HasTheSamePixels(int maxThreads)
+    {
+        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
+        renderer.Trim(); // It has nothing yet
+        for (var i = 0; i < 20; i++)
+        {
+            var picture = CreatePicture(i, 20);
+            var expected = Render(new() { MaxThreads = 1 }, picture);
+            CollectionAssert.AreEqual(expected, Render(renderer, picture), $"Picture {i}");
+            renderer.Trim();
+            Assert.AreEqual(maxThreads, renderer.MaxThreads);
+            CollectionAssert.AreEqual(expected, Render(renderer, picture), $"Picture {i} after Trim");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void Trim_LeavesNothingOfTheFrames(int maxThreads)
+    {
+        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = maxThreads };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new WritableBitmap(new(1000, 1000), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new RectF64(0, 0, 300, 200));
+        var picture = recorder.Finish();
+        Render(renderer, picture);
+        renderer.Trim();
+        var heap = GC.GetTotalMemory(forceFullCollection: true);
+
+        Render(renderer, picture);
+        RenderHuge(renderer, HugeFrame.EdgesInBlurredLayer);
+        var used = GC.GetTotalMemory(forceFullCollection: true);
+        renderer.Trim();
+        var trimmed = GC.GetTotalMemory(forceFullCollection: true);
+        Assert.IsGreaterThan(8 * ListUse.LargeSize, used - trimmed); // The copy of the image alone has a half of it
+        Assert.IsLessThan(heap + (1 << 16), trimmed);
+        GC.KeepAlive(renderer);
+        GC.KeepAlive(picture);
+    }
+
+    // Shapes, clips, layers, blurs, glyphs and an image that can change.
+    private Picture CreatePicture(int seed, int count)
+    {
+        var recorder = new PictureRecorder();
+        LayerDrawingTests.DrawRandomLayers(recorder, new(100 + seed), count, maxBlur: 8);
+        recorder.DrawImage(new WritableBitmap(new(40, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new RectF64(20.5, 100, 180, 190));
+        recorder.DrawGlyphs(new(_font, 9 + seed, [1, 2, 1], [new(10, 20), new(30, 20.5), new(50, 40)]), Colors.Black);
+        return recorder.Finish();
+    }
+
+    // The picture must be gone when this returns, so that only the memory of the renderer is left.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RenderHuge(BitmapRenderer renderer, HugeFrame kind)
+    {
+        var (picture, size) = CreateHugePicture(kind);
+        Render(renderer, picture, size);
+    }
+
+    private static (Picture Picture, Size32 Size) CreateHugePicture(HugeFrame kind)
+    {
+        var recorder = new PictureRecorder();
+        var area = new RectF64(0, 0, s_size.Width, s_size.Height);
+        switch (kind)
+        {
+            case HugeFrame.Shapes:
+                for (var i = 0; i < 40_000; i++)
+                {
+                    recorder.FillEllipse(RectF64.FromSize(i % 290, i / 290 % 190, 3, 3), i % 2 == 0 ? Colors.Teal : Colors.Red);
+                }
+                break;
+            case HugeFrame.LinesOfAPath:
+                recorder.Fill(CreatePath(100_000, 1), FillRule.EvenOdd, Colors.Teal); // Its tiles have the coverage of their pixels, not so many edges
+                break;
+            case HugeFrame.EdgesOfPaths:
+                FillPaths();
+                break;
+            case HugeFrame.EdgesOfClips:
+                for (var i = 0; i < 500; i++)
+                {
+                    using var clip = recorder.Clip(CreatePath(60, i), FillRule.EvenOdd);
+                    recorder.FillRect(area, Colors.Teal);
+                }
+                break;
+            case HugeFrame.EdgesInBlurredLayer:
+                using (recorder.Layer(new LayerOptions { Blur = 3 }))
+                {
+                    FillPaths();
+                }
+                break;
+            default:
+                // One row of 500 cells, and each has all of them.
+                var wide = new Size32(8000, 16);
+                for (var i = 0; i < 1000; i++)
+                {
+                    recorder.FillRect(new RectF64(0, 0, wide.Width, wide.Height), Colors.Teal.WithAlpha(0.01f));
+                }
+                return (recorder.Finish(), wide);
+        }
+        return (recorder.Finish(), s_size);
+
+        void FillPaths()
+        {
+            for (var i = 0; i < 500; i++)
+            {
+                recorder.Fill(CreatePath(60, i), FillRule.EvenOdd, Colors.Teal.WithAlpha(0.1f));
+            }
+        }
+    }
+
+    private static GeometryPath CreatePath(int lineCount, int seed)
+    {
+        var random = new RandomNumbers(seed);
+        var path = new PathBuilder().MoveTo(new(150, 100));
+        for (var i = 0; i < lineCount; i++)
+        {
+            path.LineTo(new(random.Next(0, s_size.Width), random.Next(0, s_size.Height)));
+        }
+        return path.Build();
+    }
+
+    private static byte[] Render(BitmapRenderer renderer, Picture picture) => Render(renderer, picture, s_size);
+
+    private static byte[] Render(BitmapRenderer renderer, Picture picture, Size32 size)
+    {
+        var pixels = new byte[size.Width * size.Height * 4];
+        renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), picture);
+        return pixels;
+    }
+}
