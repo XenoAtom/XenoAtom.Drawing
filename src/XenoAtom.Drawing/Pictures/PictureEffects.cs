@@ -30,6 +30,12 @@ internal enum PictureEffects : byte
     /// The ones of a glyph with colors do not count, because the recorder does not know them.
     /// </summary>
     HasSlowChanges = 16,
+
+    /// <summary>It has a <see cref="Backdrop"/> with a blur, also in its layers. Who draws only a part of it needs more than this part.</summary>
+    HasBlurredBackdrop = 32,
+
+    /// <summary>What a layer does not keep to itself.</summary>
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop,
 }
 
 /// <summary>What the modes do.</summary>

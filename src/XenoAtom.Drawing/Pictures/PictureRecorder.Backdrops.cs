@@ -40,7 +40,7 @@ public sealed partial class PictureRecorder
                 var index = AddNumbers(area.Rect);
                 AddNumbers([deviation, matrix]);
                 Add(PictureCommandKind.Backdrop, index, 0, default(Color), transform);
-                _effects |= PictureEffects.Blends | PictureEffects.HasBackdrop | (deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None);
+                _effects |= PictureEffects.Blends | PictureEffects.HasBackdrop | (deviation > 0 ? PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop : PictureEffects.None);
             }
         }
     }

@@ -13,33 +13,31 @@ public sealed class PartOfAFilterTests
     private const int Height = 180;
 
     [TestMethod]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "WholePixels")]
-    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "WholePixels")]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Rects")]
-    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Rects")]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Paths")]
-    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Paths")]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Gradients")]
-    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Gradients")]
-    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Images")]
-    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Images")]
-    public void APartOfAFrame_HasTheSamePixels(PixelFormat format, string kind)
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "WholePixels", true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "WholePixels", false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Rects", false)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Rects", true)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Paths", true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Paths", false)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Gradients", false)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Gradients", true)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, "Images", true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, "Images", false)]
+    public void APartOfAFrame_HasTheSamePixels(PixelFormat format, string kind, bool hasSmallParts)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, format: format);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         var random = new RandomNumbers(kind.Length);
-        var (count, worst, text) = (0, 0.0, "");
+        var (count, parts, worst, text) = (0, 0, 0.0, "");
 
         // A blur adds no difference. But a shape between pixels, a gradient or an image is rounded a little differently for each place of its layer in a
         // page, which can be some steps of a 16-bit float after a few layers.
         var limit = kind == "WholePixels" ? 0 : format == PixelFormat.R8_G8_B8_A8_UNorm ? 1.01 / 255 : 0.004;
         for (var i = 0; i < 40; i++)
         {
-            // What a backdrop reads must be in the part that is drawn. The blurs find what they need themselves.
-            var reach = new Size32(0, 0);
             var recorder = new PictureRecorder();
             recorder.FillRect(new(0, 0, Width, Height), Colors.White);
-            AddObjects(recorder, random, kind, 0, ref reach);
+            AddObjects(recorder, random, kind, 0);
             var picture = recorder.Finish();
 
             // From the second frame on, a path can come from the atlas.
@@ -48,10 +46,15 @@ public sealed class PartOfAFilterTests
             for (var j = 0; j < 4; j++)
             {
                 var (left, top) = (random.NextInt(Width - 1), random.NextInt(Height - 1));
-                var part = new Rect32(left, top, left + 1 + random.NextInt(Width - left), top + 1 + random.NextInt(Height - top));
-                var area = new RectF64(part.Left - reach.Width, part.Top - reach.Height, part.Right + reach.Width, part.Bottom + reach.Height);
-                Draw(picture, area);
-                var actual = Draw(picture, area);
+                var needed = new Rect32(left, top, left + 1 + random.NextInt(Width - left), top + 1 + random.NextInt(Height - top));
+                if (hasSmallParts)
+                {
+                    needed = Rect32.Intersect(needed, Rect32.FromSize(left, top, 9, 9));
+                }
+                var part = GetPartToDraw(picture, needed);
+                parts += part == new Rect32(0, 0, Width, Height) ? 0 : 1;
+                Draw(picture, part);
+                var actual = Draw(picture, part);
                 for (var k = 0; k < actual.Length; k++)
                 {
                     if (actual[k] != expected[k] && part.Contains(new Point32(k % Width, k / Width)))
@@ -66,6 +69,7 @@ public sealed class PartOfAFilterTests
             }
         }
         Assert.IsLessThanOrEqualTo(limit, worst, $"{count} pixels differ, by up to {worst}: {text}");
+        Assert.IsGreaterThan(hasSmallParts ? 30 : 10, parts);
 
         Vector4[] Draw(Picture picture, RectF64? part)
         {
@@ -127,7 +131,24 @@ public sealed class PartOfAFilterTests
         }
     }
 
-    private static void AddObjects(PictureRecorder recorder, RandomNumbers random, string kind, int depth, ref Size32 reach)
+    // One rectangle around all that has to be drawn: the clip of these tests has only one.
+    private static Rect32 GetPartToDraw(Picture picture, Rect32 part)
+    {
+        while (true)
+        {
+            var area = BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, part, new(0, 0, Width, Height));
+            if (area.Count == 1)
+            {
+                return area[0];
+            }
+            for (var i = 0; i < area.Count; i++)
+            {
+                part = Rect32.Union(part, area[i]);
+            }
+        }
+    }
+
+    private static void AddObjects(PictureRecorder recorder, RandomNumbers random, string kind, int depth)
     {
         for (var i = 0; i < 3; i++)
         {
@@ -138,19 +159,17 @@ public sealed class PartOfAFilterTests
                 case 1:
                     var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : null };
                     recorder.DrawBackdrop(new RoundedRectF64(CreateRect(random, kind), 12), backdrop);
-                    var size = BlurFormula.GetReach(backdrop.Blur / 2);
-                    reach = new(reach.Width + size, reach.Height + size);
                     break;
                 case 2:
                     using (recorder.Layer(new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : null }))
                     {
-                        AddObjects(recorder, random, kind, depth + 1, ref reach);
+                        AddObjects(recorder, random, kind, depth + 1);
                     }
                     break;
                 case 3:
                     using (recorder.Layer(new LayerOptions { BlendMode = (BlendMode)random.NextInt(16), Opacity = 0.7f }))
                     {
-                        AddObjects(recorder, random, kind, depth + 1, ref reach);
+                        AddObjects(recorder, random, kind, depth + 1);
                     }
                     break;
             }

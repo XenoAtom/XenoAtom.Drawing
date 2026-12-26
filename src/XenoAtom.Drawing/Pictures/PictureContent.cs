@@ -332,10 +332,10 @@ internal readonly ref struct PictureContent
                 bounds = ((Picture)Objects[command.Shape]).OuterBounds;
                 break;
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                bounds = GetLayer(command).Bounds;
+                bounds = GetLayer(command).OuterBounds;
                 break;
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
-                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow:
+                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop:
                 bounds = GetRect(command.Shape);
                 break;
             default:
@@ -349,6 +349,13 @@ internal readonly ref struct PictureContent
         }
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
     }
+
+    /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    /// <param name="visible">The pixels that can be seen of the picture.</param>
+    public RectF64 GetVisible(in PictureCommand command, in Matrix3x2F64 matrix, RectF64 visible)
+        => command.Clip != 0 && GetClip(command.Clip).Bounds is { IsFinite: true } clip ? RectF64.Intersect(visible, matrix.TransformBounds(clip)) : visible;
 
     private SizeF64 GetSize(int index) => new(Numbers[index], Numbers[index + 1]);
 }

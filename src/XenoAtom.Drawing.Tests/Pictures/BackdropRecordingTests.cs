@@ -22,7 +22,7 @@ public sealed class BackdropRecordingTests
         Assert.AreEqual((4.0, ColorMatrix.LuminanceToAlpha), (filter.Deviation, content.GetColorMatrix(filter)));
 
         // It needs what is below it, so the frame needs a target that it can read, and a layer around it stays a layer.
-        Assert.AreEqual(PictureEffects.Blends | PictureEffects.HasBackdrop | PictureEffects.HasSlowChanges, picture.Effects);
+        Assert.AreEqual(PictureEffects.Blends | PictureEffects.HasBackdrop | PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop, picture.Effects);
         using (recorder.Layer(1))
         {
             recorder.Draw(picture);

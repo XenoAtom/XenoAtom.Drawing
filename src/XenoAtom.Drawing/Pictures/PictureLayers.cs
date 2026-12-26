@@ -36,10 +36,10 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
 internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects, PictureLayerFilter Filter)
 {
     /// <summary>Gets whether its shapes give the same picture without the layer, if this one is opaque.</summary>
-    public bool ChangesNothing => this with { Effects = Effects & ~PictureEffects.HasSlowChanges } == default;
+    public bool ChangesNothing => this with { Effects = Effects & ~PictureEffects.AlsoInLayers } == default;
 
     /// <summary>Gets what is in a picture because of the layer.</summary>
-    public PictureEffects OuterEffects => BlendMode.GetEffects() | (Effects & PictureEffects.HasSlowChanges) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None);
+    public PictureEffects OuterEffects => BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None);
 }
 
 /// <summary>What changes the pixels of a finished layer, in this order. The default value changes nothing.</summary>

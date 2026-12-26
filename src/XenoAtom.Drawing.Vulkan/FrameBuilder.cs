@@ -190,7 +190,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
-        if ((picture.Effects & ~PictureEffects.HasSlowChanges) != PictureEffects.None)
+        if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
             AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
