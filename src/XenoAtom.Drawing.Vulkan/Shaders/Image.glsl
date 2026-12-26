@@ -45,7 +45,11 @@ layout(set = 0, binding = 6, std430) readonly buffer ImageBuffer { Image Images[
 layout(set = 1, binding = 0) uniform sampler ImageSampler;
 #ifdef HAS_TEXTURE_ARRAY
 layout(set = 1, binding = 1) uniform texture2D Textures[];
+#ifdef IS_AREA
+#define TEXTURE(index) sampler2D(Textures[index], ImageSampler) // One for the whole draw call
+#else
 #define TEXTURE(index) nonuniformEXT(sampler2D(Textures[nonuniformEXT(index)], ImageSampler))
+#endif
 #else
 layout(set = 1, binding = 1) uniform texture2D Textures;
 #define TEXTURE(index) sampler2D(Textures, ImageSampler)

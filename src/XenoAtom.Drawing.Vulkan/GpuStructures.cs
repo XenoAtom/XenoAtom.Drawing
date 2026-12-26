@@ -25,6 +25,16 @@ internal readonly struct GpuConstants(float pixelToClipX, float pixelToClipY, fl
     public readonly int LastInstance = lastInstance;
 }
 
+/// <summary>The push constants of a draw call for one large area.</summary>
+/// <param name="constants">The ones of each draw call.</param>
+/// <param name="color">The <see cref="GpuDraw.Color"/> of the area. All its pixels have the same one, so the GPU reads their paint only once.</param>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuAreaConstants(GpuConstants constants, Vector4 color)
+{
+    public readonly GpuConstants Constants = constants;
+    public readonly Vector4 Color = color;
+}
+
 /// <summary>The push constants of the shaders that mix colors, after <see cref="GpuConstants"/>.</summary>
 /// <param name="mode">A <see cref="BlendMode"/>.</param>
 /// <param name="isFirst">1 if nothing is below yet, else 0.</param>
