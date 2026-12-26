@@ -63,7 +63,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
 
         var bits = format switch
         {
-            PixelFormat.R10_G10_B10_A2_UNorm => 10,
+            PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm => 10,
             PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm => 0,
             _ => kind == Kind.Float ? 0 : 8,
         };
@@ -155,7 +155,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     // The largest number of each channel, or null for a format with floats.
     private static Vector4? GetSteps(PixelFormat format) => format switch
     {
-        PixelFormat.R10_G10_B10_A2_UNorm => new(1023, 1023, 1023, 3),
+        PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm => new(1023, 1023, 1023, 3),
         PixelFormat.R16_G16_B16_A16_UNorm => new(65535),
         PixelFormat.R5_G6_B5_UNorm => new(31, 63, 31, 1),
         _ => GetKind(format) is Kind.Srgb or Kind.Normalized ? new(255) : null,
@@ -164,7 +164,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     private static Kind? GetKind(PixelFormat format) => format switch
     {
         PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb => Kind.Srgb,
-        PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm => Kind.Normalized,
+        PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm => Kind.Normalized,
         PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R32_G32_B32_A32_Float or PixelFormat.R11_G11_B10_Float => Kind.Float,
         _ => null,
     };

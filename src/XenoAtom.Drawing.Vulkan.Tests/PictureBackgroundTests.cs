@@ -125,6 +125,7 @@ public sealed class PictureBackgroundTests
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.B8_G8_R8_A8_UNorm)]
     [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(PixelFormat.B10_G10_R10_A2_UNorm)]
     [DataRow(PixelFormat.R16_G16_B16_A16_UNorm)]
     [DataRow(PixelFormat.R5_G6_B5_UNorm)]
     [DataRow(PixelFormat.R11_G11_B10_Float)]
@@ -132,12 +133,16 @@ public sealed class PictureBackgroundTests
     [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
     public void Clear_HasTheBitsOfAShape(PixelFormat format)
     {
+        if (!GpuTarget.Device.GetPixelFormatSupport(format, TextureKind.Texture2D, TextureUsage.RenderTarget | TextureUsage.Sampled))
+        {
+            Assert.Inconclusive($"The device does not have {format}.");
+        }
         // A shape that is not the first one goes through the shader. The GPU rounds its color, and the renderer the one of a clear. So the clear only
         // draws the colors for which this makes no difference.
         const int size = 33, half = size / 2;
         using var target = new GpuTarget(size, size, hasDepth: true, format);
         using var rented = RendererPool.Rent(out var renderer);
-        var isEncoded = format is PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm;
+        var isEncoded = format is PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm or PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R5_G6_B5_UNorm;
         RenderOptions options = new() { BlendSpace = isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear };
         var random = new Random(1);
         Color[] colors =
@@ -291,7 +296,7 @@ public sealed class PictureBackgroundTests
     {
         int[] bits = format switch
         {
-            PixelFormat.R10_G10_B10_A2_UNorm => [10, 10, 10, 2],
+            PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm => [10, 10, 10, 2],
             PixelFormat.R5_G6_B5_UNorm => [5, 6, 5],
             PixelFormat.R11_G11_B10_Float => [11, 11, 10],
             PixelFormat.R16_G16_B16_A16_UNorm or PixelFormat.R16_G16_B16_A16_Float => [16, 16, 16, 16],
