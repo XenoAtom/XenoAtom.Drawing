@@ -55,7 +55,8 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <remarks>
     /// <para>
     /// The pixels in the area get the same colors as in a complete frame with the same picture and the same options. All others keep what they
-    /// have, and with <see cref="PixelArea.Empty"/>, these are all. What is outside of the target does not count.
+    /// have, and with <see cref="PixelArea.Empty"/>, these are all. What is outside of the target does not count. If the <see cref="RenderResult"/> says that
+    /// a limit was reached, an area can lack other shapes than the complete frame, because it has fewer of them.
     /// </para>
     /// <para>
     /// A new bitmap is transparent outside of the area, and needs no <see cref="Background"/> for it. <see cref="Picture.ToBitmap(int, int, in RenderOptions)"/>

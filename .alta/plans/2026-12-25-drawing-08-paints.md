@@ -103,7 +103,7 @@ A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pi
 
 - **Pages come from a pool.** Their coordinates are pixels, so a page can be larger than needed, and its size is only known when the frame is built. A page is used again in the same frame after its last reader. What no frame has used for 120 frames is freed, as with the working targets.
 - **If the layers beside each other need more than four times the area of the target**, the segment of their parent ends, and their pages are free again. This is the other case in which a target is entered twice.
-- **A frame has a limit for the area of all its layers** (64 times the target), and one for their nesting (64). What is above is not drawn. Pictures that draw copies of each other make this necessary.
+- **A frame has a limit for the area of all its layers** (64 times the target, or 67,108,864 pixels if this is more), and one for their nesting (64). What is above is not drawn. Pictures that draw copies of each other make this necessary. The smallest number is the one of the renderer without a GPU. Until December 26 there was none, and a target of 128 × 96 pixels lost its later layers after a few large blurs, because the steps of a blur are as large as its reach. A page counts as 65,536 pixels at least, so that a tiny target cannot have hundreds of thousands of passes.
 - **The reach of a filter**, such as the radius of a blur, is known to `FrameBuilder`. Plan 10 redraws only what changed, and has to grow that area by it.
 - XenoAtom.Graphics always stores the depth at the end of a pass. On GPUs that work in tiles, this costs 4 bytes per pixel for nothing. If the measurement shows it, an option there is a proposal for that library.
 

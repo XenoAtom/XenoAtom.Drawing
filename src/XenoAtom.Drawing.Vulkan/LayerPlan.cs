@@ -78,6 +78,9 @@ internal sealed class LayerPlan
     // How many times the pixels of the target all layers of a frame can have. Copies of a picture could draw the same ones again and again.
     private const int MaxTargetsPerFrame = 64;
 
+    // What a page takes of them at least. A pass needs its time also without pixels, and a small target would have room for hundreds of thousands.
+    private const long MinPixelsOfPage = 1 << 16;
+
     // For each depth the pages of normal layers, and then the ones of seamless layers.
     private readonly LevelPages[] _levels = new LevelPages[2 * (MaxDepth + 1)];
 
@@ -193,7 +196,8 @@ internal sealed class LayerPlan
             _pages[_pageCount - 1].Target = null;
         }
         _pageSize = target;
-        _pixelsLeft = (long)target.Width * target.Height * MaxTargetsPerFrame;
+        // The steps of a blur are as large as its reach, however small the target is
+        _pixelsLeft = Math.Max((long)target.Width * target.Height * MaxTargetsPerFrame, CellFrameOptions.MinBlurredPixels);
         (HasSeamlessLayers, OmittedBy) = (false, RenderLimitKinds.None);
         Open(null, 0, isSeamless: false);
     }
@@ -467,6 +471,7 @@ internal sealed class LayerPlan
                     pages = ref GetPages(level, isSeamless, number);
                 }
             }
+            _pixelsLeft -= Math.Max(MinPixelsOfPage - pixels, 0);
             page = AddPage(pages.Last, number);
             pages = new() { Last = page, Count = pages.Count + 1 };
             page.TryAdd(size, _pageSize, out place);

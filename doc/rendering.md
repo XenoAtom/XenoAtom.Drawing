@@ -121,4 +121,5 @@ if (!result.IsComplete)
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).
 - **A limit can also be there when nobody sees a difference**, because what is missing is outside of the view or below an opaque shape.
 - **Later versions can have more kinds.** So ask for the ones that you mean, as in `result.OmittedBy.HasFlag(RenderLimitKinds.Memory)`, and use `IsComplete` and `HasFullQuality` for all others.
+- **An `Area` can lack other shapes than the complete frame**, because a part has fewer of them. Its pixels are the same as in the complete frame if nothing is missing in both.
 - **With a `RedrawHistory`**, give the result to its [`EndFrame`](redraw.md#skipping-a-frame). It then draws again what was missing.

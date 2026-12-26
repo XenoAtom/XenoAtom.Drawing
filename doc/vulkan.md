@@ -200,7 +200,7 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | Clips in each other that are not straight rectangles | 64. A clip that is completely inside of the ones around it does not count | `Nesting` |
 | New clips by a path in a frame | 32 MB, with 8 bytes for each square of 16 × 16 pixels in their bounds | `Shapes` |
 | Layers in each other | 64, and a blur counts as several | `Nesting` |
-| All layers of a frame | 64 times the pixels of the target. A layer as large as a 4K target needs 66 MB | `LayerPixels` |
+| All layers of a frame | 64 times the pixels of the target, or 67,108,864 if this is more. A layer that needs a texture of its own counts as 65,536 at least. One as large as a 4K target needs 66 MB | `LayerPixels` |
 | Blend modes and backdrops on top of each other | 256. The ones beside each other count as one | `Blending` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
 | Pixels of an image in one direction | The limit of the device, at least 4,096 and mostly 16,384. A larger image is drawn from a smaller copy. A later version can draw it sharp | `ImageSize` |

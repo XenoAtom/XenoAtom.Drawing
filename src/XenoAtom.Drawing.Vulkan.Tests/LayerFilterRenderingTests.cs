@@ -868,6 +868,31 @@ public sealed class LayerFilterRenderingTests
     [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    public void BlursInASmallTarget_AreAllDrawn(PainterKind kind)
+    {
+        // Each blur needs a hundred times the pixels of the target. The shapes reach so far that the blurs change nothing, so the color can be computed.
+        using var painter = new TestPainter(kind, 32, 24);
+        var (expected, random) = (Vector4.Zero, new Random(1));
+        var pixels = painter.Draw(recorder =>
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                var color = new Vector4(random.NextSingle(), random.NextSingle(), random.NextSingle(), 1);
+                using var layer = recorder.Layer(new LayerOptions { Blur = 100, Opacity = 0.25 });
+                recorder.FillRect(new(-5000, -5000, 5000, 5000), Color.FromLinear(color));
+                expected += (color - expected) * 0.25f;
+            }
+        });
+        Assert.AreEqual(default, painter.Result);
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            CheckPixel(expected, pixels[i], 0.002, $"Pixel {i}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
     public void CopiesOfABlur_HaveALimit(PainterKind kind)
     {
         // 4^12 blurs as large as the target. The frame ends, and what was drawn before the limit is right.

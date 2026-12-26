@@ -72,6 +72,9 @@ internal sealed class RandomScene
         }
     }
 
+    /// <summary>Gets what it has had until now. A part that it can have is not in each scene.</summary>
+    public RandomSceneParts Used { get; private set; }
+
     /// <summary>Draws all objects.</summary>
     public void Record(PictureRecorder recorder) => _root.Draw(recorder);
 
@@ -126,6 +129,8 @@ internal sealed class RandomScene
 
     private bool Has(RandomSceneParts parts) => (_parts & parts) != 0;
 
+    private void Use(RandomSceneParts parts, bool isUsed = true) => Used |= isUsed ? parts : RandomSceneParts.None;
+
     private double Next(double from, double to) => from + _random.NextDouble() * (to - from);
 
     private PointF64 NextPoint() => new(Next(-10, _size.Width + 10), Next(-10, _size.Height + 10));
@@ -154,6 +159,7 @@ internal sealed class RandomScene
     // Curves that are many times as long as the scene is wide, cross it near a point and leave it again. They are small, and the matrix makes them that large.
     private (GeometryPath Path, Matrix3x2F64 Matrix, double Scale) NextLongPath(PointF64 center)
     {
+        Use(RandomSceneParts.LongPaths);
         var scale = Next(20, 200);
         var size = Next(5, 40) * _size.Width / scale;
         var start = Far();
@@ -181,6 +187,7 @@ internal sealed class RandomScene
     {
         if (Has(RandomSceneParts.Images) && _random.Next(5) == 0)
         {
+            Use(RandomSceneParts.Images);
             return new ImagePattern(_images[_random.Next(_images.Length)])
             {
                 Transform = Matrix3x2F64.CreateScale(Next(0.2, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
@@ -192,6 +199,7 @@ internal sealed class RandomScene
         {
             return NextColor();
         }
+        Use(RandomSceneParts.Gradients);
         var stops = new GradientStop[_random.Next(2, 5)];
         for (var i = 0; i < stops.Length; i++)
         {
@@ -228,6 +236,7 @@ internal sealed class RandomScene
             return new Shape { DrawShape = CreateShape() };
         }
         var group = new Group { Kind = kinds[_random.Next(kinds.Length)] };
+        Use(group.Kind switch { GroupKind.Layer => RandomSceneParts.Layers, GroupKind.Picture => RandomSceneParts.Pictures, _ => RandomSceneParts.Clips });
         SetValues(group);
         for (var i = _random.Next(1, 5); i > 0; i--)
         {
@@ -255,6 +264,12 @@ internal sealed class RandomScene
             Blur = Has(RandomSceneParts.Filters) ? NextBlur() : 0,
             ColorMatrix = Has(RandomSceneParts.Filters) ? NextColorMatrix() : null,
         };
+        if (group.Kind == GroupKind.Layer)
+        {
+            Use(RandomSceneParts.Modes, group.Options.BlendMode != BlendMode.SourceOver);
+            Use(RandomSceneParts.Seamless, group.Options.IsSeamless);
+            Use(RandomSceneParts.Filters, group.Options.Blur > 0 || group.Options.ColorMatrix is not null);
+        }
         group.Picture = null;
     }
 
@@ -272,6 +287,7 @@ internal sealed class RandomScene
         var center = NextPoint();
         if (Has(RandomSceneParts.Backdrops) && _random.Next(6) == 0)
         {
+            Use(RandomSceneParts.Backdrops);
             var (area, backdrop, turn) = (NextRect(center, 60), new Backdrop { Blur = NextBlur(), ColorMatrix = NextColorMatrix() }, NextMatrix(center));
             return recorder => recorder.DrawBackdrop(new RoundedRectF64(area, 5), backdrop, turn);
         }
@@ -310,14 +326,17 @@ internal sealed class RandomScene
                 var line = NextPath(center, size);
                 return recorder => recorder.Stroke(line, stroke, paint, matrix);
             case 9 or 10:
+                Use(RandomSceneParts.Text);
                 var run = s_runs.Value[_random.Next(s_runs.Value.Length)];
                 matrix *= Matrix3x2F64.CreateTranslation(center.X - 40, center.Y);
                 return recorder => recorder.DrawGlyphs(run, paint, matrix);
             case 11 or 12:
+                Use(RandomSceneParts.Images);
                 var image = _images[_random.Next(_images.Length)];
                 var options = new ImageOptions { Opacity = _random.Next(2) == 0 ? 1 : 0.6f, Filter = (ImageFilter)_random.Next(2), NineSliceCenter = _random.Next(3) == 0 ? new(2, 2, 4, 3) : null };
                 return recorder => recorder.DrawImage(image, rect, options, matrix);
             default:
+                Use(RandomSceneParts.Shadows);
                 var shadow = new Shadow { Color = NextColor(), Offset = new(Next(-5, 5), Next(-5, 5)), Blur = Next(0, 25), Spread = Next(-3, 3), IsInner = _random.Next(3) == 0 };
                 return recorder => recorder.DrawShadow(new(rect, new SizeF64(6, 6)), shadow, matrix);
         }

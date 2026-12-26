@@ -130,7 +130,9 @@ public sealed class AreaRenderingTests
                 recorder.Clear();
                 scene.Record(recorder);
                 var area = CreateArea(random);
-                var expected = target.Draw<uint>(commands => complete.Render(commands, target.Framebuffer, recorder, options));
+                var result = default(RenderResult);
+                var expected = target.Draw<uint>(commands => result = complete.Render(commands, target.Framebuffer, recorder, options));
+                Assert.AreEqual(default, result); // A limit that only the complete frame reaches would make the pixels different
                 var actual = target.Draw<uint>(commands =>
                 {
                     other.Render(commands, target.Framebuffer, oldRecorder, oldOptions);
@@ -164,7 +166,7 @@ public sealed class AreaRenderingTests
                 scene.Record(recorder);
                 var area = CreateArea(random);
                 old.CopyTo(actual, 0);
-                complete.Render(new BitmapSpan(expected, size, stride, format, alpha), recorder, options);
+                Assert.AreEqual(default, complete.Render(new BitmapSpan(expected, size, stride, format, alpha), recorder, options));
                 renderer.Render(new BitmapSpan(actual, size, stride, format, alpha), recorder, options with { Area = area });
                 for (var i = 0; i < actual.Length; i++)
                 {
