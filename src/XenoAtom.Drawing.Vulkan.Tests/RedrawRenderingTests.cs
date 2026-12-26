@@ -151,29 +151,28 @@ public sealed class RedrawRenderingTests
         }
     }
 
-    // Some tiles of an image come from their edges, and others from the atlas. A fragment shader computes the coverage of the first ones, and a compute
-    // shader the one of the others. Both round it to 8 bits, but a GPU can round differently in the two, as Lavapipe does. Then a coverage
-    // in the middle between two steps can get either of them, in a few pixels of a million. So a pixel can be the one of a whole frame from the edges, or
-    // from the atlas. Where these two differ, several shapes can give a mix of both, which is one step beside them. If the two differ by more, one of the
-    // shaders is wrong.
+    // Some tiles of an image come from their edges, and others from the atlas, and nobody may see which. So both frames and the image have the same pixels.
     private static void CheckImage(uint[] fromEdges, uint[] fromAtlas, uint[] image, string message)
     {
-        var (count, most, text) = (0, 0, "");
-        for (var i = 0; i < image.Length; i++)
+        Check(fromEdges, "the frame from the edges");
+        Check(image, "the image");
+
+        void Check(uint[] actual, string name)
         {
-            var (steps, stepsOfEdges) = (GetSteps(image[i], fromAtlas[i]), GetSteps(fromEdges[i], fromAtlas[i]));
-            if (stepsOfEdges <= 1 && (steps == 0 || (stepsOfEdges == 1 && Math.Min(steps, GetSteps(image[i], fromEdges[i])) <= 1)))
+            var (count, most, text) = (0, 0, "");
+            for (var i = 0; i < actual.Length; i++)
             {
-                continue;
+                if (actual[i] != fromAtlas[i])
+                {
+                    count++;
+                    if (GetSteps(actual[i], fromAtlas[i]) is var steps && steps > most)
+                    {
+                        (most, text) = (steps, $"pixel {i % Width}, {i / Width} is {actual[i]:X8} and not {fromAtlas[i]:X8}");
+                    }
+                }
             }
-            steps = Math.Max(steps, stepsOfEdges);
-            count++;
-            if (steps > most)
-            {
-                (most, text) = (steps, $"pixel {i % Width}, {i / Width} is {image[i]:X8} and not {fromAtlas[i]:X8}, or {fromEdges[i]:X8} from the edges");
-            }
+            Assert.AreEqual(0, count, $"{message}: {count} pixels of {name} are not those of the frame from the atlas, by up to {most} steps: {text}");
         }
-        Assert.AreEqual(0, count, $"{message}: {count} pixels of the image are wrong, by up to {most} steps: {text}");
     }
 
     // The largest difference of a color, in steps of 8 bits.

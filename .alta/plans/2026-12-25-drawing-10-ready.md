@@ -72,7 +72,7 @@ The very first start of a newly built program took 2.5 to 3 s, twice, and every 
 
 ## Partial redraws
 
-- [x] A pixel gets the same number when its coverage comes from edges as when it comes from the atlas. Before, the second frame of a picture could differ from the first by one step. A GPU can still round differently in the two shaders: on Lavapipe, 1 to 12 pixels of 7 million do. So a test compares frames whose tiles all come from the atlas, or it accepts both.
+- [x] A pixel gets the same number when its coverage comes from the edges of its tile, from its bytes or from the atlas. All three go through `GetCoverageOfByte`: a whole number times a constant, for which Vulkan wants the nearest float. Before, a division, `unpackUnorm4x8` and the texture gave the same step of 255 with another last bit. On Lavapipe, this was so for 32 to 49 % of the pixels on edges, and 2 of 5.3 million pixels then rounded to another step of 8 bits. The RX 7600 XT had such a pixel in a part of a frame. With the function, no bit differs on Lavapipe in seven formats, 32-bit floats included, and the tests compare all pixels exactly.
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [x] `RenderOptions.Area` in the renderer for Vulkan.
@@ -137,6 +137,7 @@ The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with
 | The column *XenoAtom, sRGB numbers* | On the RTX 4070, the least for such a target takes about as long as one color of Skia. Then ours, times this least, says what our shader costs |
 | The small GPU in the processor, with `--adapter 1` | Nothing is known yet. It shows best what our shaders cost on weak hardware |
 | `Small groups` and `Blurred window` | They take as long as before. All textures of layers with the same size share one depth now, so the GPU cannot draw two of them at the same time any more. On the Mac the difference was below 1 % in both directions, also with five layers as large as the target beside each other |
+| `Area_IsAsInACompleteFrame` (text and pictures, `R8_G8_B8_A8_UNorm`) failed on the RX 7600 XT, by one step in one pixel | It passes, and so do `TilesOfTheAtlas_HaveTheCoverageOfTheirEdges` and the same test for glyphs, which want the same bits. If one of these two fails, its message says by how much: then the two shaders add up the edges differently, which Lavapipe and the Mac do not |
 | What other programs used of the GPU | The file names them. The CI has shown that the counters of Windows are there, but it has no GPU, so no numbers were seen yet |
 
 ## The paints in the shader

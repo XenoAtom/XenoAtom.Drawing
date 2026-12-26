@@ -68,10 +68,6 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// creates one.
     /// </para>
     /// <para>
-    /// On a GPU, another shader computes the edges of a path when it is drawn for the first time. So single pixels on them can differ by one step of
-    /// 8 bits between two frames, whether these are complete or not.
-    /// </para>
-    /// <para>
     /// The picture must be the one of the whole target, not only what is new. <see cref="RedrawHistory"/> finds the area, also for a window with
     /// several images. If something is missing in it, the old pixels stay there.
     /// </para>

@@ -34,6 +34,12 @@ layout(location = 0) out vec4 OutColor;
 #endif
 
 #include "TileCoverage.glsl"
+
+float ReadAtlas(ivec2 place)
+{
+    return RoundCoverage(texelFetch(Atlas, place, 0).r);
+}
+
 #include "Paint.glsl"
 #include "TextWeight.glsl"
 
@@ -172,7 +178,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
     if (kind == KindEdges)
     {
         // As in the atlas, or a tile would change as soon as its coverage is kept.
-        coverage = RoundTo8Bits(GetCoverageOfEdges(InTile.y, InTile.z, tileBox));
+        coverage = RoundCoverage(GetCoverageOfEdges(InTile.y, InTile.z, tileBox));
     }
     else if (kind >= KindShape)
     {
@@ -180,7 +186,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
     }
     else if (kind == KindAtlas)
     {
-        coverageOfByte = texelFetch(Atlas, ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner, 0).r;
+        coverageOfByte = ReadAtlas(ivec2(InTile.z & 0xFFFFu, InTile.z >> 16) + ivec2(pixel) - InCorner);
     }
     else if (kind == KindCoverage)
     {
@@ -210,7 +216,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
         vec3 light = clamp(color.rgb / max(color.a, MinAlpha), 0, 1);
         for (int i = 0; i < 3; i++)
         {
-            coverageOfColors[i] = GetWeightedCoverage(texelFetch(Atlas, place + ivec2(i * int(InTile.y & 0xFFFFu), 0), 0).r, light[i], weight);
+            coverageOfColors[i] = GetWeightedCoverage(ReadAtlas(place + ivec2(i * int(InTile.y & 0xFFFFu), 0)), light[i], weight);
         }
         coverageOfByte = 1;
     }

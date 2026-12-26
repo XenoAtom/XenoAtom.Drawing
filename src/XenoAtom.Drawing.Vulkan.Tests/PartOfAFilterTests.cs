@@ -26,7 +26,7 @@ public sealed class PartOfAFilterTests
     public void APartOfAFrame_HasTheSamePixels(PixelFormat format, string kind, bool hasSmallParts)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true, format: format);
-        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: AtlasStore.MaxCapacity);
+        using var rented = RendererPool.Rent(out var renderer);
         var random = new RandomNumbers(kind.Length);
         var (count, parts, worst, text) = (0, 0, 0.0, "");
 
@@ -37,9 +37,7 @@ public sealed class PartOfAFilterTests
             AddObjects(recorder, random, kind, 0);
             var picture = recorder.Finish();
 
-            // From the second frame on, all paths come from the atlas, if it has a place for them. A GPU can give the last bit of a float
-            // another value there than from the edges, as Lavapipe does. So the frames to compare must not have some paths from the one and some from the other.
-            Draw(picture, null);
+            // Here, the paths come from their edges, and in the parts from the atlas.
             var expected = Draw(picture, null);
             var pages = GetPagesWithFilter(renderer);
             for (var j = 0; j < 4; j++)
@@ -52,9 +50,7 @@ public sealed class PartOfAFilterTests
                 }
                 var drawn = BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, needed, new(0, 0, Width, Height));
                 parts += drawn[0] == new Rect32(0, 0, Width, Height) ? 0 : 1;
-                Draw(picture, needed);
                 var actual = Draw(picture, needed);
-                Assert.IsFalse(renderer.IsAtlasFull);
                 for (var k = 0; k < actual.Length; k++)
                 {
                     if (actual[k] != expected[k] && needed.Contains(new Point32(k % Width, k / Width)))

@@ -1,4 +1,4 @@
-// The coverage of a pixel from the edges of its tile. Who includes this file has the edges in a buffer with the name Edges.
+// The coverage of a pixel from the edges of its tile. Who includes this file has the edges in a buffer with the name Edges, and Rounding.glsl.
 
 // The part of a pixel that is inside of the rectangle of the clip. Everything below takes it for a whole pixel: it moves and scales the
 // positions, and that changes no share of an area.
@@ -108,7 +108,7 @@ float GetCoverageOfBytes(uint first, uvec2 pixel)
 {
     uvec2 bytes = Edges[first + pixel.y * 2 + (pixel.x >> 3)];
     uint x = pixel.x & 7u;
-    return float(((x < 4 ? bytes.x : bytes.y) >> ((x & 3u) * 8)) & 0xFFu) / 255;
+    return GetCoverageOfByte(((x < 4 ? bytes.x : bytes.y) >> ((x & 3u) * 8)) & 0xFFu);
 }
 
 // How much of a pixel of a tile is inside, from the data of its instance and its first edge.
