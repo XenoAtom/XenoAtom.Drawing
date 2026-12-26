@@ -140,17 +140,17 @@ public sealed class PathBuilder : ILineSink
     /// </param>
     /// <param name="rotation">The angle in radians by which the ellipse is turned. A positive one turns to the right on a screen.</param>
     /// <param name="isLargeArc">Whether to take the way around the ellipse that is longer than half of it.</param>
-    /// <param name="isClockwise">Whether to go around to the right, as a clock on a screen: the flag <c>sweep</c> of SVG.</param>
+    /// <param name="direction">The way around the ellipse.</param>
     /// <param name="end">The end of the arc. If it is the last point, nothing is added.</param>
     /// <remarks>
     /// The arc becomes cubic curves of at most an eighth of a turn. They are nowhere farther from the ellipse than 4.3 millionths of its
     /// radius: 0.004 pixels for a radius of 1000 pixels. The arc back from the end to the start has the same curves.
     /// </remarks>
     /// <exception cref="InvalidOperationException">There is no contour. Start one with <see cref="MoveTo"/>.</exception>
-    public PathBuilder ArcTo(SizeF64 radius, double rotation, bool isLargeArc, bool isClockwise, PointF64 end)
+    public PathBuilder ArcTo(SizeF64 radius, double rotation, bool isLargeArc, SweepDirection direction, PointF64 end)
     {
         Continue();
-        if (Arc.TryCreate(CurrentPoint, radius, rotation, isLargeArc, isClockwise, end, out var arc))
+        if (Arc.TryCreate(CurrentPoint, radius, rotation, isLargeArc, direction == SweepDirection.Clockwise, end, out var arc))
         {
             AddArc(arc);
         }

@@ -95,7 +95,7 @@ public sealed class PathFlattenerTests
                 Check(new PathBuilder().MoveTo(p0).CubicTo(p1, p2, p3), new PathBuilder().MoveTo(p3).CubicTo(p2, p1, p0), $"Cubic {round} of size {size}");
                 Check(new PathBuilder().MoveTo(p0).QuadraticTo(p1, p2), new PathBuilder().MoveTo(p2).QuadraticTo(p1, p0), $"Quadratic {round} of size {size}");
                 var (radius, turn, isLarge) = (new SizeF64(random.Next(0.5, 1) * size, random.Next(0.5, 1) * size), random.Next(0, 180), round % 2 == 0);
-                Check(new PathBuilder().MoveTo(p0).ArcTo(radius, turn, isLarge, true, p3), new PathBuilder().MoveTo(p3).ArcTo(radius, turn, isLarge, false, p0), $"Arc {round} of size {size}");
+                Check(new PathBuilder().MoveTo(p0).ArcTo(radius, turn, isLarge, SweepDirection.Clockwise, p3), new PathBuilder().MoveTo(p3).ArcTo(radius, turn, isLarge, SweepDirection.Counterclockwise, p0), $"Arc {round} of size {size}");
 
                 void Check(PathBuilder path, PathBuilder reverse, string message)
                 {
@@ -269,7 +269,7 @@ public sealed class PathFlattenerTests
                 var radius = new SizeF64(random.Next(0.5, 1) * size, random.Next(0.5, 1) * size);
                 Check(new PathBuilder().MoveTo(p0).CubicTo(p1, p2, p3), $"Cubic {round} of size {size}");
                 Check(new PathBuilder().MoveTo(p0).QuadraticTo(p1, p2), $"Quadratic {round} of size {size}");
-                Check(new PathBuilder().MoveTo(p0).ArcTo(radius, random.Next(0, 180), round % 2 == 0, true, p3), $"Arc {round} of size {size}");
+                Check(new PathBuilder().MoveTo(p0).ArcTo(radius, random.Next(0, 180), round % 2 == 0, SweepDirection.Clockwise, p3), $"Arc {round} of size {size}");
 
                 void Check(PathBuilder path, string message)
                 {
