@@ -113,15 +113,21 @@ public sealed class FontTests
     }
 
     [TestMethod]
-    public void Size_IsAFiniteNumberAboveZero()
+    public void Size_IsFiniteAndNotNegative()
     {
-        foreach (var size in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        foreach (var size in new[] { -1, double.NaN, double.PositiveInfinity })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Font(s_latin, size));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Font(s_latin, 12).WithSize(size));
         }
         Assert.ThrowsExactly<ArgumentNullException>(() => new Font(null!, 12));
         Assert.IsTrue(double.IsFinite(new Font(s_latin, 1e300).Metrics.LineHeight));
+
+        var none = new Font(s_latin, 12).WithSize(0);
+        Assert.AreEqual(new FontMetrics(), none.Metrics);
+        Assert.AreEqual(none, new Font(s_latin, -0.0));
+        Assert.AreEqual(none.GetHashCode(), new Font(s_latin, -0.0).GetHashCode());
+        Assert.EndsWith(", 0", new Font(s_latin, -0.0).ToString());
     }
 
     [TestMethod]

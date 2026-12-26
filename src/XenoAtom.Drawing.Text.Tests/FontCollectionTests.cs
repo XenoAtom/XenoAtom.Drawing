@@ -43,7 +43,8 @@ public sealed class FontCollectionTests
         Assert.Contains("'No Such Font'", Assert.ThrowsExactly<KeyNotFoundException>(() => collection.GetFont("No Such Font", 16)).Message);
         Assert.Contains("'serif'", Assert.ThrowsExactly<KeyNotFoundException>(() => FontCollection.Empty.GetFont("serif", 16, style)).Message);
         Assert.ThrowsExactly<ArgumentNullException>(() => collection.GetFont(null!, 16));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.GetFont("Noto Sans", 0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.GetFont("Noto Sans", -1));
+        Assert.AreEqual(0, collection.GetFont("Noto Sans", 0).Size);
     }
 
     [TestMethod]
@@ -168,7 +169,7 @@ public sealed class FontCollectionTests
     {
         var collection = FontCollection.Empty;
         Assert.ThrowsExactly<ArgumentNullException>(() => collection.TryGetFont(null!, 16, out _));
-        foreach (var size in new[] { 0, -1, double.NaN, double.PositiveInfinity })
+        foreach (var size in new[] { -1, double.NaN, double.PositiveInfinity })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => collection.TryGetFont("Example", size, out _));
         }

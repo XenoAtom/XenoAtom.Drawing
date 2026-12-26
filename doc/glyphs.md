@@ -36,7 +36,7 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Space.** In the space of a glyph, the square of a font has the size 1. The origin is on the baseline and y points down, so what stands above the baseline is negative. Tables of fonts have other units and y pointing up: the source converts them.
 
-**Size.** The run scales a glyph by its `Size` and then moves it to its position, which has the unit of the text. A source can have a square of its own, such as the icons above. Then the size is simply a scale.
+**Size.** The run scales a glyph by its `Size` and then moves it to its position, which has the unit of the text. A source can have a square of its own, such as the icons above. Then the size is simply a scale. With the size 0, nothing is drawn, also not by a stroke around the outlines.
 
 **Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned. The paint of the run does not turn with a glyph.
 

@@ -288,11 +288,15 @@ public sealed class PathBuilder : ILineSink
     }
 
     /// <summary>Adds the outlines of glyphs at their places, such as for a clip by a text. Fill them with <see cref="FillRule.NonZero"/>.</summary>
-    /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing.</param>
+    /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing, and no glyph does if the size is 0.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
     public PathBuilder AddGlyphs(GlyphRun glyphs)
     {
         ArgumentNullException.ThrowIfNull(glyphs);
+        if (glyphs.Size == 0)
+        {
+            return this; // A stroke with round caps would draw a dot for a contour that is one point
+        }
         var numbers = glyphs.Glyphs;
         for (var i = 0; i < numbers.Length; i++)
         {

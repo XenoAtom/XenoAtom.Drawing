@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenoAtom.Drawing.Testing;
 using static XenoAtom.Drawing.Testing.InventedFont;
 
@@ -43,11 +44,29 @@ public sealed class GlyphTests
 
         Assert.ThrowsExactly<ArgumentNullException>(() => new GlyphRun(null!, 1, [], []));
         Assert.ThrowsExactly<ArgumentException>(() => new GlyphRun(font, 1, [1, 2], [default]));
-        foreach (var size in new[] { 0, -0.0, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        foreach (var size in new[] { -double.Epsilon, -12, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new GlyphRun(font, size, [], []));
         }
         Assert.AreEqual(double.Epsilon, new GlyphRun(font, double.Epsilon, [], []).Size);
+    }
+
+    [TestMethod]
+    [DataRow(0.0)]
+    [DataRow(-0.0)]
+    public void Run_WithTheSizeZero_DrawsNothing(double size)
+    {
+        // Nobody asks the source, which would fail.
+        var run = new GlyphRun(new NoFont(), size, [Square, Square], [new(5, 6), new(7, 8)], [default, new(1)]);
+        Assert.AreEqual("0", run.Size.ToString(CultureInfo.InvariantCulture));
+        Assert.AreEqual(default, run.Bounds);
+        Assert.AreEqual(0, run.ReachOfGlyphs);
+        Assert.AreEqual(new Matrix3x2F64(0, 0, 0, 0, 5, 6), run.GetGlyphTransform(0));
+
+        // An open contour goes on, and round caps have no point to go around.
+        var path = new PathBuilder().MoveTo(new(1, 1)).AddGlyphs(run).LineTo(new(2, 2)).Build();
+        CollectionAssert.AreEqual(new PointF64[] { new(1, 1), new(2, 2) }, path.Points.ToArray());
+        Assert.IsTrue(new PathBuilder().AddGlyphs(run).Build().Verbs.IsEmpty);
     }
 
     [TestMethod]
@@ -548,6 +567,15 @@ public sealed class GlyphTests
             builder.AddPath(icons[glyph]);
             return true;
         }
+    }
+
+    private sealed class NoFont : GlyphSource
+    {
+        public override GlyphKind GetKind(uint glyph) => throw new NotSupportedException();
+
+        public override RectF64 GetBounds(uint glyph) => throw new NotSupportedException();
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => throw new NotSupportedException();
     }
 
     private static InventedFont CreateFont() => new InventedFont(s_red, s_blue, s_green).Add(Square, s_square);

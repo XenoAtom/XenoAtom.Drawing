@@ -6,7 +6,11 @@ namespace XenoAtom.Drawing.Text;
 
 /// <summary>The measures of a <see cref="Font"/> that a line of text needs, in the unit of its size.</summary>
 /// <remarks>
-/// They come from the font. Where it has none, they are guessed. Each property says in which direction it is positive, or is a length.
+/// <para>They come from the font. Where it has none, they are guessed. Each property says in which direction it is positive, or is a length.</para>
+/// <para>
+/// They are numbers to place lines of text, and not a box around what is drawn: accents, long letters and signs can reach out of it, and in most lines
+/// there is space left. <see cref="GlyphRun.Bounds"/> has that box.
+/// </para>
 /// </remarks>
 public readonly record struct FontMetrics
 {

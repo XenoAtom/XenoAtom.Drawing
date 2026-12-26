@@ -512,9 +512,9 @@ internal sealed class LineComposer(TextAnalysis analysis)
             var width = 8.0 * space.Width * (font.Size / space.Instance.PartsPerEm);
             _tabWidth = width > 0 ? width : 4 * font.Size;
         }
-        if (!double.IsFinite(x))
+        if (!double.IsFinite(x) || _tabWidth == 0)
         {
-            return 0;
+            return 0; // Without a width, the font has the size 0
         }
 
         // At a stop, x can be a little before it because of rounding. The tab goes to the next one then.

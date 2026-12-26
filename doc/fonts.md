@@ -10,7 +10,7 @@ Font larger = body.WithSize(20);
 Font own = new Font(FontFace.Load("NotoSans.ttf"), size: 16);
 ```
 
-The size is the one of CSS and of other programs: the height of the square in which the glyphs are designed. Its unit is the one of the picture.
+The size is the one of CSS and of other programs: the height of the square in which the glyphs are designed. Its unit is the one of the picture. The size 0 is allowed, such as for a text that grows from nothing: this text has no width, and nothing is drawn.
 
 ## Fonts by their name
 
@@ -48,6 +48,7 @@ bool hasOmega = face.HasCharacter('Ω');
 - **Load a file once and share the face.** Two faces of the same file are different ones, and each has its own caches. A face and a `Font` never change, several threads can use them, and there is nothing to dispose.
 - **The file, or the memory that you give to `Load`, is used without a copy.** It must not change while the font is in use.
 - The formats are TrueType and OpenType. For a file with several fonts, `Load(path, index)` takes one of its `FaceCount` fonts. The fonts of web pages, WOFF and WOFF2, are not supported.
+- `Metrics` has the numbers that place lines of text. They are not a box around the glyphs, which can reach out of it: that is `Bounds` of a `GlyphRun`.
 - Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored.
 
 ## Variable fonts and features

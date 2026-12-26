@@ -20,9 +20,9 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Creates a font.</summary>
     /// <param name="face">The face.</param>
-    /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>.</param>
+    /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>. With 0, a text has no width and nothing is drawn.</param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     public Font(FontFace face, double size)
         : this(face, size, default)
     {
@@ -30,11 +30,11 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>Creates a font with places on the axes of a variable face, with features or with a palette.</summary>
     /// <param name="face">The face.</param>
-    /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>.</param>
+    /// <param name="size">The size, usually in logical pixels: the length of <see cref="FontFace.UnitsPerEm"/>. With 0, a text has no width and nothing is drawn.</param>
     /// <param name="options">What the font chooses from its face.</param>
     /// <exception cref="ArgumentNullException"><paramref name="face"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="size"/> is not a finite number above 0, or the face does not have the palette of <paramref name="options"/>.
+    /// <paramref name="size"/> is negative or not finite, or the face does not have the palette of <paramref name="options"/>.
     /// </exception>
     public Font(FontFace face, double size, in FontOptions options)
     {
@@ -43,7 +43,7 @@ public sealed class Font : IEquatable<Font>
         ThrowIfNotAPalette(face, options.Palette, nameof(options));
 
         Face = face;
-        Size = size;
+        Size = Math.Abs(size); // Not -0.0
         _options = options;
         Instance = face.GetInstance(options.Variations, size, options.Palette);
     }
@@ -75,7 +75,7 @@ public sealed class Font : IEquatable<Font>
     /// <summary>Returns this font with another size.</summary>
     /// <param name="size">The size, usually in logical pixels.</param>
     /// <returns>A font with the same face and options.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not a finite number above 0.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     public Font WithSize(double size) => size.Equals(Size) ? this : new Font(Face, size, _options);
 
     /// <summary>Returns this font with another palette, for the glyphs that have colors.</summary>
@@ -121,9 +121,9 @@ public sealed class Font : IEquatable<Font>
 
     internal static void ThrowIfNotASize(double size)
     {
-        if (!(size > 0 && double.IsFinite(size)))
+        if (!(size >= 0 && double.IsFinite(size)))
         {
-            throw new ArgumentOutOfRangeException(nameof(size), size, "The size of a font must be a finite number above 0.");
+            throw new ArgumentOutOfRangeException(nameof(size), size, "The size of a font must be finite and not negative.");
         }
     }
 

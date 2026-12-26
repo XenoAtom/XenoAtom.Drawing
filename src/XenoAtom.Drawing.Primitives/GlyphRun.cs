@@ -33,7 +33,8 @@ public sealed class GlyphRun
     /// <summary>Creates a run.</summary>
     /// <param name="source">What gives the shapes of the glyphs.</param>
     /// <param name="size">
-    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale.
+    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale. With 0,
+    /// nothing is drawn.
     /// </param>
     /// <param name="glyphs">The numbers of the glyphs in the font. The run keeps a copy.</param>
     /// <param name="positions">
@@ -41,7 +42,7 @@ public sealed class GlyphRun
     /// keeps a copy.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not above 0, or it is infinite or <c>NaN</c>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative, infinite or <c>NaN</c>.</exception>
     /// <exception cref="ArgumentException">There are more or fewer positions than glyphs.</exception>
     public GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions)
         : this(source, size, glyphs, positions, [])
@@ -51,7 +52,8 @@ public sealed class GlyphRun
     /// <summary>Creates a run with glyphs that are turned, such as for a text along a curve.</summary>
     /// <param name="source">What gives the shapes of the glyphs.</param>
     /// <param name="size">
-    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale.
+    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale. With 0,
+    /// nothing is drawn.
     /// </param>
     /// <param name="glyphs">The numbers of the glyphs in the font. The run keeps a copy.</param>
     /// <param name="positions">
@@ -60,14 +62,14 @@ public sealed class GlyphRun
     /// </param>
     /// <param name="rotations">How each glyph is turned around its origin, or nothing if no glyph is turned. The run keeps a copy.</param>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not above 0, or it is infinite or <c>NaN</c>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative, infinite or <c>NaN</c>.</exception>
     /// <exception cref="ArgumentException">There are more or fewer positions than glyphs, or there are rotations, but not one for each glyph.</exception>
     public GlyphRun(GlyphSource source, double size, ReadOnlySpan<uint> glyphs, ReadOnlySpan<PointF64> positions, ReadOnlySpan<GlyphRotation> rotations)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (!(size > 0 && double.IsFinite(size)))
+        if (!(size >= 0 && double.IsFinite(size)))
         {
-            throw new ArgumentOutOfRangeException(nameof(size), size, "The size must be above 0 and finite.");
+            throw new ArgumentOutOfRangeException(nameof(size), size, "The size must be finite and not negative.");
         }
         if (glyphs.Length != positions.Length)
         {
@@ -78,7 +80,7 @@ public sealed class GlyphRun
             throw new ArgumentException($"There are {glyphs.Length} glyphs, but {rotations.Length} rotations.", nameof(rotations));
         }
         Source = source;
-        Size = size;
+        Size = Math.Abs(size); // Not -0.0
         Count = glyphs.Length;
         _glyphs = glyphs.ToArray();
         _positions = positions.ToArray();
@@ -88,7 +90,8 @@ public sealed class GlyphRun
     /// <summary>Creates a run that has the text that it was made from.</summary>
     /// <param name="source">What gives the shapes of the glyphs.</param>
     /// <param name="size">
-    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale.
+    /// The size of the font, in the unit of the positions. For a source whose shapes are not in a square of the size 1, it is simply a scale. With 0,
+    /// nothing is drawn.
     /// </param>
     /// <param name="glyphs">The numbers of the glyphs in the font. The run keeps a copy.</param>
     /// <param name="positions">
@@ -99,7 +102,7 @@ public sealed class GlyphRun
     /// <param name="text">The text. Several runs can have parts of the same one.</param>
     /// <param name="clusters">The part of the text that each glyph shows, as <see cref="Clusters"/> says. The run keeps a copy.</param>
     /// <exception cref="ArgumentNullException"><paramref name="source"/> or <paramref name="text"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not above 0, or it is infinite or <c>NaN</c>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative, infinite or <c>NaN</c>.</exception>
     /// <exception cref="ArgumentException">
     /// There are more or fewer positions or clusters than glyphs, or there are rotations, but not one for each glyph. Or a cluster is not a part
     /// of the text.
@@ -214,6 +217,10 @@ public sealed class GlyphRun
 
     private Extent FindExtent()
     {
+        if (Size == 0)
+        {
+            return new(default, 0); // The points where the glyphs would be are not the bounds of anything
+        }
         var bounds = default(RectF64);
         var reach = 0.0;
         var positions = Positions;

@@ -323,6 +323,34 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Text_OfTheSizeZero_HasNoWidth()
+    {
+        // With a tab, a mark, a soft hyphen and another font, in a room without a width.
+        var none = s_latin with { Font = s_latin.Font.WithSize(0), Decorations = TextDecorations.Underline };
+        const string text = "of\tfice x\u0301 co\u00ADop\t\u0628\u0628";
+        foreach (var options in new TextLayoutOptions[] { new(), new() { MaxWidth = 0 }, new() { MaxWidth = 50, Alignment = TextAlignment.Justify, MaxLines = 1 } })
+        {
+            var layout = Build(text, none, options);
+            Assert.AreEqual((0.0, 0.0, 1), (layout.Width, layout.Height, layout.Lines.Length), $"{options}");
+            Assert.IsTrue(GetPlaces(layout).All(place => place.IsFinite && place.Y == 0), $"{options}");
+            Assert.IsTrue(layout.Runs.ToArray().All(run => run.Width == 0 && run.Glyphs is null or { Bounds.IsEmpty: true }), $"{options}");
+            Assert.IsTrue(layout.GetCaret(new TextPosition(3)).IsFinite, $"{options}");
+        }
+
+        // What the caller sets stays: the space between letters and words, and the tabs.
+        Assert.AreEqual(2 * 2.5, Build("abc", none with { LetterSpacing = 2.5 }).Width, Tolerance);
+        Assert.AreEqual(4, Build("a b", none with { WordSpacing = 4 }).Width, Tolerance);
+        Assert.AreEqual(60, Build("a\tb\tc", none, new() { TabWidth = 30 }).Width, Tolerance);
+
+        // Beside other text, it takes no room.
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var mixed = builder.Append("ab", s_latin).Append("office", none).Append("cd", s_latin).Build();
+        var visible = builder.Clear().Append("ab", s_latin).Append("cd", s_latin with { Color = Colors.Red }).Build();
+        Assert.AreEqual(visible.Height, mixed.Height, Tolerance);
+        Assert.AreEqual(visible.Runs[0].Width + visible.Runs[1].Width, mixed.Width, 0.5, "Without kerning between b and c");
+    }
+
+    [TestMethod]
     public void Glyphs_HaveTheirTextIfSomebodyAsks()
     {
         var options = new TextLayoutOptions { IncludeTextInGlyphs = true };
