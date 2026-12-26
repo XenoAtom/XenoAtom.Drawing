@@ -410,7 +410,8 @@ public readonly struct ShapedText : IEquatable<ShapedText>
         {
             CopyPlaces(origin, glyphs, positions);
         }
-        var rotations = IsVertical ? new GlyphRotation[count] : [];
+        using var rotationBuffer = IsVertical ? new PooledBuffer<GlyphRotation>(count) : default;
+        var rotations = rotationBuffer.Span;
         if (IsVertical)
         {
             CopyRotations(rotations);
