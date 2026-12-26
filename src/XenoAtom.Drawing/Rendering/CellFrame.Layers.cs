@@ -49,7 +49,10 @@ internal sealed partial class CellFrame
     /// <summary>Gets how many layers are in each other.</summary>
     public int LayerDepth { get; private set; }
 
-    /// <summary>Gets a bit for each depth in which a layer has samples, from the lowest one on for the layers in no other.</summary>
+    /// <summary>
+    /// Gets a bit for each depth in which a layer can have samples, from the lowest one on for the layers in no other. A cell leaves out a layer that
+    /// changes nothing there, so what is in it can also be less deep.
+    /// </summary>
     public ulong SeamlessLevels { get; private set; }
 
     /// <summary>Gets whether something changes what is below it without a layer.</summary>
@@ -121,7 +124,7 @@ internal sealed partial class CellFrame
 
             // Also if it is empty: its mode can still change what is below it.
             LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
-            SeamlessLevels |= isSeamless ? 1UL << _layerCount : 0;
+            SeamlessLevels |= isSeamless ? (2UL << _layerCount) - 1 : 0;
         }
         var hasSlowChanges = (content.Effects & PictureEffects.HasSlowChanges) != 0;
         if (!pixels.IsEmpty)
