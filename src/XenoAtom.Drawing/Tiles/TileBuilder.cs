@@ -68,6 +68,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     // The parts of the outline that are in one tile without leaving it.
     private UnsafeList<TileRun> _runs = new(64);
     private UnsafeList<ulong> _edges = new(256);
+    private long _listSize;
 
     // Where the outline crosses the left side of a tile. It goes out of the tile at the negative ones.
     private UnsafeList<int> _heights = new();
@@ -513,9 +514,18 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
                 AddSpan(result, column, row, _columns - column);
             }
         }
+        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<TileRun>() * _runs.Count + (long)sizeof(ulong) * _edges.Count);
         _runs.Clear();
         _edges.Clear();
         return !_isTooLarge;
+    }
+
+    /// <summary>Gets about how many bytes the lists have needed for the largest shape since the last call.</summary>
+    public long TakeListSize()
+    {
+        var size = _listSize;
+        _listSize = 0;
+        return size;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // Large, but with one caller, a loop over the tiles

@@ -143,27 +143,38 @@ public sealed partial class LongRunTests
 
         void Draw(in RenderOptions options)
         {
+            Render(options);
+            device.Device.Submit(target.Commands).Wait();
+        }
+
+        void Render(in RenderOptions options)
+        {
             var commands = target.Commands;
             commands.Begin(CommandBufferBeginFlags.OneTime);
             renderer.Render(commands, target.Framebuffer, recorder, options);
             commands.End();
-            device.Device.Submit(commands).Wait();
         }
 
         // Frames of the same objects at other places. Which thread does what is different in each frame, so the lists need some time until they are
-        // large enough, and the rest of the process allocates a little from time to time.
+        // large enough. While the renderer works, all threads count, because others help it until Render returns. While the GPU draws, only this
+        // thread counts: the test host looks every 100 ms whether the process that started it has ended, which allocates 248 bytes, and four frames
+        // of a software driver take longer than that.
         void CheckAllocations()
         {
             var least = long.MaxValue;
             for (var i = 0; i < 100 && least > 0; i++)
             {
-                var start = GC.GetTotalAllocatedBytes(precise: true);
+                var startOfThisThread = GC.GetAllocatedBytesForCurrentThread();
+                var ofAllThreads = 0L;
                 for (var j = 0; j < 4; j++)
                 {
+                    var start = GC.GetTotalAllocatedBytes(precise: true);
                     Record();
-                    Draw(options with { Transform = options.Transform * Matrix3x2F64.CreateTranslation(j, 0) });
+                    Render(options with { Transform = options.Transform * Matrix3x2F64.CreateTranslation(j, 0) });
+                    ofAllThreads += GC.GetTotalAllocatedBytes(precise: true) - start;
+                    device.Device.Submit(target.Commands).Wait();
                 }
-                least = Math.Min(least, GC.GetTotalAllocatedBytes(precise: true) - start);
+                least = Math.Min(least, Math.Max(ofAllThreads, GC.GetAllocatedBytesForCurrentThread() - startOfThisThread));
             }
             Assert.AreEqual(0, least, $"Window {index}");
         }
