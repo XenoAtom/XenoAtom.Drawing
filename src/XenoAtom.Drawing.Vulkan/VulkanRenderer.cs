@@ -318,6 +318,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _images.Clear();
         }
         _images.BeginFrame();
+        ImageStore.DisposeOldPages(_images); // Also if this frame fails: the application waits for the memory of its textures
         MakeRoomForEdges();
         MakeRoomInAtlas();
         Build(content, options.Transform, hasDepth: maxDraws > 0);

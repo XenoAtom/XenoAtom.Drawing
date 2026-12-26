@@ -53,7 +53,14 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
 
             var count = 1;
-            if (page.Texture is null && !TryCreateTexture(page))
+            if (page.OpaqueView is { } description)
+            {
+                if (!TryCreateView(page, description))
+                {
+                    cache.Fail(page);
+                }
+            }
+            else if (page.Texture is null && !TryCreateTexture(page))
             {
                 cache.Fail(page);
             }
@@ -83,7 +90,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
     }
 
-    /// <summary>Disposes the textures of the pages that have left.</summary>
+    /// <summary>Disposes the textures and views of the pages that have left.</summary>
     public static void DisposeOldPages(ImageCache cache)
     {
         foreach (var page in cache.OldPages)
@@ -94,6 +101,8 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
             page.Textures.Clear();
             page.Texture = null;
+            page.View?.Dispose();
+            page.View = null;
         }
         cache.OldPages.Clear();
     }
@@ -232,6 +241,19 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
             texture = null;
+            return false;
+        }
+    }
+
+    private bool TryCreateView(ImagePage page, in TextureViewDescription description)
+    {
+        try
+        {
+            page.View = _device.CreateTextureView(description);
+            return true;
+        }
+        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+        {
             return false;
         }
     }
