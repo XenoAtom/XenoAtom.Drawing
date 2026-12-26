@@ -379,14 +379,14 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <inheritdoc />
     public Size32 GetSize(PictureImage image) => Reduce(image.PixelSize, Math.Min(MaxPictureSize, _maxTextureSize));
 
-    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info)
+    bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info, long turn)
     {
         var (state, isLive, size) = (default(PictureImageState), image.Picture.HasLiveImages, GetSize(image));
         if (_indices.TryGetValue(image.Id, out var index))
         {
             ref var old = ref this[index];
             state = old.State!;
-            state.Update(image, size, _options, _slots!, canBeKept: !info.HasTexture);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
             var isInPlace = old.Page is { } page && page.IsDrawnByFrames == info.HasTexture && (state.HasPixels || !page.IsShared || !old.IsDrawn);
             if (isInPlace)
             {
@@ -407,8 +407,8 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         else
         {
-            state = new();
-            state.Update(image, size, _options, _slots!, canBeKept: !info.HasTexture);
+            state = new(drawsFallbacks: false);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
         }
         var next = Create(image, size, isFloat: true, isLive, info.HasTexture);
         next.State = state;

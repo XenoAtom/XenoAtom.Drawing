@@ -21,7 +21,10 @@ internal interface IPictureImagePixels
     Size32 GetSize(PictureImage image);
 
     /// <summary>Says that the frame needs an image, once for each of them. Gets whether its pixels are there, and are still the right ones.</summary>
-    bool HasPixels(PictureImage image, PictureImageInfo info);
+    /// <param name="image">The image.</param>
+    /// <param name="info">What the frame knows of it.</param>
+    /// <param name="turn">A number that the frames have in common which one thread draws in a row.</param>
+    bool HasPixels(PictureImage image, PictureImageInfo info, long turn);
 
     /// <summary>Says that an image is not drawn, although the frame needs it.</summary>
     void LeaveOut(PictureImage image, RenderLimitKinds reason);
@@ -37,7 +40,11 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
     private static readonly Comparison<PictureImageStep> s_comparison = static (left, right)
         => left.HasTexture != right.HasTexture ? left.HasTexture.CompareTo(right.HasTexture) : left.Level != right.Level ? left.Level.CompareTo(right.Level) : left.Order.CompareTo(right.Order);
 
+    private static long s_lastTurn;
+
     private readonly LiveImageFinder _finder = new();
+    private Thread? _thread; // Not its number, which a new thread can get when this one is gone
+    private long _turn;
 
     // The level of each image that the frame needs, or 0 if there is nothing to draw.
     private UnsafeDictionary<long, int> _levels = new();
@@ -60,6 +67,10 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
     public void Find(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, FrameSlots slots, IPictureImagePixels pixels)
     {
         (_slots, _pixels, _visitsLeft, _highestLevel) = (slots, pixels, VisibleImageFinder.MaxVisits, 0);
+        if (_thread != Thread.CurrentThread)
+        {
+            (_thread, _turn) = (Thread.CurrentThread, Interlocked.Increment(ref s_lastTurn));
+        }
         for (var i = 0; i < area.Count; i++)
         {
             Search(content, matrix, area[i]); // Not the rectangle around all of them, because between two there can be other images
@@ -127,7 +138,7 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
     {
         _levels.Add(image.Id, 0);
         var info = _slots!.GetInfo(image);
-        if (info.IsCyclic || _pixels!.HasPixels(image, info))
+        if (info.IsCyclic || _pixels!.HasPixels(image, info, _turn))
         {
             return 0;
         }

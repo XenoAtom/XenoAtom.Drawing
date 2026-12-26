@@ -270,6 +270,73 @@ public sealed class KeptPictureImageTests
         void DrawPattern(PictureRecorder recorder) => recorder.FillRect(s_all, new ImagePattern(slot));
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void APatternWithoutAllPixels_HasNoChanges(PainterKind kind)
+    {
+        // As long as a pattern draws nothing, nobody reads its bitmap, which this thread still writes, and a change of it is not a reason to draw something.
+        var bitmap = CreateBitmap(Colors.Black);
+        var slot = new ImageSlot(s_size);
+        var shown = Record(recorder => recorder.DrawImage(new PictureImage(Record(inner => inner.FillRect(s_all, new ImagePattern(slot))), s_all, s_size), s_all));
+        var history = new RedrawHistory();
+        using var painter = new TestPainter(kind, Length, Length);
+        for (var round = 0; round < 3; round++)
+        {
+            slot.SetContent(bitmap, new(0, 0, 8, Length));
+            for (var i = 0; i < 3; i++)
+            {
+                Fill(bitmap, i % 2 == 0 ? Colors.Red : Colors.Blue);
+                using (bitmap.LockWrite())
+                {
+                    history.Update(shown, s_options);
+                    Assert.AreEqual(i > 0, history.GetArea(s_size, 1).IsEmpty, $"Frame {i}");
+                    var pixels = painter.Draw(recorder => recorder.Draw(shown), s_options);
+                    Assert.AreEqual(Vector4.One, pixels[0]);
+                    history.EndFrame();
+                }
+                Assert.AreEqual(i == 0 ? 1 : 0, painter.Renderer?.PictureDraws ?? (i == 0 ? 1 : 0), $"Frame {i}");
+            }
+
+            slot.SetContent(bitmap);
+            history.Update(shown, s_options);
+            Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
+            Assert.AreEqual(new Vector4(1, 0, 0, 1), DrawAndCheck(painter, recorder => recorder.Draw(shown), s_options)[0]);
+            history.EndFrame();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ASlotInAPatternAndInAnImage_IsReadForTheImage(PainterKind kind)
+    {
+        // With a part of the pixels, the pattern draws nothing, but the image does.
+        var bitmap = CreateBitmap(Colors.Black);
+        var slot = new ImageSlot(s_size);
+        var image = new PictureImage(Record(recorder =>
+        {
+            recorder.FillRect(new(0, 0, 4, Length), new ImagePattern(slot));
+            recorder.DrawImage(slot, new(4, 0, 12, Length));
+            recorder.FillRect(new(12, 0, Length, Length), new ImagePattern(slot));
+        }), s_all, s_size);
+        using var painter = new TestPainter(kind, Length, Length);
+        var colors = new[] { Colors.Red, Colors.Blue, Colors.Teal };
+        for (var i = 0; i < 12; i++)
+        {
+            if (i % 3 == 0)
+            {
+                slot.SetContent(bitmap, i % 2 == 0 ? new(0, 0, 8, Length) : new(0, 0, Length, Length));
+            }
+            Fill(bitmap, colors[i % 3]);
+            var pixels = DrawAndCheck(painter, recorder => recorder.DrawImage(image, s_all), s_options);
+            var isWhole = i / 3 % 2 == 1;
+            Assert.AreEqual(!isWhole, pixels[1] == Vector4.One);
+            Assert.AreEqual(!isWhole, pixels[14] == Vector4.One);
+            Assert.AreNotEqual(Vector4.One, pixels[5]);
+        }
+    }
+
     // Draws a frame, and compares it with the first one of a new renderer.
     private static Vector4[] DrawAndCheck(TestPainter painter, Action<PictureRecorder> draw, RenderOptions options)
     {

@@ -680,7 +680,8 @@ public sealed class ImageDrawingTests
         return isByte ? bitmap : bitmap.ConvertTo(format);
     }
 
-    private sealed class GpuOnlyImage(Size32 size, Bitmap? fallback) : ImageSource
+    /// <summary>An image that a renderer without a GPU cannot read. It says that its pixels change in each frame.</summary>
+    internal sealed class GpuOnlyImage(Size32 size, Bitmap? fallback) : ImageSource
     {
         public override Size32 Size => size;
 
@@ -689,5 +690,7 @@ public sealed class ImageDrawingTests
         internal override ImageColors Colors => ImageColors.Extended;
 
         internal override Bitmap? FallbackBitmap => fallback;
+
+        internal override bool CanBeKept => false;
     }
 }
