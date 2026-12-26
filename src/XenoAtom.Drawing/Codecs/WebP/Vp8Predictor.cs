@@ -102,7 +102,7 @@ internal static class Vp8Predictor
                 break;
 
             default:
-                var pixels = Vector128.WidenLower(Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref above)).AsByte()).AsInt16();
+                var pixels = Vector128.WidenLower(Vector128Helper.Load8Bytes(ref above)).AsInt16();
                 var differences = pixels - Vector128.Create((short)Unsafe.Subtract(ref above, 1));
                 for (var y = 0; y < 8; y += 2)
                 {

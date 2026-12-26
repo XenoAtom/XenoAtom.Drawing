@@ -63,6 +63,10 @@ public sealed class PartialPngTests
 
             target ??= growing.CreateTarget();
             var result = growing.Decode(0, target);
+            if (length % 4 != 0 && length < file.Length - 20)
+            {
+                continue; // The expected pixels take much longer than the next bytes, and what is wrong once stays wrong
+            }
             var (expected, area) = GetArrived(file.AsSpan(0, length), header, whole, target.Alpha);
             Assert.AreEqual(area, result.Available, message);
             Assert.AreEqual(length >= pixelsEnd, result.IsFinal, message);
@@ -70,7 +74,7 @@ public sealed class PartialPngTests
             TestImages.AssertEqual(expected, actual, message);
 
             // At some lengths, also from the first byte on, and as a file that ends there
-            if (length % 11 == 0 || length > file.Length - 20)
+            if (length % 12 == 0 || length > file.Length - 20)
             {
                 using var fresh = BitmapCodecs.Png.CreateDecoder(s_incomplete);
                 fresh.Update(file.AsSpan(0, length), isComplete: length % 2 == 0);

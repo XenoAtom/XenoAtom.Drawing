@@ -212,11 +212,11 @@ internal static class Vp8LPredictor
     // Left + above - corner
     private static void AddGradient(ref uint row, ref uint above, int count)
     {
-        var left = Widen(Unsafe.Subtract(ref row, 1));
-        var corner = Widen(Unsafe.Subtract(ref above, 1));
+        var left = Widen(ref Unsafe.Subtract(ref row, 1));
+        var corner = Widen(ref Unsafe.Subtract(ref above, 1));
         for (var i = 0; i < count; i++)
         {
-            var top = Widen(Unsafe.Add(ref above, i));
+            var top = Widen(ref Unsafe.Add(ref above, i));
             left = Finish(ref Unsafe.Add(ref row, i), left + top - corner);
             corner = top;
         }
@@ -225,11 +225,11 @@ internal static class Vp8LPredictor
     // The average of left and above, and half of how much it differs from the corner
     private static void AddHalfGradient(ref uint row, ref uint above, int count)
     {
-        var left = Widen(Unsafe.Subtract(ref row, 1));
-        var corner = Widen(Unsafe.Subtract(ref above, 1));
+        var left = Widen(ref Unsafe.Subtract(ref row, 1));
+        var corner = Widen(ref Unsafe.Subtract(ref above, 1));
         for (var i = 0; i < count; i++)
         {
-            var top = Widen(Unsafe.Add(ref above, i));
+            var top = Widen(ref Unsafe.Add(ref above, i));
             var average = (left + top) >>> 1;
             var difference = average - corner;
 
@@ -240,14 +240,17 @@ internal static class Vp8LPredictor
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<short> Widen(uint pixel) => Vector128.WidenLower(Vector128.CreateScalarUnsafe(pixel).AsByte()).AsInt16();
+    private static Vector128<short> Widen(ref uint pixel) => Vector128.WidenLower(Load(ref pixel)).AsInt16();
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<byte> Load(ref uint pixel) => Vector128Helper.Load4Bytes(ref Unsafe.As<uint, byte>(ref pixel));
 
     // Limits a prediction, adds it to a pixel, and gives the result with 16 bits for each component.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<short> Finish(ref uint pixel, Vector128<short> prediction)
     {
         var limited = Vector128Helper.NarrowToBytes(prediction, prediction);
-        var result = limited + Vector128.CreateScalarUnsafe(pixel).AsByte();
+        var result = limited + Load(ref pixel);
         pixel = result.AsUInt32().ToScalar();
         return Vector128.WidenLower(result).AsInt16();
     }

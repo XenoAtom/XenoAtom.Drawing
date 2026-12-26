@@ -157,7 +157,7 @@ internal static class Vp8LoopFilter
             var (b2, b3) = (Vector128Helper.ZipLower(a1, a3), Vector128Helper.ZipUpper(a1, a3));
             return (Vector128Helper.ZipLower(b0, b2).AsUInt64(), Vector128Helper.ZipUpper(b0, b2).AsUInt64(), Vector128Helper.ZipLower(b1, b3).AsUInt64(), Vector128Helper.ZipUpper(b1, b3).AsUInt64());
 
-            static Vector128<byte> LoadRow(ref byte pixels, int offset) => Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref pixels, offset))).AsByte();
+            static Vector128<byte> LoadRow(ref byte pixels, int offset) => Vector128Helper.Load8Bytes(ref Unsafe.Add(ref pixels, offset));
         }
 
         /// <summary>Writes all columns.</summary>

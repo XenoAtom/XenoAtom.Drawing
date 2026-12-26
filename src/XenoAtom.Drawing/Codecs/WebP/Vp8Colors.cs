@@ -16,6 +16,8 @@ internal static class Vp8Colors
     // How many pixels are done at once. The rows have to be valid until the next multiple of it.
     public const int BlockWidth = 16;
 
+    private const int FractionBits = 6;
+
     /// <summary>Converts a row.</summary>
     /// <param name="y">The brightness of the pixels.</param>
     /// <param name="nearU">The first difference in the nearest row. The sample i is at i + 1, and one before the first and after the last repeats them.</param>
@@ -77,9 +79,9 @@ internal static class Vp8Colors
         // Two pixels beside each other have the same position in the two vectors of the differences.
         var (r0, g0, b0) = ToColors(Vector128.WidenLower(brightness), Vector128Helper.ZipLower(evenU, oddU), Vector128Helper.ZipLower(evenV, oddV));
         var (r1, g1, b1) = ToColors(Vector128.WidenUpper(brightness), Vector128Helper.ZipUpper(evenU, oddU), Vector128Helper.ZipUpper(evenV, oddV));
-        var red = Vector128Helper.NarrowToBytes(r0, r1);
-        var green = Vector128Helper.NarrowToBytes(g0, g1);
-        var blue = Vector128Helper.NarrowToBytes(b0, b1);
+        var red = Vector128Helper.NarrowToBytes(r0, r1, FractionBits);
+        var green = Vector128Helper.NarrowToBytes(g0, g1, FractionBits);
+        var blue = Vector128Helper.NarrowToBytes(b0, b1, FractionBits);
         var (redGreen0, redGreen1) = (Vector128Helper.ZipLower(red, green).AsUInt16(), Vector128Helper.ZipUpper(red, green).AsUInt16());
         var (blueAlpha0, blueAlpha1) = (Vector128Helper.ZipLower(blue, alpha).AsUInt16(), Vector128Helper.ZipUpper(blue, alpha).AsUInt16());
         Vector128Helper.ZipLower(redGreen0, blueAlpha0).AsByte().StoreUnsafe(ref target);
@@ -93,35 +95,26 @@ internal static class Vp8Colors
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static (Vector128<ushort> Even, Vector128<ushort> Odd) Enlarge(ref byte near, ref byte far, int index)
     {
-        var before = Sum(ref near, ref far, index);
-        var center = Sum(ref near, ref far, index + 1);
-        var after = Sum(ref near, ref far, index + 2);
-        center = center + center + center + Vector128.Create((ushort)8);
+        near = ref Unsafe.Add(ref near, index);
+        far = ref Unsafe.Add(ref far, index);
+        var before = Mix(ref near, ref far, 0, 3, 1);
+        var center = Mix(ref near, ref far, 1, 9, 3) + Vector128.Create((ushort)8);
+        var after = Mix(ref near, ref far, 2, 3, 1);
         return ((center + before) >>> 4, (center + after) >>> 4);
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector128<ushort> Sum(ref byte near, ref byte far, int index)
-        {
-            var value = Load8(ref near, index);
-            return value + value + value + Load8(ref far, index);
-        }
-
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector128<ushort> Load8(ref byte samples, int index) => Vector128.WidenLower(Vector128.CreateScalarUnsafe(Unsafe.ReadUnaligned<ulong>(ref Unsafe.Add(ref samples, index))).AsByte());
+        static Vector128<ushort> Mix(ref byte near, ref byte far, int offset, byte nearFactor, byte farFactor)
+            => Vector128Helper.MultiplyAddLower(Vector128Helper.Load8Bytes(ref Unsafe.Add(ref near, offset)), Vector128Helper.Load8Bytes(ref Unsafe.Add(ref far, offset)), nearFactor, farFactor);
     }
 
-    // The formula of libwebp with 6 bits after the point. The numbers of blue are too large for a sign, so they are cut at 0 instead.
+    // The formula of libwebp. The results have FractionBits bits after the point. Those of blue are too large for a sign, so they are cut at 0 instead.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static (Vector128<short> Red, Vector128<short> Green, Vector128<short> Blue) ToColors(Vector128<ushort> y, Vector128<ushort> u, Vector128<ushort> v)
+    private static (Vector128<short> Red, Vector128<short> Green, Vector128<ushort> Blue) ToColors(Vector128<ushort> y, Vector128<ushort> u, Vector128<ushort> v)
     {
-        var brightness = Multiply(y, 19077);
-        var red = brightness + Multiply(v, 26149) - Vector128.Create((ushort)14234);
-        var green = brightness + Vector128.Create((ushort)8708) - Multiply(u, 6419) - Multiply(v, 13320);
-        var blue = Vector128.SubtractSaturate(brightness + Multiply(u, 33050), Vector128.Create((ushort)17685));
-        return (red.AsInt16() >> 6, green.AsInt16() >> 6, (blue >>> 6).AsInt16());
-
-        // value · factor / 256
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector128<ushort> Multiply(Vector128<ushort> value, ushort factor) => Vector128Helper.MultiplyHigh(value << 8, Vector128.Create(factor));
+        var brightness = Vector128Helper.MultiplyByte(y, 19077);
+        var red = brightness + Vector128Helper.MultiplyByte(v, 26149) - Vector128.Create((ushort)14234);
+        var green = brightness + Vector128.Create((ushort)8708) - Vector128Helper.MultiplyByte(u, 6419) - Vector128Helper.MultiplyByte(v, 13320);
+        var blue = Vector128.SubtractSaturate(brightness + Vector128Helper.MultiplyByte(u, 33050), Vector128.Create((ushort)17685));
+        return (red.AsInt16(), green.AsInt16(), blue);
     }
 }

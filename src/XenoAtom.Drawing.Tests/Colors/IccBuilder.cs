@@ -102,8 +102,10 @@ internal static class IccBuilder
         Add(12, outputs.SelectMany(Pad));
         Add(16, matrix?.SelectMany(Fixed));
         Add(20, middle?.SelectMany(Pad));
-        Add(24, pointCounts is null ? null : [.. pointCounts.Select(count => (byte)count), .. new byte[16 - pointCounts.Length], (byte)(bits / 8), 0, 0, 0, .. Numbers(bits, grid!)]);
         Add(28, inputs?.SelectMany(Pad));
+
+        // Any order is right. With the grid at the end, a table that is cut has too few points.
+        Add(24, pointCounts is null ? null : [.. pointCounts.Select(count => (byte)count), .. new byte[16 - pointCounts.Length], (byte)(bits / 8), 0, 0, 0, .. Numbers(bits, grid!)]);
         return [.. result];
 
         void Add(int position, IEnumerable<byte>? part)
