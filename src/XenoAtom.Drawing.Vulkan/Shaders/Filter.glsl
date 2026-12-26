@@ -1,4 +1,5 @@
 // Reads a finished layer that has a filter. Paint.glsl includes this file after Image.glsl. The structure is the one of GpuFilter.cs.
+#include "Rounding.glsl"
 
 // What the last step does with the colors.
 const uint FilterMatrix = 1;
@@ -97,5 +98,11 @@ vec4 GetColorOfFilter(Filter layer)
         color = vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);
         stop += 4;
     }
-    return (layer.Count & FilterOneColor) != 0 ? Stops[stop].Color * color.a : color;
+    if ((layer.Count & FilterOneColor) != 0)
+    {
+        color = Stops[stop].Color * color.a;
+    }
+
+    // Another backdrop can read it again. In the last target, the pattern needs all bits.
+    return ((layer.Flags >> 16) & (TargetDithered8 | TargetDithered10)) == 0 ? RoundTo16Bits(color) : color;
 }

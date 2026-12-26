@@ -1,3 +1,6 @@
+#ifndef ROUNDING
+#define ROUNDING
+
 // What a texture with 8 bits stores. Vulkan lets a device take either of the two nearest numbers, so it gets numbers that need no rounding.
 vec4 RoundTo8Bits(vec4 numbers)
 {
@@ -16,3 +19,5 @@ vec4 RoundTo16Bits(vec4 numbers)
 {
     return uintBitsToFloat((floatBitsToUint(numbers) + 0x1000u) & 0xFFFFE000u);
 }
+
+#endif
