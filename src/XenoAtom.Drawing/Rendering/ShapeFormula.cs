@@ -17,10 +17,14 @@ internal struct ShapeFormula
 
     // The sine of the smallest angle between the two axes. The formula is exact for a straight side, but not next to a corner, and the error grows if a matrix
     // makes this corner sharper: up to 0.02 of a pixel at 90°, 0.10 at 60°, 0.18 at 30° and 0.24 at 10°. A path has no such error, but loses up to 0.12 where it
-    // is a curve. So corners with a small radius need 60°, and rounder ones 30°.
-    private const double MinSine = 0.5;
-    private const double MinSineOfSharpCorner = 0.866;
-    private const double MinRadius = 1.5;
+    // is a curve. So corners with a small radius need 60°, and rounder ones 30°. The limits are a little lower than these usual angles, and than a usual radius:
+    // a rounding error must not decide whether such a shape is a path.
+    private const double MinSine = 0.499;
+    private const double MinSineOfSharpCorner = 0.865;
+    private const double MinRadius = 1.499;
+
+    // What is farther away than this cannot touch a pixel of a target or of a layer.
+    private const double MaxDistance = MaxSize * 4;
 
     // Numbers that should be the same can differ by the rounding of a rectangle, such as the radius of a circle and half the size of its bounds.
     private const double Tolerance = 1e-6;
@@ -118,7 +122,7 @@ internal struct ShapeFormula
         {
             return false;
         }
-        if (Math.Abs(determinant) < MinSineOfSharpCorner * scale && !IsRoundEnough(radii, inset, Math.Abs(determinant) / scale, scaleX, scaleY))
+        if (Math.Abs(determinant) < MinSineOfSharpCorner * scale && !IsRoundEnough(radii, inset < Math.Min(halfSize.Width, halfSize.Height) ? inset : 0, Math.Abs(determinant) / scale, scaleX, scaleY))
         {
             return false;
         }
@@ -132,7 +136,7 @@ internal struct ShapeFormula
         }
 
         var position = matrix.Transform(center);
-        if (!(Math.Abs(position.X) <= MaxSize * 2 && Math.Abs(position.Y) <= MaxSize * 2))
+        if (!(Math.Abs(position.X) <= MaxDistance && Math.Abs(position.Y) <= MaxDistance))
         {
             return false;
         }
@@ -178,7 +182,7 @@ internal struct ShapeFormula
         return true;
     }
 
-    // Whether the formula is good enough for a slanted shape. Few shapes are slanted, so this stays out of the way of the others.
+    // Whether the formula is good enough for a slanted shape, with the corners of its hole. Few shapes are slanted, so this stays out of the way of the others.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static bool IsRoundEnough(in Radii radii, double inset, double sine, double scaleX, double scaleY)
         => sine >= MinSine && !radii.HasSmaller(inset * scaleX + MinRadius, inset * scaleY + MinRadius, scaleX, scaleY);

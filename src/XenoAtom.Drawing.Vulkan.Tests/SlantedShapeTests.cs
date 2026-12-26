@@ -203,6 +203,166 @@ public sealed class SlantedShapeTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AShapeBesideTheBoundsOfItsPicture_IsDrawn(PainterKind kind)
+    {
+        // The clip and the shadow have little in common, and a pixel that touches both is far to the left of it. Neither the end of the target nor the bounds of
+        // a picture may leave it out.
+        const int x = 42, y = 30;
+        foreach (var width in (ReadOnlySpan<int>)[49, 48, 46])
+        {
+            using var painter = new TestPainter(kind, width, 64);
+            var alpha = painter.Draw(Record(isWider: true, isNested: false))[y * width + x].W;
+            Assert.IsGreaterThan(0.05f, alpha);
+            Assert.AreEqual(alpha, painter.Draw(Record(isWider: false, isNested: false))[y * width + x].W, $"{width} pixels wide");
+            Assert.AreEqual(alpha, painter.Draw(Record(isWider: false, isNested: true))[y * width + x].W, $"{width} pixels wide, in another picture");
+            Assert.AreEqual(alpha, painter.Draw(Record(isWider: false, isNested: true), new() { Background = default(Color), Area = new Rect32(40, 30, 44, 31) })[y * width + x].W,
+                $"{width} pixels wide, in another picture and in an area");
+        }
+        Assert.IsTrue(RedrawRenderingTests.Contains(GetChanges(new(), Record(isWider: false, isNested: true)), x, y));
+
+        static PictureRecorder Record(bool isWider, bool isNested)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Clip(new RectF64(-100, 0, 100, 10)))
+            {
+                recorder.DrawShadow(new RectF64(0, -1, 20, 2), new Shadow { Color = Colors.White, Blur = 0.02 });
+            }
+            if (isWider)
+            {
+                recorder.FillRect(new(-30, 3, -29, 4), Colors.Red);
+            }
+            recorder.Draw(recorder.Finish(), new(1, 0, 50, 1, 50, 30.4));
+            if (isNested)
+            {
+                recorder.Draw(recorder.Finish());
+            }
+            return recorder;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ARoundingError_DoesNotDecideHowAShapeIsDrawn(PainterKind kind)
+    {
+        // A layer with one shape gives it its matrix, and one with two does not. So the numbers of the same shape differ in their last bits, and with a usual angle
+        // or radius, these must not make a path of it.
+        const int size = 64;
+        var turn = Matrix3x2F64.CreateRotation(Math.PI / 4);
+        using var painter = new TestPainter(kind, size, size);
+        Check("30 degrees", 3, new(1, 0, Math.Sqrt(3), 1, 0, 0), turn);
+        Check("60 degrees", 0, new(1, 0, 0.5, Math.Sqrt(0.75), 0, 0), Matrix3x2F64.CreateScale(1.4));
+        Check("A radius of 1.5 pixels", 1, new(1.5, 0, 1.5, 1.5, 0, 0), Matrix3x2F64.CreateScale(1.4));
+
+        void Check(string name, double radius, Matrix3x2F64 own, Matrix3x2F64 layer)
+        {
+            Assert.IsTrue(layer.TryInvert(out var inverse));
+            var options = new RenderOptions { Background = default(Color), Transform = inverse * Matrix3x2F64.CreateTranslation(32.3, 32.5) };
+            Vector4[] alone = painter.Draw(Record(isAlone: true), options), beside = painter.Draw(Record(isAlone: false), options);
+            for (var i = 0; i < alone.Length; i++)
+            {
+                Assert.AreEqual(alone[i].W, beside[i].W, 0.004f, $"{name}, pixel {i % size}, {i / size}");
+            }
+
+            PictureRecorder Record(bool isAlone)
+            {
+                var recorder = new PictureRecorder();
+                using var scope = recorder.Layer(default, layer);
+                recorder.FillRoundedRect(new(new(-9, -7, 9, 7), radius), Colors.White, own);
+                if (!isAlone)
+                {
+                    recorder.FillRect(new(100, 100, 101, 101), Colors.Red);
+                }
+                return recorder;
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AStrokeWithoutAHole_IsAFilledShape(PainterKind kind)
+    {
+        const int size = 48;
+        using var painter = new TestPainter(kind, size, size);
+        var matrix = new Matrix3x2F64(1, 0, 0.6, 0.8, 24.3, 24.5);
+        var stroke = painter.Draw(r => r.StrokeEllipse(new(-4, -4, 4, 4), new Stroke(8), Colors.White, matrix));
+        var fill = painter.Draw(r => r.FillEllipse(new(-8, -8, 8, 8), Colors.White, matrix));
+        for (var i = 0; i < fill.Length; i++)
+        {
+            Assert.AreEqual(fill[i].W, stroke[i].W, 0.004f, $"Pixel {i % size}, {i / size}");
+        }
+    }
+
+    [TestMethod]
+    public void AngleAndCorners_DecideInBothRenderersWhetherAShapeIsAPath()
+    {
+        var view = new Rect32(0, 0, 96, 96);
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, false, false, 0, default);
+        var (cpu, gpu, recorder) = (new CellFrame(CellLimits.Default), new FrameBuilder(new TileCache(new())), new PictureRecorder());
+        var rect = new RectF64(-10, -8, 10, 8);
+        foreach (var sign in (ReadOnlySpan<int>)[-1, 1])
+        {
+            foreach (var degrees in (ReadOnlySpan<int>)[29, 31, 45, 59, 61, 90])
+            {
+                var (y, x) = Math.SinCos(double.DegreesToRadians(degrees));
+                var matrix = new Matrix3x2F64(sign, 0, x, y, 48, 48);
+                bool sharp = degrees > 60, round = degrees > 30;
+                Check("a rectangle", r => r.FillRect(rect, Colors.White, matrix), sharp);
+                Check("one sharp corner", r => r.FillRoundedRect(new(rect, 5, 5, 0, 5), Colors.White, matrix), sharp);
+                Check("a small corner at the bottom", r => r.FillRoundedRect(new(rect, 5, 5, 5, 1.4), Colors.White, matrix), sharp);
+                Check("a small corner at the top", r => r.FillRoundedRect(new(rect, 5, 1, 5, 5), Colors.White, matrix), sharp);
+                Check("one small radius", r => r.FillRoundedRect(new(rect, new SizeF64(2, 1)), Colors.White, matrix), sharp);
+                Check("round corners", r => r.FillRoundedRect(new(rect, 1.6), Colors.White, matrix), round);
+                Check("an outline that is sharp inside", r => r.StrokeRoundedRect(new(rect, 2.4), new Stroke(2), Colors.White, matrix), sharp);
+                Check("an outline that is round inside", r => r.StrokeRoundedRect(new(rect, 2.6), new Stroke(2), Colors.White, matrix), round);
+                Check("an outline without a hole", r => r.StrokeRoundedRect(new(rect, 2.4), new Stroke(16), Colors.White, matrix), round);
+                Check("an ellipse", r => r.FillEllipse(rect, Colors.White, matrix), round);
+                Check("a line", r => r.StrokeLine(new(-10, 0), new(10, 0), new Stroke(4), Colors.White, matrix), sharp);
+                Check("a line with round ends", r => r.StrokeLine(new(-10, 0), new(10, 0), new Stroke(4) { Cap = LineCap.Round }, Colors.White, matrix), round);
+
+                void Check(string name, Action<PictureRecorder> draw, bool isFormula)
+                {
+                    recorder.Clear();
+                    draw(recorder);
+                    cpu.Clear();
+                    Assert.IsTrue(cpu.TryBuild(recorder.Content, options, view, false));
+                    gpu.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: true);
+                    Assert.AreEqual(isFormula ? 1 : 0, cpu.Shapes.Count, $"{name}, {degrees} degrees, without a GPU");
+                    Assert.AreEqual(isFormula ? 1 : 0, gpu.Shapes.Count, $"{name}, {degrees} degrees, with a GPU");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AShapeWithAFarMiddle_IsTheSameInAnArea(PainterKind kind)
+    {
+        // The page of an area starts somewhere else, so the middle of the shape is nearer in it.
+        const int width = 1536, height = 48;
+        using var painter = new TestPainter(kind, width, height);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(0.75f))
+        {
+            recorder.FillRoundedRect(new(new(-16380, -16380, 16380, 16380), 3), Colors.White, Matrix3x2F64.CreateRotation(-16 * Math.PI / 180) * Matrix3x2F64.CreateTranslation(32769, 24.25));
+            recorder.FillRect(new(0, 0, 2, 2), Colors.Red);
+        }
+        var area = new Rect32(1250, 0, 1400, height);
+        Vector4[] whole = painter.Draw(recorder), part = painter.Draw(recorder, new() { Background = default(Color), Area = area });
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            for (var x = area.Left; x < area.Right; x++)
+            {
+                Assert.AreEqual(whole[y * width + x].W, part[y * width + x].W, 0.004f, $"Pixel {x}, {y}");
+            }
+        }
+    }
+
     private static PixelArea GetChanges(PictureRecorder before, PictureRecorder after)
     {
         var history = new RedrawHistory();

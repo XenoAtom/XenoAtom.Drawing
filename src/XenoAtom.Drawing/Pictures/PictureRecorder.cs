@@ -527,8 +527,10 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(picture);
         _effects |= picture.Depth < Picture.MaxDepth ? picture.Effects & PictureEffects.LacksPicture : PictureEffects.LacksPicture;
+
+        // The outer bounds have the room of turned pixels as if a unit were a pixel. Drawn smaller, they have less of it.
         if (picture.Depth is > 0 and < Picture.MaxDepth
-            && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
+            && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), PictureContent.GetBoundsInPixels(picture.OuterBounds, transform)) || CanReachOut(picture.Effects, transform)))
         {
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);

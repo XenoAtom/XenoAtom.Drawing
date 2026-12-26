@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -464,9 +465,13 @@ internal readonly ref struct PictureContent
     /// A pixel that touches an edge of a shape and one of its clip shows a part of both. If the matrix turns the edges, such a pixel can be outside of what the
     /// shape and the clip have in common: the smaller the angle between the edges, the farther.
     /// </remarks>
-    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.IsAxisAligned ? bounds : AddRoomOfTurnedPixels(bounds, matrix);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static RectF64 AddRoomOfTurnedPixels(RectF64 bounds, in Matrix3x2F64 matrix)
     {
-        if (matrix.IsAxisAligned || bounds.IsEmpty || !matrix.TryInvert(out var inverse))
+        if (bounds.IsEmpty || !matrix.TryInvert(out var inverse))
         {
             return bounds;
         }

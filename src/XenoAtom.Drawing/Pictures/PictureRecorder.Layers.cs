@@ -230,7 +230,7 @@ public sealed partial class PictureRecorder
         var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
-            && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds));
+            && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), PictureContent.GetBoundsInPixels(outerBounds, open.Transform)); // As in Draw
         if (hasContent)
         {
             _effects |= style.OuterEffects;
