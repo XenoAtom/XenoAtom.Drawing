@@ -1,5 +1,5 @@
 #pragma warning disable IDE1006 // The names are the ones of the docs
-#pragma warning disable CS0649 // Nothing runs
+#pragma warning disable CS0649 // Nothing sets most of them
 using System.Diagnostics.CodeAnalysis;
 using XenoAtom.Drawing.Text;
 using XenoAtom.Drawing.Vulkan;
