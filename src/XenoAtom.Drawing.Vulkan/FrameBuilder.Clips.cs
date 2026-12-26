@@ -29,6 +29,7 @@ internal sealed partial class FrameBuilder
     private UnsafeList<TileClip> _tileClips = new();
     private int _clipsLeft;
     private int _looksLeft;
+    private bool _hasClipShapes; // Whether a clip has a formula that is not a rectangle
 
     /// <summary>Gets whether a clip of the frame has tiles. All others are formulas.</summary>
     public bool HasTileClips => _tileClips.Count > 0;
@@ -38,7 +39,7 @@ internal sealed partial class FrameBuilder
         _clips.Clear();
         _clipIndices.Clear();
         _tileClips.Clear();
-        (_clipsLeft, _looksLeft) = (_maxClips, MaxLooks);
+        (_clipsLeft, _looksLeft, _hasClipShapes) = (_maxClips, MaxLooks, false);
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
     }
 
@@ -145,6 +146,7 @@ internal sealed partial class FrameBuilder
             }
             shape.Next = clip.Shape;
             Shapes.Add(shape);
+            _hasClipShapes = true;
             (clip.Shape, clip.ShapeCount, clip.IsOwnShape, clip.Outer) = ((uint)Shapes.Count - 1, clip.ShapeCount + 1, true, parent);
         }
         return AddClip(clip);

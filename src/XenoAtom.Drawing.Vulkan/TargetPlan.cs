@@ -77,20 +77,14 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     /// <param name="format">The format of the target.</param>
     public static Vector4 Round(Vector4 color, PixelFormat format)
     {
+        if (GetSteps(format) is { } steps)
+        {
+            var isSrgb = GetKind(format) == Kind.Srgb;
+            color = Vector4.Round(Vector4.Clamp(isSrgb ? ToSrgb(color) : color, Vector4.Zero, Vector4.One) * steps) / steps;
+            return isSrgb ? Color.FromSrgbF32(color.X, color.Y, color.Z, color.W).ToLinear() : color;
+        }
         switch (format)
         {
-            case PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm:
-                return RoundSteps(color, new(255));
-            case PixelFormat.R10_G10_B10_A2_UNorm:
-                return RoundSteps(color, new(1023, 1023, 1023, 3));
-            case PixelFormat.R16_G16_B16_A16_UNorm:
-                return RoundSteps(color, new(65535));
-            case PixelFormat.R5_G6_B5_UNorm:
-                return RoundSteps(color, new(31, 63, 31, 1));
-            case PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb:
-                var (red, green, blue) = Color.FromLinear(color.X, color.Y, color.Z).ToSrgbF32();
-                var steps = RoundSteps(new(red, green, blue, color.W), new(255));
-                return Color.FromSrgbF32(steps.X, steps.Y, steps.Z, steps.W).ToLinear();
             case PixelFormat.R16_G16_B16_A16_Float:
                 // Larger numbers would be infinite, and everything transparent over them not a number.
                 var largest = new Vector4((float)Half.MaxValue);
@@ -102,8 +96,6 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
                 return color;
         }
 
-        static Vector4 RoundSteps(Vector4 value, Vector4 steps) => Vector4.Round(Vector4.Clamp(value, Vector4.Zero, Vector4.One) * steps) / steps;
-
         // A float with fewer digits, without a sign and with the exponents of Half.
         static float RoundSmallFloat(float value, int digits)
         {
@@ -113,6 +105,39 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             return MathF.Round(value / step) * step;
         }
     }
+
+    /// <summary>
+    /// Whether a target gets the same numbers for a color from the clear of a pass and from a shader, on each GPU. Vulkan lets a GPU round to either
+    /// neighbor, and it can do so differently for the two.
+    /// </summary>
+    /// <param name="color">The numbers of the color, multiplied by its alpha.</param>
+    /// <param name="format">The format of the target.</param>
+    public static bool IsRoundedAlike(Vector4 color, PixelFormat format)
+    {
+        if (GetSteps(format) is not { } steps)
+        {
+            return Round(color, format) == color; // Some GPUs cut the last bits off
+        }
+
+        // Colors in bytes are steps of a target with 8 bits. Between two steps, GPUs are not exact: an Apple M4 Pro makes 2 of 1.235 steps in the one way.
+        var places = (GetKind(format) == Kind.Srgb ? ToSrgb(color) : color) * steps;
+        return Vector4.LessThanAll(Vector4.Abs(places - Vector4.Round(places)), new(1f / 64));
+    }
+
+    private static Vector4 ToSrgb(Vector4 color)
+    {
+        var (red, green, blue) = Color.FromLinear(color.X, color.Y, color.Z).ToSrgbF32();
+        return new(red, green, blue, color.W);
+    }
+
+    // The largest number of each channel, or null for a format with floats.
+    private static Vector4? GetSteps(PixelFormat format) => format switch
+    {
+        PixelFormat.R10_G10_B10_A2_UNorm => new(1023, 1023, 1023, 3),
+        PixelFormat.R16_G16_B16_A16_UNorm => new(65535),
+        PixelFormat.R5_G6_B5_UNorm => new(31, 63, 31, 1),
+        _ => GetKind(format) is Kind.Srgb or Kind.Normalized ? new(255) : null,
+    };
 
     private static Kind? GetKind(PixelFormat format) => format switch
     {

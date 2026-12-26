@@ -23,6 +23,8 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] A rare shape does not make the others slower. [Runs of rare shapes](#runs-of-rare-shapes) have draw calls of their own: 11 to 17 % less time for frames with many images and one clip by a path, or one repeated image.
   - [x] The sampler reads images, but [not at their edges](#what-we-did-not-take). The seamless layers, which call the paint once for each shape near a pixel, take as long as before.
   - [x] The CPU renderer has taken the pieces, and the old way is gone.
+  - [x] A picture that begins with its background does not run a shader for it. [The clear](#a-background-as-a-clear) takes 2 to 8 % off a still frame in six of ten scenes.
+  - [x] Clips with a shape have a pipeline of their own. [What it gives](#clips-with-a-shape): 3 to 13 % less time for still frames with many small shapes.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
 - [x] **Many small paths.** `Icons` takes 6 to 8 % more cycles than before the clips with a profile of the JIT, and 21 to 22 % more without one. The loop waits more for values, in many places at once, so there is no single line to repair. [Where the cycles go](#many-small-paths).
 - [x] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. Both renderers give memory back after a huge frame, and `Trim` frees what a hidden window does not need. A `BitmapRenderer` then makes everything again: the next frame takes as long as the first one of a new renderer, up to 5 ms longer than usual in seven scenes of the benchmarks. With small areas only, what the last complete frame needed stays, and so does what the last area of at least a quarter of the target after it needed: a window shows a spinner for some seconds and then scrolls, and this must not allocate everything again. Before, a window with 40,000 ellipses allocated 27 MB without a GPU and 19 MB with one each time, which took 2 to 6 ms.
@@ -221,11 +223,10 @@ The second step: the shaders draw the pieces, and each large area has the pipeli
 | Image enlarged 3 times | 0.0325 | 0.0339 | 0.0577 | 0.0572 |
 | Image reduced to 2/3 | 0.0406 | 0.0422 | 0.0801 | 0.0790 |
 
-- **A pipeline for large areas** takes 32 % less time than the one for shapes with one color, 11 to 29 % less with a gradient, and 34 to 47 % less with an image.
+- **A pipeline for large areas** takes 11 to 29 % less time than the one for shapes with a gradient, and 34 to 47 % less with an image. The one for a color took 32 % less on this Mac, and is [gone](#large-areas-of-one-color).
 - **Two colors in sRGB gain little.** In linear light, red to blue needs 10 pieces this way, and more than 8 are searched in a table. In Oklab or linear light it is one piece.
 - **The study had promised 0.0180 to 0.0297 for the gradients.** Its shader had no gradients between two different circles, and the size of a step was a polynomial there.
 - **13 of 18 scenes have the same pixels as before.** In the others, up to 1.9 % of the pixels differ, nearly all by one step of 255, because the size of a step has another formula. In the three of them that were checked, the mean of a block of 8 × 8 pixels changes by less than 0.1 steps.
-- **A pass with only plain colors was wrong on Lavapipe for x64**, already before the pieces, if the target has 8 bits and is not an sRGB format. This driver takes another push constant for the color ([`GpuAreaConstants`](../../src/XenoAtom.Drawing.Vulkan/GpuStructures.cs) says why). One more constant avoids this, and a test fails there without it.
 
 ### What is rare in the renderer
 
@@ -247,11 +248,24 @@ The third step: [`GpuPaint.IsRare`](../../src/XenoAtom.Drawing/Rendering/GpuPain
 | Image enlarged 3 times | 0.0339 | 0.0195 | 0.0657 | 0.0485 |
 | Image reduced to 2/3 | 0.0423 | 0.0252 | 0.0947 | 0.0781 |
 
-- **Large areas have six pipelines:** a color, one piece, several pieces, an image, a finished layer, and all paints. An area only takes the last one if its own paint is rare.
+- **Large areas have five pipelines:** one piece, several pieces, an image, a finished layer, and all paints. An area only takes the last one if its own paint is rare.
 - **Small shapes share the pipeline of their pass,** and the rare ones have [draw calls of their own](#runs-of-rare-shapes). A shape is also rare in a clip that is a path or hides its inside, because the shader for that reads the tiles of the clip. In the shader for all paints, a gradient takes about 10 % longer, and an image 40 %.
 - **The pipeline knows what the numbers of its target are,** linear light or sRGB.
 - **Frames:** with many images or gradients, they take 10 to 18 % less time of the GPU and up to 1.1 % more instructions, and `Nested layers` takes 8 % less. The other scenes, `Seamless map` too, stay the same within 1 %. No pixel of 23 scenes has changed.
 - **The first frame of a new process** takes 56 ms with an image, before 72 ms, with NativeAOT and without saved pipelines. The process then needs 270 MB, before 276 MB. With colors and gradients, it stays at 40 and 44 ms. With a rare image it takes 78 ms, before 71 ms. These are the medians of 11 starts, after an earlier process had used the same shaders.
+
+#### Large areas of one color
+
+They had a pipeline of their own too, and now they are drawn with the other shapes. On the three GPUs of the Windows computer, this is what their own draw call saved the GPU, and what it cost the processor, in µs for each area:
+
+| Area | RTX 4070 | Radeon in the Ryzen 9 9950X | RX 7600 XT |
+| :--- | --: | --: | --: |
+| 1024 × 1024, GPU | 0.03 | 0.32 | 0.21 |
+| 1024 × 1024, processor | 0.14 | 0.41 | 0.35 |
+| 2048 × 2048, GPU | 0.14 | 4.55 more | 0.60 |
+| 2048 × 2048, processor | 0.19 | 0.41 | 0.40 |
+
+Only the RX 7600 XT saved more than it cost, with the larger ones. The Mac saved 3.7 µs for each million pixels. With this pipeline, a constant went that was only there because Lavapipe for x64 draws a pass with nothing but plain colors in a fast way, and took another push constant for the color. All tests pass there without it.
 
 #### Runs of rare shapes
 
@@ -275,6 +289,27 @@ With the steps so far, one repeated image or one clip by a path gave the shader 
 - **A seamless layer** still has one pipeline, because a pixel there looks at all shapes at once. It takes the one for all paints only if this layer has a rare shape.
 - **A pipeline of its own for clips by a path** would come on top of this. It is not needed: what the clip does not cut has the fast shader already.
 
+#### Clips with a shape
+
+A rounded rectangle or an ellipse as a clip is a formula in the shader. Every small shape paid for this code, also in a frame without such a clip. Now only the shapes in these clips have a pipeline with it. They have draw calls of their own, with the runs of the rare shapes. Times of the GPU for a still frame in ms, on the same Mac:
+
+| Scene | Before | Now | |
+| :--- | --: | --: | --: |
+| `Map` | 0.694 | 0.606 | -13 % |
+| `Icons` | 0.306 | 0.285 | -7 % |
+| `Moving shapes` | 0.470 | 0.445 | -5 % |
+| `Dashboard` | 0.327 | 0.311 | -5 % |
+| `Board` | 0.323 | 0.308 | -4 % |
+| `Page` | 0.292 | 0.282 | -3 % |
+| `List`, which lies in a rounded clip as a whole | 0.293 | 0.294 | |
+
+- **GPUs of AMD should gain more.** For them, the compiler of Mesa makes 1,000 instructions and 40 registers from the shader without clips, and 4,481 instructions and 96 registers with them. So 24 groups of pixels fit on the GPU at once, and not 10. This was only compiled, and not measured.
+- **Draw calls:** a still frame of these scenes has as many as before. When everything changes, `List` has 4 changes of the pipeline in place of 2, and the others have no more than before.
+- **Up to 16 groups** of rare shapes and shapes in clips are divided, as above. With more of them, all common shapes take the pipeline with the clips, as before.
+- **Instructions:** the renderer looks once more at the draws of a frame with such a clip. A still frame of `Dashboard` takes about 0.1 % more instructions than before the three changes here, and `Moving shapes`, `Map`, `Icons` and `Board` take a little less. `List` takes 2.4 to 3 % more, which are about 40,000. To skip all draws in the same clip at once still left 1.6 %, so the code stays without it.
+- **The start:** a new `VulkanRenderer` takes 6 ms, as before. The first frame of a new process takes about 10 ms less if it has only colors, gradients or images. With a rounded clip it takes 65 ms in place of 47, because the shader for clips also knows gradients and images, and the process has 8 MB more.
+- **A seamless layer** keeps this code in all its shaders.
+
 **What stays above 1.5 times Ganesh,** in the study, with large areas:
 
 | Large area | Times Ganesh | Without our pattern |
@@ -289,6 +324,23 @@ With the steps so far, one repeated image or one clip by a path gave the shader 
 | Image reduced to 2/3 | 2.94 | |
 
 For gradients the reason is our pattern against bands, and this is accepted. Two colors in sRGB also need up to 10 pieces in linear light. A reduced image needs two reads, because each level in a shared texture has edges of its own. The shader reads the edges of all images itself. With the sampler there, they would be at 1.56, 1.61 and 2.22.
+
+### A background as a clear
+
+Many pictures begin with a rectangle that fills the target. [`PictureBackground`](../../src/XenoAtom.Drawing.Vulkan/PictureBackground.cs) finds it, and the render pass clears the target with its color. So no shader runs for these pixels. Times of the GPU for a still frame in ms, on the Apple M4 Pro:
+
+| Scene | Before | Now | |
+| :--- | --: | --: | --: |
+| `Icons` | 0.333 | 0.306 | -8 % |
+| `Page` | 0.321 | 0.298 | -7 % |
+| `Editor` | 0.217 | 0.203 | -6 % |
+| `Moving shapes` | 0.500 | 0.471 | -6 % |
+| `Dashboard` | 0.333 | 0.325 | -2 % |
+| `Map` | 0.708 | 0.692 | -2 % |
+
+- **`List`, `Board`, `Cut pictures` and the web page** stay the same within 2 %. 41 pictures have the same pixels. The five scenes need no more instructions than before.
+- **It must be certain:** the first shape of the picture, or of a picture in it, is a rectangle with an opaque color. It covers the whole target, is not turned, and lies in no layer and in no clip that cuts it. In all other cases it stays a shape.
+- **Every GPU must give the same number for both ways.** Vulkan lets a GPU round a color to either neighbor, and the clear can round in another way than the shader. The M4 Pro did so for 2 of 1,024 random colors, by one step. So the color has to be a step of the target, or at most 1/64 of a step beside it. Colors in bytes in a target with 8 bits always are. Most others stay a rectangle, for example with 10 bits.
 
 ### The design
 
@@ -310,6 +362,7 @@ For gradients the reason is our pattern against bands, and this is accepted. Two
 - **The paint from the vertex shader, for small shapes:** a gradient takes 5 to 14 % longer than now, and an image with its own size 21 %.
 - **The sampler at the edges of images:** 4 to 7 % less time for frames with small images, and 17 % for a large reduced one. But then the sampler also reads what is beside the image in its texture, and it depends on the driver how much of that gets in. The place was kept inside by 2⁻²² of the size of the texture. The Mac rounds a place to 1/256 of a pixel, so nothing was seen there. Lavapipe does not round: 1/4096 of the neighbor got in, an image looked different at another place of its texture, and NaN beside an image made its pixel NaN. The last one would also happen with a share of 0. That nothing beside an image has a share in it is a promise, so the shader reads the edges itself.
 - **Repeated images in the shader for common images:** 2 to 5 % more time for frames with plain images. What is common does not pay for what is rare.
+- **A shorter formula for a rounded rectangle that is not turned:** 69 instructions in place of 144 for an AMD GPU. Before the clips had a pipeline of their own, no scene got faster on the Mac with it. Now `Moving shapes` takes 8 % less time and `List` 5 % less, with the same pixels. So it comes as a change of its own.
 - **A pipeline for each kind of gradient:** 0.002 to 0.004 ns. This can come later, if it matters on another GPU.
 
 ### Decisions

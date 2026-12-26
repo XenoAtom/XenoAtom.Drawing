@@ -9,16 +9,19 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <summary>Instances that follow each other and have the same pipeline.</summary>
 /// <param name="First">The first one.</param>
 /// <param name="End">The one after the last.</param>
-/// <param name="IsRare">Whether they need the shader for all paints. The others can have the one of their pass, which is faster.</param>
-internal readonly record struct InstanceRun(int First, int End, bool IsRare);
+/// <param name="IsSeparate">Whether they need another shader than the others, which can have a faster one.</param>
+internal readonly record struct InstanceRun(int First, int End, bool IsSeparate);
 
 /// <summary>
-/// Divides the shapes of a pass, so that a rare one does not make the shader of all others slower. The order of drawing stays, so each run is a draw call.
+/// Divides the shapes of a pass, so that a rare one, or one in a clip with a shape, does not make the shader of all others slower. The order of drawing
+/// stays, so each run is a draw call.
 /// It knows no object of the GPU.
 /// </summary>
 internal static class InstanceRuns
 {
-    /// <summary>Up to so many groups of rare shapes, each one has draw calls of its own: together, they take less than 0.05 ms.</summary>
+    /// <summary>
+    /// Up to so many groups of rare shapes and of shapes in clips, each one has draw calls of its own: together, they take less than 0.05 ms.
+    /// </summary>
     internal const int MaxSeparateGroups = 16;
 
     /// <summary>
@@ -35,13 +38,13 @@ internal static class InstanceRuns
     public static long GetMinCommonPixels(int groupCount) => groupCount <= MaxSeparateGroups ? 1 : MinCommonPixels;
 
     /// <summary>Finds the runs of some instances.</summary>
-    /// <param name="rareDraws">The draws that need the shader for all paints, in their order: <see cref="FrameBuilder.RareDraws"/>.</param>
+    /// <param name="draws">The draws that need another shader, in their order: <see cref="FrameBuilder.RareDraws"/> or <see cref="FrameBuilder.ClipDraws"/>.</param>
     /// <param name="instances">The instances of a pass, in the order of their draws.</param>
     /// <param name="first">The first one to look at.</param>
     /// <param name="end">The one after the last.</param>
-    /// <param name="minCommonPixels">Common shapes beside rare ones that have fewer pixels go into the run of these.</param>
+    /// <param name="minCommonPixels">Other shapes beside these that have fewer pixels go into the same run.</param>
     /// <param name="runs">Gets the runs, in the order of the instances. All of them together have each instance once.</param>
-    public static void Find(ReadOnlySpan<DrawRange> rareDraws, ReadOnlySpan<GpuInstance> instances, int first, int end, long minCommonPixels, ref UnsafeList<InstanceRun> runs)
+    public static void Find(ReadOnlySpan<DrawRange> draws, ReadOnlySpan<GpuInstance> instances, int first, int end, long minCommonPixels, ref UnsafeList<InstanceRun> runs)
     {
         runs.Clear();
         if (first >= end)
@@ -49,14 +52,14 @@ internal static class InstanceRuns
             return;
         }
         var position = first;
-        for (var i = FindRange(rareDraws, instances[first].DrawIndex); i < rareDraws.Length; i++)
+        for (var i = FindRange(draws, instances[first].DrawIndex); i < draws.Length; i++)
         {
-            var start = Math.Max(ImageBatches.Find(rareDraws[i].First, instances), first);
+            var start = Math.Max(ImageBatches.Find(draws[i].First, instances), first);
             if (start >= end)
             {
                 break;
             }
-            var stop = Math.Min(ImageBatches.Find(rareDraws[i].End, instances), end);
+            var stop = Math.Min(ImageBatches.Find(draws[i].End, instances), end);
             if (start >= stop)
             {
                 continue; // Nothing of them is visible, or it is in another list
@@ -69,7 +72,7 @@ internal static class InstanceRuns
             {
                 runs.Add(new(position, start, false));
             }
-            if (runs.Count > 0 && runs[runs.Count - 1].IsRare)
+            if (runs.Count > 0 && runs[runs.Count - 1].IsSeparate)
             {
                 runs[runs.Count - 1] = runs[runs.Count - 1] with { End = stop };
             }

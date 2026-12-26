@@ -7,7 +7,7 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Benchmarks.Rendering;
 
 /// <summary>
-/// Measures from which size on a transparent rectangle is worth a pipeline of its own: what the GPU saves on its pixels, and what the CPU pays for
+/// Measures from which size on a transparent rectangle with a gradient is worth a pipeline of its own: what the GPU saves on its pixels, and what the CPU pays for
 /// two more draw calls. Between two rectangles there is always a small one, so that each large one interrupts the draw call of the others.
 /// </summary>
 internal static class AreaStudy
@@ -26,6 +26,7 @@ internal static class AreaStudy
         foreach (var hasDepth in new[] { true, false })
         {
             using var renderer = new VulkanSceneRenderer(device, hasDepth);
+            var gradient = new LinearGradient(new(0, 0), new(Scene.Width, Scene.Height), Colors.Teal.WithAlpha(0.1f), Colors.Orange.WithAlpha(0.1f));
             foreach (var size in new[] { 64, 128, 192, 256, 384, 512, 768, 1024, 2048 })
             {
                 var picture = renderer.Canvas.CreatePicture(canvas =>
@@ -35,7 +36,7 @@ internal static class AreaStudy
                     {
                         // At different places, as in a real picture
                         var (left, top) = (i * 379 % (Scene.Width - size + 1), i * 211 % (Scene.Height - size + 1));
-                        recorder.FillRect(RectF64.FromSize(left, top, size, size), Colors.Teal.WithAlpha(0.1f));
+                        recorder.FillRect(RectF64.FromSize(left, top, size, size), gradient);
                         recorder.FillRect(RectF64.FromSize(left, top, 16, 16), Colors.Red.WithAlpha(0.5f));
                     }
                 });

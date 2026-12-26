@@ -15,12 +15,17 @@ uvec4 InTile;
 ivec2 InCorner;
 vec4 InClip;
 uint InClipShape;
+const bool HasClipShapes = true;
 #else
 layout(location = 0) flat in vec4 InColor;
 layout(location = 1) flat in uvec4 InTile;
 layout(location = 2) flat in ivec2 InCorner;
 layout(location = 3) flat in vec4 InClip;
 layout(location = 4) flat in uint InClipShape;
+
+// Whether a shape of the draw call can have a clip that is not a rectangle. The others have a pipeline without the code for it, which needs so many registers
+// that each pixel takes longer, also one without a clip.
+layout(constant_id = 7) const bool HasClipShapes = true;
 #endif
 
 #ifdef HAS_SUBPIXELS
@@ -229,7 +234,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
     uint mask = 0xFFFFu;
     bool hasMask = false;
     uint firstClip = None;
-    for (uint i = InClipShape; i != None; i = Shapes[i].Next)
+    for (uint i = HasClipShapes ? InClipShape : None; i != None; i = Shapes[i].Next)
     {
         float visible = GetCoverageOfClip(i, ivec2(pixel), box, share);
         if (IsPart(visible) && IsPart(coverage))
