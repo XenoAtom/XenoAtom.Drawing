@@ -84,6 +84,12 @@ if (args is ["paints", .. var paintArguments])
     return 0;
 }
 
+if (args is ["seamless", .. var seamlessArguments])
+{
+    SeamlessStudy.Run(seamlessArguments);
+    return 0;
+}
+
 if (args is ["areas"])
 {
     AreaStudy.Run();

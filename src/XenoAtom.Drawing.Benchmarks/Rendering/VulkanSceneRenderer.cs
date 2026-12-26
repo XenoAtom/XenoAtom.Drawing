@@ -72,6 +72,9 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
     /// <summary>Gets how many times the last frame changed its target, with the first one.</summary>
     public int PassCount => _renderer.TargetChanges;
 
+    /// <summary>Gets how many entries the lists of the seamless layers have.</summary>
+    public int EntryCount => _renderer.Lists.Entries.Count;
+
     /// <summary>Sets how many pixels a transparent area has at least that gets a pipeline of its own.</summary>
     public long MinAreaPixels { set => _renderer.MinAreaPixels = value; }
 
