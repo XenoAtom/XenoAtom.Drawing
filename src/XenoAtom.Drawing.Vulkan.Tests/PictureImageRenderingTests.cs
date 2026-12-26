@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
@@ -27,6 +28,7 @@ public sealed class PictureImageRenderingTests
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
         using var rented = RendererPool.Rent(out var renderer);
+        var images = new List<ImageSource>(); // If the GC took them, their texture could go, and then what is left on it is drawn again
         for (var seed = 0; seed < 24; seed++)
         {
             var random = new Random(seed);
@@ -36,10 +38,11 @@ public sealed class PictureImageRenderingTests
             var options = RedrawRenderingTests.GetOptions(seed);
             var bitmap = DrawBitmap(renderer, picture, area, size, options);
             var (image, other) = (new PictureImage(picture, area, size), new PictureImage(CreateEllipse(Colors.Red), new(0, 0, 10, 10), new(20, 20)));
+            images.AddRange([bitmap, image, other]);
             var actual = Draw(CreateFrame(image, other));
             Assert.AreEqual(seed % 4 == 0 || (picture.Content.Effects & PictureEffects.Blends) != 0 ? 2 : 1, renderer.PictureDraws, $"Scene {seed}");
             AssertSame(Draw(CreateFrame(bitmap, other)), actual, $"Scene {seed}, {size}");
-            Assert.AreEqual(0, renderer.PictureDraws);
+            Assert.AreEqual(0, renderer.PictureDraws, $"Scene {seed}");
 
             Vector4[] Draw(Picture frame) => target.Draw(commands =>
             {
@@ -47,6 +50,7 @@ public sealed class PictureImageRenderingTests
                 Assert.IsTrue(result.IsComplete, $"Scene {seed}, {size}: {result}");
             });
         }
+        GC.KeepAlive(images);
 
         static Picture CreateFrame(ImageSource image, ImageSource other) => Record(recorder =>
         {
@@ -404,6 +408,44 @@ public sealed class PictureImageRenderingTests
     }
 
     [TestMethod]
+    public void AnImageWhoseTextureIsMostlyEmpty_IsDrawnOnceMore()
+    {
+        // Small images share a texture. Every 120 frames, the renderer looks for images that nobody has any more. When they had most of a texture, it goes, and
+        // the ones that are left get a place in another one.
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var image = new PictureImage(CreateEllipse(Colors.Red), new(0, 0, 10, 10), new(20, 20));
+        var picture = Record(recorder => recorder.DrawImage(image, s_all));
+        DrawWithLostImages();
+        var expected = Draw();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        var draws = 0;
+        for (var i = 0; i < 240; i++)
+        {
+            AssertSame(expected, Draw(), $"Frame {i}");
+            draws += renderer.PictureDraws;
+        }
+        Assert.AreEqual(1, draws);
+
+        Vector4[] Draw() => target.Draw(commands => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, default).IsComplete));
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        void DrawWithLostImages()
+        {
+            var recorder = new PictureRecorder();
+            recorder.Draw(picture);
+            for (var i = 0; i < 50; i++)
+            {
+                recorder.DrawImage(new PictureImage(CreateEllipse(Colors.Teal), new(0, 0, 10, 10), new(64, 64)), new(0, 0, 10, 10));
+            }
+            target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            Assert.AreEqual(1, renderer.PictureDraws);
+        }
+    }
+
+    [TestMethod]
     public void ImagesThatContainThemselves_DrawNothing()
     {
         using var target = new GpuTarget(Width, Height);
@@ -565,9 +607,9 @@ public sealed class PictureImageRenderingTests
         }), new(0, 0, 60, 60), new(300, 300));
         var tiles = Record(recorder => recorder.FillRect(new RectF64(0, 0, Width, Height), new ImagePattern(inner) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror }));
         var recorder = new PictureRecorder();
-        using var room = new RoomInDevice();
+        MakeRoomInDevice();
         DrawFrames(200);
-        Assert.AreEqual(0, DrawFrames(600));
+        Assert.AreEqual(0, DrawFrames(200));
         Assert.AreEqual(kind == AnimationKind.Matrix ? 0 : 2, renderer.PictureDraws);
         GpuDevice.CheckMessages();
 
@@ -576,7 +618,6 @@ public sealed class PictureImageRenderingTests
             var start = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < count; i++)
             {
-                room.Keep();
                 if (kind == AnimationKind.Pixels)
                 {
                     using var writer = live.LockWrite(new(5, 5, 20, 20));
@@ -602,48 +643,26 @@ public sealed class PictureImageRenderingTests
         Texture,
     }
 
-    // Keeps more chunks of memory in use than a frame here can need. The device frees a chunk that 120 submissions have not used, which are 40 of these
-    // frames. The last submission of a frame can use the chunk of the first one again only if the GPU is done with that. If not, the device makes a new one,
-    // which allocates 184 bytes. This is the task v9hz of XenoAtom.Graphics: this class can go with the first version that has it (1.2.1 does not).
-    private sealed class RoomInDevice : IDisposable
+    // Gives the device more chunks of memory than a frame here can need. The last submission of a frame can use the chunk of the first one again only if the GPU
+    // is done with that. If not, the device takes another chunk, and a new one allocates. It keeps a chunk that nobody uses for 10 seconds.
+    private static void MakeRoomInDevice()
     {
-        private const int Chunks = 8;
-        private const int ChunkSize = 256 * 1024;
-        private readonly CommandBuffer[] _commands = [.. Enumerable.Range(0, Chunks).Select(static _ => Device.CreateCommandBuffer())];
-
-        public RoomInDevice()
+        const int count = 8;
+        const int size = 256 * 1024;
+        var buffers = new CommandBuffer[count];
+        foreach (ref var commands in buffers.AsSpan())
         {
-            foreach (var commands in _commands)
-            {
-                Take(commands);
-            }
-            foreach (var commands in _commands)
-            {
-                commands.Reset();
-            }
-        }
-
-        public void Keep()
-        {
-            Take(_commands[0]);
-            _commands[0].Reset();
-        }
-
-        public void Dispose()
-        {
-            foreach (var commands in _commands)
-            {
-                commands.Dispose();
-            }
-        }
-
-        private static void Take(CommandBuffer commands)
-        {
+            commands = Device.CreateCommandBuffer();
             commands.Begin(CommandBufferBeginFlags.OneTime);
-            for (var i = 0; i < Chunks; i++)
+            for (var i = 0; i < count; i++)
             {
-                commands.AllocateTransient(ChunkSize, out _);
+                commands.AllocateTransient(size, out _);
             }
+        }
+        foreach (var commands in buffers)
+        {
+            commands.Reset();
+            commands.Dispose();
         }
     }
 

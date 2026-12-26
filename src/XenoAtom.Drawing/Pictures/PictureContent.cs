@@ -458,8 +458,16 @@ internal readonly ref struct PictureContent
     /// <param name="command">The command.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
     /// <param name="visible">The pixels that can be seen of the picture.</param>
+    /// <returns>Whole pixels, if the visible ones are. Two clips that end in the same pixel, one around a layer and one in it, both show a part of it.</returns>
     public RectF64 GetVisible(in PictureCommand command, in Matrix3x2F64 matrix, RectF64 visible)
-        => command.Clip != 0 && GetClip(command.Clip).Bounds is { IsFinite: true } clip ? RectF64.Intersect(visible, matrix.TransformBounds(clip)) : visible;
+    {
+        if (command.Clip == 0 || GetClip(command.Clip).Bounds is not { IsFinite: true } clip)
+        {
+            return visible;
+        }
+        var pixels = matrix.TransformBounds(clip);
+        return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
+    }
 
     private SizeF64 GetSize(int index) => new(Numbers[index], Numbers[index + 1]);
 }

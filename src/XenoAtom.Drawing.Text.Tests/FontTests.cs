@@ -23,6 +23,16 @@ public sealed class FontTests
     }
 
     [TestMethod]
+    public void GlyphSource_IsSharedByAllSizes()
+    {
+        var font = new Font(s_latin, 12);
+        Assert.AreSame(font.GlyphSource, font.WithSize(20).GlyphSource);
+        Assert.AreSame(font.GlyphSource, new Font(s_latin, 12, new FontOptions { Features = [new("tnum")] }).GlyphSource);
+        Assert.AreNotSame(font.GlyphSource, new Font(s_latin, 12, new FontOptions { Variations = [new("wght", 700)] }).GlyphSource);
+        Assert.AreSame(font.GlyphSource, TextLayout.Create("a", new TextStyle(font)).Runs[0].Glyphs!.Source);
+    }
+
+    [TestMethod]
     public void Metrics_HaveTheUnitOfTheSize()
     {
         // From hb-info, in units of 1/1000

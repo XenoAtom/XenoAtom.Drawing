@@ -71,7 +71,7 @@ public sealed class FontCollectionTests
         Assert.AreEqual(1, font.WithPalette(1).WithSize(30).Options.Palette);
 
         using var shaper = new TextShaper();
-        var fallback = collection.FindFallback("\u05D0", font.WithPalette(1), null, shaper);
+        var fallback = collection.CreateFallbackFinder(shaper).Find("\u05D0", new FontRequest(font.WithPalette(1)), null);
         Assert.AreEqual("Other", fallback?.Face.FamilyName);
         Assert.AreEqual(expected, fallback!.Style);
         Assert.AreEqual(0, fallback.Options.Palette, "The palettes of another font are other ones.");

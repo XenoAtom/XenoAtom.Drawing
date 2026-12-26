@@ -60,6 +60,28 @@ public sealed class VectorMathTests
     }
 
     [TestMethod]
+    public void LinesOfSrgb_AreCloseToTheExactCurve()
+    {
+        ref var lines = ref SrgbLines.Reference;
+        var largest = 0.0;
+        for (var bits = 0; bits < BitConverter.SingleToInt32Bits(1); bits += 1009)
+        {
+            var light = BitConverter.Int32BitsToSingle(bits);
+            var number = light <= 0.0031308 ? light * 12.92 : 1.055 * Math.Pow(light, 1 / 2.4) - 0.055;
+            largest = Math.Max(largest, Math.Abs(number - GetAll(SrgbLines.Encode(Vector128.Create(light), ref lines))));
+        }
+        Assert.IsLessThan(0.001 / 255, largest);
+
+        // The ends are exact. Everything else is clipped, and no index is outside of the table.
+        foreach (var (light, number) in ((float, float)[])[(0, 0), (-0f, 0), (1, 1), (float.Epsilon, 0), (-1, 0), (float.NegativeInfinity, 0), (float.NaN, 0), (1.0000001f, 1), (1e30f, 1), (float.PositiveInfinity, 1)])
+        {
+            Assert.AreEqual(number, GetAll(SrgbLines.Encode(Vector128.Create(light), ref lines)), 1e-40f, $"{light}");
+        }
+        var mixed = SrgbLines.Encode(Vector128.Create(1, float.NaN, 0.5f, -2), ref lines);
+        Assert.AreEqual(Vector128.Create(1, 0, SrgbLines.Encode(Vector128.Create(0.5f), ref lines)[0], 0), mixed);
+    }
+
+    [TestMethod]
     public void Turns_AreTheOnesOfTheAngle()
     {
         var random = new RandomNumbers(2);
@@ -82,19 +104,20 @@ public sealed class VectorMathTests
     {
         // The numbers come from a Mac with ARM64, with and without its vectors. Functions that multiply and add in one step would give others.
         var random = new RandomNumbers(3);
-        uint pow = 0, encoded = 0, decoded = 0, turns = 0, angles = 0;
+        uint pow = 0, encoded = 0, lines = 0, decoded = 0, turns = 0, angles = 0;
         for (var i = 0; i < 20_000; i++)
         {
             Vector128<float> value = Vector128.Create((float)random.Next(1e-5, 4)), other = Vector128.Create((float)random.Next(-4, 4));
             Add(ref pow, VectorMath.Pow(value, s_powers[i % s_powers.Length]));
             Add(ref encoded, VectorMath.EncodeSrgb(other));
+            Add(ref lines, SrgbLines.Encode(value * 0.25f, ref SrgbLines.Reference));
             Add(ref decoded, VectorMath.DecodeSrgb(other));
             Add(ref turns, VectorMath.GetTurns(other, value));
             Add(ref angles, VectorMath.Asin(value * 0.25f));
             Add(ref angles, VectorMath.Sin(other * 0.25f));
             Add(ref angles, VectorMath.Exp(other * value));
         }
-        Assert.AreEqual((939263077u, 2488451516u, 3112089005u, 369798280u, 3396015986u), (pow, encoded, decoded, turns, angles));
+        Assert.AreEqual((939263077u, 2488451516u, 2014691190u, 3112089005u, 369798280u, 3396015986u), (pow, encoded, lines, decoded, turns, angles));
 
         static void Add(ref uint sum, Vector128<float> result) => sum = (sum ^ BitConverter.SingleToUInt32Bits(GetAll(result))) * 16777619;
     }

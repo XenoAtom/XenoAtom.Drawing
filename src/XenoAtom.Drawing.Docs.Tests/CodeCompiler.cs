@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -76,8 +77,31 @@ internal static class CodeCompiler
                select $"{place.Path}:{place.StartLinePosition.Line + 1}: {diagnostic.Id}: {diagnostic.GetMessage()}";
     }
 
-    private static IEnumerable<Diagnostic> GetDiagnostics(IEnumerable<string> sources, OutputKind kind)
-        => CSharpCompilation.Create("Docs", sources.Prepend(ImplicitUsings).Select(static (source, i) => CSharpSyntaxTree.ParseText(source, path: $"{i}.cs")), s_references, s_options.WithOutputKind(kind)).GetDiagnostics();
+    /// <summary>Compiles statements into a method of a class that derives from another one, and creates an object of it.</summary>
+    /// <typeparam name="T">The class, which has an abstract method <c>Run</c>. The statements can use what it has.</typeparam>
+    public static T Create<T>(string statements)
+        where T : Surroundings
+    {
+        var source = $$"""
+            {{Usings}}
+            public sealed class Example : global::{{typeof(T).FullName!.Replace('+', '.')}}
+            {
+                public override void Run()
+                {
+            {{statements}}
+                }
+            }
+            """;
+        using var stream = new MemoryStream();
+        var result = CreateCompilation([source], OutputKind.DynamicallyLinkedLibrary).Emit(stream);
+        Assert.IsTrue(result.Success, string.Join('\n', result.Diagnostics));
+        return (T)Activator.CreateInstance(Assembly.Load(stream.ToArray()).GetType("Example")!)!;
+    }
+
+    private static IEnumerable<Diagnostic> GetDiagnostics(IEnumerable<string> sources, OutputKind kind) => CreateCompilation(sources, kind).GetDiagnostics();
+
+    private static CSharpCompilation CreateCompilation(IEnumerable<string> sources, OutputKind kind)
+        => CSharpCompilation.Create("Docs", sources.Prepend(ImplicitUsings).Select(static (source, i) => CSharpSyntaxTree.ParseText(source, path: $"{i}.cs")), s_references, s_options.WithOutputKind(kind));
 
     /// <summary>Puts the statements of an example into a method, its methods beside that, and its types beside the class.</summary>
     private static string GetClass(CodeExample example, int index)

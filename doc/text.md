@@ -204,6 +204,7 @@ caret = next;
 - `LetterSpacing` puts a half of the space on each side of a character, as in CSS, but none at the ends of a line and beside a tab.
 - An ellipsis has the style of the last character that is shown.
 - **Thai, Lao, Khmer and Burmese** have no spaces between words, and the library has no dictionary to find the words. So a line can end inside of a word.
+- For other rules, such as those of CSS, or for lines around a picture, [make the lines yourself](text-lines.md) with the types below the layout.
 
 **Characters and languages**
 

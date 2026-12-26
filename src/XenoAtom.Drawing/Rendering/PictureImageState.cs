@@ -9,6 +9,7 @@ internal sealed class PictureImageState
 {
     private PictureComparer? _comparer;
     private Look _look;
+    private int _threadId;
 
     /// <summary>Gets whether there are pixels, and the last call of <see cref="Update"/> has found no reason to draw them again.</summary>
     public bool HasPixels { get; private set; }
@@ -23,7 +24,9 @@ internal sealed class PictureImageState
     /// <param name="canBeKept">Whether the pixels are the right ones as long as there is no change. If not, there are none in this frame yet.</param>
     public void Update(PictureImage image, in RenderOptions options, FrameSlots slots, bool canBeKept)
     {
-        var isSame = HasPixels && canBeKept && _look == GetLook(image, options) && (Result.OmittedBy & RenderLimitKinds.Memory) == 0; // There can be more memory now
+        var look = new Look(slots.GetInfo(image).FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted);
+        var isSame = HasPixels && canBeKept && _look == look && !CanLackLess;
+        _look = look;
         HasPixels = false; // If an exception ends the comparison, nobody knows what has changed
         if (canBeKept && image.Picture.HasLiveImages)
         {
@@ -36,14 +39,12 @@ internal sealed class PictureImageState
         HasPixels = isSame;
     }
 
-    /// <summary>Says that the pixels are drawn.</summary>
-    /// <param name="image">The image.</param>
-    /// <param name="options">The options of the frame.</param>
+    /// <summary>Says that the pixels are drawn, as the last call of <see cref="Update"/> wanted them.</summary>
     /// <param name="result">What is missing in them.</param>
     /// <param name="isReduced">Whether there are fewer than the image has.</param>
-    public void SetDrawn(PictureImage image, in RenderOptions options, RenderResult result, bool isReduced)
+    public void SetDrawn(RenderResult result, bool isReduced)
     {
-        _look = GetLook(image, options);
+        _threadId = Environment.CurrentManagedThreadId;
         (HasPixels, Result) = (true, isReduced ? result with { ReducedBy = result.ReducedBy | RenderLimitKinds.ImageSize } : result);
     }
 
@@ -64,8 +65,10 @@ internal sealed class PictureImageState
         IsSmallTextFitted = options.IsSmallTextFitted,
     };
 
-    private static Look GetLook(PictureImage image, in RenderOptions options) => new(image.BlendSpace ?? options.BlendSpace, options.TextWeightCorrection, options.IsSmallTextFitted);
+    // There can be more memory now, and another thread can have more stack for what is deep.
+    private bool CanLackLess => (Result.OmittedBy & RenderLimitKinds.Memory) != 0
+        || ((Result.OmittedBy & RenderLimitKinds.Nesting) != 0 && _threadId != Environment.CurrentManagedThreadId);
 
-    // All options that change the pixels.
-    private readonly record struct Look(BlendSpace BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted);
+    // All options of the frame that change the pixels.
+    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted);
 }

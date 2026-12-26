@@ -111,7 +111,7 @@ internal ref struct LineBreaker
             var start = breaker._after.Start;
             if (breakBetweenClusters && breaker._before.NeedsDictionary && breaker._after.NeedsDictionary)
             {
-                if (breaker._before.Original != SAPrevowel && !breaker._before.EndsWithJoiner && (boundaries[start] & TextBoundaries.Cluster) != 0)
+                if (breaker._before.Original != SAPrevowel && !breaker._before.EndsWithJoiner && (boundaries[start] & TextBoundaries.Character) != 0)
                 {
                     boundaries[start] |= TextBoundaries.Line;
                 }

@@ -7,16 +7,13 @@ namespace XenoAtom.Drawing.Text.Matching;
 /// <summary>What a collection remembers of a font. The font of a file is loaded again when somebody wants it.</summary>
 internal sealed class FontEntry
 {
-    private static readonly OpenTypeTag s_weight = new("wght");
-    private static readonly OpenTypeTag s_width = new("wdth");
-    private static readonly OpenTypeTag s_slant = new("slnt");
-    private static readonly OpenTypeTag s_italic = new("ital");
+    private static readonly FontCoverage s_noCoverage = FontCoverage.Create(0, static (_, _) => { });
 
     private readonly string? _path;
     private readonly int _index;
     private readonly FontFace? _face;
     private readonly WeakReference<FontFace> _loadedFace;
-    private ulong[]? _pages;
+    private FontCoverage? _coverage;
 
     /// <param name="face">The font.</param>
     /// <param name="path">The file to load it from again, or <see langword="null"/> to keep the font.</param>
@@ -29,32 +26,9 @@ internal sealed class FontEntry
 
         FamilyName = face.FamilyName;
         FamilyNames = face.ReadFamilyNames();
-        HasColor = face.HasColor;
+        HasColor = face.HasColorGlyphs;
         Style = face.Style;
-        var weight = (double)Style.Weight;
-        (MinimumWeight, MaximumWeight, MinimumWidth, MaximumWidth) = (weight, weight, Style.Width, Style.Width);
-        HasItalic = Style.Slant == FontSlant.Italic;
-        (HasAngles, MinimumAngle, MaximumAngle) = (!HasItalic, Style.ObliqueDegrees, Style.ObliqueDegrees);
-        foreach (var axis in face.Axes)
-        {
-            if (axis.Tag == s_weight)
-            {
-                (MinimumWeight, MaximumWeight) = (axis.Minimum, axis.Maximum);
-            }
-            else if (axis.Tag == s_width)
-            {
-                (MinimumWidth, MaximumWidth) = (axis.Minimum, axis.Maximum);
-            }
-            else if (axis.Tag == s_italic)
-            {
-                HasItalic |= axis.Maximum >= 1;
-                HasAngles |= axis.Minimum <= 0;
-            }
-            else if (axis.Tag == s_slant)
-            {
-                (HasAngles, MinimumAngle, MaximumAngle) = (true, -axis.Maximum, -axis.Minimum); // The axis counts the other way round.
-            }
-        }
+        StyleRange = face.StyleRange;
     }
 
     /// <summary>Gets the name of the family that a user sees.</summary>
@@ -65,35 +39,13 @@ internal sealed class FontEntry
 
     public FontStyle Style { get; }
 
+    /// <summary>Gets the styles that the font can have.</summary>
+    public FontStyleRange StyleRange { get; }
+
     public bool HasColor { get; }
 
-    public double MinimumWeight { get; }
-
-    public double MaximumWeight { get; }
-
-    public double MinimumWidth { get; }
-
-    public double MaximumWidth { get; }
-
-    /// <summary>Gets whether the font has italic letters. A variable font can have others too.</summary>
-    public bool HasItalic { get; }
-
-    /// <summary>Gets whether the font has letters that are not italic. The angles by which they can lean are from <see cref="MinimumAngle"/> to <see cref="MaximumAngle"/>.</summary>
-    public bool HasAngles { get; }
-
-    /// <summary>Gets the lowest angle in degrees, 0 for upright letters. Letters with an angle below 0 lean to the left.</summary>
-    public double MinimumAngle { get; }
-
-    /// <summary>Gets the highest angle in degrees, 0 for upright letters. Letters with an angle above 0 lean to the right.</summary>
-    public double MaximumAngle { get; }
-
-    /// <summary>Tests whether the font may have a character. It is <see langword="false"/> only when the font has none of the 256 characters around it.</summary>
-    public bool MayHaveCharacter(int codePoint)
-    {
-        _pages ??= GetFace()?.ReadPages() ?? [];
-        var page = codePoint >> 8;
-        return page >> 6 < _pages.Length && (_pages[page >> 6] >> page & 1) != 0;
-    }
+    /// <summary>Gets the characters that the font has. It has none when its file is not there any more.</summary>
+    public FontCoverage Coverage => _coverage ??= GetFace()?.ReadCoverage() ?? s_noCoverage;
 
     /// <summary>Gets the font.</summary>
     /// <returns>The font, or <see langword="null"/> when its file is not there any more.</returns>
@@ -120,27 +72,5 @@ internal sealed class FontEntry
             }
             return face;
         }
-    }
-
-    /// <summary>Gets the places on the axes that come next to a style.</summary>
-    public FontVariation[] GetVariations(FontFace face, FontStyle style)
-    {
-        var slant = StyleMatcher.FindSlant(this, style);
-        var variations = new FontVariation[face.Axes.Length];
-        var count = 0;
-        foreach (var axis in face.Axes)
-        {
-            double? value =
-                axis.Tag == s_weight ? (double)style.Weight
-                : axis.Tag == s_width ? style.Width
-                : axis.Tag == s_italic ? (slant.IsItalic ? 1 : 0)
-                : axis.Tag == s_slant ? 0 - slant.Angle
-                : null;
-            if (value is { } place)
-            {
-                variations[count++] = new FontVariation(axis.Tag, Math.Clamp(place, axis.Minimum, axis.Maximum));
-            }
-        }
-        return variations[..count];
     }
 }

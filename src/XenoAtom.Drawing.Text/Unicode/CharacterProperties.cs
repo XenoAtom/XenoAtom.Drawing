@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing.Text.Unicode;
 
-/// <summary>All that the rules of UAX #9, #14, #24 and #29 and the choice of a font ask about a character, in 8 bytes.</summary>
+/// <summary>All that the rules of UAX #9, #14, #24 and #29, the shaper and the choice of a font ask about a character, in 8 bytes.</summary>
 /// <remarks>
 /// A text has one value for each UTF-16 unit. The second unit of a surrogate pair has the default value, see <see cref="IsTrailingUnit"/>. The
 /// generator in <c>eng/unicode</c> compiles this file too, so the bits have one definition.
@@ -29,7 +29,14 @@ internal readonly struct CharacterProperties
         WordBreakClass wordBreak,
         bool isEmojiPresentation,
         UnicodeScript script,
-        int scriptExtensions)
+        int scriptExtensions,
+        SentenceBreakClass sentenceBreak,
+        LineBreakGroup lineBreakGroup,
+        bool isLetter,
+        VerticalOrientation verticalOrientation,
+        JoiningKind joining,
+        bool isEmoji,
+        bool isEmojiModifierBase)
     {
         _bits = 1
             | (ulong)bidiClass << 1
@@ -43,7 +50,14 @@ internal readonly struct CharacterProperties
             | (ulong)wordBreak << 24
             | (isEmojiPresentation ? 1UL : 0) << 29
             | (ulong)script << 32
-            | (ulong)scriptExtensions << 40;
+            | (ulong)scriptExtensions << 40
+            | (ulong)sentenceBreak << 48
+            | (ulong)lineBreakGroup << 52
+            | (isLetter ? 1UL : 0) << 55
+            | (ulong)verticalOrientation << 56
+            | (ulong)joining << 58
+            | (isEmoji ? 1UL : 0) << 60
+            | (isEmojiModifierBase ? 1UL : 0) << 61;
     }
 
     public ulong Bits => _bits;
@@ -86,4 +100,24 @@ internal readonly struct CharacterProperties
 
     /// <summary>Gets the number of the set <c>Script_Extensions</c>, see <see cref="ScriptSet"/>, or 0 if it has only <see cref="Script"/>.</summary>
     public int ScriptExtensions => (byte)(_bits >> 40);
+
+    public SentenceBreakClass SentenceBreak => (SentenceBreakClass)((uint)(_bits >> 48) & 0xF);
+
+    public LineBreakGroup LineBreakGroup => (LineBreakGroup)((uint)(_bits >> 52) & 7);
+
+    /// <summary>Gets whether the general category is one of the letters (<c>L</c>).</summary>
+    public bool IsLetter => (_bits & 1UL << 55) != 0;
+
+    public VerticalOrientation VerticalOrientation => (VerticalOrientation)((uint)(_bits >> 56) & 3);
+
+    public JoiningKind Joining => (JoiningKind)((uint)(_bits >> 58) & 3);
+
+    /// <summary>Gets whether the character can be an emoji: alone, or with a variation selector after it (<c>Emoji</c>).</summary>
+    public bool IsEmoji => (_bits & 1UL << 60) != 0;
+
+    /// <summary>Gets whether a color of skin after the character changes it (<c>Emoji_Modifier_Base</c>).</summary>
+    public bool IsEmojiModifierBase => (_bits & 1UL << 61) != 0;
+
+    /// <summary>Gets the same properties with another class for the end of a line.</summary>
+    public CharacterProperties WithLineBreak(LineBreakClass value) => new(_bits & ~(0x3FUL << 10) | (ulong)value << 10);
 }

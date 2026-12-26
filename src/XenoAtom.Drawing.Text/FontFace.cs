@@ -5,6 +5,7 @@
 using System.Diagnostics;
 using System.Text;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Text.Matching;
 using XenoAtom.Drawing.Text.Shaping;
 using static XenoAtom.Interop.harfbuzz;
 
@@ -26,6 +27,10 @@ namespace XenoAtom.Drawing.Text;
 public sealed unsafe class FontFace
 {
     private static readonly OpenTypeTag s_opticalSize = new("opsz");
+    private static readonly OpenTypeTag s_weight = new("wght");
+    private static readonly OpenTypeTag s_width = new("wdth");
+    private static readonly OpenTypeTag s_slant = new("slnt");
+    private static readonly OpenTypeTag s_italic = new("ital");
     private static readonly OpenTypeTag s_tracking = new("trak");
 
     private static readonly OpenTypeTag[] s_glyphTables = [new("glyf"), new("CFF"), new("CFF2"), new("CBDT"), new("sbix")];
@@ -192,7 +197,44 @@ public sealed unsafe class FontFace
     public string PostScriptName => field ??= GetName(hb_ot_name_id_t.HB_OT_NAME_ID_POSTSCRIPT_NAME, hb_ot_name_id_t.HB_OT_NAME_ID_POSTSCRIPT_NAME);
 
     /// <summary>Gets the weight, the slant and the width. For a variable font, these are the ones without a <see cref="FontVariation"/>.</summary>
-    public FontStyle Style => _defaultInstance.ReadStyle();
+    public FontStyle Style => _defaultInstance.Style;
+
+    /// <summary>Gets all styles that the font can have. For a variable font, its axes for the weight, the width and the slant say it.</summary>
+    public FontStyleRange StyleRange
+    {
+        get
+        {
+            var style = Style;
+            var (weight, otherWeight, width, otherWidth) = (style.Weight, style.Weight, style.Width, style.Width);
+            var hasItalic = style.Slant == FontSlant.Italic;
+            var (hasAngles, angle, otherAngle) = (!hasItalic, style.ObliqueDegrees, style.ObliqueDegrees);
+            foreach (var axis in _axes)
+            {
+                // A damaged font can have any numbers.
+                if (axis.Tag == s_weight)
+                {
+                    (weight, otherWeight) = (GetWeight(axis.Minimum), GetWeight(axis.Maximum));
+                }
+                else if (axis.Tag == s_width)
+                {
+                    (width, otherWidth) = (Math.Max(axis.Minimum, 1.0 / 65536), Math.Max(axis.Maximum, 1.0 / 65536));
+                }
+                else if (axis.Tag == s_italic)
+                {
+                    hasItalic |= axis.Maximum >= 1;
+                    hasAngles |= axis.Minimum <= 0;
+                }
+                else if (axis.Tag == s_slant)
+                {
+                    // The axis counts the other way round.
+                    (hasAngles, angle, otherAngle) = (true, Math.Clamp(0 - axis.Maximum, -90, 90), Math.Clamp(0 - axis.Minimum, -90, 90));
+                }
+            }
+            return new FontStyleRange(weight, otherWeight, width, otherWidth, angle, otherAngle, hasAngles, hasItalic);
+
+            static FontWeight GetWeight(double value) => (FontWeight)(int)Math.Round(Math.Clamp(value, 1, 1000));
+        }
+    }
 
     /// <summary>Gets the size of the square in which the glyphs are designed, usually 1000 or 2048.</summary>
     public int UnitsPerEm { get; }
@@ -202,6 +244,34 @@ public sealed unsafe class FontFace
 
     /// <summary>Gets the axes of a variable font. Other fonts have none.</summary>
     public ReadOnlySpan<FontAxis> Axes => _axes;
+
+    /// <summary>Gets the places on the axes for a style, for <see cref="FontOptions.Variations"/>.</summary>
+    /// <param name="style">The style. If the font does not have it, the places are those that come next to it.</param>
+    /// <returns>A place for each axis of the weight, the width and the slant that the font has. It is empty for a font that is not variable.</returns>
+    public FontVariation[] GetVariations(FontStyle style)
+    {
+        if (_axes.Length == 0)
+        {
+            return [];
+        }
+        var slant = StyleMatcher.FindSlant(StyleRange, style);
+        var variations = new FontVariation[_axes.Length];
+        var count = 0;
+        foreach (var axis in _axes)
+        {
+            double? value =
+                axis.Tag == s_weight ? (double)style.Weight
+                : axis.Tag == s_width ? style.Width
+                : axis.Tag == s_italic ? (slant.IsItalic ? 1 : 0)
+                : axis.Tag == s_slant ? 0 - slant.Angle
+                : null;
+            if (value is { } place)
+            {
+                variations[count++] = new FontVariation(axis.Tag, Math.Clamp(place, axis.Minimum, axis.Maximum));
+            }
+        }
+        return variations[..count];
+    }
 
     /// <summary>Gets the palettes of a color font. Its glyphs have the colors of the first one, unless <see cref="Font.WithPalette"/> chooses another.</summary>
     /// <remarks>Fonts without colors have none, and neither have fonts whose glyphs are bitmaps.</remarks>
@@ -216,11 +286,38 @@ public sealed unsafe class FontFace
     /// </remarks>
     public bool HasCharacter(int codePoint) => Rune.IsValid(codePoint) && _defaultInstance.HasCharacter(codePoint);
 
+    /// <summary>Tests whether the font has a glyph for a character with a variation selector, which asks for another form of it.</summary>
+    /// <param name="codePoint">The character, as a code point of Unicode.</param>
+    /// <param name="variationSelector">The selector, such as U+FE0E for the form of a text, or U+E0100 for the first form of a Chinese character.</param>
+    /// <returns>
+    /// <see langword="true"/> if the font names the two together. It is <see langword="false"/> for a font that has the character and ignores the
+    /// selector.
+    /// </returns>
+    public bool HasCharacter(int codePoint, int variationSelector) =>
+        Rune.IsValid(codePoint) && Rune.IsValid(variationSelector) && _defaultInstance.HasCharacter(codePoint, variationSelector);
+
+    /// <summary>Copies a table of the font, for a program that reads what this library does not, such as <c>MATH</c>.</summary>
+    /// <param name="tag">The name of the table.</param>
+    /// <returns>The bytes, or an empty array if the font does not have the table. Nobody has checked them: a damaged font can have any.</returns>
+    public byte[] ReadTable(OpenTypeTag tag)
+    {
+        var table = hb_face_reference_table(_face, tag.Value);
+        try
+        {
+            return hb_blob_get_data(table).ToArray();
+        }
+        finally
+        {
+            hb_blob_destroy(table);
+            GC.KeepAlive(this);
+        }
+    }
+
     /// <summary>Returns <see cref="FullName"/>.</summary>
     public override string ToString() => FullName;
 
-    /// <summary>Gets whether glyphs of the font have colors of their own, as layers or as bitmaps.</summary>
-    internal bool HasColor
+    /// <summary>Gets whether glyphs of the font have colors of their own, as layers or as bitmaps. Fonts for emoji have them.</summary>
+    public bool HasColorGlyphs
     {
         get
         {
@@ -370,24 +467,19 @@ public sealed unsafe class FontFace
         return names.ToArray();
     }
 
-    /// <summary>Reads which groups of 256 characters the font has something of: one bit for each group.</summary>
-    internal ulong[] ReadPages()
+    /// <summary>Reads which characters the font has.</summary>
+    internal FontCoverage ReadCoverage() => FontCoverage.Create(this, static (face, characters) =>
     {
-        var pages = new ulong[(0x110000 >> 8 >> 6) + 1];
-        var characters = hb_set_create();
-        hb_face_collect_unicodes(_face, characters);
+        var set = hb_set_create();
+        hb_face_collect_unicodes(face._face, set);
         var last = HB_SET_VALUE_INVALID;
-        while (hb_set_next_range(characters, out var first, ref last) != 0)
+        while (hb_set_next_range(set, out var first, ref last) != 0)
         {
-            for (var page = first >> 8; page <= last >> 8 && page < 0x1100; page++)
-            {
-                pages[page >> 6] |= 1UL << (int)page;
-            }
+            FontCoverage.AddRange(characters, first, last);
         }
-        hb_set_destroy(characters);
-        GC.KeepAlive(this);
-        return pages;
-    }
+        hb_set_destroy(set);
+        GC.KeepAlive(face);
+    });
 
     /// <summary>Reads a name in English, or in the first language that the font has.</summary>
     private string GetName(hb_ot_name_id_t id, hb_ot_name_id_t otherId)

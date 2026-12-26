@@ -320,6 +320,7 @@ Something that is drawn once and does not move needs none: `recorder.Draw(pictur
 - **You choose the size.** For sharp edges, the image has as many pixels as it covers on the screen. While it grows in an animation, it gets softer, so make a new one at the end.
 - **It is drawn when a frame needs it.** One that nobody can see costs nothing, and all small ones of a frame are drawn together.
 - **If something in it changes, it is drawn again:** a `WritableBitmap`, the content of an `ImageSlot`, or another `PictureImage`. One with a [texture of the application](vulkan.md#textures-of-the-application) in it is drawn in each frame, unless this is a renderer without a GPU, which draws the `Fallback`.
+- **If another thread writes a `WritableBitmap` in it while a frame begins,** the image can show the old pixels in this frame. The next frame has the new ones.
 - **It is kept by the object,** as a `Bitmap` is. So keep the `PictureImage`, and not only its picture.
 - **It takes 8 bytes for each pixel,** and a third more for its smaller copies. [Memory](memory.md#what-is-kept) says when they go.
 - **With more than 16,777,216 pixels,** or more than the device can draw in one direction, it is drawn with fewer. The [`RenderResult`](rendering.md#when-something-is-missing) then has `ImageSize`.

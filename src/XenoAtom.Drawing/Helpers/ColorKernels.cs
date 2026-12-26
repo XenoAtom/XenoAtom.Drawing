@@ -202,9 +202,10 @@ internal static class ColorKernels
         if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.PremultipliedLinear)
         {
             Read(row, format, alpha, colors);
+            ref var lines = ref SrgbLines.Reference;
             foreach (ref var color in result)
             {
-                color = Encode(color).WithElement(3, color[3]);
+                color = Encode(color, ref lines).WithElement(3, color[3]);
             }
             return;
         }
@@ -237,11 +238,12 @@ internal static class ColorKernels
         if (alpha == BitmapAlpha.PremultipliedLinear)
         {
             // The alpha multiplies light, and not the numbers of sRGB. An opaque pixel keeps them.
+            ref var lines = ref SrgbLines.Reference;
             foreach (ref var color in source)
             {
                 if (!(color[3] >= OpaqueAlpha))
                 {
-                    color = Encode(Decode(color) * color[3]).WithElement(3, color[3]);
+                    color = Encode(Decode(color) * color[3], ref lines).WithElement(3, color[3]);
                 }
             }
         }
@@ -278,8 +280,8 @@ internal static class ColorKernels
     /// <param name="format">The format of the pixels, with four numbers of 8 bits.</param>
     /// <param name="row">The pixels.</param>
     /// <remarks>
-    /// A table is faster than the power that gives a number of sRGB. The table is exact, and the power nearly: for all floats, they give another byte only up to
-    /// 12 floats beside the middle of two bytes. There the power decides, as it does everywhere else.
+    /// The table for bytes is faster than the lines that give a number of sRGB. It is exact, and the lines nearly: for all floats, they give another byte only up to
+    /// 72 floats beside the middle of two bytes. There the lines decide, as they do for all other images.
     /// </remarks>
     public static void WriteLightAsEncoded(ReadOnlySpan<Vector4> colors, BitmapFormat format, Span<byte> row)
     {
@@ -301,15 +303,22 @@ internal static class ColorKernels
         static uint EncodeOpaque(Vector128<float> color)
         {
             var alpha = Vector128.Create(color[3]);
-            var steps = GetSteps(VectorMath.EncodeSrgb(color / alpha) * alpha);
+            var steps = GetSteps(SrgbLines.Encode(color / alpha, ref SrgbLines.Reference) * alpha);
             var values = Vector128.Narrow(steps, steps);
             return Vector128.Narrow(values, values).AsUInt32().ToScalar() | 0xFF000000;
         }
     }
 
-    // The functions for sRGB give any number for NaN. Here it stays, so that it becomes 0 at the end.
+    // Most pixels only have numbers from 0 to 1.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> Encode(Vector128<float> light) => Vector128.ConditionalSelect(Vector128.Equals(light, light), VectorMath.EncodeSrgb(light), light);
+    private static Vector128<float> Encode(Vector128<float> light, ref float lines)
+    {
+        return Vector128.GreaterThanOrEqualAll(light, Vector128<float>.Zero) && Vector128.LessThanOrEqualAll(light, Vector128<float>.One) ? SrgbLines.Encode(light, ref lines) : EncodeAny(light);
+
+        // The functions for sRGB give any number for NaN. Here it stays, so that it becomes 0 at the end.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static Vector128<float> EncodeAny(Vector128<float> light) => Vector128.ConditionalSelect(Vector128.Equals(light, light), VectorMath.EncodeSrgb(light), light);
+    }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Decode(Vector128<float> numbers) => Vector128.ConditionalSelect(Vector128.Equals(numbers, numbers), VectorMath.DecodeSrgb(numbers), numbers);

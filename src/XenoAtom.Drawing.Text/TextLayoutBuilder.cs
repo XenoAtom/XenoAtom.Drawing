@@ -3,7 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using XenoAtom.Drawing.Text.Layout;
-using XenoAtom.Drawing.Text.Shaping;
 
 namespace XenoAtom.Drawing.Text;
 
@@ -22,7 +21,7 @@ public sealed class TextLayoutBuilder : IDisposable
 
     private readonly TextShaper _shaper = new();
     private readonly TextContent _content = new();
-    private readonly TextAnalysis _analysis;
+    private readonly ContentAnalysis _analysis;
     private readonly LineComposer _composer;
     private TextDirection? _analyzedDirection;
 
@@ -38,13 +37,13 @@ public sealed class TextLayoutBuilder : IDisposable
     public TextLayoutBuilder(FontCollection fallback)
     {
         ArgumentNullException.ThrowIfNull(fallback);
-        _analysis = new TextAnalysis(_content, fallback, _shaper);
+        _analysis = new ContentAnalysis(_content, fallback, _shaper);
         _composer = new LineComposer(_analysis);
     }
 
     internal TextShaper Shaper => _shaper;
 
-    internal TextAnalysis Analysis => _analysis;
+    internal ContentAnalysis Analysis => _analysis;
 
     /// <summary>Gets the number of UTF-16 units of the text. An inline box counts as one.</summary>
     public int Length => _content.Text.Count;

@@ -1,6 +1,6 @@
 ---
 title: "Drawing 15: text for a web engine"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: The parts below TextLayout as a public API - shaping, analysis, fallback - and what web pages add - WOFF and WOFF2, synthetic styles, changed metrics, gaps in underlines, vertical text, and words of Thai, Lao, Khmer and Burmese.
 ---
@@ -16,13 +16,20 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 | Type | For |
 | :--- | :--- |
 | `TextShaper` | A piece of a paragraph with its font, direction, script, language and features. The whole paragraph is given, so letters that join see their neighbors |
-| `ShapedText` | Advances along the line, places where a cut changes nothing, carets inside of ligatures, characters that the font lacks, and a `GlyphRun` for a range |
-| `TextAnalysis` | Directions, scripts, clusters, words, sentences and line breaks, into memory of the caller |
-| `LineBreakOptions` | `line-break` and `word-break` of CSS, the language, and a source of words |
+| `ShapedText` | A small struct: the glyphs that the cache shares, the font, and the range in the paragraph. It has the advances along the line, carets inside of ligatures, what the font lacks, and a `GlyphRun` |
+| `TextAnalysis` | Directions, scripts, characters, words, sentences and line breaks, into memory of the caller |
+| `LineBreakOptions` | `line-break` and `word-break` of CSS, the language, and a source of words. A paragraph can have several, as `LineBreakPart` |
+| `FontStyleRange` | What a face can do. `FindBest` chooses among several with the rules of CSS, also for files that are not loaded |
 | `IWordSegmenter` | Words of languages without spaces. The data is in a package of its own |
 
 - **An advance is along the line**, and an offset is a point. Then vertical text needs no second type.
-- **Not each place is a cut.** A range that begins inside of a ligature, or where letters join, has no glyphs of its own. `ShapedText` says which ranges are safe. For another one, it gives the glyphs of the whole clusters and where to clip them, or the caller shapes again.
+- **`ShapedText` is a struct with the places of the paragraph.** The cache shares one result between all sizes and all places of a word, so a class could know neither, and each caller would add a start and pass a size. As a struct it knows both, and shaping, cutting and measuring allocate nothing.
+- **`TextShaper.Cut` always gives the right glyphs for a line that ends there.** If both places are safe, they are the same glyphs. If not, the part is shaped again with what the glyphs remember: font, features, language and the letters around. So nobody has to ask first, and nobody can pass other options by mistake.
+- **Another color is not a cut.** `GetGlyphs(part)` gives the indices for `GlyphRun.Slice`. A ligature belongs to the part where it starts.
+- **A fallback is an order of faces** for a script, a language, a style and a look, and then the question which face has the character. `FontCollection` remembers the orders. So neither a new size nor thousands of different characters search again, and an answer never depends on earlier questions. `TryGetFallback` also gives the length of the text that the font has, or that no font has: then the loop of an engine always goes on, also with a damaged font.
+- **Each character asks for its font alone**, or each word where letters join. So the answer depends neither on what comes after it nor on the direction, and a layout and an engine get the same one.
+- **HarfBuzz gets one character on each side of a piece: the one that joins it.** It looks at five characters only, and an Arabic letter joins the one before it over any number of marks. So our own table has `Joining_Type`, and a test compares it with HarfBuzz for each character. The key of the cache has these two characters and nothing else around the piece, so a word between spaces is there once. A piece that cannot join does not search, so many pieces of a long row of marks take time for its length only.
+- **Scripts are one value for each unit**, as the levels are, and `UnicodeScript` is public with numbers that never change.
 - **Features have a range of the text**, so kerning works across elements where the look does not change. This is a type of its own for the shaper. The `FontFeature` of a font stays without a range.
 - **What changes the look of existing text is asked for:** synthetic styles, words from a list, another way to find a face. The defaults stay.
 - **A hit in the cache allocates nothing.** A new `GlyphRun` is made when a line changes, and not in each frame.
@@ -31,10 +38,25 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 
 **The API below the layout**
 
-- [ ] The shaper and the shaped text.
-- [ ] The analysis. The Unicode files pass through the public API. The options of CSS follow the tables of `css/css-text` in [web-platform-tests](https://github.com/web-platform-tests/wpt).
-- [ ] Fallback for one cluster, with the language and the look of an emoji. Finding the best face among styles that a caller gives, because the rules of `@font-face` belong to the engine, also for files that are not loaded yet.
-- [ ] `FontFace` gives the bytes of a table, so an engine can read what we do not, such as `MATH`.
+- [x] The shaper and the shaped text.
+- [x] The analysis. The Unicode files pass through the public API. The options of CSS follow the tables of `css/css-text` in [web-platform-tests](https://github.com/web-platform-tests/wpt).
+- [x] Fallback for one cluster, with the language and the look of an emoji. Finding the best face among styles that a caller gives, because the rules of `@font-face` belong to the engine, also for files that are not loaded yet.
+- [x] `FontFace` gives the bytes of a table, so an engine can read what we do not, such as `MATH`.
+
+How it is proven:
+
+- **A small engine on the public types makes the lines of `TextLayout`:** 4,000 random texts with four fonts, in all directions, with the same line ends, glyphs, carets and selections. The engine follows [`doc/text-lines.md`](../../doc/text-lines.md), and another test runs the code of that page itself with texts where engines go wrong.
+- **`Cut` gives the glyphs of the part shaped alone**, for random parts of all test texts with all test fonts. The flags of HarfBuzz 15.0.0 are wrong in three cases, and there a cut always shapes the part again: a text against the direction of its script that is not only a number, a text with many syllables of which some are broken, and half a flag with a variation selector. A newer HarfBuzz that passes the test without this removes it (`TextShaper.HasWrongFlags`).
+- **`TextLayout` did not get slower.** Instructions without a profile of the JIT, against `86e3438f`:
+
+  | | Label | English | Arabic | Text with fallback |
+  | :--- | ---: | ---: | ---: | ---: |
+  | `Build` | +0.9 % | −2.7 % | −2.6 % | +2.2 % |
+  | Lines for a new width | −8.1 % | −8.1 % | −9.8 % | −0.6 % |
+  | `Measure` | −4.3 % | −1.2 % | −1.2 % | −1.0 % |
+
+  With a profile, all are faster, by 1 to 10 %.
+- **The tables of Unicode** have 61,538 bytes, with the new properties for sentences, vertical text, letters that join and emoji.
 
 **Fonts.** None of these holds back the API above or the drawing below.
 
@@ -63,5 +85,13 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 Hyphenation, `letter-spacing`, justification, small capitals, emphasis marks, the styles of decorations, the names of features and generic families, loading. A hook for glyphs in SVG can come when an engine asks for it: Chrome does not draw them.
 
 **Tests.** `hb-shape` as the reference for shaping in all directions, the files of Unicode, the exact outlines for gaps, turned and synthetic glyphs.
+
+**The options of CSS** follow the text of CSS Text 4, with these exceptions, where the text, the tests and the browsers disagree:
+
+- `normal` lets a line start with small kana. The text forbids it, but the web-platform-tests, ICU, UAX #14 and all three browsers allow it.
+- The tests `*-ja-pr-normal`, `*-zh-pr-normal` and their strict forms contradict other tests and fail in all browsers. We do not follow them.
+- `loose` also lets a line start with an ellipsis after an ideograph, as the tests and Firefox do.
+- `keep-all` keeps letters, digits and ideographs together, and nothing else. The tests `word-break-keep-all-001` and `-002` want more.
+- `Loose`, `Normal` and `Strict` keep `!important`, `23/Jan` and `a|b` together, and break after the hyphen of `ABCD-1234`, as all browsers do. `Default` is UAX #14 as `TextLayout` has it.
 
 **Zero allocations:** analysis of any text, shaping of text that is in the cache, all measurements of a `ShapedText`, and drawing glyphs that change in each frame.

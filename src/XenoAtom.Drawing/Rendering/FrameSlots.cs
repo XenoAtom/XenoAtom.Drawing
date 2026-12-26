@@ -71,6 +71,7 @@ internal sealed class FrameSlots
 {
     private UnsafeDictionary<long, SlotContent> _contents = new();
     private UnsafeList<(long Id, SlotState State)> _path = new();
+    private UnsafeDictionary<long, long> _revisions = new();
     private PictureImageGraph? _pictures; // Most programs have no picture image
 
     /// <summary>Gets the image that a command draws, also in a pattern, or null if it draws none.</summary>
@@ -93,8 +94,29 @@ internal sealed class FrameSlots
             }
             _contents.Clear();
         }
+        _revisions.Clear();
         _pictures?.Clear();
     }
+
+    /// <summary>
+    /// Gets the revision of the pixels of an image that a comparison may remember. This is the lowest one that the frame has seen, because another thread can
+    /// change the image while several comparisons look at it. One of them can then keep what the next one finds changed, and draws. If this one remembered
+    /// the new revision, nobody would see that it shows old pixels.
+    /// </summary>
+    /// <param name="image">The image, which is not a slot.</param>
+    /// <param name="revision">What <see cref="ImageSource.GetChangesSince"/> has just given.</param>
+    public long GetFirstRevision(ImageSource image, long revision)
+    {
+        ref var first = ref _revisions.GetValueRefOrAddDefault(image.Id, out var exists);
+        first = exists ? Math.Min(first, revision) : revision;
+        return first;
+    }
+
+    /// <summary>Gets what a command draws of an image, which is never a slot, or null if it draws nothing.</summary>
+    /// <param name="image">The image. It can be a slot.</param>
+    /// <param name="needsAllPixels">Whether the command draws nothing as long as a slot only shows a part of its content, as in a pattern.</param>
+    public ImageSource? GetDrawn(ImageSource image, bool needsAllPixels)
+        => !image.IsSlot ? image : Get(image) is var shown && (shown.IsWhole || !needsAllPixels) ? shown.Image : null;
 
     /// <summary>Gets what is known of a picture image.</summary>
     public PictureImageInfo GetInfo(PictureImage image) => (_pictures ??= new(this)).Get(image);

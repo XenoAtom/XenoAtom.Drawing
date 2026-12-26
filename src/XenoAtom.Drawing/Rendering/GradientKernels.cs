@@ -334,6 +334,7 @@ internal static class GradientKernels
             return;
         }
         ref var pixels = ref MemoryMarshal.GetReference(cell);
+        ref var lines = ref SrgbLines.Reference;
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
             for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
@@ -344,9 +345,16 @@ internal static class GradientKernels
                 Vector128<float> red = colors.Red / alpha, green = colors.Green / alpha, blue = colors.Blue / alpha;
                 if (isEncoded)
                 {
-                    (red, green, blue) = (VectorMath.EncodeSrgb(red), VectorMath.EncodeSrgb(green), VectorMath.EncodeSrgb(blue));
+                    var (light, smallest, largest) = (new PixelColors(red, green, blue, alpha), Vector128.MinNative(Vector128.MinNative(red, green), blue), Vector128.MaxNative(Vector128.MaxNative(red, green), blue));
+                    (red, green, blue) = (SrgbLines.Encode(red, ref lines), SrgbLines.Encode(green, ref lines), SrgbLines.Encode(blue, ref lines));
+
+                    // An image can have colors that are larger than their alpha, or outside of sRGB. Only a pixel without alpha has NaN, and it is cleared below.
+                    if (!isClipped && (Vector128.LessThan(smallest, Vector128<float>.Zero) | Vector128.GreaterThan(largest, Vector128<float>.One)) != Vector128<float>.Zero)
+                    {
+                        (red, green, blue) = (SrgbLines.EncodeOutside(light.Red, red), SrgbLines.EncodeOutside(light.Green, green), SrgbLines.EncodeOutside(light.Blue, blue));
+                    }
                 }
-                if (isClipped)
+                else
                 {
                     (red, green, blue) = (Clamp(red), Clamp(green), Clamp(blue));
                 }

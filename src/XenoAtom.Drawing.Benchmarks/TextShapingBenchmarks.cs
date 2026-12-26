@@ -1,8 +1,6 @@
 using BenchmarkDotNet.Attributes;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Text;
-using XenoAtom.Drawing.Text.Shaping;
-using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Benchmarks;
 
@@ -61,7 +59,7 @@ public class TextShapingBenchmarks
         var width = 0L;
         foreach (var line in _lines)
         {
-            width += shaper.Shape(line, 0, line.Length, _font, _isRightToLeft, _script, null).Width;
+            width += shaper.ShapeGlyphs(line, 0, line.Length, _font, _isRightToLeft, _script, null).Width;
         }
         return width;
     }

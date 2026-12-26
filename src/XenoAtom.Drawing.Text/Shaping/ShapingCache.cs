@@ -5,7 +5,6 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
-using XenoAtom.Drawing.Text.Unicode;
 
 namespace XenoAtom.Drawing.Text.Shaping;
 
@@ -40,7 +39,7 @@ internal sealed class ShapingCache
     /// <summary>Gets the number of bytes that the texts take, about.</summary>
     public long Size { get; private set; }
 
-    public bool TryGet(in ShapingRequest request, [NotNullWhen(true)] out ShapedText? result)
+    public bool TryGet(in ShapingRequest request, [NotNullWhen(true)] out ShapedGlyphs? result)
     {
         if (!_lookup.TryGetValue(request, out var entry))
         {
@@ -58,15 +57,15 @@ internal sealed class ShapingCache
     }
 
     /// <summary>Adds a text that is not in the cache. A text that takes too much of the budget is left out.</summary>
-    public void Add(in ShapingRequest request, ShapedText result)
+    public void Add(in ShapingRequest request, ShapedGlyphs result)
     {
-        var size = Entry.GetSize(request, result);
+        var size = Entry.FixedSize + result.Size;
         if (size > _budget / 8)
         {
             return;
         }
 
-        var entry = new Entry(request, result, size);
+        var entry = new Entry(result, request.GetHashCode(), size);
         _entries.Add(entry);
         entry.InsertAfter(_list);
         Size += entry.Size;
@@ -111,45 +110,25 @@ internal sealed class ShapingCache
     private sealed class Entry
     {
         /// <summary>What an entry takes beside its arrays: the objects and the place in the table.</summary>
-        private const int FixedSize = 320;
+        public const int FixedSize = 320;
 
-        private readonly string _context;
-        private readonly int _start;
-        private readonly int _length;
-        private readonly bool _isParagraphStart;
-        private readonly FontFeature[] _features;
-        private readonly UnicodeScript _script;
-        private readonly string _language;
         private readonly int _hashCode;
 
         public Entry()
         {
-            _context = _language = "";
-            _features = [];
             Result = null!;
             Next = Previous = this;
         }
 
-        public static unsafe long GetSize(in ShapingRequest request, ShapedText result) =>
-            FixedSize + 2L * request.Context.Length + 2L * request.Language.Length + (long)sizeof(FontFeature) * request.Features.Length
-            + (long)sizeof(ShapedGlyph) * result.Glyphs.Length + (sizeof(long) + 1L) * result.Length;
-
-        public Entry(in ShapingRequest request, ShapedText result, long size)
+        public Entry(ShapedGlyphs result, int hashCode, long size)
         {
-            _context = request.Context.ToString();
-            _start = request.Start;
-            _length = request.Length;
-            _isParagraphStart = request.IsParagraphStart;
-            _features = request.Features;
-            _script = request.Script;
-            _language = request.Language;
-            _hashCode = request.GetHashCode();
             Result = result;
+            _hashCode = hashCode;
             Next = Previous = this;
             Size = size;
         }
 
-        public ShapedText Result { get; }
+        public ShapedGlyphs Result { get; }
 
         public long Size { get; }
 
@@ -171,17 +150,6 @@ internal sealed class ShapingCache
             Previous.Next = Next;
         }
 
-        public bool Matches(in ShapingRequest request) =>
-            _start == request.Start
-            && _length == request.Length
-            && _isParagraphStart == request.IsParagraphStart
-            && Result.IsRightToLeft == request.IsRightToLeft
-            && Result.Instance == request.Instance
-            && _script == request.Script
-            && request.Context.SequenceEqual(_context)
-            && _language == request.Language
-            && request.Features.AsSpan().SequenceEqual(_features);
-
         public override int GetHashCode() => _hashCode;
     }
 
@@ -194,7 +162,7 @@ internal sealed class ShapingCache
 
         public int GetHashCode(Entry entry) => entry.GetHashCode();
 
-        public bool Equals(ShapingRequest request, Entry entry) => entry.Matches(request);
+        public bool Equals(ShapingRequest request, Entry entry) => entry.Result.Matches(request);
 
         public int GetHashCode(ShapingRequest request) => request.GetHashCode();
 

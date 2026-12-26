@@ -162,7 +162,7 @@ public sealed partial class VulkanRenderer
             {
                 return false;
             }
-            Copy(commands, target.Texture, images, places, result, options);
+            Copy(commands, target.Texture, images, places, result);
             return true;
         }
         finally
@@ -178,7 +178,7 @@ public sealed partial class VulkanRenderer
         }
     }
 
-    private void Copy(CommandBuffer commands, Texture source, ReadOnlySpan<PictureImage> images, ReadOnlySpan<Point32> places, RenderResult result, in RenderOptions options)
+    private void Copy(CommandBuffer commands, Texture source, ReadOnlySpan<PictureImage> images, ReadOnlySpan<Point32> places, RenderResult result)
     {
         ImageTexture? lastTexture = null;
         _packedIndices.Clear();
@@ -203,7 +203,7 @@ public sealed partial class VulkanRenderer
             }
             page.Texture = texture;
             image.IsDrawn = true;
-            image.State!.SetDrawn(images[i], options, result, isReduced: image.Size != images[i].Size);
+            image.State!.SetDrawn(result, isReduced: image.Size != images[i].Size);
             _packedIndices.Add(index);
         }
         AddLevels();

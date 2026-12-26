@@ -276,11 +276,13 @@ public sealed class BackdropRenderingTests
 
     [TestMethod]
     [DataRow("Nothing")]
+    [DataRow("Samples")]
     [DataRow("Layer")]
     [DataRow("Blur")]
     public void BesideWhatABlurNeeds_BothRenderersSeeTheSame(string between)
     {
-        // A backdrop repeats the last pixels that the blur around it needs, also from a layer in between. The light ends near them, on each side.
+        // A backdrop repeats the last pixels that the blur around it needs, also from a layer in between. The light ends near them, on each side. A blurred
+        // layer with samples has a layer for these in its picture.
         using var gpu = new TestPainter(PainterKind.Gpu, Width, Height);
         using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
         foreach (var distance in (ReadOnlySpan<double>)[3, 9, 13, 17])
@@ -296,8 +298,8 @@ public sealed class BackdropRenderingTests
 
         void Record(PictureRecorder recorder, RectF64 light)
         {
-            using var blurred = recorder.Layer(new LayerOptions { Blur = 4 });
-            using var layer = between == "Nothing" ? default : recorder.Layer(between == "Blur" ? new LayerOptions { Blur = 1 } : new LayerOptions { IsCutOnce = true });
+            using var blurred = recorder.Layer(new LayerOptions { Blur = 4, IsSeamless = between == "Samples" });
+            using var layer = between is "Layer" or "Blur" ? recorder.Layer(new LayerOptions { Blur = between == "Blur" ? 1 : 0, IsCutOnce = true }) : default;
             recorder.FillRect(new(-60, -60, 220, 200), Colors.Black);
             recorder.FillRect(light, Colors.White);
             recorder.DrawBackdrop(new RectF64(-30, -30, Width + 30, Height + 30), new Backdrop { Blur = 13 });

@@ -126,6 +126,20 @@ internal sealed class BidiResolver
         }
     }
 
+    /// <summary>Finds the end of a paragraph: the place after its separator, or the end of the text.</summary>
+    public static int FindParagraphEnd(ReadOnlySpan<CharacterProperties> properties, int start)
+    {
+        for (var i = start; i < properties.Length; i++)
+        {
+            if (!properties[i].IsTrailingUnit && properties[i].BidiClass == B)
+            {
+                var isPair = properties[i].LineBreak == LineBreakClass.CR && i + 1 < properties.Length && properties[i + 1].LineBreak == LineBreakClass.LF;
+                return isPair ? i + 2 : i + 1;
+            }
+        }
+        return properties.Length;
+    }
+
     /// <summary>Finds the order from left to right of the characters or runs of a line (L2).</summary>
     /// <param name="levels">The level of each one.</param>
     /// <param name="order">Receives the index of the one at each place, from left to right.</param>
@@ -200,6 +214,32 @@ internal sealed class BidiResolver
                 open = around;
             }
         }
+    }
+
+    /// <summary>Gets the direction of the first strong character of a paragraph that is not in an isolate (P2), or <see cref="TextDirection.Auto"/>.</summary>
+    public static TextDirection GetDirection(ReadOnlySpan<CharacterProperties> properties)
+    {
+        // After an isolate that nothing closes, there is only text inside of it.
+        var isolates = 0;
+        foreach (var character in properties)
+        {
+            switch (character.IsTrailingUnit ? BN : character.BidiClass)
+            {
+                case L when isolates == 0:
+                    return TextDirection.LeftToRight;
+                case R or AL when isolates == 0:
+                    return TextDirection.RightToLeft;
+                case LRI or RLI or FSI:
+                    isolates++;
+                    break;
+                case PDI when isolates > 0:
+                    isolates--;
+                    break;
+                case B:
+                    return TextDirection.Auto;
+            }
+        }
+        return TextDirection.Auto;
     }
 
     // P2 and P3, for a paragraph or for what is after an FSI. A character is read at most twice, because the isolates inside are skipped.

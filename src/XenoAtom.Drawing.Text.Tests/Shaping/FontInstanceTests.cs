@@ -73,7 +73,7 @@ public sealed class FontInstanceTests
                 Assert.IsTrue(source.GetBounds(glyph).Contains(path.Bounds) || path.Bounds.IsEmpty, $"{name}, glyph {glyph}");
                 Assert.AreEqual(PathVerb.Close, path.Verbs[^1]);
             }
-            Assert.IsTrue(outlines > 0 || face.HasColor, name);
+            Assert.IsTrue(outlines > 0 || face.HasColorGlyphs, name);
         }
     }
 
@@ -201,6 +201,6 @@ public sealed class FontInstanceTests
     private static uint GetGlyph(Font font, string text)
     {
         using var shaper = new TextShaper();
-        return shaper.Shape(text, 0, text.Length, font, isRightToLeft: false, UnicodeScript.Latin, null).Glyphs[0].Id;
+        return shaper.ShapeGlyphs(text, 0, text.Length, font, isRightToLeft: false, UnicodeScript.Latin, null).Glyphs[0].Id;
     }
 }

@@ -847,7 +847,7 @@ public sealed class PaintingTests
     private static uint GetGlyph(string name, string text)
     {
         using var shaper = new TextShaper();
-        var glyphs = shaper.Shape(text, 0, text.Length, new Font(ShapingCase.GetFace(name), 10), isRightToLeft: false, UnicodeScript.Common, null).Glyphs;
+        var glyphs = shaper.ShapeGlyphs(text, 0, text.Length, new Font(ShapingCase.GetFace(name), 10), isRightToLeft: false, UnicodeScript.Common, null).Glyphs;
         Assert.AreEqual(1, glyphs.Length, text);
         return glyphs[0].Id;
     }
