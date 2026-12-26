@@ -200,7 +200,7 @@ internal sealed class ImageWriter : IDisposable
             {
                 for (var x = 0; x * BlockSize < area.Width; x++)
                 {
-                    Blocks.Add(new(index, GpuImageJob.Pack(x, y)));
+                    Blocks.Add(new(index, GpuImage.Pack(x, y)));
                 }
             }
         }
@@ -235,7 +235,7 @@ internal sealed class ImageWriter : IDisposable
         /// <param name="place">Where the first pixel of the bitmap is in the texture.</param>
         public void AddPixels(ReadOnlySpan<byte> pixels, int stride, BitmapFormat format, BitmapAlpha alpha, Rect32 area, Point32 place)
         {
-            Debug.Assert(!area.IsEmpty && ImageTexture.NeedsFloat(format) == _texture.IsFloat);
+            Debug.Assert(!area.IsEmpty && format.NeedsFloat == _texture.IsFloat);
             var newStride = GetStride(format, area.Width);
             var rowLength = area.Width * format.BytesPerPixel;
             var target = _pixels.Slice(_length, newStride * area.Height);
@@ -254,9 +254,9 @@ internal sealed class ImageWriter : IDisposable
 
             _writer.GetPass(0).Add(new()
             {
-                Area = GpuImageJob.Pack(area.Left, area.Top),
-                AreaEnd = GpuImageJob.Pack(area.Right, area.Bottom),
-                Place = GpuImageJob.Pack(place.X, place.Y),
+                Area = GpuImage.Pack(area.Left, area.Top),
+                AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
+                Place = GpuImage.Pack(place.X, place.Y),
                 First = (uint)_length / sizeof(uint),
                 Stride = (uint)newStride / sizeof(uint),
                 Kind = (uint)format | (uint)alpha << 16,
@@ -277,11 +277,11 @@ internal sealed class ImageWriter : IDisposable
                 area = GetNextArea(area, size, next);
                 _writer.GetPass(level).Add(new()
                 {
-                    Area = GpuImageJob.Pack(area.Left, area.Top),
-                    AreaEnd = GpuImageJob.Pack(area.Right, area.Bottom),
-                    Place = GpuImageJob.Pack(place.X >> level, place.Y >> level),
-                    SourcePlace = GpuImageJob.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
-                    SourceSize = GpuImageJob.Pack(size.Width, size.Height),
+                    Area = GpuImage.Pack(area.Left, area.Top),
+                    AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
+                    Place = GpuImage.Pack(place.X >> level, place.Y >> level),
+                    SourcePlace = GpuImage.Pack(place.X >> (level - 1), place.Y >> (level - 1)),
+                    SourceSize = GpuImage.Pack(size.Width, size.Height),
                 }, area.Size);
                 size = next;
             }

@@ -26,5 +26,8 @@ public static class BitmapFormatExtensions
 
         /// <summary>Gets whether the colors are in linear light. The others are encoded for sRGB.</summary>
         public bool IsLinear => format == BitmapFormat.RgbaF16Linear;
+
+        /// <summary>Gets whether a copy of the pixels for a renderer needs 16 bits for each number.</summary>
+        internal bool NeedsFloat => format is BitmapFormat.Rgb10Srgb or BitmapFormat.RgbaF16Linear;
     }
 }

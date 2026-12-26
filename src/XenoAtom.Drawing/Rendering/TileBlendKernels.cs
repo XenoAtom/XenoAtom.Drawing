@@ -69,6 +69,64 @@ internal static class TileBlendKernels
         }
     }
 
+    /// <summary>Draws colors over all pixels.</summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="colors">A color for each pixel, multiplied by its alpha, with the layout of a cell.</param>
+    /// <param name="isOpaque">Whether all pixels of the cell are opaque. Then they stay so, and their alpha is not touched.</param>
+    public static void Blend(Span<float> cell, ReadOnlySpan<float> colors, bool isOpaque)
+    {
+        ref var pixels = ref Get(cell);
+        ref var source = ref MemoryMarshal.GetReference(colors[..CellLength]);
+        for (nuint i = 0; i < CellLength; i += ColumnLength)
+        {
+            for (var row = i; row < i + TileSize; row += 4)
+            {
+                var alpha = Vector128.LoadUnsafe(ref source, row + 3 * TileSize);
+                var rest = Vector128<float>.One - alpha;
+                BlendVector(ref pixels, row, Vector128.LoadUnsafe(ref source, row), rest);
+                BlendVector(ref pixels, row + TileSize, Vector128.LoadUnsafe(ref source, row + TileSize), rest);
+                BlendVector(ref pixels, row + 2 * TileSize, Vector128.LoadUnsafe(ref source, row + 2 * TileSize), rest);
+                if (!isOpaque)
+                {
+                    BlendVector(ref pixels, row + 3 * TileSize, alpha, rest);
+                }
+            }
+        }
+    }
+
+    /// <summary>Draws colors over the pixels that are covered.</summary>
+    /// <param name="cell">The cell.</param>
+    /// <param name="coverage">How much of each pixel is covered, column by column.</param>
+    /// <param name="colors">A color for each pixel, multiplied by its alpha, with the layout of a cell.</param>
+    /// <param name="box">
+    /// The pixels that can be covered. The coverage and the colors of the others are not read, except up to three rows above and below them.
+    /// </param>
+    /// <param name="isOpaque">Whether all pixels of the cell are opaque. Then they stay so, and their alpha is not touched.</param>
+    public static void Blend(Span<float> cell, ReadOnlySpan<float> coverage, ReadOnlySpan<float> colors, TileBox box, bool isOpaque)
+    {
+        ref var pixels = ref Get(cell);
+        ref var shares = ref MemoryMarshal.GetReference(coverage);
+        ref var source = ref MemoryMarshal.GetReference(colors[..CellLength]);
+        nuint firstRow = (nuint)(box.Top & ~3), lastRow = (nuint)box.LastRow;
+        for (var column = (nuint)box.Left; column <= (nuint)box.LastColumn; column++)
+        {
+            for (var row = firstRow; row <= lastRow; row += 4)
+            {
+                var i = column * ColumnLength + row;
+                var share = Vector128.LoadUnsafe(ref shares, column * TileSize + row);
+                var alpha = Vector128.LoadUnsafe(ref source, i + 3 * TileSize) * share;
+                var rest = Vector128<float>.One - alpha;
+                BlendVector(ref pixels, i, Vector128.LoadUnsafe(ref source, i) * share, rest);
+                BlendVector(ref pixels, i + TileSize, Vector128.LoadUnsafe(ref source, i + TileSize) * share, rest);
+                BlendVector(ref pixels, i + 2 * TileSize, Vector128.LoadUnsafe(ref source, i + 2 * TileSize) * share, rest);
+                if (!isOpaque)
+                {
+                    BlendVector(ref pixels, i + 3 * TileSize, alpha, rest);
+                }
+            }
+        }
+    }
+
     /// <summary>Draws one color over the pixels that are covered.</summary>
     /// <param name="cell">The cell.</param>
     /// <param name="coverage">How much of each pixel is covered, column by column.</param>

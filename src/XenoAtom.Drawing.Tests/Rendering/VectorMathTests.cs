@@ -1,0 +1,89 @@
+using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+/// <summary>Compares the functions for four numbers with the ones of <see cref="Math"/>.</summary>
+[TestClass]
+public sealed class VectorMathTests
+{
+    private static readonly float[] s_powers = [1 / 2.4f, 0.58333333f, 2.4f];
+
+    [TestMethod]
+    [DataRow(-14, 4, 3e-6)] // Colors
+    [DataRow(-50, 50, 2e-5)]
+    public void Pow_IsCloseToTheExactOne(int minExponent, int maxExponent, double error)
+    {
+        var random = new RandomNumbers(1);
+        var worst = 0.0;
+        for (var i = 0; i < 100_000; i++)
+        {
+            var value = (float)Math.ScaleB(random.Next(1, 2), minExponent + random.NextInt(maxExponent - minExponent));
+            var power = s_powers[i % s_powers.Length];
+            var result = GetAll(VectorMath.Pow(Vector128.Create(value), power));
+            var exact = Math.Pow(value, power);
+            worst = Math.Max(worst, Math.Abs(result - exact) / exact);
+        }
+        Assert.IsLessThan(error, worst);
+        Assert.AreEqual(1f, GetAll(VectorMath.Pow(Vector128<float>.One, 2.4f)));
+    }
+
+    [TestMethod]
+    public void Srgb_IsCloseToTheExactOne()
+    {
+        for (var i = -40_000; i <= 40_000; i++)
+        {
+            var value = i / 20_000f;
+            var size = Math.Abs((double)value);
+            var light = size <= 0.04045 ? size / 12.92 : Math.Pow((size + 0.055) / 1.055, 2.4);
+            var number = size <= 0.0031308 ? size * 12.92 : 1.055 * Math.Pow(size, 1 / 2.4) - 0.055;
+            Assert.AreEqual(Math.CopySign(light, value), GetAll(VectorMath.DecodeSrgb(Vector128.Create(value))), 1e-5, $"{value}");
+            Assert.AreEqual(Math.CopySign(number, value), GetAll(VectorMath.EncodeSrgb(Vector128.Create(value))), 2e-6, $"{value}");
+        }
+    }
+
+    [TestMethod]
+    public void Turns_AreTheOnesOfTheAngle()
+    {
+        var random = new RandomNumbers(2);
+        for (var i = 0; i < 100_000; i++)
+        {
+            float x = (float)random.NextFinite(), y = i % 5 == 0 ? x * (float)random.Next(-2, 2) : (float)random.NextFinite();
+            var exact = Math.Atan2(y, x) / Math.Tau;
+            Assert.AreEqual(exact < 0 ? exact + 1 : exact, GetAll(VectorMath.GetTurns(Vector128.Create(x), Vector128.Create(y))), 3e-7, $"{x}, {y}");
+        }
+
+        // The axes are exact, and so are the lines between them.
+        foreach (var (x, y, turns) in ((float, float, float)[])[(0, 0, 0), (3, 0, 0), (3, 3, 0.125f), (0, 3, 0.25f), (-3, 3, 0.375f), (-3, 0, 0.5f), (-3, -3, 0.625f), (0, -3, 0.75f), (3, -3, 0.875f)])
+        {
+            Assert.AreEqual(turns, GetAll(VectorMath.GetTurns(Vector128.Create(x), Vector128.Create(y))), $"{x}, {y}");
+        }
+    }
+
+    [TestMethod]
+    public void Results_HaveTheSameBitsOnEveryCpu()
+    {
+        // The numbers come from a Mac with ARM64, with and without its vectors. Functions that multiply and add in one step would give others.
+        var random = new RandomNumbers(3);
+        uint pow = 0, encoded = 0, decoded = 0, turns = 0;
+        for (var i = 0; i < 20_000; i++)
+        {
+            Vector128<float> value = Vector128.Create((float)random.Next(1e-5, 4)), other = Vector128.Create((float)random.Next(-4, 4));
+            Add(ref pow, VectorMath.Pow(value, s_powers[i % s_powers.Length]));
+            Add(ref encoded, VectorMath.EncodeSrgb(other));
+            Add(ref decoded, VectorMath.DecodeSrgb(other));
+            Add(ref turns, VectorMath.GetTurns(other, value));
+        }
+        Assert.AreEqual((939263077u, 2488451516u, 3112089005u, 369798280u), (pow, encoded, decoded, turns));
+
+        static void Add(ref uint sum, Vector128<float> result) => sum = (sum ^ BitConverter.SingleToUInt32Bits(GetAll(result))) * 16777619;
+    }
+
+    // The four results, which must be the same.
+    private static float GetAll(Vector128<float> values)
+    {
+        Assert.AreEqual(Vector128.Create(values[0]).AsInt32(), values.AsInt32());
+        return values[0];
+    }
+}

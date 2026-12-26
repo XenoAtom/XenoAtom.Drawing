@@ -49,6 +49,46 @@ public sealed class TileBlendKernelsTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ColorsOfPixels_AreDrawnOverTheCell(bool isOpaque)
+    {
+        var random = new RandomNumbers(3);
+        float[] coverage = new float[Size * Size], colors = new float[TileBlendKernels.CellLength], before = new float[TileBlendKernels.CellLength];
+        for (var i = 0; i < 100; i++)
+        {
+            foreach (ref var share in coverage.AsSpan())
+            {
+                share = random.NextInt(3) switch { 0 => 0, 1 => 1, _ => (float)random.Next(0, 1) };
+            }
+            for (var j = 0; j < before.Length; j++)
+            {
+                (before[j], colors[j]) = (isOpaque && j / Size % 4 == 3 ? 1 : (float)random.Next(0, 1), (float)random.Next(0, 1));
+            }
+            int left = random.NextInt(Size), top = random.NextInt(Size);
+            var box = new TileBox(left, top, left + random.NextInt(Size - left), top + random.NextInt(Size - top));
+            float[] whole = [.. before], part = [.. before];
+            TileBlendKernels.Blend(whole, colors, isOpaque);
+            TileBlendKernels.Blend(part, coverage, colors, box, isOpaque);
+            for (var j = 0; j < before.Length; j++)
+            {
+                int column = j / Size / 4, channel = j / Size % 4, row = j % Size;
+                var alpha = colors[(column * 4 + 3) * Size + row];
+                Assert.AreEqual(channel == 3 && isOpaque ? 1 : colors[j] + before[j] * (1 - alpha), whole[j], 1e-6f, $"Column {column}, row {row}, channel {channel}");
+                if (column < box.Left || column > box.LastColumn || row < (box.Top & ~3) || row > (box.LastRow | 3))
+                {
+                    Assert.AreEqual(before[j], part[j], $"Column {column}, row {row}, channel {channel}");
+                }
+                else
+                {
+                    var share = coverage[column * Size + row];
+                    Assert.AreEqual(channel == 3 && isOpaque ? 1 : colors[j] * share + before[j] * (1 - alpha * share), part[j], 1e-6f, $"Column {column}, row {row}, channel {channel}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void Product_FindsThePixelsThatBothCoverPartly()
     {
         var random = new RandomNumbers(2);

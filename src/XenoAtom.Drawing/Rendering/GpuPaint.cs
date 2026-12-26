@@ -32,7 +32,7 @@ internal enum GpuPaintKind
     /// <summary>What <see cref="Shadow"/> leaves of the color.</summary>
     InnerShadow = 5,
 
-    /// <summary>A <c>GpuImage</c> of the renderer for Vulkan.</summary>
+    /// <summary>A <see cref="GpuImage"/>.</summary>
     Image = 128,
 
     /// <summary>
@@ -42,7 +42,7 @@ internal enum GpuPaintKind
     ImageInParts = 129,
 
     /// <summary>
-    /// A finished layer, as a <c>GpuImage</c>: its <c>Offset</c> moves a pixel of the target to the one of its page. The numbers
+    /// A finished layer, as a <see cref="GpuImage"/>: its <see cref="GpuImage.Offset"/> moves a pixel of the target to the one of its page. The numbers
     /// there are already the ones of the target.
     /// </summary>
     Layer = 130,

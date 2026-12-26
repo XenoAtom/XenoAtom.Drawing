@@ -34,7 +34,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
 - [ ] `RenderOptions.Area` in the renderer for Vulkan.
 - [ ] A render pass that only loads and stores the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0. In a trial on the Apple M4 Pro, a caret in `Editor` took 0.122 ms of the GPU with it, and 0.173 ms without it. A full redraw took 0.215 ms.
-- [ ] The renderer for the CPU. Until then, it refuses a background or an area.
+- [ ] The area in the renderer for the CPU. It has the background.
 
 **What was decided**
 

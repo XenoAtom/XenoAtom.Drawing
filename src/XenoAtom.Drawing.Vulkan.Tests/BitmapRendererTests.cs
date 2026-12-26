@@ -31,7 +31,9 @@ public sealed class BitmapRendererTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         for (var seed = 0; seed < 20; seed++)
         {
-            var (_, largest, message) = Compare(target, renderer, CreatePicture(seed, hasOverlaps: false), new RenderOptions { BlendSpace = blendSpace });
+            // The ground of every second one is the background.
+            var options = new RenderOptions { BlendSpace = blendSpace, Background = seed % 2 == 0 ? null : Color.FromSrgb(200, 150, (byte)(seed * 10)) };
+            var (_, largest, message) = Compare(target, renderer, CreatePicture(seed, hasOverlaps: false, hasGround: seed % 2 == 0), options);
             Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
         }
     }
@@ -96,6 +98,22 @@ public sealed class BitmapRendererTests
         }
         TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels");
         Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 50_000, count);
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void RandomGradients_LookTheSame(BlendSpace blendSpace)
+    {
+        // Without hard changes, because a pixel on one can get either color. The bitmap has floats, so that no pattern against bands is added.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var picture = CreatePicture(300 + seed, hasOverlaps: false, hasGradients: true);
+            var (_, largest, message) = Compare(target, renderer, picture, new RenderOptions { BlendSpace = blendSpace }, BitmapFormat.RgbaF16Linear);
+            Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
+        }
     }
 
     [TestMethod]
@@ -189,16 +207,16 @@ public sealed class BitmapRendererTests
         All,
     }
 
-    private static Picture CreatePicture(int seed, bool hasOverlaps, ClipsOfAPicture clips = ClipsOfAPicture.None)
+    private static Picture CreatePicture(int seed, bool hasOverlaps, ClipsOfAPicture clips = ClipsOfAPicture.None, bool hasGradients = false, bool hasGround = true)
     {
         var random = new RandomNumbers(seed);
         var recorder = new PictureRecorder();
-        recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(1));
+        recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(hasGround ? 1 : 0));
         for (var i = 0; i < 100; i++)
         {
             using var first = AddClip(recorder, random, clips);
             using var second = AddClip(recorder, random, clips);
-            AddShape(recorder, random, NextColor(random), hasOverlaps && i % 2 == 0, s_area);
+            AddShape(recorder, random, hasGradients ? CreateGradient(random) : NextColor(random), hasOverlaps && i % 2 == 0, s_area);
         }
         return recorder.Finish();
     }
@@ -233,7 +251,7 @@ public sealed class BitmapRendererTests
 
     // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference. A step of the coverage does not count: in linear
     // light, it is several steps of a dark color.
-    private static (int Count, int Largest, string Message) Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options)
+    private static (int Count, int Largest, string Message) Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb)
     {
         // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
         var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
@@ -242,6 +260,12 @@ public sealed class BitmapRendererTests
 
         var bitmap = picture.ToBitmap(Width, Height, options);
         Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
+        if (format != bitmap.Format)
+        {
+            var drawn = new WritableBitmap(new(Width, Height), format, BitmapAlpha.Opaque);
+            new BitmapRenderer().Render(picture, drawn, options);
+            bitmap = drawn.ToBitmap().ConvertTo(bitmap.Format);
+        }
         var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);
         var (count, largest, place) = (0, 0, 0);
         for (var i = 0; i < expected.Length; i++)
@@ -269,8 +293,35 @@ public sealed class BitmapRendererTests
     private static Color NextColor(RandomNumbers random)
         => Color.FromSrgb((byte)random.NextInt(256), (byte)random.NextInt(256), (byte)random.NextInt(256), (byte)(random.NextInt(2) == 0 ? 255 : random.NextInt(256)));
 
+    // A gradient in the coordinates of the picture, whose colors change without a jump.
+    private static Gradient CreateGradient(RandomNumbers random)
+    {
+        var stops = new GradientStop[random.NextInt(2) == 0 ? 2 : 3 + random.NextInt(20)];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            stops[i] = new((double)i / (stops.Length - 1), NextColor(random));
+        }
+        PointF64 start = NextPoint(), end = NextPoint();
+        var (interpolation, spread) = ((ColorInterpolation)random.NextInt(3), random.NextInt(2) == 0 ? GradientSpread.Pad : GradientSpread.Reflect);
+        var transform = random.NextInt(2) == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.Next(0, 6), start);
+        switch (random.NextInt(3))
+        {
+            case 0:
+                return new LinearGradient(start, end, stops) { Interpolation = interpolation, Spread = spread, Transform = transform };
+            case 1:
+                // The first circle is in the last one.
+                var radius = random.Next(0, 60);
+                return new RadialGradient(start, radius, end, radius + (end - start).Length * random.Next(1.1, 2) + 5, stops) { Interpolation = interpolation, Spread = spread, Transform = transform };
+            default:
+                stops[^1] = new(1, stops[0].Color);
+                return new SweepGradient(start, stops) { Interpolation = interpolation, Transform = transform };
+        }
+
+        PointF64 NextPoint() => new(random.Next(0, Width), random.Next(0, Height));
+    }
+
     // The center of the shape is in the area.
-    private static void AddShape(PictureRecorder recorder, RandomNumbers random, Color color, bool hasOverlaps, RectF64 area, double size = 0)
+    private static void AddShape(PictureRecorder recorder, RandomNumbers random, Paint paint, bool hasOverlaps, RectF64 area, double size = 0)
     {
         if (size == 0)
         {
@@ -294,17 +345,17 @@ public sealed class BitmapRendererTests
             switch (random.NextInt(4))
             {
                 case 0:
-                    recorder.StrokeEllipse(rect, stroke, color, matrix);
+                    recorder.StrokeEllipse(rect, stroke, paint, matrix);
                     break;
                 case 1:
-                    recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke with { Dashes = [size * 0.2, size * 0.1] }, color, matrix);
+                    recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke with { Dashes = [size * 0.2, size * 0.1] }, paint, matrix);
                     break;
                 case 2:
-                    recorder.Fill(new PathBuilder().AddEllipse(rect).AddEllipse(rect.Inflate(-0.2 * Math.Min(halfWidth, halfHeight))).Build(), (FillRule)random.NextInt(2), color, matrix);
+                    recorder.Fill(new PathBuilder().AddEllipse(rect).AddEllipse(rect.Inflate(-0.2 * Math.Min(halfWidth, halfHeight))).Build(), (FillRule)random.NextInt(2), paint, matrix);
                     break;
                 default:
                     var crossed = new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).LineTo(rect.BottomLeft).LineTo(rect.TopRight).Close().Build();
-                    recorder.Fill(crossed, (FillRule)random.NextInt(2), color, matrix);
+                    recorder.Fill(crossed, (FillRule)random.NextInt(2), paint, matrix);
                     break;
             }
             return;
@@ -313,27 +364,27 @@ public sealed class BitmapRendererTests
         switch (random.NextInt(8))
         {
             case 0:
-                recorder.FillRect(rect, color, matrix);
+                recorder.FillRect(rect, paint, matrix);
                 break;
             case 1:
-                recorder.FillRoundedRect(corners, color, matrix);
+                recorder.FillRoundedRect(corners, paint, matrix);
                 break;
             case 2:
-                recorder.FillEllipse(rect, color, matrix);
+                recorder.FillEllipse(rect, paint, matrix);
                 break;
             case 3:
-                recorder.StrokeRect(rect, stroke with { Join = LineJoin.Round }, color, matrix);
+                recorder.StrokeRect(rect, stroke with { Join = LineJoin.Round }, paint, matrix);
                 break;
             case 4:
-                recorder.StrokeRoundedRect(radius < 0.6 * Math.Min(halfWidth, halfHeight) ? new(rect, radius) : corners, stroke with { Join = LineJoin.Round }, color, matrix);
+                recorder.StrokeRoundedRect(radius < 0.6 * Math.Min(halfWidth, halfHeight) ? new(rect, radius) : corners, stroke with { Join = LineJoin.Round }, paint, matrix);
                 break;
             case 5:
-                recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke, color, matrix);
+                recorder.StrokeLine(rect.TopLeft, rect.BottomRight, stroke, paint, matrix);
                 break;
             case 6:
                 // Two curves and a dent
                 var leaf = new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, rect.BottomRight).QuadraticTo(rect.Center, rect.TopLeft).Close().Build();
-                recorder.Fill(leaf, (FillRule)random.NextInt(2), color, matrix);
+                recorder.Fill(leaf, (FillRule)random.NextInt(2), paint, matrix);
                 break;
             default:
                 var points = new PointF64[14];
@@ -342,7 +393,7 @@ public sealed class BitmapRendererTests
                     var (sin, cos) = Math.SinCos(i * Math.Tau / points.Length);
                     points[i] = new(center.X + halfWidth * cos * (1 - 0.6 * (i & 1)), center.Y + halfHeight * sin * (1 - 0.6 * (i & 1)));
                 }
-                recorder.Fill(new PathBuilder().AddPolygon(points).Build(), (FillRule)random.NextInt(2), color, matrix);
+                recorder.Fill(new PathBuilder().AddPolygon(points).Build(), (FillRule)random.NextInt(2), paint, matrix);
                 break;
         }
     }

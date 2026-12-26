@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
@@ -250,7 +251,7 @@ public sealed class ImageStoreTests
                     Device.Submit(commands).Wait();
                     for (var level = 0; level < staging.MipLevels; level++)
                     {
-                        var pixels = Images.Read(staging, level, new(100 >> level, 0), new((int)(staging.Width >> level) - (100 >> level), (int)staging.Height >> level), ImageTexture.NeedsFloat(format));
+                        var pixels = Images.Read(staging, level, new(100 >> level, 0), new((int)(staging.Width >> level) - (100 >> level), (int)staging.Height >> level), format.NeedsFloat);
                         Assert.IsTrue(pixels.All(static pixel => pixel == default), $"Level {level}");
                     }
                 }
@@ -434,6 +435,6 @@ public sealed class ImageStoreTests
         }
 
         private int GetIndex(ImageSource source)
-            => source is Bitmap bitmap ? Cache.GetImage(bitmap, ImageTexture.NeedsFloat(bitmap.Format), isLive: false) : Cache.GetImage(source, ImageTexture.NeedsFloat(((WritableBitmap)source).Format), isLive: true);
+            => source is Bitmap bitmap ? Cache.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false) : Cache.GetImage(source, ((WritableBitmap)source).Format.NeedsFloat, isLive: true);
     }
 }

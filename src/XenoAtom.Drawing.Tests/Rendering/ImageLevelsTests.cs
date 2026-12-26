@@ -1,6 +1,6 @@
 using XenoAtom.Drawing.Testing;
 
-namespace XenoAtom.Drawing.Vulkan.Tests;
+namespace XenoAtom.Drawing.Tests.Rendering;
 
 [TestClass]
 public sealed class ImageLevelsTests

@@ -38,7 +38,10 @@ public readonly struct RenderOptions
     /// This is the fastest way to fill a target. The transparent parts of the picture are mixed with the background as <see cref="BlendSpace"/>
     /// says, in each format. A <see cref="BlendMode"/> does not see it, as it never sees what was in the target.
     /// </para>
-    /// <para>The color replaces all pixels, also if the picture draws nothing. If one of its numbers is infinite or <c>NaN</c>, it is transparent.</para>
+    /// <para>
+    /// The color replaces all pixels, also if the picture draws nothing. In a target without an alpha, a transparent color is over black. If one of its
+    /// numbers is infinite or <c>NaN</c>, it is transparent.
+    /// </para>
     /// </remarks>
     public Color? Background
     {

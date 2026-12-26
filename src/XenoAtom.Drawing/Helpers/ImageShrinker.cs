@@ -3,9 +3,8 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.Intrinsics;
-using XenoAtom.Drawing.Helpers;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing.Helpers;
 
 /// <summary>Makes images smaller that are too large for a texture. The processor does it, because the GPU cannot have them.</summary>
 internal static class ImageShrinker
@@ -29,7 +28,7 @@ internal static class ImageShrinker
     private static Bitmap Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
-        var nextFormat = ImageTexture.NeedsFloat(format) ? BitmapFormat.RgbaF16Linear : BitmapFormat.Rgba8Srgb;
+        var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : BitmapFormat.Rgba8Srgb;
         var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.Premultiplied;
         var result = GC.AllocateUninitializedArray<byte>(checked(next.Width * next.Height * nextFormat.BytesPerPixel));
         var (stride, nextStride) = (size.Width * format.BytesPerPixel, next.Width * nextFormat.BytesPerPixel);

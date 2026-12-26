@@ -5,7 +5,7 @@
 using System.Numerics;
 using System.Runtime.InteropServices;
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>How the shader reads an image. The shaders have the same numbers.</summary>
 internal enum GpuImageFilter : uint
@@ -20,8 +20,21 @@ internal enum GpuImageFilter : uint
     Cubic = 2,
 }
 
+/// <summary>What a renderer keeps of an image.</summary>
+/// <param name="place">Where the largest level begins in its texture.</param>
+/// <param name="size">The size of the largest level. It can be smaller than the image.</param>
+/// <param name="levels">The number of levels, with the largest one.</param>
+/// <param name="hasExtendedRange">Whether the numbers can be negative or larger than their alpha.</param>
+internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, bool hasExtendedRange)
+{
+    public readonly Point32 Place = place;
+    public readonly Size32 Size = size;
+    public readonly int Levels = levels;
+    public readonly bool HasExtendedRange = hasExtendedRange;
+}
+
 /// <summary>An image that a draw shows, or a part of it. It has the size of a <see cref="GpuPaint"/>, and a place among them.</summary>
-/// <remarks>Pairs have x in the lower 16 bits, and y in the upper ones.</remarks>
+/// <remarks>Pairs are those of <see cref="Pack"/>.</remarks>
 [StructLayout(LayoutKind.Sequential)]
 internal struct GpuImage
 {
@@ -71,6 +84,9 @@ internal struct GpuImage
     /// <summary>The share of the next level.</summary>
     public float NextShare;
 
+    /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
+    public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;
+
     /// <summary>Creates the paint before the nine parts of an image.</summary>
     /// <param name="matrix">Moves a pixel of the target to the space of the edges.</param>
     /// <param name="first">The index of the first part among the paints.</param>
@@ -95,7 +111,7 @@ internal struct GpuImage
     }
 
     /// <summary>Creates an image, without its texture.</summary>
-    /// <param name="image">Its place. It can be smaller there.</param>
+    /// <param name="image">What the renderer has of it.</param>
     /// <param name="source">The image.</param>
     /// <param name="part">The pixels to show. It is not empty.</param>
     /// <param name="matrix">Moves a pixel of the target to the pixels of the image.</param>
@@ -103,7 +119,7 @@ internal struct GpuImage
     /// <param name="columns">What is at the left and at the right of the image.</param>
     /// <param name="rows">What is above and below the image.</param>
     /// <param name="target">What the target gets.</param>
-    public static GpuImage Create(in CachedImage image, ImageSource source, RectF64 part, in Matrix3x2F64 matrix, ImageFilter filter, ImageTile columns, ImageTile rows, GpuPaintTarget target)
+    public static GpuImage Create(in ImagePlace image, ImageSource source, RectF64 part, in Matrix3x2F64 matrix, ImageFilter filter, ImageTile columns, ImageTile rows, GpuPaintTarget target)
     {
         var size = source.Size;
         var toPixels = matrix;
@@ -142,12 +158,12 @@ internal struct GpuImage
             Matrix = new((float)toPixels.M11, (float)toPixels.M12, (float)toPixels.M21, (float)toPixels.M22),
             Offset = new((float)Reduce(toPixels.M31, image.Size.Width, columns), (float)Reduce(toPixels.M32, image.Size.Height, rows)),
             Flags = (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)gpuFilter << 20 | (uint)rows << 24 | (image.HasExtendedRange ? 1u << 28 : 0),
-            First = Pack(levels.Pixels.TopLeft),
-            End = Pack(levels.Pixels.BottomRight),
-            NextFirst = Pack(levels.NextPixels.TopLeft),
-            NextEnd = Pack(levels.NextPixels.BottomRight),
-            Place = Pack(image.Place),
-            Size = Pack(new(image.Size.Width, image.Size.Height)),
+            First = Pack(levels.Pixels.Left, levels.Pixels.Top),
+            End = Pack(levels.Pixels.Right, levels.Pixels.Bottom),
+            NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top),
+            NextEnd = Pack(levels.NextPixels.Right, levels.NextPixels.Bottom),
+            Place = Pack(image.Place.X, image.Place.Y),
+            Size = Pack(image.Size.Width, image.Size.Height),
             Level = (uint)levels.Level,
             NextShare = levels.NextShare,
         };
@@ -167,8 +183,6 @@ internal struct GpuImage
 
         // Divide last so that a whole pixel stays whole when ImageLevels rounds out. Outside, avoid overflow for very large edges.
         static double ScaleEdge(double edge, int from, int to) => edge >= 0 && edge <= from ? edge * to / from : edge * ((double)to / from);
-
-        static uint Pack(Point32 pair) => GpuImageJob.Pack(pair.X, pair.Y);
 
         // Take the remainder before rounding to float. For a distant pattern even a double can lose the last period in a subtraction.
         static double Reduce(double offset, int size, ImageTile tile)

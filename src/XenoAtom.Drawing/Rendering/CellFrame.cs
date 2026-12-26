@@ -24,7 +24,7 @@ internal enum CellItemKind : byte
 /// <summary>Something that a frame draws, in the order of the painter.</summary>
 internal struct CellItem
 {
-    /// <summary>The color, multiplied by its alpha.</summary>
+    /// <summary>The color, multiplied by its alpha. With a paint, only the opacity, as alpha.</summary>
     public Vector4 Color;
 
     /// <summary>All pixels that it can touch. For tiles, they are not known.</summary>
@@ -35,6 +35,9 @@ internal struct CellItem
 
     /// <summary>The index of its clip, or 0 if none hides a part of it.</summary>
     public int Clip;
+
+    /// <summary>0 if it has one color. Otherwise, the paint in the <see cref="PaintTable"/> is the one before this.</summary>
+    public int Paint;
 
     public CellItemKind Kind;
 
@@ -87,6 +90,8 @@ internal sealed partial class CellFrame(CellLimits limits)
     // As many as the smallest device has for the renderer of the GPU.
     private const int MaxCommands = 1 << 22;
 
+    private readonly PaintTable _paints = new(uint.MaxValue);
+
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch = new(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true);
     private Rect32 _view;
@@ -94,6 +99,7 @@ internal sealed partial class CellFrame(CellLimits limits)
     private int _commandsLeft;
     private bool _isEncoded;
     private bool _isClipped;
+    private int _ditheredBits;
     private Color _lastColor;
     private Vector4 _lastValues;
 
@@ -121,7 +127,10 @@ internal sealed partial class CellFrame(CellLimits limits)
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => Items.Count >= limits.Items;
+    public bool IsFull => Items.Count >= limits.Items || _paints.IsFull;
+
+    /// <summary>Gets the paints that are not one color.</summary>
+    public PaintTable Paints => _paints;
 
     /// <summary>Gets what makes the tiles.</summary>
     public TileBatch Batch => _batch;
@@ -151,16 +160,17 @@ internal sealed partial class CellFrame(CellLimits limits)
     /// </param>
     /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    /// <param name="ditheredBits">How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="isLimited">
     /// Whether to leave out what needs more memory than there can be. Otherwise the result is <c>false</c> then, and the caller draws a smaller
     /// view, which needs less.
     /// </param>
     /// <returns>Whether the frame can be drawn.</returns>
-    public bool TryBuild(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, Rect32 visible, bool isEncoded, bool isClipped, bool isLimited)
+    public bool TryBuild(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, Rect32 visible, bool isEncoded, bool isClipped, int ditheredBits, bool isLimited)
     {
+        (_isEncoded, _isClipped, _ditheredBits, _lastColor, _lastValues) = (isEncoded, isClipped, ditheredBits, default, default);
         Clear();
         (_view, _viewRect, _commandsLeft) = (view, view, MaxCommands);
-        (_isEncoded, _isClipped, _lastColor, _lastValues) = (isEncoded, isClipped, default, default);
         (FirstColumn, FirstRow) = (view.Left >> TileShift, view.Top >> TileShift);
         ColumnCount = GetCellCount(view.Left, view.Right);
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
@@ -200,6 +210,7 @@ internal sealed partial class CellFrame(CellLimits limits)
         Shapes.Clear();
         Rects.Clear();
         _batch.Clear();
+        _paints.Begin(_isEncoded, _isClipped, _ditheredBits);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -217,7 +228,7 @@ internal sealed partial class CellFrame(CellLimits limits)
                 break;
             }
             _commandsLeft--;
-            if (command.HasSource)
+            if (command.HasSource && (command.IsImage || content.GetSource(command) is not Gradient))
             {
                 throw new NotImplementedException();
             }
@@ -231,7 +242,7 @@ internal sealed partial class CellFrame(CellLimits limits)
             {
                 if (command is { Kind: PictureCommandKind.Rect, Stroke: 0 } && transform.IsAxisAligned)
                 {
-                    AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, clip);
+                    AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
                 }
                 else if (!IsFull)
                 {
@@ -280,7 +291,7 @@ internal sealed partial class CellFrame(CellLimits limits)
 
         if (isFormula)
         {
-            AddFormula(formula, content, command, clip);
+            AddFormula(formula, content, command, transform, clip);
         }
         else
         {
@@ -298,7 +309,7 @@ internal sealed partial class CellFrame(CellLimits limits)
         }
         if (GetPixels(path.Bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, Clips[clip].Pixels), pixels, clip);
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, Clips[clip].Pixels), pixels, transform, clip);
         }
     }
 
@@ -310,7 +321,7 @@ internal sealed partial class CellFrame(CellLimits limits)
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
         if (GetPixels(bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, Clips[clip].Pixels), pixels, clip);
+            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, Clips[clip].Pixels), pixels, transform, clip);
         }
     }
 
@@ -328,7 +339,7 @@ internal sealed partial class CellFrame(CellLimits limits)
 
     // A rectangle whose sides are horizontal and vertical, of any size. A side that is outside of the view can be anywhere, so let it be at the
     // end of the view: then the cells there are covered completely.
-    private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, int clip)
+    private void AddRect(RectF64 rect, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
         if (state.Shape == 0)
@@ -358,22 +369,22 @@ internal sealed partial class CellFrame(CellLimits limits)
         rect = new(rect.Left <= _viewRect.Left ? _viewRect.Left : rect.Left, rect.Top <= _viewRect.Top ? _viewRect.Top : rect.Top,
             rect.Right >= _viewRect.Right ? _view.Right + TileSize : rect.Right, rect.Bottom >= _viewRect.Bottom ? _view.Bottom + TileSize : rect.Bottom);
         Rects.Add(rect);
-        AddItem(content, command, CellItemKind.Rect, Rects.Count - 1, pixels, clip);
+        AddItem(content, command, CellItemKind.Rect, Rects.Count - 1, pixels, transform, clip);
     }
 
-    private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, int clip)
+    private void AddFormula(in ShapeFormula formula, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         clip = LeaveClipOfSameShape(formula.Shape, clip);
         var pixels = Rect32.Intersect(CellShape.GetPixels(formula), Clips[clip].Pixels);
         if (pixels.IntersectsWith(_view))
         {
             Shapes.Add(new(formula.Shape));
-            AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels, clip);
+            AddItem(content, command, CellItemKind.Shape, Shapes.Count - 1, pixels, transform, clip);
         }
     }
 
     // The pixels are the ones that can be seen through the clip, also outside of the view.
-    private void AddItem(in PictureContent content, in PictureCommand command, CellItemKind kind, int index, Rect32 pixels, int clip)
+    private void AddItem(in PictureContent content, in PictureCommand command, CellItemKind kind, int index, Rect32 pixels, in Matrix3x2F64 transform, int clip)
     {
         // In most lists that scroll, the clip only cuts the first and the last lines. If the view decided this, the last bit of a pixel would depend
         // on how a frame is divided.
@@ -385,10 +396,11 @@ internal sealed partial class CellFrame(CellLimits limits)
         Bounds = Rect32.Union(Bounds, pixels);
         Items.Add(new()
         {
-            Color = GetValues(command.Color),
+            Color = command.HasSource ? new(0, 0, 0, command.Opacity) : GetValues(command.Color),
             Pixels = pixels,
             Index = index,
             Clip = clip,
+            Paint = command.HasSource ? _paints.Add(content.GetSource(command), transform) + 1 : 0,
             Kind = kind,
             FillRule = kind == CellItemKind.Tiles && command.Kind == PictureCommandKind.Path && command.Stroke == 0 ? command.FillRule : FillRule.NonZero,
             IsOpaque = content.IsOpaque(command),
@@ -405,19 +417,28 @@ internal sealed partial class CellFrame(CellLimits limits)
         if (color != _lastColor)
         {
             _lastColor = color;
-            var values = color.ToLinear();
-            if (_isClipped)
-            {
-                values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
-            }
-            if (_isEncoded)
-            {
-                var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
-                values = new(red, green, blue, values.W);
-            }
-            _lastValues = new(values.AsVector3() * values.W, values.W);
+            _lastValues = GetValues(color, _isEncoded, _isClipped);
         }
         return _lastValues;
+    }
+
+    /// <summary>Gets the numbers that a cell has for a color, multiplied by its alpha.</summary>
+    /// <param name="color">The color.</param>
+    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
+    {
+        var values = color.ToLinear();
+        if (isClipped)
+        {
+            values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
+        }
+        if (isEncoded)
+        {
+            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
+            values = new(red, green, blue, values.W);
+        }
+        return new(values.AsVector3() * values.W, values.W);
     }
 
     // Puts each item on top of the rows that it touches.
