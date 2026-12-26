@@ -5,7 +5,7 @@ using SkiaSharp;
 namespace XenoAtom.Drawing.Benchmarks;
 
 /// <summary>
-/// Files of 2048 × 1365 pixels, beside SkiaSharp, which has libpng and libjpeg-turbo inside. Both decode to red, green, blue and alpha with
+/// Files of 2048 × 1365 pixels, beside SkiaSharp, which has libpng, libjpeg-turbo and libwebp inside. Both decode to red, green, blue and alpha with
 /// 8 bits, and encode with the same settings.
 /// </summary>
 [GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
@@ -25,6 +25,9 @@ public class CodecBenchmarks
     private byte[] _jpeg = null!;
     private byte[] _photoPng = null!;
     private byte[] _windowPng = null!;
+    private byte[] _webP = null!;
+    private byte[] _photoWebP = null!;
+    private byte[] _windowWebP = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -36,6 +39,10 @@ public class CodecBenchmarks
         _windowPng = _window.Encode(PngEncodeOptions.Default);
         _skiaPhoto = ToSkia(_photo);
         _skiaWindow = ToSkia(_window);
+        _webP = EncodeWebP(_skiaPhoto, new(SKWebpEncoderCompression.Lossy, 80));
+        _photoWebP = EncodeWebP(_skiaPhoto, new(SKWebpEncoderCompression.Lossless, 75));
+        _windowWebP = EncodeWebP(_skiaWindow, new(SKWebpEncoderCompression.Lossless, 75));
+        Console.WriteLine($"// WebP {_webP.Length:N0}, and without loss {_photoWebP.Length:N0} and {_windowWebP.Length:N0}.");
         Console.WriteLine($"// JPEG {_jpeg.Length:N0} bytes, PNG {_photoPng.Length:N0} and {_windowPng.Length:N0}. "
             + $"SkiaSharp writes {EncodeJpeg(_skiaPhoto):N0}, {EncodePng(_skiaPhoto):N0} and {EncodePng(_skiaWindow):N0}.");
     }
@@ -66,6 +73,27 @@ public class CodecBenchmarks
 
     [Benchmark(Baseline = true), BenchmarkCategory("Decode PNG, window")]
     public void DecodeWindowPng_Skia() => DecodeWithSkia(_windowPng);
+
+    [Benchmark, BenchmarkCategory("Decode WebP")]
+    public Bitmap DecodeWebP() => Bitmap.Decode(_webP);
+
+    [Benchmark, BenchmarkCategory("Decode WebP")]
+    public void DecodeWebP_InParts() => DecodeInParts(BitmapCodecs.WebP, _webP);
+
+    [Benchmark(Baseline = true), BenchmarkCategory("Decode WebP")]
+    public void DecodeWebP_Skia() => DecodeWithSkia(_webP);
+
+    [Benchmark, BenchmarkCategory("Decode WebP without loss, photo")]
+    public Bitmap DecodePhotoWebP() => Bitmap.Decode(_photoWebP);
+
+    [Benchmark(Baseline = true), BenchmarkCategory("Decode WebP without loss, photo")]
+    public void DecodePhotoWebP_Skia() => DecodeWithSkia(_photoWebP);
+
+    [Benchmark, BenchmarkCategory("Decode WebP without loss, window")]
+    public Bitmap DecodeWindowWebP() => Bitmap.Decode(_windowWebP);
+
+    [Benchmark(Baseline = true), BenchmarkCategory("Decode WebP without loss, window")]
+    public void DecodeWindowWebP_Skia() => DecodeWithSkia(_windowWebP);
 
     [Benchmark, BenchmarkCategory("Encode JPEG")]
     public byte[] EncodeJpeg() => _photo.Encode(JpegEncodeOptions.Default);
@@ -121,6 +149,13 @@ public class CodecBenchmarks
         using var pixels = bitmap.PeekPixels();
         using var data = pixels.Encode(new SKPngEncoderOptions(SKPngEncoderFilterFlags.AllFilters, 6));
         return GetLength(data);
+    }
+
+    private static byte[] EncodeWebP(SKBitmap bitmap, SKWebpEncoderOptions options)
+    {
+        using var pixels = bitmap.PeekPixels();
+        using var data = pixels.Encode(options);
+        return data?.ToArray() ?? throw new InvalidOperationException("SkiaSharp cannot encode the image.");
     }
 
     private static long GetLength(SKData? data) => data?.Size ?? throw new InvalidOperationException("SkiaSharp cannot encode the image.");

@@ -1,6 +1,6 @@
 # Images
 
-`XenoAtom.Drawing` reads PNG, JPEG, GIF, BMP and ICO, writes PNG and JPEG, and draws images in any shape.
+`XenoAtom.Drawing` reads PNG, JPEG, WebP, GIF, BMP and ICO, writes PNG and JPEG, and draws images in any shape.
 
 ```csharp
 Bitmap photo = Bitmap.Load("photo.jpg");

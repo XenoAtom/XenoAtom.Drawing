@@ -1,6 +1,6 @@
 # Image files
 
-`Bitmap` reads PNG, JPEG, GIF, BMP and ICO, and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
+`Bitmap` reads PNG, JPEG, WebP, GIF, BMP and ICO, and writes PNG and JPEG. The codecs are managed code, so there is no native library, and a damaged or hostile file cannot do more than throw a `BitmapDecodeException`.
 
 ```csharp
 Bitmap photo = Bitmap.Load("photo.jpg");        // or LoadAsync, or Decode for bytes in memory
@@ -22,13 +22,14 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 - **Streams.** `Bitmap.Load(stream)` reads to the end of the stream. `BitmapInfo.Read(stream)` reads ahead: to decode from the same stream afterwards, return to the start of the image. Both leave it open.
 - **PNG.** All kinds of files can be read. 16 bits are kept in `RgbaF16Linear`, and rounded in the other formats. Writing keeps every pixel. Only linear light becomes sRGB with 16 bits, and premultiplied colors are divided by their alpha.
 - **JPEG.** Baseline and progressive files with 8 bits can be read, in gray, YCbCr, RGB, or with the four inks that Adobe writes. Not supported are 12 bits, arithmetic coding, and files without a loss. Writing gives baseline files, and refuses a bitmap with an alpha. So draw a picture for it with a `Background`, and a bitmap that has an alpha over a color first.
+- **WebP.** Files with loss and without, with alpha, and animations. The pixels are those of libwebp. An orientation in the EXIF data is ignored, because it comes after the pixels. Chrome does the same.
 - **GIF.** What a file does not cover is transparent, as in browsers, and not in the background color that it names.
 - **BMP.** Files of Windows and OS/2 with 1 to 32 bits, masks, and runs of the same color. An alpha counts only if the header names one. Not supported are 64 bits, Huffman codes, and a PNG or JPEG inside.
 - **Density.** `BitmapInfo.Density` has the pixels per inch, if the file says them. `NaturalSize` is the size in which a web page shows the image.
 
 ## Animations
 
-`Load` and `Decode` give the first frame of an animated GIF. Of an animated PNG, they give the image that programs without animations show, and this need not be a frame. A `BitmapDecoder` has all frames, and writes them into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
+`Load` and `Decode` give the first frame of an animated GIF or WebP. Of an animated PNG, they give the image that programs without animations show, and this need not be a frame. A `BitmapDecoder` has all frames, and writes them into a [`WritableBitmap`](images.md#pixels-that-change) of yours:
 
 ```csharp
 using BitmapDecoder decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);

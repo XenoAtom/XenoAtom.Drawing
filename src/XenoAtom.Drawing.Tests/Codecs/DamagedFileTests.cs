@@ -41,6 +41,20 @@ public sealed class DamagedFileTests
     }
 
     [TestMethod]
+    public void WebP_WithRandomChanges() => Check(ReadFiles("WebP", "*.webp"), 60, static data => data);
+
+    [TestMethod]
+    public void LosslessWebP_WithRandomChanges() => Check(CreateFiles(200, static (random, _) =>
+    {
+        var size = new Size32(random.Next(1, 60), random.Next(1, 40));
+        return new WebPBuilder().AddChunk("VP8L", Vp8LBuilder.Create(random, size, Vp8LBuilder.CreatePixels(random, size), random.Next(2) == 0)).ToArray();
+    }), 20, static data => data);
+
+    [TestMethod]
+    public void AnimatedWebP_WithRandomChanges()
+        => CheckFrames(CreateFiles(150, static (random, _) => WebPTests.CreateAnimation(random, new(random.Next(1, 40), random.Next(1, 40)), random.Next(1, 7)).File), 20, static data => data);
+
+    [TestMethod]
     public void AnimatedPng_WithRandomChanges()
         => CheckFrames(CreateFiles(150, static (random, _) => ApngTests.CreateAnimation(random, new(random.Next(1, 40), random.Next(1, 40)), random.Next(1, 7)).File), 20, FixChecksums);
 
