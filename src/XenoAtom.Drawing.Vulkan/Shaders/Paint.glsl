@@ -167,10 +167,13 @@ float GetTurns(vec2 point)
     return point.y < 0 ? 1 - turns : turns;
 }
 
+// Whether all gradients of a draw call have one piece, as most with two stops. A large area knows it, and then there is no search.
+layout(constant_id = 3) const bool HasOnePiece = false;
+
 // The first vector of the piece for a place: the last one that begins there or before, or else the first one.
 uint FindPiece(uint first, uint count, float place)
 {
-    if (count == 1)
+    if (HasOnePiece || count == 1)
     {
         return first;
     }

@@ -677,7 +677,8 @@ public sealed partial class VulkanRenderer : IDisposable
         void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, RgbaFloat? color)
         {
             var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
-            Pipelines? areas = null, effects = null;
+            PipelineSet<Pipelines>? areas = null;
+            Pipelines? effects = null;
             var areaOfPass = BeginPass(pass, target, color);
             var scissor = new Rect32(0, 0, (int)target.Width, (int)target.Height);
             DrawInstances(pipelines.Solid, _frame.GetInstances(pass, _frame.Solids.AsSpan()), isSolid: true);
@@ -744,14 +745,17 @@ public sealed partial class VulkanRenderer : IDisposable
                     ref readonly var use = ref uses[0];
                     if (use.Way == BlendWay.Area)
                     {
-                        areas ??= GetPipelineOfAreas(pass, target, hasSubpixels) ?? pipelines;
-                        SetPipeline(areas.Others, areas.HasImages, batch);
-                        if (ReferenceEquals(areas, pipelines))
+                        // No frame waits for the pipeline of an area, because the one for shapes draws the same.
+                        areas ??= GetPipelines(target, hasSubpixels).Areas;
+                        var color = _frame.Draws[use.FirstDraw].Color;
+                        var content = (int)GetContentOfArea(color);
+                        if ((WaitsForAreas ? areas.Get(content) : areas.TryGet(content)) is not { } area)
                         {
-                            DrawRange(first, end);
+                            DrawShapes(batch, pipelines.Others, pipelines.HasImages, first, end);
                             return;
                         }
-                        commands.PushConstant(ShaderStages.Vertex | ShaderStages.Fragment, new GpuAreaConstants(GetConstants(first, end), _frame.Draws[use.FirstDraw].Color));
+                        SetPipeline(area.Others, area.HasImages, batch);
+                        commands.PushConstant(ShaderStages.Vertex | ShaderStages.Fragment, new GpuAreaConstants(GetConstants(first, end), color));
                         DrawRectangles(first, end, areaOfPass);
                         return;
                     }
@@ -897,12 +901,15 @@ public sealed partial class VulkanRenderer : IDisposable
     private Pipelines GetPipelinesOfPass(in LayerPass pass, Framebuffer target, bool hasSubpixels)
         => GetPipelines(target, hasSubpixels).Shapes.Get(Math.Max((int)GetContent(pass), MinContent));
 
-    // The one for large areas of the pass. No frame waits for it: null if there is none yet, because the one for shapes draws the same.
-    private Pipelines? GetPipelineOfAreas(in LayerPass pass, Framebuffer target, bool hasSubpixels)
+    // What a large area has, from the color of its draw.
+    private AreaContent GetContentOfArea(Vector4 color)
     {
-        var areas = GetPipelines(target, hasSubpixels).Areas;
-        var content = Math.Min((int)GetContent(pass), (int)FrameContent.Images);
-        return WaitsForAreas ? areas.Get(content) : areas.TryGet(content);
+        if (!(color.W < 0))
+        {
+            return AreaContent.Color;
+        }
+        ref readonly var paint = ref _frame.Paints.Paints.UnsafeGetRefAt((int)color.X);
+        return (GpuPaintKind)(paint.Flags & 0xFF) >= GpuPaintKind.Image ? AreaContent.Image : paint.End.X == 1 ? AreaContent.OnePiece : AreaContent.Pieces;
     }
 
     // The one for shadows and layers with a filter. It can draw everything, so it is there after the first frames.
@@ -960,7 +967,7 @@ public sealed partial class VulkanRenderer : IDisposable
         var test = hasDepth ? new DepthStencilStateDescription(true, false, ComparisonKind.Greater) : DepthStencilStateDescription.Disabled;
         var write = new DepthStencilStateDescription(true, true, ComparisonKind.Greater);
         var blend = BlendStateDescription.SinglePremultipliedAlphaBlend;
-        return (new(content => Create((FrameContent)content), (int)FrameContent.Effects + 1), new(content => CreateArea((FrameContent)content), (int)FrameContent.Images + 1));
+        return (new(content => Create((FrameContent)content), (int)FrameContent.Effects + 1), new(content => CreateArea((AreaContent)content), (int)AreaContent.Image + 1));
 
         Pipelines Create(FrameContent content)
         {
@@ -979,10 +986,11 @@ public sealed partial class VulkanRenderer : IDisposable
             }
         }
 
-        Pipelines CreateArea(FrameContent content)
+        Pipelines CreateArea(AreaContent content)
         {
-            var hasImages = content >= FrameContent.Images;
-            return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, GetConstants(content), hasImages, isArea: true), hasImages);
+            var hasImages = content == AreaContent.Image;
+            SpecializationConstant[] constants = [.. GetConstants(content == AreaContent.Color ? FrameContent.Colors : FrameContent.Gradients), new(3, content == AreaContent.OnePiece)];
+            return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, constants, hasImages, isArea: true), hasImages);
         }
 
         Shader[] GetSolidShaders(bool hasImages) => hasImages ? _solidShadersWithImages : _solidShaders;
@@ -1007,6 +1015,15 @@ public sealed partial class VulkanRenderer : IDisposable
         Images,
         TileClips,
         Effects,
+    }
+
+    // What a large area has. Each one can also draw what is before it, but not as fast.
+    private enum AreaContent
+    {
+        Color,
+        OnePiece, // A gradient without a search for its piece
+        Pieces,
+        Image,
     }
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.

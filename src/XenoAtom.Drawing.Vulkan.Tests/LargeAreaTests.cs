@@ -127,6 +127,48 @@ public sealed class LargeAreaTests
     }
 
     [TestMethod]
+    public void EachArea_HasThePipelineForItsPaint()
+    {
+        // Colors, gradients with one piece, a few or many, and images take turns in one pass.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { WaitsForAreas = true };
+        var stops = new GradientStop[40];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            stops[i] = new(i / 39.0, (i % 3 == 0 ? Colors.Teal : i % 3 == 1 ? Colors.Gold : Colors.Crimson).WithAlpha(0.3f));
+        }
+        var image = Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) => pixels.Fill(90));
+        Paint[] paints =
+        [
+            Colors.Navy.WithAlpha(0.2f),
+            new LinearGradient(new(0, 0), new(Width, 30), Colors.Red.WithAlpha(0.3f), Colors.Blue.WithAlpha(0.3f)),
+            new RadialGradient(new(30, 30), 90, stops[..4]),
+            new SweepGradient(new(60, 40), stops),
+            new RadialGradient(new(30, 30), 10, new(50, 40), 60, stops) { Spread = GradientSpread.Reflect },
+            new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat },
+        ];
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 4 * paints.Length; i++)
+        {
+            recorder.FillRect(new(i, 0, Width, Height - i), paints[i * 5 % paints.Length].MultiplyOpacity(i < paints.Length ? 1 : 0.5f));
+        }
+
+        renderer.MinAreaPixels = long.MaxValue;
+        var expected = Draw();
+        Assert.AreEqual(0, CountAreas(renderer, isInPage: null));
+        renderer.MinAreaPixels = 1;
+        var actual = Draw();
+        Assert.AreEqual(4 * paints.Length, CountAreas(renderer, isInPage: null));
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var error = Vector4.Abs(expected[i] - actual[i]);
+            Assert.IsLessThanOrEqualTo(1e-3f, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+        }
+
+        Vector4[] Draw() => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), RgbaFloat.White);
+    }
+
+    [TestMethod]
     public void AreasWithImages_LookTheSameWithTheOtherShader()
     {
         // Each area is a draw call whose pixels have the same paint. But they are in one batch with other textures, and an image in nine parts has a
