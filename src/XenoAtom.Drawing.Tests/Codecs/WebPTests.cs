@@ -6,6 +6,7 @@ using System.Buffers.Binary;
 using System.Globalization;
 using XenoAtom.Drawing.Codecs;
 using XenoAtom.Drawing.Codecs.WebP;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
@@ -544,10 +545,9 @@ public sealed class WebPTests
         // Their tables have 2.5 million bytes here, and need more while they grow.
         var pixels = Vp8LBuilder.CreateTables(600);
         var tables = new WebPBuilder().AddChunk("VP8L", pixels).ToArray();
-        Assert.IsFalse(Bitmap.Decode(tables).Pixels[..(2400 * 4)].ContainsAnyExcept((byte)0, (byte)255));
-        allocated = GC.GetAllocatedBytesForCurrentThread();
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(tables, new() { MaxMemory = 3 << 20 })).Error);
-        Assert.IsLessThan(4 << 20, GC.GetAllocatedBytesForCurrentThread() - allocated);
+        Assert.IsLessThan(4 << 20, AllocatedBytes.Count(
+            () => Assert.IsFalse(Bitmap.Decode(tables).Pixels[..(2400 * 4)].ContainsAnyExcept((byte)0, (byte)255)),
+            () => Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(tables, new() { MaxMemory = 3 << 20 })).Error)));
 
         // The rest of the image counts too.
         var large = new WebPBuilder(new(2400, 400), flags: 2).AddLoops(1).AddFrame(new(0, 0, 2400, 1), WebPBuilder.CreateChunk("VP8L", pixels)).ToArray();

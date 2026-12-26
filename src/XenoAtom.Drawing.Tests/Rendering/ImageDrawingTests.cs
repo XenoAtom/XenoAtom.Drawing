@@ -582,12 +582,10 @@ public sealed class ImageDrawingTests
         DrawRandomImages(new(8), _recorder, 200, live);
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
-        DrawFrames(3);
-        Assert.AreEqual(0, DrawFrames(5));
+        Assert.AreEqual(0, AllocatedBytes.Count(() => DrawFrames(3), () => DrawFrames(5))); // The smaller levels of the live image need rows from the pool
 
-        long DrawFrames(int count)
+        void DrawFrames(int count)
         {
-            var before = GC.GetAllocatedBytesForCurrentThread();
             for (var i = 0; i < count; i++)
             {
                 using (var writer = live.LockWrite(new(i, i, i + 9, i + 7)))
@@ -596,7 +594,6 @@ public sealed class ImageDrawingTests
                 }
                 _renderer.Render(target, picture);
             }
-            return GC.GetAllocatedBytesForCurrentThread() - before;
         }
     }
 

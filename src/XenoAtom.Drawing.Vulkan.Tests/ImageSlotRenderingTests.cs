@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
 
@@ -347,14 +348,12 @@ public sealed class ImageSlotRenderingTests
             recorder.DrawImage(outer, new(5, 5, 90, 80), Matrix3x2F64.CreateRotation(0.2));
         });
         var options = new RenderOptions { Background = Colors.White };
-        DrawFrames(150);
-        Assert.AreEqual(0, DrawFrames(150));
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames)); // XenoAtom.Graphics takes arrays from the pool when it writes into textures
         GpuDevice.CheckMessages();
 
-        long DrawFrames(int count)
+        void DrawFrames()
         {
-            var start = GC.GetAllocatedBytesForCurrentThread();
-            for (var i = 0; i < count; i++)
+            for (var i = 0; i < 150; i++)
             {
                 var frame = frames[i % 2];
                 using (var writer = frame.LockWrite(new(5, 5, 20, 20)))
@@ -369,7 +368,6 @@ public sealed class ImageSlotRenderingTests
                 history.EndFrame();
                 Device.Submit(commands).Wait();
             }
-            return GC.GetAllocatedBytesForCurrentThread() - start;
         }
     }
 
