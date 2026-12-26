@@ -65,8 +65,8 @@ internal struct ShadowFormula
         }
 
         // A pixel shows the average of its area. This is one more blur, with the variance of a square: 1/12 of a pixel.
-        var blurX = Math.Sqrt(deviation * deviation + (toPaint.M11 * toPaint.M11 + toPaint.M21 * toPaint.M21) / 12);
-        var blurY = Math.Sqrt(deviation * deviation + (toPaint.M12 * toPaint.M12 + toPaint.M22 * toPaint.M22) / 12);
+        var blurX = GetBlur(deviation, toPaint.M11, toPaint.M21);
+        var blurY = GetBlur(deviation, toPaint.M12, toPaint.M22);
         IsInner = deviation < 0;
         var rect = source.Rect;
         var bounds = IsInner ? shape : rect.Inflate(new InsetsF64(blurX * Reach, blurY * Reach));
@@ -105,6 +105,9 @@ internal struct ShadowFormula
             Inner = Rect32.Intersect(ShapeFormula.RoundIn(inner), Pixels);
         }
         return true;
+
+        // Without squares, which would be 0 or infinite for a matrix with very small or large numbers.
+        static double GetBlur(double deviation, double x, double y) => double.Hypot(deviation, double.Hypot(x, y) / Math.Sqrt(12));
 
         static float GetMax(Vector4 values) => MathF.Max(MathF.Max(values.X, values.Y), MathF.Max(values.Z, values.W));
 
