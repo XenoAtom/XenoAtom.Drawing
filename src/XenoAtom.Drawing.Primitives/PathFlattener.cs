@@ -19,7 +19,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// Three things end the promise. The points are rounded, which matters when a coordinate is more than about 10¹³ times the tolerance. A
-/// curve gets at most <see cref="MaxLinesPerCurve"/> lines, which are enough for one with a size of a billion times the tolerance. And one
+/// curve gets at most 65,536 lines, which are enough for one with a size of a billion times the tolerance. And one
 /// whose bend is too large to compute becomes a single line.
 /// </para>
 /// <para>
@@ -34,8 +34,8 @@ public static class PathFlattener
     /// </summary>
     public const double DefaultTolerance = 0.1;
 
-    /// <summary>The largest number of lines that a curve becomes.</summary>
-    public const int MaxLinesPerCurve = 1 << 16;
+    // The docs of this class say the number.
+    internal const int MaxLinesPerCurve = 1 << 16;
 
     // Enough for the lines of most contours, so that a sink gets them in one call.
     private const int BufferLength = CurveFlattener.MaxLineCount * 2;
@@ -45,60 +45,60 @@ public static class PathFlattener
     /// <summary>Gives the lines of a path to a sink.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="path">The path.</param>
-    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="transform">What to do with the points of the path before.</param>
     /// <param name="tolerance">
     /// The largest distance between a curve and its lines, after the matrix. For a matrix that gives pixels, see <see cref="DefaultTolerance"/>.
     /// </param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Flatten(path, matrix, tolerance, Everything, ref sink);
+    public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Flatten(path, transform, tolerance, Everything, ref sink);
 
     /// <summary>Gives the lines of a path to a sink, with less work for what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="path">The path.</param>
-    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="transform">What to do with the points of the path before.</param>
     /// <param name="tolerance">
     /// The largest distance between a curve and its lines, after the matrix. For a matrix that gives pixels, see <see cref="DefaultTolerance"/>.
     /// </param>
     /// <param name="view">
     /// The part that somebody sees, after the matrix. A piece of a curve that is completely above, below, at the left or at the right of it
-    /// can become one line. The view moves no point, unless a curve needs more lines than <see cref="MaxLinesPerCurve"/>.
+    /// can become one line. The view moves no point, unless a curve needs more than 65,536 lines.
     /// </param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    public static void Flatten<TSink>(GeometryPath path, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         ArgumentNullException.ThrowIfNull(path);
-        Flatten(path.Verbs, path.Points, matrix, tolerance, view, ref sink);
+        Flatten(path.Verbs, path.Points, transform, tolerance, view, ref sink);
     }
 
     /// <summary>Gives the lines of a path that is still in its builder to a sink.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="builder">The builder of the path. It does not change.</param>
-    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="transform">What to do with the points of the path before.</param>
     /// <param name="tolerance">The largest distance between a curve and its lines, after the matrix.</param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Flatten(builder, matrix, tolerance, Everything, ref sink);
+    public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Flatten(builder, transform, tolerance, Everything, ref sink);
 
     /// <summary>Gives the lines of a path that is still in its builder to a sink, with less work for what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="builder">The builder of the path. It does not change.</param>
-    /// <param name="matrix">What to do with the points of the path before.</param>
+    /// <param name="transform">What to do with the points of the path before.</param>
     /// <param name="tolerance">The largest distance between a curve and its lines, after the matrix.</param>
     /// <param name="view">The part that somebody sees, after the matrix. Curves outside of it become one line.</param>
     /// <param name="sink">What takes the lines.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    public static void Flatten<TSink>(PathBuilder builder, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Flatten(builder.Verbs, builder.Points, matrix, tolerance, view, ref sink);
+        Flatten(builder.Verbs, builder.Points, transform, tolerance, view, ref sink);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -113,11 +113,11 @@ public static class PathFlattener
     }
 
     [SkipLocalsInit]
-    private static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    private static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         CheckTolerance(tolerance);
         var bounds = RectF64.FromPoints(points);
-        if (!bounds.IsFinite || !matrix.TransformBounds(bounds).IsFinite)
+        if (!bounds.IsFinite || !transform.TransformBounds(bounds).IsFinite)
         {
             return;
         }
@@ -132,23 +132,23 @@ public static class PathFlattener
             {
                 case PathVerb.Move:
                     writer.End(ref sink, false);
-                    writer.Begin(matrix.Transform(points[index++]));
+                    writer.Begin(transform.Transform(points[index++]));
                     break;
 
                 case PathVerb.Line:
                     var count = VerbHelper.CountLines(verbs, i);
-                    writer.AddLines(ref sink, points.Slice(index, count), matrix);
+                    writer.AddLines(ref sink, points.Slice(index, count), transform);
                     index += count;
                     i += count - 1;
                     break;
 
                 case PathVerb.Quadratic:
-                    writer.AddQuadratic(ref sink, matrix.Transform(points[index]), matrix.Transform(points[index + 1]));
+                    writer.AddQuadratic(ref sink, transform.Transform(points[index]), transform.Transform(points[index + 1]));
                     index += 2;
                     break;
 
                 case PathVerb.Cubic:
-                    writer.AddCubic(ref sink, matrix.Transform(points[index]), matrix.Transform(points[index + 1]), matrix.Transform(points[index + 2]));
+                    writer.AddCubic(ref sink, transform.Transform(points[index]), transform.Transform(points[index + 1]), transform.Transform(points[index + 2]));
                     index += 3;
                     break;
 
@@ -204,12 +204,12 @@ public static class PathFlattener
             }
         }
 
-        public void AddLines<TSink>(ref TSink sink, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix) where TSink : ILineSink, allows ref struct
+        public void AddLines<TSink>(ref TSink sink, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform) where TSink : ILineSink, allows ref struct
         {
             while (true)
             {
                 var count = Math.Min(points.Length, BufferLength - _count);
-                matrix.Transform(points[..count], _buffer[_count..]);
+                transform.Transform(points[..count], _buffer[_count..]);
                 _count += count;
                 if (count == points.Length)
                 {

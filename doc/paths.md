@@ -22,6 +22,7 @@ GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale
 | `GeometryPath` | The path. It never changes, and all threads can use it |
 | `PathVerb` | What a step of a path does: move, line, quadratic curve, cubic curve, close |
 | `FillRule` | What is inside of a path that crosses itself |
+| `SweepDirection` | The way that `ArcTo` goes around its ellipse |
 | `PathShape` | A simple shape that a path has: a line, a rectangle, a rounded rectangle, an ellipse |
 | `Stroke` | The width of a line, its joins, its ends and its dashes |
 | `PathFlattener` | Gives the lines of a path to a sink |
@@ -32,7 +33,7 @@ GeometryPath outline = PathStroker.Stroke(leaf, dashed, Matrix3x2F64.CreateScale
 
 - A path has any number of **contours**. `MoveTo` starts one, and `Close` joins its end with its start. What follows `Close` without a `MoveTo` starts at the same point again.
 - To fill a path, every contour counts as closed. For a stroke, an open contour has two ends.
-- `ArcTo` is the arc of SVG, from the current point to another one. `ArcAround` takes a center and angles. Arcs become cubic curves, which are at most $4.25 \cdot 10^{-6}$ of the radius away: a hundredth of a pixel for a radius of 2000 pixels.
+- `ArcTo` is the arc of SVG, from the current point to another one, with its angle in radians. `ArcAround` takes a center and angles. Arcs become cubic curves, which are at most $4.25 \cdot 10^{-6}$ of the radius away: a hundredth of a pixel for a radius of 2000 pixels.
 - `AddRect`, `AddRoundedRect` and `AddEllipse` add the outline that SVG has for these shapes, clockwise. A rectangle starts at the left end of its upper edge, and an ellipse at its right end. That is where the dashes of a stroke start.
 - `Bounds` is exact for curves: their control points can be outside. It has no space for a stroke.
 - `Shape` finds a simple shape also when lines made it, or when a transform kept it. A renderer has a faster way for these.
@@ -67,7 +68,8 @@ struct LineCounter : ILineSink
 ## Strokes
 
 - The width is in the space of the path. A matrix that scales the path makes its line wider too, and an uneven scale makes it wider in one direction only. A width of 0, a negative one, an infinite one and `NaN` draw nothing. There is no width that means "one pixel".
-- A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG.
+- What you do not set has its default, so `new Stroke(2)` and `new Stroke { Width = 2 }` are equal.
+- A **miter** is measured from its inner to its outer corner. One that is longer than `MiterLimit` times the width becomes a bevel, as in SVG. The default is 4.
 - `Dashes` has a dash, a gap, a dash, a gap... in the unit of the path. An odd number of lengths is used twice. Each contour starts with `DashOffset`. A dash of length 0 is a dot with round caps, and a square with square caps. A gap of `double.MaxValue` never ends. The line is solid if a length is negative, if all are 0, or if a number is not finite.
 - Where a curve turns back on the spot, at a cusp, the stroke is round with any join.
 - A line shorter than 1/512 of the tolerance has no direction: it makes no corner. So a contour whose end misses its start by a rounding error has no spike there.
@@ -79,7 +81,7 @@ struct LineCounter : ILineSink
 ## Points and lengths
 
 ```csharp
-bool isInside = leaf.Contains(new(50, 50), FillRule.NonZero);
+bool isInside = leaf.Contains(new(50, 50));
 bool isOnLine = leaf.StrokeContains(new(0, 50), dashed);
 
 var measure = new PathMeasure(leaf);
@@ -87,7 +89,7 @@ measure.TryGetPoint(measure.Length / 4, out PointF64 point, out SizeF64 directio
 GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 ```
 
-- `Contains` asks the curves themselves, not lines beside them. Edges belong to a path as they do to a rectangle: the left and the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
+- `Contains` asks the curves themselves, not lines beside them. Without a `FillRule`, it takes `NonZero`, as `Fill` does. Edges belong to a path as they do to a rectangle: the left and the top ones do, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
 - `StrokeContains` tells whether a point is on the line, with its joins, caps and dashes. It makes only the part of the outline that is near the point. To find a thin line near a pointer, ask for a wider one.
 - All of them work in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.
 - The distance of a `PathMeasure` goes through all contours, one after the other. The way between two contours does not count, and the line that closes one does.

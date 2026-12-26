@@ -90,13 +90,16 @@ public sealed class AreaDrawingTests
     {
         _recorder.FillRect(new(0, 0, 40, 40), Colors.Red);
         var picture = _recorder.Finish();
-        var bitmap = picture.ToBitmap(40, 40, new() { Background = Colors.White, Area = new Rect32(10, 12, 20, 33) });
-        Assert.AreEqual(BitmapAlpha.Straight, bitmap.Alpha);
-        for (var y = 0; y < 40; y++)
+        foreach (var background in (Color?[])[Colors.White, null])
         {
-            for (var x = 0; x < 40; x++)
+            var bitmap = picture.ToBitmap(40, 40, new() { Background = background, Area = new Rect32(10, 12, 20, 33) });
+            Assert.AreEqual(BitmapAlpha.Straight, bitmap.Alpha);
+            for (var y = 0; y < 40; y++)
             {
-                Assert.AreEqual(x is >= 10 and < 20 && y is >= 12 and < 33 ? new ColorRgba8(255, 0, 0) : default, GetPixel(bitmap.Pixels, 40, x, y), $"Pixel {x}, {y}");
+                for (var x = 0; x < 40; x++)
+                {
+                    Assert.AreEqual(x is >= 10 and < 20 && y is >= 12 and < 33 ? new ColorRgba8(255, 0, 0) : default, GetPixel(bitmap.Pixels, 40, x, y), $"Pixel {x}, {y}");
+                }
             }
         }
     }
@@ -130,7 +133,6 @@ public sealed class AreaDrawingTests
             Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(_recorder, target, options)).ParamName);
             Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(
                 () => _renderer.Render(_recorder, new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), options)).ParamName);
-            Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(() => Picture.Empty.ToBitmap(100, 100, options)).ParamName);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), $"{area}");
         }
         Assert.IsFalse(target.ToBitmap().Pixels.ContainsAnyExcept((byte)0));

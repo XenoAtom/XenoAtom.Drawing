@@ -20,7 +20,7 @@ namespace XenoAtom.Drawing;
 /// <example>
 /// <code>
 /// recorder.FillRect(card, Colors.SteelBlue);
-/// recorder.FillRect(card, Colors.Black.WithAlpha(0.2f));
+/// recorder.FillRect(card, Colors.Black.WithAlpha(0.2));
 /// recorder.FillRect(card, new LinearGradient(card.TopLeft, card.BottomLeft, Colors.White, Colors.SteelBlue));
 /// </code>
 /// </example>

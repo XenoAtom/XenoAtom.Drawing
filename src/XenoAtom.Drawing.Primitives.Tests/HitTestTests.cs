@@ -273,6 +273,7 @@ public sealed class HitTestTests
         {
             Assert.AreEqual(isNonZero, path.Contains(point, FillRule.NonZero));
             Assert.AreEqual(isEvenOdd, path.Contains(point, FillRule.EvenOdd));
+            Assert.AreEqual(isNonZero, path.Contains(point));
         }
     }
 

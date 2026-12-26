@@ -61,7 +61,7 @@ internal sealed class EffectsPage : Page
 
         // The layer has only one color, and is drawn below the text
         var place = new PointF64(160 - _word.Width / 2, 404 - _word.Height / 2);
-        using (recorder.Layer(new LayerOptions { Blur = 8, Color = Colors.Black.WithAlpha(0.6f) }))
+        using (recorder.Layer(new LayerOptions { Blur = 8, Color = Colors.Black.WithAlpha(0.6) }))
         {
             _word.Draw(recorder, new PointF64(place.X + 2, place.Y + 5));
         }

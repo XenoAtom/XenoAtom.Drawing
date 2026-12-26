@@ -12,13 +12,13 @@
 
 ```csharp
 var card = new RoundedRectF64(new RectF64(20, 20, 220, 120), 8);
-recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25f), Offset = new SizeF64(0, 4), Blur = 16 });
+recorder.DrawShadow(card, new Shadow { Color = Colors.Black.WithAlpha(0.25), Offset = new SizeF64(0, 4), Blur = 16 });
 recorder.FillRoundedRect(card, Colors.White);
 ```
 
 - **`Blur`** is twice the standard deviation of a normal distribution, as in CSS. The color fades from about this length inside of the edge to this length outside. With 0, the shadow has a sharp edge.
 - **`Spread`** makes the shadow larger than the shape, or smaller with a negative number.
-- **`IsInner`** lets the shadow fall into the shape, as `inset` of CSS. Draw it after the shape: `recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3f), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true })`.
+- **`IsInner`** lets the shadow fall into the shape, as `inset` of CSS. Draw it after the shape: `recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true })`.
 - **A shape can have several shadows.** Interfaces often use a wide and light one with a narrow one, which looks more like a real light.
 - **A matrix changes the whole shadow**, with its blur and its offset. In a picture that is drawn twice as large, the shadow is twice as soft.
 - **The shadow is also there where the shape hides it.** A card that is transparent needs a [`ClipOut`](drawing.md#clips) around its shadow.
@@ -52,7 +52,7 @@ A large blur hardly takes longer than a small one: the renderer blurs a smaller 
 
 ```csharp
 recorder.DrawBackdrop(card, new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) });
-recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
+recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 ```
 
 - **`Blur` and `ColorMatrix`** are the ones of a layer, in this order.
@@ -69,7 +69,7 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6f));
 With `Color`, all pixels of the finished layer have one color, and only their alpha stays. With a blur, this is the shadow of a text, a path or a picture with a transparent ground:
 
 ```csharp
-using (recorder.Layer(new LayerOptions { Blur = 6, Color = Colors.Black.WithAlpha(0.5f) }))
+using (recorder.Layer(new LayerOptions { Blur = 6, Color = Colors.Black.WithAlpha(0.5) }))
 {
     recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, 3));
 }

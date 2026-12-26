@@ -76,7 +76,7 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     public static ColorMatrix CreateBrightness(float factor) => new(factor * Vector4.UnitX, factor * Vector4.UnitY, factor * Vector4.UnitZ, Vector4.UnitW);
 
     /// <inheritdoc />
-    public bool Equals(ColorMatrix other) => Red == other.Red && Green == other.Green && Blue == other.Blue && Alpha == other.Alpha;
+    public bool Equals(ColorMatrix other) => Red.Equals(other.Red) && Green.Equals(other.Green) && Blue.Equals(other.Blue) && Alpha.Equals(other.Alpha);
 
     /// <inheritdoc />
     public override bool Equals(object? obj) => obj is ColorMatrix other && Equals(other);

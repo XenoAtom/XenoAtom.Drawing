@@ -10,7 +10,7 @@ internal sealed class InterfacePage : Page
     private static readonly Color s_muted = Color.Parse("#6b7280");
     private static readonly Color s_accent = Color.Parse("#5b5fef");
     private static readonly Color s_line = Color.Parse("#e5e7f0");
-    private static readonly Shadow s_shadow = new() { Color = Color.Parse("#1f2a4d").WithAlpha(0.12f), Offset = new SizeF64(0, 3), Blur = 14 };
+    private static readonly Shadow s_shadow = new() { Color = Color.Parse("#1f2a4d").WithAlpha(0.12), Offset = new SizeF64(0, 3), Blur = 14 };
 
     // Icons of 24 × 24 units
     private static readonly GeometryPath[] s_icons =
@@ -24,7 +24,7 @@ internal sealed class InterfacePage : Page
     private readonly GeometryPath _curve;
     private readonly GeometryPath _area;
     private readonly PointF64 _last;
-    private readonly LinearGradient _areaPaint = new(new(0, 208), new(0, 330), s_accent.WithAlpha(0.35f), s_accent.WithAlpha(0));
+    private readonly LinearGradient _areaPaint = new(new(0, 208), new(0, 330), s_accent.WithAlpha(0.35), s_accent.WithAlpha(0));
     private readonly LinearGradient _logo = new(new(20, 20), new(48, 48), Colors.MediumSlateBlue, Colors.DeepPink);
     private readonly ImagePattern _portrait = new(SampleImages.Landscape) { Transform = Matrix3x2F64.CreateScale(32 / 480.0) * Matrix3x2F64.CreateTranslation(728, 18) };
     private readonly Picture _texts;
@@ -58,7 +58,7 @@ internal sealed class InterfacePage : Page
         recorder.FillRect(new RectF64(0, 0, 168, Height), Colors.White);
         recorder.FillRect(new RectF64(167, 0, 168, Height), s_line);
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(20, 20, 48, 48), 8), _logo);
-        recorder.FillRoundedRect(new RoundedRectF64(new RectF64(12, 122, 156, 158), 8), s_accent.WithAlpha(0.12f));
+        recorder.FillRoundedRect(new RoundedRectF64(new RectF64(12, 122, 156, 158), 8), s_accent.WithAlpha(0.12));
         for (var i = 0; i < s_icons.Length; i++)
         {
             recorder.Fill(s_icons[i], i == 1 ? s_accent : s_muted, Matrix3x2F64.CreateScale(0.75) * Matrix3x2F64.CreateTranslation(22, 89 + i * 42));
@@ -98,7 +98,7 @@ internal sealed class InterfacePage : Page
         recorder.FillRoundedRect(list, Colors.White);
         for (var i = 0; i < 4; i++)
         {
-            recorder.FillEllipse(RectF64.FromSize(586, 212 + i * 38, 26, 26), Color.FromOklch(0.75f, 0.13f, 40 + i * 80));
+            recorder.FillEllipse(RectF64.FromSize(586, 212 + i * 38, 26, 26), Color.FromOklch(0.75, 0.13, 40 + i * 80));
         }
 
         // The row at the bottom: a switch, a slider and two buttons
@@ -110,11 +110,11 @@ internal sealed class InterfacePage : Page
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(340, 440, 520, 444), 2), s_line);
         recorder.FillRoundedRect(new RoundedRectF64(new RectF64(340, 440, 458, 444), 2), s_accent);
         var thumb = new RoundedRectF64(new RectF64(449, 433, 467, 451), 9);
-        recorder.DrawShadow(thumb, new Shadow { Color = Colors.Black.WithAlpha(0.3f), Offset = new SizeF64(0, 1), Blur = 4 });
+        recorder.DrawShadow(thumb, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4 });
         recorder.FillRoundedRect(thumb, Colors.White);
         recorder.StrokeRoundedRect(new RoundedRectF64(new RectF64(564.5, 414.5, 649.5, 447.5), 8), new Stroke(1), Color.Parse("#cbd0e0"));
         var button = new RoundedRectF64(new RectF64(662, 414, 748, 448), 8);
-        recorder.DrawShadow(button, new Shadow { Color = s_accent.WithAlpha(0.45f), Offset = new SizeF64(0, 4), Blur = 10 });
+        recorder.DrawShadow(button, new Shadow { Color = s_accent.WithAlpha(0.45), Offset = new SizeF64(0, 4), Blur = 10 });
         recorder.FillRoundedRect(button, s_accent);
 
         recorder.Draw(_texts);

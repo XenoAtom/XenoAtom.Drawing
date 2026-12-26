@@ -22,7 +22,7 @@ namespace XenoAtom.Drawing;
 /// // A photo of 400 × 400 pixels in a circle of 100 units
 /// recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 /// {
-///     Transform = Matrix3x2F64.CreateScale(0.25) * Matrix3x2F64.CreateTranslation(20, 20),
+///     Transform = Matrix3x2F64.CreateFromRects(new RectF64(0, 0, 400, 400), new RectF64(20, 20, 120, 120)),
 /// });
 /// </code>
 /// </example>

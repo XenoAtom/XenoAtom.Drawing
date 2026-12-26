@@ -17,12 +17,20 @@ internal static class LayoutChecker
         ClusterBreaker.Find(properties, boundaries);
         for (var i = 0; i < text.Length; i++)
         {
-            if (text[i] == TextContent.BoxCharacter && layout.Boxes.ToArray().Any(box => box.Index == i))
+            if (text[i] == TextContent.BoxCharacter && layout.InlineBoxes.ToArray().Any(box => box.Index == i))
             {
                 boundaries[i] |= TextBoundaries.Cluster;
             }
         }
         LineBreaker.Find(properties, boundaries, breakBetweenClusters: true);
+        for (var i = 0; i < text.Length; i++)
+        {
+            // They end a paragraph, though the rules for lines do not say so.
+            if (text[i] is >= '\u001C' and <= '\u001E')
+            {
+                boundaries[i + 1] |= TextBoundaries.Line | TextBoundaries.MandatoryLine;
+            }
+        }
 
         var lines = layout.Lines.ToArray();
         Assert.IsNotEmpty(lines, message);
@@ -167,7 +175,7 @@ internal static class LayoutChecker
         {
             foreach (var isAfter in new[] { false, true })
             {
-                var position = new TextPosition(i, isAfter);
+                var position = new TextPosition(i) { IsAfterPrevious = isAfter };
                 var caret = layout.GetCaret(position);
                 var line = lines[layout.GetLineIndex(position)];
                 Assert.AreEqual(line.Top, caret.Top, message);

@@ -11,7 +11,7 @@ var zoom = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(100, 0);
 Rect32 pixels = zoom.TransformBounds(card).RoundOut();
 
 Color accent = Color.Parse("#336699");
-Color hover = Color.Lerp(accent, Colors.White, 0.2f);
+Color hover = Color.Lerp(accent, Colors.White, 0.2);
 ColorRgba8 stored = (ColorRgba8)hover;
 ```
 
@@ -47,8 +47,9 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 
 **Matrices**
 
-- `first * second` does `first` first, as in `System.Numerics`.
+- `first * second` does `first` first, as in `System.Numerics`. A cast converts to and from its `Matrix3x2`.
 - `default(Matrix3x2F64)` is not the identity. It moves every point to the origin. Start with `Matrix3x2F64.Identity`.
+- `CreateFromRects` moves and scales one rectangle onto another one.
 - A rotation takes radians. With y pointing down, a positive angle turns clockwise.
 - `TryInvert` returns `false` when a matrix makes a line or a point of the plane, or when a number is not finite. A tiny scale has an inverse.
 

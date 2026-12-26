@@ -50,7 +50,7 @@ internal static class SampleImages
         }
     });
 
-    private static Color Mix(Color from, Color to, double amount) => Color.Lerp(from, to, (float)Math.Clamp(amount, 0, 1));
+    private static Color Mix(Color from, Color to, double amount) => Color.Lerp(from, to, Math.Clamp(amount, 0, 1));
 
     private static Bitmap CreatePixelArt(params string[] rows)
         => Bitmap.Create(new Size32(rows[0].Length, rows.Length), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, rows, static (bytes, rows) =>

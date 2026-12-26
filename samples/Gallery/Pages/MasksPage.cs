@@ -69,7 +69,7 @@ internal sealed class MasksPage : Page
         {
             var row = RectF64.FromSize(8, 4 + i * 50, 240, 42);
             recorder.FillRoundedRect(new RoundedRectF64(row, 10), Colors.White);
-            recorder.FillEllipse(RectF64.FromSize(row.Left + 9, row.Top + 9, 24, 24), Color.FromOklch(0.7f, 0.15f, i * 40));
+            recorder.FillEllipse(RectF64.FromSize(row.Left + 9, row.Top + 9, 24, 24), Color.FromOklch(0.7, 0.15, i * 40));
             builder.Clear().Append($"Item number {i + 1}", style).Build().Draw(recorder, new PointF64(row.Left + 46, row.Top + 10));
         }
         return recorder.Finish();

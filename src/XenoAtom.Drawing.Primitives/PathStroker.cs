@@ -43,7 +43,7 @@ public static class PathStroker
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="path">The path.</param>
     /// <param name="stroke">What the line looks like, in the space of the path.</param>
-    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="transform">What to do with the outline.</param>
     /// <param name="tolerance">
     /// The largest distance between the outline and the exact one, after the matrix. For a matrix that gives pixels, see
     /// <see cref="PathFlattener.DefaultTolerance"/>.
@@ -51,14 +51,14 @@ public static class PathStroker
     /// <param name="sink">What takes the lines. All contours are closed.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Stroke(path, stroke, matrix, tolerance, PathFlattener.Everything, ref sink);
+    public static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Stroke(path, stroke, transform, tolerance, PathFlattener.Everything, ref sink);
 
     /// <summary>Gives the outline of a stroke to a sink, without most of what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="path">The path.</param>
     /// <param name="stroke">What the line looks like, in the space of the path.</param>
-    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="transform">What to do with the outline.</param>
     /// <param name="tolerance">
     /// The largest distance between the outline and the exact one, after the matrix. For a matrix that gives pixels, see
     /// <see cref="PathFlattener.DefaultTolerance"/>.
@@ -70,59 +70,59 @@ public static class PathStroker
     /// <param name="sink">What takes the lines. All contours are closed.</param>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    public static void Stroke<TSink>(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         ArgumentNullException.ThrowIfNull(path);
-        Stroke(path.Verbs, path.Points, stroke, matrix, tolerance, view, ref sink);
+        Stroke(path.Verbs, path.Points, stroke, transform, tolerance, view, ref sink);
     }
 
     /// <summary>Gives the outline of the stroke of a path that is still in its builder to a sink.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="builder">The builder of the path. It does not change.</param>
     /// <param name="stroke">What the line looks like, in the space of the path.</param>
-    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="transform">What to do with the outline.</param>
     /// <param name="tolerance">The largest distance between the outline and the exact one, after the matrix.</param>
     /// <param name="sink">What takes the lines. All contours are closed.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
-        => Stroke(builder, stroke, matrix, tolerance, PathFlattener.Everything, ref sink);
+    public static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, ref TSink sink) where TSink : ILineSink, allows ref struct
+        => Stroke(builder, stroke, transform, tolerance, PathFlattener.Everything, ref sink);
 
     /// <summary>Gives the outline of the stroke of a path that is still in its builder to a sink, without most of what is outside of a view.</summary>
     /// <typeparam name="TSink">The type of the sink. A struct is fast.</typeparam>
     /// <param name="builder">The builder of the path. It does not change.</param>
     /// <param name="stroke">What the line looks like, in the space of the path.</param>
-    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="transform">What to do with the outline.</param>
     /// <param name="tolerance">The largest distance between the outline and the exact one, after the matrix.</param>
     /// <param name="view">The part that somebody sees, after the matrix. In there, the outline is the same as without a view.</param>
     /// <param name="sink">What takes the lines. All contours are closed.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    public static void Stroke<TSink>(PathBuilder builder, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         ArgumentNullException.ThrowIfNull(builder);
-        Stroke(builder.Verbs, builder.Points, stroke, matrix, tolerance, view, ref sink);
+        Stroke(builder.Verbs, builder.Points, stroke, transform, tolerance, view, ref sink);
     }
 
     /// <summary>Makes a path of the outline of a stroke.</summary>
     /// <param name="path">The path.</param>
     /// <param name="stroke">What the line looks like, in the space of the path.</param>
-    /// <param name="matrix">What to do with the outline.</param>
+    /// <param name="transform">What to do with the outline.</param>
     /// <param name="tolerance">The largest distance between the outline and the exact one, after the matrix.</param>
     /// <returns>A path of closed contours of lines. It is empty if the stroke draws nothing.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="path"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="tolerance"/> is not larger than 0, or not finite.</exception>
-    public static GeometryPath Stroke(GeometryPath path, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance)
+    public static GeometryPath Stroke(GeometryPath path, in Stroke stroke, in Matrix3x2F64 transform, double tolerance)
     {
         var outline = new PathBuilder();
-        Stroke(path, stroke, matrix, tolerance, ref outline);
+        Stroke(path, stroke, transform, tolerance, ref outline);
         return outline.Build();
     }
 
-    private static void Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 matrix, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    private static void Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         PathFlattener.CheckTolerance(tolerance);
-        if (!StrokeSpace.TryCreate(points, stroke, matrix, tolerance, out var space, out var bounds))
+        if (!StrokeSpace.TryCreate(points, stroke, transform, tolerance, out var space, out var bounds))
         {
             return;
         }

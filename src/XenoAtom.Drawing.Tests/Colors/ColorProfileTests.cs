@@ -15,7 +15,7 @@ public sealed class ColorProfileTests
     [TestMethod]
     public void Cicp_SameAsTheColorsOfThePrimitives()
     {
-        AssertSame(ColorProfile.FromCicp(1, 13), Color.FromSrgbF32, 2e-6);
+        AssertSame(ColorProfile.FromCicp(1, 13), (red, green, blue) => Color.FromSrgbF32((float)red, (float)green, (float)blue), 2e-6);
         AssertSame(ColorProfile.DisplayP3, Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(12, 13), Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(9, 14), Color.FromRec2020, 2e-6);
@@ -541,7 +541,7 @@ public sealed class ColorProfileTests
     }
 
     // Converts all pixels of a small cube of colors.
-    private static void AssertSame(ColorProfile profile, Func<float, float, float, Color> expected, double tolerance)
+    private static void AssertSame(ColorProfile profile, Func<double, double, double, Color> expected, double tolerance)
     {
         var converter = new SampleConverter(RowLayout.Rgb16, profile);
         var samples = new List<ushort>();
@@ -553,7 +553,7 @@ public sealed class ColorProfileTests
         converter.Convert(MemoryMarshal.AsBytes(samples.ToArray().AsSpan()), colors);
         for (var i = 0; i < colors.Length; i++)
         {
-            var color = expected(samples[i * 3] / 65535f, samples[i * 3 + 1] / 65535f, samples[i * 3 + 2] / 65535f);
+            var color = expected(samples[i * 3] / 65535.0, samples[i * 3 + 1] / 65535.0, samples[i * 3 + 2] / 65535.0);
             for (var channel = 0; channel < 4; channel++)
             {
                 Assert.AreEqual(color.ToLinear()[channel], colors[i].ToLinear()[channel], tolerance, $"{profile}: {i}, {channel}");

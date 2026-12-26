@@ -60,7 +60,7 @@ internal static class SceneIcons
                 var low = random.Next(17, 19);
                 path.MoveTo(new(12, 2)).CubicTo(new(8, 2), new(6, 5), new(6, 9)).CubicTo(new(6, 14), new(4, 15), new(3, low)).LineTo(new(21, low)).CubicTo(new(20, 15), new(18, 14), new(18, 9))
                     .CubicTo(new(18, 5), new(16, 2), new(12, 2)).Close();
-                path.MoveTo(new(9, 20)).ArcTo(new(3, 3), 0, false, false, new(15, 20)).Close();
+                path.MoveTo(new(9, 20)).ArcTo(new(3, 3), 0, false, SweepDirection.Counterclockwise, new(15, 20)).Close();
                 break;
             case 6: // A lens
                 var radius = random.Next(6, 7.5);

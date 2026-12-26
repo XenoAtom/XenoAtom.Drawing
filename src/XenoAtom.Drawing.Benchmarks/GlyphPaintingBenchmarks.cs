@@ -57,7 +57,7 @@ public class GlyphPaintingBenchmarks
         public int Outlines;
         public int Points;
 
-        public void PushTransform(in Matrix3x2F64 matrix) => Calls++;
+        public void PushTransform(in Matrix3x2F64 transform) => Calls++;
 
         public void PopTransform() => Calls++;
 

@@ -37,7 +37,7 @@ internal sealed class ImagesPage : Page
         // A print on paper, turned with its shadow
         var turn = Matrix3x2F64.CreateRotation(-0.09, new PointF64(530, 145));
         var paper = RectF64.FromSize(449, 86, 162, 118);
-        recorder.DrawShadow(paper, new Shadow { Color = Colors.Black.WithAlpha(0.45f), Offset = new SizeF64(0, 5), Blur = 16 }, turn);
+        recorder.DrawShadow(paper, new Shadow { Color = Colors.Black.WithAlpha(0.45), Offset = new SizeF64(0, 5), Blur = 16 }, turn);
         recorder.FillRect(paper, Colors.White, turn);
         recorder.DrawImage(_photo, paper.Deflate(6), new ImageOptions(), turn);
 

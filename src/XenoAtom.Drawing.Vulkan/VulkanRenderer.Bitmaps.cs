@@ -34,9 +34,9 @@ public sealed partial class VulkanRenderer
     /// </para>
     /// <para>
     /// As with <see cref="Picture.ToBitmap(int, int, in RenderOptions)"/>, which needs no GPU, the format is <see cref="BitmapFormat.Rgba8Srgb"/>. Without a
-    /// <see cref="RenderOptions.Background"/>, the bitmap is transparent where the picture draws nothing. With a <see cref="RenderOptions.Area"/>, it is
-    /// transparent outside of it. Its alpha is <see cref="BitmapAlpha.Straight"/>, as a PNG has it, or <see cref="BitmapAlpha.Opaque"/> if all pixels are
-    /// opaque.
+    /// <see cref="RenderOptions.Background"/>, the bitmap is transparent where the picture draws nothing. A new bitmap is transparent outside of the
+    /// <see cref="RenderOptions.Area"/>, and needs no <see cref="RenderOptions.Background"/> for it. Its alpha is <see cref="BitmapAlpha.Straight"/>, as
+    /// a PNG has it, or <see cref="BitmapAlpha.Opaque"/> if all pixels are opaque.
     /// </para>
     /// <para>
     /// The GPU multiplies the colors by their alpha and rounds them to 8 bits. So a color is less exact the more transparent it is, which nobody sees

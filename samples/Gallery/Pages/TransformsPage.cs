@@ -29,7 +29,7 @@ internal sealed class TransformsPage : Page
         {
             // First the rotation around the origin, then the move
             var place = Matrix3x2F64.CreateRotation(i * Math.Tau / 24) * Matrix3x2F64.CreateTranslation(200, 256);
-            recorder.FillRoundedRect(s_petal, Color.FromOklch(0.72f, 0.16f, i * 15).WithAlpha(0.7f), place);
+            recorder.FillRoundedRect(s_petal, Color.FromOklch(0.72, 0.16, i * 15).WithAlpha(0.7), place);
         }
 
         foreach (ref readonly var card in _cards.AsSpan())
