@@ -66,7 +66,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 8. [Paints, clips, layers and effects](2026-12-25-drawing-08-paints.md).
 - [x] 9. [CPU renderer](2026-12-25-drawing-09-cpu.md): the same pictures without a driver.
 - [ ] 10. [Ready to use](2026-12-25-drawing-10-ready.md): partial redraws, comparison with Skia, samples, documentation.
-- [ ] 11. [Contracts](2026-12-26-drawing-11-contracts.md): what must be right before the first packages.
+- [x] 11. [Contracts](2026-12-26-drawing-11-contracts.md): what must be right before the first packages.
 - [ ] 12. [Pages](2026-12-26-drawing-12-pages.md): pictures that become pixels with a size and a matrix of their own.
 - [ ] 13. [Filters](2026-12-26-drawing-13-filters.md): graphs of filters, and backdrops as part of a layer.
 - [ ] 14. [Shapes and paints](2026-12-26-drawing-14-shapes.md) of CSS and SVG.
@@ -88,7 +88,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | Blending | **In linear light**, because it is accurate. Blending of encoded sRGB values is an option, for content made for the web |
 | LCD text | Supported, with grayscale as the fallback |
 | Internal collections | `XenoAtom.Collections`, which has no dependency itself. `AGENTS.md` says how to use it |
-| HarfBuzz | A native library is fine. The binding belongs to XenoAtom.Interop |
+| Native libraries | HarfBuzz can be one. Bindings belong to XenoAtom.Interop. Decided on 2026-12-26: XenoAtom ships no native builds of its own, so a newer version waits until Alpine and the packages with the binaries have it |
 | GUI | Later, not in these plans |
 | Web engine | Decided on 2026-12-26: the library must have all that the rendering of web pages needs, and nearly no allocations in the steady state. The engine itself (HTML, CSS, layout, scripts, network) is not in these plans |
 

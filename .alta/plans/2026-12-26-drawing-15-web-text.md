@@ -39,7 +39,7 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 **Fonts.** None of these holds back the API above or the drawing below.
 
 - [ ] **WOFF2 and WOFF**, unpacked by `FontFace.Load`. .NET has both decompressors, but WOFF2 also stores the outlines and the widths in [another form](https://www.w3.org/TR/WOFF2/#table_format-0), which is built back. The size in a header is not trusted, the limit is 128 MB by default. A fuzzer runs against the new decoder. WOFF2 is 65 % of the font files of the web.
-- [ ] **A newer HarfBuzz.** 15.0.0 lacks fixes for flags on which breaking a line without shaping again rests, and for crashes and hangs with broken fonts. The binaries come from the packages `HarfBuzzSharp.NativeAssets`, which have nothing newer on 2026-12-26. If this is still so when the step starts, XenoAtom.Interop builds and ships the native library itself, for the systems that those packages have.
+- [ ] **A newer HarfBuzz.** 15.0.0 lacks fixes for flags on which breaking a line without shaping again rests, and for crashes and hangs with broken fonts. XenoAtom ships no native builds of its own, so this step waits for a newer version in Alpine and in the packages `HarfBuzzSharp.NativeAssets`, and the other steps do not wait for it. Until then, a test compares lines broken with these flags with lines that are shaped again, and where 15.0.0 is wrong, the line is shaped again.
 - [ ] **Synthetic bold and slant**, for a page that has only the regular face. HarfBuzz changes outlines, advances and the places of marks.
 - [ ] **Changed metrics** (`ascent-override` and others), vertical metrics, baselines, the numbers for sub- and superscript.
 - [ ] Own colors of a palette.
