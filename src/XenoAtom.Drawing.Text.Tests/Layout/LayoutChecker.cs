@@ -60,6 +60,7 @@ internal static class LayoutChecker
         }
         Assert.AreEqual(top, layout.Height, Tolerance, message);
         CheckCarets(layout, boundaries, message);
+        CheckSteps(layout, message);
     }
 
     /// <summary>A line ends where it may, and is not wider than it must be.</summary>
@@ -248,6 +249,69 @@ internal static class LayoutChecker
         Assert.AreEqual(shown, GetWidth(layout.GetSelection(new TextRange(0, layout.Text.Length))), 1e-5, message);
 
         static double GetWidth(RectF64[] rectangles) => rectangles.Sum(rectangle => rectangle.Width);
+    }
+
+    /// <summary>A step to a side goes to the nearest caret that a line has there, and at the side of the line to the line before or after it.</summary>
+    private static void CheckSteps(TextLayout layout, string message)
+    {
+        // All places where a caret can stand, from left to right, with the places in the text that are there.
+        var lines = layout.Lines.ToArray();
+        var places = lines.Select(_ => new List<(double X, List<int> Indices)>()).ToArray();
+        var positions = Enumerable.Range(0, layout.Text.Length + 1).SelectMany(i => new[] { new TextPosition(i), new TextPosition(i) { IsAfterPrevious = true } })
+            .Select(position => (Position: position, Line: layout.GetLineIndex(position), X: layout.GetCaret(position).Left)).ToArray();
+        foreach (var (position, line, x) in positions.OrderBy(item => item.X))
+        {
+            if (places[line].Count == 0 || x - places[line][^1].X > Tolerance)
+            {
+                places[line].Add((x, []));
+            }
+            places[line][^1].Indices.Add(position.Index);
+        }
+
+        foreach (var (position, line, x) in positions)
+        {
+            var place = places[line].FindIndex(item => Math.Abs(item.X - x) <= Tolerance);
+            foreach (var toRight in new[] { false, true })
+            {
+                var where = $"{message}: from {position} to the {(toRight ? "right" : "left")}";
+                var next = toRight ? layout.GetPositionRightOf(position) : layout.GetPositionLeftOf(position);
+                if (GetNext(line, place, toRight) is not var (nextLine, nextPlace))
+                {
+                    Assert.AreEqual(position, next, where);
+                    continue;
+                }
+                Assert.AreEqual(nextLine, layout.GetLineIndex(next), where);
+                Assert.AreEqual(places[nextLine][nextPlace].X, layout.GetCaret(next).Left, Tolerance, where);
+                Assert.AreEqual(next.Index, layout.GetCharacter(next.Index).Start, where);
+            }
+        }
+
+        (int Line, int Place)? GetNext(int line, int place, bool toRight)
+        {
+            var isForward = toRight != lines[line].IsRightToLeft;
+            var next = place + (toRight ? 1 : -1);
+            if (next >= 0 && next < places[line].Count)
+            {
+                return isForward && next == GetSide(line, isEnd: true) && Wraps(line) ? (line + 1, GetSide(line + 1, isEnd: false)) : (line, next);
+            }
+            if (isForward)
+            {
+                return line + 1 < lines.Length ? (line + 1, GetSide(line + 1, isEnd: false)) : null;
+            }
+            if (line == 0)
+            {
+                return null;
+            }
+            var end = GetSide(line - 1, isEnd: true);
+            return (line - 1, Wraps(line - 1) && places[line - 1].Count > 1 ? end + (toRight ? 1 : -1) : end);
+        }
+
+        int GetSide(int line, bool isEnd) => isEnd != lines[line].IsRightToLeft ? places[line].Count - 1 : 0;
+
+        // Whether the end of a line and the start of the next are the same place in the text.
+        bool Wraps(int line) => line + 1 < lines.Length &&
+            places[line][GetSide(line, isEnd: true)].Indices.Contains(lines[line + 1].Range.Start) &&
+            places[line + 1][GetSide(line + 1, isEnd: false)].Indices.Contains(lines[line + 1].Range.Start);
     }
 
     /// <summary>Tests whether a character is a space or a line break, with nothing on it.</summary>

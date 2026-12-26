@@ -72,6 +72,7 @@ TextLayout warning = builder
 
 - A `TextStyle` has the font, the color, lines below or through the text, a language, and space between letters and words.
 - `Build` keeps the text until `Clear`. So the same text can get another width with a second `Build`.
+- `Measure` gives only the size, exactly the one that `Build` gives with the same options. An interface that tries several widths calls it for each of them, and `Build` once at the end. A second call with the same text and options allocates nothing.
 - `AppendInlineBox` keeps a place for something in the text, such as an icon. `Draw` does not draw it: `TextLayout.InlineBoxes` says where it belongs.
 
 ## Other colors
@@ -171,6 +172,24 @@ using (recorder.Clip(field))
 - **Where two directions or two lines meet**, one place in the text has two places on the screen: after the character before it, and before the one after it. `TextPosition.IsAfterPrevious` chooses, and `HitTest` gives the side that was hit.
 - **Without an allocation:** `int count = layout.GetSelection(word, parts)` writes the rectangles into a `Span<RectF64>`. If `count` is larger than the length of the span, call it again with a longer one.
 - **A caret that blinks changes few pixels.** [Draw only these](redraw.md).
+
+### Keys that move the caret
+
+The left and right arrow keys move the caret on the screen, whatever the direction of the text is:
+
+```csharp
+TextPosition caret = layout.HitTest(mouse).Position;
+
+// The right arrow key. GetPositionLeftOf is for the left one
+TextPosition next = layout.GetPositionRightOf(caret);
+bool isAtSide = next == caret; // Nothing comes to the right in this layout
+caret = next;
+```
+
+- **A step goes over one visible character.** In Arabic and Hebrew, a step to the left goes forward in the text. Where the direction changes, the index jumps.
+- **At the side of a line, there is nothing to do.** The step goes on by itself: to the start of the next line, or to the end of the line before.
+- **At the side of the layout, the place stays the same.** If each paragraph has a layout of its own, go on there: the right arrow key goes to the start of the next paragraph, the left one to the end of the paragraph before. If `TextLine.IsRightToLeft` is `true` for the line of the caret, it is the other way round.
+- **Keys that delete go in the order of the text.** `layout.GetCharacter(caret.Index)` is the character that `Delete` removes, and `layout.GetCharacter(caret.Index - 1)` the one before the caret, if there is one.
 
 ## Rules
 
