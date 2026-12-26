@@ -150,8 +150,8 @@ public sealed partial class PictureRecorder
         var isNothing = bounds.IsEmpty || !bounds.IsFinite;
         var outer = GetClipBounds();
         bounds = isOut ? outer : isNothing ? default : RectF64.Intersect(bounds, outer);
-        return isNothing && isOut
-            ? AddClip(PictureClipKind.None, default, 0, FillRule.NonZero, 0, bounds)
+        return isNothing
+            ? AddClip(isOut ? PictureClipKind.None : PictureClipKind.Inside, default, 0, FillRule.NonZero, 0, bounds)
             : AddClip(isOut ? PictureClipKind.Outside : PictureClipKind.Inside, kind, shape, fillRule, bounds.IsEmpty ? 0 : AddTransform(transform), bounds);
     }
 

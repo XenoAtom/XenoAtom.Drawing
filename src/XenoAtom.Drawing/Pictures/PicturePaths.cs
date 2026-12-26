@@ -106,18 +106,19 @@ internal readonly struct PicturePath
 
     public ReadOnlySpan<PointF64> Points => Object is null ? _paths!.GetPoints(_index) : Object.Points;
 
-    /// <summary>
-    /// Returns whether this is the same path of the same picture or recorder. Two paths with the same points can be different ones, but the last one of a
-    /// recorder is used again.
-    /// </summary>
-    public bool IsSame(in PicturePath other) => ReferenceEquals(Object, other.Object) && ReferenceEquals(_paths, other._paths) && _index == other._index;
+    /// <summary>Returns whether another path has the same lines and curves, wherever both have their points. None is not the same as none.</summary>
+    public bool HasSameContent(in PicturePath other)
+    {
+        var pointsLeft = int.MaxValue;
+        return !IsNone && !other.IsNone && HasSameContent(other, ref pointsLeft);
+    }
 
     /// <summary>Returns whether another path has the same lines and curves.</summary>
     /// <param name="other">The other path.</param>
     /// <param name="pointsLeft">How many points can still be compared. If there are more, the answer is <c>false</c>.</param>
     public bool HasSameContent(in PicturePath other, ref int pointsLeft)
     {
-        if (Object is not null && ReferenceEquals(Object, other.Object))
+        if (ReferenceEquals(Object, other.Object) && ReferenceEquals(_paths, other._paths) && _index == other._index)
         {
             return true;
         }

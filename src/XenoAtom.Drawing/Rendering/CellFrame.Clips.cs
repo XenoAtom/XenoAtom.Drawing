@@ -296,7 +296,8 @@ internal sealed partial class CellFrame
         return Nothing;
     }
 
-    // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.
+    // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left. The points decide, and not
+    // the object, because a RedrawHistory compares them too.
     private bool IsClippedByItself(in PicturePath path, FillRule fillRule, in Matrix3x2F64 transform, ref int clip)
     {
         ref readonly var state = ref Clips.UnsafeGetRefAt(clip);
@@ -305,7 +306,7 @@ internal sealed partial class CellFrame
             return false;
         }
         ref readonly var tileClip = ref TileClips.UnsafeGetRefAt(state.Index);
-        if (!tileClip.Path.IsSame(path) || tileClip.FillRule != fillRule || tileClip.Transform != transform)
+        if (tileClip.FillRule != fillRule || tileClip.Transform != transform || !tileClip.Path.HasSameContent(path))
         {
             return false;
         }

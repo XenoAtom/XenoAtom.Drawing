@@ -244,13 +244,15 @@ internal sealed partial class FrameBuilder
         return _clips.Count - 1;
     }
 
-    // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.
+    // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left. The points decide, and not
+    // the object, because a RedrawHistory compares them too.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool IsClippedByItself(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, ref int clip)
     {
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
         ref readonly var tileClip = ref _tileClips.UnsafeGetRefAt(state.TileClip - 1);
-        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || !tileClip.Path.IsSame(content.GetPath(command.Kind, command.Shape)) || tileClip.FillRule != command.FillRule || tileClip.Transform != transform)
+        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || tileClip.FillRule != command.FillRule || tileClip.Transform != transform
+            || !tileClip.Path.HasSameContent(content.GetPath(command.Kind, command.Shape)))
         {
             return false;
         }
