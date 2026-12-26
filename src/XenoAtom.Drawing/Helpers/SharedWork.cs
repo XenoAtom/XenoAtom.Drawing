@@ -39,7 +39,10 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
 
     /// <summary>Does some of the work. What several chunks change belongs to a worker, or needs a lock.</summary>
     /// <param name="chunk">Which chunk. They are taken from the first one to the last one.</param>
-    /// <param name="worker">Who does it: 0 for the thread that asked, and up to the number of helpers. A worker does one chunk at a time.</param>
+    /// <param name="worker">
+    /// Who does it: 0 for the thread that asked, and up to the largest number of helpers of any call until now, because one can be late. A worker does one
+    /// chunk at a time.
+    /// </param>
     protected abstract void Work(int chunk, int worker);
 
     /// <summary>Does all chunks, and returns when they are done.</summary>

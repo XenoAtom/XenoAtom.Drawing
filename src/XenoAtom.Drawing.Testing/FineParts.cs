@@ -69,7 +69,7 @@ public static class FineParts
         {
             content[i] = GetPixel(part, i % width - Margin, i / width - Margin);
         }
-        var expected = BlurReference.Blur(content, width, new(0, 0, width, height), Rect32.FromSize(Margin, Margin, Size.Width, Size.Height), new(deviation, deviation), repeatsEdge: false);
+        var expected = BlurReference.Blur(content, width, new(0, 0, width, height), Rect32.FromSize(Margin, Margin, Size.Width, Size.Height), new(deviation, deviation), ImageTile.None);
         var error = 0.0;
         for (var i = 0; i < expected.Length; i++)
         {

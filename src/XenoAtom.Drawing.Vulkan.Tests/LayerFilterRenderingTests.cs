@@ -50,7 +50,7 @@ public sealed class LayerFilterRenderingTests
             var actual = painter.Draw(recorder => recorder.Draw(picture, matrix));
             var deviation = new SizeF64(blur / 2 * Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M21 * matrix.M21), blur / 2 * Math.Sqrt(matrix.M12 * matrix.M12 + matrix.M22 * matrix.M22));
             var pixels = large.Draw(recorder => recorder.Draw(content, matrix * Matrix3x2F64.CreateTranslation(Margin, Margin)));
-            var expected = BlurReference.Blur(pixels, Width + 2 * Margin, new(0, 0, Width + 2 * Margin, Height + 2 * Margin), Rect32.FromSize(Margin, Margin, Width, Height), deviation, repeatsEdge: false);
+            var expected = BlurReference.Blur(pixels, Width + 2 * Margin, new(0, 0, Width + 2 * Margin, Height + 2 * Margin), Rect32.FromSize(Margin, Margin, Width, Height), deviation, ImageTile.None);
             for (var j = 0; j < actual.Length; j++)
             {
                 var error = Vector4D.GetError(expected[j], actual[j]);
@@ -95,7 +95,7 @@ public sealed class LayerFilterRenderingTests
             var size = deviation < 1 ? 0 : deviation < 2 ? 1 : 2;
             for (var j = random.NextInt(37); j < actual.Length; j += 37)
             {
-                var expected = BlurReference.GetPixel(pixels, Width + 2 * Margin, new(0, 0, Width + 2 * Margin, Height + 2 * Margin), Margin + j % Width, Margin + j / Width, kernel, repeatsEdge: false);
+                var expected = BlurReference.GetPixel(pixels, Width + 2 * Margin, new(0, 0, Width + 2 * Margin, Height + 2 * Margin), Margin + j % Width, Margin + j / Width, kernel, ImageTile.None);
                 if (Vector4D.GetError(expected, actual[j]) is var error && !(error <= most[size]))
                 {
                     most[size] = error;

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Numerics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Testing.Filters;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -148,7 +149,7 @@ public sealed class PartOfAFilterTests
         {
             AddShapes(recorder, random, kind);
             var blur = random.NextInt(5) == 0 ? 0 : Math.Exp(random.Next(0, 4.5));
-            switch (random.NextInt(depth < 2 ? 4 : 1))
+            switch (random.NextInt(depth < 2 ? 5 : 1))
             {
                 case 1:
                     var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : random.NextInt(4) == 0 ? s_fill : null };
@@ -157,6 +158,13 @@ public sealed class PartOfAFilterTests
                 case 2:
                     var options = new LayerOptions { Blur = blur, Opacity = 0.8f, ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateBrightness(0.7f) : random.NextInt(4) == 0 ? s_fill : null, IsLuminanceMask = random.NextInt(6) == 0 };
                     using (recorder.Layer(options, CreateMatrix(random, kind)))
+                    {
+                        AddObjects(recorder, random, kind, depth + 1);
+                    }
+                    break;
+                case 4:
+                    var graph = RandomFilters.Create(() => random.Next(0, 1), 4, 60, 30);
+                    using (recorder.Layer(new LayerOptions { Filter = graph, Opacity = 0.8f }, CreateMatrix(random, kind)))
                     {
                         AddObjects(recorder, random, kind, depth + 1);
                     }

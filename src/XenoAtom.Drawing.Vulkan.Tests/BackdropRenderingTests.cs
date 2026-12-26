@@ -66,7 +66,7 @@ public sealed class BackdropRenderingTests
                     recorder.FillRect(s_view, Colors.White);
                 });
                 var deviation = new SizeF64(blur / 2 * Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M21 * matrix.M21), blur / 2 * Math.Sqrt(matrix.M12 * matrix.M12 + matrix.M22 * matrix.M22));
-                var blurred = BlurReference.Blur(before, Width, area, area, deviation, repeatsEdge: true);
+                var blurred = BlurReference.Blur(before, Width, area, area, deviation, ImageTile.Clamp);
                 for (var k = 0; k < actual.Length; k++)
                 {
                     var (x, y) = (k % Width, k / Width);
@@ -119,7 +119,7 @@ public sealed class BackdropRenderingTests
             var kernel = BlurReference.CreateKernel(blur / 2, matrix);
             for (var j = random.NextInt(97); j < actual.Length; j += 97)
             {
-                var expected = BlurReference.GetPixel(before, Width, new(0, 0, Width, Height), j % Width, j / Width, kernel, repeatsEdge: true);
+                var expected = BlurReference.GetPixel(before, Width, new(0, 0, Width, Height), j % Width, j / Width, kernel, ImageTile.Clamp);
                 if (Vector4D.GetError(expected, actual[j]) is var error && !(error <= worst.Error))
                 {
                     worst = (error, string.Create(CultureInfo.InvariantCulture, $"Picture {i}, blur {blur:F3}, {matrix}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {(Vector4)expected}, {error / Step:F3} steps"));

@@ -23,9 +23,6 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
     public readonly int FirstClip = firstClip;
     public readonly int ClipCount = clipCount;
     public readonly PictureLayerStyle Style = style;
-
-    /// <summary>Gets all that the finished layer can be seen in, with its blur.</summary>
-    public RectF64 OuterBounds => Style.Filter.GetBounds(Bounds);
 }
 
 /// <summary>How a layer is drawn, besides its opacity, which is in its command.</summary>
@@ -44,21 +41,37 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
 
 /// <summary>What changes the pixels of a finished layer, in this order. The default value changes nothing.</summary>
 /// <param name="Deviation">The standard deviation of a blur in the space of the picture, or 0 for none.</param>
-/// <param name="Matrix">The index of the numbers of a <see cref="ColorMatrix"/> in the picture and 1, or 0 for none.</param>
+/// <param name="Matrix">
+/// The index of the numbers of a <see cref="ColorMatrix"/> in the picture and 1, or 0 for none. If it is negative, there is neither a matrix nor a blur nor a
+/// color, but a graph: this is the complement of the index of its first number.
+/// </param>
 /// <param name="Color">The color of all pixels, or null for their own ones.</param>
 internal readonly record struct PictureLayerFilter(double Deviation, int Matrix, Color? Color)
 {
     /// <summary>Whether it has <see cref="LayerOptions.IsLuminanceMask"/>, which changes the pixels after the matrix and before the color.</summary>
     public bool IsLuminanceMask { get; init; }
 
+    /// <summary>
+    /// How many numbers a graph has in the picture before the ones of its steps: the index of the <see cref="FilterGraph"/> among the objects, and where the
+    /// finished layer can be seen.
+    /// </summary>
+    public const int LengthBeforeGraph = 5;
+
+    /// <summary>Gets whether it is a graph: a <see cref="LayerOptions.Filter"/>.</summary>
+    public bool HasGraph => Matrix < 0;
+
+    /// <summary>Gets the index of the first number of the graph, if there is one.</summary>
+    public int FirstNumberOfGraph => ~Matrix;
+
     /// <summary>How far a pixel can be seen after a blur, in standard deviations. Of what is farther away, less than 0.05 % is left out.</summary>
     public const double ReachOfBlur = 3.5;
 
-    /// <summary>Gets where something can be seen after the blur.</summary>
+    /// <summary>Gets where something can be seen after the blur. For a graph, only the picture knows this.</summary>
     public RectF64 GetBounds(RectF64 bounds) => Deviation > 0 && !bounds.IsEmpty ? bounds.Inflate(Deviation * ReachOfBlur) : bounds;
 
     /// <summary>
-    /// Gets how many pixels beside a pixel a renderer can read for it: to the left and to the right, and up and down. Without a blur, there are none.
+    /// Gets how many pixels beside a pixel a renderer can read for its blur: to the left and to the right, and up and down. Without a blur, there are none. For
+    /// a graph, only the picture knows this.
     /// </summary>
     /// <remarks>
     /// A part of a frame needs what is below a <see cref="Backdrop"/> so far around it. A change of a pixel can be seen as far away, but never beyond

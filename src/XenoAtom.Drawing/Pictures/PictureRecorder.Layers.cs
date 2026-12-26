@@ -55,6 +55,7 @@ public sealed partial class PictureRecorder
     /// </remarks>
     /// <param name="options">How it is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
+    /// <exception cref="ArgumentException">The options have a <see cref="LayerOptions.Filter"/> and a short form of one.</exception>
     [OverloadResolutionPriority(1)] // So that new() { Opacity = 0.5 } means these options, and not a number.
     public RecordingScope Layer(in LayerOptions options) => Layer(options, Matrix3x2F64.Identity);
 
@@ -73,24 +74,46 @@ public sealed partial class PictureRecorder
     /// <param name="options">How it is drawn.</param>
     /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
-    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform)
+    /// <exception cref="ArgumentException">The options have a <see cref="LayerOptions.Filter"/> and a short form of one.</exception>
+    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform) => Layer(options, transform, []);
+
+    /// <summary>Starts a layer with a space of its own, whose <see cref="LayerOptions.Filter"/> gets other numbers.</summary>
+    /// <remarks>
+    /// The numbers of the filter are in the space of the layer, as its shapes. The recorder copies the changes. If several ones are for the same step, the last
+    /// one counts.
+    /// </remarks>
+    /// <param name="options">How it is drawn.</param>
+    /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
+    /// <param name="changes">The new numbers of some steps. The others keep their own ones.</param>
+    /// <returns>What ends the layer when it is disposed.</returns>
+    /// <exception cref="ArgumentException">
+    /// A change is for a step that the filter does not have, or the options have a <see cref="LayerOptions.Filter"/> and a short form of one.
+    /// </exception>
+    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform, ReadOnlySpan<FilterChange> changes)
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
         var data = GetDataCounts();
-        if (!TryAddFilter(options, out var filter))
+        if (!TryAddFilter(options, changes, out var filter))
         {
             opacity = 0;
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
+        var effects = options.IsCutOnce || options.Filter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
-        var area = fillsEmpty && transform.TryInvert(out var toLayer) ? toLayer.TransformBounds(GetClipBounds()) : default; // Of the clips around the layer
+        if (filter.HasGraph)
+        {
+            var numbers = GetNumbersOfGraph(filter, out var graph);
+            effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
+            fillsEmpty = !graph.GetBounds(default, s_farthest, numbers).IsEmpty;
+        }
+        var area = fillsEmpty && transform.TryInvert(out var toLayer) ? RectF64.Intersect(toLayer.TransformBounds(GetClipBounds()), s_farthest) : default; // Of the clips around the layer
         _openLayers.Add(new()
         {
             Layer = _layer, Opacity = opacity, Style = style, Transform = transform, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip,
-            Bounds = _bounds, GlyphBounds = _glyphBounds, Data = data,
+            Bounds = _bounds, GlyphBounds = _glyphBounds, Everything = area, Data = data,
         });
         _commands.Add(default);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, options.IsCutOnce ? PictureEffects.IsCutOnce : PictureEffects.None);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, effects);
         if (fillsEmpty)
         {
             AddTransparent(area);
@@ -110,9 +133,13 @@ public sealed partial class PictureRecorder
     }
 
     // Returns whether something of the layer can be seen through it.
-    private bool TryAddFilter(in LayerOptions options, out PictureLayerFilter filter)
+    private bool TryAddFilter(in LayerOptions options, ReadOnlySpan<FilterChange> changes, out PictureLayerFilter filter)
     {
         filter = default;
+        if (options.Filter is not null || changes.Length > 0)
+        {
+            return TryAddGraph(options, changes, out filter);
+        }
         if (!double.IsFinite(options.Blur) || options.ColorMatrix is { IsFinite: false } || options.TintColor is { IsFinite: false } or { A: < Paint.MinAlpha })
         {
             return false;
@@ -193,7 +220,8 @@ public sealed partial class PictureRecorder
     private void EndLayer()
     {
         var open = _openLayers.RemoveLast();
-        var (firstClip, bounds, content, style) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects });
+        var (firstClip, content, style) = (_firstClip, OuterBounds, open.Style with { Effects = _effects });
+        var (bounds, outerBounds) = (GetFilteredBounds(open, _bounds), GetFilteredBounds(open, content));
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
 
         // A command that is alone gets the opacity itself, and keeps the clips that it has in the layer.
@@ -202,10 +230,14 @@ public sealed partial class PictureRecorder
         var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
-            && TryAddGlyphBounds(open.Transform.TransformBounds(style.Filter.GetBounds(bounds)), open.Transform.TransformBounds(style.Filter.GetBounds(content)));
+            && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds));
         if (hasContent)
         {
             _effects |= style.OuterEffects;
+            if (style.Filter.HasGraph)
+            {
+                SetOuterBounds(style.Filter, outerBounds);
+            }
             if (isAlone)
             {
                 commands[0] = commands[0].MultiplyOpacity(open.Opacity);
@@ -348,7 +380,7 @@ public sealed partial class PictureRecorder
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            bounds = bounds.IsEmpty ? default : open.Transform.TransformBounds(open.Style.Filter.GetBounds(bounds));
+            bounds = bounds.IsEmpty ? default : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
             bounds = bounds.IsFinite ? bounds : default; // At its end, nothing of the layer is drawn
             bounds = RectF64.Union(open.Bounds, open.Clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[open.FirstClip + open.Clip - 1].Bounds));
         }
@@ -380,6 +412,9 @@ public sealed partial class PictureRecorder
         /// <summary>The bounds of what was recorded around it.</summary>
         public RectF64 Bounds;
         public RectF64 GlyphBounds;
+
+        /// <summary>If its filter gives a color to pixels that have none, all that can be seen of them, in its space.</summary>
+        public RectF64 Everything;
 
         /// <summary>What the recorder had before the layer began.</summary>
         public DataCounts Data;

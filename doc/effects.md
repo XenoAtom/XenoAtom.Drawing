@@ -5,10 +5,11 @@
 | For | Use |
 | :--- | :--- |
 | [The shadow of a rectangle](#shadows-of-rectangles), also with round corners | `DrawShadow`. It is fast |
-| [The shadow of any other shape](#shadows-of-any-shape) | A [layer](layers.md) with `Blur` and `TintColor` |
+| [The shadow of any other shape](#shadows-of-any-shape) | A [layer](layers.md) with a `DropShadowFilter` |
 | [A blurred picture](#blur) | A layer with `Blur` |
 | [Frosted glass](#frosted-glass) | `DrawBackdrop` |
 | [Other colors](#other-colors), such as gray for what is disabled | A layer with a `ColorMatrix` |
+| [Several of them in an order](#several-steps), as `filter` of CSS | A layer with a `Filter` |
 
 ## Shadows of rectangles
 
@@ -65,15 +66,18 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 
 ## Shadows of any shape
 
-With `TintColor`, all pixels of the finished layer have one color. Only their alpha stays, and multiplies the one of the color. With a blur, this is the shadow of what is drawn in the layer: a path, a text, or a picture with a transparent ground. So draw it two times, first for its shadow:
+A `DropShadowFilter` puts the shadow of a layer below its picture, as `drop-shadow` of CSS does: the shadow of a path, of a text, or of a picture with a transparent ground. The layer is drawn only once:
 
 ```csharp
-using (recorder.Layer(new LayerOptions { Blur = 6, TintColor = Colors.Black.WithAlpha(0.5) }))
+var shadow = new DropShadowFilter(offset: new SizeF64(0, 3), blur: 6, Colors.Black.WithAlpha(0.5));
+using (recorder.Layer(new LayerOptions { Filter = shadow }))
 {
-    recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, 3));
+    recorder.Draw(picture);
 }
-recorder.Draw(picture);
 ```
+
+- **Its `blur` is the one of `Shadow`**, twice the standard deviation. The third number of `drop-shadow()` in CSS is the standard deviation, so take twice as much. The one of `box-shadow` is already the same.
+- **For the shadow without the picture**, use the short form: a layer with a `Blur` and a `TintColor`, which gives one color to all pixels and keeps their alpha.
 
 ## Other colors
 
@@ -88,13 +92,54 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 
 ![A city with more and more blur, balloons with four matrices, a neon sign, drops that flow together, the shadow of a text, and pale icons](img/gallery/effects.png)
 
-- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateOpacity`, and `LuminanceToAlpha`, which replaces the alpha by the brightness. A [mask by brightness](layers.md#masks) needs no matrix.
+- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateContrast`, `CreateGrayscale`, `CreateHueRotation`, `CreateInversion`, `CreateSepia` and `CreateOpacity`. They are the functions of `filter` in CSS, with the same numbers.
+- **Two matrices change what the alpha is:** `LuminanceToAlpha` replaces it by the brightness, and `AlphaOnly` keeps it and makes all colors black. A [mask by brightness](layers.md#masks) needs no matrix.
 - **Any other one is created from 20 numbers**, in the order of SVG, CSS and Skia: a row for each of red, green, blue and alpha, with its constant at the end. A constant of 1 is the whole light or the whole alpha, and not 255. All numbers can be negative or larger than 1.
 - **A constant for the alpha fills what is empty:** a pixel without a color has four zeros, and gets the constants. So put a clip around such a layer. Without one, it covers everything.
 - **The numbers are the ones that the frame mixes**, not multiplied by their alpha: linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A matrix from CSS is made for the numbers of sRGB, and one from a filter of SVG for linear light, unless the file says otherwise.
 
+## Several steps
+
+The `Blur`, `ColorMatrix` and `TintColor` of a layer always come in this order. For another order, or more steps, create a filter for each one, and give it the one before as its `Input`. The last one is the `Filter` of the layer. In CSS, this is `filter: grayscale(1) blur(4px) drop-shadow(2px 2px 3px teal)`:
+
+```csharp
+var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Space = BlendSpace.EncodedSrgb };
+var blur = new BlurFilter(8) { Input = gray, Space = BlendSpace.EncodedSrgb };
+var filter = new DropShadowFilter(new SizeF64(2, 2), 6, Colors.Teal) { Input = blur, Space = BlendSpace.EncodedSrgb };
+using (recorder.Layer(new LayerOptions { Filter = filter }))
+{
+    recorder.Draw(picture);
+}
+```
+
+- **Without an `Input`, a step reads what the layer has drawn.** This is `LayerFilter.Source`. As the filter of a layer, it changes nothing.
+- **`Space` says which numbers a step mixes.** CSS needs `BlendSpace.EncodedSrgb`, and SVG `BlendSpace.Linear`, if the file has no `color-interpolation-filters`. By default, they are the ones of the frame. The steps of a filter can differ, and what is drawn below the layer does not matter.
+- **Keep the filter.** It never changes, so many layers, frames and threads can use the same one, and then nothing is allocated for it.
+- **Steps that only change colors cost little.** The ones that follow each other are drawn together. Each blur needs a few passes of its own.
+- **A `ColorMatrixFilter` cuts its result to 0 to 1**, as in CSS and SVG. The other steps keep the colors that they get, so a photo with more colors than sRGB does not become duller below a blur or above a shadow.
+- **A filter has at most 256 steps.** One more throws an exception.
+
+### Numbers that move
+
+The steps never change, but each layer can give them other numbers. Say which step gets them:
+
+```csharp
+var blur = new BlurFilter(0);
+var filter = new DropShadowFilter(new SizeF64(0, 2), 6, Colors.Black) { Input = blur };
+
+void DrawFrame(double time)
+{
+    using (recorder.Layer(new LayerOptions { Filter = filter }, [new FilterChange(blur, 8 * time)]))
+    {
+        recorder.Draw(picture);
+    }
+}
+```
+
+The recorder copies the numbers, so an animation allocates nothing. A change for a step that is not in the filter throws an exception.
+
 ## What draws nothing
 
 - A shadow or a backdrop with a number that is infinite or `NaN`, or of an empty rectangle.
-- A layer whose blur or matrix has such a number, and one whose `TintColor` is transparent. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
+- A layer whose blur, matrix or `Filter` has such a number, and one whose `TintColor` is transparent. One wrong number in a step is enough, and nothing of the layer is drawn. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
 - A shadow with a negative `Spread` that leaves nothing of the shape. If a positive one leaves nothing of the hole of an inner shadow, the shadow is everywhere in the shape.

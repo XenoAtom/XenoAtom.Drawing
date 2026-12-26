@@ -21,7 +21,14 @@ internal sealed partial class PaintTable
     private UnsafeDictionary<(BlurPass Blur, bool IsSlantedRow), (int First, int Count)> _firstTaps = new();
 
     /// <summary>Gets whether there is a place for a filter with some steps.</summary>
-    public bool HasPlaceForFilter(int steps) => !_hasNoPlace && _paints.Count <= _maxCount - steps && Stops.Count <= _maxStops - MaxStopsPerFilter;
+    public bool HasPlaceForFilter(int steps) => HasPlaceForFilter(steps, blurs: 1, itemCount: 0);
+
+    /// <summary>Gets whether there is a place for a filter with some blurs and programs.</summary>
+    /// <param name="steps">The number of its paints.</param>
+    /// <param name="blurs">The number of its blurs.</param>
+    /// <param name="itemCount">The number of items in its programs.</param>
+    public bool HasPlaceForFilter(int steps, int blurs, int itemCount)
+        => !_hasNoPlace && _paints.Count <= _maxCount - steps && Stops.Count <= _maxStops - (long)MaxStopsPerFilter * Math.Max(blurs, 1) - itemCount;
 
     /// <summary>Adds a filter without its texture.</summary>
     /// <returns>Its index.</returns>
@@ -54,6 +61,19 @@ internal sealed partial class PaintTable
         return Add(filter);
 
         void AddRow(Vector4 row) => Stops.Add(new(Vector4.Clamp(row, new(-MaxFactor), new(MaxFactor)), 0));
+    }
+
+    /// <summary>Adds the program of a pass of a <see cref="FilterPlan"/>.</summary>
+    /// <param name="program">Its items.</param>
+    /// <returns>The first stop.</returns>
+    public int AddProgram(ReadOnlySpan<GpuGradientStop> program)
+    {
+        var first = Stops.Count;
+        foreach (ref readonly var item in program)
+        {
+            Stops.Add(item);
+        }
+        return first;
     }
 
     /// <summary>Adds the taps of a blur, or finds the same ones.</summary>

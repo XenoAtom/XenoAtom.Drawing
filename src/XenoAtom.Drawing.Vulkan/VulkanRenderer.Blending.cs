@@ -33,6 +33,7 @@ public sealed partial class VulkanRenderer
             {
                 BlendWay.Factors => CreateBlendPipeline(output, GetFactors(use.Mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0),
                 BlendWay.Filter => CreateBlendPipeline(output, null, _filterShaders, [_layout, _imageArray.Layout], 0),
+                BlendWay.FilterProgram => CreateBlendPipeline(output, null, _filterProgramShaders, [_layout, _imageArray.Layout, _convertLayout], 0),
                 BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(use.Mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>()),
                 _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>()),
             };

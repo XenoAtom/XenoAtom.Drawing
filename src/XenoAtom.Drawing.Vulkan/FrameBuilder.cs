@@ -59,7 +59,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <summary>Gets how many bytes the last frame had in all lists, about. Those that are not counted have less than these.</summary>
     public long ListSize => (long)Unsafe.SizeOf<GpuInstance>() * (Solids.Count + (long)Instances.Count) + (long)Unsafe.SizeOf<GpuDraw>() * Draws.Count
         + (long)Unsafe.SizeOf<ClipState>() * _clips.Count + (long)Unsafe.SizeOf<GpuClip>() * Clips.Count + (long)Unsafe.SizeOf<GpuShape>() * Shapes.Count
-        + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count;
+        + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count
+        + _graphListSize;
 
     /// <summary>Gets whether the target gets the numbers of sRGB, and not linear light.</summary>
     public bool IsEncoded { get; private set; }
@@ -94,6 +95,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _rareDraws.Clear();
         _cutDraws = default;
         _steps.Clear(); // A glyph or an image in a filter can have thrown before the layer ended.
+        _passes.Clear();
+        (_planCount, _openPlanSize, _graphListSize) = (0, 0, 0);
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
@@ -230,12 +233,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
             case PictureCommandKind.Layer:
-                return content.GetLayer(command).OuterBounds;
+                return GetBoundsOfLayer(content, command);
             case PictureCommandKind.PathCopy:
                 return GetBoundsOfCopy(content, command);
             default:
                 return content.GetRect(command.Shape);
         }
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static RectF64 GetBoundsOfLayer(in PictureContent content, in PictureCommand command) => content.GetOuterBounds(content.GetLayer(command));
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static RectF64 GetBoundsOfCopy(in PictureContent content, in PictureCommand command)

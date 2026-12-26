@@ -89,6 +89,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _blendedShaders = [];
     private readonly Shader[] _copyBlendedShaders;
     private readonly Shader[] _filterShaders;
+    private readonly Shader[] _filterProgramShaders;
     private readonly Shader[] _limitShaders;
     private readonly Shader[] _seamlessShaders;
     private readonly ResourceLayout _layout;
@@ -148,6 +149,7 @@ public sealed partial class VulkanRenderer : IDisposable
             HasSecondColor = true;
             _copyBlendedShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.CopyBlendedShapeWithImages_frag : CompiledShaders.Shaders.CopyBlendedShapeWithImage_frag)];
             _filterShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterStepWithImages_frag : CompiledShaders.Shaders.FilterStepWithImage_frag)];
+            _filterProgramShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterProgramWithImages_frag : CompiledShaders.Shaders.FilterProgramWithImage_frag)];
             _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
             _seamlessShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.SeamlessShapes_vert), CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessShapesWithImages_frag : CompiledShaders.Shaders.SeamlessShapesWithImage_frag)];
             _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
@@ -861,7 +863,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
                         // Uses that follow each other with the same mode are drawn together. The shader for areas takes one at a time.
                         var (endOfUse, count) = (ImageBatches.Find(use.EndDraw, instances), 1);
-                        while (endOfUse < end && count < uses.Length && use.Way != BlendWay.Area && uses[count].Way == use.Way && uses[count].Mode == use.Mode && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
+                        while (endOfUse < end && count < uses.Length && use.Way != BlendWay.Area && uses[count].Way == use.Way && uses[count].Mode == use.Mode && uses[count].Second == use.Second && uses[count].IsLeftOut == use.IsLeftOut && ImageBatches.Find(uses[count].FirstDraw, instances) == endOfUse)
                         {
                             endOfUse = ImageBatches.Find(uses[count++].EndDraw, instances);
                         }
@@ -958,6 +960,10 @@ public sealed partial class VulkanRenderer : IDisposable
                     if (use.Way == BlendWay.Copy)
                     {
                         commands.SetGraphicsResources(2, _layerTargets.Copy?.Texture ?? _noAtlas);
+                    }
+                    if (use.Way == BlendWay.FilterProgram)
+                    {
+                        commands.SetGraphicsResources(2, use.Second?.Target?.Texture ?? _noAtlas);
                     }
                     if (use.Way is BlendWay.SecondColor or BlendWay.Copy)
                     {

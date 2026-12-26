@@ -367,6 +367,39 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the matrix of a filter that has one.</summary>
     public ColorMatrix GetColorMatrix(in PictureLayerFilter filter) => new(Numbers.Slice(filter.Matrix - 1, ColorMatrix.Length));
 
+    /// <summary>Gets the graph of a layer that has one, and the numbers of its steps.</summary>
+    /// <param name="filter">The filter of the layer.</param>
+    /// <param name="numbers">Gets the numbers. More can follow.</param>
+    public FilterGraph GetFilterGraph(in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
+    {
+        var first = filter.FirstNumberOfGraph;
+        var graph = (FilterGraph)Objects[(int)Numbers[first]];
+        numbers = Numbers.Slice(first + PictureLayerFilter.LengthBeforeGraph, graph.Numbers.Length);
+        return graph;
+    }
+
+    /// <summary>Gets all that a finished layer can be seen in, with its filter.</summary>
+    public RectF64 GetOuterBounds(in PictureLayer layer)
+    {
+        var filter = layer.Style.Filter;
+        return filter.HasGraph ? GetRect(filter.FirstNumberOfGraph + 1) : filter.GetBounds(layer.Bounds);
+    }
+
+    /// <summary>
+    /// Gets how many pixels beside a pixel a renderer can read for the filter of a layer: to the left and to the right, and up and down. A change of a pixel can
+    /// be seen as far away.
+    /// </summary>
+    /// <param name="layer">The layer.</param>
+    /// <param name="matrix">Moves the layer to pixels.</param>
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, matrix);
+
+    /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
+    /// <param name="filter">The filter.</param>
+    /// <param name="bounds">The bounds of what it changes.</param>
+    /// <param name="matrix">Moves both to pixels.</param>
+    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, in Matrix3x2F64 matrix)
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(bounds).Size) : filter.GetReach(matrix);
+
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)
     {
@@ -422,7 +455,7 @@ internal readonly ref struct PictureContent
                 {
                     goto default;
                 }
-                bounds = layer.OuterBounds;
+                bounds = GetOuterBounds(layer);
                 break;
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop:

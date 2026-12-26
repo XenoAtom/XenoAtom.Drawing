@@ -62,6 +62,16 @@ internal struct PixelColors(Vector128<float> red, Vector128<float> green, Vector
         return new(red, green, blue, alpha);
     }
 
+    /// <summary>Writes the four pixels, each with its red, green, blue and alpha.</summary>
+    /// <param name="first">Gets the first one. The others follow.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public readonly void CopyTo(ref Vector4 first)
+    {
+        var (red, green, blue, alpha) = (Red, Green, Blue, Alpha);
+        Vector128Helper.Transpose(ref red, ref green, ref blue, ref alpha);
+        (first, Unsafe.Add(ref first, 1), Unsafe.Add(ref first, 2), Unsafe.Add(ref first, 3)) = (red.AsVector4(), green.AsVector4(), blue.AsVector4(), alpha.AsVector4());
+    }
+
     /// <summary>Gives the pixels whose bits are not set only zeros.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Keep(Vector128<float> mask)

@@ -19,6 +19,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 | `Opacity` | Multiplies its alpha | |
 | `BlendMode` | Mixes it with what is below it | [Blend modes](#blend-modes) |
 | `Blur`, `ColorMatrix`, `IsLuminanceMask`, `TintColor` | Change its pixels, in this order | [Effects](effects.md), [Masks](#masks) |
+| `Filter` | Changes its pixels with steps in any order, instead of `Blur`, `ColorMatrix` and `TintColor` | [Several steps](effects.md#several-steps) |
 | `IsCutOnce` | Lets a clip around the layer cut it as one | [below](#one-cut-for-a-group) |
 | `IsSeamless` | Leaves no seams between its shapes | [Shapes that share an edge](#shapes-that-share-an-edge) |
 

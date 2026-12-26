@@ -18,7 +18,7 @@ public sealed class FeaturePairTests
 
     // How many pixels of a scene can differ by more than one step of 8 bits, and by how much. A GPU rounds in another order, so a place that is nearly between
     // two samples or between two pixels of an image can go to the other one: see SingleShapesWithOverlaps_DifferInFewPixels and RandomImages_LookTheSame.
-    // On an Apple M4 Pro, 42 of the 546 scenes without TextLooks have such pixels, mostly one by a few steps. The most are 8, and the largest difference is 22,
+    // On an Apple M4 Pro, 42 of the original 546 scenes have such pixels, mostly one by a few steps. The most are 8, and the largest difference is 22,
     // with a color matrix that makes the alpha from the color.
     private const int MaxDifferentPixels = 16;
     private const int MaxDifference = 32;
@@ -58,7 +58,11 @@ public sealed class FeaturePairTests
         using var floats = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer); // Only one, because Lavapipe needs about 19 MB for each pipeline
         // Slots are not one of them, because they are empty until many changes fill them: see RedrawRenderingTests.
-        RandomSceneParts[] features = [.. Enum.GetValues<RandomSceneParts>().Where(static part => BitOperations.IsPow2((int)part) && RandomSceneParts.All.HasFlag(part)), IsPrecise, RandomSceneParts.TextLooks];
+        RandomSceneParts[] features =
+        [
+            .. Enum.GetValues<RandomSceneParts>().Where(static part => BitOperations.IsPow2((int)part) && RandomSceneParts.All.HasFlag(part)),
+            IsPrecise, RandomSceneParts.TextLooks, RandomSceneParts.FilterGraphs,
+        ];
         RandomSceneParts[] pairs = [.. from first in features from second in features where first <= second select first | second];
         for (var i = test; i < pairs.Length; i += TestCount)
         {
@@ -124,8 +128,11 @@ public sealed class FeaturePairTests
             renderer.ForgetTiles();
             var first = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
             var second = target.Draw<uint>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options));
-            Assert.AreEqual(default, result, message);
-            Assert.AreEqual(default, Draw(bitmapRenderer, whole, PixelArea.Everything), $"{message}, without a GPU");
+
+            // A graph that can read far beyond such a small target has larger pixels, in both renderers.
+            var expected = new RenderResult { ReducedBy = scene.Used.HasFlag(RandomSceneParts.FilterGraphs) ? result.ReducedBy & RenderLimitKinds.LayerPixels : RenderLimitKinds.None };
+            Assert.AreEqual(expected, result, message);
+            Assert.AreEqual(expected, Draw(bitmapRenderer, whole, PixelArea.Everything), $"{message}, without a GPU");
             foreach (var area in (PixelArea[])[changed, new Rect32(random.Next(Width / 2), random.Next(Height / 2), random.Next(Width / 2, Width), random.Next(Height / 2, Height))])
             {
                 var pixels = image.DrawOver<uint>(commands => renderer.Render(commands, image.Framebuffer, recorder, options with { Area = area }));

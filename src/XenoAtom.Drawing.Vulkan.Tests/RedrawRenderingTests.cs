@@ -28,6 +28,7 @@ public sealed class RedrawRenderingTests
     [DataRow(RandomSceneParts.Filters | RandomSceneParts.Clips, 8, false)]
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Pictures, 10, true)]
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Layers, 8, false)]
+    [DataRow(RandomSceneParts.All | RandomSceneParts.FilterGraphs, 6, false)]
     [DataRow(RandomSceneParts.All, 6, false)]
     [DataRow(RandomSceneParts.All, 6, true)]
     public void OnlyPixelsInTheArea_Change(RandomSceneParts parts, int count, bool hasDepth)
@@ -61,8 +62,13 @@ public sealed class RedrawRenderingTests
                 var result = default(RenderResult);
                 var first = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
                 var after = target.Draw<uint>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options));
-                // A limit that only the whole frame reaches would make the pixels different. A slot that shows itself is missing in each frame.
-                Assert.AreEqual(new RenderResult { OmittedBy = parts.HasFlag(RandomSceneParts.Slots) ? result.OmittedBy & RenderLimitKinds.Nesting : RenderLimitKinds.None }, result);
+                // A limit that only the whole frame reaches would make the pixels different. A slot that shows itself is missing in each frame, and a graph with much
+                // to read has the same larger pixels in each one.
+                Assert.AreEqual(new RenderResult
+                {
+                    OmittedBy = parts.HasFlag(RandomSceneParts.Slots) ? result.OmittedBy & RenderLimitKinds.Nesting : RenderLimitKinds.None,
+                    ReducedBy = parts.HasFlag(RandomSceneParts.FilterGraphs) ? result.ReducedBy & RenderLimitKinds.LayerPixels : RenderLimitKinds.None,
+                }, result);
                 Assert.IsFalse(renderer.IsAtlasFull);
                 if (before is not null && !area.IsEverything)
                 {

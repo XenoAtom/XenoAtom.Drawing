@@ -288,21 +288,7 @@ internal static class LayerKernels
         Vector128<float> zero = Vector128<float>.Zero, one = Vector128<float>.One;
         if (filter.Matrix is { } matrix)
         {
-            var hasColor = Vector128.GreaterThanOrEqual(colors.Alpha, Vector128.Create(MinAlpha));
-            var divisor = Vector128.ConditionalSelect(hasColor, colors.Alpha, one);
-            var light = new PixelColors(colors.Red / divisor, colors.Green / divisor, colors.Blue / divisor, colors.Alpha);
-            light.Keep(hasColor);
-            var constants = Vector4.Clamp(matrix.Constants, new(-MaxFactor), new(MaxFactor));
-
-            // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a
-            // pixel that nobody could see before, such as at the end of a blur.
-            var share = Vector128.Min(colors.Alpha * 255, one);
-            var visible = new PixelColors(light.Red * share, light.Green * share, light.Blue * share, light.Alpha);
-            var alpha = Clamp(GetSum(visible, matrix.Alpha, constants.W), zero, one);
-            light = matrix.FillsEmpty ? visible : light;
-            Vector128<float> smallest = Vector128.Create(isClipped ? 0 : -MaxLight), largest = Vector128.Create(isClipped ? 1 : MaxLight);
-            colors = new PixelColors(Clamp(GetSum(light, matrix.Red, constants.X), smallest, largest), Clamp(GetSum(light, matrix.Green, constants.Y), smallest, largest),
-                Clamp(GetSum(light, matrix.Blue, constants.Z), smallest, largest), one) * alpha;
+            colors = ApplyMatrix(matrix, colors, isClipped);
         }
         if (filter.IsLuminanceMask)
         {
@@ -311,6 +297,31 @@ internal static class LayerKernels
             colors *= Clamp(brightness / Vector128.Max(colors.Alpha, Vector128.Create(MinAlpha)), zero, one);
         }
         return filter.Color is { } color ? new PixelColors(color) * colors.Alpha : colors;
+    }
+
+    /// <summary>Changes four colors with a matrix.</summary>
+    /// <param name="matrix">The matrix.</param>
+    /// <param name="colors">The colors, multiplied by their alpha.</param>
+    /// <param name="isClipped">Whether the new colors are cut to the range from 0 to 1. The alpha always is.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static PixelColors ApplyMatrix(in ColorMatrix matrix, in PixelColors colors, bool isClipped)
+    {
+        var one = Vector128<float>.One;
+        var hasColor = Vector128.GreaterThanOrEqual(colors.Alpha, Vector128.Create(MinAlpha));
+        var divisor = Vector128.ConditionalSelect(hasColor, colors.Alpha, one);
+        var light = new PixelColors(colors.Red / divisor, colors.Green / divisor, colors.Blue / divisor, colors.Alpha);
+        light.Keep(hasColor);
+        var constants = Vector4.Clamp(matrix.Constants, new(-MaxFactor), new(MaxFactor));
+
+        // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a
+        // pixel that nobody could see before, such as at the end of a blur.
+        var share = Vector128.Min(colors.Alpha * 255, one);
+        var visible = new PixelColors(light.Red * share, light.Green * share, light.Blue * share, light.Alpha);
+        var alpha = Clamp(GetSum(visible, matrix.Alpha, constants.W), Vector128<float>.Zero, one);
+        light = matrix.FillsEmpty ? visible : light;
+        Vector128<float> smallest = Vector128.Create(isClipped ? 0 : -MaxLight), largest = Vector128.Create(isClipped ? 1 : MaxLight);
+        return new PixelColors(Clamp(GetSum(light, matrix.Red, constants.X), smallest, largest), Clamp(GetSum(light, matrix.Green, constants.Y), smallest, largest),
+            Clamp(GetSum(light, matrix.Blue, constants.Z), smallest, largest), one) * alpha;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

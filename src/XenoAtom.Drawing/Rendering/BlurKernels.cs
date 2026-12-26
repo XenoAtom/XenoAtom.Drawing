@@ -59,23 +59,23 @@ internal sealed class BlurKernels
     {
         if (step.Kind == FilterStepKind.Halve)
         {
-            Halve(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, step.RepeatsEdge, firstRow, endRow);
+            Halve(source, target, step.HalvingsX > before.HalvingsX, step.HalvingsY > before.HalvingsY, before.RepeatsEdge, firstRow, endRow);
             return;
         }
         if (step.Blur.Slope != 0)
         {
-            BlurSlanted(source, target, step.Blur, step.Kind == FilterStepKind.BlurRows, step.RepeatsEdge, firstRow, endRow);
+            BlurSlanted(source, target, step.Blur, step.Kind == FilterStepKind.BlurRows, before.RepeatsEdge, firstRow, endRow);
             return;
         }
         Span<float> weights = stackalloc float[2 * BlurFormula.MaxTaps];
         weights = weights[..GetWeights(step.Blur.Variance, weights)];
         if (step.Kind == FilterStepKind.BlurRows)
         {
-            BlurRows(source, target, weights, step.RepeatsEdge, firstRow, endRow);
+            BlurRows(source, target, weights, before.RepeatsEdge, firstRow, endRow);
         }
         else
         {
-            BlurColumns(source, target, weights, step.RepeatsEdge, firstRow, endRow);
+            BlurColumns(source, target, weights, before.RepeatsEdge, firstRow, endRow);
         }
     }
 
@@ -101,7 +101,7 @@ internal sealed class BlurKernels
             var result = target.GetRow(y);
             if (!isHalvedX)
             {
-                row.Slice(left - before.Left, result.Length).CopyTo(result);
+                ReadRow(row, (long)left - before.Left, repeatsEdge, result);
                 continue;
             }
             all[..pad].Fill(repeatsEdge ? row[0] : default);
@@ -196,15 +196,22 @@ internal sealed class BlurKernels
 
     private void BlurColumns(LightSurface source, LightSurface target, ReadOnlySpan<float> weights, bool repeatsEdge, int firstRow, int endRow)
     {
-        var first = target.Pixels.Left - source.Pixels.Left;
+        // Only a source that repeats its edge can have fewer columns than the target. All columns beside it are as its last one, so that one is always blurred.
+        var (left, columnCount) = (target.Pixels.Left - source.Pixels.Left, source.Pixels.Width);
+        var first = Math.Clamp(left, 0, columnCount - 1);
+        var count = Math.Clamp(left + target.Pixels.Width, first + 1, columnCount) - first;
+        var start = Math.Clamp(first - left, 0, target.Pixels.Width - 1);
         for (var y = firstRow; y < endRow; y++)
         {
-            var result = target.GetRow(y);
-            Multiply(GetRow(source, y, repeatsEdge).Slice(first, result.Length), weights[0], result);
+            var row = target.GetRow(y);
+            var result = row.Slice(start, count);
+            Multiply(GetRow(source, y, repeatsEdge).Slice(first, count), weights[0], result);
             for (var i = 1; i < weights.Length; i++)
             {
-                AddProduct(GetRow(source, (long)y - i, repeatsEdge).Slice(first, result.Length), GetRow(source, (long)y + i, repeatsEdge).Slice(first, result.Length), weights[i], result);
+                AddProduct(GetRow(source, (long)y - i, repeatsEdge).Slice(first, count), GetRow(source, (long)y + i, repeatsEdge).Slice(first, count), weights[i], result);
             }
+            row[..start].Fill(result[0]);
+            row[(start + count)..].Fill(result[^1]);
         }
     }
 
@@ -307,8 +314,8 @@ internal sealed class BlurKernels
         var (top4, end4) = (box.Top & ~3, (box.LastRow | 3) + 1);
         columnPlaces = columnPlaces[..(box.LastColumn + 1 - box.Left)];
         rowPlaces = rowPlaces[..(end4 - top4)];
-        var (firstColumn, columnCount) = GetPlaces(left + box.Left, blur.HalvingsX, columnPlaces);
-        var (firstRow, rowCount) = GetPlaces(top + top4, blur.HalvingsY, rowPlaces);
+        var (firstColumn, columnCount) = blur.HalvingsX == 0 ? (left + box.Left, columnPlaces.Length) : GetPlaces(left + box.Left, blur.HalvingsX, shift: 0, columnPlaces);
+        var (firstRow, rowCount) = blur.HalvingsY == 0 ? (top + top4, rowPlaces.Length) : GetPlaces(top + top4, blur.HalvingsY, shift: 0, rowPlaces);
         for (var i = 0; i < rowCount; i++)
         {
             var row = Read(blur, firstColumn, (long)firstRow + i, pixels[..columnCount]);
@@ -338,8 +345,9 @@ internal sealed class BlurKernels
 
     // Where a pixel of the target reads the picture: four pixels, and how much of each. Two equal colors must give exactly the same one, so each share says
     // how far the way from one color to another is.
-    private struct SplinePlace
+    internal struct SplinePlace
     {
+        /// <summary>The first of the four, counted from the first pixel that is needed.</summary>
         public int First;
         public float Near;
         public float Far;
@@ -347,29 +355,34 @@ internal sealed class BlurKernels
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector4 Mix(in SplinePlace place, ReadOnlySpan<Vector4> pixels)
+    private static Vector4 Mix(in SplinePlace place, ReadOnlySpan<Vector4> pixels) => Mix(place, pixels[0], pixels[1], pixels[2], pixels[3]);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector4 Mix(in SplinePlace place, Vector4 first, Vector4 second, Vector4 third, Vector4 fourth)
     {
-        Vector4 near = pixels[1] + (pixels[0] - pixels[1]) * place.Near, far = pixels[2] + (pixels[3] - pixels[2]) * place.Far;
+        Vector4 near = second + (first - second) * place.Near, far = third + (fourth - third) * place.Far;
         return near + (far - near) * place.High;
     }
 
-    // Finds the places for some pixels beside each other. They count from the first pixel of the picture that is needed.
-    private static (int First, int Count) GetPlaces(int start, int halvings, Span<SplinePlace> places)
+    /// <summary>Finds the places for some pixels beside each other. They count from the first pixel of the picture that is needed.</summary>
+    /// <param name="start">The first of these pixels.</param>
+    /// <param name="halvings">How often the picture is halved in this direction.</param>
+    /// <param name="shift">How far it is moved. Without a halving, a place between two pixels mixes these two.</param>
+    /// <param name="places">Gets the places.</param>
+    /// <returns>The first pixel of the picture, and how many are needed.</returns>
+    internal static (int First, int Count) GetPlaces(int start, int halvings, double shift, Span<SplinePlace> places)
     {
-        if (halvings == 0)
-        {
-            return (start, places.Length);
-        }
         var (scale, all) = (Math.ScaleB(1, -halvings), 0);
         for (var i = 0; i < places.Length; i++)
         {
             // The two reads of the GPU are at places that it rounds to 1/256.
-            var place = (start + i + 0.5) * scale - 0.5;
+            var place = (start + i + 0.5 - shift) * scale - 0.5;
             var whole = Math.Floor(place);
             double share = place - whole, rest = 1 - share, first = rest * rest * rest / 6, last = share * share * share / 6;
             var high = (1 + 3 * share * (1 + share * rest)) / 6 + last;
             all = i == 0 ? (int)whole - 1 : all;
-            places[i] = new() { First = (int)whole - 1 - all, Near = Round(first / (1 - high)), Far = Round(last / high), High = (float)high };
+            places[i] = halvings == 0 ? new() { First = (int)whole - 1 - all, High = (float)share }
+                : new() { First = (int)whole - 1 - all, Near = Round(first / (1 - high)), Far = Round(last / high), High = (float)high };
         }
         return (all, places[^1].First + 4);
 
@@ -400,8 +413,8 @@ internal sealed class BlurKernels
         return pixels;
     }
 
-    // Gets the pixels of a row from one on. What is before the row and after it is transparent, or as its first and its last pixel.
-    private static void ReadRow(ReadOnlySpan<Vector4> row, long first, bool repeatsEdge, Span<Vector4> pixels)
+    /// <summary>Gets the pixels of a row from one on. What is before the row and after it is transparent, or as its first and its last pixel.</summary>
+    internal static void ReadRow(ReadOnlySpan<Vector4> row, long first, bool repeatsEdge, Span<Vector4> pixels)
     {
         var start = (int)Math.Clamp(-first, 0, pixels.Length);
         var end = (int)Math.Clamp(row.Length - first, start, pixels.Length);
