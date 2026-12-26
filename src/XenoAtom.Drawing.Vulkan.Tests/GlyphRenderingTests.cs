@@ -92,17 +92,22 @@ public sealed class GlyphRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void GlyphWithARotationThatIsNaN_IsNotDrawn(PainterKind kind)
     {
-        using var painter = new TestPainter(kind, Width, Height);
-        var run = CreateRun(TestFonts.NotoSans, "HHH", 40);
-        var turned = Turn(run, j => j == 1 ? double.NaN : 0.5);
-        var recorder = new PictureRecorder();
-        recorder.DrawGlyphs(turned, Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
-        var pixels = painter.Draw(recorder, s_exact);
-        recorder.Clear();
-        recorder.DrawGlyphs(turned.Slice(0, 1), Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
-        recorder.DrawGlyphs(turned.Slice(2, 1), Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
-        CollectionAssert.AreEqual(painter.Draw(recorder, s_exact), pixels);
+        var turned = Turn(CreateRun(TestFonts.NotoSans, "HHH", 40), j => j == 1 ? double.NaN : 0.5);
+        var pixels = Draw(turned);
+        CollectionAssert.AreEqual(Draw(turned.Slice(0, 1), turned.Slice(2, 1)), pixels);
         Assert.IsTrue(pixels.Any(pixel => pixel.W > 0.9f));
+
+        // Each picture is the first one of its renderer: the next one would take the glyphs from the atlas, which can change the last bit of a number.
+        Vector4[] Draw(params ReadOnlySpan<GlyphRun> runs)
+        {
+            using var painter = new TestPainter(kind, Width, Height);
+            var recorder = new PictureRecorder();
+            foreach (var run in runs)
+            {
+                recorder.DrawGlyphs(run, Colors.White, Matrix3x2F64.CreateTranslation(20, 50));
+            }
+            return painter.Draw(recorder, s_exact);
+        }
     }
 
     [TestMethod]

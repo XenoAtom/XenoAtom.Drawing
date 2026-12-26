@@ -297,29 +297,13 @@ public sealed class BlurDrawingTests
             _recorder.Draw(picture);
             _recorder.DrawBackdrop(new RectF64(10, 0, 20, 90), new Backdrop { Blur = 3 });
         }
-        var expected = Render(new(), default);
-        var actual = Array.Empty<byte>();
-        var result = default(RenderResult);
-        Exception? exception = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                actual = Render(_renderer, default);
-                result = _result;
-            }
-            catch (Exception e)
-            {
-                exception = e;
-            }
-        }, maxStackSize: 200 * 1024);
-        thread.Start();
-        thread.Join();
-        Assert.IsNull(exception, $"{exception}");
+        var (expected, complete) = NewThread.Run(NewThread.LargeStack, () => (Render(new(), default), _result));
+        Assert.AreEqual(default, complete);
+        var (actual, result) = NewThread.Run(200 * 1024, () => (Render(_renderer, default), _result));
         Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
         CollectionAssert.AreNotEqual(expected, actual);
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }, result);
-        CheckEqual(expected, Render(_renderer, default), "After it");
+        CheckEqual(expected, NewThread.Run(NewThread.LargeStack, () => Render(_renderer, default)), "After it");
         Assert.AreEqual(default, _result);
     }
 
@@ -357,10 +341,8 @@ public sealed class BlurDrawingTests
         AddLayer(0);
         _recorder.FillRect(new(count * 2, 0, count * 2 + 2, 4), Colors.White);
 
-        // Each layer needs some of the stack, and the one of the thread of a test can end before the 64th, as on Windows without SIMD.
-        var frame = new Task<Vector4[]>(() => RenderFloats(default));
-        new Thread(() => frame.RunSynchronously(), maxStackSize: 16 << 20).Start();
-        var pixels = frame.GetAwaiter().GetResult();
+        // Each layer needs some of the stack
+        var pixels = NewThread.Run(NewThread.LargeStack, () => RenderFloats(default));
         for (var i = 0; i <= count; i++)
         {
             Assert.AreEqual(i is < 64 or count ? Vector4.One : default, pixels[2 * i], $"Column {i}");

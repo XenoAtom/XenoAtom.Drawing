@@ -269,29 +269,13 @@ public sealed class LayerDrawingTests
             _recorder.FillEllipse(new(i, 0, 40 + i, 40), Colors.Blue);
             _recorder.Draw(picture);
         }
-        var expected = Render(new(), default);
-        var actual = Array.Empty<byte>();
-        var result = default(RenderResult);
-        Exception? exception = null;
-        var thread = new Thread(() =>
-        {
-            try
-            {
-                actual = Render(_renderer, default);
-                result = _result;
-            }
-            catch (Exception e)
-            {
-                exception = e;
-            }
-        }, maxStackSize: 160 * 1024);
-        thread.Start();
-        thread.Join();
-        Assert.IsNull(exception, $"{exception}");
+        var (expected, complete) = NewThread.Run(NewThread.LargeStack, () => (Render(new(), default), _result));
+        Assert.AreEqual(default, complete);
+        var (actual, result) = NewThread.Run(160 * 1024, () => (Render(_renderer, default), _result));
         Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
         CollectionAssert.AreNotEqual(expected, actual);
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }, result);
-        CollectionAssert.AreEqual(expected, Render(_renderer, default));
+        CollectionAssert.AreEqual(expected, NewThread.Run(NewThread.LargeStack, () => Render(_renderer, default)));
         Assert.AreEqual(default, _result);
     }
 
