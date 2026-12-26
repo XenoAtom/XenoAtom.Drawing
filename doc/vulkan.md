@@ -205,7 +205,7 @@ So a program can pass the area in every frame, however large it is. Compared wit
 
 A [layer](layers.md) is drawn into a texture with 16-bit floats, and this is then drawn like an image. The renderer sorts the work of a frame, so that it changes the target as rarely as possible: all layers that are equally deep in each other share a texture and are drawn together. A frame with a thousand small layers changes the target once more than one without.
 
-- A texture needs 12 bytes for each pixel. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
+- A texture needs 8 bytes for each pixel, and all textures of one size share a depth with 4 bytes. It can be used again in the same frame, and stays for the next ones. After 120 calls of `Render` that did not need it, it is freed.
 - Only what a clip around the layer shows needs pixels, and nothing outside of the target does.
 - A [seamless layer](layers.md#shapes-that-share-an-edge) has a texture like any other one, without samples. The processor sorts its shapes into lists, one for each square of 16 × 16 pixels, and the shader goes through the list of a pixel from the front to the back. As long as nothing in the frame changes, the lists stay, and they are freed as the textures are. With an [area](#drawing-only-what-has-changed), they only have the shapes in it.
 - Paths and small glyphs in a layer stay on the GPU as all others do, also if the layer moves by whole pixels or its opacity changes.

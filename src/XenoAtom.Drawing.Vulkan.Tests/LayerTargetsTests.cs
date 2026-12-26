@@ -1,9 +1,10 @@
 using System.Numerics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
-/// <summary>Tests the sizes of the textures of layers. They need no device.</summary>
+/// <summary>Tests the sizes and the memory of the textures of layers.</summary>
 [TestClass]
 public sealed class LayerTargetsTests
 {
@@ -15,6 +16,36 @@ public sealed class LayerTargetsTests
         {
             next = BitOperations.PopCount(length) <= 2 ? length : next;
             Assert.AreEqual(next, LayerTargets.GetExactLength(length), $"{length}");
+        }
+    }
+
+    [TestMethod]
+    public void TargetsWithTheSameSize_ShareADepth()
+    {
+        // As pages do, each one clears it. It lives as long as one of them.
+        using var target = new GpuTarget(16, 16);
+        var first = new WorkingTarget(GpuTarget.Device, 32, 16, PixelFormat.R16_G16_B16_A16_Float);
+        var second = new WorkingTarget(GpuTarget.Device, 32, 16, PixelFormat.R16_G16_B16_A16_Float, sibling: first);
+        var depth = first.Framebuffer.DepthTarget!.Value.Target;
+        Assert.AreSame(depth, second.Framebuffer.DepthTarget!.Value.Target);
+        Assert.AreNotSame(first.Texture, second.Texture);
+        target.Draw<uint>(commands =>
+        {
+            Clear(commands, first);
+            Clear(commands, second);
+            Clear(commands, first);
+        });
+        first.Dispose();
+        Assert.IsFalse(depth.IsDisposed);
+        target.Draw<uint>(commands => Clear(commands, second));
+        second.Dispose();
+        Assert.IsTrue(depth.IsDisposed);
+
+        static void Clear(CommandBuffer commands, WorkingTarget target)
+        {
+            commands.SetFramebuffer(target.Framebuffer);
+            commands.ClearColorTarget(0, RgbaFloat.Red);
+            commands.ClearDepthStencil(0);
         }
     }
 
