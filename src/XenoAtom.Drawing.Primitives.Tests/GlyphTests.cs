@@ -703,6 +703,21 @@ public sealed class GlyphTests
         }
     }
 
+    [TestMethod]
+    public void FindingInk_AllocatesNothing() => NewThread.Run(static () =>
+    {
+        var run = new GlyphRun(new IconFont(GeometryPath.Parse("M 0 0 L 1 0 C 2 0 2 1 1 1 L 0 1 Z")), 20, [0, 0, 0], [new(100, 0), new(0, 0), new(50, 0)]);
+        var parts = new (double Start, double End)[4];
+        run.GetInk(5, 6, parts);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 100; i++)
+        {
+            run.GetInk(5, 6 + i * 0.01, parts);
+        }
+        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+        Assert.AreEqual(3, run.GetInk(5, 6, parts));
+    });
+
     /// <summary>The reference takes many points on the outline of each glyph.</summary>
     [TestMethod]
     public void Ink_OfRandomOutlines_IsTheOneOfTheirPoints()

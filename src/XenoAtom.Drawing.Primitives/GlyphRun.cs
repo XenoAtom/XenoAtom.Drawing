@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -25,6 +25,13 @@ public sealed class GlyphRun
 {
     // How exact the outlines are cut for the gaps of a line, as a part of the size. Nobody sees a gap that is so much wider.
     private const double InkTolerance = 1.0 / 1024;
+
+    // A glyph has some hundred points. The outlines of a font with more than this give their memory back.
+    private const int MaximumKeptPoints = 4096;
+
+    // The outline that GetInk reads into.
+    [ThreadStatic]
+    private static PathBuilder? t_outline;
 
     private readonly uint[] _glyphs;
     private readonly PointF64[] _positions;
@@ -222,7 +229,7 @@ public sealed class GlyphRun
     /// beside them is up to the caller.
     /// </para>
     /// <para>In a vertical run (<see cref="IsVertical"/>), the two heights are places from left to right, and the parts go from top to bottom.</para>
-    /// <para>This reads the outlines again in each call. Call it when a line of text is made, and not for each frame.</para>
+    /// <para>This reads the outlines again in each call, but allocates nothing. Call it when a line of text is made or changes its size, and not for each frame.</para>
     /// </remarks>
     /// <param name="top">The upper edge of the line, in the unit of the positions. It can be infinite.</param>
     /// <param name="bottom">The lower edge. If it is not below the upper one, there are no parts.</param>
@@ -239,8 +246,14 @@ public sealed class GlyphRun
 
         // A vertical line becomes a horizontal one, if x and y change their places.
         var toLine = IsVertical ? new Matrix3x2F64(0, 1, 1, 0, 0, 0) : Matrix3x2F64.Identity;
-        var parts = new UnsafeList<(double Start, double End)>();
-        var outline = new PathBuilder();
+        using var partsBuffer = new PooledBuffer<(double Start, double End)>(Count);
+        var parts = partsBuffer.Span;
+        var partCount = 0;
+
+        // The source is code of others. If it comes back to this method, there is no outline for it.
+        var outline = t_outline ?? new PathBuilder();
+        t_outline = null;
+        var mostPoints = 0;
         for (var i = 0; i < Count; i++)
         {
             var transform = GetGlyphTransform(i) * toLine;
@@ -257,22 +270,25 @@ public sealed class GlyphRun
             var ink = new InkFinder(top, bottom) { Start = bounds.Left, End = bounds.Right };
             if (Source.GetKind(Glyphs[i]) == GlyphKind.Outline && Source.TryGetOutline(Glyphs[i], outline.Clear()))
             {
+                mostPoints = Math.Max(mostPoints, outline.Points.Length);
                 (ink.Start, ink.End) = (double.PositiveInfinity, double.NegativeInfinity);
                 PathFlattener.Flatten(outline, transform, Math.Max(Size * InkTolerance, double.Epsilon), new(double.NegativeInfinity, top, double.PositiveInfinity, bottom), ref ink);
             }
             if (ink.Start < ink.End)
             {
-                parts.Add((ink.Start, ink.End));
+                parts[partCount++] = (ink.Start, ink.End);
             }
         }
+        t_outline = mostPoints <= MaximumKeptPoints ? outline : null;
 
         // Glyphs can be in any order, and marks stand over other glyphs.
-        parts.AsSpan().Sort(static (left, right) => left.Start.CompareTo(right.Start));
+        parts = parts[..partCount];
+        parts.Sort(static (left, right) => left.Start.CompareTo(right.Start));
         var count = 0;
-        for (var i = 0; i < parts.Count;)
+        for (var i = 0; i < parts.Length;)
         {
             var (start, end) = parts[i++];
-            while (i < parts.Count && parts[i].Start <= end)
+            while (i < parts.Length && parts[i].Start <= end)
             {
                 end = Math.Max(end, parts[i++].End);
             }

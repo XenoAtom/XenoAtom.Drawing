@@ -2,7 +2,7 @@
 
 What the libraries keep for the next frame, how much of it there can be, and when it goes.
 
-- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer`, a `TextLayoutBuilder` and a `TextShaper`. For all others, the garbage collector does it. Only four things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, the last [color profiles](image-files.md#colors) with tables, and the [words of languages without spaces](text.md#words-without-spaces).
+- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer`, a `TextLayoutBuilder` and a `TextShaper`. For all others, the garbage collector does it. Only five things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, its outline for `GlyphRun.GetInk`, the last [color profiles](image-files.md#colors) with tables, and the [words of languages without spaces](text.md#words-without-spaces).
 - **Every cache has a limit.** Only the one of a `TextShaper` can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call [`Trim`](#a-hidden-window).
 - **Later frames allocate nothing** if they need no more than the frames before, and if [your code creates nothing](performance.md) in them. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
@@ -42,6 +42,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
 | `RedrawHistory` | The last picture, or a copy of the last recorder, and what each `ImageSlot` in it showed | The size of the largest copy | With the object |
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
+| | The outline of a glyph, for `GlyphRun.GetInk` | Some KB, and 70 KB at most | Never |
 | The process | The [words](text.md#words-without-spaces) of Thai, Lao, Khmer and Burmese, once a text needs them | 1.2 MB for all four | Never |
 | | The colors of ICC profiles with tables, as images had them | 4 profiles, with 1 to 2 MB for most of them and 8 MB at most | The one that was not used for the longest time, when there is another |
 | Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |
