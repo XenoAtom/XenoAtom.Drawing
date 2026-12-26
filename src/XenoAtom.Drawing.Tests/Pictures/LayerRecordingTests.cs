@@ -384,6 +384,30 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
+    public void OpenLayersWithoutContent_AreAsEmptyAsTheirPicture()
+    {
+        var recorder = new PictureRecorder();
+        BlendMode[] modes = [BlendMode.SourceOver, BlendMode.Clear, BlendMode.SourceIn];
+        RectF64?[] clips = [null, RectF64.Empty, s_rect];
+        foreach (var (outer, outerClip, inner, innerClip) in from a in modes from b in clips from c in modes from d in clips select (a, b, c, d))
+        {
+            Open(outer, outerClip);
+            Open(inner, innerClip);
+            var isEmpty = recorder.IsEmpty;
+            Assert.AreEqual(recorder.Finish().IsEmpty, isEmpty, $"{outer} in {outerClip}, {inner} in {innerClip}");
+        }
+
+        void Open(BlendMode mode, RectF64? clip)
+        {
+            if (clip is { } rect)
+            {
+                recorder.Clip(rect);
+            }
+            recorder.Layer(new LayerOptions { BlendMode = mode });
+        }
+    }
+
+    [TestMethod]
     public void AnOpenLayer_CountsIfItsModeNeedsNoContent()
     {
         var recorder = new PictureRecorder();

@@ -64,6 +64,22 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(0.0, BlendMode.SourceOver)]
+    [DataRow(1.0, BlendMode.Clear)]
+    [DataRow(1.0, BlendMode.Destination)]
+    public void AnOpenLayerThatIsNotDrawn_DoesNotReadItsImages(double opacity, BlendMode mode)
+    {
+        var image = new WritableBitmap(new(4, 4), Rgba, BitmapAlpha.Opaque);
+        _recorder.Layer(new LayerOptions { Opacity = opacity, BlendMode = mode });
+        _recorder.DrawImage(image, new(0, 0, 4, 4));
+        using (image.LockWrite())
+        {
+            Assert.AreEqual(default, GetPixel(_recorder.ToBitmap(4, 4), 1, 1));
+        }
+        Assert.IsTrue(_recorder.Finish().ToBitmap(4, 4).Pixels.IndexOfAnyExcept((byte)0) < 0);
+    }
+
+    [TestMethod]
     public void EncodedBlendSpace_MixesTheNumbers()
     {
         _recorder.FillRect(new(0, 0, 4.5, 4), Colors.White.WithAlpha(0.5f));

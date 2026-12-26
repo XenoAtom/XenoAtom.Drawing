@@ -210,16 +210,15 @@ public sealed partial class PictureRecorder
     // Whether something without bounds can change a pixel.
     private bool CanReachOut(PictureEffects effects, in Matrix3x2F64 transform) => (effects & PictureEffects.ReachesOut) != 0 && transform.IsFinite && !GetClipBounds().IsEmpty;
 
+    // Whether the open layers change a pixel although nothing is in them. A layer inside of the first one only changes what this one has.
     private bool HasOpenLayerThatReachesOut()
     {
-        foreach (ref readonly var layer in _openLayers.AsSpan())
+        if (_openLayers.Count == 0)
         {
-            if (layer.Style.BlendMode.ReachesOut())
-            {
-                return true;
-            }
+            return false;
         }
-        return false;
+        ref readonly var layer = ref _openLayers.UnsafeGetRefAt(0);
+        return layer.Style.BlendMode.ReachesOut() && (layer.Clip == 0 || !_clips[layer.FirstClip + layer.Clip - 1].Bounds.IsEmpty);
     }
 
     // What was recorded if all layers ended here. They stay open: their commands are copied, until the next layer ends.
@@ -231,7 +230,9 @@ public sealed partial class PictureRecorder
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
             var hasContent = open.Opacity >= Paint.MinAlpha && open.Style.BlendMode != BlendMode.Clear;
-            var layer = _layers.Add(hasContent ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.Style with { Effects = effects });
+            var commands = hasContent ? _commands.AsSpan()[(open.Command + 1)..commandCount] : [];
+            var clips = hasContent ? _clips.AsSpan()[firstClip..clipCount] : [];
+            var layer = _layers.Add(hasContent ? bounds : default, commands, clips, open.Style with { Effects = effects });
             _commands[open.Command] = new(layer, hasContent ? open.Opacity : 1, open.Clip);
             (commandCount, clipCount, firstClip, bounds, effects) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(open.Style.Filter.GetBounds(bounds), RectF64.Union(open.Bounds, open.GlyphBounds)), open.Style.Effects | (open.Style with { Effects = effects }).OuterEffects);
         }
