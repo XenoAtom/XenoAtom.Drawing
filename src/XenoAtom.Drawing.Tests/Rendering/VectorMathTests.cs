@@ -30,6 +30,22 @@ public sealed class VectorMathTests
     }
 
     [TestMethod]
+    public void AnglesAndPowersOfE_AreCloseToTheExactOnes()
+    {
+        const int count = 20_000;
+        for (var i = 0; i <= count; i++)
+        {
+            var place = (float)i / count;
+            var angle = (place * 2 - 1) * MathF.PI / 2;
+            Assert.AreEqual(Math.Sin(angle), GetAll(VectorMath.Sin(Vector128.Create(angle))), 3e-7, $"{angle}");
+            Assert.AreEqual(Math.Asin(place), GetAll(VectorMath.Asin(Vector128.Create(place))), 3e-7, $"{place}");
+            var power = place * -80;
+            Assert.AreEqual(1, GetAll(VectorMath.Exp(Vector128.Create(power))) / Math.Exp(power), 1e-5, $"{power}");
+        }
+        Assert.AreEqual((1f, 0f), (GetAll(VectorMath.Exp(default)), GetAll(VectorMath.Sin(default))));
+    }
+
+    [TestMethod]
     public void Srgb_IsCloseToTheExactOne()
     {
         for (var i = -40_000; i <= 40_000; i++)
@@ -66,7 +82,7 @@ public sealed class VectorMathTests
     {
         // The numbers come from a Mac with ARM64, with and without its vectors. Functions that multiply and add in one step would give others.
         var random = new RandomNumbers(3);
-        uint pow = 0, encoded = 0, decoded = 0, turns = 0;
+        uint pow = 0, encoded = 0, decoded = 0, turns = 0, angles = 0;
         for (var i = 0; i < 20_000; i++)
         {
             Vector128<float> value = Vector128.Create((float)random.Next(1e-5, 4)), other = Vector128.Create((float)random.Next(-4, 4));
@@ -74,8 +90,11 @@ public sealed class VectorMathTests
             Add(ref encoded, VectorMath.EncodeSrgb(other));
             Add(ref decoded, VectorMath.DecodeSrgb(other));
             Add(ref turns, VectorMath.GetTurns(other, value));
+            Add(ref angles, VectorMath.Asin(value * 0.25f));
+            Add(ref angles, VectorMath.Sin(other * 0.25f));
+            Add(ref angles, VectorMath.Exp(other * value));
         }
-        Assert.AreEqual((939263077u, 2488451516u, 3112089005u, 369798280u), (pow, encoded, decoded, turns));
+        Assert.AreEqual((939263077u, 2488451516u, 3112089005u, 369798280u, 3396015986u), (pow, encoded, decoded, turns, angles));
 
         static void Add(ref uint sum, Vector128<float> result) => sum = (sum ^ BitConverter.SingleToUInt32Bits(GetAll(result))) * 16777619;
     }

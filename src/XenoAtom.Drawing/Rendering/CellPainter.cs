@@ -458,6 +458,9 @@ internal sealed partial class CellPainter(int maxEntries)
             case GpuPaintKind.Image or GpuPaintKind.ImageInParts:
                 _sampler.Compute(frame.Paints.Paints.AsSpan(), item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
                 break;
+            case GpuPaintKind.Shadow or GpuPaintKind.InnerShadow:
+                ShadowKernels.Compute(paint, frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
+                break;
             default:
                 GradientKernels.Compute(paint, frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
                 break;

@@ -276,6 +276,7 @@ public sealed class LayerDrawingTests
                     }
                     _recorder.DrawBackdrop(new(new(Next(), Next(), Next(), Next()), random.Next(0, 9)), new Backdrop { ColorMatrix = CreateMatrix() }, matrix);
                 }
+                _recorder.DrawShadow(new(new(Next(), Next(), Next(), Next()), Math.Abs(Next())), new Shadow { Color = CreateColor(), Offset = new(Next(), Next()), Blur = Next(), Spread = Next(), IsInner = i % 3 == 0 }, matrix);
                 _recorder.DrawBackdrop(new RectF64(Next(), Next(), Next(), Next()), new Backdrop { ColorMatrix = CreateMatrix() });
                 _renderer.Render(_recorder, target, new RenderOptions
                 {
@@ -391,6 +392,9 @@ public sealed class LayerDrawingTests
                         recorder.Fill(CreatePath(rect), color, matrix);
                         break;
                     case 9:
+                        recorder.DrawShadow(new(rect, 20), new Shadow { Color = color, Blur = random.Next(1, 40), Spread = random.Next(-5, 5), IsInner = random.NextInt(3) == 0 }, matrix);
+                        break;
+                    case 10:
                         recorder.FillRect(rect, new LinearGradient(center, rect.BottomRight, color, Color.FromLinear(0.2f, 0.4f, 0.9f, color.A)), matrix);
                         break;
                     default:

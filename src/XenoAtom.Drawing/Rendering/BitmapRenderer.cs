@@ -49,8 +49,8 @@ namespace XenoAtom.Drawing;
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills, strokes and text with colors, gradients and images, and pictures, clips, layers and backdrops
-/// with them. With a shadow, a layer or a backdrop that blurs, or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>.
+/// This renderer is not finished. So far it draws fills, strokes, text and shadows with colors, gradients and images, and pictures, clips, layers and
+/// backdrops with them. With a layer or a backdrop that blurs, or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer

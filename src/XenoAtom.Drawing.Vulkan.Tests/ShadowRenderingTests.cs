@@ -20,13 +20,14 @@ public sealed class ShadowRenderingTests
     private static readonly Color s_color = Color.FromLinear(1, 0.5f, 0.25f, 0.8f);
 
     [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(true, false)]
-    [DataRow(true, true)]
-    public void RandomShadows_AreCloseToTheIntegral(bool hasDepth, bool isInner)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void RandomShadows_AreCloseToTheIntegral(PainterKind kind, bool isInner)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(isInner ? 6 : 5);
         var (worst, count, wrong) = (0.0, 0, new List<string>());
         for (var i = 0; i < 300; i++)
@@ -52,7 +53,7 @@ public sealed class ShadowRenderingTests
             var source = shape.Inflate(isInner ? -shadow.Spread : shadow.Spread).Offset(shadow.Offset);
             var recorder = new PictureRecorder();
             recorder.DrawShadow(shape, shadow, matrix);
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
             Assert.IsTrue(matrix.TryInvert(out var toShape));
             for (var j = 0; j < 200; j++)
             {
@@ -87,13 +88,14 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void HugeShapes_HaveTheSameEdges(bool isInner)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void HugeShapes_HaveTheSameEdges(PainterKind kind, bool isInner)
     {
         // A long page. Only what is near a pixel may count, or a float has too few digits.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         foreach (var (left, top, right, bottom) in new[] { (30, 20, 1e7, 2e7), (-1e7, -1e9, 90, 70), (40, -3e6, 80, 4e6), (-1e12, 50, 1e12, 51), (-1e9, -1e9, 1e9, 1e9) })
         {
             foreach (var radius in new[] { 0, 15 })
@@ -111,7 +113,7 @@ public sealed class ShadowRenderingTests
                 {
                     recorder.DrawShadow(source, shadow);
                 }
-                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+                var pixels = painter.Draw(recorder);
                 for (var i = 0; i < pixels.Length; i += 7)
                 {
                     var share = ShadowReference.GetShare(source, 6, Matrix3x2F64.Identity, i % Width, i / Width);
@@ -123,10 +125,11 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
-    public void WithoutBlur_TheEdgeIsSharp()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WithoutBlur_TheEdgeIsSharp(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var shape = new RoundedRectF64(new(20.25, 10.5, 90, 70), 12);
         Check(new Shadow { Color = s_color, Offset = new(4, 7), Spread = 3 }, recorder => recorder.FillRoundedRect(new(new RectF64(21.25, 14.5, 97, 80), 15), s_color));
         Check(new Shadow { Color = s_color, Offset = new(4, 7), Spread = 3, Blur = -1, IsInner = true }, recorder =>
@@ -144,19 +147,20 @@ public sealed class ShadowRenderingTests
             var (actual, expected) = (new PictureRecorder(), new PictureRecorder());
             actual.DrawShadow(shape, shadow);
             draw(expected);
-            CheckSame(Draw(expected), Draw(actual), 1e-5, shadow.IsInner ? "Inner" : "Outer");
+            CheckSame(Draw(expected), Draw(actual), 1e-5 + painter.Error, shadow.IsInner ? "Inner" : "Outer");
         }
 
-        Vector4[] Draw(PictureRecorder recorder) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Vector4[] Draw(PictureRecorder recorder) => painter.Draw(recorder);
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AShapeOutsideOfTheWindow_StillThrowsItsShadow(bool isInLayer)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void AShapeOutsideOfTheWindow_StillThrowsItsShadow(PainterKind kind, bool isInLayer)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var shape = new RoundedRectF64(new(-100, 20, -10, 100), 10);
         foreach (var shadow in new[] { new Shadow { Color = s_color, Blur = 20 }, new Shadow { Color = s_color, Offset = new(60, 0), Blur = 2 }, new Shadow { Color = s_color, Spread = 30, Blur = 1 } })
         {
@@ -169,7 +173,7 @@ public sealed class ShadowRenderingTests
                 recorder.Draw(picture);
                 recorder.FillRect(new(150, 0, 160, 10), Colors.Black); // Two objects need a page
             }
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
             var source = shape.Inflate(shadow.Spread).Offset(shadow.Offset);
             var count = 0;
             for (var y = 20; y < Height; y++)
@@ -186,10 +190,11 @@ public sealed class ShadowRenderingTests
     }
 
     [TestMethod]
-    public void AClip_CutsTheShadow()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AClip_CutsTheShadow(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var shape = new RoundedRectF64(new(30, 20, 120, 90), 14);
         var shadow = new Shadow { Color = s_color, Blur = 24 };
         var path = new PathBuilder().AddPolygon(new(10.5, 5), new(150, 40.3), new(60, 118)).Build();
@@ -214,22 +219,25 @@ public sealed class ShadowRenderingTests
                 using var scope = clip(recorder);
                 recorder.DrawShadow(shape, shadow);
             });
-            CheckSame(whole.Zip(share, static (pixel, clip) => pixel * clip.W).ToArray(), actual, 1e-5, name);
+
+            // For the CPU, all three pictures are rounded to numbers of 16 bits.
+            CheckSame(whole.Zip(share, static (pixel, clip) => pixel * clip.W).ToArray(), actual, 1e-5 + 3 * painter.Error, name);
         }
 
         Vector4[] Draw(Action<PictureRecorder> draw)
         {
             var recorder = new PictureRecorder();
             draw(recorder);
-            return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            return painter.Draw(recorder);
         }
     }
 
     [TestMethod]
-    public void WrongNumbers_DoNoHarm()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WrongNumbers_DoNoHarm(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         double[] numbers = [double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.MaxValue, -1e300, 1e30, -1e15, 1e-300, 0, 1, 50];
         var random = new RandomNumbers(3);
         for (var i = 0; i < 60; i++)
@@ -241,7 +249,7 @@ public sealed class ShadowRenderingTests
                 var matrix = j % 4 == 0 ? new Matrix3x2F64(GetNumber(1), GetNumber(0), GetNumber(0), GetNumber(1), GetNumber(0), GetNumber(0)) : Matrix3x2F64.Identity;
                 recorder.DrawShadow(shape, new() { Color = s_color, Offset = new(GetNumber(3), GetNumber(3)), Blur = GetNumber(12), Spread = GetNumber(2), IsInner = j % 2 == 0 }, matrix);
             }
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { Transform = i % 3 == 0 ? Matrix3x2F64.CreateScale(1e-12, 1e12) : Matrix3x2F64.Identity }));
+            var pixels = painter.Draw(recorder, new() { Transform = i % 3 == 0 ? Matrix3x2F64.CreateScale(1e-12, 1e12) : Matrix3x2F64.Identity });
             Assert.IsTrue(pixels.All(static pixel => Vector4.AllWhereAllBitsSet(Vector4.IsFinite(pixel)) && pixel.W is >= 0 and <= 1.0001f), $"Picture {i}");
         }
 

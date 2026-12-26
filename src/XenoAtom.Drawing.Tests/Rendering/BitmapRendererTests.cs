@@ -681,7 +681,6 @@ public sealed class BitmapRendererTests
         var rect = new RectF64(2, 2, 18, 18);
         Check("Layer with a blur", recorder => FillInLayer(recorder, new() { Blur = 4 }));
         Check("Backdrop with a blur", recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 4 }));
-        Check("Shadow", recorder => recorder.DrawShadow(rect, new Shadow { Color = Colors.Black, Blur = 4 }));
 
         void FillInLayer(PictureRecorder recorder, LayerOptions options)
         {

@@ -354,7 +354,7 @@ internal sealed partial class CellFrame
             }
             else
             {
-                throw new NotImplementedException();
+                AddShadow(content, command, transform, clip);
             }
         }
         _clipIndices.UnsafeSetCount(firstClip);

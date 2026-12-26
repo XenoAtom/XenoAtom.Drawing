@@ -299,10 +299,6 @@ public sealed class BlendModeRenderingTests
                          ("Turned", false, recorder => recorder.FillRect(new(-30, -30, 60, 41), Colors.Orange, Matrix3x2F64.CreateRotation(0.3))), // Its corner is not near the edge of a pixel, or the formula reaches beyond the bounds
                      })
             {
-                if (kind == PainterKind.Cpu && name == "Shadow")
-                {
-                    continue; // It cannot draw them yet
-                }
                 Draw(isAlone: true, mode == BlendMode.Clear || reachesAll || !mode.ReachesOut(), out var simple);
                 Draw(isAlone: false, mode == BlendMode.Clear, out var complete); // Its content does not matter
                 for (var i = 0; i < simple.Length; i++)
