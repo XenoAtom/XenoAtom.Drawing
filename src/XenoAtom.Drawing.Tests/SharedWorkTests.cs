@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests;
 
@@ -51,6 +53,25 @@ public sealed class SharedWorkTests
             work.Run(90, 5);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
+    }
+
+    // Each time in a new thread, because what a thread needs to sleep is allocated the first time. What most runs allocate counts: in a few of them the pool
+    // starts a thread, or the helper is done before this thread begins to wait.
+    [TestMethod]
+    public void WaitForASlowHelper_AllocatesNothing()
+    {
+        var work = new SlowHelper();
+        var allocated = new List<long>();
+        for (var i = 0; i < 100 && allocated.Count < 21; i++)
+        {
+            if (NewThread.Run(stackSize: 0, work.Run) is { } bytes)
+            {
+                allocated.Add(bytes);
+            }
+        }
+        allocated.Sort();
+        Assert.HasCount(21, allocated);
+        Assert.AreEqual(0, allocated[10], string.Join(", ", allocated));
     }
 
     // What all threads do besides the work. Others also use the threads of the pool, but not between all runs.
@@ -162,6 +183,35 @@ public sealed class SharedWorkTests
                 wait.SpinOnce();
             }
             t_last = GC.GetAllocatedBytesForCurrentThread();
+        }
+    }
+
+    // The helper is still in its chunk when the thread that asked has nothing more to do.
+    private sealed class SlowHelper() : SharedWork(maxHelpers: 1, costPerHelper: 1)
+    {
+        private bool _hasHelper;
+
+        // Returns what this thread has allocated, or null if the helper did not come: one that is still leaving the run before is not asked again.
+        public long? Run()
+        {
+            _hasHelper = false;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            DoAll(chunkCount: 2, helperCount: 1);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            return Volatile.Read(ref _hasHelper) ? allocated : null;
+        }
+
+        protected override void Work(int chunk, int worker)
+        {
+            if (worker != 0)
+            {
+                Volatile.Write(ref _hasHelper, true);
+            }
+            var start = Stopwatch.GetTimestamp();
+            while (worker == 0 ? !Volatile.Read(ref _hasHelper) && Stopwatch.GetElapsedTime(start).TotalMilliseconds < 200 : Stopwatch.GetElapsedTime(start).TotalMilliseconds < 5)
+            {
+                Thread.SpinWait(10);
+            }
         }
     }
 
