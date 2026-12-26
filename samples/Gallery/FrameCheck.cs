@@ -26,11 +26,15 @@ internal static class FrameCheck
 
         using var device = manager.GetBestAdapter().CreateDevice();
         using var presenter = new PagePresenter(device, SwapchainSource.CreateHeadless());
-        return Run(pages, (page, seconds) =>
+        return Run(pages, (page, seconds, isComplete) =>
         {
             if (seconds == 0)
             {
                 presenter.Show(page, seconds, 640, 400); // The window gets another size
+            }
+            if (isComplete)
+            {
+                presenter.Invalidate();
             }
 
             // After a change of the window, the second try must show the page
@@ -52,18 +56,26 @@ internal static class FrameCheck
         // As with a window, the GPU still draws the frames before this one
         var submissions = new SubmissionToken[3];
         var frame = 0;
-        var result = Run(pages, (page, seconds) =>
+        var result = Run(pages, (page, seconds, isComplete) =>
         {
             ref var submission = ref submissions[frame++ % submissions.Length];
             submission.Wait();
-            submission = device.Submit(renderer.Record(page, seconds, framebuffer));
+            if (isComplete)
+            {
+                renderer.Invalidate();
+            }
+            if (renderer.Update(page, seconds, framebuffer.Width, framebuffer.Height))
+            {
+                submission = device.Submit(renderer.Render(framebuffer, age: 1)); // A texture always has the last frame
+                renderer.EndFrame();
+            }
             return true;
         });
         device.WaitForIdle();
         return result;
     }
 
-    private static bool Run((string Name, Func<Page> Create)[] pages, Func<Page, double, bool> show)
+    private static bool Run((string Name, Func<Page> Create)[] pages, Func<Page, double, bool, bool> show)
     {
         var result = true;
         foreach (var (name, create) in pages)
@@ -76,7 +88,8 @@ internal static class FrameCheck
                 var bytes = GC.GetAllocatedBytesForCurrentThread();
                 for (var i = 0; i < FramesOfRound; i++)
                 {
-                    if (!show(page, (first + i) / 60.0))
+                    // An animation only draws what has changed. Another page would be drawn once, so all its frames are complete
+                    if (!show(page, (first + i) / 60.0, !page.IsAnimated))
                     {
                         Console.Error.WriteLine($"{name}: the frame {first + i} is not shown.");
                         return false;
