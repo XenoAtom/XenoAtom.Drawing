@@ -38,6 +38,21 @@ public sealed class BitmapInfo
     /// <value>The default is <see cref="ColorProfile.Srgb"/>, also for a file that says nothing.</value>
     public ColorProfile Profile { get; init; } = ColorProfile.Srgb;
 
+    /// <summary>Gets the smallest format of a bitmap that keeps the colors, for <see cref="BitmapDecodeOptions.Format"/>.</summary>
+    /// <value>
+    /// It is <see cref="BitmapFormat.Gray8Srgb"/>, <see cref="BitmapFormat.Rgba8Srgb"/> or <see cref="BitmapFormat.Rgba8DisplayP3"/> for a file with up to 8 bits
+    /// for each color, if this format has all of its colors. Otherwise, it is <see cref="BitmapFormat.RgbaF16Linear"/>. A profile that cannot be converted
+    /// counts as sRGB.
+    /// </value>
+    public BitmapFormat BitmapFormat
+    {
+        get
+        {
+            var format = BitsPerColor > 8 ? BitmapFormat.RgbaF16Linear : Profile.IsSupported ? Profile.GetFormatFor8Bits(IsGray) : BitmapFormat.Rgba8Srgb;
+            return format == BitmapFormat.Rgba8Srgb && IsGray && !HasAlpha ? BitmapFormat.Gray8Srgb : format;
+        }
+    }
+
     /// <summary>Gets the number of pixels per inch of the upright image, from left to right and from top to bottom.</summary>
     /// <value>
     /// It is <c>null</c> if the file does not say it. It comes from a camera, a scanner or a program, for printing. No size here depends on it, except

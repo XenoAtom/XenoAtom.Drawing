@@ -180,7 +180,7 @@ The renderer gets a limit of 256 pixels and a small budget in the tests.
 | A slot that contains itself draws nothing and counts as changed in each frame | Any other slot of the cycle can have ended it |
 | A changed pixel at the border of an image also changes what a `Source` outside of the image shows, and one in a smaller copy changes all pixels that this copy gives. `RedrawHistory` missed both, also for a `WritableBitmap` | The review found it with random scenes |
 | A usual image gets its paint as before. Only a slot with a part of its content changes the finished one | The other way cost the scene with the most images 0.26 % more instructions, this one 0.09 % |
-| `VideoFormat.BitmapFormat` is 8 bits of sRGB only for video with 8 bits whose colors sRGB has. Everything else gets half floats | 10 bits would show bands, and BT.2020, Display P3 and HDR would lose colors |
+| `BitmapInfo.BitmapFormat` and `VideoFormat.BitmapFormat` name the smallest format that keeps the colors: 8 bits of sRGB or Display P3 for a source with 8 bits whose colors fit, and half floats for everything else | More bits would show bands, and BT.2020, Adobe RGB and HDR would lose colors |
 | The primaries of BT.601 count as those of sRGB there, but are converted exactly. What sRGB does not have is cut off | They reach outside of it by less than 7 % of the light of a primary |
 | A color that goes through a curve or a matrix, or is multiplied by an alpha, has 16 bits until then | It is rounded to 8 bits only once |
 | The picture is a part of the planes. The filter of the color differences never reads a sample that belongs to no visible pixel | Decoders give 1920 × 1088 pixels for 1920 × 1080, with anything in the last rows |

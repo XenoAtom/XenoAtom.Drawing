@@ -57,10 +57,11 @@ public readonly record struct VideoFormat
     }
 
     /// <summary>
-    /// Gets the format of a bitmap that keeps the colors: <see cref="BitmapFormat.Rgba8Srgb"/> for 8 bits with the primaries of BT.709 or BT.601, and
-    /// <see cref="BitmapFormat.RgbaF16Linear"/> for more bits, more colors and HDR.
+    /// Gets the smallest format of a bitmap that keeps the colors: <see cref="BitmapFormat.Rgba8Srgb"/> for 8 bits with the primaries of BT.709 or BT.601,
+    /// <see cref="BitmapFormat.Rgba8DisplayP3"/> for 8 bits with those of Display P3, and <see cref="BitmapFormat.RgbaF16Linear"/> for more bits, more colors
+    /// and HDR.
     /// </summary>
-    public BitmapFormat BitmapFormat => _extraBits == 0 && Profile.FitsSrgb ? BitmapFormat.Rgba8Srgb : BitmapFormat.RgbaF16Linear;
+    public BitmapFormat BitmapFormat => _extraBits == 0 ? Profile.GetFormatFor8Bits(isGray: false) : BitmapFormat.RgbaF16Linear;
 
     /// <summary>Gets the size of the planes with the color differences for a frame. An odd size is rounded up.</summary>
     /// <param name="size">The size of the frame.</param>
