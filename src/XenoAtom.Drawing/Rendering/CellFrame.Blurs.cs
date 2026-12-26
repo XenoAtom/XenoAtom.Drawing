@@ -189,8 +189,9 @@ internal sealed partial class CellFrame
         return true;
     }
 
-    // Draws and blurs what is in a layer, and adds an item that shows it. Returns whether the blur changes something at all.
-    private bool AddBlur(in PictureContent content, in CellLayer layer, bool isLeftOut, in Matrix3x2F64 transform, Rect32 pixels)
+    // Draws and blurs what is in a layer, and adds an item that shows it. Returns false if there is no room for it. Then the whole layer must be left
+    // out: a mode such as DestinationIn would take a layer without pixels for a transparent one.
+    private bool TryAddBlur(in PictureContent content, in CellLayer layer, bool isLeftOut, in Matrix3x2F64 transform, Rect32 pixels, out bool hasBlur)
     {
         // First all pixels of the layer: what is decided with them is the same in each part of a frame.
         var way = _options.Way;
@@ -200,24 +201,27 @@ internal sealed partial class CellFrame
         _steps.Clear();
         if (layer.Opacity < Paint.MinAlpha || !BlurPlan.TryAddSteps(bounds, hasMargin, pixels.Offset(back), deviations, _options.Blurs, ref _steps))
         {
-            return false;
+            hasBlur = false;
+            return true;
         }
-        var hasBlur = _steps.Count > 1;
+        hasBlur = _steps.Count > 1;
         var options = GetOptions(layer, matrix, transform, _steps[_steps.Count - 1]);
         if (!TryTakePixels(options.Cut))
         {
-            return hasBlur;
+            return false;
         }
         options.MaxBlurredPixels = _blurredPixelsLeft;
 
         LightSurface? surface = null;
+        var hasRoom = true;
         if (!isLeftOut && !IsFull)
         {
             _steps.Clear();
             if (BlurPlan.TryAddSteps(bounds, hasMargin, Rect32.Intersect(pixels, _view).Offset(back), deviations, _options.Blurs, ref _steps))
             {
                 surface = _shared.Surfaces.TryRent(_steps[_steps.Count - 1].Pixels);
-                LacksMemory |= surface is null;
+                hasRoom = surface is not null;
+                LacksMemory |= !hasRoom;
             }
         }
 
@@ -231,23 +235,23 @@ internal sealed partial class CellFrame
         _inner.Frame.Clear(); // Its pictures can be used again
         if (surface is null)
         {
-            return hasBlur;
+            return hasRoom;
         }
         if (!hasContent)
         {
             _shared.Surfaces.Return(surface);
-            return hasBlur;
+            return true;
         }
         surface = _shared.TryBlur(_steps.AsSpan(), surface);
         if (surface is null)
         {
             LacksMemory = true;
-            return hasBlur;
+            return false;
         }
         _paints.Paints.Add(Unsafe.BitCast<GpuFilter, GpuPaint>(new() { Flags = (uint)GpuPaintKind.FilteredLayer, Texture = (uint)Blurs.Count }));
         Blurs.Add(new(_steps[0], surface));
         AddPixels(new() { Kind = CellItemKind.Rect, Color = new(0, 0, 0, 1), Paint = _paints.Paints.Count }, pixels, Everything);
-        return hasBlur;
+        return true;
     }
 
     // How the content of a blurred layer is drawn: into the pixels of the first step, which can be larger than the ones of the target.

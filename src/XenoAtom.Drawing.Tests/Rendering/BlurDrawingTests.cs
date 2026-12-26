@@ -227,6 +227,28 @@ public sealed class BlurDrawingTests
     }
 
     [TestMethod]
+    [DataRow(0, 1 << 16)]
+    [DataRow(1 << 16, 200)]
+    public void ABlurWithoutRoom_DoesNotApplyItsMask(int blurredPixels, int surfacePixels)
+    {
+        var view = new Rect32(0, 0, 16, 16);
+        _recorder.FillRect(view, Colors.White);
+        using (_recorder.Layer(new LayerOptions { Blur = 4, BlendMode = BlendMode.DestinationIn }))
+        {
+            _recorder.FillRect(new(4, 4, 12, 12), Colors.Black);
+        }
+
+        // The mode would remove everything below a transparent layer. One that is left out changes nothing.
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, false, true, 8, default);
+        options.MaxBlurredPixels = blurredPixels;
+        var renderer = new CellRenderer(CellLimits.Default with { SurfacePixels = surfacePixels });
+        var pixels = new byte[16 * 16 * 4];
+        var target = new BitmapSpan(pixels, view.Size, 16 * 4, Rgba, BitmapAlpha.Straight);
+        renderer.Draw(_recorder.Content, options, view, new(target, view, false, null));
+        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(byte.MaxValue));
+    }
+
+    [TestMethod]
     public void WithoutMemory_ABlurIsLeftOut()
     {
         // The rest is there, and so is the blur in the next frame of a renderer with enough memory.

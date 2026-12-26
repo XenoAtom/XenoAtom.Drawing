@@ -111,7 +111,12 @@ internal sealed partial class CellFrame
             var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
             if (isBlurred)
             {
-                hasSlowChanges |= AddBlur(content, layer, isLeftOut, transform, pixels);
+                if (!TryAddBlur(content, layer, isLeftOut, transform, pixels, out var hasBlur))
+                {
+                    Items.UnsafeSetCount(start);
+                    return;
+                }
+                hasSlowChanges |= hasBlur;
             }
             else
             {
