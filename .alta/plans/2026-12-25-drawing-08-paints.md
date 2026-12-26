@@ -384,6 +384,10 @@ Skia draws each layer into a target of its own, so many small ones cost it 10 to
 | Not stored | 0.469 | 0.487 | 1.004 |
 | None | 0.522 | 0.531 | 1.152 |
 
+**The partial redraws of plan 10 cost a complete frame about 200 instructions, or 13 ns, for each layer.** That is 3 % of `Small groups`, which has 200 of them, and it stays: a second way only for complete frames would be more code to keep right.
+
+**Without SIMD, 63 layers in each other can need more stack than a thread has**, and then the deepest ones are left out. With a blend mode, and each one in a picture of its own, they need 942 KB on this Mac and 1,155 KB on Windows, where a thread can have 1 MB. With SIMD it is 266 KB. A loop of its own for the levels below the fourth needed only 414 KB in place of the 942, but up to 1.9 % more instructions for a frame, so it was dropped.
+
 **Memory:** a layer over 3840 × 2160 pixels needs 99 MB, 66 MB for the color and 33 MB for the depth. This is calculated, not measured.
 
 ### Seamless layers
