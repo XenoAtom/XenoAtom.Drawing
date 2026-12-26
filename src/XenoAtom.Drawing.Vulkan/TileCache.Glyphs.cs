@@ -63,6 +63,7 @@ internal sealed partial class TileCache
 
     // Each source with a size on the screen has a number, and the images of a run only differ in what comes after it.
     private UnsafeDictionary<GlyphStrike, uint> _strikes = new();
+    private readonly ulong _factorOfImageKeys = GlyphImageKey.CreateFactor();
     private UnsafeDictionary<GlyphImageKey, int> _imageIndices = new();
     private UnsafeList<GlyphImage> _images = new();
     private UnsafeList<(int Image, int Job, uint Place)> _waitingImages = new();
@@ -121,7 +122,7 @@ internal sealed partial class TileCache
     /// <returns>The image, until the next call.</returns>
     public ref readonly GlyphImage GetImage(uint strike, GlyphSource source, uint glyph, uint fraction, in Matrix3x2F64 matrix, GlyphLook look = default)
     {
-        var key = new GlyphImageKey(strike, glyph, fraction);
+        var key = new GlyphImageKey(strike, glyph, fraction, _factorOfImageKeys);
         if (_images.Count >= MaxImages && !_imageIndices.ContainsKey(key))
         {
             IsAtlasFull = true;
