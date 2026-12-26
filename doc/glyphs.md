@@ -38,7 +38,7 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Size.** The run scales a glyph by its `Size` and then moves it to its position, which has the unit of the text. A source can have a square of its own, such as the icons above. Then the size is simply a scale. With the size 0, nothing is drawn, also not by a stroke around the outlines.
 
-**Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned. The paint of the run does not turn with a glyph.
+**Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned, also for a slice without a turned glyph. The paint of the run does not turn with a glyph.
 
 **Text.** Nobody needs the text of a run to draw it. But a file in which somebody can search or copy needs it, and it cannot be found again from the numbers of the glyphs. So a run can have it:
 

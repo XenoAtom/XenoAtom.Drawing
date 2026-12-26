@@ -135,10 +135,12 @@ public sealed class GlyphRun
         Count = count;
         _glyphs = run._glyphs;
         _positions = run._positions;
-        _rotations = run._rotations;
+        _start = run._start + start;
+
+        // A part without a turned glyph is like a run that never had one, so a renderer draws it in the same way.
+        _rotations = run._rotations is { } rotations && rotations.AsSpan(_start, count).ContainsAnyExcept(default(GlyphRotation)) ? rotations : null;
         Text = run.Text;
         _clusters = run._clusters;
-        _start = run._start + start;
     }
 
     /// <summary>Gets what gives the shapes of the glyphs.</summary>
@@ -156,7 +158,7 @@ public sealed class GlyphRun
     /// <summary>Gets where the origin of each glyph is.</summary>
     public ReadOnlySpan<PointF64> Positions => _positions.AsSpan(_start, Count);
 
-    /// <summary>Gets how each glyph is turned around its origin. This is empty if no glyph of the run is turned, as in most texts.</summary>
+    /// <summary>Gets how each glyph is turned around its origin. This is empty if no glyph of the run is turned, as in most texts, also if the run is a slice of one with turned glyphs.</summary>
     public ReadOnlySpan<GlyphRotation> Rotations => _rotations is null ? [] : _rotations.AsSpan(_start, Count);
 
     /// <summary>

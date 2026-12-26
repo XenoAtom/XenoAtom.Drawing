@@ -148,6 +148,10 @@ public sealed class GlyphTests
         CollectionAssert.AreEqual(new GlyphRotation[] { new(Math.PI / 2) }, part.Rotations.ToArray());
         Assert.AreEqual(run.GetGlyphTransform(1), part.GetGlyphTransform(0));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => part.GetGlyphTransform(1));
+        Assert.IsTrue(run.Slice(0, 1).Rotations.IsEmpty);
+        Assert.AreEqual(run.GetGlyphTransform(0), run.Slice(0, 1).GetGlyphTransform(0));
+        CollectionAssert.AreEqual(new GlyphRotation[] { default, new(Math.PI / 2) }, run.Slice(0, 2).Rotations.ToArray());
+        CollectionAssert.AreEqual(new GlyphRotation[] { new(double.NaN) }, run.Slice(1, 2).Slice(1, 1).Rotations.ToArray());
 
         // A run that turns nothing is the same as one without rotations.
         Assert.IsTrue(new GlyphRun(s_icons, 16, [Square, 0], [new(0, 0), new(1, 0)], [default, new(0)]).Rotations.IsEmpty);

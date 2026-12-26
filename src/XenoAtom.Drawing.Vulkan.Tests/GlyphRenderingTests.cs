@@ -108,6 +108,25 @@ public sealed class GlyphRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void ASliceWithoutATurnedGlyph_IsLikeATextThatIsNotTurned(PainterKind kind)
+    {
+        // A small letter is an image at a rounded place. Beside one that is turned, it has its outline at the exact place.
+        using var painter = new TestPainter(kind, Width, Height);
+        var run = CreateRun(TestFonts.NotoSans, "Hello", 13);
+        var (matrix, options) = (Matrix3x2F64.CreateTranslation(20.1, 50.3), new RenderOptions());
+        var expected = painter.Draw(recorder => recorder.DrawGlyphs(run.Slice(0, 4), Colors.White, matrix), options);
+        var turned = Turn(run, j => j == 4 ? 0.5 : 0);
+        CollectionAssert.AreEqual(expected, painter.Draw(recorder => recorder.DrawGlyphs(turned.Slice(0, 4), Colors.White, matrix), options));
+        CollectionAssert.AreNotEqual(expected, painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip(new RectF64(0, 0, matrix.M31 + run.Positions[4].X, Height));
+            recorder.DrawGlyphs(turned, Colors.White, matrix);
+        }, options));
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void Curves_AreFine_AndDoNotJump(PainterKind kind)
     {
         // Up to 64 pixels, the images of glyphs are seen, and above their tiles. Both are compared with curves that have nearly no error.
