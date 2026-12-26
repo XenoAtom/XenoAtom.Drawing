@@ -284,6 +284,7 @@ public sealed class BitmapFileTests
     public void Decode_AllocatesLittleBesideThePixels()
     {
         // Everything that grows with the image comes from the shared pool, also when colors are converted.
+        const long maxBytes = 64 * 1024;
         var bitmap = TestImages.CreateSmooth(new Random(3), new(1000, 700), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var png = bitmap.Encode(PngEncodeOptions.Default);
         var jpeg = bitmap.Encode(JpegEncodeOptions.Default);
@@ -293,8 +294,19 @@ public sealed class BitmapFileTests
             {
                 var options = new BitmapDecodeOptions { Format = format };
                 Bitmap? result = null;
-                var allocated = AllocatedBytes.Count(Decode, Decode);
-                Assert.IsLessThan(64 * 1024L, allocated - result!.Pixels.Length, $"{name}, {format}");
+                var allocated = CountBesideThePixels();
+                if (allocated >= maxBytes)
+                {
+                    // The table of the casts in .NET can have grown. AllocatedBytes only knows it by its size, so not when there are other bytes too.
+                    allocated = CountBesideThePixels();
+                }
+                Assert.IsLessThan(maxBytes, allocated, $"{name}, {format}");
+
+                long CountBesideThePixels()
+                {
+                    var bytes = AllocatedBytes.Count(Decode, Decode);
+                    return bytes - result!.Pixels.Length;
+                }
 
                 void Decode() => result = Bitmap.Decode(file, options);
             }
