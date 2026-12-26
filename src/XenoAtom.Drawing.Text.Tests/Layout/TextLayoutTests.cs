@@ -360,6 +360,15 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void Caret_HasAWidth()
+    {
+        var layout = Build("abc\ndef", s_latin);
+        var place = layout.GetCaret(new TextPosition(5));
+        Assert.AreEqual(new RectF64(place.Left, layout.Lines[1].Top, place.Left, layout.Lines[1].Top + layout.Lines[1].Height), place);
+        Assert.AreEqual(new RectF64(place.Left, place.Top, place.Left + 1.5, place.Bottom), layout.GetCaret(new TextPosition(5), 1.5));
+    }
+
+    [TestMethod]
     public void Styles_HaveOneCaretBetweenThem()
     {
         // Both sides of a place come from other sums, whose rounding grows with the length of the runs.
@@ -980,12 +989,17 @@ public sealed class TextLayoutTests
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity));
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, default(PointF64), Colors.Red));
         Assert.ThrowsExactly<ArgumentNullException>(() => layout.Draw(null!, Matrix3x2F64.Identity, Colors.Red));
+        foreach (var width in new[] { -1, double.NaN, double.PositiveInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(default, width));
+        }
         foreach (var index in new[] { -1, 4 })
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetLineIndex(new TextPosition(index)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(index, 0)));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetSelection(new TextRange(0, index)));
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCaret(new TextPosition(index), 1));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetCharacter(index));
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => layout.GetWord(index));
         }

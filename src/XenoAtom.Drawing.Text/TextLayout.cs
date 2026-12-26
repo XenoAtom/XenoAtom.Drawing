@@ -194,13 +194,29 @@ public sealed class TextLayout
 
     /// <summary>Gets the place of a caret.</summary>
     /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
-    /// <returns>A rectangle with the height of the line and without a width.</returns>
+    /// <returns>
+    /// A rectangle with the height of the line and without a width, so there is nothing to fill. <see cref="GetCaret(TextPosition, double)"/> gives one
+    /// to draw.
+    /// </returns>
     /// <exception cref="ArgumentOutOfRangeException">The index is not in the text or at its end.</exception>
-    public RectF64 GetCaret(TextPosition position)
+    public RectF64 GetCaret(TextPosition position) => GetCaret(position, 0);
+
+    /// <summary>Gets a caret to draw, as a rectangle to fill.</summary>
+    /// <param name="position">The place in the text. Inside of what a reader takes for one character, it is the start of that character.</param>
+    /// <param name="width">The width of the caret.</param>
+    /// <returns>A rectangle with the height of the line, whose left side is at the place.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The index is not in the text or at its end, or <paramref name="width"/> is negative or not finite.
+    /// </exception>
+    public RectF64 GetCaret(TextPosition position, double width)
     {
         ThrowIfOutside(position.Index, nameof(position));
+        if (!(width >= 0 && double.IsFinite(width)))
+        {
+            throw new ArgumentOutOfRangeException(nameof(width), width, "The width must be finite and not negative.");
+        }
         var (line, x) = Locate(position);
-        return new RectF64(x, LineArray[line].Top, x, LineArray[line].Top + LineArray[line].Height);
+        return RectF64.FromSize(x, LineArray[line].Top, width, LineArray[line].Height);
     }
 
     /// <summary>Gets the line that has a place in the text.</summary>

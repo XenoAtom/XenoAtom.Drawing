@@ -55,7 +55,7 @@ It also answers the questions of an editor:
 
 ```csharp
 TextHit hit = layout.HitTest(mouse);                    // the nearest place for a caret, and the character there
-RectF64 caret = layout.GetCaret(hit.Position);          // where the caret stands
+RectF64 caret = layout.GetCaret(hit.Position, width: 1); // the caret, to fill with a color
 TextRange word = layout.GetWord(hit.Character.Start);   // what a double click selects
 RectF64[] area = layout.GetSelection(word);             // several ones for several lines or directions
 ```
