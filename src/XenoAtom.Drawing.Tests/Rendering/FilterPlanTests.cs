@@ -16,6 +16,7 @@ public sealed class FilterPlanTests
 {
     private static readonly Rect32 s_view = new(0, 0, 600, 400);
     private static readonly RectF64 s_content = new(100, 100, 300, 200);
+    private static readonly ColorMatrix s_fill = new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f));
     private static readonly FilterLimits s_limits = new(new(600, 400), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength);
 
     /// <summary>The content is always drawn once, and steps that only change colors are together in one pass.</summary>
@@ -205,6 +206,23 @@ public sealed class FilterPlanTests
                 $"Graph {i}: {pixels} with {part.Halvings} halvings for {visible}, which reaches {reach}");
         }
         Assert.IsGreaterThan(4000, count);
+    }
+
+    /// <summary>What a layer with a filter shows of its content does not depend on how large this content is.</summary>
+    [TestMethod]
+    public void AContentWithoutAnEnd_HasTheViewOfASmallOne()
+    {
+        var (plan, reach) = (new FilterPlan(), BlurFormula.GetReach(6)); // The deviation is half of a blur
+        var fill = new ColorMatrixFilter(s_fill);
+        var everything = new RectF64(-1e20, -1e20, 1e20, 1e20);
+        Assert.IsTrue(TryBuild(plan, new BlurFilter(12) { Input = fill }, everything, s_view, Matrix3x2F64.Identity, s_limits));
+        Assert.AreEqual(0, plan.Halvings);
+        Assert.AreEqual(new Size32(600 + 2 * reach, 400 + 2 * reach), plan.ContentView);
+
+        // With a larger blur, the whole filter is halved. The view is as much smaller.
+        Assert.IsTrue(TryBuild(plan, new BlurFilter(1e5) { Input = fill }, everything, s_view, Matrix3x2F64.Identity, s_limits));
+        Assert.IsGreaterThan(4, plan.Halvings);
+        Assert.IsLessThan(2 * FilterPlan.MinMaxPixels, (long)plan.ContentView.Width * plan.ContentView.Height);
     }
 
     private static string GetKinds(FilterPlan plan) => string.Join(", ", plan.Passes.ToArray().Select(static pass => pass.Step.Kind));

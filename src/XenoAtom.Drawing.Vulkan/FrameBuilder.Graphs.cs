@@ -65,7 +65,7 @@ internal sealed partial class FrameBuilder
             return;
         }
         _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
-        AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, transform);
+        AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, transform, plan.ContentView);
         isEmpty = !Layers.HasDraws(Draws.Count);
 
         // Each pass has a paint for each of its two pictures.

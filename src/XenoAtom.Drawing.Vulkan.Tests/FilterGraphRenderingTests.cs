@@ -344,4 +344,22 @@ public sealed class FilterGraphRenderingTests
         Assert.IsLessThan(0.01, Vector4D.GetError(new Vector4D(1, 0, 0, 1), pixels[10 * Width + 60]), $"{pixels[10 * Width + 60]}");
         Assert.IsInRange(0.4f, 0.6f, pixels[80 * Width + 60].W);
     }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void LayersWithoutAnEnd_KeepTheirPixelsInEachOther(PainterKind kind)
+    {
+        // Both fill all that is empty, so nobody knows an end of what is in them. A renderer still only needs what is near the target.
+        using var painter = new TestPainter(kind, Width, Height);
+        var filter = new BlurFilter(3) { Input = new ColorMatrixFilter(new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f))) };
+        painter.Draw(recorder =>
+        {
+            using var outer = recorder.Layer(new LayerOptions { Filter = filter });
+            recorder.FillRect(new(20, 10, 90, 50), Colors.Orange);
+            using var inner = recorder.Layer(new LayerOptions { Filter = filter });
+            recorder.FillRect(new(40, 10, 100, 50), Colors.Red);
+        });
+        Assert.AreEqual(default, painter.Result);
+    }
 }

@@ -102,6 +102,9 @@ internal sealed class FilterPlan
     // With this many, all that a graph can read has room.
     private const int MaxHalvings = 30;
 
+    // Where the target reads a halved picture, the spline reads two and a half of the larger pixels, and the place is in one of them.
+    private const double ReachOfSpline = 3.5;
+
     // A GPU knows 2^8 places between two pixels.
     private const int BitsOfPlace = 8;
 
@@ -132,6 +135,9 @@ internal sealed class FilterPlan
     /// </summary>
     public int Halvings { get; private set; }
 
+    /// <summary>Gets how many pixels of the content can be visible in a complete frame, with the halvings.</summary>
+    public Size32 ContentView { get; private set; }
+
     /// <summary>Gets whether a step mixes pixels that are beside each other, so that a hard edge becomes a slow change.</summary>
     public bool HasBlur { get; private set; }
 
@@ -156,6 +162,7 @@ internal sealed class FilterPlan
     {
         (_isClipped, HasBlur) = (isClipped, false);
         Halvings = GetHalvings(graph, numbers, matrix, content.Size, limits);
+        ContentView = GetContentView(limits.View, GetReach(graph, numbers, matrix, Halvings));
         _passes.Clear();
         _operations.Clear();
         _program.Clear();
@@ -177,8 +184,7 @@ internal sealed class FilterPlan
         var (width, height) = (0.0, 0.0);
         for (var halvings = 0; ; halvings++)
         {
-            // The spline at the end reads two and a half of the larger pixels.
-            var (reach, spline) = (GetReach(graph, numbers, matrix, halvings), halvings == 0 ? 0 : 3.5);
+            var (reach, spline) = (GetReach(graph, numbers, matrix, halvings), halvings == 0 ? 0 : ReachOfSpline);
             (width, height) = (Math.Max(width, Math.ScaleB(reach.Width + spline, halvings)), Math.Max(height, Math.ScaleB(reach.Height + spline, halvings)));
             if (halvings == MaxHalvings || HasRoom(GetSize(content, reach, halvings), new(default, MinMaxPixels, MinMaxLength)))
             {
@@ -226,6 +232,16 @@ internal sealed class FilterPlan
                 return halvings;
             }
         }
+    }
+
+    // This is less than with the reach that is known before the plan. That one has to be right for each number of halvings, and for a content without an end it is
+    // thousands of times as large as the target. Filters in the content would then have larger pixels than they need.
+    private Size32 GetContentView(Size32 view, (long Width, long Height, bool FillsEmpty) reach)
+    {
+        var spline = Halvings == 0 ? 0 : Math.Ceiling(ReachOfSpline);
+        return new(GetLength(view.Width, reach.Width), GetLength(view.Height, reach.Height));
+
+        int GetLength(int length, long reach) => (int)Math.Min(Math.Ceiling(Math.ScaleB(length, -Halvings)) + 2 * (reach + spline), MaxPlace);
     }
 
     private static bool HasRoom(SizeF64 content, in FilterLimits limits)

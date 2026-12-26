@@ -113,7 +113,8 @@ internal sealed partial class FrameBuilder
         var isVisible = false;
         if (begun == count)
         {
-            AddContentOfSteps(content, layer, _steps[_steps.Count - 1], _places[_steps.Count - 1], transform);
+            var first = _steps[_steps.Count - 1];
+            AddContentOfSteps(content, layer, first, _places[_steps.Count - 1], transform, BlurPlan.GetContentView(_view, layer.Style.Filter.GetReach(transform), first));
             isEmpty = !Layers.HasDraws(Draws.Count);
             isVisible = !isEmpty && HasPlaceForSteps(count);
         }
@@ -121,14 +122,10 @@ internal sealed partial class FrameBuilder
     }
 
     // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target.
-    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform)
+    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
-        var reach = content.GetReach(layer, transform);
-        var view = new Size32(Halve(_view.Width + 2 * reach.Width, step.HalvingsX), Halve(_view.Height + 2 * reach.Height, step.HalvingsY));
         AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
-
-        static int Halve(int length, int halvings) => ((length - 1) >> halvings) + 1;
     }
 
     private bool TryReserveSteps(int draws, int clips)

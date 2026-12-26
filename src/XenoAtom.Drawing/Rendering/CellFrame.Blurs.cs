@@ -304,8 +304,7 @@ internal sealed partial class CellFrame
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
-        var (view, reach) = (_options.Blurs.View, content.GetReach(layer.Steps, layer.InnerBounds, transform));
-        view = new(Halve(view.Width + 2 * reach.Width, step.HalvingsX), Halve(view.Height + 2 * reach.Height, step.HalvingsY));
+        var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         return _options with
         {
             Matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height),
@@ -320,8 +319,6 @@ internal sealed partial class CellFrame
             MaxClips = _clipsLeft,
             MaxLayers = _options.MaxLayers - _layerCount - (layer.IsSeamless ? 0 : 1), // The frame counts its seamless layer itself
         };
-
-        static int Halve(int length, int halvings) => ((length - 1) >> halvings) + 1;
     }
 
     private static bool HasBackdrop(in PictureContent content) => (content.Effects & PictureEffects.HasBackdrop) != 0;

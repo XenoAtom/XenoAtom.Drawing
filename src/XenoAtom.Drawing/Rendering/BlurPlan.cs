@@ -103,6 +103,17 @@ internal static class BlurPlan
         return true;
     }
 
+    /// <summary>Gets how many pixels of the content can be visible in a complete frame, with its halvings.</summary>
+    /// <param name="view">How many pixels of the finished layer can be visible.</param>
+    /// <param name="reach">How far the blur reads.</param>
+    /// <param name="content">The step of the content.</param>
+    public static Size32 GetContentView(Size32 view, Size32 reach, in FilterStep content)
+    {
+        return new(Halve(view.Width + 2 * reach.Width, content.HalvingsX), Halve(view.Height + 2 * reach.Height, content.HalvingsY));
+
+        static int Halve(int length, int halvings) => ((length - 1) >> halvings) + 1;
+    }
+
     /// <summary>Adds the steps of a backdrop, from the last one to the pixels that it reads. There is always one between them and the target.</summary>
     /// <param name="visible">The pixels that it changes. There is at least one.</param>
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
