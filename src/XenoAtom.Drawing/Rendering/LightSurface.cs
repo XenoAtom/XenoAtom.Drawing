@@ -41,7 +41,7 @@ internal sealed class LightSurfaces(int maxPixels)
     // A surface that so many frames did not need goes.
     private const int MaxIdleFrames = 60;
 
-    // A smaller surface is not worth one of its own.
+    // A smaller surface is not worth one of its own. A smaller picture counts as so many pixels too, or a million of them would take far more than the limit.
     private const int MinCapacity = 1 << 12;
 
     private UnsafeList<LightSurface> _free = new();
@@ -81,21 +81,26 @@ internal sealed class LightSurfaces(int maxPixels)
     /// <param name="pixels">Its pixels. There is at least one.</param>
     public LightSurface? TryRent(Rect32 pixels)
     {
-        var count = (long)pixels.Width * pixels.Height;
-        if (count > MaxPixelsOfOne || _usedPixels + count > maxPixels)
+        var count = GetCount(pixels);
+        if ((long)pixels.Width * pixels.Height > MaxPixelsOfOne || _usedPixels + count > maxPixels)
         {
             return null;
         }
         _usedPixels += count;
 
-        // The smallest one that is large enough. A much larger one stays free: a finished blur is small, but it keeps its surface until the frame ends.
-        var (needed, best) = (Math.Max((int)count, MinCapacity), -1);
+        // The first one that is no larger than a new one, or the smallest one that is large enough. A much larger one stays free: a finished blur is small,
+        // but it keeps its surface until the frame ends.
+        var (needed, best) = ((int)count, -1);
         for (var i = 0; i < _free.Count; i++)
         {
             var capacity = _free[i].Capacity;
             if (capacity >= needed && capacity <= needed + needed / 4 && (best < 0 || capacity < _free[best].Capacity))
             {
                 best = i;
+                if (capacity <= needed + needed / 8)
+                {
+                    break; // With thousands of small ones, looking at all of them takes longer than their blurs.
+                }
             }
         }
         LightSurface surface;
@@ -116,9 +121,11 @@ internal sealed class LightSurfaces(int maxPixels)
     /// <summary>Takes a surface back.</summary>
     public void Return(LightSurface surface)
     {
-        _usedPixels -= (long)surface.Pixels.Width * surface.Pixels.Height;
+        _usedPixels -= GetCount(surface.Pixels);
         _free.Add(surface);
     }
+
+    private static long GetCount(Rect32 pixels) => Math.Max((long)pixels.Width * pixels.Height, MinCapacity);
 
     private LightSurface Create(int capacity)
     {
