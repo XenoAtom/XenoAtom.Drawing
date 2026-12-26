@@ -148,7 +148,20 @@ internal sealed class TileBatch : SharedWork
     }
 
     /// <summary>Gives the visible pixels without the margin of the cache, in case the margin has too many dashes.</summary>
-    public void SetDashView(int index, Rect32 visible) => _jobs.UnsafeGetRefAt(index).DashView = visible;
+    public bool TrySetDashView(int index, Rect32 visible)
+    {
+        ref var job = ref _jobs.UnsafeGetRefAt(index);
+        var length = job.Path.Object?.MaxContourLength ?? double.PositiveInfinity;
+        if (job.Path.IsNone)
+        {
+            ref readonly var shape = ref _shapes.UnsafeGetRefAt(job.Shape);
+            var bounds = shape.Kind == PictureCommandKind.Line ? RectF64.FromPoints(shape.Line.From, shape.Line.To) : shape.Rect.Rect;
+            length = 2 * (bounds.Width + bounds.Height);
+        }
+        var needsView = DashWalker.MayReachLimit(job.Stroke.GetValueOrDefault(), length, job.Matrix);
+        job.DashView = needsView ? visible : default;
+        return needsView;
+    }
 
     /// <summary>Gets the region with its margin if the dash limit allowed it.</summary>
     public bool TryGetMargin(int index, out Rect32 region)

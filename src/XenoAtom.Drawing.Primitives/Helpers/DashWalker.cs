@@ -74,40 +74,56 @@ internal struct DashWalker
     /// <summary>Makes the <see cref="StrokeLists.Dashes"/> of a stroke. Returns <c>false</c> if it has none, or none that make sense.</summary>
     public static bool TryCreate(in Stroke stroke, in StrokeSpace space, StrokeLists lists)
     {
-        if (stroke.DashArray is not { } dashes)
-        {
-            return false;
-        }
-
-        // An odd number of lengths is used twice, so that a dash always has an even index. A line that is shorter than the pattern can still
-        // have nearly all of it, for example many dots before one long gap.
-        var count = dashes.Length + (long)(dashes.Length & 1) * dashes.Length;
-        if (count > MaxDashesPerContour || !double.IsFinite(stroke.DashOffset))
+        var sum = GetPatternLength(stroke, lists, out var count);
+        if (sum == 0)
         {
             lists.HasTooManyDashes |= count > MaxDashesPerContour;
             return false;
         }
+        lists.Dashes = new DashWalker(lists, sum, Math.IEEERemainder(stroke.DashOffset, sum), space);
+        return true;
+    }
+
+    private static double GetPatternLength(in Stroke stroke, StrokeLists? lists, out long count)
+    {
+        // An odd number of lengths is used twice, so that a dash always has an even index. A line that is shorter than the pattern can still
+        // have nearly all of it, for example many dots before one long gap.
+        var dashes = stroke.Dashes;
+        count = dashes.Length + (long)(dashes.Length & 1) * dashes.Length;
+        if (count > MaxDashesPerContour || !double.IsFinite(stroke.DashOffset))
+        {
+            return 0;
+        }
 
         var sum = 0.0;
-        lists.DashEnds.Clear();
+        lists?.DashEnds.Clear();
         for (var i = 0; i < count; i++)
         {
             var dash = dashes[i < dashes.Length ? i : i - dashes.Length];
             if (!(dash >= 0 && dash <= double.MaxValue))
             {
-                return false;
+                return 0;
             }
             sum += Math.Min(dash, LongestDash);
-            lists.DashEnds.Add(sum);
+            lists?.DashEnds.Add(sum);
         }
-        if (sum == 0)
-        {
-            return false;
-        }
-
-        lists.Dashes = new DashWalker(lists, sum, Math.IEEERemainder(stroke.DashOffset, sum), space);
-        return true;
+        return sum;
     }
+
+    // The sum of the absolute entries bounds the largest scale in StrokeSpace. A larger radius can only make round caps cost more.
+    public static bool MayReachLimit(in Stroke stroke, double length, in Matrix3x2F64 matrix)
+    {
+        var radius = stroke.Width * (Math.Abs(matrix.M11) + Math.Abs(matrix.M12) + Math.Abs(matrix.M21) + Math.Abs(matrix.M22)) * 0.5;
+        if (!double.IsFinite(length) || !double.IsFinite(radius))
+        {
+            return true;
+        }
+        var sum = GetPatternLength(stroke, null, out var count);
+        var lines = stroke.Cap == LineCap.Round ? StrokeOutline.GetCapLineCount(1 - StrokeOutline.GetArcStep(radius, PathFlattener.DefaultTolerance)) : 0;
+        return sum == 0 || Math.Ceiling(length / sum) >= MaxPatterns(count, lines);
+    }
+
+    private static double MaxPatterns(long count, double lines) => MaxDashesPerContour / (count * Math.Max(1, lines / SmallCapLineCount));
 
     /// <summary>Gives the outlines of all dashes of a contour to a sink.</summary>
     /// <param name="verbs">The verbs of the contour, with the move at its start.</param>
@@ -133,7 +149,7 @@ internal struct DashWalker
         }
 
         // The pattern at the end counts as a whole one.
-        var maxPatternCount = MaxDashesPerContour / (_lists.DashEnds.Count * Math.Max(1, outline.CapLineCount / SmallCapLineCount));
+        var maxPatternCount = MaxPatterns(_lists.DashEnds.Count, outline.CapLineCount);
         if (patternCount > maxPatternCount && !(_lists.View.IsLimited && CountSeenPatterns(verbs, points, space, outline.Shortest2) <= maxPatternCount))
         {
             _lists.HasTooManyDashes = true;

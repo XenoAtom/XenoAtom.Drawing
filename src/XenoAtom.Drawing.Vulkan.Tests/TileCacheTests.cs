@@ -115,6 +115,39 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    [DataRow(LineCap.Butt)]
+    [DataRow(LineCap.Round)]
+    public void NewDashedPath_InTwoClipsHasOneJob(LineCap cap)
+    {
+        var path = new PathBuilder().MoveTo(new(0, 40)).LineTo(new(5000, 40)).Build();
+        var stroke = new Stroke(2) { Cap = cap, Dashes = [10, 5] };
+        _cache.BeginFrame();
+        foreach (var clip in new Rect32[] { s_view, new(40, 0, 800, 200) })
+        {
+            _cache.GetTiles(path, FillRule.NonZero, stroke, new TilePlacement(path.Bounds, stroke, Matrix3x2F64.Identity, clip));
+        }
+        Assert.AreEqual(1, _cache.Count);
+    }
+
+    [TestMethod]
+    public void ThePathMatrix_ChangesTheDashCountButThePenMatrixDoesNot()
+    {
+        var path = new PathBuilder().MoveTo(new(0, 1)).LineTo(new(1, 1)).LineTo(new(1, 2)).Build();
+        var stroke = new Stroke(1) { Dashes = [0.001, 0.001] };
+        var scale = Matrix3x2F64.CreateScale(500, 1);
+        foreach (var stretchPath in new[] { false, true })
+        {
+            var recorder = new PictureRecorder();
+            recorder.Stroke(path, stretchPath ? scale : Matrix3x2F64.Identity, stroke, Colors.White, stretchPath ? Matrix3x2F64.Identity : scale);
+            var frame = new FrameBuilder(_cache);
+            _cache.BeginFrame();
+            frame.Build(recorder.Finish().Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+            Assert.AreEqual(stretchPath, _cache.HasTooManyDashes());
+            _cache.OnUploaded();
+        }
+    }
+
+    [TestMethod]
     public void DashedPath_KeepsItsTilesOnASmallMove()
     {
         var path = new PathBuilder().MoveTo(new(0, 40)).LineTo(new(5000, 40)).Build();

@@ -132,10 +132,7 @@ internal partial struct StrokeOutline
 
         // The largest step of a round join whose middle is near enough. An eighth of a circle is the most, because a small circle with four
         // lines has not enough area. The smallest step has the same limit as curves.
-        var cosHalf = Math.Max(1 - (tolerance - _smallTolerance) / radius, LeastArcCos);
-        var versHalf = Math.Max(1 - cosHalf, 1.2e-9);
-        cosHalf = 1 - versHalf;
-        var vers = 2 * versHalf * (1 + cosHalf);
+        var vers = GetArcStep(radius, tolerance);
         _arcCos = 1 - vers;
         _arcSin = Math.Sqrt(vers * (2 - vers));
         _arcEnd = 1 - vers * (1 + 1e-6);
@@ -143,8 +140,17 @@ internal partial struct StrokeOutline
         _lists = lists;
     }
 
+    internal static double GetArcStep(double radius, double tolerance)
+    {
+        var cosHalf = Math.Max(1 - (tolerance - tolerance * SmallPart) / radius, LeastArcCos);
+        var versHalf = Math.Max(1 - cosHalf, 1.2e-9);
+        return 2 * versHalf * (1 + (1 - versHalf));
+    }
+
     /// <summary>Gets how many lines the two round caps of a dash have together, or 0 for other caps.</summary>
-    public readonly double CapLineCount => _cap == LineCap.Round ? 2 * Math.PI / Math.Acos(_arcCos) : 0;
+    public readonly double CapLineCount => _cap == LineCap.Round ? GetCapLineCount(_arcCos) : 0;
+
+    internal static double GetCapLineCount(double arcCos) => 2 * Math.PI / Math.Acos(arcCos);
 
     /// <summary>Gets the square of a distance from a control point to an end that counts as nothing.</summary>
     public readonly double Shortest2 => _shortest2;

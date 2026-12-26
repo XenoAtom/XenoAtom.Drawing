@@ -62,7 +62,7 @@ internal struct CachedTiles
     /// <summary>Whether they are for a clip, and have a grid.</summary>
     public bool IsClip;
 
-    /// <summary>Whether the dash limit can change with the view. Until the tiles are made, this is true for every dashed stroke.</summary>
+    /// <summary>Whether the dash limit can change with the view. Until the tiles are made, this is true for a stroke that can reach it.</summary>
     public bool IsViewOnly;
 
     /// <summary>The size of the grid in tiles, from <see cref="Origin"/> on. Outside, there is nothing.</summary>
@@ -562,10 +562,9 @@ internal sealed partial class TileCache(TileBatch batch)
 
     private void SetDashView(ref CachedTiles tiles, in Stroke? stroke, Rect32 visible)
     {
-        if (stroke is { Dashes.IsEmpty: false })
+        if (stroke is { Dashes.IsEmpty: false } && _batch.TrySetDashView(tiles.Job, visible))
         {
             // Another draw of the same path can come before the batch runs. Only promise the visible part until then.
-            _batch.SetDashView(tiles.Job, visible);
             tiles.Region = visible;
             tiles.IsViewOnly = true;
         }
