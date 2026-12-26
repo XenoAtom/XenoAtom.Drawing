@@ -51,6 +51,7 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 - [ ] **`DrawGlyphs` with spans** of glyphs, positions and rotations, which the recorder copies. A text that is new in each frame, such as a counter or a label on a canvas, then needs no `GlyphRun`.
 - [ ] **Gaps for `text-decoration-skip-ink`:** where the ink of a run lies between two heights. This is the default for each underlined link.
 - [ ] **Vertical text:** shaping from top to bottom, and which characters stay upright. In the atlas, places are rounded along the line, so a run says where its line goes: upright glyphs in a vertical line have the same matrix as in a horizontal one.
+- [ ] **One paint for a whole `TextLayout`, and the outline of all its glyphs.** Both are a loop over the runs today, which must know the runs without glyphs, and the lines below and through the text.
 - [ ] **Text that zooms:** first a benchmark of a page that grows in each frame, with new images of the glyphs and with tiles. Only if neither is fast enough, a design.
 
 **Languages without spaces**
