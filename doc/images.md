@@ -219,7 +219,7 @@ The `VideoFormat` says what the numbers mean. Its default is usual video with 8 
 | `UsesUpperBits` | The samples are in the upper bits of the two bytes, as in P010 | `false` |
 | `Profile` | The primaries and the curve, such as `ColorProfile.FromCicp(9, 16)` for HDR | sRGB, as players show usual video |
 
-`BitmapFormat` tells which bitmap keeps the colors. Usual video fits into 8 bits of sRGB. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
+`BitmapFormat` tells which bitmap keeps the colors. Usual video fits into 8 bits of sRGB, and video with 8 bits in Display P3 into `Rgba8DisplayP3`. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
 
 **The planes can be larger than the picture.** Many decoders give 1920 × 1088 pixels for a picture of 1920 × 1080, with anything in the last rows. Tell the converter which area is visible:
 

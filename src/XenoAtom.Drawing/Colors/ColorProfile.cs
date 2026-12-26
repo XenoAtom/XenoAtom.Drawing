@@ -53,17 +53,26 @@ public sealed class ColorProfile
     public bool IsSrgb { get; }
 
     /// <summary>
-    /// Gets whether sRGB has the colors, except for small parts of the primaries of BT.601, and nothing is brighter than white. Then 8 bits of sRGB are enough
-    /// for an image with 8 bits.
+    /// Gets the format that keeps the colors of an image with 8 bits. <see cref="BitmapFormat.Rgba8Srgb"/> also counts if it lacks a small part of the
+    /// primaries, as for BT.601.
     /// </summary>
-    internal bool FitsSrgb
+    /// <param name="isGray">Whether the image is gray, so that the primaries do not matter.</param>
+    internal BitmapFormat GetFormatFor8Bits(bool isGray)
     {
-        get
+        // Tables can give any color, and curves such as PQ give more than white.
+        if (_curves.Length == 0 || Array.Exists(_curves, static curve => curve.Evaluate(1) >= 1.001))
         {
-            return _curves.Length > 0 && Array.TrueForAll(_curves, static curve => curve.Evaluate(1) < 1.001) && (ToSrgb is not { } matrix || Fits(matrix.Column0) && Fits(matrix.Column1) && Fits(matrix.Column2));
-
-            static bool Fits(ColorVector color) => Math.Min(Math.Min(color.X, color.Y), color.Z) > -0.07 && Math.Max(Math.Max(color.X, color.Y), color.Z) < 1.07;
+            return BitmapFormat.RgbaF16Linear;
         }
+        return isGray || ToSrgb is not { } matrix || Fits(matrix, 0.07) ? BitmapFormat.Rgba8Srgb
+            : Fits(ColorSpaceMatrix.DisplayP3ToSrgb.Invert() * matrix, 0.01) ? BitmapFormat.Rgba8DisplayP3
+            : BitmapFormat.RgbaF16Linear;
+
+        // All colors are between the primaries, so these are enough.
+        static bool Fits(ColorSpaceMatrix matrix, double tolerance) => IsInside(matrix.Column0, tolerance) && IsInside(matrix.Column1, tolerance) && IsInside(matrix.Column2, tolerance);
+
+        static bool IsInside(ColorVector color, double tolerance)
+            => Math.Min(Math.Min(color.X, color.Y), color.Z) > -tolerance && Math.Max(Math.Max(color.X, color.Y), color.Z) < 1 + tolerance;
     }
 
     /// <summary>Gets whether the profile is <see cref="DisplayP3"/>, except for how a file rounds it.</summary>

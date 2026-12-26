@@ -119,8 +119,10 @@ An animation has one more limit, `MaxAnimationPixels`, for the pixels of all its
 - `Rgba8DisplayP3` for photos in Display P3, as phones take them. It needs no more memory than sRGB, and the numbers of such a file stay as they are.
 - `RgbaF16Linear` for all other colors, such as those of Rec. 2020 and HDR. It needs twice the memory.
 
+`BitmapInfo.BitmapFormat` names the smallest format that keeps the colors of a file:
+
 ```csharp
-var options = new BitmapDecodeOptions { Format = BitmapFormat.Rgba8DisplayP3 };
+var options = new BitmapDecodeOptions { Format = BitmapInfo.Read("photo-p3.jpg").BitmapFormat };
 Bitmap wide = Bitmap.Load("photo-p3.jpg", options);
 ```
 

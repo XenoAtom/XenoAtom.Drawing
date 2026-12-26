@@ -183,8 +183,15 @@ public sealed class VideoConverterTests
             Assert.AreEqual(BitmapFormat.RgbaF16Linear, new VideoFormat { Profile = profile, BitDepth = 10 }.BitmapFormat, profile.Name);
         }
 
+        // The primaries of Display P3, also with the white of a cinema
+        foreach (var profile in new[] { ColorProfile.DisplayP3, ColorProfile.FromCicp(12, 1), ColorProfile.FromCicp(11, 1) })
+        {
+            Assert.AreEqual(BitmapFormat.Rgba8DisplayP3, new VideoFormat { Profile = profile }.BitmapFormat, profile.Name);
+            Assert.AreEqual(BitmapFormat.RgbaF16Linear, new VideoFormat { Profile = profile, BitDepth = 12 }.BitmapFormat, profile.Name);
+        }
+
         // More colors, or brighter ones
-        foreach (var profile in new[] { ColorProfile.DisplayP3, ColorProfile.FromCicp(9, 1), ColorProfile.FromCicp(11, 1), ColorProfile.FromCicp(1, 16), ColorProfile.FromCicp(9, 16), ColorProfile.FromCicp(9, 18) })
+        foreach (var profile in new[] { ColorProfile.FromCicp(9, 1), ColorProfile.FromCicp(1, 16), ColorProfile.FromCicp(12, 16), ColorProfile.FromCicp(9, 16), ColorProfile.FromCicp(9, 18) })
         {
             Assert.AreEqual(BitmapFormat.RgbaF16Linear, new VideoFormat { Profile = profile }.BitmapFormat, profile.Name);
         }

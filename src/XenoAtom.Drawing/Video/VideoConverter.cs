@@ -14,6 +14,10 @@ namespace XenoAtom.Drawing;
 /// The color differences between two samples are interpolated, and each pixel is converted with the formulas of ITU-T H.273. A color that the bitmap does not have
 /// is clipped. An alpha goes into bitmaps that have one.
 /// </para>
+/// <para>
+/// The bitmap can have any format. <see cref="VideoFormat.BitmapFormat"/> names the smallest one that keeps the colors: 8 bits of sRGB for usual video, 8 bits of
+/// Display P3 for video with 8 bits in its primaries, and half floats for all others.
+/// </para>
 /// <para>Keep the converter for all frames: it then allocates nothing for them. One thread at a time can use it.</para>
 /// </remarks>
 /// <example>
