@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Collections;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>
@@ -21,6 +23,9 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 public sealed class GlyphRun
 {
+    // How exact the outlines are cut for the gaps of a line, as a part of the size. Nobody sees a gap that is so much wider.
+    private const double InkTolerance = 1.0 / 1024;
+
     private readonly uint[] _glyphs;
     private readonly PointF64[] _positions;
     private readonly GlyphRotation[]? _rotations;
@@ -140,6 +145,7 @@ public sealed class GlyphRun
         // A part without a turned glyph is like a run that never had one, so a renderer draws it in the same way.
         _rotations = run._rotations is { } rotations && rotations.AsSpan(_start, count).ContainsAnyExcept(default(GlyphRotation)) ? rotations : null;
         Text = run.Text;
+        IsVertical = run.IsVertical;
         _clusters = run._clusters;
     }
 
@@ -181,6 +187,12 @@ public sealed class GlyphRun
     /// </remarks>
     public ReadOnlySpan<TextRange> Clusters => _clusters is null ? [] : _clusters.AsSpan(_start, Count);
 
+    /// <summary>
+    /// Gets whether the line goes down, with upright glyphs below each other. The places say where they are, in both cases. But a renderer moves the glyphs of
+    /// small text to whole pixels across the line and to parts of a pixel along it, because there the distances matter.
+    /// </summary>
+    public bool IsVertical { get; init; }
+
     // The one test that a renderer needs for a run whose glyphs are not turned.
     internal bool HasRotations => _rotations is not null;
 
@@ -217,6 +229,77 @@ public sealed class GlyphRun
         return new(cos, sin, 0 - sin, cos, position.X, position.Y);
     }
 
+    /// <summary>Finds where the ink of the glyphs lies between two heights, such as for an underline with gaps around the descenders.</summary>
+    /// <remarks>
+    /// <para>
+    /// Each glyph gives one part, from its ink on the left to its ink on the right, so a line does not go on inside of a letter such as g. A glyph that has
+    /// colors of its own counts with its <see cref="GlyphSource.GetBounds"/>. Parts that touch each other are joined. How much room a line leaves
+    /// beside them is up to the caller.
+    /// </para>
+    /// <para>In a vertical run (<see cref="IsVertical"/>), the two heights are places from left to right, and the parts go from top to bottom.</para>
+    /// <para>This reads the outlines again in each call. Call it when a line of text is made, and not for each frame.</para>
+    /// </remarks>
+    /// <param name="top">The upper edge of the line, in the unit of the positions. It can be infinite.</param>
+    /// <param name="bottom">The lower edge. If it is not below the upper one, there are no parts.</param>
+    /// <param name="destination">Where the parts are written, from left to right. If it is too short, it gets the first ones.</param>
+    /// <returns>
+    /// The number of parts. It is larger than the length of <paramref name="destination"/> when that is too short: call the method again with a longer one.
+    /// </returns>
+    public int GetInk(double top, double bottom, Span<(double Start, double End)> destination)
+    {
+        if (!(top < bottom) || Size == 0)
+        {
+            return 0;
+        }
+
+        // A vertical line becomes a horizontal one, if x and y change their places.
+        var toLine = IsVertical ? new Matrix3x2F64(0, 1, 1, 0, 0, 0) : Matrix3x2F64.Identity;
+        var parts = new UnsafeList<(double Start, double End)>();
+        var outline = new PathBuilder();
+        for (var i = 0; i < Count; i++)
+        {
+            var transform = GetGlyphTransform(i) * toLine;
+            var bounds = Source.GetBounds(Glyphs[i]);
+            if (!transform.IsFinite || bounds.IsEmpty)
+            {
+                continue;
+            }
+            bounds = transform.TransformBounds(bounds);
+            if (!(bounds.Top < bottom && bounds.Bottom > top))
+            {
+                continue;
+            }
+            var ink = new InkFinder(top, bottom) { Start = bounds.Left, End = bounds.Right };
+            if (Source.GetKind(Glyphs[i]) == GlyphKind.Outline && Source.TryGetOutline(Glyphs[i], outline.Clear()))
+            {
+                (ink.Start, ink.End) = (double.PositiveInfinity, double.NegativeInfinity);
+                PathFlattener.Flatten(outline, transform, Math.Max(Size * InkTolerance, double.Epsilon), new(double.NegativeInfinity, top, double.PositiveInfinity, bottom), ref ink);
+            }
+            if (ink.Start < ink.End)
+            {
+                parts.Add((ink.Start, ink.End));
+            }
+        }
+
+        // Glyphs can be in any order, and marks stand over other glyphs.
+        parts.AsSpan().Sort(static (left, right) => left.Start.CompareTo(right.Start));
+        var count = 0;
+        for (var i = 0; i < parts.Count;)
+        {
+            var (start, end) = parts[i++];
+            while (i < parts.Count && parts[i].Start <= end)
+            {
+                end = Math.Max(end, parts[i++].End);
+            }
+            if (count < destination.Length)
+            {
+                destination[count] = (start, end);
+            }
+            count++;
+        }
+        return count;
+    }
+
     private Extent FindExtent()
     {
         if (Size == 0)
@@ -245,6 +328,44 @@ public sealed class GlyphRun
             }
         }
         return new(bounds, reach);
+    }
+
+    // Takes the lines of an outline, and finds how far those between two heights go to the left and to the right.
+    private struct InkFinder(double top, double bottom) : ILineSink
+    {
+        private PointF64 _first;
+        private PointF64 _last;
+
+        public double Start;
+        public double End;
+
+        public void BeginContour(PointF64 start) => _first = _last = start;
+
+        public void AddLines(scoped ReadOnlySpan<PointF64> points)
+        {
+            foreach (var point in points)
+            {
+                Add(_last, point);
+                _last = point;
+            }
+        }
+
+        public void EndContour(bool isClosed) => Add(_last, _first); // A contour that is filled is closed.
+
+        private void Add(PointF64 from, PointF64 to)
+        {
+            var (upper, lower) = from.Y <= to.Y ? (from, to) : (to, from);
+            if (upper.Y >= bottom || lower.Y <= top)
+            {
+                return; // Also one that only touches an edge.
+            }
+            var first = upper.Y < top ? GetX(top) : upper.X;
+            var last = lower.Y > bottom ? GetX(bottom) : lower.X;
+            Start = Math.Min(Start, Math.Min(first, last));
+            End = Math.Max(End, Math.Max(first, last));
+
+            double GetX(double y) => upper.X + (lower.X - upper.X) * ((y - upper.Y) / (lower.Y - upper.Y));
+        }
     }
 
     private sealed class Extent(RectF64 bounds, double reachOfGlyphs)

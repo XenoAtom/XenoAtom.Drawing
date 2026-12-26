@@ -556,6 +556,201 @@ public sealed class GlyphTests
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.AddGlyphs(null!));
     }
 
+    /// <summary>The contours of a TrueType font go the other way than those of a CFF font. With a rectangle over them, one of the two would get holes.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AddGlyphs_GoesClockwise(bool isClockwise)
+    {
+        // A box with a hole, and a curve beside it that is open. The second letter is the first one backwards.
+        const string Clockwise = "M 0 -8 L 6 -8 L 6 0 L 0 0 Z M 2 -6 L 2 -2 L 4 -2 L 4 -6 Z M 7 0 Q 7 -8 10 -8 C 13 -8 15 -4 15 0";
+        const string Backwards = "M 0 0 L 6 0 L 6 -8 L 0 -8 Z M 4 -6 L 4 -2 L 2 -2 L 2 -6 Z M 15 0 C 15 -4 13 -8 10 -8 Q 7 -8 7 0";
+        var font = new IconFont(GeometryPath.Parse(isClockwise ? Clockwise : Backwards));
+        var builder = new PathBuilder().AddRect(new(0, 0, 1, 1)).MoveTo(new(50, 50)).AddGlyphs(new(font, 1, [0, 0], [new(10, 20), new(30, 20)]));
+        Assert.AreEqual(new PointF64(45, 20), builder.CurrentPoint);
+        var path = builder.Build();
+        var expected = new PathBuilder().AddRect(new(0, 0, 1, 1));
+        foreach (var x in new[] { 10, 30 })
+        {
+            expected.AddPath(GeometryPath.Parse(Clockwise), Matrix3x2F64.CreateTranslation(x, 20));
+        }
+        CollectionAssert.AreEqual(expected.Build().Verbs.ToArray(), path.Verbs.ToArray());
+        CollectionAssert.AreEqual(expected.Build().Points.ToArray(), path.Points.ToArray());
+
+        // A line through the letters: they stay full, the hole is only filled where the line is, and what is around stays empty.
+        path = builder.AddRect(new(5, 15, 50, 17)).Build();
+        foreach (var x in new[] { 0.0, 20 })
+        {
+            Assert.IsTrue(path.Contains(new(11 + x, 16)));
+            Assert.IsTrue(path.Contains(new(11 + x, 19)));
+            Assert.IsTrue(path.Contains(new(13 + x, 16)));
+            Assert.IsFalse(path.Contains(new(13 + x, 14.5)));
+            Assert.IsTrue(path.Contains(new(20 + x, 16)));
+            Assert.IsTrue(path.Contains(new(20 + x, 13)));
+            Assert.IsFalse(path.Contains(new(16.5 + x, 13)));
+        }
+    }
+
+    [TestMethod]
+    public void Ink_IsBetweenTwoHeights()
+    {
+        var font = CreateFont()
+            .Add(4, GeometryPath.Parse("M 0 0 L 1000 0 L 500 1000 Z")) // A triangle that points up
+            .Add(5, GeometryPath.Parse("M 100 600 L 100 -200 L 200 -200 L 200 500 L 700 500 L 700 -200 L 800 -200 L 800 600 Z")) // Two legs
+            .Add(6, new PathBuilder().AddEllipse(new(0, 0, 1000, 1000)).Build())
+            .Add(Painted, new byte[4], new(1, 1), new(100, 0, 700, 600))
+            .Add(7, GeometryPath.Parse("M 0 0 L 300 0 L 300 300 L 0 300 Z M 600 0 L 900 0 L 900 300 L 600 300 Z"));
+
+        // The triangle is cut at the lower edge of the line, where it is wider.
+        AssertInk(font, [4], [new(200, 50)], 10, 30, (200 + 10, 200 + 90));
+        AssertInk(font, [4], [new(200, 50)], -1000, 0, (200 + 25, 200 + 75));
+        AssertInk(font, [4], [new(200, 50)], double.NegativeInfinity, double.PositiveInfinity, (200, 300));
+
+        // One part for each glyph, so there is no piece of a line between two legs. The widest place of a curve is found too.
+        AssertInk(font, [5], [new(0, 0)], 5, 10, (10, 80));
+        AssertInk(font, [7], [new(0, 0)], -10, 10, (0, 90));
+        AssertInk(font, [6], [new(0, 100)], 40, 60, (0, 100));
+        AssertInk(font, [6], [new(0, 100)], 80, 200, (50 - 40, 50 + 40));
+
+        // Ink that only touches an edge of the line is not in it.
+        AssertInk(font, [Square], [new(0, 0)], 0, 10);
+        AssertInk(font, [Square], [new(0, 0)], -70, -60);
+        AssertInk(font, [Square], [new(0, 0)], -1, 10, (10, 70));
+
+        // The order of the glyphs does not matter. Parts that touch or overlap are one.
+        AssertInk(font, [Square, Square, Square, Square, Square], [new(200, 0), new(0, 0), new(60, 0), new(400, 0), new(210, 0)], -5, 5, (10, 130), (210, 280), (410, 470));
+
+        // What has colors counts with its bounds. Nothing comes from an empty glyph, or from a place that is not finite.
+        var painting = font.GetBounds(Painted) * 100;
+        AssertInk(font, [Painted], [new(5, 0)], -5, 5, (5 + painting.Left, 5 + painting.Right));
+        AssertInk(font, [0, Square, Square], [new(5, 0), new(double.NaN, 0), new(0, double.PositiveInfinity)], -5, 5);
+
+        // No height, and heights that are no numbers
+        foreach (var (top, bottom) in new[] { (-5.0, -5.0), (5, -5), (double.NaN, 0), (0, double.NaN) })
+        {
+            AssertInk(font, [Square], [new(0, 0)], top, bottom);
+        }
+        Assert.AreEqual(0, new GlyphRun(font, 0, [Square], [new(0, 0)]).GetInk(-1, 1, new (double, double)[1]));
+
+        // A destination that is too short gets the first ones.
+        var run = new GlyphRun(font, 100, [Square, Square], [new(200, 0), new(0, 0)]);
+        Assert.AreEqual(2, run.GetInk(-5, 5, []));
+        var one = new (double Start, double End)[1];
+        Assert.AreEqual(2, run.GetInk(-5, 5, one));
+        Assert.AreEqual(10, one[0].Start, 1e-9);
+
+        static void AssertInk(GlyphSource font, uint[] glyphs, PointF64[] positions, double top, double bottom, params (double Start, double End)[] expected)
+        {
+            var run = new GlyphRun(font, 100, glyphs, positions);
+            var parts = new (double Start, double End)[8];
+            Assert.AreEqual(expected.Length, run.GetInk(top, bottom, parts));
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Assert.AreEqual(expected[i].Start, parts[i].Start, 0.1);
+                Assert.AreEqual(expected[i].End, parts[i].End, 0.1);
+            }
+
+            // The same line from top to bottom: x and y of the places change, and the line is over the left edges of the squares.
+            if (glyphs.All(static glyph => glyph == Square))
+            {
+                var vertical = new GlyphRun(font, 100, glyphs, [.. positions.Select(static place => new PointF64(place.Y, place.X))]) { IsVertical = true };
+                var bounds = font.GetBounds(Square) * 100;
+                var count = vertical.GetInk(bounds.Left - 1, bounds.Left + 1, parts);
+                var finite = positions.Where(static place => place.IsFinite && place.Y == 0).ToArray();
+                Assert.AreEqual(finite.Length > 0, count > 0);
+                if (count > 0)
+                {
+                    Assert.AreEqual(finite.Min(static place => place.X) + bounds.Top, parts[0].Start, 1e-9);
+                    Assert.AreEqual(finite.Max(static place => place.X) + bounds.Bottom, parts[count - 1].End, 1e-9);
+                }
+            }
+        }
+    }
+
+    /// <summary>The reference takes many points on the outline of each glyph.</summary>
+    [TestMethod]
+    public void Ink_OfRandomOutlines_IsTheOneOfTheirPoints()
+    {
+        var random = new Random(20261226);
+        var found = 0;
+        for (var round = 0; round < 300; round++)
+        {
+            var builder = new PathBuilder();
+            for (var contour = random.Next(1, 4); contour > 0; contour--)
+            {
+                builder.MoveTo(RandomPoint());
+                for (var i = random.Next(1, 6); i > 0; i--)
+                {
+                    _ = random.Next(3) switch
+                    {
+                        0 => builder.LineTo(RandomPoint()),
+                        1 => builder.QuadraticTo(RandomPoint(), RandomPoint()),
+                        _ => builder.CubicTo(RandomPoint(), RandomPoint(), RandomPoint()),
+                    };
+                }
+                _ = random.Next(2) == 0 ? builder.Close() : builder;
+            }
+            var outline = builder.Build();
+            var run = new GlyphRun(new IconFont(outline), 50, [0], [new(random.Next(100), random.Next(100))], [new(random.Next(3) * random.NextDouble())])
+            {
+                IsVertical = random.Next(2) == 0,
+            };
+            var bounds = run.Bounds;
+            var (from, to) = run.IsVertical ? (bounds.Left, bounds.Right) : (bounds.Top, bounds.Bottom);
+            var heights = new[] { random.NextDouble(), random.NextDouble() }.Order().Select(part => from + part * (to - from)).ToArray();
+
+            var collector = new LineCollector([]);
+            PathFlattener.Flatten(outline, run.GetGlyphTransform(0), 0.001, ref collector);
+            var (start, end) = (double.PositiveInfinity, double.NegativeInfinity);
+            foreach (var (first, last) in collector.Lines)
+            {
+                var steps = Math.Ceiling((last - first).Length * 100);
+                for (var i = 0; i <= steps; i++)
+                {
+                    var point = first + (last - first) * (i / Math.Max(steps, 1));
+                    var (along, across) = run.IsVertical ? (point.Y, point.X) : (point.X, point.Y);
+                    if (across > heights[0] && across < heights[1])
+                    {
+                        (start, end) = (Math.Min(start, along), Math.Max(end, along));
+                    }
+                }
+            }
+            var parts = new (double Start, double End)[2];
+            var count = run.GetInk(heights[0], heights[1], parts);
+            if (end - start > 1 && heights[1] - heights[0] > 1)
+            {
+                Assert.AreEqual(1, count, $"Round {round}");
+                Assert.AreEqual(start, parts[0].Start, 0.4, $"Round {round}");
+                Assert.AreEqual(end, parts[0].End, 0.4, $"Round {round}");
+                found++;
+            }
+        }
+        Assert.IsGreaterThan(200, found);
+
+        PointF64 RandomPoint() => new(random.NextDouble() - 0.5, random.NextDouble() - 0.5);
+    }
+
+    private struct LineCollector(List<(PointF64 From, PointF64 To)> lines) : ILineSink
+    {
+        private PointF64 _first;
+        private PointF64 _last;
+
+        public List<(PointF64 From, PointF64 To)> Lines { get; } = lines;
+
+        public void BeginContour(PointF64 start) => _first = _last = start;
+
+        public void AddLines(scoped ReadOnlySpan<PointF64> points)
+        {
+            foreach (var point in points)
+            {
+                Lines.Add((_last, point));
+                _last = point;
+            }
+        }
+
+        public void EndContour(bool isClosed) => Lines.Add((_last, _first));
+    }
+
     private sealed class IconFont(params GeometryPath[] icons) : GlyphSource
     {
         public override GlyphKind GetKind(uint glyph) => glyph < icons.Length ? GlyphKind.Outline : GlyphKind.Empty;

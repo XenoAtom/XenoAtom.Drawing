@@ -288,6 +288,10 @@ public sealed class PathBuilder : ILineSink
     }
 
     /// <summary>Adds the outlines of glyphs at their places, such as for a clip by a text. Fill them with <see cref="FillRule.NonZero"/>.</summary>
+    /// <remarks>
+    /// The letters go clockwise like <see cref="AddRect"/>, whatever the font has, and their holes the other way. So a rectangle over them, such as a line
+    /// through the text, makes no hole.
+    /// </remarks>
     /// <param name="glyphs">The glyphs. One without an outline, such as a space or a bitmap, adds nothing, and no glyph does if the size is 0.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
     public PathBuilder AddGlyphs(GlyphRun glyphs)
@@ -298,6 +302,8 @@ public sealed class PathBuilder : ILineSink
             return this; // A stroke with round caps would draw a dot for a contour that is one point
         }
         var numbers = glyphs.Glyphs;
+        var isMoveReplaced = EndsWithMove;
+        var (firstVerb, firstPoint) = (_verbs.Count - (isMoveReplaced ? 1 : 0), _points.Count - (isMoveReplaced ? 1 : 0));
         for (var i = 0; i < numbers.Length; i++)
         {
             // The first point of the glyph takes the place of a move at the end.
@@ -309,7 +315,52 @@ public sealed class PathBuilder : ILineSink
                 transform.Transform(points, points);
             }
         }
+        MakeClockwise(firstVerb, firstPoint);
         return this;
+    }
+
+    // The contours of a TrueType font go the other way than those of a CFF font. All glyphs of a run have one font, so they are turned around together.
+    private void MakeClockwise(int firstVerb, int firstPoint)
+    {
+        var verbs = _verbs.AsSpan()[firstVerb..];
+        var points = _points.AsSpan()[firstPoint..];
+        if (verbs.IsEmpty || verbs[0] != PathVerb.Move)
+        {
+            return; // A source that went on with the contour that was here does not follow the rules.
+        }
+        var area = 0.0;
+        for (int i = 0, start = 0, end; i < verbs.Length; start = end)
+        {
+            i = FindContourEnd(verbs, i, start, out end);
+            var last = points[end - 1];
+            foreach (var point in points[start..end])
+            {
+                area += (last.X - points[start].X) * (point.Y - points[start].Y) - (point.X - points[start].X) * (last.Y - points[start].Y);
+                last = point;
+            }
+        }
+        if (!(area < 0))
+        {
+            return;
+        }
+        for (int i = 0, start = 0, end; i < verbs.Length; start = end)
+        {
+            var move = i;
+            i = FindContourEnd(verbs, i, start, out end);
+            points[start..end].Reverse();
+            verbs[(move + 1)..(verbs[i - 1] == PathVerb.Close ? i - 1 : i)].Reverse();
+        }
+
+        static int FindContourEnd(ReadOnlySpan<PathVerb> verbs, int move, int start, out int end)
+        {
+            var next = move + 1;
+            end = start + 1;
+            while (next < verbs.Length && verbs[next] != PathVerb.Move)
+            {
+                end += PathData.GetPointCount(verbs[next++]);
+            }
+            return next;
+        }
     }
 
     void ILineSink.BeginContour(PointF64 start) => MoveTo(start);

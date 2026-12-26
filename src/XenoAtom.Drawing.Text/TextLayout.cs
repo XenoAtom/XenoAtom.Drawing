@@ -147,6 +147,29 @@ public sealed class TextLayout
         }
     }
 
+    /// <summary>Adds the outlines of all glyphs and the lines below and through the text to a path, such as for a stroke or a clip.</summary>
+    /// <remarks>
+    /// Fill the path with <see cref="FillRule.NonZero"/>. The points are in the space of the layout. Emoji and other bitmaps have no outline, and inline boxes are
+    /// not in it.
+    /// </remarks>
+    /// <param name="builder">Gets the outlines. What is in it already stays.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
+    public void AddOutline(PathBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        foreach (ref readonly var run in Runs)
+        {
+            if (run.Glyphs is { } glyphs)
+            {
+                builder.AddGlyphs(glyphs);
+            }
+        }
+        foreach (ref readonly var line in Decorations)
+        {
+            builder.AddRect(line.Bounds);
+        }
+    }
+
     /// <summary>Finds what is at a point.</summary>
     /// <param name="point">The point. Outside of the text, the nearest line and the nearest character in it are taken.</param>
     /// <returns>The place for a caret, and the character.</returns>

@@ -363,6 +363,35 @@ public sealed class TextLayoutTests
     }
 
     [TestMethod]
+    public void AddOutline_HasAllGlyphsAndLines()
+    {
+        using var builder = new TextLayoutBuilder(s_fonts);
+        var struck = s_latin with { Decorations = TextDecorations.Underline | TextDecorations.Strikethrough };
+        var layout = builder.Append("gHj ", struck).Append(Shalom + "\nabc", s_latin).Build();
+        var path = new PathBuilder().AddRect(new(500, 500, 501, 501));
+        layout.AddOutline(path);
+        var outline = path.Build();
+        Assert.IsTrue(outline.Contains(new PointF64(500.5, 500.5)), "What was there stays.");
+
+        // The outline of each run on its own, or a line: something is inside of the path if it is inside of one of them. So the lines make no holes.
+        var parts = layout.Runs.ToArray().Where(static run => run.Glyphs is not null).Select(static run => new PathBuilder().AddGlyphs(run.Glyphs!).Build()).ToArray();
+        var random = new Random(4);
+        var (inside, both) = (0, 0);
+        for (var i = 0; i < 20_000; i++)
+        {
+            var point = new PointF64(random.NextDouble() * layout.Width, random.NextDouble() * layout.Height);
+            var isInGlyph = parts.Any(part => part.Contains(point));
+            var isInLine = layout.Decorations.ToArray().Any(line => line.Bounds.Contains(point));
+            Assert.AreEqual(isInGlyph || isInLine, outline.Contains(point), $"{point}");
+            inside += isInGlyph ? 1 : 0;
+            both += isInGlyph && isInLine ? 1 : 0;
+        }
+        Assert.IsGreaterThan(1000, inside);
+        Assert.IsGreaterThan(50, both);
+        Assert.ThrowsExactly<ArgumentNullException>(() => layout.AddOutline(null!));
+    }
+
+    [TestMethod]
     public void Text_OfTheSizeZero_HasNoWidth()
     {
         // With a tab, a mark, a soft hyphen and another font, in a room without a width.
