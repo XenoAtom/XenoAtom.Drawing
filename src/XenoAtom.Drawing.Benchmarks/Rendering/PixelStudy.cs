@@ -41,7 +41,7 @@ internal static class PixelStudy
         var canvas = new RecorderCanvas();
         scene.Load(canvas);
         var picture = (Picture)canvas.CreatePicture(c => scene.Draw(c, default));
-        var renderer = new BitmapRenderer();
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
         var size = new Size32(Scene.Width, Scene.Height);
         return (Measure(_ => renderer.Render(new BitmapSpan(pixels, size, s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear), picture, options)),
             Measure(i =>
