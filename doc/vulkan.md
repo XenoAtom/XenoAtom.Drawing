@@ -96,6 +96,7 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 | `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted | |
 
 - ***Converted*** means that the GPU cannot mix like this in the target. The picture is then drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. Text is gray there.
+- **Some GPUs, such as the GeForce RTX 4070, blend into a target with sRGB at half speed.** This is the price of mixing linear light. For a transparent shape over 3840 × 2160 pixels, it is about 0.1 ms instead of 0.05 ms. A format without sRGB and `BlendSpace.EncodedSrgb` avoid it, but colors are then mixed as in a browser.
 - **The alpha of the bitmap** is `Opaque` if the `Background` is, and otherwise `PremultipliedLinear`. The formats that are only for opaque pictures multiply the colors after they were encoded, and no `BitmapAlpha` says that.
 - A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
 - LCD text needs a device with `GraphicsFeatures.DualSourceBlend`.
