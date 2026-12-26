@@ -178,10 +178,12 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         return result;
     }
 
-    // A little more than needed, so that a layer can grow in the same texture. But a layer as large as the target cannot grow.
+    // A little more than needed, so that a layer can grow in the same texture. But a layer as large as the target cannot grow, and a very small one gets
+    // no texture that is too large to be taken again.
     private uint GetLength(int length, int maxLength)
     {
-        var step = Math.Max((int)BitOperations.RoundUpToPowerOf2((uint)length) / 8, 16);
+        var power = (int)BitOperations.RoundUpToPowerOf2((uint)length);
+        var step = Math.Min(power, Math.Max(power / 8, 16));
         return (uint)Math.Min((length + (long)step - 1) / step * step, length <= maxLength ? maxLength : Math.Max(length, _maxLength));
     }
 

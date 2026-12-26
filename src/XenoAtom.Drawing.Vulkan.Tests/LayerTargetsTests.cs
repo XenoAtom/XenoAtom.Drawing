@@ -20,6 +20,26 @@ public sealed class LayerTargetsTests
     }
 
     [TestMethod]
+    [DataRow(1, 1)]
+    [DataRow(1, 1000)]
+    public void SmallLayerPages_ReuseTheirRoundedTextures(int width, int height)
+    {
+        var size = new Size32(1920, 1080);
+        var plan = new LayerPlan();
+        using var targets = new LayerTargets(GpuTarget.Device);
+        for (var i = 0; i < 3; i++)
+        {
+            targets.BeginFrame();
+            plan.Begin(size);
+            Assert.IsTrue(plan.TryBeginLayer(new(width, height), 0, false, out _, out _));
+            plan.EndLayer(1);
+            plan.Complete(2);
+            Assert.IsTrue(targets.TryTakeAll(plan, size));
+            Assert.AreEqual(1, targets.Count);
+        }
+    }
+
+    [TestMethod]
     public void TargetsWithTheSameSize_ShareADepth()
     {
         // As pages do, each one clears it. It lives as long as one of them.
