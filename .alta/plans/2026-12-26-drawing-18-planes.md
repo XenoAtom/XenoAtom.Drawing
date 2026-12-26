@@ -1,6 +1,6 @@
 ---
 title: "Drawing 18: planes in space"
-status: ready
+status: in-progress
 created: 2026-12-26
 summary: Flat pictures with perspective, as in CSS transforms - turned cards, carousels, planes that are sorted by depth and cut each other. With a GPU and without.
 ---
@@ -47,9 +47,29 @@ So clips, blend modes and smooth edges work as they are. Only the paint is new, 
 
 **Limits:** 256 planes are cut in one space. If there are more, they are only sorted, and `RenderResult` says so.
 
+## Numbers
+
+`Matrix4x4F64`, Apple M4 Pro (ARM64, .NET 11.0.100), nanoseconds per value over 1000 values (undisturbed: 0.4 other cores, 0.2 % GPU):
+
+| Operation | `Matrix4x4F64` (`double`) | `Matrix4x4` (`float`) |
+| :--- | ---: | ---: |
+| Multiply | 4.48 ns | 2.73 ns |
+| Invert (power-of-two row equilibration + `perm(\|A\|)` check + exponent-separated fallback) | 24.15 ns | 7.61 ns |
+| Transform `PointF64` to `(X, Y, Z, W)` | 0.98 ns | — |
+
+Machine code instructions (body only, excluding frame saves/restores; ARM64 from RyuJIT `FullOpts`, x64 from `ilc` NativeAOT 11.0 for Linux and Windows):
+
+| Operation | ARM64 | x64 AVX2 | x64 AVX-512 | x64 without AVX |
+| :--- | ---: | ---: | ---: | ---: |
+| `Multiply4x4` | 88 (0 stack, 0 calls) | 92–94 (0 stack, 0 calls) | 92 (0 stack, 0 calls) | 130 (4 stack, 0 calls) |
+| `TransformPoint4x4` | 19–20 (0 stack, 0 calls) | 19–21 (0 stack, 0 calls) | 19–21 (0 stack, 0 calls) | 25–27 (0 stack, 0 calls) |
+| `IsIdentity4x4` | 27 (0 stack, 0 calls) | 25 (0 stack, 0 calls) | 23 (0 stack, 0 calls) | 31 (0 stack, 0 calls) |
+| `IsFinite4x4` | 24 (0 stack, 0 calls) | 29 (0 stack, 0 calls) | 28 (0 stack, 0 calls) | 29 (0 stack, 0 calls) |
+| `Equality4x4` | 29 (0 stack, 0 calls) | 27 (0 stack, 0 calls) | 28 (0 stack, 0 calls) | 35 (0 stack, 0 calls) |
+
 ## Steps
 
-- [ ] `Matrix4x4F64`, with the machine code and benchmarks as for the other values.
+- [x] `Matrix4x4F64`, with the machine code and benchmarks as for the other values.
 - [ ] The exact reference: a ray for each of 16 × 16 samples of a pixel against all planes, in `double`.
 - [ ] One plane, with a GPU: cut, page, paint. The derivatives come from the formula and not from neighbors, so parts of a frame give the same pixels.
 - [ ] The space: cut and sort. Planes in the same place keep their order. Random and degenerate planes never hang.

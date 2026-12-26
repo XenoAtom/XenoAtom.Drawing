@@ -28,6 +28,7 @@ public class EqualityTests
             CheckSame(new RoundedRectF64(new RectF64(0, 1, 2, 3), Math.Abs(number)));
             CheckSame(new Matrix3x2F64(1, number, 3, 4, 5, 6));
             CheckSame(new Matrix3x2F32(1, other, 3, 4, 5, 6));
+            CheckSame(new Matrix4x4F64(1, number, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16));
             CheckSame(Color.FromLinear(other, 0.25f, 0.5f, 1));
         }
         CheckSame(new Point32(1, 2));

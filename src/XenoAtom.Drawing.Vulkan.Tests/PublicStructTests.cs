@@ -242,6 +242,7 @@ public sealed class PublicStructTests
             new InsetsF64(1, 2, 3, 4),
             new Matrix3x2F32(1, 2, 3, 4, 5, 6),
             matrix,
+            new Matrix4x4F64(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16),
             new Point32(1, 2),
             new PointF32(1, 2),
             new PointF64(1, 2),
