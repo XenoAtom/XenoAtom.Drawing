@@ -8,6 +8,7 @@ using XenoAtom.Drawing.Codecs.Gif;
 using XenoAtom.Drawing.Codecs.Ico;
 using XenoAtom.Drawing.Codecs.Jpeg;
 using XenoAtom.Drawing.Codecs.Png;
+using XenoAtom.Drawing.Codecs.WebP;
 
 namespace XenoAtom.Drawing;
 
@@ -17,13 +18,16 @@ public static class BitmapCodecs
     /// <summary>The number of bytes from which a codec has to know its files.</summary>
     internal const int HeaderLength = 64;
 
-    private static ImmutableArray<IBitmapCodec> s_all = [PngCodec.Instance, JpegCodec.Instance, GifCodec.Instance, BmpCodec.Instance, IcoCodec.Instance];
+    private static ImmutableArray<IBitmapCodec> s_all = [PngCodec.Instance, JpegCodec.Instance, WebPCodec.Instance, GifCodec.Instance, BmpCodec.Instance, IcoCodec.Instance];
 
     /// <summary>Gets the codec for PNG.</summary>
     public static IBitmapCodec Png => PngCodec.Instance;
 
     /// <summary>Gets the codec for JPEG.</summary>
     public static IBitmapCodec Jpeg => JpegCodec.Instance;
+
+    /// <summary>Gets the codec for WebP, which only reads.</summary>
+    public static IBitmapCodec WebP => WebPCodec.Instance;
 
     /// <summary>Gets the codec for GIF, which only reads.</summary>
     public static IBitmapCodec Gif => GifCodec.Instance;

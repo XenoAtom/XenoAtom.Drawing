@@ -26,6 +26,7 @@ internal abstract class Animation : IDisposable
     private readonly BitmapOrientation _orientation;
     private readonly ColorProfile _profile;
     private UnsafeList<AnimationFrame> _frames = new();
+    private long _framePixelCount; // Of all frames that were found
     private UnsafeList<AnimationTarget> _targets = new();
     private byte[] _image = [];
 
@@ -36,13 +37,18 @@ internal abstract class Animation : IDisposable
     private int _current = -1;
     private bool _isDrawn;
 
-    /// <summary>Prepares the frames of a file whose size was checked.</summary>
+    /// <summary>Prepares the frames of a file whose size is in the limits of the options.</summary>
     /// <param name="size">The size of all frames, before they are turned.</param>
     /// <param name="orientation">How to turn them.</param>
     /// <param name="profile">What their colors mean. It is supported.</param>
     /// <param name="options">The limits, and whether a frame can be incomplete.</param>
+    /// <exception cref="BitmapDecodeException">The image has more bytes than an array. Its bitmap can have fewer for each pixel.</exception>
     protected Animation(Size32 size, BitmapOrientation orientation, ColorProfile profile, BitmapDecodeOptions options)
     {
+        if ((long)size.Width * size.Height * BytesPerPixel > Array.MaxLength)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {size.Width} × {size.Height} pixels, too many for an animation.");
+        }
         Size = size;
         Options = options;
         _orientation = orientation;
@@ -113,13 +119,18 @@ internal abstract class Animation : IDisposable
     }
 
     /// <summary>Adds a frame that was found.</summary>
-    /// <exception cref="BitmapDecodeException">There are more frames than the memory allows.</exception>
+    /// <exception cref="BitmapDecodeException">There are more frames than the memory allows, or they have too many pixels together.</exception>
     protected void AddFrame(AnimationFrame frame)
     {
         var index = _frames.Count;
         if ((index + 1L) * Unsafe.SizeOf<AnimationFrame>() > Options.MaxMemory)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {index:N0} frames. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows no more."));
+        }
+        _framePixelCount += (long)frame.Area.Width * frame.Area.Height;
+        if (_framePixelCount > Options.MaxAnimationPixels)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The first {index + 1:N0} frames have {_framePixelCount:N0} pixels together. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxAnimationPixels)} allows {Options.MaxAnimationPixels:N0}."));
         }
 
         // All is transparent before the first frame, and after one that began with nothing and leaves nothing.

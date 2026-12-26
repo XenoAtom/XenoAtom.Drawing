@@ -35,6 +35,18 @@ internal sealed class ToneCurve
         return Math.Pow(Math.Max(power - c1, 0) / (c2 - c3 * power), 1 / m1) * 10000 / 203;
     });
 
+    /// <summary>
+    /// Gets the curve of hybrid log-gamma, as CSS Color HDR has it. White is at 0.75. The brightest light is 3.77 times as strong, and nothing is
+    /// changed for the brightness of a display.
+    /// </summary>
+    public static ToneCurve HybridLogGamma { get; } = new(static value =>
+    {
+        const double a = 0.17883277;
+        const double b = 0.28466892;
+        const double c = 0.55991073;
+        return (value <= 0.5 ? value * value / 3 : (Math.Exp((value - c) / a) + b) / 12) * 3.7743;
+    });
+
     /// <summary>Gets the linear light of all values with 8 bits.</summary>
     public ReadOnlySpan<float> Table8 => _table8 ??= CreateTable(256);
 

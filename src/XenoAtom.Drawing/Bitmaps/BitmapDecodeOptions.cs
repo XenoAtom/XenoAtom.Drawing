@@ -116,6 +116,25 @@ public sealed class BitmapDecodeOptions
     } = 512L << 20;
 
     /// <summary>
+    /// Gets the largest number of pixels that all frames of an animation have together. A frame that is only a part of the image counts with this part.
+    /// </summary>
+    /// <value>The default is 17,179,869,184, or 2 to the power of 34. These are more than 8,000 whole frames in full HD.</value>
+    /// <remarks>
+    /// This bounds the time, because a frame can need all frames before it. A file is refused when the first frame above the limit is found, before
+    /// its pixels are decoded.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
+    public long MaxAnimationPixels
+    {
+        get;
+        init
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+            field = value;
+        }
+    } = 1L << 34;
+
+    /// <summary>
     /// Makes the bitmap that these options want of pixels with 8 bits for each color: turns it upright, and converts its colors. A codec can use
     /// it as its last step.
     /// </summary>
@@ -164,7 +183,7 @@ public sealed class BitmapDecodeOptions
         var rowLength = size.Width * layout.Channels;
         BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels), strideName);
 
-        var profile = GetProfile(info.Profile, info.IsGray);
+        var profile = GetProfile(info.Profile, info.IsGray ? ColorModel.Gray : ColorModel.Rgb);
         using var writer = new RowWriter(size, layout, IgnoreOrientation ? BitmapOrientation.Normal : info.Orientation, Format, profile);
         for (var y = 0; y < size.Height; y++)
         {
@@ -184,13 +203,14 @@ public sealed class BitmapDecodeOptions
         MaxWidth = MaxWidth,
         MaxHeight = MaxHeight,
         MaxMemory = MaxMemory,
+        MaxAnimationPixels = MaxAnimationPixels,
     };
 
     /// <summary>Gets the profile with which to convert an image: its own, or sRGB if that one is not supported and this does not matter.</summary>
     /// <exception cref="BitmapDecodeException">The profile is not supported, and this matters.</exception>
-    internal ColorProfile GetProfile(ColorProfile profile, bool isGray)
+    internal ColorProfile GetProfile(ColorProfile profile, ColorModel image)
     {
-        profile = profile.ForImage(isGray);
+        profile = profile.ForImage(image);
         if (profile.IsSupported)
         {
             return profile;

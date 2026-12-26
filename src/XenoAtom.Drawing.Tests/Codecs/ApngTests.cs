@@ -164,6 +164,10 @@ public sealed class ApngTests
     }
 
     [TestMethod]
+    public void LargerImages_AreRefused()
+        => AnimationAssert.LargerImagesAreRefused(BitmapCodecs.Png, static size => new ApngBuilder(size, colorType: 0).AddAnimation(1).AddControl(new(0, 0, size.Width, size.Height)).AddPixels(new(1, 1), [0], isFrame: false).ToArray()[..^12]);
+
+    [TestMethod]
     public void FromFrameToFrame_NothingIsAllocated()
     {
         var random = new Random(4);
@@ -183,7 +187,7 @@ public sealed class ApngTests
             {
                 var (source, target) = (CreatePixels(random, length, 4), CreatePixels(random, length, 4));
                 var expected = target.ToArray();
-                DrawOver(source, expected);
+                AnimationAssert.DrawOver(source, expected);
                 BlendKernels.DrawOver(source, target);
                 CollectionAssert.AreEqual(expected, target);
             }
@@ -207,23 +211,6 @@ public sealed class ApngTests
             }
         }
         return pixels;
-    }
-
-    private static void DrawOver(ReadOnlySpan<byte> source, Span<byte> target)
-    {
-        for (var i = 0; i < source.Length; i += 4)
-        {
-            int topShare = source[i + 3] * 255, belowShare = target[i + 3] * (255 - source[i + 3]), sum = topShare + belowShare;
-            if (source[i + 3] == 0)
-            {
-                continue;
-            }
-            for (var channel = 0; channel < 3; channel++)
-            {
-                target[i + channel] = (byte)Math.Round((source[i + channel] * topShare + target[i + channel] * belowShare) / (double)sum, MidpointRounding.AwayFromZero);
-            }
-            target[i + 3] = (byte)Math.Round(sum / 255.0, MidpointRounding.AwayFromZero);
-        }
     }
 
     private static Bitmap Turn(Bitmap bitmap, BitmapOrientation orientation)
@@ -290,7 +277,7 @@ public sealed class ApngTests
                 }
                 else
                 {
-                    DrawOver(row, target);
+                    AnimationAssert.DrawOver(row, target);
                 }
             }
             var duration = TimeSpan.FromTicks(above * TimeSpan.TicksPerSecond / (below == 0 ? 100 : below));

@@ -139,6 +139,10 @@ internal sealed class JpegReader
             }
             profileLength += parts[i].Length;
         }
+        if (profileLength > IccReader.MaxLength)
+        {
+            return IccReader.CreateTooLong();
+        }
 
         var profile = new byte[profileLength];
         var end = 0;
@@ -147,7 +151,7 @@ internal sealed class JpegReader
             data.Slice(part.Start, part.Length).CopyTo(profile.AsSpan(end));
             end += part.Length;
         }
-        return ColorProfile.FromIcc(profile).ForImage(Colors == JpegColors.Gray);
+        return ColorProfile.FromIcc(profile).ForImage(Colors.Model);
     }
 
     public static BitmapDecodeException Damaged(string message) => new(BitmapDecodeError.Damaged, $"The JPEG file is damaged. {message}");

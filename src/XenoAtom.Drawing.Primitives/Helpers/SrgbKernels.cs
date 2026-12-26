@@ -44,10 +44,13 @@ internal static class SrgbKernels
     }
 
     // The value, in the bits from 16 on. The bits are between the lowest and the highest ones, so no index is outside of the table. Its first
-    // index is subtracted as a constant of 64 bits, which becomes a part of the address on x64.
+    // index is subtracted with 64 bits on x64, where it becomes a part of the address. On ARM64, that takes two instructions more than with 32
+    // bits, where the shift is a part of the subtraction and the extension to 64 bits a part of the address.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static uint GetStep(uint bits)
-        => Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Steps), (nint)(bits >> SrgbTables.BucketShift) - (nint)(SrgbTables.LowestBits >> SrgbTables.BucketShift)) + bits;
+        => Unsafe.Add(ref MemoryMarshal.GetReference(SrgbTables.Steps), Sse.IsSupported
+            ? (nint)(bits >> SrgbTables.BucketShift) - (nint)(SrgbTables.LowestBits >> SrgbTables.BucketShift)
+            : (nint)((bits >> SrgbTables.BucketShift) - (SrgbTables.LowestBits >> SrgbTables.BucketShift))) + bits;
 
     public static void Decode(ReadOnlySpan<ColorRgba8> colors, Span<Color> result)
     {
