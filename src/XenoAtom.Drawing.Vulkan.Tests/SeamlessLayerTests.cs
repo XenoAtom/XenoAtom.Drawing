@@ -424,6 +424,22 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
+    public void ABackdropWithoutRoom_LeavesTheLayerSeamless()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, 1, 1);
+        var pixels = painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(s_seamless);
+            recorder.FillRect(new(0, 0, 1, 1), Colors.Lime);
+            // The blur steps need more than the 64 pixels of this frame.
+            recorder.DrawBackdrop(new RectF64(0, 0, 1, 1), new Backdrop { Blur = 16 });
+            recorder.FillRect(new(0, 0, 0.5, 1), s_red);
+            recorder.FillRect(new(0.5, 0, 1, 1), s_red);
+        });
+        CheckPixel(new(1, 0, 0, 1), pixels[0], Error, "The two red halves cover all samples.");
+    }
+
+    [TestMethod]
     public void AnInterruptedLayer_KeepsWhatItHas()
     {
         // The layers in it are as large as the target, so they need more pages than there are.
