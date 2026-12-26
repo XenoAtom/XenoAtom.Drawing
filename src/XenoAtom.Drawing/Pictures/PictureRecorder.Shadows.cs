@@ -79,5 +79,6 @@ public sealed partial class PictureRecorder
         AddSize(source.BottomLeftRadius);
         AddNumbers([deviation]);
         Add(PictureCommandKind.Shadow, index, 0, color, transform);
+        _hasGradients = true;
     }
 }

@@ -207,10 +207,12 @@ internal sealed partial class FrameBuilder
 
     private int AddClipThatHidesAll() => AddClip(new ClipState { Shape = GpuShape.None });
 
+    // The builder needs all pixels of a clip, because what is visible decides about tiles and formulas. Only the GPU sees where the area ends.
     private int AddClip(in ClipState clip)
     {
         _clips.Add(clip);
-        Clips.Add(new(clip.Rect, clip.Solid, clip.Shape));
+        _clips.UnsafeGetRefAt(_clips.Count - 1).Drawn = Rect32.Intersect(clip.Pixels, _cut);
+        Clips.Add(new(RectF64.Intersect(clip.Rect, _cut), Rect32.Intersect(clip.Solid, _cut), clip.Shape));
         return _clips.Count - 1;
     }
 
@@ -277,7 +279,7 @@ internal sealed partial class FrameBuilder
     private void AddInTileClips(in PartInTiles part, Rect32 rect)
     {
         ref readonly var clip = ref _clips.UnsafeGetRefAt(part.Clip);
-        rect = Rect32.Intersect(rect.Offset(new(part.Origin.X, part.Origin.Y)), clip.Pixels);
+        rect = Rect32.Intersect(rect.Offset(new(part.Origin.X, part.Origin.Y)), clip.Drawn);
         if (rect.IsEmpty)
         {
             return;
@@ -377,7 +379,7 @@ internal sealed partial class FrameBuilder
         {
             ref readonly var instance = ref instances[i];
             var rect = Rect32.Intersect(Rect32.FromSize(origin.X + (int)(instance.Place & 0xFFFF), origin.Y + (int)(instance.Place >> 16), TileSize, TileSize), clip.Pixels);
-            if (rect.IsEmpty)
+            if (!rect.IntersectsWith(clip.Drawn))
             {
                 _looksLeft--;
                 continue;
@@ -455,6 +457,9 @@ internal sealed partial class FrameBuilder
 
         /// <summary>The pixels that <see cref="Rect"/> touches.</summary>
         public Rect32 Pixels;
+
+        /// <summary>Those of them that the frame draws. In a complete frame, it is all of them.</summary>
+        public Rect32 Drawn;
 
         /// <summary>The pixels in which the clip hides nothing. With tiles, only they know.</summary>
         public Rect32 Solid;

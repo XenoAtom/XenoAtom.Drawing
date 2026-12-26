@@ -9,12 +9,14 @@ public sealed class RedrawRenderingTests
     private const int Width = 256;
     private const int Height = 192;
 
-    // What is in a layer has another place in a page after another layer has changed, and rounds in another way there.
-    private const int MaxStepsInLayers = 2;
+    // The images of a window, which are shown in turns.
+    private const int ImageCount = 3;
 
     [TestMethod]
     [DataRow(RandomSceneParts.None, 12, false)]
     [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Shadows, 12, true)]
+    [DataRow(RandomSceneParts.LongPaths, 12, true)]
+    [DataRow(RandomSceneParts.LongPaths | RandomSceneParts.Clips | RandomSceneParts.Pictures, 12, false)]
     [DataRow(RandomSceneParts.Text | RandomSceneParts.Pictures, 12, false)]
     [DataRow(RandomSceneParts.Images | RandomSceneParts.Pictures, 12, true)]
     [DataRow(RandomSceneParts.Clips | RandomSceneParts.Shadows, 12, false)]
@@ -26,6 +28,8 @@ public sealed class RedrawRenderingTests
     {
         using var target = new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var windowRenderer = new VulkanRenderer(GpuTarget.Device);
+        var images = Enumerable.Range(0, ImageCount).Select(_ => new GpuTarget(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)).ToArray();
         var (size, recorder) = (new Size32(Width, Height), new PictureRecorder());
         var (partial, changed, inAreas) = (0, 0L, 0L);
         for (var seed = 0; seed < 12; seed++)
@@ -40,7 +44,7 @@ public sealed class RedrawRenderingTests
                 recorder.Clear();
                 scene.Record(recorder);
                 history.Update(recorder, options);
-                var area = history.GetArea(size, 1);
+                var (area, areaOfImage) = (history.GetArea(size, 1), history.GetArea(size, frame < ImageCount ? 0 : ImageCount));
                 history.EndFrame();
 
                 // In the second frame, all tiles come from the atlas.
@@ -57,16 +61,22 @@ public sealed class RedrawRenderingTests
                         if (before[i] != after[i])
                         {
                             changed++;
-                            Assert.IsTrue(isInArea || GetSteps(before[i], after[i]) <= MaxStepsInLayers,
-                                $"Scene {seed}, frame {frame}, {change}: pixel {x}, {y} is {after[i]:X8} after {before[i]:X8}, but not in {area}");
+                            Assert.IsTrue(isInArea, $"Scene {seed}, frame {frame}, {change}: pixel {x}, {y} is {after[i]:X8} after {before[i]:X8}, but not in {area}");
                         }
                     }
                 }
                 before = after;
+
+                // A window that only draws what has changed since the image was shown.
+                var image = images[frame % ImageCount];
+                var pixels = image.DrawOver<uint>(commands => windowRenderer.Render(commands, image.Framebuffer, recorder, options with { Area = areaOfImage }));
+                var wrong = pixels.AsSpan().CommonPrefixLength(after);
+                Assert.AreEqual(after.Length, wrong, $"Scene {seed}, frame {frame}, {change}: pixel {wrong % Width}, {wrong / Width} of the image is wrong, area {areaOfImage}");
             }
         }
+        Array.ForEach(images, image => image.Dispose());
         Console.WriteLine($"{partial} of 132 frames are partial. Of their pixels, {inAreas * 100.0 / partial / (Width * Height):F1} % are in the area, and {changed * 100.0 / partial / (Width * Height):F1} % change.");
-        Assert.IsGreaterThan((parts & RandomSceneParts.Modes) != 0 ? 30 : 100, partial);
+        Assert.IsGreaterThan((parts & (RandomSceneParts.Modes | RandomSceneParts.LongPaths)) != 0 ? 30 : 100, partial);
     }
 
     internal static RenderOptions GetOptions(int seed) => (seed % 6) switch
@@ -74,7 +84,7 @@ public sealed class RedrawRenderingTests
         0 => new() { Background = Colors.White },
         1 => new() { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb },
         2 => new() { Background = Colors.Teal, IsPrecise = true },
-        3 => new() { BlendSpace = BlendSpace.EncodedSrgb },
+        3 => new() { Background = Colors.White, BlendSpace = BlendSpace.EncodedSrgb },
         4 => new() { Background = Colors.Gold.WithAlpha(0.5f), Transform = Matrix3x2F64.CreateScale(1.25) },
         _ => new() { Background = Colors.Black, Transform = Matrix3x2F64.CreateRotation(0.1), TextWeightCorrection = 0 },
     };
@@ -89,15 +99,5 @@ public sealed class RedrawRenderingTests
             }
         }
         return false;
-    }
-
-    internal static int GetSteps(uint first, uint second)
-    {
-        var steps = 0;
-        for (var shift = 0; shift < 32; shift += 8)
-        {
-            steps = Math.Max(steps, Math.Abs((int)(first >> shift & 255) - (int)(second >> shift & 255)));
-        }
-        return steps;
     }
 }

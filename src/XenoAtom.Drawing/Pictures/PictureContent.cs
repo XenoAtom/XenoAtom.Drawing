@@ -231,6 +231,12 @@ internal readonly ref struct PictureContent
     /// <summary>Whether it can have an image whose pixels change, also in the pictures and the layers in it.</summary>
     public required bool HasLiveImages { get; init; }
 
+    /// <summary>
+    /// Whether it can have a gradient or a shadow, also in the pictures and the layers in it, but not in a glyph. Then a layer with this content has a
+    /// pattern against bands. It does not depend on what a frame draws, so that each part of a picture gets the same pixels as all of it.
+    /// </summary>
+    public required bool HasGradients { get; init; }
+
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
 
@@ -240,6 +246,7 @@ internal readonly ref struct PictureContent
         Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
         Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
         Effects = layer.Style.Effects,
+        HasGradients = layer.HasGradients,
     };
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];

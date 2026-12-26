@@ -31,7 +31,7 @@ internal struct CachedTiles
     /// <summary>The pixels for which there are tiles, in the same space.</summary>
     public Rect32 Region;
 
-    /// <summary>The last frame that drew them.</summary>
+    /// <summary>The last frame that drew them, or the last complete one if it did. A frame that only draws an area says little about the others.</summary>
     public long LastFrame;
 
     /// <summary>The index in the batch that makes them, or -1 if they are ready. Until then, only the region is known.</summary>
@@ -201,6 +201,10 @@ internal sealed partial class TileCache(TileBatch batch)
     private UnsafeList<EdgeCopy> _copies = new();
     private UnsafeList<GpuAtlasTile> _newAtlasTiles = new();
     private long _frame;
+    private long _lastCompleteFrame;
+
+    // The last complete frame before this one. Its tiles stay: what an area does not touch is still on the screen.
+    private long _keptFrame;
 
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
@@ -272,18 +276,22 @@ internal sealed partial class TileCache(TileBatch batch)
         ClearImages();
         foreach (ref var entry in _entries.AsSpan())
         {
-            entry.IsInAtlas = false;
+            (entry.IsInAtlas, entry.LastAtlasFrame) = (false, 0);
         }
+        (_atlasDemand, _atlasInUse) = (0, 0);
     }
 
     /// <summary>Says that the new tiles are in the atlas.</summary>
     public void OnAtlasWritten() => _newAtlasTiles.Clear();
 
     /// <summary>Says that a frame begins.</summary>
+    /// <param name="isComplete">Whether it draws the whole target, and not only an area.</param>
     /// <returns>Whether so much is old that <see cref="Compact"/> is worth it.</returns>
-    public bool BeginFrame()
+    public bool BeginFrame(bool isComplete = true)
     {
         _frame++;
+        (_keptFrame, _lastCompleteFrame) = (_lastCompleteFrame, isComplete ? _frame : _lastCompleteFrame);
+        LacksSubpixels = false;
         Paintings.BeginFrame();
 
         // Each height that glyphs have needs a row that is not full.
@@ -300,7 +308,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var oldCount = 0;
         foreach (ref readonly var entry in _entries.AsSpan())
         {
-            oldCount += entry.LastFrame < _frame - MaxAge ? 1 : 0;
+            oldCount += entry.LastFrame < _frame - MaxAge && entry.LastFrame != _keptFrame ? 1 : 0;
         }
         return oldCount * 2 > _entries.Count;
     }
@@ -335,9 +343,9 @@ internal sealed partial class TileCache(TileBatch batch)
 
     /// <summary>
     /// Forgets the tiles that will hardly be drawn again, between two frames: the old ones, and the ones that a single frame has drawn, but not
-    /// the last one.
+    /// the last one. The ones of the last complete frame stay.
     /// </summary>
-    /// <param name="maxEdges">If more edges stay, only the tiles of the last frame are kept.</param>
+    /// <param name="maxEdges">If more edges stay, only the tiles of the last frame and of the last complete one are kept.</param>
     /// <returns>The edges that must move to another buffer. <see cref="EdgeCount"/> counts the ones that are there afterwards.</returns>
     public ReadOnlySpan<EdgeCopy> Compact(int maxEdges)
     {
@@ -399,7 +407,7 @@ internal sealed partial class TileCache(TileBatch batch)
         KeepIndices(ref _glyphs, ref _otherGlyphs);
         return _copies.AsSpan();
 
-        bool IsKept(in CachedTiles entry) => entry.LastFrame >= (entry.IsReused ? minFrame : lastFrame);
+        bool IsKept(in CachedTiles entry) => entry.LastFrame >= (entry.IsReused ? minFrame : lastFrame) || entry.LastFrame == _keptFrame;
     }
 
     /// <summary>Gets the tiles of a path.</summary>
@@ -463,8 +471,11 @@ internal sealed partial class TileCache(TileBatch batch)
                 ref var tiles = ref this[index];
                 if (tiles.Region.Contains(placement.Visible))
                 {
-                    tiles.IsReused |= tiles.LastFrame != _frame;
-                    tiles.LastFrame = _frame;
+                    if (tiles.LastFrame != _frame)
+                    {
+                        tiles.IsReused = true;
+                        tiles.LastFrame = tiles.LastFrame == _lastCompleteFrame ? tiles.LastFrame : _frame;
+                    }
                     isNew = false;
                     return index;
                 }

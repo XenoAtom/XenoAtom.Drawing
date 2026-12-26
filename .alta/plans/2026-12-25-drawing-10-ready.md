@@ -32,9 +32,9 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - [x] A pixel gets the same number when its coverage comes from edges as when it comes from the atlas. Before, the second frame of a picture could differ from the first by one step.
 - [x] `RenderOptions.Background`. A frame that draws only an area must replace its pixels, so the renderer needs to know with what.
 - [x] `PixelArea`, `RedrawHistory` and the comparison of two pictures, without a renderer.
-- [ ] `RenderOptions.Area` in the renderer for Vulkan.
-- [ ] A render pass that only loads and stores the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0. In a trial on the Apple M4 Pro, a caret in `Editor` took 0.122 ms of the GPU with it, and 0.173 ms without it. A full redraw took 0.215 ms.
-- [ ] The area in the renderer for the CPU. It has the background.
+- [x] `RenderOptions.Area` in the renderer for Vulkan.
+- [ ] A render pass that only loads and stores the area, with `SetRenderArea` of XenoAtom.Graphics 1.2.0. In a trial on the Apple M4 Pro, a caret in `Editor` took 0.122 ms of the GPU with it, and 0.173 ms without it. A full redraw took 0.215 ms. Use it only when the box around the area has at most a quarter of the pixels of the target: with a caret and a clock in two corners, or half of the window, the trial was up to 37 % slower with it.
+- [ ] The area in the renderer for the CPU. It has the background. Until then, it refuses an area.
 
 **What was decided**
 
@@ -43,6 +43,9 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 - **An area has at most 4 rectangles.** Two become one if this adds at most 16,384 pixels.
 - **What is the same must be the same object:** paths, glyph runs, gradients, images and pictures. Everything else is compared by its value.
 - **An area without a background is an error,** because the old pixels would show through.
+- **A part of a frame is built like the whole frame.** The same tiles, formulas and layers in the same order, or a pixel could get another color. What touches no rectangle of the area is left out, and the GPU cuts the rest at each rectangle. So one walk over the picture is enough for all rectangles.
+- **Nothing depends on where a layer or an image lies in its texture.** This place can be another one in a frame that draws only a part. So a gradient or an image in a layer gets the place of the pixel in the target, and the shader rounds the place in an image to 1/256 of a pixel before the texture unit does it.
+- **What an area does not touch keeps its tiles.** They are still on the screen, and the next full frame needs them. Only what the last full frame has drawn stays this way, without the images of small glyphs, which leave with the atlas they are in. A program that never draws a full frame again keeps nothing else for long.
 
 ## The GPU on Windows
 

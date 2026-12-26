@@ -151,13 +151,13 @@ public sealed class SubpixelTextTests
         using var late = GpuTarget.Device.CreateCommandBuffer();
         target.Record(late, commands => renderer.Render(commands, target.Framebuffer, text, options), RgbaFloat.Black);
 
-        // These glyphs need more than the first atlas, so they start with tiles and get their colors after it grows.
+        // These glyphs need more than the first atlas. It grows before the frame is recorded, so they never look different.
         var large = Record(new GlyphRun(font, 64, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9], new PointF64[10]), Colors.White);
         var first = Draw(target, renderer, large, options, RgbaFloat.Black);
         Assert.IsTrue(first.Any(pixel => pixel.X == 1));
-        Assert.IsTrue(first.All(pixel => pixel.X == pixel.Z));
-        Draw(target, renderer, large, options, RgbaFloat.Black);
-        Assert.IsTrue(Draw(target, renderer, large, options, RgbaFloat.Black).Any(pixel => pixel.X != pixel.Z));
+        Assert.IsTrue(first.Any(pixel => pixel.X != pixel.Z));
+        CollectionAssert.AreEqual(first, Draw(target, renderer, large, options, RgbaFloat.Black));
+        CollectionAssert.AreEqual(first, Draw(target, renderer, large, options, RgbaFloat.Black));
 
         CollectionAssert.AreEqual(expected, Draw(target, renderer, text, options, RgbaFloat.Black));
         CollectionAssert.AreEqual(expected, target.Submit<Vector4>(late));

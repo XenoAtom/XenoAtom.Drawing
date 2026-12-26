@@ -115,7 +115,7 @@ When the same `GlyphRun` object comes back, the renderer can keep the list of it
 
 It does not matter whether the frame is recorded again or the same picture is drawn twice, or in which picture a path is. Rectangles, rounded rectangles, ellipses and lines have no tiles: the GPU computes them from a formula, also when they change in each frame.
 
-The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
+The coverage of a tile that comes back is kept too, in a texture of 1 to 16 MB, with the images of the small glyphs. If a glyph does not fit, or the device cannot write the atlas, the renderer draws it with tiles at the same rounded place, in grayscale. For LCD text, the texture grows before the frame is recorded, so its letters are only gray if even the largest one is full. What no frame has drawn for some time is forgotten. If the tiles of a frame need more than 64 MB, only the ones of the last frame are kept.
 
 If a frame has many new paths, threads of the thread pool help to cut them.
 
@@ -128,6 +128,43 @@ A clip by a path has tiles of its own, which stay in the same way. What is drawn
 - The renderer does not keep a bitmap alive. When a program lets go of one, its place on the GPU becomes free some time later.
 
 **Pipelines.** The first frame for a new format of the target creates the pipelines that it needs. In a new process, this frame takes about 60 ms on an Apple M4 Pro, and about 115 ms if it has an image. Then a thread of the thread pool creates the pipelines that can draw everything. So the first gradient, image or clip by a path does not stop an animation: its frame uses these, and the same thread creates the faster ones for the frames after it. It also creates the ones for large transparent areas, such as a layer or a dimmed window: a rectangle of whole pixels, at least as large as 512 × 512, takes about a fifth less time with them. Shadows always use the ones that can draw everything, so that one shadow does not make all other shapes slower. No other pipelines are created, and `Dispose` waits for the one that is being created, but begins no more. The first layer and the first use of a blend mode have pipelines of their own, and their frame creates them.
+
+## Drawing only what has changed
+
+With `RenderOptions.Area`, a frame only draws some rectangles of its target: a caret that blinks, or a row of a list below the mouse. The pixels in them are exactly those of a complete frame, and all others stay as they are. A [`RedrawHistory`](drawing.md#what-has-changed) finds the rectangles:
+
+```csharp
+var history = new RedrawHistory();
+
+// For each frame
+recorder.Clear();
+DrawFrame(recorder);
+var options = new RenderOptions { Background = Colors.White };
+history.Update(recorder, options);
+var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
+if (history.GetArea(size, age: 1).IsEmpty)
+{
+    return; // The window already shows this
+}
+if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+{
+    commands.Begin();
+    renderer.Render(commands, swapchain.Framebuffer, recorder, options with { Area = history.GetArea(size, swapchain.ImageAge) });
+    commands.End();
+    device.Submit(commands, swapchain);
+    if (swapchain.Present() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+    {
+        history.EndFrame();
+    }
+}
+```
+
+- **The picture is the one of the whole window,** in every frame. The renderer leaves out what does not touch the area.
+- **The target must still have an earlier frame.** Do not clear it, and give the age of its image to `GetArea`. For an image whose content is undefined, the age is 0, and the area is everything.
+- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent.
+- An empty area records nothing. What is outside of the target does not count.
+- With a [conversion](#colors-and-formats), the target of the renderer has its whole size, but only the area in it is drawn and converted.
+- The tiles of the last complete frame stay on the GPU, so the next one need not cut its paths again. All others are forgotten as always, so a chart that changes in each frame does not collect memory.
 
 ## Layers
 

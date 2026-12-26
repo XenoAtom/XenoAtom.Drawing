@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -69,6 +70,45 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             plan = new(PixelFormat.R16_G16_B16_A16_Float, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
         }
         return true;
+    }
+
+    /// <summary>Gets the numbers that a target can have for a color. So the clear of a pass and a rectangle leave the same pixels.</summary>
+    /// <param name="color">The numbers of the color, multiplied by its alpha.</param>
+    /// <param name="format">The format of the target.</param>
+    public static Vector4 Round(Vector4 color, PixelFormat format)
+    {
+        switch (format)
+        {
+            case PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm:
+                return RoundSteps(color, new(255));
+            case PixelFormat.R10_G10_B10_A2_UNorm:
+                return RoundSteps(color, new(1023, 1023, 1023, 3));
+            case PixelFormat.R16_G16_B16_A16_UNorm:
+                return RoundSteps(color, new(65535));
+            case PixelFormat.R5_G6_B5_UNorm:
+                return RoundSteps(color, new(31, 63, 31, 1));
+            case PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb:
+                var (red, green, blue) = Color.FromLinear(color.X, color.Y, color.Z).ToSrgbF32();
+                var steps = RoundSteps(new(red, green, blue, color.W), new(255));
+                return Color.FromSrgbF32(steps.X, steps.Y, steps.Z, steps.W).ToLinear();
+            case PixelFormat.R16_G16_B16_A16_Float:
+                return new((float)(Half)color.X, (float)(Half)color.Y, (float)(Half)color.Z, (float)(Half)color.W);
+            case PixelFormat.R11_G11_B10_Float:
+                return new(RoundSmallFloat(color.X, 6), RoundSmallFloat(color.Y, 6), RoundSmallFloat(color.Z, 5), 1);
+            default:
+                return color;
+        }
+
+        static Vector4 RoundSteps(Vector4 value, Vector4 steps) => Vector4.Round(Vector4.Clamp(value, Vector4.Zero, Vector4.One) * steps) / steps;
+
+        // A float with fewer digits, without a sign and with the exponents of Half.
+        static float RoundSmallFloat(float value, int digits)
+        {
+            const float smallestNormal = 1f / (1 << 14);
+            value = Math.Clamp(value, 0, 65024);
+            var step = MathF.ScaleB(1, Math.Max(MathF.ILogB(Math.Max(value, smallestNormal)), -14) - digits);
+            return MathF.Round(value / step) * step;
+        }
     }
 
     private static Kind? GetKind(PixelFormat format) => format switch

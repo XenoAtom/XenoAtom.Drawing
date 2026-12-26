@@ -48,6 +48,7 @@ public sealed class Picture
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
         Effects = content.Effects;
         HasLiveImages = content.HasLiveImages;
+        HasGradients = content.HasGradients;
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
@@ -83,6 +84,9 @@ public sealed class Picture
     /// <summary>Gets whether it can have an image whose pixels change.</summary>
     internal bool HasLiveImages { get; }
 
+    /// <inheritdoc cref="PictureContent.HasGradients"/>
+    internal bool HasGradients { get; }
+
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
     /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
     /// <param name="width">The width in pixels, at least 1.</param>
@@ -117,5 +121,6 @@ public sealed class Picture
         Layers = _layers,
         Effects = Effects,
         HasLiveImages = HasLiveImages,
+        HasGradients = HasGradients,
     };
 }

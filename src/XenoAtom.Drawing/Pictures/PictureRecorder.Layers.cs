@@ -55,9 +55,9 @@ public sealed partial class PictureRecorder
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, Math.Min(options.Opacity, 1));
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects);
-        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds });
+        _openLayers.Add(new() { Layer = _layer, Opacity = opacity, Style = style, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip, Bounds = _bounds, GlyphBounds = _glyphBounds, HasGradients = _hasGradients });
         _commands.Add(default);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects, _hasGradients) = (++_lastLayer, _clips.Count, 0, default, default, PictureEffects.None, false);
         return new(this, _recording, _layer, 0);
     }
 
@@ -131,8 +131,9 @@ public sealed partial class PictureRecorder
     private void EndLayer()
     {
         var open = _openLayers.RemoveLast();
-        var (firstClip, bounds, outerBounds, style) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects });
+        var (firstClip, bounds, outerBounds, style, hasGradients) = (_firstClip, _bounds, OuterBounds, open.Style with { Effects = _effects }, _hasGradients);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
+        _hasGradients |= open.HasGradients;
         _layers.RemoveFrom(_layerCount);
         var hasContent = open.Opacity >= Paint.MinAlpha && _commands.Count > open.Command + 1 && style.BlendMode != BlendMode.Clear && TryAddGlyphBounds(bounds, outerBounds);
         if (hasContent && open.Opacity >= 1 && style == default)
@@ -154,7 +155,7 @@ public sealed partial class PictureRecorder
         }
         else if (hasContent || CanReachOut(style.BlendMode.GetEffects(), Matrix3x2F64.Identity))
         {
-            _commands.Add(new(_layers.Add(hasContent ? outerBounds : default, commands, clips, style), hasContent ? open.Opacity : 1, _clip));
+            _commands.Add(new(_layers.Add(hasContent ? outerBounds : default, commands, clips, style, hasGradients), hasContent ? open.Opacity : 1, _clip));
             _layerCount++;
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
@@ -187,16 +188,17 @@ public sealed partial class PictureRecorder
     private PictureContent GetContentWithOpenLayers()
     {
         _layers.RemoveFrom(_layerCount);
-        var (commandCount, clipCount, firstClip, bounds, effects) = (_commands.Count, _clips.Count, _firstClip, OuterBounds, _effects);
+        var (commandCount, clipCount, firstClip, bounds, effects, hasGradients) = (_commands.Count, _clips.Count, _firstClip, OuterBounds, _effects, _hasGradients);
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
             var hasContent = open.Opacity >= Paint.MinAlpha && open.Style.BlendMode != BlendMode.Clear;
-            var layer = _layers.Add(hasContent ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.Style with { Effects = effects });
+            var layer = _layers.Add(hasContent ? bounds : default, _commands.AsSpan()[(open.Command + 1)..commandCount], _clips.AsSpan()[firstClip..clipCount], open.Style with { Effects = effects }, hasGradients);
             _commands[open.Command] = new(layer, hasContent ? open.Opacity : 1, open.Clip);
             (commandCount, clipCount, firstClip, bounds, effects) = (open.Command + 1, firstClip, open.FirstClip, RectF64.Union(bounds, RectF64.Union(open.Bounds, open.GlyphBounds)), open.Style.Effects | open.Style.BlendMode.GetEffects());
+            hasGradients |= open.HasGradients;
         }
-        return GetContent(commandCount, clipCount, effects);
+        return GetContent(commandCount, clipCount, effects, hasGradients);
     }
 
     // The bounds with the ones of all open layers.
@@ -229,5 +231,6 @@ public sealed partial class PictureRecorder
         /// <summary>The bounds of what was recorded around it.</summary>
         public RectF64 Bounds;
         public RectF64 GlyphBounds;
+        public bool HasGradients;
     }
 }

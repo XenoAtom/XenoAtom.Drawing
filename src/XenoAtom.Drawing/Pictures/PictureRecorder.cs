@@ -56,6 +56,9 @@ public sealed partial class PictureRecorder : ITextTarget
     // Whether there was an image whose pixels can change.
     private bool _hasLiveImages;
 
+    // Whether this layer has something with slow changes of the color.
+    private bool _hasGradients;
+
     // The innermost open clip, starting with 1, or 0 for none.
     private int _clip;
 
@@ -74,7 +77,7 @@ public sealed partial class PictureRecorder : ITextTarget
     internal int Depth => _depth;
 
     /// <summary>Gets what was recorded. It is only valid until the next call.</summary>
-    internal PictureContent Content => _openLayers.Count == 0 ? GetContent(_commands.Count, _clips.Count, _effects) : GetContentWithOpenLayers();
+    internal PictureContent Content => _openLayers.Count == 0 ? GetContent(_commands.Count, _clips.Count, _effects, _hasGradients) : GetContentWithOpenLayers();
 
     // The bounds with room for what a renderer changes.
     private RectF64 OuterBounds => RectF64.Union(_bounds, _glyphBounds);
@@ -404,6 +407,7 @@ public sealed partial class PictureRecorder : ITextTarget
             _depth = Math.Max(_depth, picture.Depth + 1);
             _effects |= picture.Effects;
             _hasLiveImages |= picture.HasLiveImages;
+            _hasGradients |= picture.HasGradients;
         }
     }
 
@@ -431,6 +435,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _depth = 0;
         _effects = PictureEffects.None;
         _hasLiveImages = false;
+        _hasGradients = false;
         _clip = 0;
         _source = -1;
         _layers.RemoveFrom(0);
@@ -439,7 +444,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _recording++;
     }
 
-    private PictureContent GetContent(int commandCount, int clipCount, PictureEffects effects) => new()
+    private PictureContent GetContent(int commandCount, int clipCount, PictureEffects effects, bool hasGradients) => new()
     {
         Commands = _commands.AsSpan()[..commandCount],
         Numbers = _numbers.AsSpan(),
@@ -450,6 +455,7 @@ public sealed partial class PictureRecorder : ITextTarget
         Layers = _layers,
         Effects = effects,
         HasLiveImages = _hasLiveImages,
+        HasGradients = hasGradients,
     };
 
     private bool TryAddStrokeBounds(RectF64 shape, double reach, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
@@ -570,6 +576,7 @@ public sealed partial class PictureRecorder : ITextTarget
             _source = AddObject(source);
             _hasLiveImages |= source is ImagePattern { Image.IsLive: true };
         }
+        _hasGradients |= source is Gradient; // Each layer has its own answer for the same source
         return _source;
     }
 

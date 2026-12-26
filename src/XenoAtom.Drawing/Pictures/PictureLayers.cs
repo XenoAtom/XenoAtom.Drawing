@@ -15,7 +15,8 @@ namespace XenoAtom.Drawing;
 /// <param name="firstClip">Its first clip, in <see cref="PictureLayers.Clips"/>.</param>
 /// <param name="clipCount">The number of its clips.</param>
 /// <param name="style">How it is drawn.</param>
-internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, PictureLayerStyle style)
+/// <param name="hasGradients">Whether something in it can have slow changes of the color, so that it needs a pattern against bands.</param>
+internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, PictureLayerStyle style, bool hasGradients)
 {
     public readonly RectF64 Bounds = bounds;
     public readonly int FirstCommand = firstCommand;
@@ -23,6 +24,7 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
     public readonly int FirstClip = firstClip;
     public readonly int ClipCount = clipCount;
     public readonly PictureLayerStyle Style = style;
+    public readonly bool HasGradients = hasGradients;
 }
 
 /// <summary>How a layer is drawn, besides its opacity, which is in its command.</summary>
@@ -43,9 +45,9 @@ internal sealed class PictureLayers
 
     /// <summary>Adds a layer.</summary>
     /// <returns>Its index.</returns>
-    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, PictureLayerStyle style)
+    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, PictureLayerStyle style, bool hasGradients)
     {
-        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, style));
+        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, style, hasGradients));
         Append(ref Commands, commands);
         Append(ref Clips, clips);
         return Layers.Count - 1;

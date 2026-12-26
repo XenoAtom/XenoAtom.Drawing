@@ -36,7 +36,7 @@ internal sealed class PaintTable(uint maxBufferSize)
     /// <summary>Gets or sets what the target gets: the one of the frame, or a layer.</summary>
     public GpuPaintTarget Target { get; set; }
 
-    /// <summary>Gets how many gradients and shadows there are until now. Where one is in a layer, this gets a pattern against bands.</summary>
+    /// <summary>Gets how many gradients and shadows there are until now.</summary>
     public int GradientCount { get; private set; }
 
     /// <summary>Gets whether there is a gradient. A shadow is none.</summary>

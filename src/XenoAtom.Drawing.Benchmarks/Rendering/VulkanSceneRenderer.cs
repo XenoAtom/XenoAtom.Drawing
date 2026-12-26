@@ -67,6 +67,14 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         End();
     }
 
+    /// <summary>Submits a frame of a window: the options have a background, so nothing is cleared before.</summary>
+    public void Submit(PictureRecorder recorder, in RenderOptions options)
+    {
+        Begin(isCleared: false);
+        _renderer.Render(_commands, _framebuffer, recorder, options);
+        End();
+    }
+
     public override void Wait() => _token.Wait();
 
     /// <summary>Gets how many times the last frame changed its target, with the first one.</summary>
@@ -108,12 +116,15 @@ internal sealed class VulkanSceneRenderer : SceneRenderer
         _texture.Dispose();
     }
 
-    private void Begin()
+    private void Begin(bool isCleared = true)
     {
         _commands.Begin(CommandBufferBeginFlags.OneTime);
         _commands.WriteTimestamp(_queries, 0, GraphicsPipelineStage.TopOfPipe);
-        _commands.SetFramebuffer(_framebuffer);
-        _commands.ClearColorTarget(0, RgbaFloat.White);
+        if (isCleared)
+        {
+            _commands.SetFramebuffer(_framebuffer);
+            _commands.ClearColorTarget(0, RgbaFloat.White);
+        }
     }
 
     private void End()

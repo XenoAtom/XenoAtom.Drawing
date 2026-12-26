@@ -49,6 +49,22 @@ public readonly struct RenderOptions
         init => field = value is not { } color ? null : color.IsFinite ? color.WithAlpha(Math.Clamp(color.A, 0, 1)) : default(Color);
     }
 
+    /// <summary>
+    /// Gets the pixels of the target that are drawn: those that differ from the last frame. By default, it is
+    /// <see cref="PixelArea.Everything"/>. A smaller area needs a <see cref="Background"/>, and the target must still have an earlier frame.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The pixels in the area get the same colors as in a complete frame with the same picture and the same options. All others keep what they
+    /// have, and with <see cref="PixelArea.Empty"/>, these are all. What is outside of the target does not count.
+    /// </para>
+    /// <para>
+    /// The picture must be the one of the whole target, not only what is new. <see cref="RedrawHistory"/> finds the area, also for a window with
+    /// several images. If something is missing in it, the old pixels stay there.
+    /// </para>
+    /// </remarks>
+    public PixelArea Area { get; init; }
+
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
 
@@ -109,7 +125,7 @@ public readonly struct RenderOptions
     /// </summary>
     public bool IsPrecise { get; init; }
 
-    /// <summary>Gets whether a picture looks the same with other options.</summary>
+    /// <summary>Gets whether a picture looks the same with other options. The area does not count: what is in it looks as without it.</summary>
     internal bool HasSameLook(in RenderOptions other)
         => Transform == other.Transform && Background == other.Background && BlendSpace == other.BlendSpace && _missingTextWeight.Equals(other._missingTextWeight)
            && _isSmallTextExact == other._isSmallTextExact && SubpixelOrder == other.SubpixelOrder && IsPrecise == other.IsPrecise;

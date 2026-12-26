@@ -69,7 +69,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How glyphs are drawn.</param>
-    public void Build(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default)
+    /// <param name="area">The pixels of the target that it draws. What touches none of them is left out.</param>
+    /// <param name="background">What the target gets below the picture, or null to keep what is there.</param>
+    public void Build(
+        in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default,
+        PixelArea area = default, Vector4? background = null)
     {
         Solids.Clear();
         Instances.Clear();
@@ -89,7 +93,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             cells?.Segment = -1;
         }
+        BeginArea(area, view);
         BeginClips(view);
+        if (background is { } color)
+        {
+            AddBackground(color);
+        }
         if (matrix.IsFinite)
         {
             Add(content, matrix, 0);
@@ -106,7 +115,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // because the JIT alone decided it anew with each change of the loop, up to 25 % slower, and NativeAOT has no profile to decide with. The
     // loop itself is a call too, or it would share its registers with all that begins a frame.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip)
+    private void Add<TFrame>(in PictureContent content, in Matrix3x2F64 matrix, int outerClip) where TFrame : struct
     {
         if (!TryAddClips(content, matrix, outerClip, out var firstClip))
         {
@@ -123,7 +132,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
             _commandsLeft--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
-            if (_clips[clip].Pixels.IsEmpty)
+            if (_clips[clip].Drawn.IsEmpty)
+            {
+                continue;
+            }
+            if (typeof(TFrame) == typeof(PartialFrame) && !TouchesArea(content, command, matrix, clip))
             {
                 continue;
             }
@@ -485,9 +498,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
 
         // The atlas only has whole pixels, and no samples.
-        var visible = _clips[clip].Pixels;
         var region = tiles.Region.Offset(item.Place);
-        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip].Solid.Contains(Rect32.Intersect(region, visible)));
+        var instances = _cache.GetInstances(ref tiles, canUseAtlas: !_isSeamless && _clips[clip].Solid.Contains(Rect32.Intersect(region, _clips[clip].Pixels)));
+        var visible = _clips[clip].Drawn;
         count = Instances.Count;
         Instances.UnsafeSetCount(count + instances.Length);
         var result = Instances.AsSpan()[count..];
@@ -521,15 +534,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int glyphsLeft = 0)
     {
-        var index = command.IsImage ? AddImage(content, command, transform)
-            : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, transform)
-            : Paints.Add(content.GetSource(command), transform);
+        var matrix = GetMatrixInTarget(transform);
+        var index = command.IsImage ? AddImage(content, command, matrix)
+            : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, matrix)
+            : Paints.Add(content.GetSource(command), matrix);
         if (Paints.IsFull)
         {
             // Finish this draw, including its glyphs, but never exceed the command budget.
             _commandsLeft = Math.Min(_commandsLeft, glyphsLeft);
         }
-        return new(index, 0, 0, -command.Opacity);
+        return new(index, _shift.Width, _shift.Height, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.

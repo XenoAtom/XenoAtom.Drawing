@@ -142,7 +142,7 @@ internal sealed class PictureComparer
                 ref readonly var before = ref pair.Before.Commands[first];
                 ref readonly var after = ref pair.After.Commands[second];
                 if (before.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer && HasSamePlace(ref pair, before, after)
-                    && (before.Kind == PictureCommandKind.Picture || pair.Before.GetLayer(before).Style == pair.After.GetLayer(after).Style))
+                    && (before.Kind == PictureCommandKind.Picture || HasSameLook(pair.Before.GetLayer(before), pair.After.GetLayer(after))))
                 {
                     if (!TryCompareContent(ref pair, before, after))
                     {
@@ -270,7 +270,7 @@ internal sealed class PictureComparer
                 // What is in it is compared later. These numbers only tell it from its neighbors.
                 ref readonly var first = ref pair.Before.Layers!.Layers.UnsafeGetRefAt(before);
                 ref readonly var second = ref pair.After.Layers!.Layers.UnsafeGetRefAt(after);
-                return first.Style == second.Style && first.CommandCount == second.CommandCount && first.Bounds == second.Bounds;
+                return HasSameLook(first, second) && first.CommandCount == second.CommandCount && first.Bounds == second.Bounds;
             default:
                 return false;
         }
@@ -278,6 +278,12 @@ internal sealed class PictureComparer
         bool HasSameNumbers(in Pair pair, int count)
             => MemoryMarshal.Cast<double, long>(pair.Before.Numbers.Slice(before, count)).SequenceEqual(MemoryMarshal.Cast<double, long>(pair.After.Numbers.Slice(after, count)));
     }
+
+    // Whether two layers have the same pixels where their content is the same. A pattern against bands is in the whole layer or not at all. And a shape
+    // that is alone can be mixed with a mode directly, without the layer. This rounds its colors differently.
+    private static bool HasSameLook(in PictureLayer first, in PictureLayer second)
+        => first.Style == second.Style && first.HasGradients == second.HasGradients
+            && (first.Style.BlendMode == BlendMode.SourceOver || first.CommandCount == 1 == (second.CommandCount == 1));
 
     // Commands that follow each other often have the same clip.
     private static bool HasSameClip(ref Pair pair, int before, int after)

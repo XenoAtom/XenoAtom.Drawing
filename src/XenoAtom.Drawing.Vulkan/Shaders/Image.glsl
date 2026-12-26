@@ -162,10 +162,10 @@ vec4 ReadCubic(Image image, vec2 place)
     return (image.Flags & FlagExtendedRange) != 0 ? color : vec4(clamp(color.rgb, 0, color.a), color.a);
 }
 
-// The color of the pixel in linear light, multiplied by its alpha. Only in a fragment shader.
-vec4 ReadImage(Image image)
+// The color of a pixel of the target in linear light, multiplied by its alpha.
+vec4 ReadImage(Image image, vec2 pixel)
 {
-    vec2 place = mat2(image.Matrix.xy, image.Matrix.zw) * gl_FragCoord.xy + image.Offset;
+    vec2 place = mat2(image.Matrix.xy, image.Matrix.zw) * pixel + image.Offset;
     uint filterKind = (image.Flags >> 20) & 0xFu;
     place = clamp(place, -1e9, 1e9); // It becomes an integer
     if (filterKind == FilterNearest)

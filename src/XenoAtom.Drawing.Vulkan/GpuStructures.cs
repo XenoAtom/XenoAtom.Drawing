@@ -244,9 +244,9 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip, uint w
     public const uint HasSubpixels = 1 << 8;
 
     /// <summary>
-    /// The color, multiplied by its alpha. If the alpha is negative, it is the index of a <see cref="GpuPaint"/> and the opacity:
-    /// (index, 0, 0, -opacity). The opacity is at least <see cref="Paint.MinAlpha"/>, so no GPU takes it as 0. A number of its own would make
-    /// each pixel slower, also with a color.
+    /// The color, multiplied by its alpha. If the alpha is negative, it is the index of a <see cref="GpuPaint"/>, the place of the target in the
+    /// page of a layer, and the opacity: (index, x, y, -opacity). The opacity is at least <see cref="Paint.MinAlpha"/>, so no GPU takes it as 0. A
+    /// number of its own would make each pixel slower, also with a color.
     /// </summary>
     public readonly Vector4 Color = color;
 
@@ -267,16 +267,18 @@ internal readonly struct GpuDraw(Vector4 color, Point32 origin, int clip, uint w
 }
 
 /// <summary>A clip in pixels.</summary>
-/// <param name="rect">Nothing outside is visible.</param>
+/// <param name="rect">Nothing outside is visible. It is rounded, so that it is the same at each place in the page of a layer.</param>
 /// <param name="solid">Whole pixels in which the clip hides nothing.</param>
 /// <param name="shape">The first <see cref="GpuShape"/> that hides something too, or <see cref="GpuShape.None"/>.</param>
 [StructLayout(LayoutKind.Sequential)]
 internal readonly struct GpuClip(RectF64 rect, Rect32 solid, uint shape)
 {
-    public readonly float Left = (float)rect.Left;
-    public readonly float Top = (float)rect.Top;
-    public readonly float Right = (float)rect.Right;
-    public readonly float Bottom = (float)rect.Bottom;
+    private const double UnitsPerPixel = 1024;
+
+    public readonly float Left = Round(rect.Left);
+    public readonly float Top = Round(rect.Top);
+    public readonly float Right = Round(rect.Right);
+    public readonly float Bottom = Round(rect.Bottom);
     public readonly int SolidLeft = solid.Left;
     public readonly int SolidTop = solid.Top;
     public readonly int SolidRight = solid.Right;
@@ -285,4 +287,6 @@ internal readonly struct GpuClip(RectF64 rect, Rect32 solid, uint shape)
     public readonly uint Reserved0;
     public readonly uint Reserved1;
     public readonly uint Reserved2;
+
+    private static float Round(double value) => (float)(Math.Round(value * UnitsPerPixel) / UnitsPerPixel);
 }

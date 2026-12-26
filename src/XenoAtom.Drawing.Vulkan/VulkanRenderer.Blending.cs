@@ -55,7 +55,7 @@ public sealed partial class VulkanRenderer
         => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             blend is { } value ? new BlendStateDescription(RgbaFloat.Black, value) : BlendStateDescription.SingleOverrideBlend,
             output.DepthAttachment is null ? DepthStencilStateDescription.Disabled : new(true, false, ComparisonKind.Greater),
-            RasterizerStateDescription.CullNone with { ScissorTestEnabled = blend is null }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), layouts, output)
+            RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), layouts, output)
         {
             PushConstantRanges = constantsSize == 0 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
                 : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), constantsSize)],

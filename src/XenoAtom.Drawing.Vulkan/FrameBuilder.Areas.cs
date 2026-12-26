@@ -31,7 +31,7 @@ internal sealed partial class FrameBuilder
             return false;
         }
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
-        var visible = Rect32.Intersect(pixels, state.Pixels);
+        var visible = Rect32.Intersect(pixels, state.Drawn);
         return IsLarge(visible) && state.Solid.Contains(visible);
     }
 

@@ -136,19 +136,31 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, Rect32 pixels, in LayerUse use, in Matrix3x2F64 transform, int clip)
     {
         var firstDraw = Draws.Count;
-        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(pixels.Width, pixels.Height), firstDraw, use.IsSeamless, out var page, out var place))
+        var visible = GetVisible(pixels);
+        if (visible.IsEmpty)
+        {
+            // The area can still have pixels around the layer that it changes.
+            if (use.Mode.ReachesOut() && TryBeginBlending(use.Mode, use.Area, Layers.Level))
+            {
+                AddTransparentAround(use.Pixels, use.Area, clip);
+                EndBlending(use.Mode, use.Area, use.Group, firstDraw);
+            }
+            return;
+        }
+        if (_clips.Count >= _maxClips || !Layers.TryBeginLayer(new(visible.Width, visible.Height), firstDraw, use.IsSeamless, out var page, out var place))
         {
             return;
         }
 
         // The clip only cuts the finished layer. In a layer, nothing opaque is below a text, and only the last target gets a pattern. The target
         // with samples has no depth.
-        var way = new Size32(place.X - pixels.Left, place.Y - pixels.Top);
-        var area = pixels.Offset(way);
-        var (hasDepth, isSeamless, look, target, gradientCount) = (_hasDepth, _isSeamless, _textLook, Paints.Target, Paints.GradientCount);
+        var way = new Size32(place.X - visible.Left, place.Y - visible.Top);
+        var inside = pixels.Offset(way);
+        var (hasDepth, isSeamless, look, target, cut, shift) = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _shift);
         (_hasDepth, _isSeamless, _textLook, Paints.Target) = (!use.IsSeamless, use.IsSeamless, look with { Order = SubpixelOrder.None }, target & ~GpuPaintTarget.Dithered);
-        Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = area, Pixels = area, Solid = area, Shape = GpuShape.None }));
-        (_hasDepth, _isSeamless, _textLook, Paints.Target) = (hasDepth, isSeamless, look, target);
+        (_cut, _shift) = (visible.Offset(way), shift + way);
+        Add(content, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), AddClip(new ClipState { Rect = inside, Pixels = inside, Solid = inside, Shape = GpuShape.None }));
+        (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _shift) = (hasDepth, isSeamless, look, target, cut, shift);
 
         var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && !Paints.IsFull && Math.Max(Instances.Count, Solids.Count) <= _maxInstances - MaxInstancesPerFormula
@@ -163,8 +175,9 @@ internal sealed partial class FrameBuilder
         var color = Vector4.Zero;
         if (hasContent)
         {
+            // The gradients of the picture count, not the ones that are drawn, or a part of the frame would have another pattern.
             var paintTarget = GetPaintTarget(use.Mode);
-            if (Paints.GradientCount == gradientCount)
+            if (!content.HasGradients)
             {
                 paintTarget &= ~GpuPaintTarget.Dithered;
             }
@@ -177,13 +190,13 @@ internal sealed partial class FrameBuilder
             Images.Add(firstDraw, page, index, 1);
             color = new(index, 0, 0, -use.Opacity);
         }
-        var draw = AddDraw(color, pixels.TopLeft, clip);
-        AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);
+        var draw = AddDraw(color, visible.TopLeft, clip);
+        AddSolid(new(0, 0, visible.Width, visible.Height), visible.TopLeft, draw, isOpaque: false, clip);
         if (use.Mode == BlendMode.SourceOver)
         {
-            if (IsLarge(pixels))
+            if (IsLarge(visible))
             {
-                AddLargeArea(pixels, isOpaque: false, clip);
+                AddLargeArea(visible, isOpaque: false, clip);
             }
         }
         else
