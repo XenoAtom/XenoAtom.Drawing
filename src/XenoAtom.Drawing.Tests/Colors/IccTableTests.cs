@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Codecs;
@@ -195,6 +196,23 @@ public sealed class IccTableTests
         Assert.IsTrue(onlyMatrix.IsSupported);
         Assert.IsNull(onlyMatrix.Tables);
         Assert.IsFalse(Read(("A2B0", first[..^10])).IsSupported);
+
+        // The matrix and the points only exist together with the curves before them.
+        Assert.IsTrue(Read(("A2B0", Remove(16, 20))).IsSupported);
+        foreach (var part in new[] { 12, 16, 20, 24, 28 })
+        {
+            Assert.IsFalse(Read(("A2B0", Remove(part))).IsSupported, $"{part}");
+        }
+        byte[] Remove(params int[] parts)
+        {
+            var result = first.ToArray();
+            foreach (var part in parts)
+            {
+                Assert.AreNotEqual(0, BinaryPrimitives.ReadInt32BigEndian(result.AsSpan(part)));
+                result.AsSpan(part, 4).Clear();
+            }
+            return result;
+        }
 
         // The tables of these kinds do not go to colors.
         foreach (var kind in new[] { "link", "abst", "nmcl" })
