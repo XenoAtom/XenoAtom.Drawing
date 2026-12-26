@@ -56,7 +56,7 @@ public sealed class TrimTests
         VulkanRenderer used;
         using (RendererPool.Rent(out used))
         {
-            (used.MinAreaPixels, used.WaitsForAreas, used.MinContent, used.HasSecondColor) = (1, true, 1, false);
+            (used.MinAreaPixels, used.MinCommonPixels, used.WaitsForAreas, used.MinContent, used.HasSecondColor) = (1, 1, true, 1, false);
             (used.Layers.MaxPagesPerLevel, used.Layers.MaxInterrupts) = (1, 2);
             var textures = 0;
             used.ImageStore.TextureCreated = _ => textures++;

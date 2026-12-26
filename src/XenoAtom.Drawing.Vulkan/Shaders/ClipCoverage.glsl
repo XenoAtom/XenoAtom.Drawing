@@ -1,6 +1,6 @@
 // The clips of a pixel. A clip is a formula, or it has a grid with its tiles. Who includes this file has them in a buffer with the name Shapes.
 
-// Whether a clip of the frame has a grid. Without this constant, every shape in every frame would take up to 10 % longer.
+// Whether a shape of the draw call can have a clip with a grid. The other shapes have a pipeline without this code, so they do not get slower.
 layout(constant_id = 1) const bool HasTileClips = true;
 
 bool HasTiles(Shape clip)

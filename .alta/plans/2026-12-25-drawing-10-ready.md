@@ -20,6 +20,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] Gradients as pieces, as code of `XenoAtom.Drawing` with its tests. The CPU renderer takes them later.
   - [x] The shaders draw the pieces, with the shorter pattern against bands, and each large area has the pipeline for its own paint. [What it gives](#the-pieces-in-the-renderer): up to 45 % less time for a layer with a gradient.
   - [x] What is rare has pipelines of its own, because its code costs time even when it does not run. [What it gives](#what-is-rare-in-the-renderer): 40 to 44 % less time for a layer with an image, and 10 to 14 % less for one with a gradient.
+  - [x] A rare shape does not make the others slower. [Runs of rare shapes](#runs-of-rare-shapes) have draw calls of their own: 11 to 17 % less time for frames with many images and one clip by a path, or one repeated image.
   - [x] The sampler reads images, but [not at their edges](#what-we-did-not-take). The seamless layers, which call the paint once for each shape near a pixel, take as long as before.
   - [x] The CPU renderer has taken the pieces, and the old way is gone.
   - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
@@ -235,10 +236,32 @@ The third step: [`GpuPaint.IsRare`](../../src/XenoAtom.Drawing/Rendering/GpuPain
 | Image reduced to 2/3 | 0.0423 | 0.0252 | 0.0947 | 0.0781 |
 
 - **Large areas have six pipelines:** a color, one piece, several pieces, an image, a finished layer, and all paints. An area only takes the last one if its own paint is rare.
-- **Small shapes share the pipeline of their pass.** With one rare paint in a frame, or one clip that is a path or hides its inside, all of them take the one for all paints. Then a gradient takes about 10 % longer, and an image 40 %, which is the time from before.
+- **Small shapes share the pipeline of their pass,** and the rare ones have [draw calls of their own](#runs-of-rare-shapes). A shape is also rare in a clip that is a path or hides its inside, because the shader for that reads the tiles of the clip. In the shader for all paints, a gradient takes about 10 % longer, and an image 40 %.
 - **The pipeline knows what the numbers of its target are,** linear light or sRGB.
 - **Frames:** with many images or gradients, they take 10 to 18 % less time of the GPU and up to 1.1 % more instructions, and `Nested layers` takes 8 % less. The other scenes, `Seamless map` too, stay the same within 1 %. No pixel of 23 scenes has changed.
 - **The first frame of a new process** takes 56 ms with an image, before 72 ms, with NativeAOT and without saved pipelines. The process then needs 270 MB, before 276 MB. With colors and gradients, it stays at 40 and 44 ms. With a rare image it takes 78 ms, before 71 ms. These are the medians of 11 starts, after an earlier process had used the same shaders.
+
+#### Runs of rare shapes
+
+With the steps so far, one repeated image or one clip by a path gave the shader for all paints to every small shape of its frame. Now a rare shape ends the run of common ones before it, and the next common one starts another. The order of drawing stays, so each run is a draw call. Times of the GPU for a frame in ms, on the same Mac:
+
+| Frame | Before | Now | |
+| :--- | --: | --: | --: |
+| 240 images, and one clip by a path | 3.29 | 2.75 | -17 % |
+| 240 images, and one repeated image | 3.37 | 2.82 | -16 % |
+| 240 images and gradients, and one clip by a path | 3.00 | 2.67 | -11 % |
+| 240 images and gradients, and one repeated image | 3.08 | 2.75 | -11 % |
+| Only repeated images | 1.60 | 1.60 | |
+| `Cut pictures`, with 160 small clips by a path | 0.83 | 0.83 | |
+| A page with text, 12 photos, one clip by a path and repeated stripes | 0.42 | 0.42 | |
+
+- **A change of the pipeline** takes about 0.2 µs of the GPU and 1 µs of the processor. So a run of common shapes between two rare ones only pays with many pixels: about 500 × 500 of images, 900 × 900 of gradients, and never of a color.
+- **Two limits follow from that,** both in [`InstanceRuns`](../../src/XenoAtom.Drawing.Vulkan/InstanceRuns.cs). Up to 16 groups of rare shapes in a frame, each one has its draw calls: together they take less than 0.05 ms, and the shader of a shape does not depend on the area that is drawn. With more groups, common shapes between two rare ones need 512 × 512 pixels, or they are drawn with these. Then a part of a frame can draw a shape with another shader than the whole frame.
+- **The page gains nothing here,** probably because most of its pixels are text and plain color, which gain the least from the faster shader. But it needs 10 changes of the pipeline, 0.17 million instructions more (15 %), and up to 10 µs of the processor. Nothing that a frame already knows tells this case apart, because a draw does not know its size. So the rule stays simple until there are numbers from NVIDIA and AMD.
+- **In a clip,** the parts of a shape that the clip does not cut are common if the clip has at least 512 × 512 pixels, such as a card with a photo. In a small one, they stay with the rare parts: `Cut pictures` took 0.4 ms more of the processor when every shape was divided.
+- **What it costs the others:** nothing that shows. In still frames, `Dashboard`, `Moving shapes`, `Map`, `Board` and `Icons` need at most 0.1 % more instructions, counted without the profile of the JIT. In changed frames the count differs by up to 4 % between two runs of the same code, so it only shows that nothing large was added. The times of the GPU are the same, also for `Nested layers` and `Seamless map`, and 30 pictures have the same pixels. A frame with a rare paint looks at each of its draws once.
+- **A seamless layer** still has one pipeline, because a pixel there looks at all shapes at once. It takes the one for all paints only if this layer has a rare shape.
+- **A pipeline of its own for clips by a path** would come on top of this. It is not needed: what the clip does not cut has the fast shader already.
 
 **What stays above 1.5 times Ganesh,** in the study, with large areas:
 
@@ -274,6 +297,7 @@ For gradients the reason is our pattern against bands, and this is accepted. Two
 - **A linear function for the size of the step:** in Oklab, 18 % of the places would have a pattern that is more than 25 % wrong.
 - **The paint from the vertex shader, for small shapes:** a gradient takes 5 to 14 % longer than now, and an image with its own size 21 %.
 - **The sampler at the edges of images:** 4 to 7 % less time for frames with small images, and 17 % for a large reduced one. But then the sampler also reads what is beside the image in its texture, and it depends on the driver how much of that gets in. The place was kept inside by 2⁻²² of the size of the texture. The Mac rounds a place to 1/256 of a pixel, so nothing was seen there. Lavapipe does not round: 1/4096 of the neighbor got in, an image looked different at another place of its texture, and NaN beside an image made its pixel NaN. The last one would also happen with a share of 0. That nothing beside an image has a share in it is a promise, so the shader reads the edges itself.
+- **Repeated images in the shader for common images:** 2 to 5 % more time for frames with plain images. What is common does not pay for what is rare.
 - **A pipeline for each kind of gradient:** 0.002 to 0.004 ns. This can come later, if it matters on another GPU.
 
 ### Decisions

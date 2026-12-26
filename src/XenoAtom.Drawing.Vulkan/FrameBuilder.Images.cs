@@ -24,11 +24,6 @@ internal sealed partial class FrameBuilder
         {
             (pass.FirstBatch, pass.BatchCount) = Images.AddPass(Layers.GetRanges(pass));
         }
-        if (Images.Batches.Length > 1)
-        {
-            // The ones of tiles that were not ready came last.
-            Solids.AsSpan().Sort(static (left, right) => left.Draw.CompareTo(right.Draw));
-        }
         foreach (ref readonly var use in Images.Uses)
         {
             for (var i = 0; i < use.PaintCount; i++)

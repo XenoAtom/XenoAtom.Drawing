@@ -750,7 +750,9 @@ public sealed class ImageRenderingTests
     public void SameImages_AllocateNothing(int maxTextures)
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures);
+        // The first frame that changes between two pipelines makes a larger array in XenoAtom.Graphics, once. With the pipelines of the other thread, this
+        // could come after the frames that are not counted.
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures) { HasExactPipelines = true };
         var images = Enumerable.Range(0, 10).Select(i => CreateImage(i, new(100 + i * 40, 30), BitmapFormat.Rgba8Srgb, i % 2 == 0 ? BitmapAlpha.Opaque : BitmapAlpha.Straight)).ToArray();
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
         var paints = images.Select(image => new ImagePattern(image) { TileX = ImageTile.Repeat }).ToArray();
