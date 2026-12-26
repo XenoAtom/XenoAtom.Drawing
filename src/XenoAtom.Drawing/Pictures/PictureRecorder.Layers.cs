@@ -40,8 +40,8 @@ public sealed partial class PictureRecorder
     /// <remarks>
     /// <para>
     /// A clip around the layer cuts the finished picture, and not each shape in it. A renderer needs memory and time for the pixels of a layer, so
-    /// put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, and neither does one with a single
-    /// shape or image: this gets the opacity itself, and has nothing to have a seam with.
+    /// put a clip around one that is larger than what can be seen. A layer that changes nothing costs nothing, unless something in it needs it as its
+    /// group. Neither does one with only an opacity, a single shape or image, and no clip in it: the shape gets the opacity itself.
     /// </para>
     /// <para>
     /// A layer is a group: the <see cref="LayerOptions.BlendMode"/> of a layer in it only sees what this one has drawn before. A picture that is drawn
