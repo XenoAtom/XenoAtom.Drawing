@@ -294,7 +294,7 @@ public sealed class JpegTests
     }
 
     [TestMethod]
-    public void MinimumSize_ChoosesTheScale()
+    public void MinSize_ChoosesTheScale()
     {
         // 123 × 85 pixels, or 62 × 43, 31 × 22 and 16 × 11.
         var data = TestFiles.Read("Jpeg", "420.jpg");
@@ -304,14 +304,14 @@ public sealed class JpegTests
             (new(32, 22), new(62, 43)), (new(62, 43), new(62, 43)), (new(62, 44), new(123, 85)), (new(0, 0), new(123, 85)), (new(1000, 1), new(123, 85)),
         })
         {
-            Assert.AreEqual(expected, Bitmap.Decode(data, new BitmapDecodeOptions { MinimumSize = minimum }).Size, minimum.ToString());
+            Assert.AreEqual(expected, Bitmap.Decode(data, new BitmapDecodeOptions { MinSize = minimum }).Size, minimum.ToString());
         }
 
         // The size is the one of the upright image.
         var turned = InsertExif(data, BitmapOrientation.Rotate90);
-        Assert.AreEqual(new Size32(22, 31), Bitmap.Decode(turned, new BitmapDecodeOptions { MinimumSize = new(17, 0) }).Size);
-        Assert.AreEqual(new Size32(11, 16), Bitmap.Decode(turned, new BitmapDecodeOptions { MinimumSize = new(0, 16) }).Size);
-        Assert.AreEqual(new Size32(31, 22), Bitmap.Decode(turned, new BitmapDecodeOptions { MinimumSize = new(17, 0), IgnoreOrientation = true }).Size);
+        Assert.AreEqual(new Size32(22, 31), Bitmap.Decode(turned, new BitmapDecodeOptions { MinSize = new(17, 0) }).Size);
+        Assert.AreEqual(new Size32(11, 16), Bitmap.Decode(turned, new BitmapDecodeOptions { MinSize = new(0, 16) }).Size);
+        Assert.AreEqual(new Size32(31, 22), Bitmap.Decode(turned, new BitmapDecodeOptions { MinSize = new(17, 0), IgnoreOrientation = true }).Size);
     }
 
     [TestMethod]
@@ -322,7 +322,7 @@ public sealed class JpegTests
     public void Orientation_ComesFromExif(string name, int minimum, int width, int height)
     {
         var data = TestFiles.Read("Jpeg", name);
-        var options = new BitmapDecodeOptions { MinimumSize = new(minimum, minimum) };
+        var options = new BitmapDecodeOptions { MinSize = new(minimum, minimum) };
         var stored = Bitmap.Decode(data, options);
         Assert.AreEqual(new Size32(width, height), stored.Size);
         foreach (var orientation in Enum.GetValues<BitmapOrientation>())

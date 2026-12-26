@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>
@@ -23,7 +25,7 @@ namespace XenoAtom.Drawing;
 /// recorder.DrawShadow(field, new Shadow { Color = Colors.Black.WithAlpha(0.3), Offset = new SizeF64(0, 1), Blur = 4, IsInner = true });
 /// </code>
 /// </example>
-public readonly struct Shadow
+public readonly struct Shadow : IEquatable<Shadow>
 {
     /// <summary>Gets the color. Its alpha is the one in the middle of a large shadow.</summary>
     public Color Color { get; init; }
@@ -45,4 +47,26 @@ public readonly struct Shadow
 
     /// <summary>Gets whether the shadow falls into the shape, as if it was a hole. It is then only drawn in the shape, and not around it.</summary>
     public bool IsInner { get; init; }
+
+    /// <inheritdoc />
+    public bool Equals(Shadow other)
+        => Color.Equals(other.Color) && Offset.Equals(other.Offset) && Blur.Equals(other.Blur) && Spread.Equals(other.Spread) && IsInner == other.IsInner;
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is Shadow other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Color, Offset, Blur, Spread, IsInner);
+
+    /// <summary>Compares two shadows.</summary>
+    /// <param name="left">The first shadow.</param>
+    /// <param name="right">The second shadow.</param>
+    /// <returns><c>true</c> if all their values are equal.</returns>
+    public static bool operator ==(in Shadow left, in Shadow right) => left.Equals(right);
+
+    /// <summary>Compares two shadows.</summary>
+    /// <param name="left">The first shadow.</param>
+    /// <param name="right">The second shadow.</param>
+    /// <returns><c>true</c> if a value differs.</returns>
+    public static bool operator !=(in Shadow left, in Shadow right) => !left.Equals(right);
 }

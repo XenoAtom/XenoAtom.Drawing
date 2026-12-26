@@ -53,7 +53,7 @@ internal static class ImageShrinker
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
         var nextFormat = format.NeedsFloat ? BitmapFormat.RgbaF16Linear : BitmapFormat.Rgba8Srgb;
-        var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.Premultiplied;
+        var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
         var (stride, nextStride) = (size.Width * format.BytesPerPixel, next.Width * nextFormat.BytesPerPixel);
         var length = checked(next.Height * nextStride);
         var result = memory is not null && memory.Length >= length ? memory : GC.AllocateUninitializedArray<byte>(length);

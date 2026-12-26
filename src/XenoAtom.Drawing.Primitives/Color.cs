@@ -431,7 +431,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Color LerpInOtherSpace(Color from, Color to, float amount, ColorInterpolation interpolation)
     {
-        if (interpolation is not (ColorInterpolation.Srgb or ColorInterpolation.Oklab))
+        if (interpolation is not (ColorInterpolation.EncodedSrgb or ColorInterpolation.Oklab))
         {
             throw new ArgumentOutOfRangeException(nameof(interpolation), interpolation, "The interpolation is not a value of the enumeration.");
         }

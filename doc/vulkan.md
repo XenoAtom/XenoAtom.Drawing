@@ -54,7 +54,7 @@ var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2
 renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
 ```
 
-Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `Picture.ToBitmap` does the same without a GPU. It does not draw everything yet: for a layer or a backdrop with a blur, it throws a `NotImplementedException`.
+Without a `Background`, the file is transparent where the picture draws nothing. Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames. `ToBitmap` of a picture or a recorder does the same without a GPU. It does not draw everything yet: for a layer or a backdrop with a blur, it throws a `NotImplementedException`.
 
 With a command buffer of your own, draw into a texture, and copy it to one that the CPU can read:
 
@@ -79,9 +79,9 @@ A texture with another format needs the `BitmapFormat` with the same pixels:
 
 | `PixelFormat` of the texture | `BitmapFormat` | `BitmapAlpha` |
 | :--- | :--- | :--- |
-| `R8_G8_B8_A8_UNorm_SRgb` | `Rgba8Srgb` | `Opaque`, or `Premultiplied` |
-| `B8_G8_R8_A8_UNorm_SRgb` | `Bgra8Srgb` | `Opaque`, or `Premultiplied` |
-| `R16_G16_B16_A16_Float` | `RgbaF16Linear` | `Opaque`, or `Premultiplied` |
+| `R8_G8_B8_A8_UNorm_SRgb` | `Rgba8Srgb` | `Opaque`, or `PremultipliedLinear` |
+| `B8_G8_R8_A8_UNorm_SRgb` | `Bgra8Srgb` | `Opaque`, or `PremultipliedLinear` |
+| `R16_G16_B16_A16_Float` | `RgbaF16Linear` | `Opaque`, or `PremultipliedLinear` |
 | `R8_G8_B8_A8_UNorm` | `Rgba8Srgb` | `Opaque` |
 | `B8_G8_R8_A8_UNorm` | `Bgra8Srgb` | `Opaque` |
 | `R10_G10_B10_A2_UNorm` | `Rgb10Srgb` | `Opaque` |
@@ -158,7 +158,7 @@ void ShowFrame(uint width, uint height)
     var options = new RenderOptions { Background = Colors.White };
     history.Update(recorder, options);
     var size = new Size32((int)swapchain.Width, (int)swapchain.Height);
-    if (history.GetArea(size, age: 1).IsEmpty) // What the window lacks: it shows the last frame
+    if (!history.HasChanges(size)) // The window already shows this
     {
         return;
     }
@@ -185,7 +185,7 @@ void ShowFrame(uint width, uint height)
 - **The history does not see that a window has lost its pixels.** Call `Invalidate` after a `Resize`, for a new swapchain, and when the system wants the pixels again. Otherwise the frame is left out, and the window stays wrong until something in the picture changes. The sample `Gallery` has [a loop](../samples/Gallery/PagePresenter.cs) that also replaces a swapchain whose surface is lost.
 - **A frame that is left out does not wait for the display,** as `Acquire` and `Present` do. If nothing moves, sleep until the next message of the window or the next tick of a timer.
 - **The target must still have an earlier frame.** Do not clear it. If the content of an image is undefined, its `ImageAge` is 0, and the area is everything. A texture of the application always has the last frame, so its age is 1.
-- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent. A new bitmap, as `RenderToBitmap` and `Picture.ToBitmap` create it, is transparent outside of the area, and needs no `Background` for it.
+- **An area needs a `Background`.** Without it, the picture would be drawn over its own old pixels, so `Render` throws an `ArgumentException`. The background can be transparent. A new bitmap, as `RenderToBitmap` and `ToBitmap` create it, is transparent outside of the area, and needs no `Background` for it.
 - An empty area records nothing. What is outside of the target does not count.
 - A [backdrop](effects.md#frosted-glass) with a blur reads the pixels around it. Where the area touches one, the renderer draws all that this backdrop reads again, which takes longer. The target still only changes in the area. A [seamless layer](layers.md) that has a blend mode or a backdrop in it is drawn completely too.
 - An area needs no additional memory, and a complete frame after it is as fast as one after another complete frame.
@@ -250,7 +250,7 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
-- **The alpha** is `Opaque`, or `Premultiplied` in linear light. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a texture that was cleared to transparent.
+- **The alpha** is `Opaque` or `PremultipliedLinear`. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a texture that was cleared to transparent. Another program has often [multiplied the colors after they were encoded](images.md#pixels-of-other-libraries): convert them before, because neither value is right for them.
 - **Smaller copies** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
 - **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive, and a renderer that has drawn it with `Opaque` can keep its memory until the renderer draws its next frame or is disposed. The `TextureImage` itself needs no disposal.
 
@@ -292,7 +292,7 @@ static bool DrawFrames()
 
 ## Colors and formats
 
-Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, take `new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }`. Thin dark lines on a white ground look lighter in linear light, and bright ones on a dark ground stronger.
+Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, take `new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }`. An image is scaled in linear light in both cases, and a gradient has its own [`Interpolation`](paints.md#what-is-mixed). Thin dark lines on a white ground look lighter in linear light, and bright ones on a dark ground stronger.
 
 **Text** would have the same fault, so the renderer corrects the weight of glyphs. Black text on white and white text on black then look as in a browser. The renderer does not know what is below a text, and assumes the opposite of its color. For a text in a middle gray, that can be either, and nothing changes. `TextWeightCorrection` of the `RenderOptions` goes from 1, the default, to 0 for none. Only glyphs are corrected: a text that you convert to paths is thinner or bolder.
 

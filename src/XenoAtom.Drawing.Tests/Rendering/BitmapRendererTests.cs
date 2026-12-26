@@ -48,12 +48,28 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void ARecorder_GivesTheBitmapOfItsPicture()
+    {
+        var options = new RenderOptions { Transform = Matrix3x2F64.CreateScale(2), Background = Colors.White };
+        _recorder.FillEllipse(new(0.5, 0, 7, 4), Colors.Red.WithAlpha(0.5));
+        _recorder.Layer(0.5); // It is still open
+        _recorder.FillRect(new(2, 1, 5, 9), Colors.Blue);
+        _recorder.FillRect(new(4, 1, 6, 9), Colors.Gold);
+        var (bitmap, large) = (_recorder.ToBitmap(8, 4), _recorder.ToBitmap(16, 9, options));
+        Assert.AreEqual((new Size32(8, 4), new Size32(16, 9), BitmapAlpha.Straight, BitmapAlpha.Opaque), (bitmap.Size, large.Size, bitmap.Alpha, large.Alpha));
+
+        var picture = _recorder.Finish();
+        CollectionAssert.AreEqual(picture.ToBitmap(8, 4).Pixels.ToArray(), bitmap.Pixels.ToArray());
+        CollectionAssert.AreEqual(picture.ToBitmap(16, 9, options).Pixels.ToArray(), large.Pixels.ToArray());
+    }
+
+    [TestMethod]
     public void EncodedBlendSpace_MixesTheNumbers()
     {
         _recorder.FillRect(new(0, 0, 4.5, 4), Colors.White.WithAlpha(0.5f));
         var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
         var target = new WritableBitmap(new(8, 4), Rgba, BitmapAlpha.Opaque);
-        _renderer.Render(_recorder, target, options);
+        _renderer.Render(target, _recorder, options);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(128, GetPixel(bitmap, 1, 1).R);
         Assert.AreEqual(64, GetPixel(bitmap, 4, 1).R);
@@ -79,7 +95,7 @@ public sealed class BitmapRendererTests
         }
         var expected = pixels.ToArray();
         _recorder.FillEllipse(new(10.5, 4.25, 30, 20), Color.FromSrgb(10, 200, 30, 180));
-        _renderer.Render(_recorder, new BitmapSpan(pixels, new(width, height), stride, Rgba, BitmapAlpha.Straight), default);
+        _renderer.Render(new BitmapSpan(pixels, new(width, height), stride, Rgba, BitmapAlpha.Straight), _recorder, default);
         var changes = 0;
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -112,7 +128,7 @@ public sealed class BitmapRendererTests
             _recorder.Clear();
             _recorder.Fill(new PathBuilder().AddPolygon(points).Build(), FillRule.NonZero, Color.FromSrgb(10, 200, 30));
             pixels.AsSpan().Fill(before);
-            _renderer.Render(_recorder, new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(width, height), width * 4, Rgba, BitmapAlpha.Straight), default);
+            _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(width, height), width * 4, Rgba, BitmapAlpha.Straight), _recorder, default);
             for (var pixel = 0; pixel < pixels.Length; pixel++)
             {
                 if (IsBeside(pixel % width, pixel / width))
@@ -165,7 +181,7 @@ public sealed class BitmapRendererTests
         {
             var result = new byte[20 * 16 * 4];
             MemoryMarshal.Cast<byte, ColorRgba8>(result).Fill(new(250, 120, 60, alpha));
-            _renderer.Render(_recorder, new BitmapSpan(result, new(20, 16), 80, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque), new RenderOptions { BlendSpace = blendSpace });
+            _renderer.Render(new BitmapSpan(result, new(20, 16), 80, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque), _recorder, new RenderOptions { BlendSpace = blendSpace });
             return result;
         }
     }
@@ -199,7 +215,7 @@ public sealed class BitmapRendererTests
         Bitmap Draw(BitmapFormat format, BitmapAlpha alpha)
         {
             var target = new WritableBitmap(size, format, alpha);
-            _renderer.Render(picture, target);
+            _renderer.Render(target, picture);
             return target.ToBitmap();
         }
 
@@ -220,7 +236,7 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    [DataRow(BitmapAlpha.Premultiplied, BlendSpace.Linear)]
+    [DataRow(BitmapAlpha.PremultipliedLinear, BlendSpace.Linear)]
     [DataRow(BitmapAlpha.Straight, BlendSpace.Linear)]
     [DataRow(BitmapAlpha.Opaque, BlendSpace.EncodedSrgb)]
     public void ColorsThatAreTooBright_StayNumbers(BitmapAlpha alpha, BlendSpace blendSpace)
@@ -230,10 +246,10 @@ public sealed class BitmapRendererTests
         var options = new RenderOptions { BlendSpace = blendSpace };
         _recorder.FillRect(new(0, 0, 20, 20), Color.FromLinear(1e6f, 65530, 2, 1));
         _recorder.FillRect(new(20, 0, 39.5, 20), Color.FromLinear(1e6f, 65530, 2, 1));
-        _renderer.Render(_recorder, target, options);
+        _renderer.Render(target, _recorder, options);
         _recorder.Clear();
         _recorder.FillEllipse(new(2, 2, 38, 18), Colors.White.WithAlpha(0.25f));
-        _renderer.Render(_recorder, target, options);
+        _renderer.Render(target, _recorder, options);
         var pixels = MemoryMarshal.Cast<byte, Half>(target.ToBitmap().Pixels).ToArray();
         Assert.IsTrue(pixels.All(Half.IsFinite));
         Assert.AreEqual(((Half)65504, (Half)65504, (Half)2), (pixels[0], pixels[1], pixels[2]));
@@ -248,22 +264,22 @@ public sealed class BitmapRendererTests
     {
         _recorder.FillEllipse(new(2, 1, 18.5, 9), Color.FromSrgb(200, 100, 50, 128));
         var expected = new byte[20 * 10 * 4];
-        _renderer.Render(_recorder, GetSpan(expected), default);
+        _renderer.Render(GetSpan(expected), _recorder, default);
         Assert.IsTrue(expected.Contains((byte)200));
 
         var pixels = new byte[expected.Length];
-        _renderer.Render(_recorder, GetSpan(pixels));
+        _renderer.Render(GetSpan(pixels), _recorder);
         CollectionAssert.AreEqual(expected, pixels);
         var target = new WritableBitmap(new(20, 10), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, target);
+        _renderer.Render(target, _recorder);
         CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray());
 
         var picture = _recorder.Finish();
         Array.Clear(pixels);
-        _renderer.Render(picture, GetSpan(pixels));
+        _renderer.Render(GetSpan(pixels), picture);
         CollectionAssert.AreEqual(expected, pixels);
         target = new WritableBitmap(new(20, 10), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(picture, target);
+        _renderer.Render(target, picture);
         CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray());
 
         static BitmapSpan GetSpan(byte[] pixels) => new(pixels, new(20, 10), 20 * 4, Rgba, BitmapAlpha.Straight);
@@ -274,14 +290,14 @@ public sealed class BitmapRendererTests
     {
         var target = new WritableBitmap(new(100, 80), Rgba, BitmapAlpha.Straight);
         var revision = target.Revision;
-        _renderer.Render(Picture.Empty, target);
+        _renderer.Render(target, Picture.Empty);
         _recorder.FillRect(new(200, 0, 300, 10), Colors.White);
-        _renderer.Render(_recorder, target, default);
+        _renderer.Render(target, _recorder, default);
         Assert.AreEqual(revision, target.Revision);
 
         _recorder.FillEllipse(new(20.5, 10, 40, 30.5), Colors.White);
-        _renderer.Render(_recorder, target, default);
-        using var reader = target.Read();
+        _renderer.Render(target, _recorder, default);
+        using var reader = target.LockRead();
         Assert.AreEqual(revision + 1, reader.Revision);
         Assert.AreEqual(new Rect32(20, 10, 40, 31), reader.GetChangesSince(revision));
     }
@@ -291,11 +307,11 @@ public sealed class BitmapRendererTests
     {
         var target = new WritableBitmap(new(10, 10), Rgba, BitmapAlpha.Straight);
         _recorder.FillRect(new(0, 0, 5, 5), Colors.White);
-        using (target.Write())
+        using (target.LockWrite())
         {
-            Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(_recorder, target, default));
+            Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(target, _recorder, default));
         }
-        _renderer.Render(_recorder, target, default);
+        _renderer.Render(target, _recorder, default);
         Assert.AreEqual(Colors.White, (Color)GetPixel(target.ToBitmap(), 4, 4));
     }
 
@@ -318,7 +334,7 @@ public sealed class BitmapRendererTests
         DrawRandomShapes(new(3), 300, hasClips);
         var options = new RenderOptions { Background = hasClips ? Colors.Teal.WithAlpha(0.3f) : null };
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, target, options);
+        _renderer.Render(target, _recorder, options);
         var expected = target.ToBitmap().Pixels.ToArray();
 
         var view = new Rect32(0, 0, 300, 200);
@@ -347,7 +363,7 @@ public sealed class BitmapRendererTests
                 _ => limits with { Items = frame.Items.Count, Edges = edgeCount / 2 / divisor },
             };
             target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
-            new BitmapRenderer(limits).Render(_recorder, target, options);
+            new BitmapRenderer(limits).Render(target, _recorder, options);
             CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray(), $"{limits}");
         }
     }
@@ -374,7 +390,7 @@ public sealed class BitmapRendererTests
     {
         // The first cells are covered completely, the others in part. What is above the gradient stays.
         _recorder.FillRect(new(0, 0, 64, 32), Colors.White);
-        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorInterpolation.Srgb });
+        _recorder.FillRect(new(-5, -5, 40, 20), new LinearGradient(new(0, 0), new(64, 0), Color.FromSrgb(200, 0, 0), Color.FromSrgb(0, 0, 200)) { Interpolation = ColorInterpolation.EncodedSrgb });
         _recorder.FillRect(new(4, 4, 6, 6), Color.FromSrgb(0, 200, 0));
         var bitmap = _recorder.Finish().ToBitmap(64, 32);
         for (var y = 0; y < 32; y++)
@@ -408,7 +424,7 @@ public sealed class BitmapRendererTests
     public void SlowGradient_HasNoBands(BlendSpace blendSpace)
     {
         // Three steps of gray in 192 pixels. The mean of each 8 x 8 pixels is the exact gray, which a band is up to half a step away from.
-        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorInterpolation.Srgb };
+        var gradient = new LinearGradient(new(0, 0), new(192, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(103, 103, 103)) { Interpolation = ColorInterpolation.EncodedSrgb };
         _recorder.FillRect(new(0, 0, 192, 16), gradient);
         var bitmap = _recorder.Finish().ToBitmap(192, 16, new RenderOptions { BlendSpace = blendSpace });
         for (var block = 0; block < 48; block++)
@@ -504,7 +520,7 @@ public sealed class BitmapRendererTests
         _recorder.Draw(picture);
         _recorder.FillRect(new(60, 0, 70, 10), Colors.White);
         var target = new WritableBitmap(new(80, 50), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Clips = 1000 }).Render(_recorder, target, default);
+        new BitmapRenderer(CellLimits.Default with { Clips = 1000 }).Render(target, _recorder, default);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 25, 25));
         Assert.AreEqual(default, GetPixel(bitmap, 5, 5));
@@ -544,7 +560,7 @@ public sealed class BitmapRendererTests
             _recorder.FillRect(new(0, 0, 19, 19), Color.FromSrgb((byte)i, 0, 0)); // The pixels beside it are why the ones below it count
         }
         var target = new WritableBitmap(new(20, 20), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 50 }).Render(_recorder, target, default);
+        new BitmapRenderer(CellLimits.Default with { Items = 50 }).Render(target, _recorder, default);
         Assert.AreEqual(new ColorRgba8(49, 0, 0), GetPixel(target.ToBitmap(), 18, 18));
     }
 
@@ -558,7 +574,7 @@ public sealed class BitmapRendererTests
         _recorder.FillRect(new(0, 0, 4000, 4000), Color.FromSrgb(10, 20, 30));
         _recorder.FillRect(new(8, 8, 20, 20), Color.FromSrgb(40, 50, 60));
         var target = new WritableBitmap(new(3840, 2160), Rgba, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, target, default);
+        _renderer.Render(target, _recorder, default);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 0, 0));
         Assert.AreEqual(new ColorRgba8(40, 50, 60), GetPixel(bitmap, 10, 10));
@@ -573,7 +589,7 @@ public sealed class BitmapRendererTests
         _recorder.Draw(CreateMany(new(100, 100, 101, 101), Color.FromSrgb(200, 100, 50, 3), 14));
         _recorder.FillRect(new(150, 20, 170, 40), Color.FromSrgb(40, 50, 60));
         var target = new WritableBitmap(new(200, 200), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 1 << 14 }).Render(_recorder, target, default);
+        new BitmapRenderer(CellLimits.Default with { Items = 1 << 14 }).Render(target, _recorder, default);
         var bitmap = target.ToBitmap();
         Assert.AreEqual(new ColorRgba8(10, 20, 30), GetPixel(bitmap, 99, 100));
         Assert.AreEqual(new ColorRgba8(200, 100, 50), GetPixel(bitmap, 100, 100));
@@ -594,7 +610,7 @@ public sealed class BitmapRendererTests
         _recorder.FillRect(new(40, 0, 50, 10), Colors.White);
         _recorder.FillRect(new(40, 40, 50, 50), Colors.White);
         var target = new WritableBitmap(new(128, 128), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { Items = 50, Divisions = divisions }).Render(_recorder, target, default);
+        new BitmapRenderer(CellLimits.Default with { Items = 50, Divisions = divisions }).Render(target, _recorder, default);
         Assert.AreEqual(isDivided ? new ColorRgba8(255, 255, 255) : default, GetPixel(target.ToBitmap(), 45, 5));
         Assert.AreEqual(new ColorRgba8(255, 255, 255), GetPixel(target.ToBitmap(), 45, 45));
     }
@@ -625,7 +641,7 @@ public sealed class BitmapRendererTests
         _recorder.FillRect(new(-5, -5, 1e9, 1e9), Color.FromSrgb(200, 100, 50));
         _recorder.StrokeLine(new(0, 0), new(width, height), new Stroke(3), Colors.White);
         var target = new WritableBitmap(new(width, height), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
-        _renderer.Render(_recorder, target, default);
+        _renderer.Render(target, _recorder, default);
         Assert.IsTrue(target.ToBitmap().Pixels.IndexOf((byte)0) < 0);
         Assert.AreEqual(255, target.ToBitmap().Pixels[0]);
         Assert.AreEqual(255, target.ToBitmap().Pixels[^1]);
@@ -635,7 +651,7 @@ public sealed class BitmapRendererTests
     public void AnyNumbers_DoNotFail()
     {
         var random = new RandomNumbers(4);
-        var target = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.Premultiplied);
+        var target = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.PremultipliedLinear);
         for (var i = 0; i < (Vector128.IsHardwareAccelerated ? 3000 : 1000); i++)
         {
             _recorder.Clear();
@@ -670,7 +686,7 @@ public sealed class BitmapRendererTests
             _recorder.StrokeRoundedRect(new(rect, Math.Abs(Next())), stroke, color, matrix);
             _recorder.StrokeLine(new(Next(), Next()), new(Next(), Next()), stroke, color, matrix);
             _recorder.Fill(new PathBuilder().MoveTo(new(Next(), Next())).QuadraticTo(new(Next(), Next()), new(Next(), Next())).LineTo(new(Next(), Next())).Build(), FillRule.EvenOdd, color, matrix);
-            _renderer.Render(_recorder, target, new RenderOptions
+            _renderer.Render(target, _recorder, new RenderOptions
             {
                 Transform = i % 7 == 0 ? new(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity,
                 Background = i % 5 == 0 ? color : null,
@@ -687,13 +703,13 @@ public sealed class BitmapRendererTests
         var picture = _recorder.Finish();
         var target = new WritableBitmap(new(300, 200), Rgba, BitmapAlpha.Straight);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.5f) };
-        _renderer.Render(picture, target);
-        _renderer.Render(picture, target, options);
+        _renderer.Render(target, picture);
+        _renderer.Render(target, picture, options);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 5; i++)
         {
-            _renderer.Render(picture, target);
-            _renderer.Render(picture, target, options);
+            _renderer.Render(target, picture);
+            _renderer.Render(target, picture, options);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
@@ -721,7 +737,7 @@ public sealed class BitmapRendererTests
             _recorder.FillRect(rect, Colors.White);
             draw(_recorder);
             var pixels = new byte[20 * 20 * 4];
-            Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(_recorder, new BitmapSpan(pixels, new(20, 20), 80, Rgba, BitmapAlpha.Straight), default), name);
+            Assert.ThrowsExactly<NotImplementedException>(() => _renderer.Render(new BitmapSpan(pixels, new(20, 20), 80, Rgba, BitmapAlpha.Straight), _recorder, default), name);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
         }
     }
@@ -748,8 +764,8 @@ public sealed class BitmapRendererTests
                     var stride = size.Width * format.BytesPerPixel;
                     byte[] expected = new byte[stride * size.Height], actual = new byte[expected.Length];
                     new Random(1).NextBytes(actual);
-                    _renderer.Render(_recorder, new BitmapSpan(expected, size, stride, format, alpha), new RenderOptions { BlendSpace = blendSpace });
-                    _renderer.Render(picture, new BitmapSpan(actual, size, stride, format, alpha), new RenderOptions { BlendSpace = blendSpace, Background = background });
+                    _renderer.Render(new BitmapSpan(expected, size, stride, format, alpha), _recorder, new RenderOptions { BlendSpace = blendSpace });
+                    _renderer.Render(new BitmapSpan(actual, size, stride, format, alpha), picture, new RenderOptions { BlendSpace = blendSpace, Background = background });
                     CollectionAssert.AreEqual(expected, actual, $"{format}, {alpha}, {background}");
                 }
             }
@@ -770,9 +786,9 @@ public sealed class BitmapRendererTests
         {
             var options = new RenderOptions { Background = background, Transform = matrix };
             var revision = target.Revision;
-            _renderer.Render(nothing, target, options);
+            _renderer.Render(target, nothing, options);
             Assert.IsFalse(MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels).ContainsAnyExcept(background), $"{background}");
-            using var reader = target.Read();
+            using var reader = target.LockRead();
             Assert.AreEqual(new Rect32(0, 0, 50, 40), reader.GetChangesSince(revision));
             Assert.AreEqual(background.A == 255 ? BitmapAlpha.Opaque : BitmapAlpha.Straight, nothing.ToBitmap(50, 40, options).Alpha);
         }
@@ -786,7 +802,7 @@ public sealed class BitmapRendererTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(pixels, new(10, 10), 39, Rgba, BitmapAlpha.Straight));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(pixels, new(0, 10), 40, Rgba, BitmapAlpha.Straight));
         Assert.ThrowsExactly<ArgumentException>(() => new BitmapSpan(pixels, new(10, 10), 40, BitmapFormat.Gray8Srgb, BitmapAlpha.Straight));
-        Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(Picture.Empty, default(BitmapSpan), default));
+        Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(default(BitmapSpan), Picture.Empty, default));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Picture.Empty.ToBitmap(0, 5));
     }
 

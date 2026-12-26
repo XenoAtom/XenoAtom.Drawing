@@ -48,8 +48,8 @@ public sealed class TextureImage : ImageSource
     /// </param>
     /// <param name="alpha">
     /// What the alpha means: <see cref="BitmapAlpha.Opaque"/>, where the alpha of the texture can be anything and counts as 1, or
-    /// <see cref="BitmapAlpha.Premultiplied"/>, which means multiplied in linear light.
-    /// <see cref="VulkanRenderer"/> draws such pixels into a texture that was cleared to transparent.
+    /// <see cref="BitmapAlpha.PremultipliedLinear"/>, which <see cref="VulkanRenderer"/> draws into a texture that was cleared to transparent. If
+    /// another program has multiplied the colors after they were encoded, as many do, neither value is right: convert the pixels before.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
     /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
@@ -63,7 +63,7 @@ public sealed class TextureImage : ImageSource
 
     /// <summary>Creates an image with a part of a texture, or with another format.</summary>
     /// <param name="view">A view of one layer. It belongs to the application, as the texture does.</param>
-    /// <param name="alpha">What the alpha means: <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.Premultiplied"/>.</param>
+    /// <param name="alpha">What the alpha means: <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.PremultipliedLinear"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
     /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
     public TextureImage(TextureView view, BitmapAlpha alpha) : this(GetTexture(view), view, alpha)
@@ -87,7 +87,7 @@ public sealed class TextureImage : ImageSource
         {
             throw new ArgumentException($"A renderer cannot draw a texture with the format {_format}.", name);
         }
-        if (alpha is not (BitmapAlpha.Opaque or BitmapAlpha.Premultiplied))
+        if (alpha is not (BitmapAlpha.Opaque or BitmapAlpha.PremultipliedLinear))
         {
             throw new ArgumentException("The colors of a texture must be multiplied by their alpha, or opaque.", nameof(alpha));
         }

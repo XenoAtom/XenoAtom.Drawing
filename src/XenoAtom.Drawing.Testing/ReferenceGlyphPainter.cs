@@ -168,7 +168,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
     public void DrawBitmap(in GlyphBitmap bitmap)
     {
         // The nearest pixel is enough here.
-        Check(bitmap.Format == GlyphBitmapFormat.PremultipliedBgra8, "This painter reads no files.");
+        Check(bitmap.Format == GlyphBitmapFormat.Bgra8PremultipliedSrgb, "This painter reads no files.");
         DrawCount++;
         var data = bitmap.Data.ToArray();
         var (size, bounds) = (bitmap.Size, bitmap.Bounds);

@@ -11,7 +11,7 @@ public enum ColorInterpolation
     Linear = 0,
 
     /// <summary>The encoded values of sRGB: what CSS does with <c>#rrggbb</c> colors. The middle of two strong colors can be dull.</summary>
-    Srgb = 1,
+    EncodedSrgb = 1,
 
     /// <summary>Oklab: made so that equal steps look equal.</summary>
     Oklab = 2,

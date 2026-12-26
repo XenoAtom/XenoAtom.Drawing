@@ -175,7 +175,7 @@ internal static class PipelineStudy
             _commands.Begin(CommandBufferBeginFlags.OneTime);
             _commands.SetFramebuffer(_framebuffer);
             _commands.ClearColorTarget(0, RgbaFloat.White);
-            renderer.Render(_commands, _framebuffer, recorder, RenderOptions.Default);
+            renderer.Render(_commands, _framebuffer, recorder, default);
             _commands.End();
             _device.Submit(_commands).Wait();
         }

@@ -573,7 +573,7 @@ public sealed class FrameBuilderTests
         // The frame has room for 16 paints. An image in nine parts needs 10 of them, and the copies of a picture count too.
         var image = Bitmap.Create(new(30, 30), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (_, _) => { });
         var parts = new PictureRecorder();
-        parts.DrawImage(image, new(0, 0, 50, 50), new() { Center = new(10, 10, 20, 20) });
+        parts.DrawImage(image, new(0, 0, 50, 50), new() { NineSliceCenter = new(10, 10, 20, 20) });
         var picture = parts.Finish();
         Check((11, 2), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.FillRect(new(0, 0, 5, 5), Colors.Red));
         Check((10, 1), recorder => recorder.Draw(picture), recorder => recorder.Draw(picture), recorder => recorder.DrawImage(image, new(0, 0, 5, 5)));

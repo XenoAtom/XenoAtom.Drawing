@@ -39,8 +39,8 @@ internal sealed class BackdropsPage : Page
             }
 
             DrawPane(recorder, GetPane(0), new Backdrop { Blur = 8 }, Colors.White.WithAlpha(0.3));
-            DrawPane(recorder, GetPane(1), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8f) }, Colors.White.WithAlpha(0.45));
-            DrawPane(recorder, GetPane(2), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateBrightness(0.3f) }, Colors.Black.WithAlpha(0.2));
+            DrawPane(recorder, GetPane(1), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateSaturation(1.8) }, Colors.White.WithAlpha(0.45));
+            DrawPane(recorder, GetPane(2), new Backdrop { Blur = 40, ColorMatrix = ColorMatrix.CreateBrightness(0.3) }, Colors.Black.WithAlpha(0.2));
             DrawPane(recorder, GetPane(3), new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0) }, Colors.Black.WithAlpha(0.25));
 
             // The clip gives the backdrop its shape

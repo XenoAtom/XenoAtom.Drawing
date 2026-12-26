@@ -58,7 +58,7 @@ A conversion is implicit when it keeps every value, such as `PointF32` to `Point
 - The numbers of a `Color` are linear light, where 0.5 is half of the light. The numbers of `#rrggbb` are not: `Color.FromSrgb` takes them as bytes, and `Color.FromSrgbF32` from 0 to 1. `Color.FromLinear` takes linear light.
 - `Color` is not premultiplied. `ToPremultiplied` and `FromPremultiplied` convert.
 - Red, green and blue are the primaries of sRGB. A color of Display P3 or Rec. 2020 can have numbers below 0 or above 1. They are kept until the cast to `ColorRgba8`, which clips them.
-- `Color.Lerp` goes through linear light. Use `ColorInterpolation.Srgb` to get what CSS does with `#rrggbb` colors, and `ColorInterpolation.Oklab` for steps that look equal.
+- `Color.Lerp` goes through linear light. Use `ColorInterpolation.EncodedSrgb` to get what CSS does with `#rrggbb` colors, and `ColorInterpolation.Oklab` for steps that look equal.
 - The conversions between `Color` and `ColorRgba8` are exact: every `ColorRgba8` survives the way to `Color` and back, and every other color becomes the nearest one.
 
 **Special numbers.** No method hangs or throws because a number is `NaN`, infinite or huge, and the documentation of each method says what it gives. A rectangle with an edge of `NaN` is empty. `==` never finds `NaN` equal, but `Equals` does, as for `double`.

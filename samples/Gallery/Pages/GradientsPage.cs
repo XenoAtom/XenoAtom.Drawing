@@ -22,13 +22,13 @@ internal sealed class GradientsPage : Page
 
     private readonly LinearGradient[] _interpolations =
     [
-        CreateMix(ColorInterpolation.Oklab), CreateMix(ColorInterpolation.Srgb), CreateMix(ColorInterpolation.Linear),
+        CreateMix(ColorInterpolation.Oklab), CreateMix(ColorInterpolation.EncodedSrgb), CreateMix(ColorInterpolation.Linear),
     ];
 
     private readonly Picture _captions = Captions.Create("Gradients",
         ("LinearGradient", 115, 218), ("RadialGradient", 323, 218), ("between two circles", 513, 218), ("SweepGradient", 703, 218),
         ("Spread: Pad", 82, 268), ("Repeat", 82, 308), ("Reflect", 82, 348),
-        ("Interpolation: Oklab", 92, 398), ("Srgb", 92, 428), ("Linear", 92, 458));
+        ("Interpolation: Oklab", 92, 398), ("EncodedSrgb", 92, 428), ("Linear", 92, 458));
 
     public override void Draw(PictureRecorder recorder, double seconds)
     {

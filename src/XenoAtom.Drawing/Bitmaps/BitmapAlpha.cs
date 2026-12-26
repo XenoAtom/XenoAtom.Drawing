@@ -14,10 +14,19 @@ public enum BitmapAlpha
     Straight = 1,
 
     /// <summary>
-    /// The colors are multiplied by the alpha <b>in linear light</b>, and encoded afterwards if the format is encoded.
+    /// The colors are multiplied by the alpha <b>in linear light</b>, and encoded afterwards if the format is encoded. A renderer draws such pixels
+    /// into a target that was transparent.
     /// </summary>
     /// <remarks>
-    /// Many other libraries multiply the encoded numbers. Their pixels are not the same: half transparent white is 188 here, and 128 there.
+    /// <para>
+    /// <b>Skia, WPF, Cairo and many others mean something else with "premultiplied":</b> they multiply the numbers that are already encoded. Half
+    /// transparent white is 188 here, and 128 there. The bytes do not say which one they are, so the wrong value gives wrong colors, and no exception.
+    /// With <see cref="BitmapFormat.RgbaF16Linear"/>, where nothing is encoded, both are the same.
+    /// </para>
+    /// <para>
+    /// For pixels of such a library, ask it for ones that are not multiplied, and take <see cref="Straight"/>: <c>SKAlphaType.Unpremul</c> of Skia,
+    /// or <c>PixelFormats.Bgra32</c> of WPF. Cairo has only the multiplied ones: divide their red, green and blue by the alpha.
+    /// </para>
     /// </remarks>
-    Premultiplied = 2,
+    PremultipliedLinear = 2,
 }

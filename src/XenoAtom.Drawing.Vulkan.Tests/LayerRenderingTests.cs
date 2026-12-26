@@ -260,7 +260,7 @@ public sealed class LayerRenderingTests
         using var target = new GpuTarget(Width, Height, hasDepth: true, format);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         const float opacity = 0.75f;
-        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(104, 104, 104)) { Interpolation = ColorInterpolation.Srgb };
+        var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromSrgb(100, 100, 100), Color.FromSrgb(104, 104, 104)) { Interpolation = ColorInterpolation.EncodedSrgb };
         var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
         var pixels = DrawBytes(recorder =>
         {

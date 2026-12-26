@@ -102,6 +102,21 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 
 The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves a quarter to a third of the CPU work, and the CPU time saved is at least 11 times the GPU time added. These numbers come from a small Metal program with two shapes and without the upload, so plan 4 measures again, in the real renderer. The bar is the fastest Skia that runs on the same machine.
 
+## Possible after 0.1.0
+
+The [review of the API](2026-12-25-drawing-10-ready.md#the-review-of-the-api) left these out. Each one can be added without breaking a caller.
+
+- `BitmapAlpha.PremultipliedSrgb`, for pixels of Skia, WPF and Cairo without a conversion by hand, and for a transparent window without a target in sRGB
+- A method that puts a `RectF64` on whole pixels, for a scale of the screen
+- `ImageOptions.TintColor`, for icons in the color of a theme without a layer
+- A way to switch off the text for LCD screens for a part of a picture
+- A step of the caret to the left or to the right on the screen, for lines with Arabic and English
+- `TextLayoutBuilder.Measure`, which gives only the size of a text
+- A `Picture` as a paint, for patterns that stay sharp at each scale
+- `miter-clip` as a `LineJoin`
+- A fixed color space for a `ColorMatrix`, instead of the numbers that the frame mixes
+- Gradients that mix their colors without the alpha
+
 ## Rules for every plan
 
 ### 1. Who does what

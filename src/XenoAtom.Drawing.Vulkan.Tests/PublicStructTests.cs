@@ -35,6 +35,10 @@ public sealed class PublicStructTests
     [TestMethod]
     public void AConstructor_SetsOnlyWhatItTakes() => ForEach(nameof(CompareConstructors));
 
+    /// <summary>A property that is set to its default is the same as one that is not set.</summary>
+    [TestMethod]
+    public void ADefaultThatIsSet_IsEqualToTheDefault() => ForEach(nameof(CompareDefaults));
+
     [TestMethod]
     public void EachNumber_IsReadAsItWasSet() => ForEach(nameof(CompareNumbers));
 
@@ -57,6 +61,14 @@ public sealed class PublicStructTests
         }
         Assert.IsFalse(EqualityComparer<T>.Default.Equals(default, filled), $"{typeof(T)}");
         Assert.IsFalse(filled.Equals((object)default(T)), $"{typeof(T)}");
+
+        // A type has both operators or none.
+        if (typeof(T).GetMethod("op_Equality") is { } equal)
+        {
+            var differ = typeof(T).GetMethod("op_Inequality")!;
+            Assert.IsTrue((bool)equal.Invoke(null, [filled, filled])! && !(bool)differ.Invoke(null, [filled, filled])!, $"{typeof(T)}");
+            Assert.IsTrue((bool)differ.Invoke(null, [filled, default(T)])! && !(bool)equal.Invoke(null, [filled, default(T)])!, $"{typeof(T)}");
+        }
     }
 
     private static void CompareProperties<T>(T filled) where T : struct
@@ -83,6 +95,17 @@ public sealed class PublicStructTests
             {
                 Assert.AreEqual(property.GetValue(default(T)), property.GetValue(value), $"{typeof(T)}.{property.Name} after {constructor}");
             }
+        }
+    }
+
+    private static void CompareDefaults<T>(T filled) where T : struct
+    {
+        foreach (var property in GetPropertiesToSet(typeof(T)))
+        {
+            object value = default(T);
+            property.SetValue(value, property.GetValue(default(T)));
+            Assert.AreEqual(default(T), (T)value, $"{typeof(T)}.{property.Name}");
+            Assert.AreEqual(default(T).GetHashCode(), value.GetHashCode(), $"{typeof(T)}.{property.Name}");
         }
     }
 
@@ -214,8 +237,8 @@ public sealed class PublicStructTests
             new Backdrop { Blur = 2, ColorMatrix = colors },
             colors,
             new GradientStop(0.5, color),
-            new ImageOptions { Source = rect, Center = rect, Scale = 2, Filter = ImageFilter.Nearest, Opacity = 0.5f },
-            new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, Color = color },
+            new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
+            new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, TintColor = color },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),

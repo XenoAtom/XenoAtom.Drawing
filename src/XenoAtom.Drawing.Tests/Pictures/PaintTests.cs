@@ -222,7 +222,7 @@ public sealed class PaintTests
             var gradient = new LinearGradient(new(0, 0), new(9, 9), color, Colors.White) { Interpolation = interpolation };
             var (x, y, z) = interpolation switch
             {
-                ColorInterpolation.Srgb => color.ToSrgbF32(),
+                ColorInterpolation.EncodedSrgb => color.ToSrgbF32(),
                 ColorInterpolation.Oklab => color.ToOklab(),
                 _ => (color.R, color.G, color.B),
             };
@@ -230,6 +230,13 @@ public sealed class PaintTests
         }
         Assert.AreEqual(new LinearGradient(new(0, 0), new(9, 9), color, color) { Interpolation = ColorInterpolation.Oklab }.Values[0], new LinearGradient(new(0, 0), new(9, 9), color, color).Values[0]);
     }
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(3)]
+    [DataRow(256)]
+    public void AGradient_RefusesASpaceThatDoesNotExist(int value)
+        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Interpolation = (ColorInterpolation)value });
 
     [TestMethod]
     public void RecordingWithGradients_AllocatesNothing_OnceWarm()

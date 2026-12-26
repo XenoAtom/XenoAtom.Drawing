@@ -174,7 +174,7 @@ public sealed class BitmapFileTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxWidth = 0 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxHeight = -1 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxMemory = 0 });
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MinimumSize = new(-1, 1) });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MinSize = new(-1, 1) });
         Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Decode([], null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Load((string)null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Load((Stream)null!));

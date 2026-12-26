@@ -37,7 +37,7 @@ internal sealed class PageRenderer(GraphicsDevice device) : IDisposable
         };
         _size = new Size32((int)width, (int)height);
         _history.Update(_recorder, _options);
-        return !_history.GetArea(_size, age: 1).IsEmpty;
+        return _history.HasChanges(_size);
     }
 
     /// <summary>Draws what a framebuffer lacks of the frame.</summary>

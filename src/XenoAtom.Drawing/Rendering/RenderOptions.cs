@@ -14,9 +14,6 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     private readonly double? _textWeightCorrection;
     private readonly bool _isSmallTextExact;
 
-    /// <summary>Gets the options without a change.</summary>
-    public static RenderOptions Default => default;
-
     /// <summary>
     /// Gets the matrix from the space of the picture to the pixels of the target, such as the scale of the screen. By default, a unit is a
     /// pixel, and the origin is in the upper left corner. A matrix with an infinite number or <c>NaN</c> draws nothing.

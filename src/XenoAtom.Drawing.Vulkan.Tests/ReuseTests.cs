@@ -291,7 +291,7 @@ public sealed class ReuseTests
                 }
                 for (var i = 0; i < 6; i++)
                 {
-                    using var layer = recorder.Layer(new LayerOptions { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), Color = i % 2 == 0 ? Colors.Black : null, BlendMode = modes[i % 2] });
+                    using var layer = recorder.Layer(new LayerOptions { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f), TintColor = i % 2 == 0 ? Colors.Black : null, BlendMode = modes[i % 2] });
                     recorder.Fill(s_paths[i], Colors.Teal, matrix);
                     recorder.DrawBackdrop(new(new RectF64(i * 9, 20, i * 9 + 40, 80), 5), new Backdrop { Blur = 1 + i * 9 + frame % 50 * 0.1, ColorMatrix = ColorMatrix.CreateSaturation(0.5f) }, matrix);
                 }

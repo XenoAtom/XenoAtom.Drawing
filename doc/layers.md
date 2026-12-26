@@ -3,7 +3,7 @@
 An opacity that each shape has for itself shows how a picture is made: where two of them lie on top of each other, the lower one shines through. A layer draws them as one picture first, and then this picture as a whole:
 
 ```csharp
-using (recorder.Layer(0.5f))
+using (recorder.Layer(0.5))
 {
     recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
     recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);

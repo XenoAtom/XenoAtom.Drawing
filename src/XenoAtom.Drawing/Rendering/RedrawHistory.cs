@@ -23,7 +23,7 @@ namespace XenoAtom.Drawing;
 /// A frame of a window that changes little:
 /// <code>
 /// history.Update(recorder, options);
-/// if (history.GetArea(size, 1).IsEmpty)
+/// if (!history.HasChanges(size))
 /// {
 ///     return; // The window already shows this
 /// }
@@ -47,6 +47,7 @@ public sealed class RedrawHistory
     private PixelArea _changes = PixelArea.Everything;
     private PixelArea _laterChanges = PixelArea.Empty;
     private Size32 _size;
+    private bool _hasGivenArea; // Whether GetArea was called for the frame that has not ended yet
 
     // What the last call of Update had: a picture, or a copy of a recorder.
     private readonly PictureComparer _comparer = new();
@@ -115,7 +116,33 @@ public sealed class RedrawHistory
         _copy.Set(content);
     }
 
+    /// <summary>Gets whether the next frame differs from the last one. If not, the window already shows it, and there is nothing to draw.</summary>
+    /// <remarks>
+    /// <para>
+    /// <b>No change is lost by this question.</b> Only <see cref="EndFrame"/> says that the window has the changes. So a second call gives the same
+    /// result, <see cref="GetArea"/> then gives the same area as without this call, and what a hidden window does not draw comes with its next frame.
+    /// </para>
+    /// <para>
+    /// A program that always draws whole frames, without <see cref="GetArea"/>, calls this before it draws, and not between drawing and
+    /// <see cref="EndFrame"/>.
+    /// </para>
+    /// </remarks>
+    /// <param name="size">The size of the window in pixels. If it is another one than that of the last frame, everything has changed.</param>
+    /// <returns>Whether <see cref="GetArea"/> has pixels for an image with the last frame, whose age is 1.</returns>
+    public bool HasChanges(Size32 size)
+    {
+        if (!_hasGivenArea)
+        {
+            // If the program draws whole frames, nobody else says that the next one has these changes.
+            TakeChanges(size);
+        }
+        return !GetChanges(size).Intersect(new Rect32(Point32.Zero, size)).IsEmpty;
+    }
+
     /// <summary>Gets the pixels that have to be drawn again in an image, so that it has the next frame.</summary>
+    /// <remarks>
+    /// Draw what it gives, also after a second call for the same frame: <see cref="EndFrame"/> counts the changes until the last call as shown.
+    /// </remarks>
     /// <param name="size">The size of the image. If it is another one than in the last call, everything has to be drawn.</param>
     /// <param name="age">
     /// How many frames ago the image was shown: 1 for the last frame, or 0 if nobody knows what is in it. This is <c>Swapchain.ImageAge</c> of
@@ -127,13 +154,8 @@ public sealed class RedrawHistory
     /// </returns>
     public PixelArea GetArea(Size32 size, int age)
     {
-        if (size != _size)
-        {
-            _size = size;
-            _changes = PixelArea.Everything;
-        }
-        _changes = _changes.Union(_laterChanges);
-        _laterChanges = PixelArea.Empty;
+        TakeChanges(size);
+        _hasGivenArea = true;
         if (age < 1 || age > _frameCount + 1)
         {
             return PixelArea.Everything;
@@ -159,7 +181,13 @@ public sealed class RedrawHistory
         _nextFrame = (_nextFrame + 1) % _frames.Length;
         _frameCount = Math.Min(_frameCount + 1, _frames.Length);
         (_changes, _laterChanges) = (_laterChanges, PixelArea.Empty);
+        _hasGivenArea = false;
     }
+
+    // Says that the next frame has all changes until now.
+    private void TakeChanges(Size32 size) => (_changes, _laterChanges, _size) = (GetChanges(size), PixelArea.Empty, size);
+
+    private PixelArea GetChanges(Size32 size) => size == _size ? _changes.Union(_laterChanges) : PixelArea.Everything;
 
     private void Compare(in PictureContent content, in RenderOptions options)
     {

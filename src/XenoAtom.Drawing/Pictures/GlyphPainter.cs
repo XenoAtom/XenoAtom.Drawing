@@ -186,7 +186,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         }
         using (ClipToOutline())
         {
-            _recorder.DrawImage(image, bitmap.Bounds, default, Transform);
+            _recorder.DrawImage(image, bitmap.Bounds, Transform);
         }
         Size += image.Pixels.Length;
     }

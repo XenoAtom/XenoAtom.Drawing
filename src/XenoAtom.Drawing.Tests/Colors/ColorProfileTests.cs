@@ -393,7 +393,7 @@ public sealed class ColorProfileTests
         var pixels = new byte[7 * 4 * 3];
         random.NextBytes(pixels);
         var pixels16 = pixels.Select(value => (ushort)(value * 257)).ToArray();
-        foreach (var bitmap in new[] { s_linear.CreateBitmap(info, info.StoredSize, pixels, 28), s_linear.CreateBitmap(info, info.StoredSize, pixels16, 28) })
+        foreach (var bitmap in new[] { s_linear.CreateBitmap(info, info.StoredSize, pixels, 28), s_linear.CreateBitmap(info, info.StoredSize, pixels16, strideInElements: 28) })
         {
             Assert.AreEqual((new Size32(3, 5), BitmapAlpha.Straight), (bitmap.Size, bitmap.Alpha));
             for (var y = 0; y < 3; y++)
@@ -414,7 +414,8 @@ public sealed class ColorProfileTests
         // The last row needs no gap behind it.
         _ = s_linear.CreateBitmap(info, info.StoredSize, pixels.AsSpan(0, 28 * 2 + 20), 28);
         Assert.Throws<ArgumentException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels.AsSpan(0, 28 * 2 + 19), 28));
-        Assert.Throws<ArgumentException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels, 19));
+        Assert.AreEqual("stride", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels, 19)).ParamName);
+        Assert.AreEqual("strideInElements", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_linear.CreateBitmap(info, info.StoredSize, pixels16, 19)).ParamName);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_linear.CreateBitmap(info, new(0, 3), pixels, 28));
         Assert.ThrowsExactly<ArgumentNullException>(() => s_linear.CreateBitmap(null!, info.StoredSize, pixels, 28));
         var limited = new BitmapDecodeOptions { MaxWidth = 4 };
@@ -533,7 +534,7 @@ public sealed class ColorProfileTests
             }
         }
 
-        var premultiplied = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied);
+        var premultiplied = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear);
         TestImages.AssertEqual(premultiplied.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), Bitmap.Decode(premultiplied.Encode(new PngEncodeOptions())));
 
         var smooth = TestImages.CreateSmooth(random, new(70, 50), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);

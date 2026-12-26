@@ -97,7 +97,7 @@ internal static class LayerPictures
         recorder.DrawBackdrop(glass, new Backdrop { Blur = 16 });
         recorder.FillRoundedRect(glass, Colors.White.WithAlpha(0.35f));
 
-        using (recorder.Layer(new LayerOptions { Blur = 10, Color = Colors.Black.WithAlpha(0.5f) }))
+        using (recorder.Layer(new LayerOptions { Blur = 10, TintColor = Colors.Black.WithAlpha(0.5f) }))
         {
             recorder.Fill(icons[1], Colors.Black, GetPlace(450) * Matrix3x2F64.CreateTranslation(0, 7));
         }

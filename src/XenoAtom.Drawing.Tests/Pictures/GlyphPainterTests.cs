@@ -167,7 +167,7 @@ public sealed class GlyphPainterTests
         CheckImage(picture, BitmapFormat.Bgra8Srgb);
 
         using var file = new MemoryStream();
-        new Bitmap(new(2, 1), BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied, pixels).Save(file, new PngEncodeOptions());
+        new Bitmap(new(2, 1), BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear, pixels).Save(file, new PngEncodeOptions());
         Assert.IsTrue(painter.TryRecord(new BitmapFont(BitmapFont.File, file.ToArray()), 0, s_blue, out picture));
         CheckImage(picture, BitmapFormat.Rgba8Srgb);
 

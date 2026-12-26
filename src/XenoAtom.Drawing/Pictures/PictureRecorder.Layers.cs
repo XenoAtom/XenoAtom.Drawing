@@ -27,14 +27,14 @@ public sealed partial class PictureRecorder
     /// <example>
     /// Two shapes fade out as one. Without the layer, the circle would shine through the rectangle:
     /// <code>
-    /// using (recorder.Layer(0.5f))
+    /// using (recorder.Layer(0.5))
     /// {
     ///     recorder.FillEllipse(new RectF64(0, 0, 100, 100), Colors.Red);
     ///     recorder.FillRect(new RectF64(50, 50, 150, 150), Colors.Blue);
     /// }
     /// </code>
     /// </example>
-    public RecordingScope Layer(float opacity) => Layer(new LayerOptions { Opacity = opacity });
+    public RecordingScope Layer(double opacity) => Layer(new LayerOptions { Opacity = opacity });
 
     /// <summary>Starts a layer: what is drawn next becomes one picture, which is then drawn as a whole.</summary>
     /// <remarks>
@@ -53,7 +53,7 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the layer when it is disposed.</returns>
     public RecordingScope Layer(in LayerOptions options)
     {
-        var (mode, opacity) = GetModeToDraw(options.BlendMode, Math.Min(options.Opacity, 1));
+        var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
         if (!TryAddFilter(options, out var filter))
         {
             opacity = 0;
@@ -80,11 +80,11 @@ public sealed partial class PictureRecorder
     private bool TryAddFilter(in LayerOptions options, out PictureLayerFilter filter)
     {
         filter = default;
-        if (!double.IsFinite(options.Blur) || options.ColorMatrix is { IsFinite: false } || options.Color is { IsFinite: false } or { A: < Paint.MinAlpha })
+        if (!double.IsFinite(options.Blur) || options.ColorMatrix is { IsFinite: false } || options.TintColor is { IsFinite: false } or { A: < Paint.MinAlpha })
         {
             return false;
         }
-        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), options.Color);
+        filter = new(Math.Max(options.Blur, 0) * 0.5, AddColorMatrix(options.ColorMatrix), options.TintColor);
         return true;
     }
 
@@ -92,7 +92,7 @@ public sealed partial class PictureRecorder
     private int AddColorMatrix(ColorMatrix? matrix) => matrix is { } value && value != ColorMatrix.Identity
         ? AddNumbers([
             value.Red.X, value.Red.Y, value.Red.Z, value.Red.W, value.Green.X, value.Green.Y, value.Green.Z, value.Green.W,
-            value.Blue.X, value.Blue.Y, value.Blue.Z, value.Blue.W, value.Alpha.X, value.Alpha.Y, value.Alpha.Z, value.Alpha.W]) + 1
+            value.Blue.X, value.Blue.Y, value.Blue.Z, value.Blue.W, value.AlphaFactor.X, value.AlphaFactor.Y, value.AlphaFactor.Z, value.AlphaFactor.W]) + 1
         : 0;
 
     // With Destination, only what is below the layer stays. A mode that does not exist counts as SourceOver.
@@ -209,6 +209,18 @@ public sealed partial class PictureRecorder
 
     // Whether something without bounds can change a pixel.
     private bool CanReachOut(PictureEffects effects, in Matrix3x2F64 transform) => (effects & PictureEffects.ReachesOut) != 0 && transform.IsFinite && !GetClipBounds().IsEmpty;
+
+    private bool HasOpenLayerThatReachesOut()
+    {
+        foreach (ref readonly var layer in _openLayers.AsSpan())
+        {
+            if (layer.Style.BlendMode.ReachesOut())
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 
     // What was recorded if all layers ended here. They stay open: their commands are copied, until the next layer ends.
     private PictureContent GetContentWithOpenLayers()

@@ -9,7 +9,7 @@ public sealed class RenderOptionsTests
     [TestMethod]
     public void Background_IsAColorThatCanBeDrawn()
     {
-        Assert.IsNull(RenderOptions.Default.Background);
+        Assert.IsNull(default(RenderOptions).Background);
         Assert.IsNull(new RenderOptions { Background = null }.Background);
         Assert.AreEqual(Colors.Teal, new RenderOptions { Background = Colors.Teal }.Background);
         Assert.AreEqual(default(Color), new RenderOptions { Background = default(Color) }.Background);
