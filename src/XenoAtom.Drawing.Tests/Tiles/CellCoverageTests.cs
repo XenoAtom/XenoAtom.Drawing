@@ -112,6 +112,41 @@ public sealed class CellCoverageTests
         CollectionAssert.IsSubsetOf(new[] { TileFlags.None, TileFlags.MayOverlap, TileFlags.HasCoverage }, kinds.Select(k => (k & TileFlags.HasCoverage) != 0 ? TileFlags.HasCoverage : k).Distinct().ToArray());
     }
 
+    [TestMethod]
+    public void Samples_AreTheOnesOfTheTiles()
+    {
+        for (var i = 0; i < TileCoverage.SampleCount; i++)
+        {
+            Assert.AreEqual((TileCoverage.SampleColumns[i] + 0.5f) / TileCoverage.SampleCount, PixelBox.SampleColumns[i]);
+            Assert.AreEqual((i + 0.5f) / TileCoverage.SampleCount, PixelBox.GetSampleRows(i & ~3)[i & 3]);
+        }
+
+        // The left half of a pixel, and the same as a part of a larger rectangle.
+        var half = PixelCoverage.GetMask(new RectF64(0, 0, 3.5, 9), new PixelBox(3, 5, 1, 1));
+        Assert.AreEqual(8, System.Numerics.BitOperations.PopCount(half));
+        Assert.AreEqual(PixelCoverage.AllSamples, PixelCoverage.GetMask(new RectF64(0, 0, 3.5, 9), new PixelBox(3, 5, 0.5f, 1)));
+        Assert.AreEqual(PixelCoverage.AllSamples & ~half, PixelCoverage.GetMask(new RectF64(3.5, 0, 9, 9), new PixelBox(3, 5, 1, 1)));
+    }
+
+    [TestMethod]
+    public void Intersection_IsExactForTheSameEdge()
+    {
+        var random = new RandomNumbers(4);
+        for (var i = 0; i < 1000; i++)
+        {
+            var share = (float)random.Next(0.01, 0.99);
+            var mask = (uint)random.NextInt(1 << 16);
+            Assert.AreEqual(share, PixelCoverage.GetIntersection(share, share, mask, mask), 1e-5f);
+            if (mask is not (0 or PixelCoverage.AllSamples))
+            {
+                Assert.AreEqual(0, PixelCoverage.GetIntersection(share, 1 - share, mask, ~mask & PixelCoverage.AllSamples), 1e-5f);
+            }
+            var other = (float)random.Next(0.01, 0.99);
+            var common = PixelCoverage.GetIntersection(share, other, mask, (uint)random.NextInt(1 << 16));
+            Assert.IsTrue(common >= Math.Max(share + other - 1, 0) && common <= Math.Min(share, other));
+        }
+    }
+
     private void Check(TileEdge[] edges, int winding, FillRule fillRule, string message)
     {
         _tiles.Clear();
@@ -129,14 +164,34 @@ public sealed class CellCoverageTests
         }
     }
 
+    // The coverage of the pixels, also when they are computed one by one, as the clips need it, and in parts.
     private void CheckTile(PathTile tile, FillRule fillRule, string message)
     {
         CellCoverage.Compute(tile, _tiles.Edges.AsSpan(), 0, fillRule, _coverage);
+        var edges = (tile.Flags & TileFlags.HasCoverage) != 0 ? default : _tiles.Edges.AsSpan().Slice(tile.FirstEdge, tile.EdgeCount);
         for (var y = tile.Box.Top; y <= tile.Box.LastRow; y++)
         {
             for (var x = tile.Box.Left; x <= tile.Box.LastColumn; x++)
             {
-                Assert.AreEqual(TileShader.GetCoverage(_tiles, tile, fillRule, x, y), _coverage[x * 16 + y], RoundingError, $"{message}, pixel {x}, {y}");
+                var expected = TileShader.GetCoverage(_tiles, tile, fillRule, x, y);
+                Assert.AreEqual(expected, _coverage[x * 16 + y], RoundingError, $"{message}, pixel {x}, {y}");
+                if (edges.IsEmpty)
+                {
+                    continue;
+                }
+                Assert.AreEqual(expected, PixelCoverage.GetCoverage(tile, edges, fillRule, new(x, y, 1, 1)), RoundingError, $"{message}, single pixel {x}, {y}");
+                var samples = System.Numerics.BitOperations.PopCount(PixelCoverage.GetMask(tile, edges, fillRule, new(x, y, 1, 1)));
+                if (tile.Flags == TileFlags.None)
+                {
+                    // Without samples, the areas of the parts of a pixel are the one of the pixel.
+                    float width = 0.3f, height = 0.6f, sum = 0;
+                    foreach (var (left, top, columns, rows) in ((float, float, float, float)[])[(0, 0, width, height), (width, 0, 1 - width, height), (0, height, width, 1 - height), (width, height, 1 - width, 1 - height)])
+                    {
+                        sum += columns * rows * PixelCoverage.GetCoverage(tile, edges, fillRule, new(x + left, y + top, columns, rows));
+                    }
+                    Assert.AreEqual(expected, sum, RoundingError, $"{message}, parts of pixel {x}, {y}");
+                    Assert.AreEqual(expected, samples / 16f, 0.35f, $"{message}, samples of pixel {x}, {y}");
+                }
             }
         }
     }

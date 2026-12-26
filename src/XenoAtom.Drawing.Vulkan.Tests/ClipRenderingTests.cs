@@ -15,13 +15,13 @@ public sealed class ClipRenderingTests
     private static readonly Color s_white = Color.FromLinear(1, 1, 1);
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void RectThatCutsPixels_IsExact(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void RectThatCutsPixels_IsExact(PainterKind kind)
     {
         // The clip is part of the shape for the reference: a polygon that is cut at each of its sides.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(1);
         for (var i = 0; i < 30; i++)
         {
@@ -32,7 +32,7 @@ public sealed class ClipRenderingTests
             {
                 recorder.Fill(new PathBuilder().AddPolygon(triangle).Build(), s_white);
             }
-            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), Rasterize(Cut(triangle, clip)), 1 / 255.0, $"Path {i}");
+            Check(painter.Draw(recorder), Rasterize(Cut(triangle, clip)), 1 / 255.0, $"Path {i}");
 
             recorder.Clear();
             var rect = RectF64.FromPoints(Next(), Next());
@@ -41,77 +41,78 @@ public sealed class ClipRenderingTests
                 recorder.FillRect(rect, s_white);
             }
             var common = RectF64.Intersect(rect, clip);
-            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), Rasterize([common.TopLeft, common.TopRight, common.BottomRight, common.BottomLeft]), 1 / 255.0, $"Rect {i}");
+            Check(painter.Draw(recorder), Rasterize([common.TopLeft, common.TopRight, common.BottomRight, common.BottomLeft]), 1 / 255.0, $"Rect {i}");
         }
 
         PointF64 Next() => new(random.Next(-20, Width + 20), random.Next(-20, Height + 20));
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void RoundedClip_OfTheSameShape_ChangesNothing(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void RoundedClip_OfTheSameShape_ChangesNothing(PainterKind kind)
     {
         // Half a pixel that is cut by the same line stays a half, and does not become a quarter.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var shape = new RoundedRectF64(new(20.3, 15.6, 130.8, 101.1), 25);
         foreach (var matrix in new[] { Matrix3x2F64.Identity, Matrix3x2F64.CreateRotation(0.2, new(80, 60)) })
         {
             var recorder = new PictureRecorder();
             recorder.FillRoundedRect(shape, s_white, matrix);
-            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var expected = painter.Draw(recorder);
 
             recorder.Clear();
             using (recorder.Clip(shape, matrix))
             {
                 recorder.FillRoundedRect(shape, s_white, matrix);
             }
-            Compare(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, 0.14);
+            Compare(painter.Draw(recorder), expected, 0.14);
 
             // A path takes another way in the shader.
             var path = new PathBuilder().AddRoundedRect(shape).MoveTo(new(70, 50)).LineTo(new(70, 50)).Build();
             recorder.Clear();
             recorder.Fill(path, s_white, matrix);
             Assert.AreEqual(PictureCommandKind.Path, recorder.Content.Commands[0].Kind);
-            expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            expected = painter.Draw(recorder);
             recorder.Clear();
             using (recorder.Clip(shape, matrix))
             {
                 recorder.Fill(path, s_white, matrix);
             }
-            Compare(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, 0.14);
+            Compare(painter.Draw(recorder), expected, 0.14);
         }
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void RoundedClip_GivesItsShapeToARect(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void RoundedClip_GivesItsShapeToARect(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var shape = new RoundedRectF64(new(20.3, 15.6, 130.8, 101.1), 5, 20, 40, 0);
         var recorder = new PictureRecorder();
         recorder.FillRoundedRect(shape, s_white);
-        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var expected = painter.Draw(recorder);
 
         recorder.Clear();
         using (recorder.Clip(shape))
         {
             recorder.FillRect(new(0, 0, Width, Height), s_white);
         }
-        Compare(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, 0.02);
+        Compare(painter.Draw(recorder), expected, 0.02);
     }
 
     [TestMethod]
-    [DataRow(false, false)]
-    [DataRow(true, false)]
-    [DataRow(true, true)]
-    public void TwoClips_ThatCoverOppositeHalvesOfAPixel_HideIt(bool hasDepth, bool hasCoverage)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void TwoClips_ThatCoverOppositeHalvesOfAPixel_HideIt(PainterKind kind, bool hasCoverage)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         var matrix = new Matrix3x2F64(1, 1, -1, 1, 60, 60);
         using (recorder.Clip(new RectF64(-30, -30, 30, -0.01), matrix))
@@ -136,16 +137,17 @@ public sealed class ClipRenderingTests
         {
             recorder.Draw(inner);
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var pixels = painter.Draw(recorder);
         Assert.AreEqual(0, pixels.Max(pixel => pixel.W), 1e-5);
     }
 
     [TestMethod]
-    public void LargeCorners_CanReachBeyondTheMiddle()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void LargeCorners_CanReachBeyondTheMiddle(PainterKind kind)
     {
         // Opposite corners that are both large have no formula together: the clip and the shape are a path.
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(4);
         for (var i = 0; i < 40; i++)
         {
@@ -158,25 +160,26 @@ public sealed class ClipRenderingTests
             recorder.FillRoundedRect(shape, s_white);
             // A path can be that far from its curve, along a line through the pixel that is up to sqrt(2) long.
             var error = ShapeFormula.TryCreate(shape, Matrix3x2F64.Identity, out _) ? 0.02 : PathFlattener.DefaultTolerance * Math.Sqrt(2);
-            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, error, $"Shape {i}");
+            Check(painter.Draw(recorder), expected, error, $"Shape {i}");
 
             recorder.Clear();
             using (recorder.Clip(shape))
             {
                 recorder.FillRect(s_view, s_white);
             }
-            Check(target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default)), expected, error, $"Clip {i}");
+            Check(painter.Draw(recorder), expected, error, $"Clip {i}");
         }
 
         SizeF64 Next() => random.Next(0, 1) < 0.5 ? default : new(random.Next(15, 100), random.Next(15, 90));
     }
 
     [TestMethod]
-    public void ManyClipsInEachOther_HideWhatIsBeyondTheLimit()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ManyClipsInEachOther_HideWhatIsBeyondTheLimit(PainterKind kind)
     {
         // Each clip is so little smaller than the one around it that the corners of all of them count.
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         foreach (var (count, isVisible) in new[] { (FrameBuilder.MaxShapesPerClip, true), (FrameBuilder.MaxShapesPerClip + 1, false), (10_000, false) })
         {
             var recorder = new PictureRecorder();
@@ -192,7 +195,7 @@ public sealed class ClipRenderingTests
                 scope.Dispose();
             }
             recorder.FillRect(new(0, 0, 5, 5), s_white);
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            var pixels = painter.Draw(recorder);
             Assert.AreEqual(1, pixels[0].X);
             Assert.AreEqual(isVisible ? 1 : 0, pixels[60 * Width + 80].X, $"{count} clips");
             Assert.AreEqual(0, pixels[12 * Width + 12].X);
@@ -200,24 +203,26 @@ public sealed class ClipRenderingTests
     }
 
     [TestMethod]
-    public void FlatClip_HidesEverything()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void FlatClip_HidesEverything(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         using (recorder.Clip(new RectF64(0, 0, 40, 40), new Matrix3x2F64(1, 1, 1, 1, 0, 0)))
         {
             recorder.FillRect(s_view, s_white);
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var pixels = painter.Draw(recorder);
         Assert.AreEqual(0, pixels.Max(pixel => pixel.W));
     }
 
     [TestMethod]
-    public void Clips_ApplyInsideOfPictures()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Clips_ApplyInsideOfPictures(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         using (recorder.Clip(new RectF64(10, 10, 50, 50)))
         {
@@ -228,7 +233,7 @@ public sealed class ClipRenderingTests
         {
             recorder.Draw(inner, Matrix3x2F64.CreateTranslation(5, 7));
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        var pixels = painter.Draw(recorder);
         Check(pixels, Rasterize([new(30, 17), new(55, 17), new(55, 41), new(30, 41)]), 0.0001, "Picture");
     }
 

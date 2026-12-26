@@ -18,19 +18,19 @@ public sealed class PathClipRenderingTests
     private static readonly InventedFont s_font = new InventedFont().Add(0, CreateBlob(5)).Add(1, CreateBlob(6));
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void SharedEdge_StaysTheSame(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void SharedEdge_StaysTheSame(PainterKind kind)
     {
         // Half a pixel that is cut by the same line stays a half, and does not become a quarter.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         for (var i = 0; i < 10; i++)
         {
             var (path, copy) = (CreateBlob(i), CreateBlob(i));
             var matrix = Matrix3x2F64.CreateRotation(i * 0.1, new(80, 60));
-            var expected = Draw(target, renderer, recorder => recorder.Fill(path, s_white, matrix));
-            var same = Draw(target, renderer, recorder =>
+            var expected = Draw(painter, recorder => recorder.Fill(path, s_white, matrix));
+            var same = Draw(painter, recorder =>
             {
                 using var clip = recorder.Clip(path, matrix);
                 recorder.Fill(path, s_white, matrix);
@@ -38,7 +38,7 @@ public sealed class PathClipRenderingTests
             CheckSame(expected, same, AtlasError, $"The same path {i}");
 
             // The renderer cannot know that this is the same outline.
-            var other = Draw(target, renderer, recorder =>
+            var other = Draw(painter, recorder =>
             {
                 using var clip = recorder.Clip(copy, matrix);
                 recorder.Fill(path, s_white, matrix);
@@ -48,7 +48,7 @@ public sealed class PathClipRenderingTests
             // Its inside is hidden, so nothing is left.
             foreach (var clipPath in new[] { path, copy })
             {
-                var nothing = Draw(target, renderer, recorder =>
+                var nothing = Draw(painter, recorder =>
                 {
                     using var clip = recorder.ClipOut(clipPath, matrix);
                     recorder.Fill(path, s_white, matrix);
@@ -59,18 +59,20 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    public void WhatReachesBeyondTheTiles_IsCut()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatReachesBeyondTheTiles_IsCut(PainterKind kind)
     {
         // The clip ends between two of its own tiles, so all pixels of it that are drawn are inside. But the tiles of the path and the glyph go on.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var clipPath = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(64, 64), new(0, 64), new(20, 32)).Build();
         var blob = CreateBlob(3);
-        var expected = Draw(target, renderer, DrawShapes);
-        Assert.IsGreaterThan(100, expected.Index().Count(item => item.Index % Width >= 64 && item.Item.W > 0));
+        var expected = Draw(painter, DrawShapes);
+        Assert.IsGreaterThan(kind == PainterKind.Cpu ? 50 : 100, expected.Index().Count(item => item.Index % Width >= 64 && item.Item.W > 0)); // Without the glyph, there are fewer
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = Draw(target, renderer, recorder =>
+            var pixels = Draw(painter, recorder =>
             {
                 using var clip = recorder.Clip(clipPath);
                 DrawShapes(recorder);
@@ -94,19 +96,23 @@ public sealed class PathClipRenderingTests
             for (var i = 0; i < 4; i++)
             {
                 recorder.Fill(blob, s_white, Matrix3x2F64.CreateScale(0.15) * Matrix3x2F64.CreateTranslation(50 + i * 1.3, 5 + i * 14));
-                recorder.DrawGlyphs(new GlyphRun(s_font, 300, [0], [new(0, 0)]), s_white, Matrix3x2F64.CreateTranslation(55, 60 - i * 13));
+                if (kind != PainterKind.Cpu) // It cannot draw text yet
+                {
+                    recorder.DrawGlyphs(new GlyphRun(s_font, 300, [0], [new(0, 0)]), s_white, Matrix3x2F64.CreateTranslation(55, 60 - i * 13));
+                }
             }
         }
     }
 
     [TestMethod]
-    public void ShapeInItsOwnFormula_IsExact()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ShapeInItsOwnFormula_IsExact(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var shape = new RoundedRectF64(new(20.3, 15.6, 130.8, 101.1), 25);
         var matrix = Matrix3x2F64.CreateRotation(0.2, new(80, 60));
-        CheckSame(Draw(target, renderer, recorder => recorder.FillRoundedRect(shape, s_white, matrix)), Draw(target, renderer, recorder =>
+        CheckSame(Draw(painter, recorder => recorder.FillRoundedRect(shape, s_white, matrix)), Draw(painter, recorder =>
         {
             using var clip = recorder.Clip(shape, matrix);
             recorder.FillRoundedRect(shape, s_white, matrix);
@@ -114,13 +120,13 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void PolygonInPolygon_IsCloseToTheExactArea(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void PolygonInPolygon_IsCloseToTheExactArea(PainterKind kind)
     {
         // Two convex polygons have an exact intersection. The budget of a pixel that two edges cut is a number of its own.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(8);
         var (sum, count, worst) = (0.0, 0, 0.0);
         for (var i = 0; i < 100; i++)
@@ -129,12 +135,12 @@ public sealed class PathClipRenderingTests
             var (path, clipPath) = (new PathBuilder().AddPolygon(shape).Build(), new PathBuilder().AddPolygon(clip).Build());
             var common = Rasterize(Cut(shape, clip));
             var (all, clipCoverage) = (Rasterize(shape), Rasterize(clip));
-            var inside = Draw(target, renderer, recorder =>
+            var inside = Draw(painter, recorder =>
             {
                 using var scope = recorder.Clip(clipPath);
                 recorder.Fill(path, s_white);
             });
-            var outside = Draw(target, renderer, recorder =>
+            var outside = Draw(painter, recorder =>
             {
                 using var scope = recorder.ClipOut(clipPath);
                 recorder.Fill(path, s_white);
@@ -170,27 +176,31 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void InsideAndOutside_TogetherAreTheShape(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void InsideAndOutside_TogetherAreTheShape(PainterKind kind)
     {
         // One after the other over the same ground, no line may stay between them. Two draws with a half each show a quarter of the ground,
         // which no coverage can avoid, so this adds the two coverages.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(5);
         for (var i = 0; i < 80; i++)
         {
+            if (kind == PainterKind.Cpu && i % 9 == 6)
+            {
+                continue; // It has no text yet
+            }
             var clip = CreateBlob(100 + i % 7);
             var matrix = Matrix3x2F64.CreateRotation(random.Next(0, 6), new(80, 60));
             var draw = CreateShape(random, i);
-            var expected = Draw(target, renderer, draw);
-            var inside = Draw(target, renderer, recorder =>
+            var expected = Draw(painter, draw);
+            var inside = Draw(painter, recorder =>
             {
                 using var scope = Clip(recorder, clip, matrix, i, isOut: false);
                 draw(recorder);
             });
-            var outside = Draw(target, renderer, recorder =>
+            var outside = Draw(painter, recorder =>
             {
                 using var scope = Clip(recorder, clip, matrix, i, isOut: true);
                 draw(recorder);
@@ -208,24 +218,25 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    public void ThinLineInItself_StaysAndLeavesNothingOutside()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ThinLineInItself_StaysAndLeavesNothingOutside(PainterKind kind)
     {
         // It is thinner than the distance of the samples, so there are pixels in which no sample hits it.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         for (var i = 0; i < 16; i++)
         {
             var line = CreateThinLine(i);
-            var expected = Draw(target, renderer, recorder => recorder.Fill(line, s_white));
+            var expected = Draw(painter, recorder => recorder.Fill(line, s_white));
             Assert.IsGreaterThan(0.1f, expected.Max(pixel => pixel.X));
             foreach (var clipLine in new[] { line, CreateThinLine(i) })
             {
-                CheckSame(expected, Draw(target, renderer, recorder =>
+                CheckSame(expected, Draw(painter, recorder =>
                 {
                     using var clip = recorder.Clip(clipLine);
                     recorder.Fill(line, s_white);
                 }), 2 * AtlasError, $"Line {i}");
-                CheckSame(new Vector4[expected.Length], Draw(target, renderer, recorder =>
+                CheckSame(new Vector4[expected.Length], Draw(painter, recorder =>
                 {
                     using var clip = recorder.ClipOut(clipLine);
                     recorder.Fill(line, s_white);
@@ -235,43 +246,44 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void ClippedShapes_AreTheSameInOneDrawAndInTiles(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ClippedShapes_AreTheSameInOneDrawAndInTiles(PainterKind kind)
     {
-        // A clip as the shape of a white rectangle has the coverage of its path, but not rounded to 8 bits. The rectangle is divided by the tiles, with
-        // and without a depth.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        // A clip as the shape of a white rectangle has the coverage of its path. The GPU rounds the one of a path to 8 bits, and the one of a clip not.
+        // The rectangle is divided by the tiles, with and without a depth.
+        using var painter = new TestPainter(kind, Width, Height);
+        var error = kind == PainterKind.Cpu ? 0.0001 + 2 * painter.Error : AtlasError;
         for (var i = 0; i < 12; i++)
         {
             var path = i == 11 ? CreateCrowd() : CreateBlob(20 + i);
             var matrix = Matrix3x2F64.CreateScale(1 + i * 0.1) * Matrix3x2F64.CreateTranslation(-i * 3.3, i * 1.7);
             var rule = i % 2 == 0 ? FillRule.EvenOdd : FillRule.NonZero;
-            var expected = Draw(target, renderer, recorder => recorder.Fill(path, rule, s_white, matrix));
-            CheckSame(expected, Draw(target, renderer, recorder =>
+            var expected = Draw(painter, recorder => recorder.Fill(path, rule, s_white, matrix));
+            CheckSame(expected, Draw(painter, recorder =>
             {
                 using var clip = recorder.Clip(path, rule, matrix);
                 recorder.FillRect(s_view, s_white);
-            }), AtlasError, $"Clip {i}");
-            CheckSame([.. expected.Select(pixel => Vector4.One - pixel)], Draw(target, renderer, recorder =>
+            }), error, $"Clip {i}");
+            CheckSame([.. expected.Select(pixel => Vector4.One - pixel)], Draw(painter, recorder =>
             {
                 using var clip = recorder.ClipOut(path, rule, matrix);
                 recorder.FillRect(s_view, s_white);
-            }), AtlasError, $"Outside of clip {i}");
+            }), error, $"Outside of clip {i}");
         }
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void ClipsInEachOther_ShowWhatIsInAll(bool hasDepth)
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ClipsInEachOther_ShowWhatIsInAll(PainterKind kind)
     {
         // Shapes whose edges are between pixels and that meet nowhere: the product of the coverages is exact.
-        using var target = new GpuTarget(Width, Height, hasDepth);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var (hole, frame) = (new PathBuilder().AddRect(new(50, 30, 90, 70)).AddRect(new(100, 40, 110, 50)).Build(), new PathBuilder().AddRect(new(10, 10, 140, 100)).AddRect(new(20, 20, 60, 90)).Build());
-        var pixels = Draw(target, renderer, recorder =>
+        var pixels = Draw(painter, recorder =>
         {
             using var first = recorder.Clip(frame, FillRule.EvenOdd);
             using var second = recorder.Clip(new RectF64(5, 15, 130, 95));
@@ -293,10 +305,11 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    public void EmptyAndBrokenPaths_HideAllOrNothing()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void EmptyAndBrokenPaths_HideAllOrNothing(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var empty = new PathBuilder().Build();
         var broken = new PathBuilder().AddPolygon(new(0, 0), new(100, 0), new(double.NaN, 100)).Build();
         var flat = new PathBuilder().MoveTo(new(10, 10)).LineTo(new(90, 80)).LineTo(new(30, 27.5)).Close().Build();
@@ -310,12 +323,12 @@ public sealed class PathClipRenderingTests
         for (var i = 0; i < cases.Length; i++)
         {
             var (path, matrix) = cases[i];
-            CheckSame(new Vector4[Width * Height], Draw(target, renderer, recorder =>
+            CheckSame(new Vector4[Width * Height], Draw(painter, recorder =>
             {
                 using var clip = recorder.Clip(path, matrix);
                 recorder.FillRect(s_view, s_white);
             }), 0.0001, $"Clip {i}");
-            CheckSame([.. Enumerable.Repeat(Vector4.One, Width * Height)], Draw(target, renderer, recorder =>
+            CheckSame([.. Enumerable.Repeat(Vector4.One, Width * Height)], Draw(painter, recorder =>
             {
                 using var clip = recorder.ClipOut(path, matrix);
                 recorder.FillRect(s_view, s_white);
@@ -324,15 +337,16 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
-    public void MoreClipsThanTheLimit_HideEverything()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void MoreClipsThanTheLimit_HideEverything(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         foreach (var isOut in new[] { false, true })
         {
             foreach (var (count, isVisible) in new[] { (FrameBuilder.MaxShapesPerClip, true), (FrameBuilder.MaxShapesPerClip + 1, false) })
             {
-                var pixels = Draw(target, renderer, recorder =>
+                var pixels = Draw(painter, recorder =>
                 {
                     for (var i = 0; i < count; i++)
                     {
@@ -400,12 +414,7 @@ public sealed class PathClipRenderingTests
     }
 
     // The weight of text is no coverage, and makes the rounding of the atlas larger.
-    private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, Action<PictureRecorder> draw)
-    {
-        var recorder = new PictureRecorder();
-        draw(recorder);
-        return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { TextWeightCorrection = 0 }));
-    }
+    private static Vector4[] Draw(TestPainter painter, Action<PictureRecorder> draw) => painter.Draw(draw, new() { TextWeightCorrection = 0 });
 
     private static CoverageMap Rasterize(PointF64[] points)
     {

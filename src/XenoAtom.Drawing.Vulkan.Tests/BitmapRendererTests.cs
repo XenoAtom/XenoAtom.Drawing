@@ -60,6 +60,45 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void ClipsByRectangles_LookTheSame(BlendSpace blendSpace)
+    {
+        // They cut pixels between their sides, but need no samples. So nothing can differ by more than one step.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        for (var seed = 0; seed < 20; seed++)
+        {
+            var (_, largest, message) = Compare(target, renderer, CreatePicture(100 + seed, hasOverlaps: false, ClipsOfAPicture.Rectangles), new RenderOptions { BlendSpace = blendSpace });
+            Assert.IsLessThanOrEqualTo(1, largest, $"Picture {seed}: {message}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void ClipsByShapes_DifferInFewPixels(BlendSpace blendSpace)
+    {
+        // Where the edge of a shape and that of its clip go through the same pixel, its samples decide how much is in both. One that is almost on a
+        // line can be on the other side of it, as in SingleShapesWithOverlaps_DifferInFewPixels.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var count = 0;
+        const int pictureCount = 20;
+        for (var seed = 0; seed < pictureCount; seed++)
+        {
+            var (differentCount, _, message) = Compare(target, renderer, CreatePicture(200 + seed, hasOverlaps: false, ClipsOfAPicture.All), new RenderOptions { BlendSpace = blendSpace });
+            count += differentCount;
+            if (differentCount > 0)
+            {
+                TestContext.WriteLine($"Picture {seed}: {differentCount} pixels differ by more than 1. The largest: {message}");
+            }
+        }
+        TestContext.WriteLine($"{count} of {pictureCount * Width * Height} pixels");
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 50_000, count);
+    }
+
+    [TestMethod]
     [DataRow(0)] // Any size
     [DataRow(0.3)]
     [DataRow(1)]
@@ -143,16 +182,53 @@ public sealed class BitmapRendererTests
         TestContext.WriteLine($"Largest difference: {largest * 255} of 255");
     }
 
-    private static Picture CreatePicture(int seed, bool hasOverlaps)
+    private enum ClipsOfAPicture
+    {
+        None,
+        Rectangles,
+        All,
+    }
+
+    private static Picture CreatePicture(int seed, bool hasOverlaps, ClipsOfAPicture clips = ClipsOfAPicture.None)
     {
         var random = new RandomNumbers(seed);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, Width, Height), NextColor(random).WithAlpha(1));
         for (var i = 0; i < 100; i++)
         {
+            using var first = AddClip(recorder, random, clips);
+            using var second = AddClip(recorder, random, clips);
             AddShape(recorder, random, NextColor(random), hasOverlaps && i % 2 == 0, s_area);
         }
         return recorder.Finish();
+    }
+
+    // A large clip, which cuts most shapes without hiding all of them.
+    private static RecordingScope AddClip(PictureRecorder recorder, RandomNumbers random, ClipsOfAPicture clips)
+    {
+        if (clips == ClipsOfAPicture.None)
+        {
+            return default;
+        }
+        var center = new PointF64(random.Next(60, Width - 60), random.Next(60, Height - 60));
+        double halfWidth = random.Next(30, 150), halfHeight = random.Next(30, 120), radius = random.Next(0, 1) * Math.Min(halfWidth, halfHeight);
+        var rect = new RectF64(center.X - halfWidth, center.Y - halfHeight, center.X + halfWidth, center.Y + halfHeight);
+        var matrix = Matrix3x2F64.CreateRotation(random.Next(0, 6), center);
+        var kind = random.NextInt(9);
+        if (clips == ClipsOfAPicture.Rectangles || kind < 2)
+        {
+            return recorder.Clip(rect);
+        }
+        return kind switch
+        {
+            2 => recorder.Clip(rect, matrix),
+            3 => recorder.Clip(new RoundedRectF64(rect, radius)),
+            4 => recorder.Clip(new RoundedRectF64(rect, radius), matrix),
+            5 => recorder.ClipOut(new RoundedRectF64(rect.Inflate(-0.5 * Math.Min(halfWidth, halfHeight)), 0.4 * radius), matrix),
+            6 => recorder.Clip(new PathBuilder().AddPolygon(rect.TopLeft, rect.TopRight, new(center.X, rect.Bottom)).Build(), matrix),
+            7 => recorder.ClipOut(new PathBuilder().MoveTo(rect.TopLeft).QuadraticTo(rect.TopRight, center).LineTo(rect.BottomLeft).Close().Build(), matrix),
+            _ => default,
+        };
     }
 
     // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference. A step of the coverage does not count: in linear

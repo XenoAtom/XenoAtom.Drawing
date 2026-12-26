@@ -17,8 +17,9 @@ namespace XenoAtom.Drawing;
 /// not read. So if the first thing in a picture fills all of it, do not clear the target before.
 /// </para>
 /// <para>
-/// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. Only where the contours of a path overlap, single pixels can differ
-/// by up to three of the 16 samples that decide there. The colors are computed with floats, and are rounded once, at the end.
+/// The pixels are the same ones as with the renderer for Vulkan, up to 1 of 255. Only where the contours of a path overlap, or where the edge of a shape
+/// meets the one of a clip, single pixels can differ by up to three of the 16 samples that decide there. The colors are computed with floats, and are
+/// rounded once, at the end.
 /// </para>
 /// <para>
 /// A picture that is too large for the memory of a frame, about 1 GB, is drawn in parts, one after the other. This takes longer, but every
@@ -27,12 +28,15 @@ namespace XenoAtom.Drawing;
 /// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
 /// </para>
 /// <para>
+/// What is in more than 64 clips is not drawn. Straight rectangles do not count, and neither do rounded ones that hide nothing.
+/// </para>
+/// <para>
 /// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills and strokes with one color, and pictures of them. With a clip, a gradient, an image, text, a
-/// layer, a shadow or a <see cref="RenderOptions.Background"/>, it throws a <see cref="NotImplementedException"/>.
+/// This renderer is not finished. So far it draws fills and strokes with one color, and pictures of them, with and without clips. With a gradient, an
+/// image, text, a layer, a shadow or a <see cref="RenderOptions.Background"/>, it throws a <see cref="NotImplementedException"/>.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -53,7 +57,7 @@ public sealed class BitmapRenderer
     internal BitmapRenderer(CellLimits limits)
     {
         _limits = limits;
-        _frame = new(new TileBatch(TileBuilder.MaxEdgesPerTile, helperCount: 0, TileBatch.DefaultCostPerHelper, hasSharedGrid: true), limits);
+        _frame = new(limits);
         _painter = new(limits.Entries);
     }
 
