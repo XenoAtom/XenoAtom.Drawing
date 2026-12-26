@@ -21,6 +21,8 @@ These rules matter most. Most of them cost nothing to follow. Without a GPU, [ot
 
 What no frame has drawn for some time goes. [Memory](memory.md) has the limits.
 
+**One renderer can draw several windows,** and they share all of this. But it counts the frames of all of them. If one window plays a video, what a quiet one needs is gone after two seconds, and its next frame has to prepare it again. On an Apple M4 Pro, this took up to 2.5 ms more, once, for a map or a dashboard of 3072 × 2048 pixels. It takes nothing more if the window with the video only draws [what has changed](redraw.md).
+
 ## Pipelines
 
 The first frame for a new format of the target creates the pipelines that it needs. The [pipelines of an earlier run](vulkan.md#a-faster-start) save nearly all of the time for this. After that, a thread of the thread pool creates more of them, so the first gradient or image does not stop an animation. Only the first layer and the first use of a blend mode create their pipelines in their own frame.

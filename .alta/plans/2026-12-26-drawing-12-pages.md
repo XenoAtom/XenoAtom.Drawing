@@ -82,7 +82,10 @@ With a GPU, the picture is a small frame of its own, with the size of the image 
 - [x] **A group that is cut once.** Several shapes under a round clip are each cut at its edge, so the ground shines through where two of them cover it. Browsers cut the finished group. `LayerOptions.IsCutOnce` does this, without another effect.
 - [ ] **Content that moves.** A benchmark: a page of text and shapes that grows and turns in each frame, prepared again as today, and as a `PictureImage`. The docs say when which one is better.
 - [ ] **`LayerOptions.Mask`:** one paint whose alpha multiplies the finished layer, for a list that fades out at its end. Today it takes two layers. Only if a benchmark shows the gain.
-- [ ] **Several windows with one renderer.** The caches count the calls of `Render`, so a window that plays a video takes the tiles of a quiet one away after two seconds. A benchmark with two windows compares a longer time for all with a clock for each window. The images of a swapchain change, so a window would need a name that the caller gives.
+- [x] **Several windows with one renderer.** The caches count the calls of `Render`, so a window that plays a video takes the tiles of a quiet one away after two seconds. **They stay as they are:** the benchmark `-- windows` compares one renderer with two, for the first frame of the quiet window after 250 frames of a video.
+  - If the window with the video draws only what has changed, as with a `RedrawHistory`, nothing is lost for any document.
+  - If it draws all of its pixels, a map takes 3.6 ms and not 1.1 ms until the GPU is done, and a dashboard 2.7 ms and not 0.4 ms, once. Icons, an editor and a page of text lose less than 0.6 ms.
+  - A clock for each window would need a name for it from the caller, because the images of a swapchain change. That is too much for this gain.
 - [ ] **A `PictureImage` with a `BlendSpace` of its own**, if it is simple: a page that mixes sRGB numbers inside of a GUI that mixes light.
 - [ ] The SVG test draws patterns in this way, without its limit of 10,000 tiles.
 - [ ] `Area`, `RedrawHistory`, `Trim`, a lost device, the long run and the limits know the new objects.
