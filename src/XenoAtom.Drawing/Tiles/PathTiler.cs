@@ -174,7 +174,9 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         var isClipped = isOutsidePossible || !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
         const double scale = TileBuilder.UnitsPerPixel;
         toUnits = new(scale, 0, 0, scale, -scale * origin.X, -scale * origin.Y);
-        unitView = isClipped ? new(0, 0, columns * size * scale, rows * size * scale) : s_everything;
+
+        // A place up to half a unit before the first tile is in it once it is rounded, so what is there must not count as outside.
+        unitView = isClipped ? new(-1, -1, columns * size * scale, rows * size * scale) : s_everything;
         _builder.Begin((int)columns, (int)rows, isClipped);
         return true;
     }
