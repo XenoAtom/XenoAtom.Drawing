@@ -76,9 +76,9 @@ public sealed class ImageDrawingTests
     public void LightWithoutAnAlpha_IsAdded()
     {
         // Such a pixel hides nothing. It is no pixel that nothing has touched.
-        var light = new Bitmap(new(1, 1), Rgba, BitmapAlpha.Premultiplied, new byte[] { 188, 0, 0, 0 });
+        var light = new Bitmap(new(1, 1), Rgba, BitmapAlpha.PremultipliedLinear, new byte[] { 188, 0, 0, 0 });
         _recorder.DrawImage(light, new(0, 0, 1, 1));
-        foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Opaque, BitmapAlpha.Straight, BitmapAlpha.Premultiplied])
+        foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Opaque, BitmapAlpha.Straight, BitmapAlpha.PremultipliedLinear])
         {
             var pixels = new byte[] { 0, 99, 0, 255 };
             _renderer.Render(new BitmapSpan(pixels, new(1, 1), 4, Rgba, alpha), _recorder, default);
@@ -87,7 +87,7 @@ public sealed class ImageDrawingTests
 
         // Only such a target can keep it without anything below it.
         var target = new byte[4];
-        _renderer.Render(new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.Premultiplied), _recorder, default);
+        _renderer.Render(new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.PremultipliedLinear), _recorder, default);
         CollectionAssert.AreEqual(new byte[] { 188, 0, 0, 0 }, target);
     }
 

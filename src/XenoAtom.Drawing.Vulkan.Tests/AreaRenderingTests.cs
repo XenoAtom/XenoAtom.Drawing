@@ -137,7 +137,7 @@ public sealed class AreaRenderingTests
     [TestMethod]
     [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)]
     [DataRow(BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque)]
-    [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied)]
+    [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear)]
     public void WithoutAGpu_AreaIsAsInACompleteFrame(BitmapFormat format, BitmapAlpha alpha)
     {
         var (random, size, recorder, oldRecorder) = (new Random(3), new Size32(Width, Height), new PictureRecorder(), new PictureRecorder());

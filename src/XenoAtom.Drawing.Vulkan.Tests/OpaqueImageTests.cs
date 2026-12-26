@@ -147,7 +147,7 @@ public sealed class OpaqueImageTests
         using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm);
         using var textureWithoutAlpha = CreateTexture(PixelFormat.R11_G11_B10_Float);
         using var opaqueView = device.CreateTextureView(new TextureViewDescription(texture) { Swizzle = TextureSwizzle.Opaque });
-        Check(0, new(texture, BitmapAlpha.Premultiplied));
+        Check(0, new(texture, BitmapAlpha.PremultipliedLinear));
         Check(0, new(textureWithoutAlpha, BitmapAlpha.Opaque));
         Check(0, new(opaqueView, BitmapAlpha.Opaque));
         Check(1, new(texture, BitmapAlpha.Opaque));

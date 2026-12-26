@@ -236,7 +236,7 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    [DataRow(BitmapAlpha.Premultiplied, BlendSpace.Linear)]
+    [DataRow(BitmapAlpha.PremultipliedLinear, BlendSpace.Linear)]
     [DataRow(BitmapAlpha.Straight, BlendSpace.Linear)]
     [DataRow(BitmapAlpha.Opaque, BlendSpace.EncodedSrgb)]
     public void ColorsThatAreTooBright_StayNumbers(BitmapAlpha alpha, BlendSpace blendSpace)
@@ -651,7 +651,7 @@ public sealed class BitmapRendererTests
     public void AnyNumbers_DoNotFail()
     {
         var random = new RandomNumbers(4);
-        var target = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.Premultiplied);
+        var target = new WritableBitmap(new(90, 70), Rgba, BitmapAlpha.PremultipliedLinear);
         for (var i = 0; i < (Vector128.IsHardwareAccelerated ? 3000 : 1000); i++)
         {
             _recorder.Clear();

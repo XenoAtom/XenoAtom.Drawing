@@ -130,7 +130,7 @@ public sealed partial class VulkanRenderer
         _device.Unmap(staging);
         return PixelKernels.IsOpaque8(pixels)
             ? Bitmap.FromArray(pixels, size, format, BitmapAlpha.Opaque)
-            : Bitmap.FromArray(pixels, size, format, BitmapAlpha.Premultiplied).ConvertTo(format, BitmapAlpha.Straight);
+            : Bitmap.FromArray(pixels, size, format, BitmapAlpha.PremultipliedLinear).ConvertTo(format, BitmapAlpha.Straight);
 
         void CheckLimit(int value, string name)
         {

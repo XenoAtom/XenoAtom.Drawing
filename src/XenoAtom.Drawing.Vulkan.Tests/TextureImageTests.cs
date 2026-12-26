@@ -28,7 +28,7 @@ public sealed class TextureImageTests
         using var renderer = new VulkanRenderer(Device);
         using var viewCommands = Device.CreateCommandBuffer();
         var recorder = new PictureRecorder();
-        recorder.DrawImage(new TextureImage(view, BitmapAlpha.Premultiplied), s_all);
+        recorder.DrawImage(new TextureImage(view, BitmapAlpha.PremultipliedLinear), s_all);
         var picture = recorder.Finish();
         foreach (var color in new[] { Colors.Red, Colors.Teal.WithAlpha(0.5f), Colors.White, Colors.Transparent })
         {
@@ -146,7 +146,7 @@ public sealed class TextureImageTests
 
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(Device);
-        var image = new TextureImage(texture, BitmapAlpha.Premultiplied);
+        var image = new TextureImage(texture, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         for (var i = 0; i < sources.Count; i++)
         {
@@ -223,7 +223,7 @@ public sealed class TextureImageTests
             Assert.ThrowsExactly<ArgumentException>(() => new TextureImage(texture, BitmapAlpha.Opaque), $"{texture.Format}, {texture.Kind}, {texture.SampleCount}");
         }
         Assert.IsTrue(new TextureImage(layer, BitmapAlpha.Opaque).IsOpaque);
-        Assert.IsFalse(new TextureImage(layer, BitmapAlpha.Premultiplied).IsOpaque);
+        Assert.IsFalse(new TextureImage(layer, BitmapAlpha.PremultipliedLinear).IsOpaque);
         GpuDevice.CheckMessages();
     }
 
@@ -329,7 +329,7 @@ public sealed class TextureImageTests
         using var texture = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm);
         var white = Bitmap.Create(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(255));
         var recorder = new PictureRecorder();
-        recorder.DrawImage(new TextureImage(texture, BitmapAlpha.Premultiplied), s_all); // For an opaque one, the renderer has a view that is not disposed
+        recorder.DrawImage(new TextureImage(texture, BitmapAlpha.PremultipliedLinear), s_all); // For an opaque one, the renderer has a view that is not disposed
         recorder.DrawImage(white, s_all);
 
         // Dispose the application texture after the frame is built, before its resources are bound.

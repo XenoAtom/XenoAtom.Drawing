@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// <see cref="BitmapFormat.RgbaF16Linear"/> becomes sRGB with 16 bits, so colors that sRGB does not have are clipped. Colors that are
-/// <see cref="BitmapAlpha.Premultiplied"/> are divided by their alpha, because a file does not have them multiplied.
+/// <see cref="BitmapAlpha.PremultipliedLinear"/> are divided by their alpha, because a file does not have them multiplied.
 /// </para>
 /// </remarks>
 public sealed class PngEncodeOptions : BitmapEncodeOptions

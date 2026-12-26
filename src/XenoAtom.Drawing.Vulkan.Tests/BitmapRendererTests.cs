@@ -286,7 +286,7 @@ public sealed class BitmapRendererTests
     {
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
         var random = new RandomNumbers(7);
         var largest = 0f;
         (edgeCount, differentCount) = (0, 0);

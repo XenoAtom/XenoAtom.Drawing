@@ -26,7 +26,7 @@ public sealed class ImageRenderingTests
 
     private static readonly (BitmapFormat Format, BitmapAlpha Alpha)[] s_formats =
     [
-        (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied),
+        (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight),
     ];
 

@@ -22,7 +22,7 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 | `Bitmap` | Pixels that never change. Any thread can use it, a renderer copies it to the GPU once, and there is nothing to dispose |
 | `WritableBitmap` | Pixels that change: a video, a plot, or what a program paints itself. It knows which area has changed |
 | `BitmapFormat` | How the pixels are stored |
-| `BitmapAlpha` | What their alpha means: `Opaque`, `Straight` or `Premultiplied` |
+| `BitmapAlpha` | What their alpha means: `Opaque`, `Straight` or `PremultipliedLinear` |
 | `BitmapInfo` | What a file says about its image: size, orientation, profile, and more |
 | `BitmapDecodeOptions` | What to make of a file, and how much it may cost |
 | `PngEncodeOptions`, `JpegEncodeOptions` | How to write a file |
@@ -53,8 +53,33 @@ Bitmap gradient = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque
 Bitmap linear = gradient.ConvertTo(BitmapFormat.RgbaF16Linear);
 ```
 
-- `Premultiplied` means that the colors were multiplied by the alpha **in linear light**, and then encoded. Many other libraries multiply the encoded numbers. Such pixels are not the same: half transparent white is 188 here, and 128 there.
+- `PremultipliedLinear` means that the colors were multiplied by the alpha **in linear light**, and then encoded. [Skia, WPF and Cairo](#pixels-of-other-libraries) mean something else with "premultiplied".
 - `ConvertTo` goes through linear light. It clips colors that a format does not have, and gray is the luminance. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
+
+### Pixels of other libraries
+
+Skia, WPF, Cairo and many others multiply the numbers that are already encoded. Half transparent white is 128 there, and 188 in a bitmap that is `PremultipliedLinear`. The bytes do not say which one they are, so a wrong value gives wrong colors, and no exception. Bring such pixels here as `Straight`:
+
+- **Skia:** read them with `SKAlphaType.Unpremul`.
+- **WPF:** convert them to `PixelFormats.Bgra32` instead of `Pbgra32`.
+- **Cairo** has only multiplied pixels. Divide them by the alpha:
+
+```csharp
+static Bitmap FromCairo(byte[] pixels, Size32 size)
+{
+    for (var i = 0; i < pixels.Length; i += 4)
+    {
+        var alpha = pixels[i + 3];
+        for (var j = i; j < i + 3 && alpha > 0; j++)
+        {
+            pixels[j] = (byte)Math.Min(255, (pixels[j] * 255 + alpha / 2) / alpha);
+        }
+    }
+    return new Bitmap(size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight, pixels);
+}
+```
+
+For the other way, `ConvertTo` gives `Straight` pixels, which Skia and WPF can read. For Cairo, multiply them.
 
 ## Pixels that change
 

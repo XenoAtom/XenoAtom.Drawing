@@ -16,9 +16,9 @@ public sealed class WritableBitmapTests
     {
         var opaque = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         CollectionAssert.AreEqual(Enumerable.Range(0, 5).SelectMany(_ => new byte[] { 0, 0, 0, 255 }).ToArray(), opaque.ToBitmap().Pixels.ToArray());
-        var transparent = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var transparent = new WritableBitmap(new(5, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         CollectionAssert.AreEqual(new byte[20], transparent.ToBitmap().Pixels.ToArray());
-        Assert.AreEqual("WritableBitmap 5 × 1, Rgba8Srgb, Premultiplied", transparent.ToString());
+        Assert.AreEqual("WritableBitmap 5 × 1, Rgba8Srgb, PremultipliedLinear", transparent.ToString());
     }
 
     [TestMethod]

@@ -19,7 +19,7 @@ public sealed class AreaDrawingTests
     [DataRow(BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque, BlendSpace.EncodedSrgb)]
     [DataRow(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque, BlendSpace.Linear)]
     [DataRow(BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, BlendSpace.Linear)]
-    [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied, BlendSpace.Linear)]
+    [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, BlendSpace.Linear)]
     public void Area_IsAsInACompleteFrame(BitmapFormat format, BitmapAlpha alpha, BlendSpace blendSpace)
     {
         var random = new RandomNumbers(7);

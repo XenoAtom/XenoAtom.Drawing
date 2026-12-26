@@ -534,7 +534,7 @@ public sealed class ColorProfileTests
             }
         }
 
-        var premultiplied = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.Premultiplied);
+        var premultiplied = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear);
         TestImages.AssertEqual(premultiplied.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), Bitmap.Decode(premultiplied.Encode(new PngEncodeOptions())));
 
         var smooth = TestImages.CreateSmooth(random, new(70, 50), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);

@@ -37,6 +37,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 ## What is different
 
 - **Colors are mixed in linear light**, and Skia mixes the numbers of sRGB unless its target has another color space. So transparent shapes and smooth edges look a little different. `BlendSpace.EncodedSrgb` mixes the numbers of sRGB.
+- **`BitmapAlpha.PremultipliedLinear` is not `kPremul_SkAlphaType`.** Skia multiplies the numbers that are already encoded. Bring [its pixels](images.md#pixels-of-other-libraries) here with `kUnpremul_SkAlphaType`.
 - **Gradients are mixed in Oklab.** With `ColorInterpolation.EncodedSrgb`, they have the colors that Skia gives them.
 - **A stroke with a width of 0 draws nothing.** In Skia, it is a line of one pixel with any matrix. For this, divide 1 by the scale of the matrix.
 - **`BlendMode` has no `kModulate`.** `Multiply` is the same where both pictures are opaque.

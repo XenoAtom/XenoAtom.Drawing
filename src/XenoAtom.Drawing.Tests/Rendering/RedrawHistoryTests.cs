@@ -651,7 +651,7 @@ public sealed class RedrawHistoryTests
     [TestMethod]
     public void OnlyTheWrittenPixels_OfABitmapChange()
     {
-        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, new(0, 0, 100, 100));
         var inner = recorder.Finish();
@@ -703,7 +703,7 @@ public sealed class RedrawHistoryTests
     [TestMethod]
     public void AKeptPictureWithABitmap_CanHaveAnotherPlaceInTheList()
     {
-        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var pattern = new ImagePattern(bitmap);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, new(100, 100, 110, 110));
@@ -731,7 +731,7 @@ public sealed class RedrawHistoryTests
     [TestMethod]
     public void MoreChangesThanTheHistoryOfABitmap_ChangeAllOfIt()
     {
-        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         recorder.DrawImage(bitmap, new(0, 0, 100, 100));
         var picture = recorder.Finish();
@@ -784,7 +784,7 @@ public sealed class RedrawHistoryTests
     public void PicturesThatDrawEachOther_EndInTime()
     {
         // 2^63 rectangles, which differ or have an image that can change
-        var bitmap = new WritableBitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var (first, second, live) = (Create(r => r.FillRect(new(0, 0, 1, 1), Colors.Red)), Create(r => r.FillRect(new(0, 0, 1, 1), Colors.Blue)), Create(r => r.DrawImage(bitmap, new(0, 0, 1, 1))));
         var watch = System.Diagnostics.Stopwatch.StartNew();
         Assert.IsTrue(GetArea(first, second, default).IsEverything);
@@ -862,7 +862,7 @@ public sealed class RedrawHistoryTests
     [DataRow(true)]
     public void Frames_AllocateNothing(bool isRecorder)
     {
-        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied);
+        var bitmap = new WritableBitmap(new(10, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
         var recorder = new PictureRecorder();
         for (var i = 0; i < 100; i++)
         {

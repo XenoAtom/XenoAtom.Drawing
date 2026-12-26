@@ -34,7 +34,7 @@ internal readonly ref struct CellTarget(BitmapSpan target, Rect32 area, bool isE
     private readonly bool _isEncoded = isEncoded;
 
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
-    private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.Premultiplied && !isEncoded;
+    private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.PremultipliedLinear && !isEncoded;
 
     /// <summary>
     /// Gets the color with which each cell begins, multiplied by its alpha, or null if what is in the target stays below. Then the target needs all

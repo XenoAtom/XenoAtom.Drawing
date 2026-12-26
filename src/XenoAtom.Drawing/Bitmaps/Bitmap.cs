@@ -28,7 +28,10 @@ public sealed partial class Bitmap : ImageSource
     /// <summary>Creates a bitmap with a copy of pixels that follow each other without a gap.</summary>
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="format">How the pixels are stored.</param>
-    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="alpha">
+    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. The multiplied pixels of Skia, WPF and Cairo are not
+    /// <see cref="BitmapAlpha.PremultipliedLinear"/>: its docs say how to convert them.
+    /// </param>
     /// <param name="pixels">The rows, the top one first. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the format or the kind of alpha does not exist.</exception>
     /// <exception cref="ArgumentException">
@@ -42,7 +45,10 @@ public sealed partial class Bitmap : ImageSource
     /// <summary>Creates a bitmap with a copy of pixels that can have a gap after each row.</summary>
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="format">How the pixels are stored.</param>
-    /// <param name="alpha">What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="alpha">
+    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. The multiplied pixels of Skia, WPF and Cairo are not
+    /// <see cref="BitmapAlpha.PremultipliedLinear"/>: its docs say how to convert them.
+    /// </param>
     /// <param name="pixels">The rows, the top one first. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
     /// <param name="stride">The number of bytes from the start of a row to the start of the next one.</param>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -163,7 +169,7 @@ public sealed partial class Bitmap : ImageSource
     /// <returns>The new bitmap, or this one if it has the format and the alpha already.</returns>
     /// <remarks>
     /// Colors that the format does not have are clipped, and gray is the luminance of the colors. Colors that are
-    /// <see cref="BitmapAlpha.Premultiplied"/> lose precision where the alpha is small if the format has 8 bits, so convert to them last.
+    /// <see cref="BitmapAlpha.PremultipliedLinear"/> lose precision where the alpha is small if the format has 8 bits, so convert to them last.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The format or the kind of alpha does not exist.</exception>
     /// <exception cref="ArgumentException">
@@ -198,7 +204,7 @@ public sealed partial class Bitmap : ImageSource
     // The conversions that need no linear light.
     private bool TryConvertDirectly(Span<byte> pixels, BitmapFormat format, BitmapAlpha alpha)
     {
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha != Alpha && Alpha == BitmapAlpha.Premultiplied || alpha == BitmapAlpha.Premultiplied && Alpha == BitmapAlpha.Straight)
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha != Alpha && Alpha == BitmapAlpha.PremultipliedLinear || alpha == BitmapAlpha.PremultipliedLinear && Alpha == BitmapAlpha.Straight)
         {
             return false;
         }

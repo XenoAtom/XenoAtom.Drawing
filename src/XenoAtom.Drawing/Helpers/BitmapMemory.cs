@@ -22,7 +22,7 @@ internal static class BitmapMemory
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
-        if (alpha is < BitmapAlpha.Opaque or > BitmapAlpha.Premultiplied)
+        if (alpha is < BitmapAlpha.Opaque or > BitmapAlpha.PremultipliedLinear)
         {
             throw new ArgumentOutOfRangeException(nameof(alpha), alpha, "This kind of alpha does not exist.");
         }

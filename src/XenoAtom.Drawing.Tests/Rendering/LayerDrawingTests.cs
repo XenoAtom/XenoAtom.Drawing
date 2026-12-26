@@ -250,7 +250,7 @@ public sealed class LayerDrawingTests
         var random = new RandomNumbers(4);
         foreach (var format in (BitmapFormat[])[Rgba, BitmapFormat.RgbaF16Linear])
         {
-            var target = new WritableBitmap(new(90, 70), format, BitmapAlpha.Premultiplied);
+            var target = new WritableBitmap(new(90, 70), format, BitmapAlpha.PremultipliedLinear);
             for (var i = 0; i < (Vector128.IsHardwareAccelerated ? 2000 : 500); i++)
             {
                 _recorder.Clear();
@@ -337,7 +337,7 @@ public sealed class LayerDrawingTests
     private Vector4[] RenderFloats(RenderOptions options)
     {
         var pixels = new Half[s_size.Width * s_size.Height * 4];
-        _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied), _recorder, options);
+        _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), _recorder, options);
         return [.. Enumerable.Range(0, pixels.Length / 4).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
     }
 
