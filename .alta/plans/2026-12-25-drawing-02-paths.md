@@ -80,28 +80,37 @@ A class in the test helpers draws any set of lines with a slow and obvious algor
 
 NativeAOT has no profile of the JIT, so small methods stayed calls in the hot loops. The JIT behaves the same with `DOTNET_TieredPGO=0`. Now the methods that most segments need are always inlined, and what is rare is a method of its own that is not. The machine code showed the calls, and only what helped in a measurement stayed.
 
-**Results on an Apple M4 Pro (ARM64), macOS.** The first column is the JIT with a profile before all changes, which is the goal. The others are before → after. The rows come from several runs, which differ by up to 3 %:
+**Results on an Apple M4 Pro (ARM64), macOS**, before → after, from one run in turns with a spread mostly below 1 %. "Before" is without this work and without the changes for x64 below, "after" has both and is commit `8435dd2`. The profile is that of a mix of 99 cases:
 
-| Case | JIT with a profile, before | JIT without a profile | NativeAOT |
+| Case | JIT with a profile | JIT without a profile | NativeAOT |
 | :--- | ---: | ---: | ---: |
-| Translate 4 points to `double`, one call | 1.6 ns | 3.4 → 1.6 ns | 4.3 → 1.6 ns |
-| Rotate 4 points to `double`, one call | 1.9 ns | 4.1 → 2.6 ns | 4.8 → 2.6 ns |
-| `Flatten Text32` | 10.3 µs | 18.5 → 10.7 µs | 24.3 → 10.8 µs |
-| `Stroke Rect` | 176 ns | 189 → 161 ns | 198 → 161 ns |
-| `Stroke Text32` | 95 µs | 103 → 96 µs | 109 → 95 µs |
-| `Stroke Polyline` | 304 µs | 372 → 285 µs | 386 → 276 µs |
-| `Dashes Rect` | 1.23 µs | 1.57 → 1.20 µs | 1.53 → 1.20 µs |
-| `Dashes Circle` | 3.73 µs | 4.41 → 3.82 µs | 4.58 → 3.73 µs |
-| `View Polyline` | 114 µs | 147 → 109 µs | 154 → 110 µs |
-| `Contains Text32`, 16 points | 56 µs | 71 → 35 µs | 79 → 36 µs |
-| `Contains Polyline`, 16 points | 163 µs | 179 → 127 µs | 169 → 125 µs |
-| `Points Text32`, `PathMeasure` | 640 ns | 771 → 586 ns | 796 → 579 ns |
-| `Points Polyline`, `PathMeasure` | 244 ns | 374 → 285 ns | 367 → 276 ns |
-| `Measure Polyline`, `PathMeasure` | 144 µs | 136 → 111 µs | 133 → 105 µs |
-| `Parse Text32`, SVG | 52 µs | 64 → 61 µs | 65 → 58 µs |
-| `Parse Polyline`, SVG | 208 µs | 236 → 232 µs | 259 → 233 µs |
+| Translate 4 points to `double`, one call | 1.7 → 1.6 ns | 3.4 → 1.6 ns | 4.1 → 1.6 ns |
+| Rotate 4 points to `double`, one call | 2.6 → 1.8 ns | 4.1 → 2.6 ns | 4.7 → 2.5 ns |
+| `Flatten Text32` | 10.2 → 10.4 µs | 18.1 → 10.8 µs | 24.9 → 10.8 µs |
+| `Flatten Polyline` | 7.8 → 5.5 µs | 8.3 → 5.2 µs | 8.0 → 5.3 µs |
+| `Stroke Rect` | 167 → 166 ns | 189 → 160 ns | 200 → 163 ns |
+| `Stroke Text32` | 94 → 90 µs | 103 → 89 µs | 110 → 89 µs |
+| `Stroke Polyline` | 303 → 273 µs | 368 → 290 µs | 387 → 279 µs |
+| `Dashes Rect` | 1.19 → 1.21 µs | 1.55 → 1.24 µs | 1.53 → 1.18 µs |
+| `Dashes Circle` | 3.67 → 3.57 µs | 4.38 → 3.60 µs | 4.57 → 3.60 µs |
+| `Dashes Text32` | 175 → 166 µs | 195 → 166 µs | 204 → 166 µs |
+| `Dashes Cubics` | 3.16 → 3.09 ms | 3.77 → 3.16 ms | 3.99 → 3.11 ms |
+| `View Polyline` | 116 → 109 µs | 147 → 111 µs | 155 → 107 µs |
+| `Contains Text32`, 16 points | 55 → 37 µs | 71 → 36 µs | 79 → 36 µs |
+| `Contains Polyline`, 16 points | 169 → 37 µs | 179 → 35 µs | 170 → 36 µs |
+| `Transform Text32`, a new path | 7.4 → 2.3 µs | 9.1 → 2.4 µs | 8.8 → 2.3 µs |
+| `Measure Text32`, `PathMeasure` | 51 → 43 µs | 50 → 45 µs | 55 → 43 µs |
+| `Points Text32`, 16 points | 669 → 632 ns | 866 → 623 ns | 879 → 640 ns |
+| `Points Polyline`, 16 points | 231 → 211 ns | 384 → 271 ns | 379 → 306 ns |
+| `Parse Text32`, SVG | 54 → 50 µs | 63 → 54 µs | 67 → 50 µs |
+| `Tile Star768` | 10.7 → 10.4 µs | 12.6 → 11.1 µs | 13.1 → 11.4 µs |
+| `Tile Text32` | 23.8 → 23.5 µs | 31.7 → 24.0 µs | 38.9 → 24.1 µs |
+| 100 circles in a `TileBatch` | 81 → 81 µs | 91 → 84 µs | 96 → 84 µs |
+| `Color.Lerp` in linear light | 1.1 → 1.1 ns | 3.0 → 1.8 ns | 2.8 → 1.2 ns |
+| `Color.ToOklab` | 6.1 → 6.1 ns | 8.0 → 6.1 ns | 8.2 → 6.1 ns |
+| 79 cases of paths, tiles and colors, geometric mean | 1 → 0.91 | 1.19 → 0.94 | 1.24 → 0.92 |
 
-The code without a profile grew from 4.4 to 6.3 KB for the flattener, from 35.9 to 40.7 KB for the stroker, and from 2.8 to 5.1 KB for the hit tests. `PathMeasure` has 1.7 KB more, and reading SVG 4.1 KB.
+The code without a profile grew from 10.2 to 13.4 KB for the flattener, from 42.6 to 50.6 KB for the stroker with its dashes, from 2.8 to 4.8 KB for the hit tests, from 5.3 to 7.4 KB for `PathMeasure`, from 6.6 to 10.7 KB for reading SVG, and from 12.4 to 12.7 KB for the tiles. That is all code these classes need for the 99 cases.
 
 **How to measure.** `src/XenoAtom.Drawing.Benchmarks.Native` does all kinds of paths, tiles, colors and files in turns, so that the profile is that of a mix. From the folder `src`:
 
@@ -111,19 +120,49 @@ DOTNET_TieredPGO=0 dotnet run -c Release --project XenoAtom.Drawing.Benchmarks.N
 dotnet publish -c Release XenoAtom.Drawing.Benchmarks.Native -p:PublishAot=true --use-current-runtime -o <folder>
 ```
 
-After `--`, a number gives the rounds, and parts of names choose the cases: `-- 40 Stroke Dashes`. To compare two versions, build each into a folder of its own and run both in turns, at least three times, with nothing else running. Where NativeAOT puts the code matters too: `Stroke Circle` took 1.3 times as long in two builds with the same code for strokes. So look at several cases, and at the JIT and NativeAOT.
+After `--`, a number gives the rounds, and parts of names choose the cases: `-- 40 Stroke Dashes`. The whole name of a case chooses only this case. To compare two versions, build each into a folder of its own and run both in turns, at least three times, with nothing else running.
 
-`DOTNET_TieredCompilation=0`, `DOTNET_JitDisasm='*'`, `DOTNET_JitDisasmAssemblies=XenoAtom.Drawing.Primitives` and `DOTNET_JitStdOutFile=<file>` write the machine code that the JIT makes without a profile. It names the method of each call.
+With many cases in one process, the profile is that of all of them, which hides what it does for a single one. For one case, set `DOTNET_TC_CallCountingDelayMs=0`: otherwise its code can stay in the first tier for seconds. With a profile, one process for each case, before → after:
 
-**What stays a call on ARM64**, because inlining it gave nothing: `StrokeOutline.AddPiece` (4 KB more), `StartPart`, the runs of lines and the full buffer of the flattener (1 KB). A line is not a case of the `switch` in `PathWinding.GetWinding`: with the curves inside of the loop and the line behind the jump, a long polyline was up to 40 % slower.
+| Case | Time | Case | Time |
+| :--- | ---: | :--- | ---: |
+| `Flatten Text32` | 9.91 → 10.0 µs | `Points Cubics` | 1408 → 1377 ns |
+| `Stroke Rect` | 149 → 149 ns | `Points Polyline` | 195 → 213 ns |
+| `Dashes Rect` | 1276 → 1209 ns | `Parse Icon` | 630 → 587 ns |
+| `Dashes Cubics` | 2.80 → 2.75 ms | `Parse Cubics` | 63.0 → 59.5 µs |
+| `Contains Circle` | 385 → 317 ns | `Tile Star768` | 10.5 → 9.84 µs |
+| `Contains Text32` | 51.0 → 27.9 µs | `Tile Text32` | 22.1 → 21.9 µs |
+| `Contains Polyline` | 137 → 35.6 µs | `Lerp Linear` | 1.30 → 1.29 µs |
 
-**What is still slower without a profile:** dashes of curves take 1.07 to 1.09 times as long as before with a profile, points on a long polyline 1.17 times, and reading SVG 1.0 to 1.3 times, where two builds of the same code already differ by up to 15 %. Writing SVG takes 1.6 to 1.7 times as long, in the code of .NET that formats numbers.
+**Dashes of long paths in a view** came last, in `2be97e7`, so they are not in the tables above. The mix hid that a chart with 10,000 lines, of which a part is in the view, took 1.55 times as long without a profile of this case. Each hidden line went through four methods, only to get its length, and that was two thirds of the time. Now a line that is on one side of the view adds its length and nothing else, and the methods for the others take a line without a call:
+
+| Case | JIT with a profile, alone | JIT without a profile | NativeAOT |
+| :--- | ---: | ---: | ---: |
+| `Tile DashesInPart` | 228 → 122 µs | 253 → 132 µs | 203 → 129 µs |
+| `View dashes Polyline` | | 211 → 98 µs | 168 → 99 µs |
+| `Dashes Text32` | | 160 → 152 µs | 159 → 151 µs |
+| `Dashes Polyline` | | 530 → 493 µs | 517 → 491 µs |
+| `Dashes Rect` | | 1230 → 1172 ns | 1173 → 1150 ns |
+
+In `TileBenchmarks`, with one process for each case, without a profile: `Tile(DashesInPart)` 241 → 127 µs and `Tile(Mix)` 395 → 284 µs. With one: 155 → 116 µs and 294 → 254 µs.
+
+**Not in these numbers:** since `0270fc5`, a curve and its reverse get the same points, which costs 6 to 8 % more instructions for text.
+
+Where code and arrays are in memory matters too. `Stroke Circle` took 1.3 times as long in two builds of NativeAOT with the same code for strokes, and transforming 1000 points to `double` takes 15 or 23 µs in processes of the same build. So look at several cases, and at the JIT and NativeAOT.
+
+`DOTNET_TieredCompilation=0`, `DOTNET_JitDisasm='*'`, `DOTNET_JitDisasmAssemblies=XenoAtom.Drawing.Primitives` and `DOTNET_JitStdOutFile=<file>` write the machine code that the JIT makes without a profile. It names the method of each call. NativeAOT keeps more small calls than the JIT without a profile, so its code has to be read as well: `ilc` takes the same two options with `--codegenopt:JitDisasm=...` and `--codegenopt:JitStdOutFile=...`, and writes code for x64 on a Mac too (`--targetos:windows --targetarch:x64`).
+
+**The test.** `Paths_CallNoSmallMethods` reads the machine code of the JIT without tiers for flattening, strokes, hit tests, `PathMeasure` and SVG. A method that is marked with `AggressiveInlining` is never called, and neither is another one of up to 60 bytes of IL, unless it is on a short list of those that are rare or gave nothing. Large methods may become calls in a new version of .NET without a failure. On x64, the runtime makes all calls through a register once an address is too far away for 32 bits, and the JIT then writes them in another way: one more test sets `DOTNET_JitEnableOptionalRelocs=0`, which does this always. All of them pass in the CI, on x64 and ARM64. The same rules were checked once by hand on the code of NativeAOT for x64, for Linux and Windows, with and without AVX2.
+
+**What stays a call on ARM64**, because inlining it gave nothing: `StrokeOutline.AddPiece` (4 KB more), `StartPart`, the runs of lines and the full buffer of the flattener (1 KB), `PathMeasure.GetCubic`, `StrokeCurve.GetTangent`, `TileBuilder.Walk` and `ColorSpaces.FromOklab`. A line is not a case of the `switch` in `PathWinding`: with the curves inside of the loop and the line behind the jump, a long polyline was up to 40 % slower, when polylines still went through this loop.
+
+**What is still slower than before with a profile**, without one and with NativeAOT: points on a long polyline (1.17 and 1.33 times, and 1.10 with a profile of only this case), reading long SVG paths (up to 1.15), a rectangle to flatten (1.16 and 1.21, which is 2 to 3 ns), the bounds of four points and their scaling or rotation (up to 1.3, below 1 ns for a call), and `Color.Lerp` in linear light (1.7 and 1.15, also below 1 ns). `Color.FromSrgbF32` takes 1.16 times as long with NativeAOT, now as before, because of `Math.Pow`. Writing SVG takes 1.6 to 1.9 times as long, in the code of .NET that formats numbers. Decoding JPEG takes 1.15 times as long in its large kernels, with a spread of 6 %. All other cases stay below 1.1. The rows of colors, bitmaps and PNG never needed a profile.
 
 A change has to be good for ARM64 and x64, or it has its reason in the source.
 
 ## Speed on x64
 
-Measured on an AMD Ryzen 9 9950X (Zen 5) with Windows 11, after all changes of the section above. Before → after, as the low quartile of processes that ran in turns:
+Measured on an AMD Ryzen 9 9950X (Zen 5) with Windows 11, after the changes of the section above except for those of the tiles, `Color.ToOklab`, `Color.Lerp` and the dashes of long paths in a view, which came later. Before → after, as the low quartile of processes that ran in turns:
 
 | Case | JIT | JIT without a profile | JIT without AVX-512 | NativeAOT, without AVX2 |
 | :--- | ---: | ---: | ---: | ---: |
@@ -146,7 +185,7 @@ Everything else is within the noise: flattening of curves, strokes without dashe
 
 What helped, and why:
 
-- **Runs of lines.** A long polyline spent its time in the loop over the verbs. `VerbHelper` finds how many lines follow each other, 16 to 64 verbs at a time. The flattener takes their points at once. The hit test jumps over the lines that stay above or below the point, four at a time with `PointKernels.CountOnSide`, and does with the others what it did before. It does so only on x64, where one instruction makes bits of a comparison.
+- **Runs of lines.** A long polyline spent its time in the loop over the verbs. `VerbHelper` finds how many lines follow each other, 16 to 64 verbs at a time. The flattener takes their points at once. The hit test jumps over the lines that stay above or below the point, four at a time with `PointKernels.CountOnSide`, and does with the others what it did before. On x64, one instruction makes bits of a comparison. ARM64 narrows the lanes until all fit into one register, and gains as much: `Contains Polyline` went from 120 to 34 µs there. Eight points at a time gave nothing more.
 - **A choice before the loop, not in it.** A hit test looks for runs of lines only at the start of a path. To look for them between all verbs made text 9 to 18 % slower, and 8 % when both loops were in one method. So they are two methods.
 - **No value that is written in halves and read as a whole.** x64 cannot forward two writes of 8 bytes to a read of 16 or 32 bytes: the read waits until both are in the cache. `StrokeSpace.Normalize` did this to the direction of each curve, because of a call for tiny vectors that is hardly ever made.
 - **The bounds of a new path** are a loop over vectors instead of `Math.Min` and `Math.Max` for each number, which cost nine instructions on x64 because of NaN.
@@ -164,7 +203,7 @@ What did not help and is not in the code:
 
 A line of a stroke takes 10 ns when the line before had the same turn, and 24 to 28 ns in a zigzag. Mispredicted branches are about 4 ns of it, the rest is the work of the join.
 
-**ARM64** was not measured again. Its machine code was compared before and after: the hit test of text is the same, a stroke of a curve has 24 instructions less, dashes have 3 % more because a rare case is inlined now, and the flattener looks at eight verbs at once before it counts lines, which is six instructions for each run of lines.
+**On ARM64**, these changes were measured afterwards, against the primitives without them. All of them stay, for all platforms: the geometric mean of 52 cases is 0.92, with a profile, without one and with NativeAOT. New paths with curves take 0.27 to 0.63 times as long, `Flatten Polyline` 0.70, dashes of curves 0.92 to 0.99, reading SVG 0.89 to 1.01, and colors to sRGB 0.87 to 0.91. Text to flatten takes the same time. Two things cost a little: a rectangle takes up to 0.6 ns more to flatten, because the flattener looks at eight verbs before it counts lines, and with NativeAOT a point of `PathMeasure` on a polyline takes 2.7 ns more, but not with the JIT. A hit test of a path without many lines pays up to 2 ns for the question whether it has them.
 
 ## Tests
 

@@ -47,6 +47,7 @@ public sealed class Picture
         _objects = content.Objects.ToArray();
         _layers = content.Layers is { Layers.Count: > 0 } layers ? layers.Copy() : null;
         Effects = content.Effects;
+        HasLiveImages = content.HasLiveImages;
         Bounds = bounds;
         OuterBounds = outerBounds;
         Depth = depth;
@@ -78,6 +79,9 @@ public sealed class Picture
 
     /// <summary>Gets what it does with the pixels below it.</summary>
     internal PictureEffects Effects { get; }
+
+    /// <summary>Gets whether it can have an image whose pixels change.</summary>
+    internal bool HasLiveImages { get; }
 
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
     /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
@@ -112,5 +116,6 @@ public sealed class Picture
         Objects = _objects,
         Layers = _layers,
         Effects = Effects,
+        HasLiveImages = HasLiveImages,
     };
 }

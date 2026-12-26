@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -135,6 +136,13 @@ internal readonly struct PictureCommand
     /// <summary>The opacity of the paint or of the layer, or the alpha of the color.</summary>
     public float Opacity => Math.Abs(_color.W);
 
+    /// <summary>
+    /// Gets whether another command draws the same kind of thing with the same rule, filter, color and opacity. What the indices stand for is not
+    /// compared.
+    /// </summary>
+    public bool HasSameValues(in PictureCommand other)
+        => _kind == other._kind && (HasSource ? other.HasSource && _color.W.Equals(other._color.W) : _color.Equals(other._color));
+
     /// <summary>Gets the same command with another clip.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
     public PictureCommand WithClip(int clip) => new(this, _color.W, clip);
@@ -202,6 +210,11 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
 /// <summary>What was recorded, either in a <see cref="Picture"/> or still in a <see cref="PictureRecorder"/>.</summary>
 internal readonly ref struct PictureContent
 {
+    /// <summary>
+    /// How many pixels a renderer can change around the bounds of glyphs, at most: rounding, the fit and the subpixels change less than two.
+    /// </summary>
+    public const int RoomOfGlyphs = 2;
+
     public required ReadOnlySpan<PictureCommand> Commands { get; init; }
     public required ReadOnlySpan<double> Numbers { get; init; }
     public required ReadOnlySpan<Matrix3x2F64> Transforms { get; init; }
@@ -214,6 +227,9 @@ internal readonly ref struct PictureContent
 
     /// <summary>What it does with the pixels below it.</summary>
     public required PictureEffects Effects { get; init; }
+
+    /// <summary>Whether it can have an image whose pixels change, also in the pictures and the layers in it.</summary>
+    public required bool HasLiveImages { get; init; }
 
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
@@ -274,6 +290,46 @@ internal readonly ref struct PictureContent
             default:
                 return rect;
         }
+    }
+
+    /// <summary>Gets a rectangle around all pixels that a command can change, without its clip. It can be infinite.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    public RectF64 GetBoundsInPixels(in PictureCommand command, in Matrix3x2F64 matrix)
+    {
+        RectF64 bounds;
+        switch (command.Kind)
+        {
+            case PictureCommandKind.Line:
+                var (from, to) = GetLine(command.Shape);
+                bounds = RectF64.FromPoints(from, to);
+                break;
+            case PictureCommandKind.Path:
+                bounds = ((GeometryPath)Objects[command.Shape]).Bounds;
+                break;
+            case PictureCommandKind.Glyphs:
+                bounds = ((GlyphRun)Objects[command.Shape]).Bounds;
+                break;
+            case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
+                bounds = ((Picture)Objects[command.Shape]).OuterBounds;
+                break;
+            case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
+                bounds = GetLayer(command).Bounds;
+                break;
+            case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
+                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow:
+                bounds = GetRect(command.Shape);
+                break;
+            default:
+                return new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        }
+        if (command.Stroke != 0)
+        {
+            // As the recorder does it: only a path can have corners that are farther from it than half of the width.
+            ref readonly var stroke = ref GetStroke(command.Stroke);
+            bounds = bounds.Inflate(command.Kind is PictureCommandKind.Path or PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind == PictureCommandKind.Path) : stroke.Width * 0.5);
+        }
+        return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
     }
 
     private SizeF64 GetSize(int index) => new(Numbers[index], Numbers[index + 1]);

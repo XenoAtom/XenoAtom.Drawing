@@ -84,6 +84,41 @@ What a renderer keeps on the GPU are the paths, not the pictures. It finds them 
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
 
+## What has changed
+
+A `RedrawHistory` compares each frame with the one before, and says which pixels can differ. So a program finds out that a frame changes nothing, and need not draw it. Each window needs a history of its own.
+
+```csharp
+using XenoAtom.Drawing;
+
+var history = new RedrawHistory();
+var options = new RenderOptions { Background = Colors.White };
+var size = new Size32(640, 480);
+
+void DrawFrame(PictureRecorder recorder)
+{
+    history.Update(recorder, options);
+    if (history.GetArea(size, age: 1).IsEmpty)
+    {
+        return; // The window already shows this
+    }
+    // Render and present the recorder here
+    history.EndFrame();
+}
+```
+
+`GetArea` gives a `PixelArea`: a few rectangles that do not overlap, or `PixelArea.Everything`. The images of a window are shown in turns, so its second argument says how many frames ago an image was shown. The area then has the changes of all frames since.
+
+- **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first. If each of them had its own call, the second one would be compared with the first, and pixels would be missing.
+- **What stays the same must be the same object:** a `Picture`, a `GeometryPath`, a `GlyphRun`, a gradient or an image. For another object with the same content, its pixels count as changed. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
+- **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
+- Of a `WritableBitmap`, only the pixels that were written count. A texture of the application always counts as changed.
+- Other `RenderOptions` change everything, and so does a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip. If a frame has more than 1,024 changes in one picture, all of this picture counts.
+- For changes that a program knows better, `Add` takes an area. `Add(PixelArea.Everything)` draws everything again.
+- Call `EndFrame` only for a frame that was shown. The changes of a dropped one come again with the next.
+
+The comparison allocates nothing in later frames, and the recorder can be cleared directly after `Update`.
+
 ## Memory
 
 Keep the recorder. After `Finish` it is empty and can record the next picture in the same memory, so that only the picture itself is allocated. If nobody needs a picture, because the frame changes each time, give the recorder itself to the renderer, and then call `Clear`. That allocates nothing.

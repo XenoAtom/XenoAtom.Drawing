@@ -59,6 +59,52 @@ public sealed class PathClipRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatReachesBeyondTheTiles_IsCut(PainterKind kind)
+    {
+        // The clip ends between two of its own tiles, so all pixels of it that are drawn are inside. But the tiles of the path and the glyph go on.
+        using var painter = new TestPainter(kind, Width, Height);
+        var clipPath = new PathBuilder().AddPolygon(new(0, 0), new(64, 0), new(64, 64), new(0, 64), new(20, 32)).Build();
+        var blob = CreateBlob(3);
+        var expected = Draw(painter, DrawShapes);
+        Assert.IsGreaterThan(kind == PainterKind.Cpu ? 50 : 100, expected.Index().Count(item => item.Index % Width >= 64 && item.Item.W > 0)); // Without the glyph, there are fewer
+        for (var frame = 0; frame < 3; frame++)
+        {
+            var pixels = Draw(painter, recorder =>
+            {
+                using var clip = recorder.Clip(clipPath);
+                DrawShapes(recorder);
+            });
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var (y, x) = Math.DivRem(i, Width);
+                if (x >= 64 || y >= 64)
+                {
+                    Assert.AreEqual(default, pixels[i], $"Frame {frame}, pixel {x}, {y}");
+                }
+                else if (x >= 24)
+                {
+                    Assert.AreEqual(expected[i].W, pixels[i].W, AtlasError, $"Frame {frame}, pixel {x}, {y}");
+                }
+            }
+        }
+
+        void DrawShapes(PictureRecorder recorder)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                recorder.Fill(blob, s_white, Matrix3x2F64.CreateScale(0.15) * Matrix3x2F64.CreateTranslation(50 + i * 1.3, 5 + i * 14));
+                if (kind != PainterKind.Cpu) // It cannot draw text yet
+                {
+                    recorder.DrawGlyphs(new GlyphRun(s_font, 300, [0], [new(0, 0)]), s_white, Matrix3x2F64.CreateTranslation(55, 60 - i * 13));
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
     public void ShapeInItsOwnFormula_IsExact(PainterKind kind)
@@ -205,8 +251,10 @@ public sealed class PathClipRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void ClippedShapes_AreTheSameInOneDrawAndInTiles(PainterKind kind)
     {
-        // A clip as the shape of a white rectangle has the coverage of its path. The rectangle is divided by the tiles, with and without a depth.
+        // A clip as the shape of a white rectangle has the coverage of its path. The GPU rounds the one of a path to 8 bits, and the one of a clip not.
+        // The rectangle is divided by the tiles, with and without a depth.
         using var painter = new TestPainter(kind, Width, Height);
+        var error = kind == PainterKind.Cpu ? 0.0001 + 2 * painter.Error : AtlasError;
         for (var i = 0; i < 12; i++)
         {
             var path = i == 11 ? CreateCrowd() : CreateBlob(20 + i);
@@ -217,12 +265,12 @@ public sealed class PathClipRenderingTests
             {
                 using var clip = recorder.Clip(path, rule, matrix);
                 recorder.FillRect(s_view, s_white);
-            }), 0.0001 + painter.Error, $"Clip {i}");
+            }), error, $"Clip {i}");
             CheckSame([.. expected.Select(pixel => Vector4.One - pixel)], Draw(painter, recorder =>
             {
                 using var clip = recorder.ClipOut(path, rule, matrix);
                 recorder.FillRect(s_view, s_white);
-            }), 0.0001 + 2 * painter.Error, $"Outside of clip {i}");
+            }), error, $"Outside of clip {i}");
         }
     }
 

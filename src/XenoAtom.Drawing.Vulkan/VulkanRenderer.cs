@@ -63,7 +63,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _convertLayout;
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
-    private readonly Dictionary<OutputDescription, Pipeline> _convertPipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasBackground), Pipeline> _convertPipelines = [];
     private Pipeline? _averagePipeline;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
@@ -164,7 +164,7 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets the textures with the images.</summary>
     internal ImageStore ImageStore => _imageStore;
 
-    /// <summary>Records the commands that draw a picture over what is in a framebuffer.</summary>
+    /// <summary>Records the commands that draw a picture into a framebuffer.</summary>
     /// <remarks>
     /// <para>
     /// The command buffer can be submitted later, more than once, or never, also after the renderer is disposed. Only what the renderer
@@ -174,8 +174,8 @@ public sealed partial class VulkanRenderer : IDisposable
     /// The pixels of a <see cref="WritableBitmap"/> are the ones that it has now. If another thread writes to it, this call waits.
     /// </para>
     /// <para>
-    /// If the picture draws something, the command buffer has the framebuffer afterwards, with the viewport and the scissor of all its pixels,
-    /// but another pipeline and other resources than before.
+    /// If the picture draws something or has a <see cref="RenderOptions.Background"/>, the command buffer has the framebuffer afterwards, with the
+    /// viewport and the scissor of all its pixels, but another pipeline and other resources than before.
     /// </para>
     /// </remarks>
     /// <param name="commands">The command buffer, which is recording.</param>
@@ -199,7 +199,7 @@ public sealed partial class VulkanRenderer : IDisposable
         Render(commands, framebuffer, picture.Content, options);
     }
 
-    /// <summary>Records the commands that draw what is in a recorder, over what is in a framebuffer.</summary>
+    /// <summary>Records the commands that draw what is in a recorder into a framebuffer.</summary>
     /// <inheritdoc cref="Render(CommandBuffer, Framebuffer, Picture, in RenderOptions)" path="/remarks" />
     /// <param name="commands">The command buffer, which is recording.</param>
     /// <param name="framebuffer">Where to draw.</param>
@@ -348,19 +348,26 @@ public sealed partial class VulkanRenderer : IDisposable
         _frame.CompleteImages();
         ThrowIfTargetIsAnImage(framebuffer);
         UploadEdges();
-        if (_frame.Draws.Count > 0)
+        if (_frame.Draws.Count == 0)
+        {
+            if (options.Background is { } color)
+            {
+                Clear(commands, framebuffer, color, plan);
+            }
+        }
+        else
         {
             _edges.AddReader(commands.CurrentRecording);
             _atlas?.AddReader(commands.CurrentRecording);
             _imageStore.AddReader(_images, commands.CurrentRecording);
             if (workingTarget is null)
             {
-                Draw(commands, framebuffer, depthScale, hasSubpixels, isNew: false, plan.IsClipped);
+                Draw(commands, framebuffer, depthScale, hasSubpixels, options.Background is { } background ? new(FrameBuilder.GetValues(background, plan.IsEncoded, plan.IsClipped)) : null, plan.IsClipped);
             }
             else
             {
-                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false, isNew: true, plan.IsClipped);
-                Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion);
+                Draw(commands, workingTarget.Framebuffer, depthScale, hasSubpixels: false, default(RgbaFloat), plan.IsClipped);
+                Convert(commands, workingTarget.Texture, framebuffer, plan.Conversion, options.Background is { } background ? FrameBuilder.GetValues(background, plan.IsEncoded, plan.IsClipped) : null);
             }
         }
         _hasFailed = false;
@@ -451,8 +458,23 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    // Draws the pages with the layers, and the target of the frame. This is the last one. A new target has no pixels yet.
-    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels, bool isNew, bool isClipped)
+    // Fills the target of a frame that draws nothing.
+    private static void Clear(CommandBuffer commands, Framebuffer framebuffer, Color color, in TargetPlan plan)
+    {
+        var isEncoded = plan.Conversion switch
+        {
+            ColorConversion.ToSrgb => true,
+            ColorConversion.ToLinear => false,
+            _ => plan.IsEncoded,
+        };
+        commands.SetFramebuffer(framebuffer);
+        commands.SetFullViewports();
+        commands.SetFullScissorRects();
+        commands.ClearColorTarget(0, new(FrameBuilder.GetValues(color, isEncoded, plan.IsClipped)));
+    }
+
+    // Draws the pages with the layers, and the target of the frame. This is the last one. Without a color, it keeps its pixels.
+    private void Draw(CommandBuffer commands, Framebuffer framebuffer, float depthScale, bool hasSubpixels, RgbaFloat? background, bool isClipped)
     {
         BindableResource draws = Write(_frame.Draws.AsSpan()), clips = Write(_frame.Clips.AsSpan()), shapes = Write(_frame.Shapes.AsSpan()), paints = Write(_frame.Paints.Paints.AsSpan()), stops = Write(_frame.Paints.Stops.AsSpan());
         var passes = _frame.Layers.Passes;
@@ -506,11 +528,11 @@ public sealed partial class VulkanRenderer : IDisposable
             }
             if (pass.Page is null)
             {
-                DrawPass(pass, target, depthScale, hasSubpixels, isNew && isFirst);
+                DrawPass(pass, target, depthScale, hasSubpixels, isFirst ? background : null);
             }
             else
             {
-                DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isFirst);
+                DrawPass(pass, target, 1f / GpuInstance.MaxDraws, hasSubpixels: false, isFirst ? default(RgbaFloat) : null);
             }
         }
 
@@ -529,24 +551,25 @@ public sealed partial class VulkanRenderer : IDisposable
             var result = isNew ? page.Target! : _layerTargets.Average!;
             for (var first = 0; first < LayerTargets.SamplesPerPixel; first += LayerTargets.SamplesPerDraw)
             {
-                DrawPass(pass, samples, depthScale: 0, hasSubpixels: false, isNew: true, first);
+                DrawPass(pass, samples, depthScale: 0, hasSubpixels: false, default(RgbaFloat), first);
                 AddAverage(commands, _layerTargets.Samples!.Texture, result.Framebuffer, page.Size, isNew: first == 0);
             }
             if (!isNew)
             {
-                Convert(commands, result.Texture, page.Target!.Framebuffer, ColorConversion.None, page.Size);
+                Convert(commands, result.Texture, page.Target!.Framebuffer, ColorConversion.None, background: null, page.Size);
             }
         }
 
-        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, bool isNew, int firstSample = -1)
+        // The color replaces what is in the target.
+        void DrawPass(LayerPass pass, Framebuffer target, float depthScale, bool hasSubpixels, RgbaFloat? color, int firstSample = -1)
         {
             TargetChanges++;
             var pipelines = GetPipelinesOfPass(pass, target, hasSubpixels);
             Pipelines? areas = null, effects = null;
             commands.SetFramebuffer(target);
-            if (isNew)
+            if (color is { } value)
             {
-                commands.ClearColorTarget(0, default);
+                commands.ClearColorTarget(0, value);
             }
             commands.SetFullViewports();
             commands.SetFullScissorRects();
@@ -640,7 +663,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     }
                     if (use.Way != BlendWay.Factors)
                     {
-                        commands.PushConstant(ShaderStages.Fragment, new GpuBlendConstants((int)use.Mode, isNew ? 1 : 0), (uint)Unsafe.SizeOf<GpuConstants>());
+                        commands.PushConstant(ShaderStages.Fragment, new GpuBlendConstants((int)use.Mode, color is null ? 0 : 1), (uint)Unsafe.SizeOf<GpuConstants>());
                     }
                     if (use.Way == BlendWay.Copy)
                     {
@@ -711,20 +734,26 @@ public sealed partial class VulkanRenderer : IDisposable
         commands.Draw(4, 1, 0, 0);
     }
 
-    // Blends a whole picture over what is in its target.
-    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion, Size32? size = null)
+    // Blends a whole picture over what is in its target, or over a background that replaces it.
+    private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, ColorConversion conversion, Vector4? background, Size32? size = null)
     {
-        if (!_convertPipelines.TryGetValue(framebuffer.OutputDescription, out var pipeline))
+        var key = (framebuffer.OutputDescription, background is not null);
+        if (!_convertPipelines.TryGetValue(key, out var pipeline))
         {
             pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
+                background is null ? BlendStateDescription.SinglePremultipliedAlphaBlend : BlendStateDescription.SingleOverrideBlend, DepthStencilStateDescription.Disabled,
+                RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
                 new ShaderSetDescription([], _convertShaders), _convertLayout, framebuffer.OutputDescription)
             {
-                PushConstantRanges = [new(ShaderStages.Fragment, 0, sizeof(int))],
+                PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuConvertConstants>())],
             });
-            _convertPipelines.Add(framebuffer.OutputDescription, pipeline);
+            _convertPipelines.Add(key, pipeline);
         }
         commands.SetFramebuffer(framebuffer);
+        if (background is not null)
+        {
+            commands.ClearColorTarget(0, default); // Every pixel is written, so the GPU need not load the old ones
+        }
         commands.SetFullViewports();
         commands.SetFullScissorRects();
         if (size is { } area)
@@ -732,7 +761,7 @@ public sealed partial class VulkanRenderer : IDisposable
             commands.SetScissorRect(0, 0, 0, (uint)area.Width, (uint)area.Height);
         }
         commands.SetPipeline(pipeline);
-        commands.PushConstant(ShaderStages.Fragment, (int)conversion);
+        commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1));
         commands.SetGraphicsResources(0, source);
         commands.Draw(4, 1, 0, 0);
     }

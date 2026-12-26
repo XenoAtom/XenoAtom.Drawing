@@ -12,6 +12,10 @@ public sealed class BitmapRendererTests
     private const int Width = 320;
     private const int Height = 240;
 
+    // The GPU rounds the coverage of a pixel to a step of 8 bits, as its atlas has it, and the CPU does not: this is half a step. The other half is
+    // for what the two compute in another way.
+    private const float MaxCoverageError = 1f / 255;
+
     private static readonly RectF64 s_area = new(0, 0, Width, Height);
 
     public TestContext TestContext { get; set; } = null!;
@@ -21,8 +25,8 @@ public sealed class BitmapRendererTests
     [DataRow(BlendSpace.EncodedSrgb)]
     public void RandomShapes_LookTheSame(BlendSpace blendSpace)
     {
-        // Shapes turned and not, over each other, on an opaque ground: no pixel differs by more than one step of 8 bits. All pictures have the same
-        // renderer, because a software driver compiles the shaders for each new one.
+        // Shapes turned and not, over each other, on an opaque ground: besides the coverage, no pixel differs by more than one step of 8 bits. All
+        // pictures have the same renderer, because a software driver compiles the shaders for each new one.
         using var target = new GpuTarget(Width, Height);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         for (var seed = 0; seed < 20; seed++)
@@ -180,13 +184,13 @@ public sealed class BitmapRendererTests
             {
                 float left = expected[pixel].W, right = (float)pixels[pixel * 4 + 3], difference = Math.Abs(left - right);
                 edgeCount += left is > 0 and < 1 ? 1 : 0;
-                var isDifferent = difference > 0.5f / 255;
+                var isDifferent = difference > MaxCoverageError;
                 if (isDifferent)
                 {
                     var message = $"Picture {i}, pixel {pixel % Width}, {pixel / Width}: {right} instead of {left}";
                     TestContext.WriteLine(message);
                     differentCount++;
-                    Assert.IsLessThanOrEqualTo(hasOverlaps ? 3f / TileCoverage.SampleCount : 0.5f / 255, difference, message);
+                    Assert.IsLessThanOrEqualTo(hasOverlaps ? 3f / TileCoverage.SampleCount : MaxCoverageError, difference, message);
                 }
                 largest = Math.Max(largest, difference);
             }
@@ -243,13 +247,14 @@ public sealed class BitmapRendererTests
         };
     }
 
-    // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference.
+    // Counts the pixels that differ by more than one step of 8 bits, and finds the largest difference. A step of the coverage does not count: in linear
+    // light, it is several steps of a dark color.
     private static (int Count, int Largest, string Message) Compare(GpuTarget target, VulkanRenderer renderer, Picture picture, RenderOptions options, BitmapFormat format = BitmapFormat.Rgba8Srgb)
     {
         // The GPU gets floats, so that it rounds as late as the CPU. Its colors are not clipped, and here none has to be.
         var colors = target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
-        var expected = new ColorRgba8[colors.Length];
-        Color.ToSrgb(MemoryMarshal.Cast<Vector4, Color>(colors.AsSpan()), expected);
+        var expected = Round(0);
+        var (lowest, highest) = options.BlendSpace == BlendSpace.Linear ? (Round(-MaxCoverageError), Round(MaxCoverageError)) : (expected, expected);
 
         var bitmap = picture.ToBitmap(Width, Height, options);
         Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
@@ -263,8 +268,8 @@ public sealed class BitmapRendererTests
         var (count, largest, place) = (0, 0, 0);
         for (var i = 0; i < expected.Length; i++)
         {
-            var (left, right) = (expected[i], pixels[i]);
-            var difference = Math.Max(Math.Abs(left.R - right.R), Math.Max(Math.Abs(left.G - right.G), Math.Abs(left.B - right.B)));
+            var (low, high, right) = (lowest[i], highest[i], pixels[i]);
+            var difference = Math.Max(GetDistance(low.R, high.R, right.R), Math.Max(GetDistance(low.G, high.G, right.G), GetDistance(low.B, high.B, right.B)));
             count += difference > 1 ? 1 : 0;
             if (difference > largest)
             {
@@ -272,6 +277,15 @@ public sealed class BitmapRendererTests
             }
         }
         return (count, largest, $"pixel {place % Width}, {place / Width} is {pixels[place]} instead of {expected[place]}");
+
+        ColorRgba8[] Round(float change)
+        {
+            var result = new ColorRgba8[colors.Length];
+            Color.ToSrgb([.. colors.Select(color => Color.FromLinear(color + new Vector4(change, change, change, 0)))], result);
+            return result;
+        }
+
+        static int GetDistance(byte low, byte high, byte value) => Math.Max(Math.Max(low - value, value - high), 0);
     }
 
     private static Color NextColor(RandomNumbers random)

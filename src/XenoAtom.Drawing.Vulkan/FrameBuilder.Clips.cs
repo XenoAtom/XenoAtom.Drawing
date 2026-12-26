@@ -189,6 +189,9 @@ internal sealed partial class FrameBuilder
 
         var pixels = isOut ? outer.Pixels : Rect32.Intersect(placement.Visible.Offset(place), outer.Pixels);
         Shapes.Add(new() { X = origin.X, Y = origin.Y, Next = outer.Shape, Tiles = ((uint)tiles.Grid << 1) | (isOut ? 1u : 0) });
+
+        // What is inside of all tiles needs no look at them. But a tile that is drawn there can reach beyond the clip.
+        var inner = AddPartOfClip(pixels, pixels, ref Unsafe.NullRef<GpuShape>(), outer.TileClip == 0 ? parent : outer.Inner);
         return AddClip(new ClipState
         {
             Rect = RectF64.Intersect(pixels, outer.Rect),
@@ -197,7 +200,7 @@ internal sealed partial class FrameBuilder
             ShapeCount = outer.ShapeCount + 1,
             IsOwnShape = true,
             Outer = parent,
-            Inner = outer.TileClip == 0 ? parent : outer.Inner,
+            Inner = inner,
             TileClip = tileClip,
         });
     }

@@ -118,6 +118,8 @@ public sealed partial class Bitmap : ImageSource
 
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
+    internal override bool IsLive => false;
+
     /// <inheritdoc />
     internal override bool HasExtendedRange => Format == BitmapFormat.RgbaF16Linear;
 
