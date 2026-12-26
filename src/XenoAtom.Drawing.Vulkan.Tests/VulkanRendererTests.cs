@@ -63,14 +63,17 @@ public sealed class VulkanRendererTests
         }
         var expected = picture.ToBitmap(32, 20);
         var actual = new Bitmap(new Size32(32, 20), format, alpha, pixels).ConvertTo(expected.Format, expected.Alpha);
+        var lightError = alpha == BitmapAlpha.Opaque && textureFormat is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb ? BlendingTests.GetLightError(textureFormat) : 0;
+        var largest = 0;
         for (var i = 0; i < expected.Pixels.Length; i++)
         {
             // Where the alpha is small, 8 bits do not say a premultiplied color exactly
             if (i % 4 == 3 || expected.Pixels[i | 3] >= 127)
             {
-                Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[i] - actual.Pixels[i]), $"Byte {i}: {expected.Pixels[i]} and {actual.Pixels[i]}");
+                largest = Math.Max(largest, CheckByte(expected.Pixels[i], actual.Pixels[i], i % 4 == 3 ? 0 : lightError, i));
             }
         }
+        Console.WriteLine($"The largest difference: {largest} of 255");
     }
 
     [TestMethod]
@@ -94,17 +97,34 @@ public sealed class VulkanRendererTests
         var expected = picture.ToBitmap(53, 29, options);
         Assert.AreEqual((expected.Size, expected.Format, expected.Alpha), (actual.Size, actual.Format, actual.Alpha));
         Assert.AreEqual(isOpaque ? BitmapAlpha.Opaque : BitmapAlpha.Straight, actual.Alpha);
+        var lightError = isOpaque && blendSpace == BlendSpace.Linear ? BlendingTests.GetLightError(PixelFormat.R8_G8_B8_A8_UNorm_SRgb) : 0;
+        var largest = 0;
         for (var i = 0; i < expected.Pixels.Length; i++)
         {
             // The target has the colors multiplied by their alpha. Where this is small, 8 bits do not say them exactly.
             var isAlpha = i % 4 == 3;
             if (isAlpha || expected.Pixels[i | 3] >= 127)
             {
-                Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[i] - actual.Pixels[i]), $"Byte {i}: {expected.Pixels[i]} and {actual.Pixels[i]}");
+                largest = Math.Max(largest, CheckByte(expected.Pixels[i], actual.Pixels[i], isAlpha ? 0 : lightError, i));
             }
         }
+        Console.WriteLine($"The largest difference: {largest} of 255");
         CollectionAssert.AreEqual(actual.Pixels.ToArray(), renderer.RenderToBitmap(picture, 53, 29, options).Pixels.ToArray());
         GpuDevice.CheckMessages();
+    }
+
+    // The renderers may differ by one step. A device that rounds the alpha, as an RTX 4070 does, also moves the light before it is stored.
+    private static int CheckByte(byte expected, byte actual, double lightError, int index)
+    {
+        var (least, most) = ((double)expected, (double)expected);
+        if (lightError > 0)
+        {
+            var light = ExactImage.Decode(expected / 255.0);
+            least = Math.Floor(ExactImage.Encode(Math.Max(0, light - lightError)) * 255);
+            most = Math.Ceiling(ExactImage.Encode(Math.Min(1, light + lightError)) * 255);
+        }
+        Assert.IsInRange(least - 1, most + 1, (double)actual, $"Byte {index}: {actual} and not {expected}, with an error of the light of {lightError}");
+        return Math.Abs(expected - actual);
     }
 
     [TestMethod]
