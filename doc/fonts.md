@@ -52,7 +52,7 @@ byte[] math = face.ReadTable(new OpenTypeTag("MATH")); // empty if the font has 
 - **The file, or the memory that you give to `Load`, is used without a copy.** It must not change while the font is in use.
 - The formats are TrueType and OpenType, and [WOFF and WOFF2](#fonts-of-web-pages). For a file with several fonts, `Load(path, index)` takes one of its `FaceCount` fonts.
 - `Metrics` has the numbers that [place lines of text](#measures-of-a-line).
-- Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored. If a font makes more than 64 glyphs of one character, the text counts as [missing](text-lines.md#a-paragraph) in it.
+- Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored. If a font makes more than 64 glyphs of one character, the text counts as [missing](text-lines.md#a-paragraph) in it. Do not put such a font into a `FontCollection`: the search for a fallback only asks which characters a font has, and finds it again.
 
 ## Fonts of web pages
 
