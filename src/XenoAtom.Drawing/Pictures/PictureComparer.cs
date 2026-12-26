@@ -33,7 +33,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private const int WindowSize = 6;
     private const int MaxMisses = 8;
 
-    // Every device with Vulkan can have a texture of this size. Of a larger image, it can have a smaller copy.
+    // Every device with Vulkan can have a texture of this size. A larger image can be drawn from a smaller copy. If this one is enlarged, Reach is still enough:
+    // its pixels have at most 1/1,250 of the longer side of the image, see ImageCache.
     private const double MaxTextureSize = 4096;
 
     // How far a pixel of an image can be seen in it, in pixels of the target or of the image, whichever are larger

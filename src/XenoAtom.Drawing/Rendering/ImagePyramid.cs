@@ -47,6 +47,9 @@ internal sealed class ImagePyramid
     /// <summary>Gets the size of the largest level that can be drawn.</summary>
     public Size32 Size { get; }
 
+    /// <summary>Gets the size of the image. It is larger than <see cref="Size"/> if a paint has no numbers for so many pixels.</summary>
+    public Size32 ImageSize => _levels[0].Size;
+
     /// <summary>Gets the number of levels that can be drawn.</summary>
     public int LevelCount { get; }
 
