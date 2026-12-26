@@ -214,7 +214,7 @@ public sealed class PublicStructTests
             new Backdrop { Blur = 2, ColorMatrix = colors },
             colors,
             new GradientStop(0.5, color),
-            new ImageOptions { Source = rect, Center = rect, Scale = 2, Filter = ImageFilter.Nearest, Opacity = 0.5f },
+            new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5f },
             new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply, IsSeamless = true, Blur = 2, ColorMatrix = colors, Color = color },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),

@@ -16,7 +16,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkGradientShader` | `LinearGradient`, `RadialGradient` for one or two circles, and `SweepGradient`, see [Paints](paints.md) |
 | `SkTileMode` | `GradientSpread` for gradients, and `ImageTile` for images |
 | `SkImage::makeShader` | `ImagePattern` |
-| `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.Center` |
+| `drawImageRect`, `drawImageNine` | `DrawImage` with `ImageOptions.Source` and `ImageOptions.NineSliceCenter` |
 | `SkSamplingOptions` | `ImageFilter`, see [Images](images.md#filters) |
 | `SkColorFilters::Matrix` | `LayerOptions.ColorMatrix` |
 | `SkColorFilters::Blend` with `kSrcIn` | `LayerOptions.Color` |

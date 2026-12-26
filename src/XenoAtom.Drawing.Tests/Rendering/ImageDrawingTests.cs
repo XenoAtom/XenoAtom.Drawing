@@ -477,7 +477,7 @@ public sealed class ImageDrawingTests
                     recorder.DrawImage(image, rect, new() { Filter = filter, Opacity = random.NextInt(2) == 0 ? 1 : 0.6f }, matrix);
                     break;
                 case 1 or 2:
-                    recorder.DrawImage(image, rect, new() { Filter = filter, Center = new(1, 1, size.Width - 1, size.Height - 1) }, matrix);
+                    recorder.DrawImage(image, rect, new() { Filter = filter, NineSliceCenter = new(1, 1, size.Width - 1, size.Height - 1) }, matrix);
                     break;
                 default:
                     var paint = new ImagePattern(image)

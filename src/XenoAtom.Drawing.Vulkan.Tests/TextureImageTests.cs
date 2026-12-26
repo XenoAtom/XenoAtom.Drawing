@@ -99,7 +99,7 @@ public sealed class TextureImageTests
         Vector4[] Draw(ImageSource image, Bitmap other)
         {
             var recorder = new PictureRecorder();
-            recorder.DrawImage(image, new(0, 0, 60, 40), new() { Center = new(10, 10, 30, 20) });
+            recorder.DrawImage(image, new(0, 0, 60, 40), new() { NineSliceCenter = new(10, 10, 30, 20) });
             recorder.DrawImage(other, new(0, 0, Width, 10));
             recorder.FillEllipse(new(5, 5, 60, 45), new ImagePattern(image) { TileX = ImageTile.Mirror, Transform = Matrix3x2F64.CreateRotation(1) });
             recorder.DrawImage(image, new(3, 3, 43, 43), new() { Filter = ImageFilter.Cubic, Opacity = 0.5f });

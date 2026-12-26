@@ -216,7 +216,7 @@ public sealed class RedrawHistoryTests
             using (recorder.ClipOut(new RectF64(10, 10, 20, 20)))
             {
                 recorder.DrawImage(bitmap, new(0, 0, 200, 100));
-                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { Center = new(1, 0, 2, 1), Opacity = 0.5f });
+                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { NineSliceCenter = new(1, 0, 2, 1), Opacity = 0.5f });
                 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply }))
                 {
                     recorder.FillRect(new(0, 0, 50, 50), Colors.Red);

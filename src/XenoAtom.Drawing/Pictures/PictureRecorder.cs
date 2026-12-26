@@ -360,10 +360,10 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(image);
         var source = options.Source ?? new RectF64(PointF64.Zero, image.Size);
-        var center = options.Center ?? source;
-        var scale = options.Scale;
+        var center = options.NineSliceCenter ?? source;
+        var pixelsPerUnit = options.NineSliceCenter is null ? 1 : options.NineSlicePixelsPerUnit;
         var opacity = (float)options.Opacity;
-        if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(scale > 0 && double.IsFinite(scale))
+        if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(pixelsPerUnit > 0 && double.IsFinite(pixelsPerUnit))
             || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
         {
             return;
@@ -372,10 +372,10 @@ public sealed partial class PictureRecorder : ITextTarget
         var shape = AddNumbers(destination);
         AddNumbers(source);
         var kind = PictureCommandKind.Image;
-        if (options.Center is not null)
+        if (options.NineSliceCenter is not null)
         {
             AddNumbers(RectF64.Intersect(source, center));
-            AddNumbers([scale]);
+            AddNumbers([pixelsPerUnit]);
             kind = PictureCommandKind.ImageInParts;
         }
         _depth = Math.Max(_depth, 1);

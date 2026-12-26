@@ -51,7 +51,7 @@ internal sealed class ImagesPage : Page
         recorder.FillRoundedRect(new RoundedRectF64(RectF64.FromSize(578, 258, 190, 100), 14), _mirrored);
 
         // The image has two pixels for a unit, so the matrix makes it half as large. It is sharp on a screen with a scale of 2
-        var parts = new ImageOptions { Center = new RectF64(28, 28, 36, 36) };
+        var parts = new ImageOptions { NineSliceCenter = new RectF64(28, 28, 36, 36) };
         var half = Matrix3x2F64.CreateScale(0.5);
         recorder.DrawImage(_button, RectF64.FromSize(64, 812, 120, 88), parts, half);
         recorder.DrawImage(_button, RectF64.FromSize(224, 812, 360, 88), parts, half);

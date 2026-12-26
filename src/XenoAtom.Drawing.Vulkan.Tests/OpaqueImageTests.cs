@@ -26,7 +26,7 @@ public sealed class OpaqueImageTests
         ("Reduced without levels", static (recorder, image) => recorder.DrawImage(image, new(8, 8, 19, 15), new() { Filter = ImageFilter.Linear })),
         ("Nearest", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Filter = ImageFilter.Nearest })),
         ("Cubic", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Filter = ImageFilter.Cubic })),
-        ("In parts", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Center = new RectF64(8, 8, 24, 16) })),
+        ("In parts", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { NineSliceCenter = new RectF64(8, 8, 24, 16) })),
         ("Half transparent", static (recorder, image) => recorder.DrawImage(image, new(2, 2, 60, 44), new() { Opacity = 0.5f })),
         ("Pattern", static (recorder, image) => recorder.FillEllipse(new(2, 2, 60, 44), new ImagePattern(image) { TileX = ImageTile.Mirror, TileY = ImageTile.Repeat, Transform = Matrix3x2F64.CreateRotation(1) })),
         ("Pattern without tiles", static (recorder, image) => recorder.FillEllipse(new(2, 2, 60, 44), new ImagePattern(image) { TileX = ImageTile.None, TileY = ImageTile.None, Transform = Matrix3x2F64.CreateRotation(0.3) })),

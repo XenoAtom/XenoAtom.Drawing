@@ -12,13 +12,13 @@ namespace XenoAtom.Drawing;
 /// recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
 ///
 /// // A button of any size, whose corners keep theirs. The image was made for a display with a scale of 2.
-/// recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { Center = new RectF64(16, 16, 48, 48), Scale = 2 });
+/// recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { NineSliceCenter = new RectF64(16, 16, 48, 48), NineSlicePixelsPerUnit = 2 });
 /// </code>
 /// </example>
 public readonly struct ImageOptions
 {
     private readonly double? _opacity;
-    private readonly double? _scale;
+    private readonly double? _nineSlicePixelsPerUnit;
 
     /// <summary>
     /// Gets the part of the image to draw, in its pixels. By default, this is the whole image. The filter reads only pixels that touch the part,
@@ -31,22 +31,22 @@ public readonly struct ImageOptions
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The four corners keep their size: a pixel is one unit of the destination, or less with <see cref="Scale"/>. The parts between them are
+    /// The four corners keep their size: a pixel is one unit of the destination, or less with <see cref="NineSlicePixelsPerUnit"/>. The parts between them are
     /// stretched along their side, and the middle in both directions. What is outside of <see cref="Source"/> does not count.
     /// </para>
     /// <para>If the destination is too small for the corners, all of them shrink by the same factor until they fit.</para>
     /// </remarks>
-    public RectF64? Center { get; init; }
+    public RectF64? NineSliceCenter { get; init; }
 
     /// <summary>
-    /// Gets how many pixels of the image are in one unit of the destination, in the corners that <see cref="Center"/> leaves. The default is 1.
-    /// An image that was made for a display with a scale of 2 has twice the pixels, and needs 2. If it is not finite or not above 0, nothing is
-    /// drawn. It does not change the size without <see cref="Center"/>.
+    /// Gets how many pixels of the image are in one unit of the destination, in the corners that <see cref="NineSliceCenter"/> leaves. The default
+    /// is 1. An image that was made for a display with a scale of 2 has twice the pixels, and needs 2. If it is not finite or not above 0, nothing
+    /// is drawn. Without <see cref="NineSliceCenter"/>, it does not count.
     /// </summary>
-    public double Scale
+    public double NineSlicePixelsPerUnit
     {
-        get => _scale ?? 1;
-        init => _scale = value;
+        get => _nineSlicePixelsPerUnit ?? 1;
+        init => _nineSlicePixelsPerUnit = value;
     }
 
     /// <summary>Gets how the pixels are mixed. The default is <see cref="ImageFilter.LinearMipmap"/>.</summary>

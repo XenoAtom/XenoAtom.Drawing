@@ -101,8 +101,8 @@ The image is stretched to the destination, so give both the same proportions. Th
 | `ImageOptions` | Meaning | Default |
 | :--- | :--- | :--- |
 | `Source` | The part to draw, in pixels of the image. The filter reads only pixels that touch it, in the [copy that is drawn](vulkan.md#limits). Outside of the image, its border goes on | The whole image |
-| `Center` | The middle of an image in [nine parts](#nine-parts) | Not split |
-| `Scale` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
+| `NineSliceCenter` | The middle of an image in [nine parts](#nine-parts) | Not split |
+| `NineSlicePixelsPerUnit` | How many pixels of the image are in one unit of the destination, in the corners of nine parts. Without `NineSliceCenter`, it does not count | 1 |
 | `Filter` | How pixels are mixed | `LinearMipmap` |
 | `Opacity` | What the alpha is multiplied with, from 0 to 1 | 1 |
 
@@ -123,17 +123,17 @@ The image is stretched to the destination, so give both the same proportions. Th
 
 ### Nine parts
 
-A button or a frame of any size can come from one small image. `Center` is the part of the image that stretches:
+A button or a frame of any size can come from one small image. `NineSliceCenter` is the part of the image that stretches:
 
 ```csharp
 // 64 × 64 pixels for a display with a scale of 2. The corners have 16 pixels, which are 8 units.
-recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { Center = new RectF64(16, 16, 48, 48), Scale = 2 });
+recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { NineSliceCenter = new RectF64(16, 16, 48, 48), NineSlicePixelsPerUnit = 2 });
 ```
 
-- The corners keep their size: a pixel of the image is one unit of the destination, or `1 / Scale`. A matrix changes them like everything else.
+- The corners keep their size: a pixel of the image is one unit of the destination, unless `NineSlicePixelsPerUnit` says something else. A matrix changes them like everything else.
 - The parts between the corners stretch along their side, and the middle in both directions.
 - If the destination is too small for the corners, all of them shrink by the same factor until they fit.
-- `Center` can touch a side of the image. Then there are no corners at this side.
+- `NineSliceCenter` can touch a side of the image. Then there are no corners at this side.
 
 No line can be seen between the parts, also if the image is turned.
 
@@ -172,7 +172,7 @@ Pixels that the GPU makes, such as a 3D view, need no bitmap: see [Textures of t
 ### What draws nothing
 
 - A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
-- A `Scale` or `Opacity` that is not finite or not above 0. This also applies to `Scale` without a center.
+- An `Opacity` or a `NineSlicePixelsPerUnit` that is not finite or not above 0. Without `NineSliceCenter`, the second one does not count.
 - An `ImagePattern` or a call with a matrix that is not finite.
 
 Huge numbers draw something finite: an image that is much smaller than a pixel is one color. An `ImageFilter` or an `ImageTile` that does not exist counts as the default.
