@@ -26,7 +26,7 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- edges            how far the edges of all renderers are from the exact ones, also without a GPU. --no-gpu leaves out the others
 // dotnet run -c Release -- paints           the colors of gradients against Skia, then --time. --images <folder> writes the pictures of the docs
 // dotnet run -c Release -- paints --time    the time of the GPU for a pixel of a color or a gradient: ours, the least that is possible, and Skia
-// dotnet run -c Release -- areas            from which size on a transparent rectangle is worth a pipeline of its own
+// dotnet run -c Release -- areas            from which size on a transparent rectangle with a gradient is worth a pipeline of its own
 // dotnet run -c Release -- seamless         what seamless layers cost in their worst cases. The path of an SVG with a map, a folder for the pictures and names of
 //                                           cases can follow, with - for a path that is not wanted
 // dotnet run -c Release -- pipelines        what the creation of the pipelines costs: the longest frame of an animation, and a renderer for one picture.

@@ -6,9 +6,9 @@ using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-// Large rectangles of whole pixels that are blended: a layer, a dimmed window, or a background in a target without a depth. The shader for shapes takes
-// more than twice as long for each of their pixels as one that only has the color. But another pipeline is another draw call, so it is not for
-// small ones.
+// Large rectangles of whole pixels that are blended and have a gradient, an image or a layer as their paint. On an Apple M4 Pro, the
+// shader for shapes takes 1.2 to 3 times as long for each of their pixels as one that only has the paint. But another pipeline is another draw call, so it
+// is not for small ones. It is not for one color either, where a GPU of NVIDIA or AMD saves less than a microsecond.
 internal sealed partial class FrameBuilder
 {
     /// <summary>How many pixels a rectangle needs, so that the time of another draw call is worth it.</summary>
@@ -25,9 +25,9 @@ internal sealed partial class FrameBuilder
 
     // Whether the pixels are blended, and either complete or not visible. A part of a frame decides as the complete one, with all pixels of the clip: another
     // shader could round the last bit of a color in another way. But where nothing is drawn, there is no draw call.
-    private bool CanBeLargeArea(Rect32 pixels, bool isOpaque, int clip)
+    private bool CanBeLargeArea(Rect32 pixels, int draw, bool isOpaque, int clip)
     {
-        if ((_hasDepth && isOpaque) || _isSeamless || _isBlended || HasTiles(clip))
+        if (!(Draws[draw].Color.W < 0) || (_hasDepth && isOpaque) || _isSeamless || _isBlended || HasTiles(clip))
         {
             return false;
         }
@@ -40,7 +40,7 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddLargeArea(Rect32 pixels, bool isOpaque, int clip)
     {
-        if (CanBeLargeArea(pixels, isOpaque, clip))
+        if (CanBeLargeArea(pixels, Draws.Count - 1, isOpaque, clip))
         {
             Layers.AddUse(new() { Mode = BlendMode.SourceOver, Way = BlendWay.Area, FirstDraw = Draws.Count - 1, EndDraw = Draws.Count, Pixels = pixels, Group = Layers.AddGroup() });
         }

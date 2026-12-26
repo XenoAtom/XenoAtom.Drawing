@@ -84,9 +84,9 @@ public sealed class RedrawHistory
     /// be missing.
     /// </para>
     /// <para>
-    /// <b>Keep the objects.</b> A <see cref="GeometryPath"/>, a <see cref="GlyphRun"/>, an image or a gradient is only the same if it is the same
-    /// object. A new one with the same content is drawn again. Two pictures at the same place are compared with each other, so only what differs in
-    /// them counts.
+    /// <b>Keep the objects.</b> A <see cref="GlyphRun"/>, an image or a gradient is only the same if it is the same object. A new one with the same content is
+    /// drawn again. Paths are compared by their points, unless they are the same object, for up to a million points in a frame: the paths after them count as
+    /// changed. Two pictures at the same place are compared with each other, so only what differs in them counts.
     /// </para>
     /// <para>
     /// <b>Images.</b> Of a <see cref="WritableBitmap"/>, only the pixels that were written count. Of an <see cref="ImageSlot"/>, these are what its content

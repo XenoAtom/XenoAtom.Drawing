@@ -40,13 +40,14 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     /// <returns><c>false</c> if the path has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
     public bool TryAdd(GeometryPath path, FillRule fillRule, in Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin)
     {
-        if (!TryBegin(matrix.TransformBounds(path.Bounds), view, out origin, out var toUnits, out var unitView, out var isTooLarge))
+        var bounds = matrix.TransformBounds(path.Bounds);
+        if (!TryBegin(bounds, view, out origin, out var toUnits, out var unitView, out var isTooLarge))
         {
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
         PathFlattener.Flatten(path, matrix * toUnits, Tolerance, unitView, ref sink);
-        return _builder.End(fillRule, path.IsConvex, result);
+        return _builder.End(fillRule, IsConvex(path, bounds), result);
     }
 
     /// <summary>Makes the tiles of the inside of a path that is not an object.</summary>
@@ -138,6 +139,10 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     }
 
     private const double Tolerance = PathFlattener.DefaultTolerance * TileBuilder.UnitsPerPixel;
+
+    // GeometryPath.IsConvex ignores what is smaller than 1e-12 of the path. Up to this many pixels, this is far less than a unit. In a larger path, it could be a
+    // contour that overlaps itself in the view.
+    private static bool IsConvex(GeometryPath path, RectF64 pixels) => Math.Max(pixels.Width, pixels.Height) <= 1 << 24 && path.IsConvex;
 
     private static readonly RectF64 s_everything = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 

@@ -47,7 +47,7 @@ public sealed class BlendModeRenderingTests
         {
             Assert.IsTrue(uses.ContainsKey((mode, BlendUse.GetWay(mode, renderer.HasSecondColor))), $"{mode}");
         }
-        Assert.IsGreaterThan(50, uses[(BlendMode.SourceOver, BlendWay.Area)]);
+        Assert.IsGreaterThan(5, uses[(BlendMode.SourceOver, BlendWay.Area)]); // Only layers: the shapes have one color
         Assert.IsGreaterThan(10, mostPasses);
         Assert.IsGreaterThan(0, direct);
 

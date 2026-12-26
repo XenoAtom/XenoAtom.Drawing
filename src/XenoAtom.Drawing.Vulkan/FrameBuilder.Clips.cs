@@ -29,6 +29,7 @@ internal sealed partial class FrameBuilder
     private UnsafeList<TileClip> _tileClips = new();
     private int _clipsLeft;
     private int _looksLeft;
+    private bool _hasClipShapes; // Whether a clip has a formula that is not a rectangle
 
     /// <summary>Gets whether a clip of the frame has tiles. All others are formulas.</summary>
     public bool HasTileClips => _tileClips.Count > 0;
@@ -38,7 +39,7 @@ internal sealed partial class FrameBuilder
         _clips.Clear();
         _clipIndices.Clear();
         _tileClips.Clear();
-        (_clipsLeft, _looksLeft) = (_maxClips, MaxLooks);
+        (_clipsLeft, _looksLeft, _hasClipShapes) = (_maxClips, MaxLooks, false);
         AddClip(new ClipState { Rect = view, Pixels = view, Solid = view, Shape = GpuShape.None });
     }
 
@@ -145,6 +146,7 @@ internal sealed partial class FrameBuilder
             }
             shape.Next = clip.Shape;
             Shapes.Add(shape);
+            _hasClipShapes = true;
             (clip.Shape, clip.ShapeCount, clip.IsOwnShape, clip.Outer) = ((uint)Shapes.Count - 1, clip.ShapeCount + 1, true, parent);
         }
         return AddClip(clip);
@@ -244,13 +246,15 @@ internal sealed partial class FrameBuilder
         return _clips.Count - 1;
     }
 
-    // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left.
+    // A path that fills its own clip. Without the clip, its edges are exact. In a clip that hides the path, nothing is left. The points decide, and not
+    // the object, because a RedrawHistory compares them too.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool IsClippedByItself(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, ref int clip)
     {
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
         ref readonly var tileClip = ref _tileClips.UnsafeGetRefAt(state.TileClip - 1);
-        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || !tileClip.Path.IsSame(content.GetPath(command.Kind, command.Shape)) || tileClip.FillRule != command.FillRule || tileClip.Transform != transform)
+        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || tileClip.FillRule != command.FillRule || tileClip.Transform != transform
+            || !tileClip.Path.HasSameContent(content.GetPath(command.Kind, command.Shape)))
         {
             return false;
         }

@@ -29,6 +29,7 @@ internal sealed partial class CellPainter
 
     private readonly CellClipper _clipper = new();
     private readonly ImageSampler _sampler = new();
+    private readonly FadedImage _fadedImage = new();
 
     // The pixels of a cell, how much of them an item covers, and their colors if it has a paint.
     private readonly float[] _cell = new float[TileBlendKernels.CellLength];
@@ -71,6 +72,7 @@ internal sealed partial class CellPainter
     {
         var top = frame.GetTopItem(row);
         PrepareLayers(frame.LayerDepth, frame.SeamlessLevels);
+        _fadedImage.Clear();
         if (target.HasPixelsOfFourBytes)
         {
             _textColors.Begin(target, frame.TextWeight);
@@ -384,36 +386,42 @@ internal sealed partial class CellPainter
             color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
-        if (!isOpaque || !TryDrawImage(frame, column, row, target, i) && !TryDrawLines(frame, column, row, target, i, color))
+        if (!isOpaque || !TryDrawImage(frame, column, row, target, i, color) && !TryDrawLines(frame, column, row, target, i, color))
         {
             DrawPixels(frame, column, row, target, i, color, isOpaque);
         }
         return false;
     }
 
-    // Draws an opaque image that is all that the cell shows, without the numbers of the cell between the image and the target.
+    // Draws an image that is alone over one color, without the numbers of the cell between the image and the target.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool TryDrawImage(CellFrame frame, int column, int row, in CellTarget target, int i)
+    private bool TryDrawImage(CellFrame frame, int column, int row, in CellTarget target, int i, Vector4 color)
     {
         ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
         ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
-        return entry.IsWhole && entry.Next < 0 && item.Paint != 0 && item.IsOpaque && TryDrawImage(frame, frame.Paints.Paints[item.Paint - 1], _firstColumn + column, row, target);
+        return entry.IsWhole && entry.Next < 0 && item.Paint != 0 && TryDrawImage(frame, item, _firstColumn + column, row, target, color);
     }
 
-    // If each pixel of the target shows exactly one of the image, the bytes are copied. The bytes are the ones of DrawPixels in both ways.
+    // If each pixel of the target shows exactly one of the image, its bytes are copied or looked up. The bytes are the ones of DrawPixels in all ways.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryDrawImage(CellFrame frame, in GpuPaint paint, int column, int row, in CellTarget target)
+    private bool TryDrawImage(CellFrame frame, in CellItem item, int column, int row, in CellTarget target, Vector4 color)
     {
+        ref readonly var paint = ref frame.Paints.Paints[item.Paint - 1];
         if ((GpuPaintKind)(paint.Flags & 0xFF) != GpuPaintKind.Image)
         {
             return false;
         }
         ref readonly var image = ref Unsafe.As<GpuPaint, GpuImage>(ref Unsafe.AsRef(in paint));
-        if (image.TryGetCopy(out var way) && target.TryCopy(column, row, frame.Images[(int)image.Texture].GetLevel((int)image.Level), GpuImage.UnpackRect(image.First, image.End), way))
+        if (image.TryGetCopy(out var way))
         {
-            return true;
+            var pixels = frame.Images[(int)image.Texture].GetLevel((int)image.Level);
+            var part = GpuImage.UnpackRect(image.First, image.End);
+            if (item.IsOpaque ? target.TryCopy(column, row, pixels, part, way) : target.TryCopyFaded(column, row, pixels, part, way, _fadedImage, image.Target, item.Color.W, color))
+            {
+                return true;
+            }
         }
-        if (!target.CanWriteLight || (image.Target & GpuPaintTarget.Clipped) != 0)
+        if (!item.IsOpaque || !target.CanWriteLight || (image.Target & GpuPaintTarget.Clipped) != 0)
         {
             return false;
         }

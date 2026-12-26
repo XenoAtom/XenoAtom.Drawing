@@ -67,11 +67,18 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         }
         TakeChunks(worker: 0);
 
-        // The helpers finish their last chunks, which are short.
+        // The helpers finish their last chunks, which are short. SpinWait alone would also call Thread.Sleep(0), and the first sleep of a thread allocates.
         var wait = new SpinWait();
         while (Volatile.Read(ref _finishedChunks) < chunkCount)
         {
-            wait.SpinOnce(sleep1Threshold: -1);
+            if (wait.NextSpinWillYield)
+            {
+                Thread.Yield();
+            }
+            else
+            {
+                wait.SpinOnce();
+            }
         }
 
         // All chunks are done, also if one has failed. This waits for no helper: one that starts now finds no work, or no chunk.

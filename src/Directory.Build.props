@@ -14,6 +14,14 @@
   <PropertyGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
+
+  <!--
+    The thread pool ends a thread that had nothing to do for 20 seconds. The next one that gives it work can have to start a new thread, which allocates
+    some hundred bytes in the thread of the caller. On a slow computer, a test runs long enough for this. So here, the threads stay.
+  -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests'))">
+    <RuntimeHostConfigurationOption Include="System.Threading.ThreadPool.ThreadsToKeepAlive" Value="-1" />
+  </ItemGroup>
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.Tests')) and '$(MSBuildProjectName)' != 'XenoAtom.Drawing.Tests'">
     <Compile Include="$(MSBuildThisFileDirectory)XenoAtom.Drawing.Tests/AllocationCounterTests.cs" Link="AllocationCounterTests.cs" />
   </ItemGroup>
