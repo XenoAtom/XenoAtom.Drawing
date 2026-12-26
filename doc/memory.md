@@ -4,21 +4,22 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 
 - **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), and the lists for the strokes of a thread.
 - **Every cache has a limit.** None of them can be changed.
-- **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call `VulkanRenderer.Trim`.
+- **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call [`Trim`](#a-hidden-window).
 - **Later frames allocate nothing** if they need no more than the frames before. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame.
 - **With a GPU, the process has much more than what is listed here.** On an Apple M4 Pro, a program that draws one card with text at 1280 × 720 pixels grows from 43 to 290 MB with its first frame. The managed heap has 1 MB of it, and the buffers and textures have 24 MB. When the device is disposed, 45 to 60 MB are left.
 
 ## A hidden window
 
-`VulkanRenderer.Trim` frees all that the next frame can make again: tiles, images, layers and lists. Only the pipelines and about 3 MB on the GPU stay.
+`Trim` of a renderer frees all that its next frame can make again, such as images, layers and lists. A `VulkanRenderer` only keeps its pipelines and about 3 MB on the GPU, and a `BitmapRenderer` keeps nothing.
 
 ```csharp
 // The window is minimized or hidden, or the system asks for memory
 renderer.Trim();
-commands.Reset(); // Each command buffer that has drawn a frame
+commands.Reset(); // Only with a GPU: each command buffer that has drawn a frame
 ```
 
-- **The next frame has the same pixels.** It takes as long as the first one of a new renderer, but without the time for the pipelines. So do not call it between the frames of a window that somebody sees.
+- **The next frame has the same pixels.** It takes as long as the first one of a new renderer, but a `VulkanRenderer` still has its pipelines. So do not call `Trim` between the frames of a window that somebody sees.
+- **Without a GPU, this call is all.** The memory is free when the garbage collector runs next.
 - **The GPU can still draw the frames before.** What they need goes when they are done.
 - **A command buffer keeps what its recording needs** until its next `Begin`, because it can be submitted again. So reset the ones of the last frames too, or their images and layers stay.
 
@@ -39,10 +40,10 @@ commands.Reset(); // Each command buffer that has drawn a frame
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
 | Each renderer | Glyphs with colors of their own, as pictures | 64 MB, or twice what the last frame drew | The oldest ones, when there are more |
 | | Prepared gradients | 1,024 | After 120 frames without use |
-| | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | In a `VulkanRenderer`, lists with more than 1 MB get smaller after 120 frames that needed less than a quarter of it. In a `BitmapRenderer`, with the renderer |
+| | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | Lists with more than 1 MB get smaller after 120 frames that needed less than a quarter of it. A `BitmapRenderer` then frees everything that it keeps, as with `Trim` |
 | `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
 | | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB, for each thread | The oldest ones, when there are more |
-| | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the renderer |
+| | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the lists of a frame, or with the renderer |
 | | Copies of each `WritableBitmap`, and smaller copies of it | The size of the bitmap, and a third | After 16 frames without use |
 | | Pictures of blurs | What the largest frame needs, up to 640 MB | After 60 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use |
