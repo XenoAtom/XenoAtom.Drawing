@@ -88,6 +88,69 @@ public sealed class RedrawRenderingTests
         GpuTarget CreateImage() => new(Width, Height, hasDepth, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
     }
 
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void ClipsThatAreEmpty_ChangeTheirPixels(bool isOut, bool isPath)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var image = new GpuTarget(Width, Height, hasDepth: true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var windowRenderer = new VulkanRenderer(GpuTarget.Device);
+        var star = new PathBuilder().AddPolygon([new(0, 0), new(100, 40), new(0, 80), new(60, 0), new(60, 80)]).Build();
+        var shapes = new[] { RectF64.Empty, new(20, 20, 70, 60) }
+            .Select(rect => (Rect: rect, Path: rect.IsEmpty ? new PathBuilder().Build() : new PathBuilder().AddPolygon([rect.TopLeft, rect.TopRight, rect.BottomLeft]).Build())).ToArray();
+        var (size, recorder, history) = (new Size32(Width, Height), new PictureRecorder(), new RedrawHistory());
+        var options = new RenderOptions { Background = Colors.White };
+
+        // The shape of the clip, whether a layer is open in it, and where another shape is that has nothing to do with the clip.
+        (int Shape, bool IsInLayer, int Place)[] frames = [(0, false, 0), (0, false, 0), (0, false, 1), (1, false, 1), (1, false, 0), (0, false, 0), (0, true, 0), (0, true, 1), (1, true, 1), (0, true, 1)];
+        var last = frames[0];
+        for (var frame = 0; frame < frames.Length; frame++)
+        {
+            var now = frames[frame];
+            recorder.Clear();
+            recorder.Fill(star, Colors.Teal, Matrix3x2F64.CreateTranslation(130, 100 - now.Place * 90)); // A path has no numbers, so those of a wrong shape do not exist
+            var (rect, path) = shapes[now.Shape];
+            _ = (isOut, isPath) switch
+            {
+                (false, false) => recorder.Clip(rect),
+                (false, true) => recorder.Clip(path),
+                (true, false) => recorder.ClipOut(rect),
+                (true, true) => recorder.ClipOut(path),
+            };
+            if (now.IsInLayer)
+            {
+                recorder.Layer(0.5f);
+                recorder.Fill(star, Colors.Red, Matrix3x2F64.CreateTranslation(10, 10));
+            }
+            recorder.Fill(star, Colors.Red);
+
+            history.Update(recorder, options);
+            var area = history.GetArea(size, 1);
+            history.EndFrame();
+            if (frame > 0)
+            {
+                Assert.IsTrue(now != last || area.IsEmpty, $"Frame {frame}: {area}");
+                if (now.Shape == 0 && last.Shape == 0 && now.IsInLayer == last.IsInLayer)
+                {
+                    for (var i = 0; i < area.Count; i++)
+                    {
+                        Assert.IsGreaterThanOrEqualTo(120, area[i].Left, $"Frame {frame}: nothing changes in the clip, but {area}");
+                    }
+                }
+            }
+            last = now;
+
+            renderer.ForgetTiles();
+            var first = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            var after = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            CheckImage(first, after, image.DrawOver<uint>(commands => windowRenderer.Render(commands, image.Framebuffer, recorder, options with { Area = area })), $"Frame {frame}, area {area}");
+        }
+    }
+
     // Some tiles of an image come from their edges, and others from the atlas. A fragment shader computes the coverage of the first ones, and a compute
     // shader the one of the others. Both round it to 8 bits, but a GPU can round differently in the two, as Lavapipe does. Then a coverage
     // in the middle between two steps can get either of them, in a few pixels of a million. So a pixel can be the one of a whole frame from the edges, or

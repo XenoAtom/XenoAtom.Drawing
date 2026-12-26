@@ -415,6 +415,50 @@ public sealed class RedrawHistoryTests
     }
 
     [TestMethod]
+    public void AnEmptyClipOut_HasNoShapeToCompare()
+    {
+        Assert.IsTrue(GetArea(Record(null), Record(null), default).IsEmpty);
+
+        // The first numbers of the picture are not the ones of the clip. Only the rectangle moves, and an area has a margin.
+        var area = GetArea(Record(100), Record(300), default);
+        Assert.IsFalse(area.IsEmpty);
+        for (var i = 0; i < area.Count; i++)
+        {
+            Assert.IsGreaterThan(490, area[i].Top, $"{area}");
+        }
+
+        static Picture Record(int? x)
+        {
+            var recorder = new PictureRecorder();
+            if (x is { } left)
+            {
+                recorder.FillRect(new(left, 500, left + 50, 550), Colors.Teal);
+            }
+            using (recorder.ClipOut(RectF64.Empty))
+            {
+                recorder.Fill(s_star, Colors.Red);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void AnOpenLayerInAnEmptyClip_HasNoShapeToCompare()
+    {
+        var (recorder, history) = (new PictureRecorder(), new RedrawHistory());
+        for (var frame = 0; frame < 2; frame++)
+        {
+            recorder.Clear();
+            recorder.Clip(new PathBuilder().Build());
+            recorder.Layer(0.5f);
+            recorder.FillRect(new(10, 10, 20, 20), Colors.Red);
+            history.Update(recorder, default);
+            Assert.AreEqual(frame > 0, history.GetArea(s_size, 1).IsEmpty);
+            history.EndFrame();
+        }
+    }
+
+    [TestMethod]
     public void AModeThatReachesOut_ChangesEverythingInItsClip()
     {
         var recorder = new PictureRecorder();

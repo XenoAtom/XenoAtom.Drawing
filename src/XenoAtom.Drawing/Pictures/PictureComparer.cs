@@ -421,8 +421,18 @@ internal sealed class PictureComparer
             {
                 ref readonly var first = ref pair.Before.GetClip(before);
                 ref readonly var second = ref pair.After.GetClip(after);
-                if (first.Kind != second.Kind || first.ShapeKind != second.ShapeKind || first.FillRule != second.FillRule
-                    || !HasSameTransform(pair, first.Transform, second.Transform) || !HasSameShape(pair, first.ShapeKind, first.Shape, second.Shape))
+                if (first.Bounds.IsEmpty || second.Bounds.IsEmpty)
+                {
+                    // Nothing can be seen through it, and it may have no shape.
+                    return first.Bounds.IsEmpty && second.Bounds.IsEmpty;
+                }
+                if (first.Kind != second.Kind)
+                {
+                    return false;
+                }
+                // One that hides nothing has no shape either.
+                if (first.Kind != PictureClipKind.None && (first.ShapeKind != second.ShapeKind || first.FillRule != second.FillRule
+                    || !HasSameTransform(pair, first.Transform, second.Transform) || !HasSameShape(pair, first.ShapeKind, first.Shape, second.Shape)))
                 {
                     return false;
                 }
