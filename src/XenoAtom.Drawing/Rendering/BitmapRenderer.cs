@@ -36,6 +36,10 @@ namespace XenoAtom.Drawing;
 /// most formats. The ones of a <see cref="Bitmap"/> live as long as the bitmap, and all renderers share them.
 /// </para>
 /// <para>
+/// The glyphs of a text up to 64 pixels are kept as images for the next frames, in up to 64 MB. If there are more, the oldest ones are not chosen: all
+/// are forgotten and made again. With a <see cref="RenderOptions.SubpixelOrder"/>, the pixels below such a text are read.
+/// </para>
+/// <para>
 /// What is in more than 64 clips is not drawn. Straight rectangles do not count, and neither do rounded ones that hide nothing.
 /// </para>
 /// <para>
@@ -43,8 +47,9 @@ namespace XenoAtom.Drawing;
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// <para>
-/// This renderer is not finished. So far it draws fills and strokes with colors, gradients and images, and pictures of them, with and without
-/// clips. With text, a layer, a backdrop, a shadow or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>.
+/// This renderer is not finished. So far it draws fills, strokes and text with colors, gradients and images, and pictures of them, with and without
+/// clips. With a layer, a backdrop, a shadow or a <see cref="RenderOptions.Area"/>, it throws a <see cref="NotImplementedException"/>, and also with a
+/// half-transparent text that has a glyph with several colors, such as an emoji.
 /// </para>
 /// </remarks>
 public sealed class BitmapRenderer
@@ -169,7 +174,7 @@ public sealed class BitmapRenderer
         ArgumentNullException.ThrowIfNull(target);
         CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
-        _frame.UpdateLiveImages(content);
+        _frame.Begin(content);
         try
         {
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
@@ -209,7 +214,7 @@ public sealed class BitmapRenderer
         }
         CheckOptions(options);
         _divisionsLeft = _limits.Divisions;
-        _frame.UpdateLiveImages(content);
+        _frame.Begin(content);
         try
         {
             Draw(content, new(Point32.Zero, target.Size), target, options);
@@ -282,7 +287,8 @@ public sealed class BitmapRenderer
     {
         var isLimited = _divisionsLeft == 0 || (view.Width <= TileSize && view.Height <= TileSize);
         var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
-        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, isLimited);
+        var text = new TextOptions(options.TextWeightCorrection, new(options.SubpixelOrder, options.IsSmallTextFitted));
+        return _frame.TryBuild(content, options.Transform, view, visible, IsEncoded(options), isClipped: !format.IsLinear, ditheredBits, text, isLimited);
     }
 
     private void DrawRows(BitmapSpan target, in RenderOptions options)

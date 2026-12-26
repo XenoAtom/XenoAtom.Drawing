@@ -30,12 +30,13 @@ public sealed class GlyphRenderingTests
     ];
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Text_IsExact(bool isFitted)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void Text_IsExact(PainterKind kind, bool isFitted)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(1);
         var textsWithOverlaps = 0;
         for (var i = 0; i < 40; i++)
@@ -51,17 +52,18 @@ public sealed class GlyphRenderingTests
             };
             var matrix = Matrix3x2F64.CreateScale(random.Next(0.5, 2)) * turn
                          * Matrix3x2F64.CreateTranslation(random.Next(0, Width / 2), random.Next(0, Height / 2));
-            textsWithOverlaps += Check(target, renderer, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}", isFitted) ? 1 : 0;
+            textsWithOverlaps += Check(painter, [(run, Color.FromLinear(1, 0.5f, 0.25f, 0.5f), matrix)], $"Text {i}", isFitted) ? 1 : 0;
         }
         Assert.IsInRange(1, 30, textsWithOverlaps);
     }
 
     [TestMethod]
-    public void Curves_AreFine_AndDoNotJump()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Curves_AreFine_AndDoNotJump(PainterKind kind)
     {
         // Up to 64 pixels, the images of glyphs are seen, and above their tiles. Both are compared with curves that have nearly no error.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         Vector4[]? last = null;
         foreach (var size in (double[])[14, 32, 64, 64.0001, 64.0002, 100, 128])
         {
@@ -73,7 +75,7 @@ public sealed class GlyphRenderingTests
             recorder.DrawGlyphs(run, Colors.White, matrix);
             for (var frame = 0; frame < 2; frame++)
             {
-                var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                var pixels = painter.Draw(recorder, s_exact);
                 var expected = new double[pixels.Length];
                 for (var i = 0; i < run.Count; i++)
                 {
@@ -103,47 +105,50 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void TextThatComesBack_IsTheSame()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TextThatComesBack_IsTheSame(PainterKind kind)
     {
         // The first frame makes the images, and the others find them, also at another place.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "The same text again", 18);
         for (var frame = 0; frame < 5; frame++)
         {
-            Check(target, renderer, [(run, Colors.White, Matrix3x2F64.CreateTranslation(5.25 + frame * 3, 20.5 + frame * 7))], $"Frame {frame}");
+            Check(painter, [(run, Colors.White, Matrix3x2F64.CreateTranslation(5.25 + frame * 3, 20.5 + frame * 7))], $"Frame {frame}");
         }
-        Assert.AreNotEqual(0, renderer.AtlasTaken);
+        Assert.AreNotEqual(0, painter.Renderer?.AtlasTaken);
     }
 
     [TestMethod]
-    public void GlyphsOnTopOfEachOther_AreDrawnInTheirOrder()
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void GlyphsOnTopOfEachOther_AreDrawnInTheirOrder(PainterKind kind)
     {
         // Large ones, with pixels that are completely inside, also in another run below them.
-        using var target = new GpuTarget(Width, Height, hasDepth: true);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 140);
         var glyph = CreateRun(font, "H").Glyphs[0];
         var run = new GlyphRun(CreateRun(font, "H").Source, 140, [glyph, glyph, glyph], [new(0.5, 120), new(30, 125.25), new(60, 110)]);
         var other = CreateRun(font, "O");
         foreach (var alpha in (float[])[1, 0.5f])
         {
-            Check(target, renderer, [(other, Color.FromLinear(0, 1, 0, alpha), Matrix3x2F64.Identity), (run, Color.FromLinear(1, 0, 0, alpha), Matrix3x2F64.Identity),
+            Check(painter, [(other, Color.FromLinear(0, 1, 0, alpha), Matrix3x2F64.Identity), (run, Color.FromLinear(1, 0, 0, alpha), Matrix3x2F64.Identity),
                 (other, Color.FromLinear(0, 0, 1, alpha), Matrix3x2F64.CreateTranslation(50, 0))], $"Alpha {alpha}");
         }
     }
 
     [TestMethod]
-    public void Gradient_GoesOverTheWholeRun()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Gradient_GoesOverTheWholeRun(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "MMMMMMM", 20);
         var matrix = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(3, 4);
         var gradient = new LinearGradient(new(0, 0), new(120, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(run, gradient, matrix);
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        var pixels = painter.Draw(recorder, s_exact);
         var expected = DrawReference([(run, Colors.White, matrix)]);
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -153,10 +158,11 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void Image_GoesOverTheWholeRun()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Image_GoesOverTheWholeRun(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "MMMMMMM", 20);
         var matrix = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(3, 4);
         var bands = new Bitmap(new(4, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255]);
@@ -165,7 +171,7 @@ public sealed class GlyphRenderingTests
         var expected = DrawReference([(run, Colors.White, matrix)]);
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+            var pixels = painter.Draw(recorder, s_exact);
             for (var i = 0; i < pixels.Length; i++)
             {
                 var color = Math.Clamp((int)Math.Floor((i % Width + 0.5 - 3) / 1.5 / 30), 0, 3) switch
@@ -181,11 +187,12 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void SmallLetters_HaveSharpTops()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SmallLetters_HaveSharpTops(PainterKind kind)
     {
         // A u of 6.432 pixels, whose first two rows are the same: only its stems.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(CreateRun(TestFonts.NotoSans, "u", 12), Colors.White, Matrix3x2F64.CreateTranslation(5, 20));
         Assert.IsTrue(default(RenderOptions).IsSmallTextFitted);
@@ -193,7 +200,7 @@ public sealed class GlyphRenderingTests
         {
             // The run is the same, and the option is another one in each frame.
             var isFitted = frame % 2 == 0;
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            var pixels = painter.Draw(recorder, isFitted ? s_fitted : s_exact);
             var rows = Enumerable.Range(0, Height).Select(y => pixels.AsSpan(y * Width, Width).ToArray().Sum(pixel => pixel.X)).ToArray();
             var top = Array.FindIndex(rows, row => row > 0);
 
@@ -204,12 +211,13 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Clip_CutsGlyphs(bool isFitted)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void Clip_CutsGlyphs(PainterKind kind, bool isFitted)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", isFitted ? 14 : 20);
         var matrix = Matrix3x2F64.CreateTranslation(5, isFitted ? 14 : 10);
         var clip = new RectF64(20.25, 22.5, 90.75, 30.25);
@@ -221,40 +229,42 @@ public sealed class GlyphRenderingTests
 
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            var pixels = painter.Draw(recorder, isFitted ? s_fitted : s_exact);
             CheckPixels(DrawCutReference(run, matrix, clip, isFitted), pixels, $"Frame {frame}");
         }
     }
 
     [TestMethod]
-    [DataRow(0, 1 << 29)]
-    [DataRow(3000, 0)]
-    public void DistantGlyphOrigin_DoesNotMoveOrHideVisibleInk(int bearing, int translation)
+    [DataRow(PainterKind.Gpu, 0, 1 << 29)]
+    [DataRow(PainterKind.Cpu, 0, 1 << 29)]
+    [DataRow(PainterKind.Gpu, 3000, 0)]
+    [DataRow(PainterKind.Cpu, 3000, 0)]
+    public void DistantGlyphOrigin_DoesNotMoveOrHideVisibleInk(PainterKind kind, int bearing, int translation)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var bounds = new RectF64(bearing, 0, bearing + 8, 8);
         var font = new WrongSource(bounds, new PathBuilder().AddRect(bounds).Build());
         var run = new GlyphRun(font, 1, [0], [new(translation - bearing + 10.0625, 20.25)]);
         var recorder = new PictureRecorder();
         recorder.FillRect(new(10, 20, 18, 28), Colors.White);
-        var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        var expected = painter.Draw(recorder, s_exact);
         recorder.Clear();
         recorder.DrawGlyphs(run, Colors.White, Matrix3x2F64.CreateTranslation(-translation, 0));
         for (var frame = 0; frame < 3; frame++)
         {
-            CollectionAssert.AreEqual(expected, target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact)));
+            CollectionAssert.AreEqual(expected, painter.Draw(recorder, s_exact));
         }
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void PathClip_CutsGlyphs(bool isFitted)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void PathClip_CutsGlyphs(PainterKind kind, bool isFitted)
     {
         // A path with a rectangle, and with another one far away, or it would be a clip without tiles. Letters that it does not cut are images.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "Hamburgefonstiv", isFitted ? 14 : 20);
         var matrix = Matrix3x2F64.CreateTranslation(5, 16);
         var clip = new RectF64(20.25, 2.5, 90.75, 60.25);
@@ -267,7 +277,7 @@ public sealed class GlyphRenderingTests
         var expected = DrawCutReference(run, matrix, clip, isFitted);
         for (var frame = 0; frame < 3; frame++)
         {
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+            var pixels = painter.Draw(recorder, isFitted ? s_fitted : s_exact);
             for (var i = 0; i < pixels.Length; i++)
             {
                 // Where the sides of the clip meet the edges of letters, samples decide.
@@ -277,13 +287,14 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void Clip_SeesTheRoundedPosition(bool nested)
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.Cpu, true)]
+    public void Clip_SeesTheRoundedPosition(PainterKind kind, bool nested)
     {
         // The square ends at 20.5, above the clip, but on the screen at 21.
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
         var run = new GlyphRun(font, 10, [1], [new(5, 20.5)]);
         var recorder = new PictureRecorder();
@@ -303,15 +314,16 @@ public sealed class GlyphRenderingTests
                 recorder.DrawGlyphs(run, Colors.White);
             }
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+        var pixels = painter.Draw(recorder, s_exact);
         Assert.AreEqual(0.25f, pixels[20 * Width + 10].W, 1 / 255f);
     }
 
     [TestMethod]
-    public void SourceThatIsWrong_DoesNoHarm()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SourceThatIsWrong_DoesNoHarm(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var square = new PathBuilder().AddRect(new(-100, -100, 100, 100)).Build();
         var random = new RandomNumbers(5);
         for (var i = 0; i < 200; i++)
@@ -323,7 +335,7 @@ public sealed class GlyphRenderingTests
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, Colors.White);
             recorder.DrawGlyphs(run, Colors.White, new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()));
-            var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+            var pixels = painter.Draw(recorder, s_exact);
             Assert.IsTrue(pixels.All(pixel => pixel.X is >= 0 and <= 1), $"Source {i}");
         }
 
@@ -343,41 +355,39 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void SourceThatThrows_LeavesTheRendererAsItWas()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SourceThatThrows_LeavesTheRendererAsItWas(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = new TestPainter(kind, Width, Height);
         var run = CreateRun(TestFonts.NotoSans, "Before", 20);
-        Check(target, renderer, [(run, Colors.White, Matrix3x2F64.Identity)], "Before");
+        Check(painter, [(run, Colors.White, Matrix3x2F64.Identity)], "Before");
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(new GlyphRun(new WrongSource(new(0, 0, 1, 1), null), 20, [0], [new(50, 50)]), Colors.White);
-        target.Commands.Begin();
-        Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, s_exact));
-        target.Commands.End();
-        Check(target, renderer, [(run, Colors.White, Matrix3x2F64.Identity)], "After");
+        painter.CheckThrows<NotSupportedException>(recorder, s_exact);
+        Check(painter, [(run, Colors.White, Matrix3x2F64.Identity)], "After");
     }
 
     [TestMethod]
-    public void SourceThatThrowsDuringSetup_DoesNotKeepOtherFonts()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SourceThatThrowsDuringSetup_DoesNotKeepOtherFonts(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var source = Draw(target, renderer);
+        using var painter = new TestPainter(kind, Width, Height);
+        var source = Draw(painter);
         GC.Collect();
         GC.WaitForPendingFinalizers();
         Assert.IsFalse(source.IsAlive);
-        GC.KeepAlive(renderer);
+        GC.KeepAlive(painter);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Draw(GpuTarget target, VulkanRenderer renderer)
+        static WeakReference Draw(TestPainter painter)
         {
             var source = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(new(source, 12, [1], [new(10, 30)]), Colors.White);
             recorder.DrawGlyphs(new(new WrongHeight(), 12, [1], [new(30, 30)]), Colors.White);
-            target.Commands.Begin();
-            Assert.ThrowsExactly<NotSupportedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, s_fitted));
-            target.Commands.End();
+            painter.CheckThrows<NotSupportedException>(recorder, s_fitted);
             return new(source);
         }
     }
@@ -394,28 +404,29 @@ public sealed class GlyphRenderingTests
     }
 
     [TestMethod]
-    public void Renderer_DoesNotKeepTheFont()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Renderer_DoesNotKeepTheFont(PainterKind kind)
     {
-        using var target = new GpuTarget(Width, Height);
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
-        var source = Draw(target, renderer);
+        using var painter = new TestPainter(kind, Width, Height);
+        var source = Draw(painter);
         for (var i = 0; i < 10 && source.IsAlive; i++)
         {
             GC.Collect();
             GC.WaitForPendingFinalizers();
         }
         Assert.IsFalse(source.IsAlive);
-        GC.KeepAlive(renderer);
+        GC.KeepAlive(painter);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Draw(GpuTarget target, VulkanRenderer renderer)
+        static WeakReference Draw(TestPainter painter)
         {
             var source = new WrongSource(new(0, 0, 1, 1), new PathBuilder().AddEllipse(new(0, 0, 1, 1)).Build());
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(new GlyphRun(source, 20, [0], [new(50, 50)]), Colors.White);
             for (var frame = 0; frame < 3; frame++)
             {
-                target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, s_exact));
+                painter.Draw(recorder, s_exact);
             }
             return new(source);
         }
@@ -430,14 +441,14 @@ public sealed class GlyphRenderingTests
     }
 
     // Returns whether contours of a glyph overlap. There, 16 samples decide.
-    private static bool Check(GpuTarget target, VulkanRenderer renderer, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message, bool isFitted = false)
+    private static bool Check(TestPainter painter, (GlyphRun Run, Color Color, Matrix3x2F64 Matrix)[] runs, string message, bool isFitted = false)
     {
         var recorder = new PictureRecorder();
         foreach (var (run, color, matrix) in runs)
         {
             recorder.DrawGlyphs(run, color, matrix);
         }
-        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, isFitted ? s_fitted : s_exact));
+        var pixels = painter.Draw(recorder, isFitted ? s_fitted : s_exact);
         var expected = DrawReference(runs, FillRule.NonZero, isFitted);
         var hasOverlaps = !expected.SequenceEqual(DrawReference(runs, FillRule.EvenOdd, isFitted));
         CheckPixels(expected, pixels, message, hasOverlaps);

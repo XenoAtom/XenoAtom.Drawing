@@ -40,10 +40,13 @@ internal sealed class TestPainter : IDisposable
     /// <summary>Gets what draws.</summary>
     public PainterKind Kind { get; }
 
+    /// <summary>Gets the renderer for Vulkan, if it is the one that draws.</summary>
+    public VulkanRenderer? Renderer => _renderer;
+
     /// <summary>Gets how much a number between 0 and 1 is rounded on its way into the result.</summary>
     public double Error => _target is null ? 1.0 / 4096 : 0;
 
-    /// <summary>Draws a picture on nothing.</summary>
+    /// <summary>Draws a picture on nothing, or on a color.</summary>
     public Vector4[] Draw(Action<PictureRecorder> draw, RenderOptions options = default)
     {
         var recorder = new PictureRecorder();
@@ -52,14 +55,17 @@ internal sealed class TestPainter : IDisposable
     }
 
     /// <inheritdoc cref="Draw(Action{PictureRecorder}, RenderOptions)"/>
-    public Vector4[] Draw(PictureRecorder recorder, RenderOptions options = default)
+    public Vector4[] Draw(PictureRecorder recorder, RenderOptions options = default, Vector4 ground = default)
     {
         if (_target is not null)
         {
-            return _target.Draw(commands => _renderer!.Render(commands, _target.Framebuffer, recorder, options));
+            return _target.Draw(commands => _renderer!.Render(commands, _target.Framebuffer, recorder, options), new(ground.X, ground.Y, ground.Z, ground.W));
         }
-        _pixels.AsSpan().Clear();
-        _bitmapRenderer.Render(recorder, new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied), options);
+        for (var i = 0; i < _pixels.Length; i++)
+        {
+            _pixels[i] = (Half)ground[i % 4];
+        }
+        Render(recorder, options);
         var result = new Vector4[_size.Width * _size.Height];
         for (var i = 0; i < result.Length; i++)
         {
@@ -67,6 +73,22 @@ internal sealed class TestPainter : IDisposable
         }
         return result;
     }
+
+    /// <summary>Checks that a picture cannot be drawn. After that, the renderer can draw others.</summary>
+    public void CheckThrows<TException>(PictureRecorder recorder, RenderOptions options = default) where TException : Exception
+    {
+        if (_target is null)
+        {
+            Assert.ThrowsExactly<TException>(() => Render(recorder, options));
+            return;
+        }
+        _target.Commands.Begin();
+        Assert.ThrowsExactly<TException>(() => _renderer!.Render(_target.Commands, _target.Framebuffer, recorder, options));
+        _target.Commands.End();
+    }
+
+    private void Render(PictureRecorder recorder, RenderOptions options)
+        => _bitmapRenderer.Render(recorder, new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied), options);
 
     public void Dispose()
     {

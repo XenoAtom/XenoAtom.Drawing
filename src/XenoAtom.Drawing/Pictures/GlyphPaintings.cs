@@ -52,6 +52,11 @@ internal sealed class GlyphPaintings(long maxSize = 64 << 20)
         return painting is { HasTextColor: true, Picture: not null } && textColor != Colors.Black ? GetPainting(paintings, source, new(glyph, textColor)).Picture : painting.Picture;
     }
 
+    /// <summary>Gets whether a glyph is drawn as a picture. A painting that cannot be recorded is drawn as an outline.</summary>
+    /// <param name="source">What paints it.</param>
+    /// <param name="glyph">The number of the glyph.</param>
+    public bool IsPainting(GlyphSource source, uint glyph) => source.GetKind(glyph) == GlyphKind.Painting && Get(source, glyph, Colors.Black) is not null;
+
     private ref Painting GetPainting(SourcePaintings paintings, GlyphSource source, PaintingKey key)
     {
         ref var painting = ref paintings.Items.GetValueRefOrNullRef(key, out var exists);

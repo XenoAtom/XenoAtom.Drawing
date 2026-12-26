@@ -248,10 +248,11 @@ internal sealed class CellClipper
     /// <param name="tile">The index of the tile in the result of the item, 0 if it has no tiles, or <see cref="WholeCell"/>.</param>
     /// <param name="column">The cell, from the first one of the row.</param>
     /// <param name="coverage">The coverage of the item, column by column. If it covers the whole cell, nobody has to fill this.</param>
+    /// <param name="colors">The colors of its pixels, if it is a text whose weight depends on them. Otherwise they are not read.</param>
     /// <param name="box">The pixels that the item can touch. It gets the ones that can be seen of them.</param>
     /// <returns><c>false</c> if nothing can be seen.</returns>
     [SkipLocalsInit]
-    public bool TryCut(in CellItem item, int tile, int column, Span<float> coverage, ref TileBox box)
+    public bool TryCut(in CellItem item, int tile, int column, Span<float> coverage, ReadOnlySpan<float> colors, ref TileBox box)
     {
         ref readonly var clip = ref _frame!.Clips.UnsafeGetRefAt(item.Clip);
         var corner = new Point32((_firstColumn + column) * TileSize, _row * TileSize);
@@ -317,7 +318,7 @@ internal sealed class CellClipper
             for (var bits = (isCut ? ~0u : pixels[x] | rows) & allRows; bits != 0; bits &= bits - 1)
             {
                 var y = BitOperations.TrailingZeroCount(bits);
-                columnOfCoverage[y] = GetCoverageOfPixel(item, tile, corner, rect, x, y);
+                columnOfCoverage[y] = GetCoverageOfPixel(item, tile, corner, rect, colors, x, y);
             }
 
             // Vectors also draw the rows beside the box.
@@ -377,7 +378,7 @@ internal sealed class CellClipper
     }
 
     // GetCoverage of ShapeColor.glsl, from the box of the pixel on.
-    private float GetCoverageOfPixel(in CellItem item, int tile, Point32 corner, RectF64 rect, int x, int y)
+    private float GetCoverageOfPixel(in CellItem item, int tile, Point32 corner, RectF64 rect, ReadOnlySpan<float> colors, int x, int y)
     {
         double left = Math.Max(rect.Left, x), top = Math.Max(rect.Top, y);
         var box = new PixelBox((float)left, (float)top, (float)(Math.Min(rect.Right, x + 1) - left), (float)(Math.Min(rect.Bottom, y + 1) - top));
@@ -392,11 +393,11 @@ internal sealed class CellClipper
         if (hasBytes)
         {
             var result = _frame!.Batch.GetResult(item.Index);
-            share *= GetByte(result, tile, x, y);
+            share *= GetWeighted(GetByte(result, tile, x, y), item, colors, x, y);
         }
         else if (tile != WholeCell)
         {
-            coverage = GetCoverageOfItem(item, tile, corner, box);
+            coverage = GetWeighted(GetCoverageOfItem(item, tile, corner, box), item, colors, x, y);
         }
 
         // Where a clip cuts a pixel that is only partly covered, the samples say what is left of both.
@@ -441,6 +442,18 @@ internal sealed class CellClipper
             }
         }
         return coverage * share;
+    }
+
+    // The weight of a text comes before the clips: where one cuts a glyph is no edge of the glyph.
+    private float GetWeighted(float coverage, in CellItem item, ReadOnlySpan<float> colors, int x, int y)
+    {
+        var strength = _frame!.TextWeight;
+        if (!item.IsText || strength <= 0)
+        {
+            return coverage;
+        }
+        var light = item.Paint == 0 ? TextKernels.GetLight(item.Color) : TextKernels.GetLight(colors, x * TileSize + y);
+        return TextKernels.GetWeighted(coverage, light, strength);
     }
 
     private bool HasBytes(in CellItem item, int tile)

@@ -14,12 +14,14 @@ public sealed class SubpixelTextTests
 
     private static readonly Rect32 s_view = new(0, 0, Width, Height);
     private static readonly RgbaFloat s_ground = new(0.9f, 0.6f, 0.1f, 1);
+    private static readonly Vector4 s_black = new(0, 0, 0, 1);
 
     [TestMethod]
-    public void EachColor_HasTheExactCoverageAroundItsPlace()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void EachColor_HasTheExactCoverageAroundItsPlace(PainterKind kind)
     {
-        using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = CreatePainter(kind);
         var random = new RandomNumbers(1);
         var textsWithoutOverlaps = 0;
         for (var i = 0; i < 24; i++)
@@ -36,22 +38,23 @@ public sealed class SubpixelTextTests
             // The first frames look for each glyph, and the third one copies the run.
             for (var frame = 0; frame < 3; frame++)
             {
-                CheckPixels(expected, Draw(target, renderer, Record(run, color, matrix), Exact(order)), hasOverlaps ? 0.17 : AreaError, $"Text {i}, {order}, frame {frame}");
+                CheckPixels(expected, Draw(painter, Record(run, color, matrix), Exact(order)), hasOverlaps ? 0.17 : AreaError, $"Text {i}, {order}, frame {frame}");
             }
         }
         Assert.IsInRange(4, 24, textsWithoutOverlaps);
     }
 
     [TestMethod]
-    public void EachColor_HasTheWeightOfItsOwnValue()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void EachColor_HasTheWeightOfItsOwnValue(PainterKind kind)
     {
-        using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = CreatePainter(kind);
         var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "H a m b u r g", 15); // Letters that do not touch each other
-        var coverage = Draw(target, renderer, Record(run, Colors.White), Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        var coverage = Draw(painter, Record(run, Colors.White), Exact(SubpixelOrder.Rgb), s_black);
         foreach (var color in (Color[])[Colors.Black, Colors.White, Color.FromSrgb(0, 60, 160), Color.FromLinear(0.7f, 0.1f, 0, 0.5f)])
         {
-            var pixels = Draw(target, renderer, Record(run, color), new() { SubpixelOrder = SubpixelOrder.Rgb, IsSmallTextFitted = false });
+            var pixels = Draw(painter, Record(run, color), new() { SubpixelOrder = SubpixelOrder.Rgb, IsSmallTextFitted = false });
             for (var i = 0; i < pixels.Length; i++)
             {
                 for (var j = 0; j < 3; j++)
@@ -66,17 +69,18 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
-    public void Paint_ReachesAllColors()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Paint_ReachesAllColors(PainterKind kind)
     {
-        using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = CreatePainter(kind);
         var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "M M M M", 30);
-        var coverage = Draw(target, renderer, Record(run, Colors.White), Exact(SubpixelOrder.Bgr), RgbaFloat.Black);
+        var coverage = Draw(painter, Record(run, Colors.White), Exact(SubpixelOrder.Bgr), s_black);
         var gradient = new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(1, 0, 0), Color.FromLinear(0, 0, 1)) { Interpolation = ColorInterpolation.Linear };
         var image = new ImagePattern(new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [255, 0, 255, 255]));
         foreach (var (paint, opacity) in ((Paint, float)[])[(gradient, 1), (image, 1), (new Paint(image).MultiplyOpacity(0.5f), 0.5f)])
         {
-            var pixels = Draw(target, renderer, Record(run, paint), Exact(SubpixelOrder.Bgr));
+            var pixels = Draw(painter, Record(run, paint), Exact(SubpixelOrder.Bgr));
             for (var i = 0; i < pixels.Length; i++)
             {
                 // The gradient is moved with the text.
@@ -88,10 +92,11 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
-    public void Text_IsGray_WhereTheColorsAreNotInTheirPlace()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void Text_IsGray_WhereTheColorsAreNotInTheirPlace(PainterKind kind)
     {
-        using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = CreatePainter(kind);
         var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Hamburg", 16);
         var large = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ham", 65);
         var place = Matrix3x2F64.CreateTranslation(40, 30);
@@ -102,13 +107,13 @@ public sealed class SubpixelTextTests
         Assert.IsFalse(HasColors(run, new Matrix3x2F64(0, 1, -1, 0, 40, 30), default), "Turned by a quarter");
         Assert.IsFalse(HasColors(run, Matrix3x2F64.CreateRotation(0.1) * place, default), "Turned");
         Assert.IsFalse(HasColors(run, new Matrix3x2F64(1, 0, 0.2, 1, 40, 30), default), "Slanted");
-        Assert.IsFalse(HasColors(run, place, new() { BlendSpace = BlendSpace.EncodedSrgb }), "Drawn into another target first");
+        Assert.AreEqual(kind == PainterKind.Cpu, HasColors(run, place, new() { BlendSpace = BlendSpace.EncodedSrgb }), "On a GPU, it is drawn into another target first");
         Assert.IsFalse(HasColors(run, place, new() { SubpixelOrder = (SubpixelOrder)7 }, isOrderSet: true), "No such order");
         Assert.IsTrue(HasColors(run, place, new() { SubpixelOrder = SubpixelOrder.Bgr }, isOrderSet: true));
 
         bool HasColors(GlyphRun run, Matrix3x2F64 matrix, RenderOptions options, bool isOrderSet = false)
         {
-            var pixels = Draw(target, renderer, Record(run, Colors.Black, matrix), isOrderSet ? options : options with { SubpixelOrder = SubpixelOrder.Rgb }, RgbaFloat.White);
+            var pixels = Draw(painter, Record(run, Colors.Black, matrix), isOrderSet ? options : options with { SubpixelOrder = SubpixelOrder.Rgb }, Vector4.One);
             Assert.IsTrue(pixels.Any(pixel => pixel.X < 0.1f), "Nothing is drawn");
             return pixels.Any(pixel => Math.Abs(pixel.X - pixel.Z) > 0.01f);
         }
@@ -164,16 +169,17 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
-    public void PictureAtTheEdge_IncludesTheLastSubpixel()
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PictureAtTheEdge_IncludesTheLastSubpixel(PainterKind kind)
     {
-        using var target = CreateTarget();
-        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var painter = CreatePainter(kind);
         var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
         var recorder = Record(new GlyphRun(font, 10, [1], [new(-10, 20)]), Colors.White, Matrix3x2F64.Identity);
-        var expected = Draw(target, renderer, recorder, Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        var expected = Draw(painter, recorder, Exact(SubpixelOrder.Rgb), s_black);
         var picture = recorder.Finish();
         recorder.Draw(picture);
-        var actual = Draw(target, renderer, recorder, Exact(SubpixelOrder.Rgb), RgbaFloat.Black);
+        var actual = Draw(painter, recorder, Exact(SubpixelOrder.Rgb), s_black);
         Assert.IsGreaterThan(0.3f, expected[Width * 15].X);
         CollectionAssert.AreEqual(expected, actual);
     }
@@ -230,13 +236,27 @@ public sealed class SubpixelTextTests
         }
     }
 
+    private static TestPainter CreatePainter(PainterKind kind)
+    {
+        if (kind != PainterKind.Cpu)
+        {
+            CheckDevice();
+        }
+        return new(kind, Width, Height);
+    }
+
     private static GpuTarget CreateTarget(bool hasDepth = false, PixelFormat format = PixelFormat.R32_G32_B32_A32_Float)
+    {
+        CheckDevice();
+        return new(Width, Height, hasDepth, format);
+    }
+
+    private static void CheckDevice()
     {
         if ((GpuTarget.Device.Features & GraphicsFeatures.DualSourceBlend) == 0)
         {
             Assert.Inconclusive("The device cannot blend with two colors.");
         }
-        return new(Width, Height, hasDepth, format);
     }
 
     private static RenderOptions Exact(SubpixelOrder order) => new() { SubpixelOrder = order, TextWeightCorrection = 0, IsSmallTextFitted = false };
@@ -249,6 +269,9 @@ public sealed class SubpixelTextTests
         recorder.DrawGlyphs(run, paint, matrix ?? Matrix3x2F64.CreateTranslation(5, 20));
         return recorder;
     }
+
+    private static Vector4[] Draw(TestPainter painter, PictureRecorder recorder, RenderOptions options, Vector4? ground = null)
+        => painter.Draw(recorder, options, ground ?? GetGround());
 
     private static Vector4[] Draw(GpuTarget target, VulkanRenderer renderer, PictureRecorder recorder, RenderOptions options, RgbaFloat? ground = null)
         => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options), ground ?? s_ground);

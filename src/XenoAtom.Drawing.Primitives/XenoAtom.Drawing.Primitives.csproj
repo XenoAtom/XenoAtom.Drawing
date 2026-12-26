@@ -14,6 +14,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="XenoAtom.Drawing.Primitives.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing" />
     <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan" />
   </ItemGroup>
 </Project>

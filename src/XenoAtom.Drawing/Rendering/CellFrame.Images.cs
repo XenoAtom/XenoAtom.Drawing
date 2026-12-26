@@ -16,11 +16,15 @@ internal sealed partial class CellFrame
     /// <summary>Gets the images that the paints show. <see cref="GpuImage.Texture"/> is the index of one.</summary>
     public ReadOnlySpan<ImagePyramid> Images => _images.AsSpan();
 
-    /// <summary>Copies the images whose pixels can change. All parts of a frame draw these copies.</summary>
+    /// <summary>Begins a frame, and copies the images whose pixels can change. All parts of the frame draw these copies.</summary>
     /// <param name="content">What to draw.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void UpdateLiveImages(in PictureContent content) => _liveImages.Update(content);
+    public void Begin(in PictureContent content)
+    {
+        _paintings.BeginFrame();
+        _liveImages.Update(content);
+    }
 
     // Returns the index of the first paint of a command that has a source.
     private int AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)

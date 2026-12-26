@@ -65,7 +65,7 @@ public sealed class ImageDrawingTests
             _recorder.DrawImage(image, new(-3.5, -2.5, 210, 170), new() { Filter = filter });
             var frame = new CellFrame(CellLimits.Default);
             var view = new Rect32(Point32.Zero, s_size);
-            Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false));
+            Assert.IsTrue(frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
             Assert.AreEqual(1, frame.Items.Count);
             Assert.AreEqual(1, frame.Images.Length);
             Assert.IsTrue(MemoryMarshal.Cast<byte, uint>(Render(_recorder).AsSpan()).IndexOfAnyExcept(0xFF000000) < 0, $"{filter}");
@@ -108,8 +108,8 @@ public sealed class ImageDrawingTests
         {
             var view = new Rect32(Point32.Zero, s_size);
             var frame = new CellFrame(limits);
-            frame.UpdateLiveImages(_recorder.Content);
-            Assert.AreEqual(limits.Entries == 100, frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, isLimited: false), $"{limits}");
+            frame.Begin(_recorder.Content);
+            Assert.AreEqual(limits.Entries == 100, frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false), $"{limits}");
             CollectionAssert.AreEqual(expected, Render(_recorder, renderer: new(limits with { Divisions = int.MaxValue })), $"{limits}");
         }
     }

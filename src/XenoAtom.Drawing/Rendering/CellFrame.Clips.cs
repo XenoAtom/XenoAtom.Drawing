@@ -236,7 +236,7 @@ internal sealed partial class CellFrame
     private int AddClip(CellClip clip)
     {
         // Each part of a frame has all clips, so dividing it does not help. The same ones hide everything in each part.
-        if (Clips.Count >= limits.Items)
+        if (Clips.Count >= _limits.Items)
         {
             return Nothing;
         }
