@@ -154,14 +154,16 @@ internal static class LayerKernels
         return source * (one - below.Alpha) + below * (one - source.Alpha) + mixed * both;
     }
 
-    // The colors without their alpha. Brighter light and negative numbers only have a meaning for some modes.
+    // The colors without their alpha. Numbers below 0 and above 1 only have a meaning for some modes.
     private static PixelColors GetLight(in PixelColors colors, Vector128<float> hasColor, BlendMode mode)
     {
-        Vector128<float> zero = Vector128<float>.Zero, one = Vector128<float>.One;
+        var one = Vector128<float>.One;
         var alpha = Vector128.ConditionalSelect(hasColor, colors.Alpha, one);
-        Vector128<float> red = Vector128.Max(colors.Red / alpha, zero), green = Vector128.Max(colors.Green / alpha, zero), blue = Vector128.Max(colors.Blue / alpha, zero);
+        Vector128<float> red = colors.Red / alpha, green = colors.Green / alpha, blue = colors.Blue / alpha;
         return mode is BlendMode.Multiply or BlendMode.Darken or BlendMode.Lighten or BlendMode.Difference ? new(red, green, blue, one)
-            : new(Vector128.Min(red, one), Vector128.Min(green, one), Vector128.Min(blue, one), one);
+            : new(Limit(red), Limit(green), Limit(blue), one);
+
+        static Vector128<float> Limit(Vector128<float> light) => Vector128.Min(Vector128.Max(light, Vector128<float>.Zero), Vector128<float>.One);
     }
 
     // The modes that mix each number for itself.

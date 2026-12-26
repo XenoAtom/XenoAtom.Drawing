@@ -20,6 +20,9 @@ public sealed class BlendModeRenderingTests
     private static readonly BlendMode[] s_modes = Enum.GetValues<BlendMode>();
     private static readonly Color s_below = Color.FromLinear(0.2f, 0.7f, 0.4f, 0.8f);
 
+    // Red, green, blue and alpha. All but the first one are outside of sRGB.
+    private static readonly Vector4[] s_wideColors = [new(1), new(1.5f, -0.25f, 0.5f, 1), new(-0.5f, 2, 1, 1), new(-0.5f, -0.25f, 1.25f, 0.5f)];
+
     [TestMethod]
     [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, BlendSpace.EncodedSrgb, true, 4, true)]
     [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, BlendSpace.EncodedSrgb, false, 1, false)]
@@ -330,6 +333,82 @@ public sealed class BlendModeRenderingTests
                     }
                 }
             }
+        }
+    }
+
+    // A color of Display P3 can have such numbers. Multiplied by white, it stays what it is.
+    [TestMethod]
+    public void ColorsBeyondSrgb_GiveTheSameInEachWay()
+    {
+        using var blending = new TestPainter(PainterKind.Gpu, s_wideColors.Length, s_wideColors.Length, () => new(GpuTarget.Device) { HasSecondColor = true });
+        using var copying = new TestPainter(PainterKind.Gpu, s_wideColors.Length, s_wideColors.Length, () => new(GpuTarget.Device) { HasSecondColor = false });
+        using var withoutGpu = new TestPainter(PainterKind.Cpu, s_wideColors.Length, s_wideColors.Length);
+        var wrong = new List<string>();
+        foreach (var mode in s_modes)
+        {
+            foreach (var (name, painter) in new[] { ("two sources", blending), ("copy", copying), ("no GPU", withoutGpu) })
+            {
+                var pixels = painter.Draw(recorder => AddPairs(recorder, mode, s_wideColors));
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    Vector4 source = Color.FromLinear(s_wideColors[i % s_wideColors.Length]).ToPremultiplied(), below = Color.FromLinear(s_wideColors[i / s_wideColors.Length]).ToPremultiplied();
+                    var expected = ReferenceBlender.Blend((Vector4D)source, below, mode);
+                    if (!(Vector4D.GetError(expected, pixels[i]) <= 0.002))
+                    {
+                        wrong.Add($"{mode}, {name}, {source} on {below}: {pixels[i]} instead of {expected}");
+                    }
+                }
+            }
+        }
+        Assert.IsEmpty(wrong, string.Join(Environment.NewLine, wrong));
+    }
+
+    [TestMethod]
+    public void ColorsBeyondSrgb_AreLimitedFirstWithoutFloats()
+    {
+        var size = new Size32(s_wideColors.Length, s_wideColors.Length);
+        var limited = Array.ConvertAll(s_wideColors, color => Vector4.Clamp(color, Vector4.Zero, Vector4.One));
+        using var target = new GpuTarget(size.Width, size.Height, format: PixelFormat.R16_G16_B16_A16_UNorm);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var bitmapRenderer = new BitmapRenderer();
+        foreach (var mode in s_modes)
+        {
+            foreach (var hasSecondColor in new[] { true, false })
+            {
+                renderer.HasSecondColor = hasSecondColor;
+                CollectionAssert.AreEqual(Draw(limited), Draw(s_wideColors), $"{mode}, two sources: {hasSecondColor}");
+            }
+            CollectionAssert.AreEqual(DrawWithoutGpu(limited), DrawWithoutGpu(s_wideColors), $"{mode}, without a GPU");
+
+            ulong[] Draw(Vector4[] colors)
+            {
+                var recorder = new PictureRecorder();
+                AddPairs(recorder, mode, colors);
+                return target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            }
+
+            byte[] DrawWithoutGpu(Vector4[] colors)
+            {
+                var recorder = new PictureRecorder();
+                AddPairs(recorder, mode, colors);
+                var pixels = new byte[size.Width * size.Height * 4];
+                bitmapRenderer.Render(recorder, new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Premultiplied), default);
+                return pixels;
+            }
+        }
+    }
+
+    // Each pixel has another pair: the column says what is drawn, and the row on what.
+    private static void AddPairs(PictureRecorder recorder, BlendMode mode, Vector4[] colors)
+    {
+        for (var i = 0; i < colors.Length * colors.Length; i++)
+        {
+            var (column, row) = (i % colors.Length, i / colors.Length);
+            var pixel = new RectF64(column, row, column + 1, row + 1);
+            using var clip = recorder.Clip(pixel);
+            recorder.FillRect(pixel, Color.FromLinear(colors[row]));
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+            recorder.FillRect(pixel, Color.FromLinear(colors[column]));
         }
     }
 

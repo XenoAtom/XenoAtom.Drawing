@@ -112,9 +112,7 @@ vec3 MixSoftLight(vec3 source, vec3 below)
 // What two colors without their alpha give where both are.
 vec3 Mix(vec3 source, vec3 below)
 {
-    // Brighter light and negative numbers only have a meaning for some modes.
-    source = max(source, 0);
-    below = max(below, 0);
+    // These also mix numbers below 0 and above 1. For the others, such numbers have no meaning.
     switch (Mode)
     {
         case ModeMultiply: return source * below;
@@ -122,8 +120,8 @@ vec3 Mix(vec3 source, vec3 below)
         case ModeLighten: return max(source, below);
         case ModeDifference: return abs(source - below);
     }
-    source = min(source, 1);
-    below = min(below, 1);
+    source = clamp(source, 0, 1);
+    below = clamp(below, 0, 1);
     switch (Mode)
     {
         case ModeOverlay: return MixHardLight(below, source);

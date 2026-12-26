@@ -61,7 +61,7 @@ The modes are the ones of SVG and CSS. The source is the layer, and the destinat
 - **What was in the target before the picture is not below it,** and neither is the `Background` of the `RenderOptions`. The picture is finished first, and then drawn over them. A program that wants to blend with a 3D scene draws the scene as a [`TextureImage`](images.md) at the start of the picture.
 - **The numbers are the ones that the frame mixes:** linear light, or the numbers of sRGB with `BlendSpace.EncodedSrgb`. A browser mixes the numbers of sRGB, so take this one for the look of the web. In linear light, `Overlay` and the others that compare with a half see less light than expected: a middle gray of sRGB is 0.21 there.
 - **`Plus` is limited after the sum**, to what the target can have. Two halves of a pixel that add up to more than white are white.
-- **For numbers above 1**, which a target with floats can have, the modes that need 1 as a limit take 1: `Overlay`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Hue`, `Saturation`, `Color` and `Luminosity`.
+- **Colors outside of sRGB** have numbers below 0 or above 1, which a target with floats can keep: `Overlay`, `ColorDodge`, `ColorBurn`, `HardLight`, `SoftLight`, `Hue`, `Saturation`, `Color` and `Luminosity` limit both colors to 0 to 1 before they mix them, and all other modes keep such numbers.
 
 ### Masks
 

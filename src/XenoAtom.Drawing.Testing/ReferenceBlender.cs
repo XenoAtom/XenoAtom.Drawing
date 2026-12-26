@@ -12,7 +12,7 @@ public static class ReferenceBlender
     public static Vector4 Blend(Vector4 source, Vector4 destination, BlendMode mode) => (Vector4)Blend((Vector4D)source, destination, mode);
 
     /// <summary>Blends a pixel that the source covers completely.</summary>
-    /// <remarks>The formulas are for numbers from 0 to 1. Where more has no meaning, it counts as 1.</remarks>
+    /// <remarks>The formulas are for numbers from 0 to 1. Where others have no meaning, less counts as 0, and more as 1.</remarks>
     /// <param name="source">What is drawn.</param>
     /// <param name="destination">What was there.</param>
     /// <param name="mode">How both are mixed.</param>
@@ -63,7 +63,8 @@ public static class ReferenceBlender
             _ => (Mix(source.Red, destination.Red, mode), Mix(source.Green, destination.Green, mode), Mix(source.Blue, destination.Blue, mode)),
         };
 
-        static (double Red, double Green, double Blue) Limit((double Red, double Green, double Blue) color) => (Math.Min(color.Red, 1), Math.Min(color.Green, 1), Math.Min(color.Blue, 1));
+        static (double Red, double Green, double Blue) Limit((double Red, double Green, double Blue) color)
+            => (Math.Clamp(color.Red, 0, 1), Math.Clamp(color.Green, 0, 1), Math.Clamp(color.Blue, 0, 1));
     }
 
     private static double Mix(double source, double destination, BlendMode mode) => mode switch
