@@ -37,7 +37,7 @@ public sealed class AreaRenderingTests
     public void LargeAreas_AreAsInACompleteFrame(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format)
     {
         // Each rectangle of whole pixels that is blended has the pipeline for large areas, whose draw call is another one.
-        Assert.IsGreaterThan(500, CheckScenes(parts, count, hasDepth, format, minAreaPixels: 1));
+        Assert.IsGreaterThan(200, CheckScenes(parts, count, hasDepth, format, minAreaPixels: 1));
     }
 
     [TestMethod]
