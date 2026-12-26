@@ -66,7 +66,7 @@ var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform
 renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 ```
 
-**Without a GPU**, leave out the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md).
+**Without a GPU**, leave out the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
 
 [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery) has a page for each feature, from gradients to emoji, and draws them into PNG files:
 

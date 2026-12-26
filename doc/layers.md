@@ -25,7 +25,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 - **A clip around a layer cuts the finished picture**, and a clip in it only the shapes that it is around.
 - **A layer has no size.** It is as large as what is in it.
 - **To fade a picture, put a layer around it.** `recorder.Draw(picture)` is no layer: it gives the same pixels as the commands of the picture at this place.
-- **Text in a layer is gray**, also if the rest of the picture has [LCD text](vulkan.md#colors-and-formats).
+- **Text in a layer is gray**, also if the rest of the picture has [LCD text](rendering.md#text-for-lcd-screens).
 - **With an opacity of 1 and no other option, there is no layer.** Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
 
 ## Blend modes
@@ -120,4 +120,4 @@ A renderer needs memory for the pixels of a layer, and draws them twice. So use 
 - one with an opacity of 1 and no other option,
 - one with a single shape or image, and no clip in it: the shape gets the opacity itself. With a blend mode, a blur or other colors it can need the layer.
 
-**Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Drawing with the GPU](vulkan.md#layers) says more about the costs there.
+**Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Fast frames](performance.md#what-layers-cost) says more about the costs with the GPU.

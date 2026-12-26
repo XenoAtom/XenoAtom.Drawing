@@ -30,7 +30,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkParagraph`, `SkShaper` | `TextLayoutBuilder` and `TextLayout`, see [Text](text.md) |
 | `drawTextBlob`, `drawGlyphs` | `DrawGlyphs` with a `GlyphRun` |
 | `SkFont::getPath` | `PathBuilder.AddGlyphs` |
-| Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Drawing with the GPU](vulkan.md) |
+| Text for the subpixels of a screen | `RenderOptions.SubpixelOrder`, see [Text for LCD screens](rendering.md#text-for-lcd-screens) |
 | A texture of the program as an image | `TextureImage`, see [Textures of the application](vulkan.md#textures-of-the-application) |
 | `SkPaint::setDither` | Nothing to set: gradients and blurs have [no bands](paints.md#no-bands) |
 

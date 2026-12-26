@@ -129,6 +129,8 @@ Bitmap ramp = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, si
 | `Straight` | The colors are not multiplied by it. PNG files have this |
 | `PremultipliedLinear` | The colors were multiplied by it **in linear light**, and then encoded. [Skia, WPF and Cairo](#pixels-of-other-libraries) mean something else with "premultiplied" |
 
+A `Half` that is `NaN` is drawn as 0, and an infinite one as 65,504, the largest `Half`, with its sign. An alpha is limited to 0 to 1. The pixels of a `TextureImage` are taken as they are.
+
 `ConvertTo` gives a bitmap in another format. It clips colors that the format does not have, and gray is the luminance. An alpha is never lost silently: say `BitmapAlpha.Opaque` to drop it.
 
 ### Pixels of other libraries

@@ -2,7 +2,7 @@
 
 | `System.Drawing` | Here |
 | :--- | :--- |
-| `Graphics` | `PictureRecorder`, see [Drawing](drawing.md). It only records: `ToBitmap` or a [renderer](vulkan.md) makes the pixels |
+| `Graphics` | `PictureRecorder`, see [Drawing](drawing.md). It only records: `ToBitmap` or a [renderer](rendering.md) makes the pixels |
 | `Graphics.Clear(color)` | `RenderOptions.Background`. `PictureRecorder.Clear` removes what was recorded |
 | `Brush` | [`Paint`](paints.md): a color, a gradient or an image. There is nothing to dispose |
 | `Pen` | [`Stroke`](paths.md#strokes) for the width, the joins and the dashes, and a `Paint` for the color |
@@ -16,7 +16,7 @@
 | `Image.FromFile`, `Image.Save` | `Bitmap.Load`, `Bitmap.Save`, see [Images](images.md) |
 | `Bitmap.LockBits` | `WritableBitmap.LockWrite`, see [Pixels that change](images.md#pixels-that-change) |
 | `GetThumbnailImage` | `BitmapDecodeOptions.MinSize`, or `DrawImage` into a small picture |
-| `SmoothingMode`, `TextRenderingHint`, `InterpolationMode` | Edges and text are always smooth. [`RenderOptions`](vulkan.md#colors-and-formats) has the options for text, and [`ImageOptions.Filter`](images.md#filters) the one for images |
+| `SmoothingMode`, `TextRenderingHint`, `InterpolationMode` | Edges and text are always smooth. [`RenderOptions`](rendering.md#options) has the options for text, and [`ImageOptions.Filter`](images.md#filters) the one for images |
 
 **What is different**
 

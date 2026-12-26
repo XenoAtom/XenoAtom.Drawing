@@ -21,7 +21,7 @@ recorder.ToBitmap(240, 140, new RenderOptions { Background = Colors.White }).Sav
 - **A unit has no fixed size.** By default, it is a pixel. `RenderOptions.Transform` draws the same picture larger, for example for a screen with a scale of 2.
 - **The background belongs to the options.** Without one, the bitmap is transparent where nothing is drawn.
 
-To draw with the GPU, into a window or a file, see [Drawing with the GPU](vulkan.md).
+[From a picture to pixels](rendering.md) has the other options, and [Drawing with the GPU](vulkan.md) has a window.
 
 ## Shapes
 
@@ -90,7 +90,7 @@ So a part that stays the same, such as the content of a list that scrolls, is re
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn.
 
-**A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. This allocates nothing:
+**A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. This allocates nothing, and a [`RedrawHistory`](redraw.md) finds out which pixels differ from the last frame:
 
 ```csharp
 recorder.Clear();
@@ -98,42 +98,6 @@ DrawFrame(recorder);
 ```
 
 One thread at a time can use a recorder. Several threads record with one each, and one of them draws the pictures into the picture of the frame.
-
-## What has changed
-
-A `RedrawHistory` compares each frame with the one before, and says which pixels can differ. So a program finds out that a frame changes nothing, and need not draw it, or [draws only these pixels](vulkan.md#drawing-only-what-has-changed). Each window needs a history of its own.
-
-```csharp
-using XenoAtom.Drawing;
-
-var history = new RedrawHistory();
-var options = new RenderOptions { Background = Colors.White };
-var size = new Size32(640, 480);
-
-void DrawFrame(PictureRecorder recorder)
-{
-    history.Update(recorder, options);
-    if (!history.HasChanges(size))
-    {
-        return; // The window already shows this
-    }
-    // Render and present the recorder here
-    history.EndFrame();
-}
-```
-
-`HasChanges` says whether the frame differs from the last one. Call it before you draw, not between drawing and `EndFrame`. `GetArea` says where the frame differs, as a `PixelArea`: a few rectangles that do not overlap, or `PixelArea.Everything`. The images of a window are shown in turns, so its second argument says how many frames ago an image was shown. The area then has the changes of all frames since.
-
-- **`Update` gets everything that the frame shows,** as one picture or one recorder. Draw several pictures into one first. If each of them had its own call, the second one would be compared with the first, and pixels would be missing.
-- **What stays the same must be the same object:** a `GeometryPath`, a `GlyphRun`, a gradient or an image. For another object with the same content, its pixels count as changed. Rectangles, ellipses, lines, colors and strokes are compared by their values, so a frame can be recorded again.
-- **Two pictures or two layers at the same place are compared with each other,** so a new picture for a control only changes the pixels that differ. If one was moved, both places count as a whole.
-- Of a `WritableBitmap`, only the pixels that were written count. A texture of the application always counts as changed.
-- A change in a [layer with a blur](effects.md) counts as far as the blur can bring it, and one below or beside a `Backdrop` also changes this one. If a blurred layer gets another size, all of it counts.
-- Other `RenderOptions` change everything, except `Area`, and so does a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip. If a frame has more than 1,024 changes in one picture, all of this picture counts.
-- For changes that a program knows better, `Add` takes an area. `Invalidate` draws everything again, as a window needs it that [has lost its pixels](vulkan.md#drawing-only-what-has-changed).
-- Call `EndFrame` only for a frame that was shown. The changes of a dropped one come again with the next.
-
-The comparison allocates nothing in later frames, and the recorder can be cleared directly after `Update`.
 
 ## What draws nothing
 

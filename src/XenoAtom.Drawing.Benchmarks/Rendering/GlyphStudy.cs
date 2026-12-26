@@ -76,7 +76,7 @@ internal static class GlyphStudy
         }
     }
 
-    // The pictures of doc/text.md and doc/vulkan.md, drawn by our renderer.
+    // The pictures of doc/text.md and doc/rendering.md, drawn by our renderer.
     private static void WriteImages(string folder)
     {
         using var manager = GraphicsManager.Create();

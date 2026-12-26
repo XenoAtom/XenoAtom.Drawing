@@ -87,7 +87,7 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new Image
 
 Colors are multiplied by their alpha before they are mixed. So a color that goes over into `Colors.Transparent` only fades, and there is no gray in it.
 
-This has nothing to do with the [blending](vulkan.md#colors-and-formats) of the finished color with what is below it.
+This has nothing to do with the [blending](rendering.md#colors) of the finished color with what is below it.
 
 ## No bands
 
