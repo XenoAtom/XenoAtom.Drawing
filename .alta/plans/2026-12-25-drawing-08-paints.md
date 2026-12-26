@@ -223,8 +223,11 @@ What comes out is the color of the group and its alpha, so it is blended like an
 - [x] Large transparent areas with a pipeline of their own.
 - [x] Shadows by a formula.
 - [ ] Seamless layers without a target for samples: first a prototype with its numbers, then the decision.
-- [ ] Blur and color matrix of a layer.
-- [ ] The backdrop.
+- [x] Blur and color matrix of a layer.
+- [x] The backdrop.
+- [ ] Filters that the SVG files of resvg need: decide whether any more are worth it. 385 of the 1,184 files have a filter. Blur, matrix, flood, offset, drop shadow, merge, blend modes, and masks by luminance (`ColorMatrix.LuminanceToAlpha`) are there. What is left is light (51 files), convolution (25), noise (19), tables and powers for colors (up to 19), erosion and dilation (17), tiles of a filter (7), and displacement (2). `doc/skia.md` refuses these, but for the tiles.
+- [ ] Times of Skia just above 8.33 ms, one frame at 120 Hz: work or a wait? Three checks: the time of the GPU from the command buffers beside the time until the end, the same scene at half the size, and many frames in a row without waiting for each one. If it is a wait, all columns compare the time of the GPU, also in the older tables here.
+- [ ] The blur against Graphite with 4 samples: at most 1.2 times its time on this Mac, with no loss of quality. First check that both do the same: the same deviation, the same area, and a comparable error against an exact normal distribution. Then find where our time goes: the time of each pass, the size and the format of the pages, whole pages that are loaded and stored where a part is enough, and how often the blur halves. What stands against the goal gets a reason with numbers.
 - [ ] Scenes with many clips and many layers join the scenes of plan 4. The number of changes of the render target per frame is part of their result.
 - [x] A list of the features of Skia (the readme of Strike2D has one): each is there, or refused with a reason in the docs. It is `doc/skia.md`.
 - [ ] `doc/paints.md` and `doc/layers.md` with pictures, and the review.
@@ -546,6 +549,55 @@ What is left of the difference is the shadow itself, with its change of the pipe
 | Skia Graphite, 4 samples | 0.27 (0.26-0.27) | 0.23 (0.23-0.24) | 0.24 (0.24-0.24) | 0.24 (0.23-0.25) |
 
 Skia keeps the blurred corners of a rounded rectangle in a texture and stretches what is between them, so a pixel is one read. Ours is exact for any radii and any matrix, and needs no texture. The step "The shader as a whole" of plan 10 does the same for the common case: a shadow with four equal corners and without a turn keeps one blurred corner in the atlas, and what is between is stretched. All others keep the formula.
+
+### Blur, colors and backdrops
+
+**Frames without them do not pay on the CPU.** The instructions of a frame, before → after, each case in a process of its own, as the better of 2 rounds:
+
+| | Without a profile | With a profile |
+| :--- | --: | --: |
+| Dashboard | 765,235 → 766,177 | 708,794 → 710,511 |
+| List | 811,155 → 812,492 | 728,420 → 730,899 |
+| Icons | 4,797,148 → 4,802,003 | 4,180,855 → 4,190,692 |
+| Map | 4,653,685 → 4,656,055 | 4,288,002 → 4,321,133 |
+| Moving shapes | 9,322,735 → 9,342,810 | 8,642,585 → 8,664,522 |
+| Board | 5,302,809 → 5,303,855 | 4,837,386 → 4,842,986 |
+
+These are at most 0.8 % more. The cycles are between 2.8 % less and 1.6 % more, which is no more than two rounds of the same version differ by.
+
+**Nor on the GPU.** The time in ms, before → after, as the fastest of 4 rounds in turns:
+
+| | Dashboard | List | Icons | Map | Moving shapes | Editor | Page | Shadows |
+| :--- | --: | --: | --: | --: | --: | --: | --: | --: |
+| With a depth, nothing changed | 0.251 → 0.252 | 0.217 → 0.217 | 0.252 → 0.253 | 0.609 → 0.609 | 0.415 → 0.416 | 0.140 → 0.140 | 0.241 → 0.240 | 0.862 → 0.857 |
+| With a depth, all changed | 0.456 → 0.455 | 0.295 → 0.294 | 0.594 → 0.595 | 0.921 → 0.930 | 0.487 → 0.489 | 0.155 → 0.151 | 0.244 → 0.243 | 0.821 → 0.815 |
+| Without a depth | 0.327 → 0.327 | 0.610 → 0.613 | 0.276 → 0.273 | 0.739 → 0.738 | 0.455 → 0.454 | 0.166 → 0.167 | 0.261 → 0.261 | 1.731 → 1.727 |
+
+**Plain layers took up to 11 % longer at first**, though they have no filter. The shader asked for `kind >= PaintLayer`, and the compiler did not see that the code before it had already asked for `kind == PaintLayer`. Now only the pipeline of the effects asks for a layer with a filter. The time in ms, before the blur → now, as the fastest of 5 rounds in turns:
+
+| | Fading rows | Small groups |
+| :--- | --: | --: |
+| With a depth, nothing changed | 0.378 → 0.378 | 0.454 → 0.449 |
+| With a depth, all changed | 0.461 → 0.463 | 0.479 → 0.478 |
+| Without a depth | 0.460 → 0.460 | 0.517 → 0.525 |
+
+**The scenes with a blur.** `Soft icons` has 200 icons, each with a soft shadow of its shape. In `Blurred window`, the dashboard behind a dialog has a wide blur, and in `Glass cards` it lies behind 6 cards of frosted glass. The time of the GPU in ms, as the fastest of 3 rounds:
+
+| | Soft icons | Blurred window | Glass cards |
+| :--- | --: | --: | --: |
+| Passes | 5 | 7 | 7 |
+| With a depth, nothing changed | 0.582 | 0.952 | 1.149 |
+| With a depth, all changed | 0.648 | 1.094 | 1.359 |
+| Without a depth | 0.643 | 1.075 | 1.152 |
+
+The whole frame in ms until the GPU is done, as the median and the range of its rounds:
+
+| | Blurred window, same | Blurred window, changed | Glass cards, same | Glass cards, changed |
+| :--- | --: | --: | --: | --: |
+| XenoAtom | 1.02 (1.01-1.02) | 1.24 (1.23-1.25) | 1.21 (1.20-1.22) | 1.47 (1.43-1.52) |
+| Skia Graphite, 4 samples | 0.48 (0.47-0.48) | 0.49 (0.48-0.50) | 0.66 (0.65-0.69) | 0.69 (0.67-0.70) |
+
+Graphite with 4 samples needs about half of our time, and this has a step of its own above. Ganesh takes 0.85 and 1.11 ms when nothing changes. Its values when all changed, and all of Graphite with exact edges, are between 8.35 and 8.80 ms, just above one frame at 120 Hz. They are not in the table until it is clear whether that is work or a wait. `Soft icons` has no numbers of Skia yet.
 
 ## Not in this plan
 
