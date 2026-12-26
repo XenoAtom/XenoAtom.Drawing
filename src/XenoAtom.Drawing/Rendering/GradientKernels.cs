@@ -23,8 +23,9 @@ internal static class GradientKernels
     // The smallest number that is not denormal. A color with less alpha is nothing.
     private const float MinAlpha = 1.17549435e-38f;
 
-    // An ordered pattern of 8 x 8 pixels with the numbers from -63/128 to 63/128, column by column.
-    private static readonly float[] s_pattern = CreatePattern();
+    // An ordered pattern of 8 x 8 pixels with the numbers from -63/128 to 63/128, column by column, in steps of a target with 8 bits and of one with 10.
+    private static readonly float[] s_patternOf8Bits = CreatePattern(255);
+    private static readonly float[] s_patternOf10Bits = CreatePattern(1023);
 
     /// <summary>Computes the colors of a gradient for pixels of a cell.</summary>
     /// <param name="paint">The gradient.</param>
@@ -244,12 +245,12 @@ internal static class GradientKernels
         return (order - 31.5f) / 64;
     }
 
-    private static float[] CreatePattern()
+    private static float[] CreatePattern(float steps)
     {
         var pattern = new float[64];
         for (var i = 0; i < pattern.Length; i++)
         {
-            pattern[i] = GetPattern(i / 8, i % 8);
+            pattern[i] = GetPattern(i / 8, i % 8) / steps;
         }
         return pattern;
     }
@@ -367,6 +368,7 @@ internal static class GradientKernels
     {
         ref var pixels = ref MemoryMarshal.GetReference(cell);
         ref var masks = ref MemoryMarshal.GetReference(changes);
+        ref var pattern = ref GetPatternOfTarget(target);
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
             for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
@@ -378,7 +380,7 @@ internal static class GradientKernels
                 }
                 var i = (nuint)(column * ColumnLength + row);
                 var colors = PixelColors.Load(ref pixels, i);
-                PixelColors.Select(isChanging, AddPattern(colors, GetPatternOfPixels(left + column, top + row, target), target), colors).Store(ref pixels, i);
+                PixelColors.Select(isChanging, AddPattern(colors, GetPatternOfPixels(ref pattern, left + column, top + row), target), colors).Store(ref pixels, i);
             }
         }
     }
@@ -392,6 +394,7 @@ internal static class GradientKernels
     public static void AddPattern(Span<float> cell, TileBox box, int left, int top, GpuPaintTarget target)
     {
         ref var pixels = ref MemoryMarshal.GetReference(cell[..TileBlendKernels.CellLength]);
+        ref var pattern = ref GetPatternOfTarget(target);
         for (var column = box.Left; column <= box.LastColumn; column++)
         {
             for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
@@ -401,21 +404,24 @@ internal static class GradientKernels
                 var hasColor = Vector128.GreaterThan(colors.Alpha, Vector128<float>.Zero);
                 if (hasColor.AsInt32() != Vector128<int>.Zero)
                 {
-                    PixelColors.Select(hasColor, AddPattern(colors, GetPatternOfPixels(left + column, top + row, target), target), colors).Store(ref pixels, i);
+                    PixelColors.Select(hasColor, AddPattern(colors, GetPatternOfPixels(ref pattern, left + column, top + row), target), colors).Store(ref pixels, i);
                 }
             }
         }
     }
 
-    // The pattern of four pixels below each other, in steps of the target. The first row is a multiple of 4.
+    private static ref float GetPatternOfTarget(GpuPaintTarget target)
+        => ref MemoryMarshal.GetArrayDataReference((target & GpuPaintTarget.Dithered8) != 0 ? s_patternOf8Bits : s_patternOf10Bits);
+
+    // The pattern of four pixels below each other. The first row is a multiple of 4.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetPatternOfPixels(int column, int row, GpuPaintTarget target)
-        => Vector128.LoadUnsafe(ref MemoryMarshal.GetArrayDataReference(s_pattern), (nuint)((column & 7) * 8 + (row & 4)))
-            / Vector128.Create((target & GpuPaintTarget.Dithered8) != 0 ? 255f : 1023f);
+    private static Vector128<float> GetPatternOfPixels(ref float pattern, int column, int row)
+        => Vector128.LoadUnsafe(ref pattern, (nuint)((column & 7) * 8 + (row & 4)));
 
     // Moves colors by less than half a step of the final target. In linear light, a step depends on how bright the pixel gets. What
     // is below is not known. It can be brighter and have larger steps, up to the ones of white, and black has nothing to take away. The part that is
     // missing goes into the alpha, and is never too much.
+    // Each result is between 0 and 1, whatever the colors are. If one is NaN, the processor decides about the alpha: MinNative gives NaN or the other number.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PixelColors AddPattern(in PixelColors colors, Vector128<float> pattern, GpuPaintTarget target)
     {
@@ -429,7 +435,7 @@ internal static class GradientKernels
             (red, green, blue) = (pattern * red, pattern * green, pattern * blue);
         }
         (red, green, blue) = (colors.Red + red, colors.Green + green, colors.Blue + blue);
-        var below = one - colors.Alpha + alpha + Vector128.Min(Vector128.Min(Vector128.Min(red, green), blue), Vector128<float>.Zero);
+        var below = one - colors.Alpha + alpha + Vector128.MinNative(Vector128.MinNative(Vector128.MinNative(red, green), blue), Vector128<float>.Zero);
         return new(Clamp(red), Clamp(green), Clamp(blue), Clamp(one - below));
     }
 
