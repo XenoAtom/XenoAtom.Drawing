@@ -270,7 +270,10 @@ vec4 GetColor(vec4 color)
     if (kind >= PaintImage)
     {
         vec4 image = GetColorOfImage(index, kind) * -color.a;
-        return kind >= PaintLayer && image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
+
+        // With kind >= PaintLayer, plain layers took 10 % more time on a Mac: the compiler must see that the code above has asked the same.
+        bool isLayer = kind == PaintLayer || (HasEffects && kind == PaintFilteredLayer);
+        return isLayer && image.a > 0 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(image, target) : image;
     }
 #endif
     Paint paint = Paints[index];
