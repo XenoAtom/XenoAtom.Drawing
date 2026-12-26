@@ -103,13 +103,13 @@ public sealed class LayerDrawingTests
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.5f) };
-        _renderer.Render(picture, target);
-        _renderer.Render(picture, target, options);
+        _renderer.Render(target, picture);
+        _renderer.Render(target, picture, options);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 5; i++)
         {
-            _renderer.Render(picture, target);
-            _renderer.Render(picture, target, options);
+            _renderer.Render(target, picture);
+            _renderer.Render(target, picture, options);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
@@ -132,7 +132,7 @@ public sealed class LayerDrawingTests
         {
             _recorder.FillEllipse(new(50, 40, 120, 100), Colors.Black);
         }
-        _renderer.Render(_recorder, new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), default);
+        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, default);
         var changes = 0;
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -268,7 +268,7 @@ public sealed class LayerDrawingTests
                 }
                 _recorder.DrawShadow(new(new(Next(), Next(), Next(), Next()), Math.Abs(Next())), new Shadow { Color = CreateColor(), Offset = new(Next(), Next()), Blur = Next(), Spread = Next(), IsInner = i % 3 == 0 }, matrix);
                 _recorder.DrawBackdrop(new RectF64(Next(), Next(), Next(), Next()), new Backdrop { ColorMatrix = CreateMatrix() });
-                _renderer.Render(_recorder, target, new RenderOptions
+                _renderer.Render(target, _recorder, new RenderOptions
                 {
                     Transform = i % 7 == 0 ? new(Next(), Next(), Next(), Next(), Next(), Next()) : Matrix3x2F64.Identity,
                     Background = i % 5 == 0 ? CreateColor() : null,
@@ -330,14 +330,14 @@ public sealed class LayerDrawingTests
     private byte[] Render(BitmapRenderer renderer, RenderOptions options)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        renderer.Render(_recorder, new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), options);
+        renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
         return pixels;
     }
 
     private Vector4[] RenderFloats(RenderOptions options)
     {
         var pixels = new Half[s_size.Width * s_size.Height * 4];
-        _renderer.Render(_recorder, new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied), options);
+        _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Premultiplied), _recorder, options);
         return [.. Enumerable.Range(0, pixels.Length / 4).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
     }
 

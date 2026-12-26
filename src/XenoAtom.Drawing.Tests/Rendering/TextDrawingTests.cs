@@ -83,13 +83,13 @@ public sealed class TextDrawingTests
             _recorder.DrawGlyphs(new(_font, 10 + i / 100.0, [1, Emoji], [new(4 + i * 20, 20), new(12 + i * 20, 20)]), Colors.Teal);
         }
         var target = new WritableBitmap(size, Rgba, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, target);
+        _renderer.Render(target, _recorder);
         var expected = target.ToBitmap();
         var frame = new CellFrame(CellLimits.Default);
         var view = new Rect32(Point32.Zero, size);
         frame.TryBuild(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: true);
         var other = new WritableBitmap(size, Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { GlyphBytes = (int)frame.Glyphs.Size / 4 }).Render(_recorder, other);
+        new BitmapRenderer(CellLimits.Default with { GlyphBytes = (int)frame.Glyphs.Size / 4 }).Render(other, _recorder);
         Assert.IsTrue(expected.Pixels.SequenceEqual(other.ToBitmap().Pixels));
     }
 
@@ -119,7 +119,7 @@ public sealed class TextDrawingTests
             _recorder.DrawGlyphs(new(_font, 10 + i / 10.0, [1], [new(2, 14)]), Color.FromSrgb((byte)(i * 6), 0, 0));
         }
         var target = new WritableBitmap(new(16, 16), Rgba, BitmapAlpha.Straight);
-        new BitmapRenderer(CellLimits.Default with { GlyphBytes = 6000 }).Render(_recorder, target);
+        new BitmapRenderer(CellLimits.Default with { GlyphBytes = 6000 }).Render(target, _recorder);
         var red = MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels)[10 * 16 + 6].R;
         Assert.IsInRange(6, 38 * 6, red);
     }
@@ -178,9 +178,9 @@ public sealed class TextDrawingTests
                 var options = new RenderOptions { SubpixelOrder = SubpixelOrder.Rgb, BlendSpace = blendSpace };
                 var actual = new byte[s_size.Width * s_size.Height * 4];
                 MemoryMarshal.Cast<byte, ColorRgba8>(actual.AsSpan()).Fill(ground);
-                _renderer.Render(_recorder, GetSpan(actual, alpha), options);
+                _renderer.Render(GetSpan(actual, alpha), _recorder, options);
                 var expected = new byte[actual.Length];
-                _renderer.Render(_recorder, GetSpan(expected, alpha), options with { Background = (Color)ground });
+                _renderer.Render(GetSpan(expected, alpha), _recorder, options with { Background = (Color)ground });
                 for (var i = 0; i < actual.Length; i++)
                 {
                     // Below a small alpha, the numbers of a color without it are not exact.
@@ -204,10 +204,10 @@ public sealed class TextDrawingTests
             before[i] = (byte)(random.Next(2) == 0 ? 0 : before[i]);
         }
         var after = before.ToArray();
-        _renderer.Render(_recorder, GetSpan(after, BitmapAlpha.Straight), new() { SubpixelOrder = SubpixelOrder.Rgb });
+        _renderer.Render(GetSpan(after, BitmapAlpha.Straight), _recorder, new() { SubpixelOrder = SubpixelOrder.Rgb });
         // The least coverage changes a byte of a dark color, but not one of an alpha. So the alphas are half floats.
         var touched = new WritableBitmap(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight);
-        _renderer.Render(_recorder, touched, new() { SubpixelOrder = SubpixelOrder.Rgb });
+        _renderer.Render(touched, _recorder, new() { SubpixelOrder = SubpixelOrder.Rgb });
         var alphas = MemoryMarshal.Cast<byte, Half>(touched.ToBitmap().Pixels);
         var (changed, kept) = (0, 0);
         for (var i = 0; i < before.Length; i += 4)
@@ -282,7 +282,7 @@ public sealed class TextDrawingTests
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
 
-        void Render(int move) => _renderer.Render(picture, target, options with { Transform = Matrix3x2F64.CreateTranslation(move, 0) });
+        void Render(int move) => _renderer.Render(target, picture, options with { Transform = Matrix3x2F64.CreateTranslation(move, 0) });
     }
 
     [TestMethod]
@@ -318,7 +318,7 @@ public sealed class TextDrawingTests
     private byte[] Render(BitmapRenderer renderer, RenderOptions options)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        renderer.Render(_recorder, GetSpan(pixels, BitmapAlpha.Straight), options);
+        renderer.Render(GetSpan(pixels, BitmapAlpha.Straight), _recorder, options);
         return pixels;
     }
 

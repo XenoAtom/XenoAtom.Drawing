@@ -71,7 +71,7 @@ public sealed class AreaDrawingTests
         {
             var before = target.ToBitmap();
             var revision = target.Revision;
-            _renderer.Render(_recorder, target, options with { Area = area });
+            _renderer.Render(target, _recorder, options with { Area = area });
             using var reader = target.Read();
             Assert.AreEqual(changes, reader.GetChangesSince(revision));
             for (var y = 0; y < s_size.Height; y++)
@@ -113,10 +113,10 @@ public sealed class AreaDrawingTests
         foreach (var area in (PixelArea[])[PixelArea.Empty, new Rect32(100, 0, 110, 10), new Rect32(-10, -10, 0, 0), new Rect32(int.MinValue, 0, 0, int.MaxValue)])
         {
             var options = new RenderOptions { Background = Colors.White, Area = area };
-            _renderer.Render(_recorder, target, options);
+            _renderer.Render(target, _recorder, options);
             Assert.AreEqual(revision, target.Revision, $"{area}");
             var pixels = new byte[40000];
-            _renderer.Render(_recorder, new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), options);
+            _renderer.Render(new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, options);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), $"{area}");
         }
     }
@@ -130,9 +130,9 @@ public sealed class AreaDrawingTests
         {
             var options = new RenderOptions { Area = area };
             var pixels = new byte[40000];
-            Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(_recorder, target, options)).ParamName);
+            Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(target, _recorder, options)).ParamName);
             Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(
-                () => _renderer.Render(_recorder, new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), options)).ParamName);
+                () => _renderer.Render(new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, options)).ParamName);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), $"{area}");
         }
         Assert.IsFalse(target.ToBitmap().Pixels.ContainsAnyExcept((byte)0));
@@ -145,13 +145,13 @@ public sealed class AreaDrawingTests
         var picture = _recorder.Finish();
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var options = new RenderOptions { Background = Colors.Teal };
-        _renderer.Render(picture, target, options);
+        _renderer.Render(target, picture, options);
         options = options with { Area = new PixelArea(new Rect32(5, 6, 40, 50)).Union(new Rect32(250, 170, 299, 181)) };
-        _renderer.Render(picture, target, options);
+        _renderer.Render(target, picture, options);
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 5; i++)
         {
-            _renderer.Render(picture, target, options);
+            _renderer.Render(target, picture, options);
         }
         Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - before);
     }
@@ -196,8 +196,8 @@ public sealed class AreaDrawingTests
         var before = new byte[stride * size.Height];
         new Random(1).NextBytes(before);
         var (expected, actual) = (before.ToArray(), before.ToArray());
-        _renderer.Render(_recorder, new BitmapSpan(expected, size, stride, format, alpha), options);
-        renderer.Render(_recorder, new BitmapSpan(actual, size, stride, format, alpha), options with { Area = area });
+        _renderer.Render(new BitmapSpan(expected, size, stride, format, alpha), _recorder, options);
+        renderer.Render(new BitmapSpan(actual, size, stride, format, alpha), _recorder, options with { Area = area });
         for (var y = 0; y < size.Height; y++)
         {
             for (var x = 0; x < size.Width; x++)

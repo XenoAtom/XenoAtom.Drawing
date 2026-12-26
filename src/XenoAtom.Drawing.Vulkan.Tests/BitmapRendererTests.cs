@@ -311,7 +311,7 @@ public sealed class BitmapRendererTests
                     writer.GetRow(y).Clear();
                 }
             }
-            new BitmapRenderer().Render(picture, bitmap);
+            new BitmapRenderer().Render(bitmap, picture);
             using var reader = bitmap.Read();
             var pixels = MemoryMarshal.Cast<byte, Half>(reader.Pixels);
             for (var pixel = 0; pixel < expected.Length; pixel++)
@@ -401,7 +401,7 @@ public sealed class BitmapRendererTests
         if (format != bitmap.Format)
         {
             var drawn = new WritableBitmap(new(Width, Height), format, BitmapAlpha.Opaque);
-            new BitmapRenderer().Render(picture, drawn, options);
+            new BitmapRenderer().Render(drawn, picture, options);
             bitmap = drawn.ToBitmap().ConvertTo(bitmap.Format);
         }
         var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(bitmap.Pixels);
