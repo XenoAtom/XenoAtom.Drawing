@@ -2,12 +2,12 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Buffers;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using XenoAtom.Drawing.Codecs;
 using XenoAtom.Drawing.Codecs.Png;
 using XenoAtom.Drawing.Helpers;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
@@ -438,23 +438,32 @@ public sealed class PartialPngTests
     public void NewRows_AllocateNothing()
     {
         var file = TestImages.CreateSmooth(new Random(5), new(300, 900), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque).Encode(new PngEncodeOptions());
-        using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
         var length = file.Length / 100;
-        decoder.Update(file.AsSpan(0, length * 20), isComplete: false);
-        var target = decoder.CreateTarget();
-        decoder.Decode(0, target);
-
-        // The copy of the file grows into memory that somebody else has used
-        ArrayPool<byte>.Shared.Return(ArrayPool<byte>.Shared.Rent(file.Length));
-        ArrayPool<byte>.Shared.Return(ArrayPool<byte>.Shared.Rent(file.Length / 2));
-        var (allocated, height) = (GC.GetAllocatedBytesForCurrentThread(), 0);
-        for (var i = 20; i < 100; i++)
-        {
-            decoder.Update(file.AsSpan(length * i, length), isComplete: false);
-            height = decoder.Decode(0, target).Available.Height;
-        }
-        Assert.AreEqual(0, GC.GetAllocatedBytesForCurrentThread() - allocated);
+        BitmapDecoder? decoder = null;
+        WritableBitmap? target = null;
+        var height = 0;
+        Assert.AreEqual(0, AllocatedBytes.Count(DecodeTheFirst, DecodeTheOthers));
         Assert.IsGreaterThan(700, height);
+        decoder!.Dispose();
+
+        void DecodeTheFirst()
+        {
+            decoder?.Dispose();
+            decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
+            decoder.Update(file.AsSpan(0, length * 20), isComplete: false);
+            target = decoder.CreateTarget();
+            height = decoder.Decode(0, target).Available.Height;
+            AllocatedBytes.FillPool<byte>(2 * file.Length); // The copy of the file grows into memory that somebody else has used
+        }
+
+        void DecodeTheOthers()
+        {
+            for (var i = 20; i < 100; i++)
+            {
+                decoder!.Update(file.AsSpan(length * i, length), isComplete: false);
+                height = decoder.Decode(0, target!).Available.Height;
+            }
+        }
     }
 
     /// <summary>Keeps the rows, and stops the decoder in the middle.</summary>

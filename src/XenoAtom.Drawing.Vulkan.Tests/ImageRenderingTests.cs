@@ -768,14 +768,12 @@ public sealed class ImageRenderingTests
         var paints = images.Select(image => new ImagePattern(image) { TileX = ImageTile.Repeat }).ToArray();
         var recorder = new PictureRecorder();
         using var commands = GpuTarget.Device.CreateCommandBuffer();
-        DrawFrames(100);
-        Assert.AreEqual(0, DrawFrames(100));
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames)); // XenoAtom.Graphics takes arrays from the pool when it writes into textures
         GpuDevice.CheckMessages();
 
-        long DrawFrames(int count)
+        void DrawFrames()
         {
-            var start = GC.GetAllocatedBytesForCurrentThread();
-            for (var frame = 0; frame < count; frame++)
+            for (var frame = 0; frame < 100; frame++)
             {
                 using (var writer = live.LockWrite(new(frame, frame, frame + 9, frame + 7)))
                 {
@@ -794,7 +792,6 @@ public sealed class ImageRenderingTests
                 commands.End();
                 GpuTarget.Device.Submit(commands).Wait();
             }
-            return GC.GetAllocatedBytesForCurrentThread() - start;
         }
     }
 
