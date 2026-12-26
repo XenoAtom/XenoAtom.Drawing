@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
-# Writes the fonts of the tests: small parts of free fonts. See readme.md.
+# Writes the fonts of the tests and of the Gallery: small parts of free fonts. See readme.md.
 # Needs curl, shasum and hb-subset of HarfBuzz.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-output="$here/../../src/XenoAtom.Drawing.Testing/Fonts"
+tests="$here/../../src/XenoAtom.Drawing.Testing/Fonts"
+gallery="$here/../../samples/Gallery/Fonts"
 downloads="$(mktemp -d)"
 trap 'rm -rf "$downloads"' EXIT
 
 google='https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl'
 emoji='https://raw.githubusercontent.com/googlefonts/noto-emoji/3f09871afd5de7289104b2feb6192f5c196af32a/2D/fonts'
 
-# subset <name> <url> <SHA-256 of the source> <characters> [options of hb-subset]
+# subset <name> <url> <SHA-256 of the source> <characters> [options of hb-subset]: writes a font into the folder $output
+output="$tests"
 subset() {
   local name="$1" url="$2" hash="$3" characters="$4"
   shift 4
@@ -68,3 +70,50 @@ subset NotoColorEmoji-COLRv1 "$emoji/Noto-COLRv1.ttf" \
   b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c "$sequences"
 subset NotoColorEmoji-CBDT "$emoji/NotoColorEmoji.ttf" \
   15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44 "$sequences"
+
+# The fonts that only the Gallery shows, beside the ones of the tests
+output="$gallery"
+latin='20-7E,A0-FF,131,152,153,2010-2014,2018-201E,2022,2026,20AC,2212'
+
+# The titles of the pages, and a serif with axes for the optical size, the weight and the softness
+subset Outfit "$google/outfit/Outfit%5Bwght%5D.ttf" \
+  fc7287273e66929776e2ba54f144fe699080bec29f61bf649d70d871468aeade "$latin"
+subset Fraunces "$google/fraunces/Fraunces%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf" \
+  177ff6c0f14e5550a3c624247cd1189611d4eb65d000b14944c63d967958abbb "$latin" --variations=WONK=0
+subset Fraunces-Italic "$google/fraunces/Fraunces-Italic%5BSOFT%2CWONK%2Copsz%2Cwght%5D.ttf" \
+  b24448c43702fac4ee856781d461a0dfba8d8e594b6e8e190234b75fed2c0e01 "$latin" --variations=WONK=0,SOFT=0,opsz=144
+
+# An axis for the slant. The others stay at one place, with casual letters
+subset Recursive "$google/recursive/Recursive%5BCASL%2CCRSV%2CMONO%2Cslnt%2Cwght%5D.ttf" \
+  653221ca467f4732fe6856ac493f6c409e9f56a7674abe36b2364acc89796f7c \
+  '20,41-5A,61-7A' --layout-features=ccmp,kern --variations=MONO=0,CASL=1,CRSV=0
+
+subset NotoSansGreekCyrillic "$google/notosans/NotoSans%5Bwdth%2Cwght%5D.ttf" \
+  bfb7bb691513f12e734dc346c03a03f784912432d7e3fa8e56efcf906fe86b3d \
+  '20,384,386,388-38A,38C,38E-3A1,3A3-3CE,401,410-44F,451' --variations=wdth=100
+
+# One word each: a greeting in its language. All have an axis for the weight
+greeting() { # <script> <url> <SHA-256 of the source> <characters>
+  subset "Greeting-$1" "$google/$2" "$3" "$4"
+}
+greeting Armenian 'notosansarmenian/NotoSansArmenian%5Bwdth%2Cwght%5D.ttf' \
+  0870908d8318435a5daf1cd280ae15063f990cd9ad60f3e94c734ce9e1ffef71 '532,561,580,587'
+greeting Bengali 'notosansbengali/NotoSansBengali%5Bwdth%2Cwght%5D.ttf' \
+  dcd42978094e584a849c84a51450eeac40c8826057d566ea6d4b9627a403a05a "$common,995,9A8,9AE,9B0,9B8,9BE,9CD"
+greeting Chinese 'notosanssc/NotoSansSC%5Bwght%5D.ttf' \
+  a3041811a78c361b1de50f953c805e0244951c21c5bd412f7232ef0d899af0da '4F60,597D'
+greeting Ethiopic 'notosansethiopic/NotoSansEthiopic%5Bwdth%2Cwght%5D.ttf' \
+  0dbccc00b22d180ebd6a4bd8a733918a29e709fa6798023adc3e6cd40da65077 '1208,120B,121D,1230'
+greeting Georgian 'notosansgeorgian/NotoSansGeorgian%5Bwdth%2Cwght%5D.ttf' \
+  dc591156f36842d38996c4a7a17fee9bb58e45da3e2cac7a31b7d33de700adb9 '10D0,10D1,10D2,10DB,10DD,10E0,10EF'
+greeting Japanese 'notosansjp/NotoSansJP%5Bwght%5D.ttf' \
+  c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f '3053,3061,306B,306F,3093'
+greeting Korean 'notosanskr/NotoSansKR%5Bwght%5D.ttf' \
+  194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252 'B155,C138,C548,C694,D558'
+greeting Tamil 'notosanstamil/NotoSansTamil%5Bwdth%2Cwght%5D.ttf' \
+  aa3a9b321f4b0bb2c40203ffbde9af89713227866e0e13f76e5b9eeea727cf88 "$common,B95,BA3,BAE,BB5,BCD"
+
+# A few things and animals: coffee, a star, a rainbow, the earth, the moon, flowers, food, a balloon, music, art, a rocket
+subset Emoji "$emoji/Noto-COLRv1.ttf" \
+  b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c \
+  '2615,2B50,1F308,1F30D,1F319,1F33B,1F344,1F349,1F388,1F389,1F3A8,1F3B8,1F419,1F433,1F44B,1F525,1F680,1F98A,1F98B,1F99C'
