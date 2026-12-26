@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -51,6 +52,7 @@ public sealed partial class PictureRecorder
     /// </remarks>
     /// <param name="options">How it is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
+    [OverloadResolutionPriority(1)] // So that new() { Opacity = 0.5 } means these options, and not a number.
     public RecordingScope Layer(in LayerOptions options)
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));

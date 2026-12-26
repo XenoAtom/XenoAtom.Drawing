@@ -447,6 +447,18 @@ public sealed class LayerRecordingTests
     }
 
     [TestMethod]
+    public void OptionsWithoutTheNameOfTheirType_AreNoNumber()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new() { Opacity = 0.25 }))
+        using (recorder.Layer(default))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        Assert.AreEqual(0.25f, recorder.Content.Commands[0].Opacity);
+    }
+
+    [TestMethod]
     public void OpenLayersWithoutContent_AreAsEmptyAsTheirPicture()
     {
         var recorder = new PictureRecorder();
