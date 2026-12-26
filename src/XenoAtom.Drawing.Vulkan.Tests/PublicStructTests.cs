@@ -232,7 +232,7 @@ public sealed class PublicStructTests
             new FontStyle(FontWeight.Bold, FontSlant.Italic, 75),
             new FontVariation("wght", 700),
             new OpenTypeTag("wght"),
-            new TextBox(1, rect),
+            new InlineBox(1, rect),
             new TextDecorationLine(rect, color),
             new TextHit(new TextPosition(1, true), new TextRange(1, 3), true),
             layout.Lines[0],

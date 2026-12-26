@@ -52,7 +52,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
     private UnsafeList<LayoutRun> _runs = new();
     private UnsafeList<uint> _glyphIds = new();
     private UnsafeList<PointF64> _glyphPlaces = new();
-    private UnsafeList<TextBox> _boxes = new();
+    private UnsafeList<InlineBox> _boxes = new();
     private UnsafeList<TextDecorationLine> _decorations = new();
 
     // The hyphen or the ellipsis that was used last, because lines often need the same one again.
@@ -135,7 +135,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
             IsTruncated = isTruncated,
             LineArray = _lines.ToArray(),
             RunArray = runs,
-            BoxArray = _boxes.ToArray(),
+            InlineBoxArray = _boxes.ToArray(),
             DecorationArray = _decorations.ToArray(),
         };
     }
@@ -1075,7 +1075,7 @@ internal sealed class LineComposer(TextAnalysis analysis)
                 if (run.Kind == TextItemKind.Box)
                 {
                     var box = analysis.FindBox(run.Start);
-                    _boxes.Add(new TextBox(run.Start, RectF64.FromSize(run.X, line.Baseline - box.Baseline, box.Size.Width, box.Size.Height)));
+                    _boxes.Add(new InlineBox(run.Start, RectF64.FromSize(run.X, line.Baseline - box.Baseline, box.Size.Width, box.Size.Height)));
                 }
 
                 var isEnd = i + 1 == line.FirstRun + line.RunCount;

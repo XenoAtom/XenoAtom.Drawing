@@ -50,14 +50,14 @@ public sealed class TextLayout
     public ReadOnlySpan<TextRun> Runs => RunArray;
 
     /// <summary>Gets the inline boxes that are shown.</summary>
-    public ReadOnlySpan<TextBox> Boxes => BoxArray;
+    public ReadOnlySpan<InlineBox> InlineBoxes => InlineBoxArray;
 
     /// <summary>Gets the lines below and through the text.</summary>
     public ReadOnlySpan<TextDecorationLine> Decorations => DecorationArray;
 
     internal TextLine[] LineArray { get; init; } = [];
 
-    internal TextBox[] BoxArray { get; init; } = [];
+    internal InlineBox[] InlineBoxArray { get; init; } = [];
 
     internal TextDecorationLine[] DecorationArray { get; init; } = [];
 
@@ -90,14 +90,14 @@ public sealed class TextLayout
     /// <summary>Draws the text with its lines below and through it.</summary>
     /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
     /// <param name="position">The place of the top left corner of the layout.</param>
-    /// <remarks>Inline boxes are not drawn: <see cref="Boxes"/> says where they are.</remarks>
+    /// <remarks>Inline boxes are not drawn: <see cref="InlineBoxes"/> says where they are.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
     public void Draw(ITextTarget target, PointF64 position) => Draw(target, Matrix3x2F64.CreateTranslation(position.X, position.Y));
 
     /// <summary>Draws the text with its lines below and through it.</summary>
     /// <param name="target">What it is drawn to, such as the <c>PictureRecorder</c> of <c>XenoAtom.Drawing</c>.</param>
     /// <param name="transform">The matrix from the space of the layout to the one of the target.</param>
-    /// <remarks>Inline boxes are not drawn: <see cref="Boxes"/> says where they are.</remarks>
+    /// <remarks>Inline boxes are not drawn: <see cref="InlineBoxes"/> says where they are.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="target"/> is <see langword="null"/>.</exception>
     public void Draw(ITextTarget target, in Matrix3x2F64 transform)
     {

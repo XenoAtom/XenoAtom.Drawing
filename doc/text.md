@@ -43,7 +43,7 @@ layout.Draw(recorder, new PointF64(20, y));
 
 Without this, the lines jump by a pixel, each at another moment, because a renderer can round the place of each glyph. Move everything that scrolls together by the same rounded number, and draw the same `TextLayout` object again: then a frame needs nothing new.
 
-Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.Boxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
+Another overload takes a matrix. `Draw` does not draw inline boxes: `TextLayout.InlineBoxes` has their places. To draw to something else than a recorder, implement `ITextTarget`.
 
 It also answers the questions of an editor:
 
@@ -104,7 +104,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 | `TextLayoutOptions` | The width of the lines, alignment, wrapping, direction, height of a line, tabs, the largest number of lines, ellipsis |
 | `TextStyle` | A `Font` with a color, a language, space between letters and words, and lines below or through the text |
 | `TextLayout` | The finished lines. It never changes, and several threads can use it |
-| `TextLine`, `TextRun`, `TextBox`, `TextDecorationLine` | What a layout consists of |
+| `TextLine`, `TextRun`, `InlineBox`, `TextDecorationLine` | What a layout consists of |
 | `TextRange`, `TextPosition`, `TextHit` | A piece of the text, a place for a caret, and what is at a point |
 | `FontFace` | A font of a file, a stream or memory, without a size. It has the names, the style, the characters and the axes |
 | `Font` | A face with a size, places on the axes and features |
@@ -154,7 +154,7 @@ if (!fonts.TryGetFont("Fira Code", 14, out var code))
 - When the font of a style does not have a character, the builder looks for one in its `FontCollection`, by default `FontCollection.System`. It also looks for a color font for emoji, including when a font has the parts of a sequence but not the whole picture.
 - Private-use characters stay with the chosen font. Glyph 0 stands for a missing character.
 - The same Han character looks different in Chinese, Japanese and Korean. `TextStyle.Language` says which one is meant. Without it, a paragraph with Kana is Japanese, one with Hangul is Korean, and any other one is simplified Chinese.
-- An inline box is one character, `U+FFFC`. `TextLayout.Boxes` says where to draw what belongs there.
+- An inline box is one character, `U+FFFC`. `TextLayout.InlineBoxes` says where to draw what belongs there.
 
 **Lines**
 

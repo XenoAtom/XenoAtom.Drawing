@@ -84,7 +84,7 @@ public sealed class TextLayoutLimitTests
             foreach (var spacing in new[] { 0, -size, 1e300, -double.MaxValue })
             {
                 var style = new TextStyle(new Font(s_latin.Font.Face, size)) { LetterSpacing = spacing, WordSpacing = -spacing, Decorations = TextDecorations.Underline };
-                builder.Clear().Append(Text, style).AppendBox(new SizeF64(size, size), -size, style);
+                builder.Clear().Append(Text, style).AppendInlineBox(new SizeF64(size, size), -size, style);
                 foreach (var number in numbers)
                 {
                     foreach (var options in new TextLayoutOptions[]

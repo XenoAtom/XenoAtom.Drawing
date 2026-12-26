@@ -35,7 +35,7 @@ internal static class LayoutFormatter
                 result.Append('\n');
             }
         }
-        foreach (var box in layout.Boxes)
+        foreach (var box in layout.InlineBoxes)
         {
             Append($"box {box.Index}: {FormatBounds(box.Bounds)}\n");
         }

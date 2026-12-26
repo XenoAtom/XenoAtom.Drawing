@@ -102,7 +102,7 @@ public sealed class TextLayoutRandomTests
             }
             if (random.Next(20) == 0)
             {
-                builder.AppendBox(new SizeF64(random.Next(30), random.Next(40)), random.Next(-5, 40), style);
+                builder.AppendInlineBox(new SizeF64(random.Next(30), random.Next(40)), random.Next(-5, 40), style);
                 description.Append("[box]");
                 continue;
             }

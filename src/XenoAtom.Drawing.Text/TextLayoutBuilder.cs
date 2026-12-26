@@ -64,14 +64,14 @@ public sealed class TextLayoutBuilder : IDisposable
         return this;
     }
 
-    /// <summary>Adds a place for something that is not text, such as an image. <see cref="TextLayout.Boxes"/> says where it is.</summary>
+    /// <summary>Adds a place for something that is not text, such as an image. <see cref="TextLayout.InlineBoxes"/> says where it is.</summary>
     /// <param name="size">The size.</param>
     /// <param name="baseline">The distance from the top of the box down to the baseline of the text. It is the height for a box that stands on the baseline.</param>
     /// <param name="style">The style of the text around, which the height of the line depends on.</param>
     /// <returns>The builder.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="style"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The size is negative, or a number is not finite.</exception>
-    public TextLayoutBuilder AppendBox(SizeF64 size, double baseline, TextStyle style)
+    public TextLayoutBuilder AppendInlineBox(SizeF64 size, double baseline, TextStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
         if (!(size.IsFinite && size.Width >= 0 && size.Height >= 0))
@@ -85,7 +85,7 @@ public sealed class TextLayoutBuilder : IDisposable
 
         _analyzedDirection = null;
         _content.SetStyle(style);
-        _content.Boxes.Add(new TextContent.InlineBox(_content.Text.Count, size, baseline));
+        _content.Boxes.Add(new TextContent.Box(_content.Text.Count, size, baseline));
         _content.Text.Add(TextContent.BoxCharacter);
         return this;
     }

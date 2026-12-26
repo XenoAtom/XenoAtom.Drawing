@@ -17,7 +17,7 @@ internal static class LayoutChecker
         ClusterBreaker.Find(properties, boundaries);
         for (var i = 0; i < text.Length; i++)
         {
-            if (text[i] == TextContent.BoxCharacter && layout.Boxes.ToArray().Any(box => box.Index == i))
+            if (text[i] == TextContent.BoxCharacter && layout.InlineBoxes.ToArray().Any(box => box.Index == i))
             {
                 boundaries[i] |= TextBoundaries.Cluster;
             }

@@ -547,7 +547,7 @@ public sealed class TextLayoutTests
                 foreach (var (part, spacing) in text)
                 {
                     var style = s_latin with { LetterSpacing = isSpaced ? spacing : None };
-                    _ = part == "box" ? builder.AppendBox(new SizeF64(7, 5), 5, style) : builder.Append(part, style);
+                    _ = part == "box" ? builder.AppendInlineBox(new SizeF64(7, 5), 5, style) : builder.Append(part, style);
                 }
                 return builder.Build(options);
             }
@@ -759,12 +759,12 @@ public sealed class TextLayoutTests
     public void Boxes_StandInTheLine()
     {
         using var builder = new TextLayoutBuilder(s_fonts);
-        var layout = builder.Append("a", s_latin).AppendBox(new SizeF64(30, 50), 40, s_latin).Append("b", s_latin).Build();
+        var layout = builder.Append("a", s_latin).AppendInlineBox(new SizeF64(30, 50), 40, s_latin).Append("b", s_latin).Build();
         var a = Build("a", s_latin).Width;
         Assert.AreEqual("a\uFFFCb", layout.Text);
-        Assert.AreEqual(1, layout.Boxes.Length);
-        Assert.AreEqual(1, layout.Boxes[0].Index);
-        Assert.AreEqual(new RectF64(a, 0, a + 30, 50), layout.Boxes[0].Bounds);
+        Assert.AreEqual(1, layout.InlineBoxes.Length);
+        Assert.AreEqual(1, layout.InlineBoxes[0].Index);
+        Assert.AreEqual(new RectF64(a, 0, a + 30, 50), layout.InlineBoxes[0].Bounds);
         Assert.AreEqual(40, layout.Lines[0].Baseline, Tolerance);
         Assert.AreEqual(50, layout.Height, Tolerance);
         Assert.AreEqual(new TextRange(1, 2), layout.HitTest(new PointF64(a + 1, 1)).Character);
@@ -772,10 +772,10 @@ public sealed class TextLayoutTests
         // The line can end on both sides of a box, and hidden boxes are not in the list.
         var options = new TextLayoutOptions { MaxWidth = 30 };
         AssertTexts(["a", "\uFFFC", "b"], GetLines(builder.Build(options)));
-        Assert.AreEqual(0, builder.Build(options with { MaxLines = 1 }).Boxes.Length);
+        Assert.AreEqual(0, builder.Build(options with { MaxLines = 1 }).InlineBoxes.Length);
 
         // The same character without a box is a text.
-        Assert.AreEqual(0, Build("\uFFFC", s_latin).Boxes.Length);
+        Assert.AreEqual(0, Build("\uFFFC", s_latin).InlineBoxes.Length);
     }
 
     [TestMethod]
@@ -841,10 +841,10 @@ public sealed class TextLayoutTests
     {
         using var builder = new TextLayoutBuilder(s_fonts);
         var layout = builder.Append("One\ttwo ", s_latin with { Color = Colors.Red, Decorations = TextDecorations.Underline })
-            .AppendBox(new SizeF64(10, 10), 0, s_latin).Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough })
+            .AppendInlineBox(new SizeF64(10, 10), 0, s_latin).Append(Shalom, s_latin with { Color = Colors.Blue, Decorations = TextDecorations.Strikethrough })
             .Build(new() { MaxWidth = 60 });
         Assert.IsGreaterThan(1, layout.Lines.Length);
-        Assert.AreEqual(1, layout.Boxes.Length);
+        Assert.AreEqual(1, layout.InlineBoxes.Length);
         var transform = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateRotation(1);
         var expected = layout.RunArray.Where(run => run.Glyphs is not null).Select(run => (object)(run.Glyphs, run.Style.Color, transform))
             .Concat(layout.DecorationArray.Select(line => (object)(line.Bounds, line.Color, transform))).ToArray();
@@ -925,12 +925,12 @@ public sealed class TextLayoutTests
         using var builder = new TextLayoutBuilder(s_fonts);
         Assert.ThrowsExactly<ArgumentNullException>(() => new TextLayoutBuilder(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.Append("a", null!));
-        Assert.ThrowsExactly<ArgumentNullException>(() => builder.AppendBox(default, 0, null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => builder.AppendInlineBox(default, 0, null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => builder.Build(null!));
         Assert.ThrowsExactly<ArgumentNullException>(() => new TextStyle(null!));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendBox(new SizeF64(-1, 0), 0, s_latin));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendBox(new SizeF64(0, double.NaN), 0, s_latin));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendBox(default, double.PositiveInfinity, s_latin));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(new SizeF64(-1, 0), 0, s_latin));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(new SizeF64(0, double.NaN), 0, s_latin));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => builder.AppendInlineBox(default, double.PositiveInfinity, s_latin));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_latin with { LetterSpacing = double.NaN });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => s_latin with { WordSpacing = double.PositiveInfinity });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new TextLayoutOptions { MaxWidth = -1 });
