@@ -1093,8 +1093,8 @@ public sealed partial class VulkanRenderer : IDisposable
     ];
 
     // What a frame has. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
-    // of a color takes 1 to 5 % longer, with images, one of a gradient takes 3 to 10 % longer, and with clips that have tiles, all shapes take up to
-    // 10 % longer. Only the effects themselves have the last ones.
+    // of a color takes 8 % longer, and with images, one of a gradient takes 6 % longer. With all paints, one of a gradient takes 10 % longer, and one
+    // of an image 40 %. Only the effects themselves have the last ones.
     private enum FrameContent
     {
         Colors,
