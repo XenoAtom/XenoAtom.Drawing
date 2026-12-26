@@ -116,7 +116,7 @@ internal sealed class FilterPlan
     private const int TimesMaxPixels = 2;
 
     // A pass with a longer program becomes two. So no chain of steps makes a single draw call long.
-    private const int MaxOperations = 32;
+    internal const int MaxOperations = 32;
 
     // Farther away than this, there is nothing.
     private const int MaxPlace = 1 << 29;
@@ -138,8 +138,9 @@ internal sealed class FilterPlan
     private UnsafeList<GpuGradientStop> _program = new();
     private bool _isClipped;
 
-    // Whether the first pass is what lies below a layer. It is there already, and nothing is transparent around it.
+    // Whether the first pass is what lies below a layer. It is there already, and nothing is transparent around it. The passes up to the last one below only halve it.
     private bool _isBackdrop;
+    private int _lastBelow = -1;
 
     // The area of a backdrop, in pixels of the filter.
     private Rect32 _area;
@@ -169,6 +170,14 @@ internal sealed class FilterPlan
     /// <summary>Gets whether a step mixes pixels that are beside each other, so that a hard edge becomes a slow change.</summary>
     public bool HasBlur { get; private set; }
 
+    /// <summary>
+    /// Gets whether something that can be seen depends on the content, or on what a backdrop reads. If not, all that can be seen is a color that a step makes itself.
+    /// </summary>
+    public bool ReadsContent => !_passes[0].Step.Pixels.IsEmpty;
+
+    /// <summary>Gets the area of a backdrop, in pixels of the filter.</summary>
+    public Rect32 Area => _area;
+
     /// <summary>Gets the step of the content, as the ones of a <see cref="BlurPlan"/>: with the halvings from the target on.</summary>
     public FilterStep FirstStep => GetStep(0);
 
@@ -188,7 +197,7 @@ internal sealed class FilterPlan
     /// <returns>Whether something can be seen.</returns>
     public bool TryBuild(FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 content, bool hasMargin, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, bool isEncoded, bool isClipped)
     {
-        (_isClipped, _isBackdrop) = (isClipped, false);
+        (_isClipped, _isBackdrop, _lastBelow) = (isClipped, false, -1);
         Halvings = GetHalvings(graph, numbers, matrix, content.Size, hasEdges: false, limits);
         ContentView = GetContentView(limits.View, GetReach(graph, numbers, matrix, Halvings));
         Clear();
@@ -197,7 +206,10 @@ internal sealed class FilterPlan
         return TrySetPixels(Scale(content, Halvings), hasMargin, limits.MaxLength);
     }
 
-    /// <summary>Finds the passes for what lies below a layer. The first one is not drawn: it is a part of the target. No other one is this picture.</summary>
+    /// <summary>
+    /// Finds the passes for what lies below a layer. The first one is not drawn: it is a part of the target. The ones that only halve it for the whole filter come
+    /// next. The result is never one of these.
+    /// </summary>
     /// <param name="graph">The steps.</param>
     /// <param name="numbers">Their numbers. All are finite.</param>
     /// <param name="area">The pixels that the steps can see, from <see cref="GetAreaOfBackdrop"/>.</param>
@@ -229,6 +241,7 @@ internal sealed class FilterPlan
         {
             pass = AddPass(new() { Step = new() { Kind = FilterStepKind.Halve, HalvingsX = i, HalvingsY = i }, First = new(pass, 0, 0), Area = GetArea(area, Halvings + i, Halvings + i) });
         }
+        _lastBelow = pass;
         AddPasses(graph, numbers, AddRead(new(pass, 0, 0), isEncoded, fillsEmpty: false), matrix, isEncoded);
         while (_passes[Result].Step is var step && (step.HalvingsX + Halvings < halvings.X || step.HalvingsY + Halvings < halvings.Y))
         {
@@ -238,7 +251,17 @@ internal sealed class FilterPlan
         }
         SetNeeded(visible);
         var source = Rect32.Intersect(area, drawn);
-        return TrySetPixels(new(source.Left, source.Top, source.Right, source.Bottom), hasMargin: false, limits.MaxLength);
+        return TrySetPixels(source, hasMargin: false, limits.MaxLength);
+    }
+
+    /// <summary>Changes the passes for a content in which nothing was drawn, or for a backdrop with nothing below it. Then only what steps make themselves is left.</summary>
+    /// <param name="maxLength">How long the pictures can be.</param>
+    /// <returns>Whether something can be seen.</returns>
+    /// <remarks>The pictures are not larger than before, so what has room for them still has it.</remarks>
+    public bool TryLeaveOutContent(int maxLength)
+    {
+        _program.Clear();
+        return TrySetPixels(default, hasMargin: false, maxLength);
     }
 
     /// <summary>Gets the pixels that the steps for what lies below a layer can see, also the ones beyond the target.</summary>
@@ -330,6 +353,7 @@ internal sealed class FilterPlan
         {
             var reach = GetReach(graph, numbers, matrix, halvings);
             var (size, needed) = (GetSize(content, hasEdges, reach, halvings), GetSize(new(limits.View.Width, limits.View.Height), hasEdges: true, reach, halvings));
+            needed = hasEdges && graph.RepeatsPicture ? size : needed; // The first pixels can read the last ones
             if (halvings == MaxHalvings || HasRoom(new(Math.Min(size.Width, needed.Width), Math.Min(size.Height, needed.Height)), limits))
             {
                 return halvings;
@@ -435,8 +459,9 @@ internal sealed class FilterPlan
         Result = GetPass(value);
     }
 
-    // Whether a pass is a part of the target. Nobody can draw there while it is read, and other pixels are around it.
-    private bool IsBelow(int pass) => _isBackdrop && pass == 0;
+    // Whether a pass is a part of the target, or the same with larger pixels. Beyond its pixels, the ones at the edge are repeated. So a step that has nothing
+    // beside the area cannot read it, and the target cannot show it: nobody can draw there while it is read.
+    private bool IsBelow(int pass) => pass <= _lastBelow;
 
     // The result of a step of a backdrop has nothing beside the area. One that is halved still needs the pixels at both sides of the edge, because the spline
     // reads two more on each side. What reads it ends there.
@@ -682,7 +707,8 @@ internal sealed class FilterPlan
             var pixels = pass.Needed;
             if (IsBelow(i))
             {
-                pixels = GetNearest(pixels, content.RoundOut());
+                // All larger pixels are the same from the second one beyond the target on, however far away the area ends.
+                pixels = GetNearest(pixels, i == 0 || content.IsEmpty ? content.RoundOut() : Rect32.Intersect(Inflate(GetArea(content.RoundOut(), i, i), new(2, 2)), pass.Area));
             }
             else if (pass.Step.Kind == FilterStepKind.Content)
             {
@@ -715,7 +741,7 @@ internal sealed class FilterPlan
                 pass.ItemCount = _program.Count - pass.FirstItem;
             }
         }
-        return !passes[0].Step.Pixels.IsEmpty && !passes[Result].Step.Pixels.IsEmpty;
+        return !passes[Result].Step.Pixels.IsEmpty;
     }
 
     private FilterStep GetStep(int pass)

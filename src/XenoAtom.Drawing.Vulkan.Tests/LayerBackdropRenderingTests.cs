@@ -257,6 +257,65 @@ public sealed class LayerBackdropRenderingTests
         }
     }
 
+    /// <summary>The first pixels of a repeated area read the last ones, which are far beyond the target, also if another step comes before.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ARepeatedPicture_HasItsLastPixels(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var filter = new BlurFilter(new SizeF64(20, 0)) { Edges = ImageTile.Repeat, Input = new BlurFilter(new SizeF64(20, 0)) { Edges = ImageTile.Clamp } };
+        foreach (var width in (int[])[2000, 20_000])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_view, Colors.Black);
+                recorder.FillRect(new(Width / 2, 0, Width, Height), Color.FromLinear(1, 0, 0)); // It goes on beyond the target
+                using var layer = recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new RectF64(0, 0, width, 8) });
+            });
+
+            // Almost a half of what the first pixel reads is on the other side.
+            var first = pixels[4 * Width];
+            Assert.IsInRange(0.45f, 0.5f, first.X, $"{width}: {first}");
+            Assert.IsGreaterThan(0.99f, first.W, $"{width}: {first}");
+        }
+    }
+
+    /// <summary>A step can give a color to pixels without one. Then nothing has to be below the layer, and the clip can hide the place of the panel itself.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AShadowOfAFill_IsSeenWithoutItsPanel(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var fill = new ColorMatrixFilter(new ColorMatrix(default, default, default, default, new(1, 0, 0, 1)));
+        var pixels = painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip(new RectF64(64, 0, 96, 32));
+            using var layer = recorder.Layer(new LayerOptions { BackdropFilter = fill, BackdropArea = new RectF64(0, 0, 32, 32), Filter = new DropShadowFilter(new(64, 0), 0, Colors.Black) });
+        });
+        Assert.AreEqual((new Vector4(0, 0, 0, 1), Vector4.Zero, Vector4.Zero), (pixels[16 * Width + 80], pixels[16 * Width + 16], pixels[40 * Width + 80]));
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ABackdropWithLargerPixels_IsReported(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        Draw(8);
+        Assert.AreEqual(default, painter.Result);
+        Draw(1024);
+        Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.LayerPixels }, painter.Result);
+
+        void Draw(double blur) => painter.Draw(recorder =>
+        {
+            recorder.FillRect(new(10, 10, 60, 60), Colors.Red);
+            using var layer = recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(blur) { Edges = ImageTile.Mirror }, BackdropArea = s_view });
+        });
+    }
+
     /// <summary>In a seamless layer, the panel and a shape over it cover the same samples. So nothing of the backdrop is around the shape.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]

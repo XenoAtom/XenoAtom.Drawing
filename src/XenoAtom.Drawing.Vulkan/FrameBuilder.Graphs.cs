@@ -31,7 +31,7 @@ internal sealed partial class FrameBuilder
         isEmpty = true;
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
         var (inner, hasMargin, back) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
-        var (plan, firstPass) = (BeginPlan(), _passes.Count);
+        var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         var allPixels = default(Rect32);
         if (visible != use.Pixels && plan.TryBuild(graph, numbers, inner, hasMargin, use.Pixels.Offset(back), matrix, limits, IsEncoded, _isClipped))
         {
@@ -42,7 +42,7 @@ internal sealed partial class FrameBuilder
             plan.Passes[0].Step.AllPixels = allPixels;
             AddPlacesOfPasses(plan);
             AddPasses(content, layer, use, plan, firstPass, matrix, clip, out isEmpty);
-            RemovePlacesOfPasses(plan, firstPass);
+            RemovePlacesOfPasses(firstPass, openPlanSize);
         }
         _planCount--;
     }
@@ -66,9 +66,9 @@ internal sealed partial class FrameBuilder
         _graphListSize = Math.Max(_graphListSize, _openPlanSize + (long)Unsafe.SizeOf<PassPlace>() * _passes.Count);
     }
 
-    private void RemovePlacesOfPasses(FilterPlan plan, int firstPass)
+    private void RemovePlacesOfPasses(int firstPass, long openPlanSize)
     {
-        _openPlanSize -= plan.ListSize;
+        _openPlanSize = openPlanSize;
         _passes.AsSpan()[firstPass..].Clear();
         _passes.UnsafeSetCount(firstPass);
     }
@@ -86,13 +86,16 @@ internal sealed partial class FrameBuilder
         var (visible, (halvingsX, halvingsY), back) = (GetVisible(pixels).Offset(new(-_way.Width, -_way.Height)), below.Halvings, new Size32(-below.Way.Width, -below.Way.Height));
         visible = new(visible.Left << halvingsX, visible.Top << halvingsY, visible.Right << halvingsX, visible.Bottom << halvingsY);
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
-        var (plan, firstPass) = (BeginPlan(), _passes.Count);
+        var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         if (plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
-            && TryFinishBelow(plan.Passes[0].Step.Pixels.Offset(below.Way), below.Level) && TryReserveSteps(plan.Passes.Length - 1, plan.Passes.Length))
+            && TryFinishBelow(plan, below) && TryReserveSteps(plan.Passes.Length - 1, plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
             AddPlacesOfPasses(plan);
-            _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
+            if (plan.ReadsContent)
+            {
+                _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
+            }
             var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
             if (TryDrawPasses(plan, firstPass, use.Group))
             {
@@ -102,9 +105,20 @@ internal sealed partial class FrameBuilder
                 ReadPass(result);
                 AddLastStep(content, default, use, step, result.Place, plan.HasBlur, clip);
             }
-            RemovePlacesOfPasses(plan, firstPass);
+            RemovePlacesOfPasses(firstPass, openPlanSize);
         }
         _planCount--;
+    }
+
+    // Finishes what lies below a layer, if its graph reads it. Returns false if nothing can be seen, or if there is no room.
+    private bool TryFinishBelow(FilterPlan plan, in LayerBelow below)
+    {
+        if (!plan.ReadsContent)
+        {
+            return true;
+        }
+        var isFinished = TryFinishBelow(plan.Passes[0].Step.Pixels.Offset(below.Way), below.Level, out var isEmpty);
+        return isEmpty ? plan.TryLeaveOutContent(_maxLength) : isFinished;
     }
 
     // Draws the passes, if there is a place for all of them, and shows the last one.
@@ -112,15 +126,22 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = false;
         var count = plan.Passes.Length;
-        if (!TryReserveSteps(count - 1, count) || !TryBeginPass(plan, 0, firstPass))
+        if (!TryReserveSteps(count - 1, count))
         {
             return;
         }
         _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
-        AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, transform, plan.ContentView);
-        isEmpty = !Layers.HasDraws(Draws.Count);
-
-        _passes[firstPass].Result = Layers.EndResult(Draws.Count);
+        if (plan.ReadsContent)
+        {
+            if (!TryBeginPass(plan, 0, firstPass))
+            {
+                return;
+            }
+            AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, transform, plan.ContentView);
+            var hasContent = Layers.HasDraws(Draws.Count);
+            _passes[firstPass].Result = Layers.EndResult(Draws.Count);
+            isEmpty = !hasContent && !plan.TryLeaveOutContent(_maxLength); // A step can still make a color itself
+        }
         if (!isEmpty && TryDrawPasses(plan, firstPass, use.Group) && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level)))
         {
             ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);

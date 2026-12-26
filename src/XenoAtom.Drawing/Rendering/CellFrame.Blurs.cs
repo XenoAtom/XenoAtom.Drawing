@@ -81,8 +81,11 @@ internal sealed partial class CellFrame
             hasBlur = false;
             return true;
         }
-        var options = GetOptions(content, layer, matrix, transform, first);
-        if (!TryTakePixels(options.Cut))
+
+        // Some graphs read nothing of the content. Then it is not drawn at all.
+        var readsContent = !first.Pixels.IsEmpty;
+        var options = readsContent ? GetOptions(content, layer, matrix, transform, first) : default;
+        if (!TryTakePixels(readsContent ? options.Cut : _plan!.LastStep.Pixels))
         {
             return false;
         }
@@ -90,7 +93,7 @@ internal sealed partial class CellFrame
 
         // The content can show what is below the layer. This is not drawn yet, so the content has to wait. If there is no room for the backdrop, the layer has none.
         var (backdrop, isWaiting) = (new CellBackdrop { Pixels = pixels }, false);
-        if (_below is { } below && content.Commands is [{ Kind: PictureCommandKind.BackdropOfLayer } command, ..])
+        if (readsContent && _below is { } below && content.Commands is [{ Kind: PictureCommandKind.BackdropOfLayer } command, ..])
         {
             backdrop = below with { IsOfLayer = true, Halvings = (first.HalvingsX, first.HalvingsY), Reach = GetReachOfContent(content, layer, transform) };
             SetGraph(ref backdrop, content, command, pixels);
@@ -107,11 +110,14 @@ internal sealed partial class CellFrame
             hasRoom = TryDrawSteps(content, layer, options, first, default, out picture);
             LacksMemory |= !hasRoom;
         }
-        else
+        else if (readsContent)
         {
             DrawContent(content, options, null, default); // Its commands and its clips still count
         }
-        (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+        if (readsContent)
+        {
+            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+        }
         isWaiting &= isVisible;
         if (isWaiting)
         {
@@ -137,22 +143,27 @@ internal sealed partial class CellFrame
     private static Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
         => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, transform);
 
-    // Draws the content of a layer, and its steps. There is no picture if the content is empty. Returns false if there is no room for one.
+    // Draws the content of a layer, and its steps. There is no picture if nothing can be seen. Returns false if there is no room for one.
     private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, in CellBlur below, out CellBlur picture)
     {
         picture = default;
-        var surface = _shared.Surfaces.TryRent(first.Pixels);
-        var hasContent = DrawContent(content, options, surface, below);
-        if (surface is null)
+        var surface = first.Pixels.IsEmpty ? null : _shared.Surfaces.TryRent(first.Pixels);
+        var hasContent = !options.Cut.IsEmpty && DrawContent(content, options, surface, below);
+        if (surface is null && !first.Pixels.IsEmpty)
         {
             return false;
         }
-        if (!hasContent)
+        if (surface is not null && !hasContent)
         {
+            // A step can still make a color itself.
             _shared.Surfaces.Return(surface);
-            return true;
+            surface = null;
+            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(_options.Blurs.MaxLength))
+            {
+                return true;
+            }
         }
-        surface = layer.Steps.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface);
+        surface = layer.Steps.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface!);
         picture = new(layer.Steps.HasGraph ? _plan!.LastStep : _steps[0], surface);
         return surface is not null;
     }
@@ -167,12 +178,11 @@ internal sealed partial class CellFrame
             ? _inner.Draw(content, options, new(0, 0, 1, 1), default)
             : _inner.Draw(content, options, surface.Pixels.Offset(options.Way), new(surface, options.Way));
         (_itemLimits, _reducedBy) = (_itemLimits | _inner.Result.OmittedBy, _reducedBy | _inner.Result.ReducedBy);
-        _inner.Frame.Clear(); // Its pictures can be used again
-        _inner.Frame.PictureBelow = default;
+        ClearInner(); // Its pictures can be used again
         return hasContent;
     }
 
-    // Finds the steps for some pixels, and the first one, which is the content. Returns false if nothing can be seen.
+    // Finds the steps for some pixels, and the first one, which is the content. It has no pixels if a graph reads nothing of it. Returns false if nothing can be seen.
     private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, out FilterStep first, out bool hasBlur)
     {
         var (bounds, hasMargin) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content));
@@ -216,6 +226,15 @@ internal sealed partial class CellFrame
     }
 
     private static bool HasBackdrop(in PictureContent content) => (content.Effects & PictureEffects.HasBackdrop) != 0;
+
+    private void ClearInner()
+    {
+        if (_inner is { Frame: var frame })
+        {
+            frame.Clear();
+            frame.PictureBelow = default;
+        }
+    }
 
     private void ClearBlurs()
     {

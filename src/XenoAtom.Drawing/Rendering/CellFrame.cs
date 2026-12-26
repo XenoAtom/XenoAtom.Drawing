@@ -298,6 +298,7 @@ internal sealed partial class CellFrame
             _keepsGlyphs = false;
             AddAll(content, pixels, isLeftOut: false);
         }
+        _backdropWalk = BackdropWalk.None; // No later walk needs what this frame has found
         Glyphs.Complete();
         Cells = GetCellIndices(view);
         if (!isDrawn)
@@ -360,7 +361,8 @@ internal sealed partial class CellFrame
         _shared.AddListSize(size + _batch.TakeListSize() + _clipBatch.TakeListSize());
         RowItems.Clear();
         _rows.Clear();
-        _inner?.Frame.Clear(); // Only an exception left something in it
+        ClearWalk();
+        ClearInner(); // Only an exception left something in it
         Bounds = Rect32.Empty;
     }
 

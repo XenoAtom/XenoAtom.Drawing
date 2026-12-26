@@ -30,7 +30,7 @@ internal sealed partial class FrameBuilder
         var back = new Size32(-_way.Width, -_way.Height);
         BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps);
         AddPlaces();
-        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way), Layers.Level))
+        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way), Layers.Level, out _))
         {
             AddStepsOfBackdrop(content, filter, pixels, firstStep, clip);
             ContinueSeamless(); // If there was no room for the steps, no draw has ended the interruption
@@ -73,11 +73,12 @@ internal sealed partial class FrameBuilder
         return HasBackdrop(effects) ? Rect32.Intersect(pixels.Inflate(1), _clips[clip].Pixels) : pixels;
     }
 
-    // Finishes what is below some pixels. Several backdrops beside each other read the same page. Returns false if there is nothing.
-    private bool TryFinishBelow(Rect32 pixels, int level)
+    // Finishes what is below some pixels. Several backdrops beside each other read the same page. Returns false if there is nothing, or no room.
+    private bool TryFinishBelow(Rect32 pixels, int level, out bool isEmpty)
     {
         var isDrawn = IsDrawn(pixels, level);
-        return (isDrawn || Layers.HasDrawsBefore(level)) && (!(isDrawn || Layers.IsSeamless(level)) || Layers.TryInterrupt(level, Draws.Count));
+        isEmpty = !isDrawn && !Layers.HasDrawsBefore(level);
+        return !isEmpty && (!(isDrawn || Layers.IsSeamless(level)) || Layers.TryInterrupt(level, Draws.Count));
     }
 
     private void AddStepsOfBackdrop(in PictureContent content, in PictureLayerFilter filter, Rect32 pixels, int firstStep, int clip)

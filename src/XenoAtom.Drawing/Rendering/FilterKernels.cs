@@ -57,7 +57,7 @@ internal sealed class FilterKernels
         _places.Clear();
         if (pass.Tile != ImageTile.None)
         {
-            DrawTiled(plan, pass, program[0].Color, program[1..], first, second, target, firstRow, endRow);
+            DrawTiled(plan, pass, program[1..], first, second, target, firstRow, endRow);
             return;
         }
         for (var y = firstRow; y < endRow; y++)
@@ -66,10 +66,11 @@ internal sealed class FilterKernels
         }
     }
 
-    // Each pixel gets the color of another one, which is in the area.
-    private void DrawTiled(FilterPlan plan, in FilterPass pass, Vector4 area, ReadOnlySpan<GpuGradientStop> program, LightSurface? first, LightSurface? second, LightSurface target, int firstRow, int endRow)
+    // Each pixel gets the color of another one, which is in the area. The program has the area for a shader, but its numbers are not exact for a wide bitmap.
+    private void DrawTiled(FilterPlan plan, in FilterPass pass, ReadOnlySpan<GpuGradientStop> program, LightSurface? first, LightSurface? second, LightSurface target, int firstRow, int endRow)
     {
-        var (pixels, start, end) = (target.Pixels, (int)area.X, (int)area.Z);
+        var (pixels, area) = (target.Pixels, FilterTiles.GetNearArea(pass.Step.Pixels, plan.Area, pass.Tile));
+        var (start, end) = (area.Left, area.Right);
         _columns.UnsafeSetCount(pixels.Width);
         var columns = _columns.AsSpan();
 
@@ -85,7 +86,7 @@ internal sealed class FilterKernels
             }
             for (var y = firstRow; y < endRow; y++)
             {
-                var colors = Compute(plan, pass, program, first, second, left, FilterTiles.GetPixel(y, (int)area.Y, (int)area.W, pass.Tile), right - left);
+                var colors = Compute(plan, pass, program, first, second, left, FilterTiles.GetPixel(y, area.Top, area.Bottom, pass.Tile), right - left);
                 var row = target.GetRow(y);
                 for (var x = from; x < to; x++)
                 {

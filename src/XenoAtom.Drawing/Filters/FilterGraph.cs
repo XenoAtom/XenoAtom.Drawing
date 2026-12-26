@@ -50,7 +50,7 @@ internal sealed class FilterGraph
         }
         steps.Add(LayerFilter.Source);
         steps.AsSpan().Reverse();
-        (_nodes, var count) = (new FilterNode[steps.Count], 0);
+        (_nodes, var count, var hasPicture) = (new FilterNode[steps.Count], 0, false);
         for (var i = 0; i < _nodes.Length; i++)
         {
             var step = steps[i];
@@ -60,6 +60,10 @@ internal sealed class FilterGraph
             count += step.NumberCount;
             Blurs |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow;
             (HasEdges, Repeats) = (HasEdges || edges != ImageTile.None, Repeats || edges == ImageTile.Repeat);
+
+            // Each step before it that only changes colors has at most two operations.
+            RepeatsPicture |= edges == ImageTile.Repeat && (hasPicture || i > FilterPlan.MaxOperations / 2);
+            hasPicture |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow;
         }
         _numbers = new double[count];
         for (var i = 0; i < _nodes.Length; i++)
@@ -82,6 +86,9 @@ internal sealed class FilterGraph
 
     /// <summary>Gets whether a step can read the last pixels of such an area for the first ones.</summary>
     public bool Repeats { get; }
+
+    /// <summary>Gets whether such a step can read the picture of another step, and not only what is below the layer.</summary>
+    public bool RepeatsPicture { get; }
 
     /// <summary>Replaces some numbers.</summary>
     /// <param name="change">The change.</param>

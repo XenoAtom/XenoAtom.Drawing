@@ -97,9 +97,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     /// <summary>Draws the passes of a filter.</summary>
     /// <param name="plan">The passes.</param>
-    /// <param name="content">The content, which goes back to <see cref="Surfaces"/>.</param>
+    /// <param name="content">The content, which goes back to <see cref="Surfaces"/>, or null if the passes read none.</param>
     /// <returns>The result, or null if there was no place for one of the pictures.</returns>
-    public LightSurface? TryDraw(FilterPlan plan, LightSurface content)
+    public LightSurface? TryDraw(FilterPlan plan, LightSurface? content)
     {
         var passes = plan.Passes;
         _pictures.Clear();

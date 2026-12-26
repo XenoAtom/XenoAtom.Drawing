@@ -199,6 +199,10 @@ public sealed class FilterPlanTests
                 Assert.AreEqual((expected.Step.HalvingsX, expected.Step.HalvingsY, expected.Step.Blur, expected.First, expected.Second), (actual.Step.HalvingsX, actual.Step.HalvingsY, actual.Step.Blur, actual.First, actual.Second));
             }
 
+            if (!part.ReadsContent)
+            {
+                continue; // All that is visible is a color that a step makes itself
+            }
             var reach = FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, matrix, content.Size);
             var pixels = part.FirstStep.Pixels;
             var (firstX, firstY, endX, endY) = (Math.ScaleB(pixels.Left, part.Halvings), Math.ScaleB(pixels.Top, part.Halvings), Math.ScaleB(pixels.Right, part.Halvings), Math.ScaleB(pixels.Bottom, part.Halvings));
@@ -256,6 +260,86 @@ public sealed class FilterPlanTests
         // With repeated edges, the first column reads the last ones.
         Assert.IsTrue(TryBuildBackdrop(plan, new BlurFilter(4) { Edges = ImageTile.Repeat }, area, s_view, new(100, 200, 101, 210), Matrix3x2F64.Identity, s_limits));
         Assert.AreEqual(new Rect32(100, 200 - reach, 500, 210 + reach), plan.FirstStep.Pixels);
+    }
+
+    /// <summary>The first pixels of a repeated area can read the last ones. What is in the target is there, but the picture of another step needs all pixels between them.</summary>
+    [TestMethod]
+    public void ARepeatedPicture_IsNotCut()
+    {
+        var (plan, drawn, pictures) = (new FilterPlan(), new Rect32(0, 0, 64, 8), 0);
+        var gray = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0));
+        var blur = new BlurFilter(new SizeF64(40, 0));
+        foreach (var width in (int[])[2000, 20_000, 400_000_000])
+        {
+            Check(new BlurFilter(new SizeF64(40, 0)) { Edges = ImageTile.Repeat }, isPicture: false);
+            Check(new BlurFilter(new SizeF64(40, 0)) { Edges = ImageTile.Repeat, Input = gray }, isPicture: false);
+            Check(new BlurFilter(new SizeF64(40, 0)) { Edges = ImageTile.Repeat, Input = blur }, isPicture: true);
+            Check(new BlurFilter(new SizeF64(40, 0)) { Edges = ImageTile.Repeat, Input = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0)) { Input = blur } }, isPicture: true);
+
+            void Check(BlurFilter filter, bool isPicture)
+            {
+                Assert.IsTrue(TryBuildBackdrop(plan, filter, new(0, 0, width, 8), drawn, drawn, Matrix3x2F64.Identity, s_limits));
+                Assert.AreEqual(isPicture && width > FilterPlan.MinMaxLength, plan.Halvings > 0, $"{width}, {filter.Input}");
+                foreach (ref readonly var pass in plan.Passes)
+                {
+                    if (pass.Tile == ImageTile.Repeat && pass.First.Pass > plan.Halvings) // The ones before are what is in the target
+                    {
+                        pictures++;
+                        ref readonly var picture = ref plan.Passes[pass.First.Pass].Step; // It can have larger pixels itself
+                        Assert.IsTrue(picture.Pixels.Left <= plan.Area.Left && picture.Pixels.Right << picture.HalvingsX >= plan.Area.Right, $"{width}, {filter.Input}: {picture.Pixels} of {plan.Area}");
+                    }
+                }
+            }
+        }
+
+        Assert.AreEqual(2 * 2, pictures); // With the largest area, the pixels are so large that there is no blur
+
+        // A long chain of colors has a picture of its own.
+        LayerFilter chain = gray;
+        for (var i = 0; i < 40; i++)
+        {
+            chain = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.99)) { Input = chain, Space = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
+        }
+        Assert.IsTrue(TryBuildBackdrop(plan, new BlurFilter(2) { Edges = ImageTile.Repeat, Input = chain }, new(0, 0, 20_000, 8), drawn, drawn, Matrix3x2F64.Identity, s_limits));
+        Assert.IsGreaterThan(0, plan.Halvings);
+    }
+
+    /// <summary>A blur can be so large that the whole filter has larger pixels. What is below is halved for that, but not what only repeats its edges.</summary>
+    [TestMethod]
+    [DataRow(ImageTile.None)]
+    [DataRow(ImageTile.Clamp)]
+    [DataRow(ImageTile.Repeat)]
+    [DataRow(ImageTile.Mirror)]
+    public void AHugeBlurOfABackdrop_HalvesOnlyTheTarget(ImageTile edges)
+    {
+        var plan = new FilterPlan();
+        Assert.IsTrue(TryBuildBackdrop(plan, new BlurFilter(20_000) { Edges = edges }, new(-100_000, -100_000, 100_000, 100_000), s_view, s_view, Matrix3x2F64.Identity, s_limits));
+        Assert.IsGreaterThan(2, plan.Halvings);
+        Assert.AreEqual(s_view, plan.FirstStep.Pixels);
+        for (var i = 1; i <= plan.Halvings; i++)
+        {
+            ref readonly var pass = ref plan.Passes[i];
+            Assert.AreEqual((FilterStepKind.Halve, true), (pass.Step.Kind, pass.Step.RepeatsEdge));
+            Assert.IsTrue(pass.Step.Pixels.Width <= (600 >> i) + 5 && pass.Step.Pixels.Height <= (400 >> i) + 5, $"{pass.Step.Pixels}");
+        }
+    }
+
+    /// <summary>If nothing was drawn in the content, only what a step makes itself is left.</summary>
+    [TestMethod]
+    public void WithoutAContent_OnlyAFillIsLeft()
+    {
+        var plan = new FilterPlan();
+        Assert.IsTrue(TryBuild(plan, new BlurFilter(4), s_content, s_view, Matrix3x2F64.Identity, s_limits));
+        Assert.IsTrue(plan.ReadsContent);
+        Assert.IsFalse(plan.TryLeaveOutContent(s_limits.MaxLength));
+
+        var shadow = new DropShadowFilter(new(300, 0), 0, Colors.Black) { Input = new ColorMatrixFilter(s_fill) };
+        Assert.IsTrue(TryBuildBackdrop(plan, shadow, new(100, 50, 300, 200), s_view, s_view, Matrix3x2F64.Identity, s_limits));
+        var (kinds, pixels) = (GetKinds(plan), plan.LastStep.Pixels);
+        Assert.IsTrue(plan.ReadsContent);
+        Assert.IsTrue(plan.TryLeaveOutContent(s_limits.MaxLength));
+        Assert.IsFalse(plan.ReadsContent);
+        Assert.AreEqual((kinds, pixels), (GetKinds(plan), plan.LastStep.Pixels));
     }
 
     /// <summary>What a layer with a filter shows of its content does not depend on how large this content is.</summary>
@@ -320,12 +404,13 @@ public sealed class FilterPlanTests
             }
             visibleCount++;
             Assert.IsLessThan(10 * 25 + 30, plan.Passes.Length);
-            Assert.IsTrue(Rect32.Intersect(area, drawn).Contains(plan.FirstStep.Pixels), $"{plan.FirstStep.Pixels} of {area} in {drawn}");
+            Assert.IsTrue(!plan.ReadsContent || Rect32.Intersect(area, drawn).Contains(plan.FirstStep.Pixels), $"{plan.FirstStep.Pixels} of {area} in {drawn}");
             for (var j = 0; j < plan.Passes.Length; j++)
             {
                 ref readonly var pass = ref plan.Passes[j];
                 var pixels = pass.Step.Pixels;
                 Assert.IsTrue(j == 0 || pixels.IsEmpty || pixels is { Width: <= 16384, Height: <= 16384 }, $"{pixels} for {target}");
+                Assert.IsLessThanOrEqualTo(2 * limits.MaxPixels, pixels.IsEmpty ? 0 : (long)pixels.Width * pixels.Height, $"Graph {i}: {pass.Step.Kind} {j} with {pixels} for {target}, {plan.Halvings} halvings");
                 Assert.AreEqual(j == 0, pass.Step.Kind == FilterStepKind.Content);
                 Assert.IsTrue(pass.First.Pass < j && pass.Second.Pass < j && (j == 0 || pass.First.Pass >= 0));
                 Assert.IsTrue(j == 0 || pixels.IsEmpty || plan.Passes[pass.First.Pass].LastReader >= j);

@@ -77,7 +77,8 @@ internal sealed partial class CellFrame
     // Into how many parts the rows and the columns of the frame are divided for the depth of its backdrops.
     private const int PartsPerSide = 16;
 
-    // How many backdrops with a graph are over each other in each of these parts. They are of the complete frame.
+    // How many backdrops with a graph are over each other in each of these parts. They are of the complete frame, also the ones below an opaque rectangle: only
+    // the walk that draws leaves them out, and both walks must have the same backdrops.
     private readonly int[] _backdropDepths = new int[PartsPerSide * PartsPerSide];
     private bool _hasBackdropDepths;
 
@@ -211,7 +212,6 @@ internal sealed partial class CellFrame
             return view;
         }
         _backdropWalk = BackdropWalk.Find;
-        _allBackdrops.Clear();
         AddAll(content, view, isLeftOut: true);
         if (_backdropWalk == BackdropWalk.None)
         {
@@ -223,15 +223,17 @@ internal sealed partial class CellFrame
             backdrop.Pixels = Rect32.Intersect(backdrop.Pixels, view);
             if (!backdrop.Pixels.IsEmpty)
             {
-                view = Rect32.Union(view, GetCells(FindSource(backdrop, content), visible));
+                TryFindSource(backdrop, content, out var source);
+                view = source.IsEmpty ? view : Rect32.Union(view, GetCells(source, visible));
             }
         }
         _backdropWalk = BackdropWalk.Known;
         return view;
     }
 
-    // Finds the steps of a backdrop, and the pixels that they read: none if nobody sees something of it. The content is only used if it has no other owner.
-    private Rect32 FindSource(in CellBackdrop backdrop, in PictureContent content)
+    // Finds the steps of a backdrop, and the pixels that they read, which can be none. Returns false if nobody sees something of it. The content is only used if it
+    // has no other owner.
+    private bool TryFindSource(in CellBackdrop backdrop, in PictureContent content, out Rect32 source)
     {
         var way = _options.Way;
         var back = new Size32(-way.Width, -way.Height);
@@ -239,32 +241,32 @@ internal sealed partial class CellFrame
         {
             _steps.Clear();
             BlurPlan.AddStepsOfBackdrop(backdrop.Pixels.Offset(back), backdrop.Ellipse, backdrop.Cut.Offset(back), ref _steps);
-            return _steps[_steps.Count - 1].Pixels.Offset(way);
+            source = _steps[_steps.Count - 1].Pixels.Offset(way);
+            return true;
         }
         var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
         var graph = owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out var numbers);
         var (visible, reach) = (backdrop.Pixels.Offset(back), backdrop.Reach);
         visible = new(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height);
         _plan ??= new();
-        return _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, _options.Blurs, _options.IsEncoded, _options.IsClipped)
-            ? _plan.Passes[0].Step.Pixels.Offset(way) : default;
+        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+        source = isVisible && _plan.ReadsContent ? _plan.Passes[0].Step.Pixels.Offset(way) : default;
+        return isVisible;
     }
 
     // Finds the pixels of a backdrop that are needed, unless there is no room for what all of them read. Each walk comes here for the same backdrops.
     private bool TryGetNeededPixels(ref CellBackdrop backdrop, in PictureContent content)
     {
-        if (!backdrop.HasGraph)
-        {
-            if (!TryTakePixels(FindSource(backdrop, content)))
-            {
-                return false;
-            }
-        }
-        else if (!CanTakePixels() || !TryTakePixels(FindSource(backdrop, content), GetDepthOfBackdrops(backdrop.Pixels)))
+        if (backdrop.HasGraph && !CanTakePixels())
         {
             return false;
         }
-        else
+        TryFindSource(backdrop, content, out var source);
+        if (!TryTakePixels(source.IsEmpty ? backdrop.Pixels : source, backdrop.HasGraph ? GetDepthOfBackdrops(backdrop.Pixels) : 0))
+        {
+            return false;
+        }
+        if (backdrop.HasGraph)
         {
             AddDepthOfBackdrop(backdrop.Pixels);
         }
@@ -328,7 +330,9 @@ internal sealed partial class CellFrame
     // Prepares the picture of a backdrop for the next item. Returns the filter that reads it.
     private CellFilter AddPicture(CellBackdrop backdrop, in PictureContent content, in CellFilter filter)
     {
-        (backdrop.Source, backdrop.Blur, backdrop.Item) = (FindSource(backdrop, content), Blurs.Count, Items.Count);
+        TryFindSource(backdrop, content, out backdrop.Source);
+        (backdrop.Blur, backdrop.Item) = (Blurs.Count, Items.Count);
+        _reducedBy |= backdrop.HasGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
         LacksMemory |= (long)backdrop.Source.Width * backdrop.Source.Height > _shared.Surfaces.MaxPixelsOfOne;
         Backdrops.Add(backdrop);
         Blurs.Add(default);
@@ -366,8 +370,7 @@ internal sealed partial class CellFrame
         {
             return true; // There was no place for its rows
         }
-        var picture = default(CellBlur);
-        var hasRoom = backdrop.Source.IsEmpty || TryDrawBelow(backdrop, index, content, out picture);
+        var hasRoom = TryDrawBelow(backdrop, index, content, out var picture);
         if (backdrop.WaitingLayer >= 0)
         {
             hasRoom &= TryDrawWaitingLayer(backdrop, content, picture, out var layer);
@@ -382,16 +385,26 @@ internal sealed partial class CellFrame
         return hasRoom;
     }
 
+    // There is no picture if nothing can be seen. Returns false if there is no room for one.
     private bool TryDrawBelow(in CellBackdrop backdrop, int index, in PictureContent content, out CellBlur picture)
     {
-        var way = _options.Way;
-        var source = FindSource(backdrop, content).Offset(new(-way.Width, -way.Height));
-        var surface = _shared.Surfaces.TryRent(source);
-        if (surface is not null)
+        picture = default;
+        if (!TryFindSource(backdrop, content, out var source))
         {
-            _shared.Rows.DrawBelow(this, index, new(surface, way));
-            surface = backdrop.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface);
+            return true;
         }
+        var way = _options.Way;
+        var surface = default(LightSurface);
+        if (!source.IsEmpty)
+        {
+            surface = _shared.Surfaces.TryRent(source.Offset(new(-way.Width, -way.Height)));
+            if (surface is null)
+            {
+                return false;
+            }
+            _shared.Rows.DrawBelow(this, index, new(surface, way));
+        }
+        surface = backdrop.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface!);
         var last = backdrop.HasGraph ? _plan!.LastStep : _steps[0];
         (last.HalvingsX, last.HalvingsY) = (last.HalvingsX - backdrop.Halvings.X, last.HalvingsY - backdrop.Halvings.Y);
         picture = new(last, surface);
@@ -424,10 +437,19 @@ internal sealed partial class CellFrame
         Backdrops.Clear();
         RowsBelow.Clear();
         _waitingLayers.Clear();
+    }
+
+    // What the next walk begins with. The one that draws a part of a frame needs what the walk before it has found.
+    private void ClearWalk()
+    {
         if (_hasBackdropDepths)
         {
             _backdropDepths.AsSpan().Clear();
             _hasBackdropDepths = false;
+        }
+        if (_backdropWalk != BackdropWalk.Known)
+        {
+            _allBackdrops.Clear();
         }
     }
 
