@@ -38,6 +38,35 @@ public sealed partial class VulkanRenderer : IDisposable
     private static readonly BlendStateDescription s_subpixelBlend = new(RgbaFloat.Black, new BlendAttachmentDescription(
         true, BlendFactor.One, BlendFactor.InverseSource1Color, BlendFunction.Add, BlendFactor.One, BlendFactor.InverseSource1Alpha, BlendFunction.Add));
 
+    // What the shaders for shapes read, the ones for seamless layers, and the one that converts a target.
+    private static readonly ResourceLayoutElementDescription[] s_resources =
+    [
+        new("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+        new("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+        new("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+        new("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
+        new("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
+        new("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+    ];
+
+    private static readonly ResourceLayoutElementDescription[] s_seamlessResources =
+    [
+        new("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
+        new("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("EntryBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
+        new("CellBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
+    ];
+
+    private static readonly ResourceLayoutElementDescription[] s_convertResources = [new("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment)];
+
     private readonly GraphicsDevice _device;
     private readonly OwnedObjects _objects = new(); // All that the constructor creates
     private readonly TileCache _cache = new(new TileBatch());
@@ -101,7 +130,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _noAtlas = _objects.Add(device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled)));
             _images = new((int)device.Adapter.Limits.MaxTextureSize);
             _imageStore = _objects.Add(new ImageStore(device));
-            _imageArray = _objects.Add(new ImageArray(device, _noAtlas, maxTextures));
+            _imageArray = _objects.Add(new ImageArray(device, _noAtlas, ResourcesWithImages, maxTextures));
             _frame = new(_cache, maxBufferSize, _images, _imageArray.MaxTextures, device);
             _shapeShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Shape_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Shape_frag)];
             _solidShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Solid_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Solid_frag)];
@@ -123,27 +152,9 @@ public sealed partial class VulkanRenderer : IDisposable
             _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
             _targets = _objects.Add(new WorkingTargets(device));
             _layerTargets = _objects.Add(new LayerTargets(device));
-            _seamlessLayout = CreateLayout(
-                new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("EntryBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("CellBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex));
-            _layout = CreateLayout(
-                new ResourceLayoutElementDescription("InstanceBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-                new ResourceLayoutElementDescription("DrawBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-                new ResourceLayoutElementDescription("ClipBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex),
-                new ResourceLayoutElementDescription("ShapeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Vertex | ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("EdgeBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("Atlas", ResourceKind.TextureReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("PaintBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment),
-                new ResourceLayoutElementDescription("StopBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Fragment));
-            _convertLayout = CreateLayout(new ResourceLayoutElementDescription("Source", ResourceKind.TextureReadOnly, ShaderStages.Fragment));
+            _seamlessLayout = CreateLayout(s_seamlessResources);
+            _layout = CreateLayout(s_resources);
+            _convertLayout = CreateLayout(s_convertResources);
         }
         catch
         {
@@ -153,8 +164,11 @@ public sealed partial class VulkanRenderer : IDisposable
 
         Shader CreateShader(ShaderStages stage, ReadOnlySpan<byte> code) => _objects.Add(device.CreateShader(new ShaderDescription(stage, code)));
 
-        ResourceLayout CreateLayout(params ResourceLayoutElementDescription[] elements) => _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(elements)));
+        ResourceLayout CreateLayout(ResourceLayoutElementDescription[] elements) => _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(elements)));
     }
+
+    /// <summary>Gets what the pipelines with an <see cref="ImageArray"/> have besides, for each kind of them.</summary>
+    internal static ResourceLayoutElementDescription[][] ResourcesWithImages { get; } = [[.. s_resources, .. s_convertResources], s_seamlessResources];
 
     /// <summary>Gets the number of tiles in the atlas.</summary>
     internal int AtlasCount => _cache.AtlasCount;
