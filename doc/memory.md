@@ -4,8 +4,22 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 
 - **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer` and a `TextLayoutBuilder`. For all others, the garbage collector does it. Only two things have no such object: the [fonts of the system](text.md#rules), and the lists for the strokes of a thread.
 - **Every cache has a limit.** None of them can be changed.
-- **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had.
+- **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call `VulkanRenderer.Trim`.
 - **Later frames allocate nothing** if they need no more than the frames before.
+
+## A hidden window
+
+`VulkanRenderer.Trim` frees all that the next frame can make again: tiles, images, layers and lists. Only the pipelines and about 3 MB on the GPU stay.
+
+```csharp
+// The window is minimized or hidden, or the system asks for memory
+renderer.Trim();
+commands.Reset(); // Each command buffer that has drawn a frame
+```
+
+- **The next frame has the same pixels.** It takes as long as the first one of a new renderer, but without the time for the pipelines. So do not call it between the frames of a window that somebody sees.
+- **The GPU can still draw the frames before.** What they need goes when they are done.
+- **A command buffer keeps what its recording needs** until its next `Begin`, because it can be submitted again. So reset the ones of the last frames too, or their images and layers stay.
 
 ## What is kept
 

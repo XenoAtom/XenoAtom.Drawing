@@ -40,7 +40,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
     private readonly GraphicsDevice _device;
     private readonly OwnedObjects _objects = new(); // All that the constructor creates
-    private readonly TileCache _cache = new(new TileBatch());
+    private TileCache _cache = new(new TileBatch());
     private FrameBuilder _frame;
     private ListUse _listUse;
     private readonly EdgeStore _edges;
@@ -270,6 +270,38 @@ public sealed partial class VulkanRenderer : IDisposable
     {
         ArgumentNullException.ThrowIfNull(recorder);
         Render(commands, framebuffer, recorder.Content, options);
+    }
+
+    /// <summary>Frees the memory that the next frame can get again: tiles, images, layers and lists. The pipelines stay.</summary>
+    /// <remarks>
+    /// <para>
+    /// Call it when the window is hidden or minimized, or when the system asks for memory. A renderer only looks for old things when it draws, so
+    /// without this call, it keeps what the last frames had. The next frame has the same pixels as without this call, but it takes as long as
+    /// a first one, except for the pipelines.
+    /// </para>
+    /// <para>
+    /// The GPU can still draw the frames before: what they need goes when they are done. A command buffer can be submitted again, so it also
+    /// keeps what its recording needs, until the next <see cref="CommandBuffer.Begin()"/>. Call <see cref="CommandBuffer.Reset"/> on the ones of
+    /// the last frames to free this too.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="GraphicsException">The device fails, or has no memory for the small buffers that the renderer always has. It can still draw.</exception>
+    /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
+    public void Trim()
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        _hasFailed = true; // If a buffer cannot be created, the next frame begins with others
+        _targets.Clear();
+        _layerTargets.Clear();
+        _images.Clear();
+        ImageStore.DisposeOldPages(_images);
+        _cache = new(new TileBatch());
+        _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
+        _frame = CreateFrame();
+        (_listUse, _lastNewEdges, _framesOfAtlas, _wasComplete) = (default, 0, -1, true);
+        _edges.Trim();
+        _atlas?.Trim(_minAtlasCapacity);
+        _hasFailed = false;
     }
 
     /// <inheritdoc />

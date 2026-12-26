@@ -118,6 +118,15 @@ internal sealed class EdgeStore : IDisposable
         _framesSinceReplace = 0;
     }
 
+    /// <summary>Changes to a new buffer of the least size, without any edges, and disposes all others.</summary>
+    public void Trim()
+    {
+        DisposeFreePages();
+        var page = new Page(_device, _minCapacity);
+        _page.Buffer.Dispose();
+        _page = page;
+    }
+
     /// <summary>Writes edges to a place that nothing has used yet.</summary>
     public void Upload(int first, ReadOnlySpan<TileEdge> edges) => _device.UpdateBuffer(_page.Buffer, (uint)first * s_edgeSize, edges);
 

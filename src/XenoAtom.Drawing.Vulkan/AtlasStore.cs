@@ -112,6 +112,16 @@ internal sealed class AtlasStore : IDisposable
         _framesSinceReplace = 0;
     }
 
+    /// <summary>Changes to a new texture, whose slots are all free, and disposes all others.</summary>
+    /// <param name="capacity">The number of slots.</param>
+    public void Trim(int capacity)
+    {
+        DisposeFreePages();
+        var page = new Page(_device, capacity);
+        _page.Texture.Dispose();
+        _page = page;
+    }
+
     /// <summary>Lets the GPU write tiles into their slots, before all commands that are submitted later.</summary>
     /// <param name="tiles">The tiles.</param>
     /// <param name="edges">The buffer with their edges.</param>

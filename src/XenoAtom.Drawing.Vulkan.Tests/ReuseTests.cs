@@ -106,6 +106,7 @@ public sealed class ReuseTests
         target.Commands.Begin();
         Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
         Assert.ThrowsExactly<ObjectDisposedException>(() => renderer.Render(target.Commands, target.Framebuffer, recorder, default));
+        Assert.ThrowsExactly<ObjectDisposedException>(renderer.Trim);
         target.Commands.End();
     }
 
