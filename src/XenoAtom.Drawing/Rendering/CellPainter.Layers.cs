@@ -265,7 +265,7 @@ internal sealed partial class CellPainter
             if (entry.IsWhole && !below.HasPixels)
             {
                 below.Color = mode == BlendMode.SourceOver ? below.Color * (1 - layer.Color.W) + layer.Color : LayerKernels.Blend(mode, layer.Color, below.Color, frame.IsClipped);
-                below.IsOpaque &= mode == BlendMode.SourceOver;
+                below.IsOpaque &= mode.KeepsOpaque();
                 return;
             }
             if (mode == BlendMode.SourceOver)
@@ -311,7 +311,7 @@ internal sealed partial class CellPainter
         if (mode != BlendMode.SourceOver)
         {
             LayerKernels.Blend(mode, cell, entry.IsWhole ? default : _coverage, layer.GetPixels(), box, frame.IsClipped);
-            below.IsOpaque = false;
+            below.IsOpaque &= mode.KeepsOpaque();
         }
         else if (entry.IsWhole)
         {
