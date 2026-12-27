@@ -764,13 +764,99 @@ public sealed class LargeImageRenderingTests
         }
     }
 
+    private static Bitmap Stripes(int width, int height) =>
+        Bitmap.Create(new(width, height), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, width, static (pixels, stride) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)((i % stride & 1) == 0 ? 255 : 0);
+            }
+        });
+
     [TestMethod]
-    public void AWholeImage_ReleasesUnusedTexturesWithoutAnotherWrite()
+    [DataRow(ImageFilter.Nearest, 16, 4096, 4352, 0.0, false)]
+    [DataRow(ImageFilter.LinearMipmap, 2, 2048, 4352, 0.0, false)]
+    // On a usual bitmap too. The Vulkan renderer rounds the translation before it tests the alignment.
+    [DataRow(ImageFilter.LinearMipmap, 2, 2048, 4096, 0.0000051, false)]
+    // Cutting a distant destination can round its width differently at each update.
+    [DataRow(ImageFilter.LinearMipmap, 2, 1000, 2000, 0.0, true)]
+    public void AnotherColumnInASlot_CanChangeTheLevelOfTheWholeDraw(ImageFilter filter, int step, int validWidth, int width, double move, bool distant)
+    {
+        var bitmap = Stripes(width, 8);
+        var size = new Size32(width / step, 4);
+        var slot = new ImageSlot(bitmap.Size);
+        using var target = new GpuTarget(size.Width, size.Height);
+        using var renderer = new VulkanRenderer(Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageSize: 4096) { HasExactPipelines = true };
+        var recorder = new PictureRecorder();
+        var destination = distant ? new RectF64(1000000, 0, 1000001, 4) : new RectF64(0, 0, size.Width, size.Height);
+        var transform = distant ? new Matrix3x2F64(1000, 0, 0, 1, -1e9, 0) : Matrix3x2F64.CreateTranslation(move, 0);
+        recorder.DrawImage(slot, destination, new ImageOptions { Filter = filter }, transform);
+        var history = new RedrawHistory();
+        var options = new RenderOptions { Background = Colors.Black };
+        var result = default(RenderResult);
+        slot.SetContent(bitmap, new(0, 0, validWidth, 8));
+        history.Update(recorder, options);
+        var firstArea = history.GetArea(size, 1);
+        target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options with { Area = firstArea, History = history }));
+        history.EndFrame(result);
+        Assert.AreEqual(default, result);
+        foreach (var columns in new[] { validWidth + (distant ? 2 : 1), validWidth })
+        {
+            slot.SetContent(bitmap, new(0, 0, columns, 8));
+            history.Update(recorder, options);
+            var area = history.GetArea(size, 1);
+            var actual = target.DrawOver<Vector4>(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area, History = history }));
+            history.EndFrame(result);
+            renderer.Trim();
+            var expected = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            CollectionAssert.AreEqual(expected, actual, $"Area {area}, first pixel {actual[0]} instead of {expected[0]}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, 1e305)]
+    [DataRow(PainterKind.Cpu, 1e305)]
+    [DataRow(PainterKind.Gpu, 1e307)]
+    [DataRow(PainterKind.Cpu, 1e307)]
+    [DataRow(PainterKind.Gpu, -1.1e307)]
+    [DataRow(PainterKind.Cpu, -1.1e307)]
+    public void ADistantSource_InASlotStillShowsTheBorderOfTheFallback(PainterKind kind, double start)
+    {
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(512, 4, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+        var image = new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = Stripes(19001, 4) };
+        texture.Dispose();
+        var slot = new ImageSlot(image.Size);
+        slot.SetContent(image);
+        using var painter = new TestPainter(kind, 64, 4);
+        var options = new ImageOptions { Source = new(start, 0, start + Math.Abs(start) * 0.1, 4), Filter = ImageFilter.Nearest };
+        var direct = painter.Draw(r => r.DrawImage(image, new(0, 0, 64, 4), options));
+        var throughSlot = painter.Draw(r => r.DrawImage(slot, new(0, 0, 64, 4), options));
+        if (start > 0)
+        {
+            // The last column is white and stands alone even in the half-size copy.
+            Assert.AreEqual(Vector4.One, direct[0]);
+        }
+        Assert.AreEqual(1f, direct[0].W);
+        CollectionAssert.AreEqual(direct, throughSlot);
+    }
+
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void ALargeImage_ReleasesUnusedTexturesWithoutAnotherWrite(bool smallCopy, bool zoom)
     {
         using var painter = new Painter<Vector4>(maxImageSize: 2048, maxImageBytes: 512 << 10);
         var live = new WritableBitmap(new(1536, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
         var recorder = new PictureRecorder();
-        recorder.FillRect(s_view, new ImagePattern(live));
+        if (smallCopy)
+        {
+            recorder.DrawImage(live, new(0, 0, 48, 4));
+        }
+        else
+        {
+            recorder.FillRect(s_view, new ImagePattern(live));
+        }
         var recordings = new List<CommandBuffer>();
         try
         {
@@ -784,6 +870,17 @@ public sealed class LargeImageRenderingTests
                 recordings.Add(commands);
                 painter.Target.Record(commands, cmd => painter.Render(cmd, painter.Target.Framebuffer, recorder));
             }
+            if (smallCopy)
+            {
+                var copy = painter.PagesOfFrame.Single();
+                painter.Draw(static r => r.FillRect(s_view, Colors.Blue));
+                Assert.HasCount(recordings.Count, copy.Textures); // The recordings can still be submitted
+                painter.Draw(recorder);
+            }
+            foreach (var commands in recordings)
+            {
+                Device.Submit(commands).Wait();
+            }
         }
         finally
         {
@@ -793,12 +890,25 @@ public sealed class LargeImageRenderingTests
             }
         }
         Device.WaitForIdle();
-        for (var i = 0; i < 5; i++)
+        var page = painter.PagesOfFrame.Single();
+        Assert.AreEqual(smallCopy, page.Window is { IsSmallCopy: true });
+        var current = page.Texture;
+        if (smallCopy)
         {
-            painter.Draw(recorder);
+            recorder.Clear();
+            if (zoom)
+            {
+                recorder.DrawImage(live, new(0, 0, live.Width, live.Height));
+            }
+            else
+            {
+                recorder.FillRect(s_view, Colors.Blue);
+            }
         }
-        var textures = painter.PagesOfFrame.Single().Textures;
-        Assert.IsLessThanOrEqualTo(3, textures.Count, $"{textures.Count} retained, {textures.Count(t => t.Readers.HasAny())} still read");
+        painter.Draw(recorder);
+        Assert.IsTrue(painter.Renderer.ImageCache.Pages.Contains(page));
+        Assert.AreSame(current, page.Texture);
+        Assert.IsLessThanOrEqualTo(smallCopy ? 1 : 3, page.Textures.Count);
     }
 
     [TestMethod]

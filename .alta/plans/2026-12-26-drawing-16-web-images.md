@@ -127,7 +127,7 @@ An enlarged copy gives `ReducedBy` with `ImageSize`, if the image itself would l
 - **The same image several times in one frame.** Each draw chooses its level and part independently, even in a partial redraw. It takes a window that has both, or gets a new one. A map and its overview have one window and the small copy. Many small parts that are near each other, such as the icons of one large image, share the smallest window of 1,024 × 1,024 pixels.
 - **The edge of a window.** It is never in the view, because the window has everything that the filter reads for a visible pixel, also in the smaller level. The multiples of $2^{L+2}$ keep a pixel of a smaller level from being half outside. Where the image itself ends, its last pixels go on, as for each image. A blur reads pixels outside of the view. So "visible" are the bounds by which the renderer leaves out shapes, which have the reach of the blur in them.
 - **A turned or skewed matrix.** The part is the rectangle around the four corners of the view in the image. For 16:9 and 45 degrees, this is 2.2 times the view. The scale is the larger one of the two directions, as for each image, so a side of the part has at most 2.83 times the diagonal of the view. For a target of 4,000 × 4,000 pixels, these are 16,000, which always fit into a texture of 16,384. A skewed view can have more. What does not fit gets the next level, and `ReducedBy`. `Linear` and `Nearest` read no smaller level, so they come to this when the whole image is shown small.
-- **The budget.** Windows are pages like the other images. They count with all levels, the ones that were not drawn for the longest time leave first, and the ones of the frame stay. The small copy has the age of the image, so it leaves after the windows of a zoom. The room for the margin gets smaller before a window takes more than a quarter of the budget, but not below 1/16 of the view on each side. Without it, each frame of a scroll or of a zoom out would need a new window. If there is not even memory for the small copy, the image is missing with `OmittedBy` and `Memory`, as today.
+- **The budget.** Windows are pages like the other images. They count with all levels, the ones that were not drawn for the longest time leave first, and the ones of the frame stay. The small copy has the age of the image, so it leaves after the windows of a zoom. When a page stays in the cache without being drawn, it keeps its current texture. Other versions of a window or small copy leave as soon as the last recording releases them. The room for the margin gets smaller before a window takes more than a quarter of the budget, but not below 1/16 of the view on each side. Without it, each frame of a scroll or of a zoom out would need a new window. If there is not even memory for the small copy, the image is missing with `OmittedBy` and `Memory`, as today.
 - **The renderer without a GPU** needs no windows. It reads the pixels of the bitmap where they are, so such an image is sharp today. Its limit is 65,535 pixels in one direction, because a paint has 16 bits for a place. Above it, the image is halved and `ReducedBy` reports `ImageSize` when the result is less sharp.
 
 ### Pixels that change
@@ -162,6 +162,16 @@ The change in the number of instructions against `6338347a` on an Apple M4 Pro. 
 For `Moving shapes` on the CPU with PGO, the first five runs gave an increase of 0.415 %. This scene draws no images. The baseline alone ranged from 470.0 to 472.7 million instructions. In 20 more alternating runs per build, the difference went the other way. Over all 25 the median fell by 0.302 % and the mean by 0.098 %.
 
 `Board` draws 2,000 images of 32 × 32 pixels. Each one needs only one paint. Only a draw that can use a smaller copy checks the page for one. Keeping `GpuImage.Create` separate lets the JIT inline the filter and flags on ARM64.
+
+With the checks for changes to a slot and the release of old copies, building a Vulkan frame took the following numbers of instructions on the same Mac. Each column gives the median of four alternating runs with PGO off.
+
+| Scene | `fcd69b7f` | With the checks | Change |
+| --- | ---: | ---: | ---: |
+| Dashboard | 3,001,770 | 3,001,758 | -0.0004 % |
+| Moving shapes | 35,891,835 | 35,890,206.5 | -0.0045 % |
+| Map | 16,937,914 | 16,937,744.5 | -0.0010 % |
+| Board | 21,368,681 | 21,371,760 | +0.0144 % |
+| Icons | 16,399,152.5 | 16,399,133.5 | -0.0001 % |
 
 ### Many small parts
 
@@ -228,6 +238,7 @@ For the first line, zooming in made three windows and read 357 million pixels. Z
 | A frame reads each slot once, into a table that the renderer and `RedrawHistory` share. With `RenderOptions.History`, `Render` takes the table of the last `Update` | A frame never shows two contents, also when another thread replaces one between the two calls |
 | The number of a slot only grows after somebody has read it, and each reader keeps the numbers that it has seen. The slot keeps no list of its changes | It need not know its readers. One that has missed a change draws the whole slot again |
 | The content is asked when the lock of the slot is free again | Two threads that begin at two slots with each other inside would wait for ever |
+| When the valid area of a slot changes, a bitmap that fits on every device keeps a strip redraw if the same levels and matrix still apply | Another row can break the alignment of the source with a level. A larger image can need another window. Either can change pixels far from the strip |
 | A slot that contains itself draws nothing and counts as changed in each frame | Any other slot of the cycle can have ended it |
 | A changed pixel at the border of an image also changes what a `Source` outside of the image shows, and one in a smaller copy changes all pixels that this copy gives. `RedrawHistory` missed both, also for a `WritableBitmap` | The review found it with random scenes |
 | A usual image gets its paint as before. Only a slot with a part of its content changes the finished one | The other way cost the scene with the most images 0.26 % more instructions, this one 0.09 % |

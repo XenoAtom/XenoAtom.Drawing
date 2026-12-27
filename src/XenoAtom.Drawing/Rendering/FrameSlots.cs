@@ -50,8 +50,8 @@ internal readonly struct SlotContent
         {
             var scale = (newEnd - newStart) / (end - start);
             // Go straight from the slot to the fallback. Rounding twice can admit a pixel beside the source.
-            var (first, first2, last2) = (from == drawn ? start : start * drawn / from, newStart, newEnd);
-            var last = Math.Max(from == drawn ? end : end * drawn / from, Math.BitIncrement(first));
+            var (first, last) = ImagePlace.ScaleEdges(start, end, from, drawn);
+            var (first2, last2) = (newStart, newEnd);
             var (left, right) = ((double)validStart * drawn / to, (double)validEnd * drawn / to);
             if (validStart > 0 && first < left)
             {
