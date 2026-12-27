@@ -1,0 +1,17 @@
+The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.1 %.
+AMD Radeon RX 7600 XT, a canvas of 3840 x 2160, and 1920 x 1080 straight pixels: median (range) in ms
+
+| Canvas | Renderer | Stroke | Show | Write | Read |
+|---|---|--:|--:|--:|--:|
+| Linear, 8 bits | one thread | 0.567 (0.558 to 0.844) | 26.723 (26.487 to 42.765) | 3.257 (3.157 to 3.881) | 4.590 (4.491 to 4.899) |
+| Linear, 8 bits | GPU | 0.061 (0.040 to 0.076) | 0.384 (0.276 to 3.728) | 4.752 (4.627 to 6.320) | 5.879 (5.426 to 6.975) |
+| EncodedSrgb, 8 bits | one thread | 0.578 (0.567 to 1.204) | 28.339 (28.156 to 49.042) | 0.646 (0.629 to 0.864) | 2.978 (2.895 to 3.138) |
+| EncodedSrgb, 8 bits | GPU | 0.062 (0.046 to 0.076) | 0.384 (0.280 to 0.658) | 2.336 (2.238 to 3.428) | 5.862 (5.822 to 6.859) |
+| EncodedDisplayP3, 8 bits | one thread | 0.595 (0.583 to 2.899) | 66.955 (39.328 to 73.957) | 0.647 (0.645 to 1.080) | 2.946 (2.935 to 3.388) |
+| EncodedDisplayP3, 8 bits | GPU | 0.063 (0.042 to 0.085) | 0.282 (0.280 to 3.271) | 2.478 (2.350 to 3.540) | 5.892 (5.315 to 7.046) |
+| Linear, 16 bits | one thread | 0.946 (0.622 to 1.254) | 48.741 (46.217 to 77.872) | 4.842 (3.510 to 5.563) | 6.940 (4.943 to 7.472) |
+| Linear, 16 bits | GPU | 0.064 (0.047 to 0.076) | 0.405 (0.404 to 4.094) | 8.401 (7.519 to 9.690) | 6.777 (6.702 to 8.662) |
+| EncodedSrgb, 16 bits | one thread | 0.877 (0.583 to 1.218) | 76.374 (49.058 to 92.655) | 9.251 (8.914 to 14.843) | 19.891 (18.110 to 21.081) |
+| EncodedSrgb, 16 bits | GPU | 0.062 (0.041 to 0.075) | 0.405 (0.403 to 2.902) | 16.504 (12.146 to 17.913) | 20.591 (20.298 to 23.364) |
+| EncodedDisplayP3, 16 bits | one thread | 0.604 (0.578 to 1.249) | 91.458 (56.924 to 104.025) | 15.427 (10.551 to 15.997) | 22.770 (20.065 to 24.211) |
+| EncodedDisplayP3, 16 bits | GPU | 0.062 (0.049 to 0.087) | 0.405 (0.404 to 3.147) | 18.881 (15.362 to 20.095) | 22.896 (21.856 to 25.487) |

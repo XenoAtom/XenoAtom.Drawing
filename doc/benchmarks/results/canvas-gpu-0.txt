@@ -1,0 +1,17 @@
+The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.0 %.
+NVIDIA GeForce RTX 4070, a canvas of 3840 x 2160, and 1920 x 1080 straight pixels: median (range) in ms
+
+| Canvas | Renderer | Stroke | Show | Write | Read |
+|---|---|--:|--:|--:|--:|
+| Linear, 8 bits | one thread | 0.593 (0.586 to 0.912) | 27.124 (26.981 to 27.566) | 3.273 (3.160 to 3.483) | 4.587 (4.507 to 4.914) |
+| Linear, 8 bits | GPU | 0.016 (0.015 to 0.016) | 0.078 (0.077 to 0.079) | 4.012 (3.978 to 6.063) | 6.960 (6.532 to 8.776) |
+| EncodedSrgb, 8 bits | one thread | 0.583 (0.572 to 1.052) | 28.183 (28.003 to 34.106) | 0.644 (0.630 to 0.985) | 2.982 (2.884 to 3.161) |
+| EncodedSrgb, 8 bits | GPU | 0.016 (0.015 to 0.017) | 0.132 (0.127 to 0.132) | 1.578 (1.571 to 2.092) | 5.312 (3.218 to 5.749) |
+| EncodedDisplayP3, 8 bits | one thread | 0.582 (0.570 to 1.186) | 38.895 (38.762 to 40.043) | 0.688 (0.624 to 0.752) | 2.984 (2.906 to 3.360) |
+| EncodedDisplayP3, 8 bits | GPU | 0.016 (0.015 to 0.016) | 0.131 (0.130 to 0.132) | 1.572 (1.569 to 1.746) | 5.246 (3.274 to 5.707) |
+| Linear, 16 bits | one thread | 0.596 (0.584 to 1.194) | 46.499 (46.267 to 52.567) | 3.474 (3.444 to 4.210) | 4.936 (4.802 to 5.131) |
+| Linear, 16 bits | GPU | 0.016 (0.016 to 0.018) | 0.114 (0.113 to 0.116) | 5.162 (5.050 to 5.929) | 5.375 (5.326 to 5.940) |
+| EncodedSrgb, 16 bits | one thread | 0.559 (0.550 to 1.037) | 47.583 (47.405 to 48.625) | 9.057 (8.855 to 9.269) | 17.787 (17.697 to 18.280) |
+| EncodedSrgb, 16 bits | GPU | 0.016 (0.015 to 0.017) | 0.131 (0.129 to 0.132) | 14.861 (14.403 to 19.061) | 27.983 (27.362 to 29.991) |
+| EncodedDisplayP3, 16 bits | one thread | 0.558 (0.547 to 1.031) | 55.259 (54.952 to 61.316) | 10.399 (10.266 to 10.713) | 19.036 (18.956 to 19.146) |
+| EncodedDisplayP3, 16 bits | GPU | 0.016 (0.016 to 0.017) | 0.131 (0.130 to 0.132) | 16.479 (16.013 to 18.167) | 29.207 (28.692 to 31.062) |

@@ -1,0 +1,80 @@
+Pictures that are made to be slow, 1920 x 1080, each drawn with PictureRecorder.Draw(picture, maxWork: 4000 x the pixels = 8.3 G units).
+Microsoft Windows 10.0.26300, X64, 32 threads, .NET 11.0.1. gpu: Vulkan, cpu: no GPU and all threads, cpu1: no GPU and one thread.
+
+| Picture | Things | Renderer | First frame in ms | of it on the GPU | Second frame | ms for 1 G units | Managed MB | Process MB | Left out because of | Less quality because of |
+|:--|--:|:--|--:|--:|--:|--:|--:|--:|:--|:--|
+| doubling | 60 | gpu | 244.9 | 1.4 | 22.6 | 29.5 | 28 | 187 | Work | None |
+| doubling, full screen | 60 | gpu | 109.8 | 100.2 | 107.2 | 13.2 | 1 | 149 | Work | None |
+| doubling, layers | 60 | gpu | 4.3 | 0.0 | 3.2 | 0.5 | 1 | 155 | LayerPixels, Work | None |
+| small rectangles | 4000000 | gpu | 243.7 | 1.3 | 81.0 | 29.4 | 1079 | 1881 | Work | None |
+| small ellipses | 4000000 | gpu | 203.3 | 0.5 | 24.2 | 24.5 | 940 | 1757 | Work | None |
+| rectangles | 1000000 | gpu | 137.6 | 101.1 | 103.0 | 16.6 | 336 | 529 | Work | None |
+| rectangles over a gradient | 1000000 | gpu | 177.2 | 89.5 | 90.8 | 21.4 | 336 | 531 | Work | None |
+| ellipses | 1000000 | gpu | 98.1 | 18.1 | 19.9 | 11.8 | 336 | 525 | Work | None |
+| linear gradients | 1000000 | gpu | 57.6 | 6.8 | 7.5 | 6.9 | 910 | 1160 | Work | None |
+| radial gradients | 1000000 | gpu | 52.6 | 9.0 | 10.1 | 6.3 | 956 | 1207 | Work | None |
+| small gradients | 1000000 | gpu | 329.5 | 1.8 | 84.3 | 39.7 | 1266 | 1390 | Work | None |
+| shadows | 500000 | gpu | 89.1 | 15.0 | 17.8 | 10.7 | 312 | 529 | Work | None |
+| thin rectangles | 1000000 | gpu | 104.0 | 10.6 | 40.4 | 12.5 | 217 | 472 | Work | None |
+| thin rounded rectangles | 1000000 | gpu | 100.0 | 0.8 | 6.9 | 12.1 | 340 | 513 | Work | None |
+| thin gradients | 1000000 | gpu | 149.1 | 7.2 | 31.6 | 18.0 | 1019 | 1206 | Work | None |
+| thin images | 1000000 | gpu | 188.0 | 8.6 | 87.6 | 22.7 | 222 | 711 | Work | None |
+| thin columns | 1000000 | gpu | 118.3 | 8.5 | 58.1 | 14.3 | 235 | 486 | Work | None |
+| thin shadows | 1000000 | gpu | 270.6 | 11.0 | 21.9 | 32.6 | 654 | 1092 | Work | None |
+| thin layers | 1000000 | gpu | 116.9 | 8.5 | 58.9 | 14.1 | 167 | 488 | Work | None |
+| thin columns in clips | 1000000 | gpu | 170.8 | 3.9 | 58.8 | 20.6 | 600 | 968 | Work | None |
+| thin columns in 32 clips | 100000 | gpu | 198.1 | 1.7 | 13.9 | 23.9 | 1377 | 2405 | Work | None |
+| thin columns around 32 clips | 100000 | gpu | 361.5 | 0.6 | 100.6 | 43.6 | 1581 | 2545 | Work | None |
+| dashes | 1000000 | gpu | 1.1 | 0.0 | 2.3 | 0.3 | 2 | 159 | Work | None |
+| dashes of one contour | 1000000 | gpu | 0.4 | 0.0 | 2.3 | 0.3 | 7 | 164 | Work | None |
+| long edges | 10000000 | gpu | 15.8 | 0.0 | 0.1 | 1.9 | 611 | 1131 | Work | None |
+| short edges | 10000000 | gpu | 15.8 | 0.0 | 0.1 | 1.9 | 605 | 1084 | Work | None |
+| hidden edges | 10000000 | gpu | 15.9 | 0.0 | 0.1 | 1.9 | 605 | 1083 | Work | None |
+| new paths | 1000000 | gpu | 406.4 | 4.0 | 79.5 | 49.0 | 1358 | 1509 | Work | None |
+| clips by paths | 1000000 | gpu | 582.6 | 37.1 | 99.4 | 70.2 | 1354 | 1609 | Work | None |
+| clips by 64 shapes | 100000 | gpu | 792.1 | 66.5 | 152.8 | 95.5 | 8296 | 8728 | Work | None |
+| glyphs | 1000000 | gpu | 148.3 | 0.7 | 31.4 | 17.9 | 68 | 228 | Work | None |
+| new glyphs | 1000000 | gpu | 394.3 | 4.8 | 133.0 | 47.5 | 197 | 412 | Work | None |
+| large glyphs | 1000000 | gpu | 297.7 | 3.7 | 30.1 | 35.9 | 163 | 344 | Work | None |
+| images | 1000000 | gpu | 106.0 | 6.8 | 7.8 | 12.8 | 376 | 555 | Work | None |
+| cubic images | 1000000 | gpu | 110.8 | 11.4 | 11.8 | 13.4 | 376 | 556 | Work | None |
+| new images | 512 | gpu | 269.4 | 0.4 | 2.3 | 32.5 | 4103 | 4276 | Work | None |
+| new gain maps | 512 | gpu | 317.6 | 0.2 | 0.9 | 38.3 | 8198 | 8425 | Work | None |
+| headrooms of a photo | 1000 | gpu | 252.3 | 0.2 | 0.9 | 30.4 | 30 | 220 | Work | None |
+| windows of a photo | 1000 | gpu | 325.4 | 0.5 | 3.2 | 39.2 | 2750 | 2908 | Work | None |
+| parts of large images | 32 | gpu | 76.2 | 0.0 | 0.2 | 9.2 | 4105 | 4258 | Work | None |
+| picture images | 1000 | gpu | 17.5 | 0.0 | 0.2 | 2.1 | 16 | 220 | Work | None |
+| images of one picture | 100000 | gpu | 657.0 | 0.0 | 160.2 | 79.2 | 130 | 329 | Work | None |
+| tiny images | 1000000 | gpu | 639.8 | 1.2 | 144.1 | 77.1 | 846 | 1139 | Work | None |
+| tiny writable images | 1000000 | gpu | 907.2 | 0.1 | 52.0 | 109.4 | 2465 | 2310 | Work | None |
+| tiny gain maps | 100000 | gpu | 769.5 | 2.7 | 41.0 | 92.8 | 227 | 524 | Work | None |
+| headrooms of a tiny photo | 1000000 | gpu | 836.9 | 2.7 | 54.1 | 100.9 | 413 | 1305 | Work | None |
+| tiny picture images | 1000000 | gpu | 628.2 | 0.3 | 32.1 | 75.7 | 1304 | 1850 | Work | None |
+| layers | 10000 | gpu | 11.7 | 3.4 | 7.9 | 1.4 | 30 | 183 | LayerPixels, Work | None |
+| small layers | 1000000 | gpu | 293.3 | 1.8 | 125.6 | 35.4 | 1874 | 2225 | Work | None |
+| blend modes | 10000 | gpu | 15.5 | 7.1 | 9.7 | 1.9 | 16 | 177 | LayerPixels, Work | None |
+| seamless layer | 100000 | gpu | 69.2 | 19.7 | 24.4 | 8.3 | 204 | 351 | Work | SeamlessLayers |
+| planes | 10000 | gpu | 24.7 | 6.0 | 10.6 | 3.0 | 13 | 216 | Work | None |
+| coarse planes | 1000000 | gpu | 135.9 | 5.6 | 27.6 | 16.4 | 1577 | 2302 | Work | None |
+| pile of planes | 100000 | gpu | 294.2 | 20.6 | 351.2 | 42.3 | 223 | 466 | Work | None |
+| spaces | 1000 | gpu | 51.8 | 10.3 | 43.5 | 6.2 | 37 | 221 | Work | None |
+| small spaces | 10000 | gpu | 671.8 | 8.6 | 225.6 | 81.0 | 1104 | 1604 | Work | SeamlessLayers, Planes |
+| blurs | 10000 | gpu | 12.0 | 1.4 | 2.1 | 1.5 | 17 | 178 | Work | None |
+| small blurs | 10000 | gpu | 14.3 | 4.9 | 6.7 | 1.7 | 30 | 182 | LayerPixels, Work | None |
+| backdrops | 10000 | gpu | 6.2 | 2.5 | 14.0 | 1.7 | 17 | 170 | Work | None |
+| pile of backdrops | 100000 | gpu | 24.8 | 5.8 | 43.4 | 5.2 | 94 | 282 | Work | None |
+| backdrops beside a pile | 100000 | gpu | 37.6 | 0.4 | 55.9 | 6.7 | 91 | 277 | Work | None |
+| backdrops over glyphs | 100000 | gpu | 14.1 | 0.6 | 24.7 | 3.0 | 59 | 232 | Work | None |
+| pile of backdrops in layers | 100000 | gpu | 295.4 | 8.9 | 196.1 | 35.6 | 325 | 457 | LayerPixels, Work | None |
+| backdrops over another picture | 100000 | gpu | 35.7 | 7.0 | 45.0 | 5.4 | 84 | 267 | Work | None |
+| convolutions | 10000 | gpu | 9.6 | 0.0 | 0.1 | 1.2 | 23 | 199 | Work | None |
+| small convolutions | 10000 | gpu | 29.1 | 18.7 | 19.6 | 3.5 | 23 | 180 | Work | None |
+| noise | 10000 | gpu | 24.0 | 11.7 | 12.4 | 2.9 | 24 | 180 | Work | None |
+| morphology | 10000 | gpu | 12.5 | 2.3 | 2.7 | 1.5 | 32 | 185 | Work | None |
+| light | 10000 | gpu | 15.3 | 5.6 | 6.9 | 1.8 | 26 | 187 | LayerPixels, Work | None |
+| tiny blurs | 1000000 | gpu | 445.9 | 5.7 | 138.3 | 53.8 | 1552 | 1689 | Work | None |
+| tiny steps | 10000 | gpu | 18.2 | 2.0 | 4.7 | 2.2 | 81 | 281 | Work | None |
+| many steps | 1000 | gpu | 1.3 | 0.0 | 0.3 | 0.2 | 17 | 171 | Work | None |
+
+gpu: the slowest frame takes 907 ms (tiny writable images 907, headrooms of a tiny photo 837, clips by 64 shapes 792). 1 G units take 14.1 ms in the middle, and 109.4 at most.
+All of them ran, in 110 s.

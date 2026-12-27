@@ -1,0 +1,22 @@
+The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.5 %.
+NVIDIA GeForce RTX 4070, 100 rectangles with a small one after each: time for one of them in us, without -> with the pipeline for areas
+| Target | Size | GPU | CPU | GPU saves | CPU pays |
+|---|--:|--:|--:|--:|--:|
+| XenoAtom | 64 x 64 | 0.26 -> 0.27 | 0.38 -> 2.50 | -0.01 | 2.12 |
+| XenoAtom | 128 x 128 | 0.42 -> 0.43 | 0.33 -> 2.43 | -0.01 | 2.10 |
+| XenoAtom | 192 x 192 | 0.69 -> 0.70 | 0.26 -> 2.27 | -0.01 | 2.02 |
+| XenoAtom | 256 x 256 | 1.05 -> 1.03 | 0.26 -> 1.64 | 0.02 | 1.37 |
+| XenoAtom | 384 x 384 | 2.10 -> 2.04 | 0.27 -> 1.69 | 0.06 | 1.42 |
+| XenoAtom | 512 x 512 | 3.56 -> 3.40 | 0.27 -> 1.68 | 0.16 | 1.41 |
+| XenoAtom | 768 x 768 | 7.71 -> 7.32 | 0.22 -> 1.69 | 0.39 | 1.47 |
+| XenoAtom | 1024 x 1024 | 13.57 -> 12.79 | 0.20 -> 1.67 | 0.78 | 1.47 |
+| XenoAtom | 2048 x 2048 | 53.69 -> 50.30 | 0.29 -> 1.72 | 3.39 | 1.43 |
+| XenoAtom, no depth | 64 x 64 | 0.14 -> 0.26 | 0.26 -> 1.64 | -0.11 | 1.39 |
+| XenoAtom, no depth | 128 x 128 | 0.31 -> 0.30 | 0.25 -> 1.68 | 0.01 | 1.43 |
+| XenoAtom, no depth | 192 x 192 | 0.57 -> 0.56 | 0.24 -> 1.66 | 0.01 | 1.42 |
+| XenoAtom, no depth | 256 x 256 | 0.94 -> 0.91 | 0.25 -> 2.31 | 0.03 | 2.05 |
+| XenoAtom, no depth | 384 x 384 | 2.00 -> 1.92 | 0.24 -> 1.64 | 0.08 | 1.40 |
+| XenoAtom, no depth | 512 x 512 | 3.46 -> 3.28 | 0.23 -> 1.59 | 0.18 | 1.36 |
+| XenoAtom, no depth | 768 x 768 | 7.62 -> 7.21 | 0.24 -> 1.64 | 0.41 | 1.40 |
+| XenoAtom, no depth | 1024 x 1024 | 13.48 -> 12.70 | 0.20 -> 1.64 | 0.78 | 1.44 |
+| XenoAtom, no depth | 2048 x 2048 | 53.62 -> 50.19 | 0.29 -> 2.36 | 3.43 | 2.06 |

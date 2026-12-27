@@ -1,0 +1,5 @@
+| Space case (3072x2048, all cards turning) | GPU wall (ms) | GPU time (ms) | GPU bytes/frame | CPU 1T (ms) | CPU 8T (ms) | CPU bytes/frame |
+|---|--:|--:|--:|--:|--:|--:|
+| 10 cards 600x400 crossing (3072x2048) | 4.019 | 1.893 | 0 | 90.771 | 22.633 | 0 |
+| 10 cards 600x400 no contact (3072x2048) | 0.786 | 0.546 | 0 | 58.818 | 17.320 | 0 |
+| 100 cards 200x150 no contact (3072x2048) | 3.957 | 2.601 | 0 | 55.203 | 26.171 | 0 |

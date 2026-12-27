@@ -1,0 +1,48 @@
+The clock of the GPU was steady with 5 ms of work before each frame: 4 times as much changes a further layer by 0.3 %.
+AMD Radeon RX 7600 XT, 90 frames: median (range) in ms
+
+| Scene | Part | Motion | Processor, picture | Processor, image | GPU, picture | GPU, image |
+|---|---|---|--:|--:|--:|--:|
+| Dashboard | 800 x 600 | moves by whole pixels | 0.09 (0.05 to 0.38) | 0.04 (0.01 to 0.31) | 0.08 (0.08 to 0.08) | 0.08 (0.07 to 0.09) |
+| Dashboard | 800 x 600 | moves | 0.08 (0.06 to 0.16) | 0.03 (0.02 to 3.55) | 0.09 (0.08 to 0.10) | 0.08 (0.08 to 0.09) |
+| Dashboard | 800 x 600 | grows | 0.22 (0.16 to 1.40) | 0.02 (0.01 to 0.06) | 0.12 (0.10 to 0.17) | 0.09 (0.08 to 0.10) |
+| Dashboard | 800 x 600 | turns | 0.19 (0.14 to 0.67) | 0.03 (0.01 to 1.89) | 0.33 (0.32 to 0.38) | 0.12 (0.11 to 0.13) |
+| Dashboard | everything | moves by whole pixels | 0.11 (0.09 to 0.23) | 0.03 (0.02 to 0.13) | 0.18 (0.17 to 0.19) | 0.27 (0.25 to 0.30) |
+| Dashboard | everything | moves | 0.13 (0.10 to 0.25) | 0.03 (0.02 to 0.07) | 0.17 (0.15 to 0.20) | 0.27 (0.25 to 0.30) |
+| Dashboard | everything | grows | 0.30 (0.24 to 1.49) | 0.03 (0.01 to 0.07) | 0.16 (0.15 to 0.30) | 0.19 (0.18 to 0.24) |
+| Dashboard | everything | turns | 0.41 (0.30 to 5.18) | 0.03 (0.02 to 0.08) | 1.47 (1.30 to 1.73) | 0.63 (0.56 to 0.68) |
+| Icons | 800 x 600 | moves by whole pixels | 0.10 (0.08 to 0.22) | 0.03 (0.02 to 0.08) | 0.06 (0.05 to 0.15) | 0.06 (0.06 to 0.07) |
+| Icons | 800 x 600 | moves | 0.10 (0.06 to 0.21) | 0.03 (0.01 to 0.06) | 0.08 (0.06 to 0.09) | 0.07 (0.06 to 0.10) |
+| Icons | 800 x 600 | grows | 0.28 (0.14 to 4.51) | 0.03 (0.01 to 0.10) | 0.15 (0.13 to 0.21) | 0.07 (0.07 to 0.09) |
+| Icons | 800 x 600 | turns | 0.26 (0.22 to 0.51) | 0.03 (0.01 to 0.07) | 0.28 (0.27 to 0.36) | 0.10 (0.10 to 0.13) |
+| Icons | everything | moves by whole pixels | 0.34 (0.22 to 0.57) | 0.03 (0.02 to 0.11) | 0.11 (0.11 to 0.12) | 0.29 (0.26 to 0.32) |
+| Icons | everything | moves | 0.33 (0.22 to 0.58) | 0.03 (0.01 to 0.06) | 0.17 (0.13 to 0.31) | 0.29 (0.26 to 0.33) |
+| Icons | everything | grows | 1.08 (0.40 to 2.62) | 0.03 (0.01 to 0.06) | 0.43 (0.31 to 0.56) | 0.20 (0.18 to 0.26) |
+| Icons | everything | turns | 1.44 (1.16 to 2.82) | 0.03 (0.02 to 0.20) | 1.01 (0.92 to 1.13) | 0.63 (0.56 to 0.70) |
+| Map | 800 x 600 | moves by whole pixels | 0.14 (0.10 to 0.24) | 0.03 (0.01 to 0.05) | 0.07 (0.07 to 0.09) | 0.06 (0.06 to 0.11) |
+| Map | 800 x 600 | moves | 0.14 (0.09 to 0.26) | 0.03 (0.02 to 0.11) | 0.09 (0.07 to 0.10) | 0.07 (0.06 to 0.08) |
+| Map | 800 x 600 | grows | 0.35 (0.30 to 0.68) | 0.03 (0.01 to 0.09) | 0.17 (0.15 to 0.24) | 0.09 (0.08 to 0.10) |
+| Map | 800 x 600 | turns | 0.43 (0.34 to 0.73) | 0.02 (0.01 to 0.08) | 0.38 (0.36 to 0.48) | 0.12 (0.11 to 0.13) |
+| Map | everything | moves by whole pixels | 0.45 (0.37 to 0.75) | 0.02 (0.01 to 0.07) | 0.29 (0.27 to 0.31) | 0.28 (0.26 to 0.33) |
+| Map | everything | moves | 0.72 (0.41 to 1.47) | 0.04 (0.03 to 0.10) | 0.53 (0.47 to 0.58) | 0.28 (0.26 to 0.32) |
+| Map | everything | grows | 1.27 (1.08 to 3.82) | 0.03 (0.02 to 0.09) | 0.53 (0.47 to 0.63) | 0.20 (0.18 to 0.24) |
+| Map | everything | turns | 2.05 (1.58 to 2.89) | 0.03 (0.01 to 0.24) | 2.04 (1.97 to 2.12) | 0.63 (0.56 to 0.69) |
+| Page | 800 x 600 | moves by whole pixels | 0.04 (0.03 to 0.11) | 0.02 (0.01 to 0.08) | 0.07 (0.07 to 0.12) | 0.08 (0.07 to 0.11) |
+| Page | 800 x 600 | moves | 0.17 (0.06 to 0.35) | 0.03 (0.02 to 0.58) | 0.11 (0.07 to 0.12) | 0.08 (0.07 to 0.08) |
+| Page | 800 x 600 | grows | 0.36 (0.24 to 1.06) | 0.03 (0.03 to 0.06) | 0.13 (0.12 to 0.32) | 0.08 (0.08 to 0.09) |
+| Page | 800 x 600 | turns | 1.08 (0.87 to 1.40) | 0.03 (0.02 to 0.31) | 0.61 (0.54 to 0.69) | 0.11 (0.11 to 0.14) |
+| Page | everything | moves by whole pixels | 0.12 (0.11 to 0.20) | 0.03 (0.02 to 0.09) | 0.11 (0.11 to 0.15) | 0.28 (0.26 to 0.32) |
+| Page | everything | moves | 1.03 (0.45 to 1.87) | 0.03 (0.01 to 0.11) | 0.12 (0.10 to 0.14) | 0.28 (0.26 to 0.31) |
+| Page | everything | grows | 1.44 (0.96 to 2.37) | 0.03 (0.01 to 0.06) | 0.16 (0.14 to 1.50) | 0.20 (0.18 to 0.23) |
+| Page | everything | turns | 10.30 (7.79 to 13.83) | 0.03 (0.01 to 1.22) | 8.17 (6.76 to 8.87) | 0.65 (0.59 to 0.74) |
+
+| Scene | Part | GPU, first frame of an image | GPU, the picture that does not move |
+|---|---|--:|--:|
+| Dashboard | 800 x 600 | 0.14 (0.13 to 0.19) | 0.08 (0.08 to 0.08) |
+| Dashboard | everything | 0.84 (0.82 to 1.31) | 0.14 (0.14 to 0.16) |
+| Icons | 800 x 600 | 0.11 (0.10 to 0.18) | 0.05 (0.05 to 0.06) |
+| Icons | everything | 0.88 (0.87 to 1.29) | 0.09 (0.09 to 0.10) |
+| Map | 800 x 600 | 0.13 (0.12 to 0.24) | 0.07 (0.07 to 0.09) |
+| Map | everything | 1.09 (1.08 to 1.59) | 0.31 (0.31 to 0.32) |
+| Page | 800 x 600 | 0.11 (0.10 to 0.20) | 0.06 (0.06 to 0.07) |
+| Page | everything | 0.78 (0.77 to 1.00) | 0.08 (0.08 to 0.09) |
