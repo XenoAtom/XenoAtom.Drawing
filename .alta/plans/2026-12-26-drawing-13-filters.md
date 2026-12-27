@@ -1,6 +1,6 @@
 ---
 title: "Drawing 13: filters and backdrops of the web"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: A graph of filters with a color space for each step, all functions of CSS and all primitives of SVG, and a backdrop that is one group with its element. With a GPU and without.
 ---
@@ -121,6 +121,7 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
   - A picture in a filter shows all that one in the layer shows, also planes, and images that change while the picture stays. It keeps its own edges in a scope with sharp ones.
   - With pictures, and with the planes, canvases and sharp edges that they can have, the five scenes need between 0.003 % less and 0.012 % more instructions, and no picture of the Gallery changes.
   - The noise is the one of browsers. They keep the long directions of its table, which the current text of the specification leaves out.
+  - The bias of a convolution is the one of browsers too. They do not multiply it by the alpha, as the formula of the specification does.
   - On an Apple M4 Pro, 16 layers of 3072 × 2048 pixels with a table of 32 × 32 took 2.06 s, and 5.9 s without a GPU. With 8 × 8 they took 157 ms and 525 ms. So a pass with more than 64 factors counts its reads for `LayerPixels`: its pixels, times the factors divided by 64. With a GPU, a frame then has three such layers, by these numbers about 0.4 s. Without one it has 15, by these numbers about 5.5 s, and 250 with a table of 8 × 8, about 8 s.
 - [x] All of it without a GPU, with threads and `Vector128`.
   - Random graphs of all steps give the same pixels with 1, 2, 5 and 16 threads, and the CI runs all tests without AVX2 and without SIMD.

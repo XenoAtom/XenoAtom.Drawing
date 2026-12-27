@@ -67,7 +67,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [ ] 10. [Ready to use](2026-12-25-drawing-10-ready.md): partial redraws, comparison with Skia, samples, documentation.
 - [x] 11. [Contracts](2026-12-26-drawing-11-contracts.md): what must be right before the first packages.
 - [ ] 12. [Pages](2026-12-26-drawing-12-pages.md): pictures that become pixels with a size and a matrix of their own.
-- [ ] 13. [Filters](2026-12-26-drawing-13-filters.md): graphs of filters, and backdrops as part of a layer.
+- [x] 13. [Filters](2026-12-26-drawing-13-filters.md): graphs of filters, and backdrops as part of a layer.
 - [ ] 14. [Shapes and paints](2026-12-26-drawing-14-shapes.md) of CSS and SVG.
 - [ ] 15. [Text for a web engine](2026-12-26-drawing-15-web-text.md): the parts below `TextLayout`, web fonts, vertical text.
 - [ ] 16. [Images of the web](2026-12-26-drawing-16-web-images.md): files in parts, animations, more formats, video.
