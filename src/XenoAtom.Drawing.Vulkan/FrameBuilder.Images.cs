@@ -21,6 +21,7 @@ internal sealed partial class FrameBuilder
     public FrameSlots Slots = new();
 
     private int _clipOfImage;
+    private double? _headroom;
 
     // A partly valid slot can be missing altogether. Choose its window or its valid pixels before adding the shape.
     private LargeImageDraw _slotWindow;
@@ -188,7 +189,22 @@ internal sealed partial class FrameBuilder
             return false;
         }
         var image = GetDrawable(source);
-        if (_images.IsPrepared(image is VideoFrame frame ? frame.Video : image, isWhole: command.Kind != PictureCommandKind.Image))
+        var isWhole = command.Kind != PictureCommandKind.Image;
+        if (image is GainMapImage gainMap)
+        {
+            var weight = GetGainMapWeight(gainMap);
+            if (weight != 0.0)
+            {
+                if (_images.IsGainMapPrepared(gainMap, weight, isWhole))
+                {
+                    return false;
+                }
+                AddLimit(RenderLimitKinds.Memory);
+                return true;
+            }
+            image = gainMap.Base;
+        }
+        if (_images.IsPrepared(image is VideoFrame frame ? frame.Video : image, isWhole))
         {
             return false;
         }
@@ -366,8 +382,18 @@ internal sealed partial class FrameBuilder
         TextureImage texture => _images.GetTexture(texture),
         PictureImage picture => _images.GetPicture(picture),
         VideoFrame frame => GetVideo(frame.Video),
+        GainMapImage gainMap => GetGainMap(gainMap),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
+
+    private int GetGainMap(GainMapImage source)
+    {
+        var weight = GetGainMapWeight(source);
+        return weight == 0.0 ? GetImage(source.Base) : _images.GetGainMap(source, weight);
+    }
+
+    private double GetGainMapWeight(GainMapImage source)
+        => _headroom is { } h ? GainMapFormula.GetWeight(h, source.Metadata.BaseHeadroom, source.Metadata.AlternateHeadroom) : 0.0;
 
     private int GetVideo(VideoImage video)
     {

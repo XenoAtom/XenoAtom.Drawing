@@ -83,9 +83,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="area">The pixels of the target that it draws. What touches none of them is left out.</param>
     /// <param name="background">What the target gets below the picture, or null to keep what is there.</param>
     /// <param name="skipsFirst">Whether the first shape is left out: see <see cref="PictureBackground"/>.</param>
+    /// <param name="headroom">The effective display headroom for gain maps and HDR roll-off, or null if none is set.</param>
     public void Build(
         in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default,
-        PixelArea area = default, Vector4? background = null, bool skipsFirst = false)
+        PixelArea area = default, Vector4? background = null, bool skipsFirst = false, double? headroom = null)
     {
         KeepLastFrame();
         _frame++;
@@ -105,7 +106,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
+        (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isBlended, _headroom) = (hasDepth, isEncoded, isClipped, false, false, headroom);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues, _way, _wayOfPaints, _view) = (default, default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);

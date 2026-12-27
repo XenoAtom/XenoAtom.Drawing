@@ -25,9 +25,11 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     /// <param name="slots">The table of the frame.</param>
     /// <param name="turn">The turn of the thread, see <see cref="IPictureImagePixels.HasPixels"/>.</param>
     /// <param name="canBeKept">Whether the pixels are the right ones as long as there is no change. If not, there are none in this frame yet.</param>
-    public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, long turn, bool canBeKept)
+    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
+    public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, long turn, bool canBeKept, double? headroom = null)
     {
-        var look = new Look(slots.GetInfo(image).FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted);
+        var info = slots.GetInfo(image);
+        var look = new Look(info.FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted, info.DependsOnHeadroom ? headroom : null);
         var isSame = HasPixels && canBeKept && _look == look && !CanLackLess(turn);
         (_look, _turn) = (look, turn);
         HasPixels = false; // If an exception ends the comparison, nobody knows what has changed
@@ -56,13 +58,15 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     /// <param name="image">The image, or one of several that are drawn together.</param>
     /// <param name="options">The options of the frame that shows the image.</param>
     /// <param name="transform">Moves the picture to pixels.</param>
-    public static RenderOptions GetOptions(PictureImage image, in RenderOptions options, in Matrix3x2F64 transform) => new()
+    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
+    public static RenderOptions GetOptions(PictureImage image, in RenderOptions options, in Matrix3x2F64 transform, double? headroom = null) => new()
     {
         Transform = transform,
         Background = default(Color),
         BlendSpace = image.BlendSpace ?? options.BlendSpace,
         TextWeightCorrection = options.TextWeightCorrection,
         IsSmallTextFitted = options.IsSmallTextFitted,
+        Output = headroom is { } h ? new OutputColor { Headroom = h } : default,
     };
 
     // There can be more memory now, and another thread can have more stack for what is deep. If it had its turn in between, it can also have drawn an image in
@@ -70,5 +74,5 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     private bool CanLackLess(long turn) => ((Result.OmittedBy | Result.ReducedBy) & RenderLimitKinds.Memory) != 0 || ((Result.OmittedBy & RenderLimitKinds.Nesting) != 0 && _turn != turn);
 
     // All options of the frame that change the pixels.
-    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted);
+    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted, double? Headroom);
 }

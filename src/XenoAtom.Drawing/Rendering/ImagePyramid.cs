@@ -17,18 +17,24 @@ internal sealed class ImagePyramid
 
     private readonly Lock _lock = new();
     private readonly ImagePixels[] _levels;
+    private readonly GainMapImage? _gainMap;
 
     // Of a larger image, the first levels are not used.
     private readonly int _first;
 
-    // How many of the levels have their pixels.
+    // How many of the levels have their pixels (for normal bitmaps).
     private volatile int _count = 1;
+
+    // For a gain map image, which levels have been computed for _gainMapWeight.
+    private double _gainMapWeight;
+    private uint _gainMapReadyMask;
 
     /// <summary>Creates a pyramid that only has the image itself.</summary>
     /// <param name="pixels">The image.</param>
     /// <param name="isLive">Whether its pixels can change.</param>
     public ImagePyramid(ImagePixels pixels, bool isLive)
     {
+        ImageSize = pixels.Size;
         var (width, height) = (pixels.Size.Width, pixels.Size.Height);
         while (Math.Max(width, height) >> _first > MaxSide)
         {
@@ -44,11 +50,24 @@ internal sealed class ImagePyramid
         }
     }
 
+    /// <summary>Creates a lazy per-level applied pyramid for a <see cref="GainMapImage"/>. Only requested levels are allocated and computed.</summary>
+    public ImagePyramid(GainMapImage gainMap, double weight)
+    {
+        var baseLevels = gainMap.Base.Levels;
+        _gainMap = gainMap;
+        _gainMapWeight = weight;
+        _first = baseLevels._first;
+        Size = baseLevels.Size;
+        ImageSize = baseLevels.ImageSize;
+        LevelCount = baseLevels.LevelCount;
+        _levels = new ImagePixels[_first + LevelCount];
+    }
+
     /// <summary>Gets the size of the largest level that can be drawn.</summary>
     public Size32 Size { get; }
 
     /// <summary>Gets the size of the image. It is larger than <see cref="Size"/> if a paint has no numbers for so many pixels.</summary>
-    public Size32 ImageSize => _levels[0].Size;
+    public Size32 ImageSize { get; }
 
     /// <summary>Gets the number of levels that can be drawn.</summary>
     public int LevelCount { get; }
@@ -57,10 +76,39 @@ internal sealed class ImagePyramid
     /// <param name="level">The level, from 0 for the one with <see cref="Size"/>.</param>
     public ref readonly ImagePixels GetLevel(int level) => ref _levels[_first + level];
 
+    /// <summary>Updates the weight of a gain-map pyramid, keeping existing level buffers for reuse without allocation.</summary>
+    public void SetGainMapWeight(double weight)
+    {
+        if (_gainMapWeight != weight)
+        {
+            _gainMapWeight = weight;
+            Volatile.Write(ref _gainMapReadyMask, 0u);
+        }
+    }
+
+    /// <summary>Makes a range of levels if they are not there yet. For a gain map, only the levels in the range are computed.</summary>
+    public void Prepare(int firstLevel, int lastLevel)
+    {
+        if (_gainMap is null)
+        {
+            Prepare(lastLevel);
+            return;
+        }
+        for (var level = firstLevel; level <= lastLevel; level++)
+        {
+            PrepareGainMapLevel(level);
+        }
+    }
+
     /// <summary>Makes a level, and the ones before it, if they are not there yet.</summary>
     /// <param name="level">The level, from 0 for the one with <see cref="Size"/>.</param>
     public void Prepare(int level)
     {
+        if (_gainMap is not null)
+        {
+            PrepareGainMapLevel(level);
+            return;
+        }
         level += _first;
         if (level < _count)
         {
@@ -74,6 +122,39 @@ internal sealed class ImagePyramid
                 _levels[i] = ImageShrinker.Halve(last.Bytes, last.Size, last.Format, last.Alpha, _levels[i].Bytes);
                 _count = i + 1; // From here on, other threads read it
             }
+        }
+    }
+
+    private void PrepareGainMapLevel(int level)
+    {
+        var actual = level + _first;
+        var bit = 1u << actual;
+        if ((Volatile.Read(ref _gainMapReadyMask) & bit) != 0)
+        {
+            return;
+        }
+        lock (_lock)
+        {
+            if ((_gainMapReadyMask & bit) != 0)
+            {
+                return;
+            }
+            var gainMap = _gainMap!;
+            var baseLevels = gainMap.Base.Levels;
+            baseLevels.Prepare(level);
+            ref readonly var baseLevel = ref baseLevels.GetLevel(level);
+            var mapLevelIndex = GainMapFormula.GetMapLevel(baseLevel.Size, gainMap.GainMap.Size);
+            var rawMap = gainMap.RawGainMapLevels;
+            rawMap.Prepare(mapLevelIndex);
+            ref readonly var mapLevel = ref rawMap.GetLevel(mapLevelIndex);
+
+            var length = checked(baseLevel.Size.Width * baseLevel.Size.Height * 8);
+            var existing = _levels[actual].Bytes;
+            var bytes = existing is not null && existing.Length >= length ? existing : GC.AllocateUninitializedArray<byte>(length);
+            GainMapKernels.ApplyLevel(baseLevel, mapLevel, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
+            var alpha = gainMap.Base.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
+            _levels[actual] = new(bytes, baseLevel.Size, BitmapFormat.RgbaF16Linear, alpha);
+            Volatile.Write(ref _gainMapReadyMask, _gainMapReadyMask | bit);
         }
     }
 

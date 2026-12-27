@@ -65,6 +65,105 @@ internal static class GainMapFormula
         return alternateHeadroom < baseHeadroom ? -raw : raw;
     }
 
+    /// <summary>
+    /// Gets the effective display headroom for a resolved output curve, or <c>null</c> when no headroom was specified.
+    /// An sRGB target caps headroom at 1; an HLG target caps headroom at <see cref="ToneCurve.HlgPeak"/>.
+    /// </summary>
+    public static double? GetTargetHeadroom(double? headroom, OutputCurve resolvedCurve)
+        => headroom is not { } h ? null : resolvedCurve switch
+        {
+            OutputCurve.Srgb => 1.0,
+            OutputCurve.Hlg => Math.Min(h, ToneCurve.HlgPeak),
+            _ => h,
+        };
+
+    /// <summary>
+    /// Selects the non-sRGB mip level of the gain map for a base level of size <paramref name="baseLevelSize"/>.
+    /// A smaller map waits at level 0 until the base level shrinks below its dimensions, while a larger map is halved
+    /// so the chosen map level is never larger than <paramref name="baseLevelSize"/> (except at 1).
+    /// </summary>
+    public static int GetMapLevel(Size32 baseLevelSize, Size32 mapSize, bool hasPartialPixels = false)
+    {
+        var mapLevel = 0;
+        var mw = mapSize.Width;
+        var mh = mapSize.Height;
+        while ((mw > baseLevelSize.Width || mh > baseLevelSize.Height) && (mw > 1 || mh > 1))
+        {
+            mw = hasPartialPixels ? (int)(((long)mw + 1) / 2) : Math.Max(1, mw / 2);
+            mh = hasPartialPixels ? (int)(((long)mh + 1) / 2) : Math.Max(1, mh / 2);
+            mapLevel++;
+        }
+        return mapLevel;
+    }
+
+    /// <summary>
+    /// Computes the exact range of global map pixels touched when evaluating <paramref name="basePixels"/> in a base level
+    /// of whole size <paramref name="baseFullSize"/> against a map level of whole size <paramref name="mapFullSize"/>.
+    /// </summary>
+    public static Rect32 GetMapWindowBounds(Rect32 basePixels, Size32 baseFullSize, Size32 mapFullSize)
+    {
+        var (minX, maxX) = GetRange(basePixels.Left, basePixels.Right - 1, baseFullSize.Width, mapFullSize.Width);
+        var (minY, maxY) = GetRange(basePixels.Top, basePixels.Bottom - 1, baseFullSize.Height, mapFullSize.Height);
+        return new(minX, minY, maxX + 1, maxY + 1);
+
+        static (int Min, int Max) GetRange(int firstBase, int lastBase, int baseFull, int mapFull)
+        {
+            var mFirst = ((firstBase + 0.5f) * mapFull) / baseFull - 0.5f;
+            var mLast = ((lastBase + 0.5f) * mapFull) / baseFull - 0.5f;
+            var min = Math.Clamp((int)MathF.Floor(mFirst), 0, mapFull - 1);
+            var max = Math.Clamp((int)MathF.Floor(mLast) + 1, min, mapFull - 1);
+            return (min, max);
+        }
+    }
+
+    /// <summary>
+    /// Computes the conversion matrices from the base bitmap's linear primaries to the gain application primaries,
+    /// and from the gain application primaries to extended linear sRGB.
+    /// </summary>
+    public static void GetMatrices(
+        ColorPrimaries primaries,
+        BitmapFormat baseFormat,
+        out ColorSpaceMatrix baseToGain,
+        out bool hasBaseToGain,
+        out ColorSpaceMatrix gainToSrgb,
+        out bool hasGainToSrgb)
+    {
+        var basePrimaries = baseFormat == BitmapFormat.Rgba8DisplayP3 ? ColorPrimaries.DisplayP3 : ColorPrimaries.Srgb;
+        var gainPrimaries = ResolvePrimaries(primaries, baseFormat);
+        var identity = new ColorSpaceMatrix(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1));
+
+        if (basePrimaries == gainPrimaries)
+        {
+            baseToGain = identity;
+            hasBaseToGain = false;
+        }
+        else
+        {
+            hasBaseToGain = true;
+            baseToGain = (basePrimaries, gainPrimaries) switch
+            {
+                (ColorPrimaries.Srgb, ColorPrimaries.DisplayP3) => ColorSpaceMatrix.SrgbToDisplayP3,
+                (ColorPrimaries.Srgb, ColorPrimaries.Rec2020) => ColorSpaceMatrix.SrgbToRec2020,
+                (ColorPrimaries.DisplayP3, ColorPrimaries.Srgb) => ColorSpaceMatrix.DisplayP3ToSrgb,
+                (ColorPrimaries.DisplayP3, ColorPrimaries.Rec2020) => ColorSpaceMatrix.SrgbToRec2020 * ColorSpaceMatrix.DisplayP3ToSrgb,
+                _ => identity,
+            };
+        }
+
+        if (gainPrimaries == ColorPrimaries.Srgb)
+        {
+            gainToSrgb = identity;
+            hasGainToSrgb = false;
+        }
+        else
+        {
+            hasGainToSrgb = true;
+            gainToSrgb = gainPrimaries == ColorPrimaries.DisplayP3
+                ? ColorSpaceMatrix.DisplayP3ToSrgb
+                : ColorSpaceMatrix.Rec2020ToSrgb;
+        }
+    }
+
     /// <summary>Resolves <see cref="ColorPrimaries.Automatic"/> against the format of the base bitmap.</summary>
     public static ColorPrimaries ResolvePrimaries(ColorPrimaries primaries, BitmapFormat baseFormat)
         => primaries == ColorPrimaries.Automatic

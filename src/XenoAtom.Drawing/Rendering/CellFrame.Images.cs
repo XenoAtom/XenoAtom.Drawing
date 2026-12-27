@@ -148,7 +148,7 @@ internal sealed partial class CellFrame
                 ref var part = ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
                 part.Texture = (uint)image;
                 var levels = _images[image];
-                levels.Prepare((int)part.Level + (part.NextShare > 0 ? 1 : 0));
+                levels.Prepare((int)part.Level, (int)part.Level + (part.NextShare > 0 ? 1 : 0));
                 if (levels.Size != levels.ImageSize && part.EnlargesCopy(levels.Size, levels.ImageSize))
                 {
                     _reducedBy |= RenderLimitKinds.ImageSize;
@@ -179,7 +179,21 @@ internal sealed partial class CellFrame
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         SurfacePixels { Image: WritableBitmap bitmap } => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         PictureImage image => (_shared.Images.Get(image), image.PixelSize, image.Colors),
+        GainMapImage gainMap => GetGainMapLevels(gainMap),
         { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
+
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetGainMapLevels(GainMapImage gainMap)
+    {
+        if (_options.Headroom is { } headroom)
+        {
+            var weight = GainMapFormula.GetWeight(headroom, gainMap.Metadata.BaseHeadroom, gainMap.Metadata.AlternateHeadroom);
+            if (weight != 0.0)
+            {
+                return (_shared.Images.Get(gainMap, weight), gainMap.Base.Size, ImageColors.Extended);
+            }
+        }
+        return (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors);
+    }
 }

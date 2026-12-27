@@ -17,7 +17,8 @@ internal readonly record struct ImageWindowLimits(int MaxTextureSize, long Budge
 /// <param name="colors">Which numbers its pixels can have.</param>
 /// <param name="isFloat">Whether they need 16 bits for each number.</param>
 /// <param name="smallLevel">The level of the small copy.</param>
-internal sealed class LargeImage(ImageSource source, ImageColors colors, bool isFloat, int smallLevel)
+/// <param name="key">An optional unique cache key for applied gain map entries; 0 uses <see cref="ImageSource.Id"/>.</param>
+internal sealed class LargeImage(ImageSource source, ImageColors colors, bool isFloat, int smallLevel, long key = 0)
 {
     // The least size of a window, in pixels of its level: small parts that are near each other share one.
     private const int MinSize = 1024;
@@ -25,11 +26,20 @@ internal sealed class LargeImage(ImageSource source, ImageColors colors, bool is
     /// <summary>Gets the image. This does not keep it alive.</summary>
     public WeakReference<ImageSource> Source { get; } = new(source);
 
+    /// <summary>Gets the unique cache key for this large image (used for small copies and whole images).</summary>
+    public long Key { get; } = key != 0 ? key : source.Id;
+
     /// <summary>Gets its size.</summary>
     public Size32 Size { get; } = source.Size;
 
     /// <summary>Gets whether its pixels can change.</summary>
-    public bool IsLive { get; } = source is WritableBitmap;
+    public bool IsLive { get; } = source is WritableBitmap or GainMapImage;
+
+    /// <summary>Gets whether this large image represents an applied <see cref="GainMapImage"/>.</summary>
+    public bool IsGainMap { get; } = source is GainMapImage;
+
+    /// <summary>For a gain map image, the signed weight currently assigned to this large image.</summary>
+    public double GainMapWeight;
 
     /// <summary>Gets which numbers its pixels can have.</summary>
     public ImageColors Colors { get; } = colors;

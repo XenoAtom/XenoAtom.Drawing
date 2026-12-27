@@ -148,6 +148,9 @@ public sealed partial class Bitmap : ImageSource
     /// <summary>Gets the bytes of all rows, the top one first.</summary>
     public ReadOnlySpan<byte> Pixels => _pixels;
 
+    /// <summary>Gets the backing byte array for internal non-copying readers (such as raw gain map pyramids).</summary>
+    internal byte[] RawPixels => _pixels;
+
     /// <summary>Gets the bytes of a row.</summary>
     /// <param name="y">The number of the row. The top one is 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">There is no such row.</exception>

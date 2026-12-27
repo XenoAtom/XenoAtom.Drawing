@@ -82,15 +82,16 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <param name="options">How to draw it.</param>
     /// <param name="extent">How much of the target is drawn.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
+    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Begin(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
+    public void Begin(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, double? headroom = null)
     {
         BeginPicture();
         Surfaces.Begin(extent);
         Paintings.BeginFrame();
         Pieces.BeginFrame(extent);
-        Images.Update(content, view, area, options, extent, slots);
+        Images.Update(content, view, area, options, extent, slots, headroom);
     }
 
     /// <summary>Gives the frame, or a picture image that is drawn before it, all of its limits.</summary>

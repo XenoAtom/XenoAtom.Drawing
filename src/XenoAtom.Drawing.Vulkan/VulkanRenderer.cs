@@ -469,14 +469,14 @@ public sealed partial class VulkanRenderer : IDisposable
         PlaneDraws = 0;
         if (content.HasLiveImages)
         {
-            DrawPictures(commands, framebuffer, content, view, areaToDraw, options);
+            DrawPictures(commands, framebuffer, content, view, areaToDraw, options, plan.EffectiveHeadroom);
         }
         var planeTargetId = 0;
         var maxLayerPixels = -1L;
         if ((content.Effects & PictureEffects.HasPlanes) != 0)
         {
             var pixelsLeft = LayerPlan.GetMaxPixels(view.Size);
-            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, ref pixelsLeft);
+            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, plan.EffectiveHeadroom, ref pixelsLeft);
             maxLayerPixels = pixelsLeft;
         }
 
@@ -650,7 +650,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst);
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, plan.EffectiveHeadroom);
             }
             catch
             {

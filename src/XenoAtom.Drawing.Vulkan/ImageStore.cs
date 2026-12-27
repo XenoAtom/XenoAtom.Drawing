@@ -34,11 +34,12 @@ namespace XenoAtom.Drawing.Vulkan;
 /// </remarks>
 /// <param name="device">The device.</param>
 /// <param name="maxLength">The most bytes that are written together.</param>
-internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWriter.DefaultMaxLength) : IDisposable
+internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = ImageWriter.DefaultMaxLength) : IDisposable
 {
     private readonly GraphicsDevice _device = device;
     private readonly ImageWriter _writer = new(device, maxLength);
     private VideoWriter? _videoWriter; // Most programs have no video
+    private GainMapWriter? _gainMapWriter; // Most programs have no gain map
 
     /// <summary>
     /// Gets or sets what is called with each new texture before an image is written. A test fills it with numbers that no draw may read.
@@ -106,7 +107,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         cache.OnUploaded();
         foreach (var index in cache.LiveImages)
         {
-            if (cache[index] is { State: null, Large: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
+            if (cache[index] is { State: null, Large: null, Page: { IsGainMap: true } gainMapPage } && cache.IsFirstUpdate(gainMapPage))
+            {
+                UpdateGainMap(cache, index);
+            }
+            else if (cache[index] is { State: null, Large: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
             {
                 Update(cache, index);
             }
@@ -224,6 +229,8 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
             page.Textures.Clear();
             page.Texture = null;
+            page.RawMap?.Dispose();
+            page.RawMap = null;
             page.View?.Dispose();
             page.View = null;
         }
@@ -233,6 +240,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     /// <inheritdoc />
     public void Dispose()
     {
+        _gainMapWriter?.Dispose();
         _videoWriter?.Dispose();
         _writer.Dispose();
     }
@@ -440,6 +448,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         if (source is Bitmap bitmap)
         {
             WritePages(cache, image, bitmap.Pixels, bitmap.Format, bitmap.Alpha, default);
+            return;
+        }
+        if (source is GainMapImage gainMap)
+        {
+            UpdateLargeGainMap(cache, image, gainMap);
             return;
         }
         var live = (WritableBitmap)source;

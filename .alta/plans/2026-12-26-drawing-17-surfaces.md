@@ -141,4 +141,16 @@ Steps here:
 
 On the two wide-gamut charts with `use_base_colour_space = false`, our decoder applies the gain in the secondary JPEG's Display P3 or Rec. 2020 primaries per ISO/IEC 21496-1 (yielding extended linear sRGB values down to -0.22 and -0.67 on cyan), whereas macOS ImageIO applies the gain in the base sRGB primaries.
 
+- **Smaller levels ("halve both, then apply" vs "apply at level 0, then halve in linear light", PQ error at $H = 4$, 1 px star at $H = 8$):** a smaller map waits at level 0 until the base level shrinks below the map's size (`GetMapLevel`), so its pixels are not blurred before the base reaches the same resolution.
+
+| Image | Level | Mean PQ | Max PQ | > 5 % PQ |
+| :--- | :---: | ---: | ---: | ---: |
+| Phone photo 1 (4080 × 3072, 1/4 map) | 1 / 2 / 3 | 0.0000 / 0.0002 / 0.0002 | 0.0143 / 0.0561 / 0.0502 | 0.00 / 0.00 / 0.00 % |
+| Phone photo 2 (4080 × 3072, 1/4 map) | 1 / 2 / 3 | 0.0000 / 0.0002 / 0.0002 | 0.0105 / 0.0422 / 0.0492 | 0.00 / 0.00 / 0.00 % |
+| Camera photo 1 (2400 × 3000, full map) | 1 / 2 / 3 | 0.0007 / 0.0020 / 0.0037 | 0.2271 / 0.2070 / 0.1866 | 0.09 / 0.32 / 0.57 % |
+| Camera photo 2 (3000 × 2098, full map) | 1 / 2 / 3 | 0.0001 / 0.0003 / 0.0005 | 0.1048 / 0.0974 / 0.0951 | 0.01 / 0.01 / 0.02 % |
+| High-headroom photo (512 × 768, full map) | 1 / 2 / 3 | 0.0001 / 0.0002 / 0.0003 | 0.0197 / 0.0300 / 0.0392 | 0.00 / 0.00 / 0.00 % |
+| HDR photo (550 × 367, full map) | 1 / 2 / 3 | 0.0015 / 0.0027 / 0.0042 | 0.0635 / 0.0618 / 0.0695 | 0.03 / 0.10 / 0.42 % |
+| Synthetic 1 px bright star (0.01 vs 1, $H = 8$) | 1 / 2 / 3 | 0.0099 / 0.0423 / 0.1312 | 0.1583 / 0.1691 / 0.1312 | 6.25 / 25.00 / 100.00 % |
+
 HDR cannot be tested in the CI beyond its numbers. The real screens are looked at by hand.

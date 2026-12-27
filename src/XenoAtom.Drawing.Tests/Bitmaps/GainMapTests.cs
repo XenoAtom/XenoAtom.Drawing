@@ -506,8 +506,9 @@ public sealed class GainMapTests
         var png = CreateSolidRgba8(4, 4, 255, 0, 0, 255).Encode(PngEncodeOptions.Default);
         Assert.AreEqual(BitmapDecodeError.Unsupported, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(png)).Error);
 
-        // 8. In-memory Decode enforces MaxMemory on file length, matching Load(Stream)
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(validFile, new BitmapDecodeOptions { MaxMemory = 128 })).Error);
+        // 8. Stream Load enforces MaxMemory on file length via FileContent (Decode only checks decoded pixels, like Bitmap.Decode)
+        using var limitedStream = new MemoryStream(validFile);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Load(limitedStream, new BitmapDecodeOptions { MaxMemory = 128 })).Error);
 
         // 9. Mid-scan damaged 3-channel gain map with AllowIncomplete=true throws BitmapDecodeException (never ArgumentException)
         var rgbMap32 = EncodeSolidJpeg(32, 32, 200, 100, 50);
@@ -1228,6 +1229,84 @@ public sealed class GainMapTests
         var pixels = new byte[width * height];
         pixels.AsSpan().Fill(v);
         return new Bitmap(new Size32(width, height), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, pixels);
+    }
+
+    [TestMethod]
+    [DataRow(100, 100, 200, 200)] // map larger than base (2x)
+    [DataRow(100, 100, 150, 150)] // map larger than base (1.5x)
+    [DataRow(100, 100, 100, 100)] // same size
+    [DataRow(4080, 3072, 2040, 1536)] // 1/2 map
+    [DataRow(4080, 3072, 1020, 768)] // 1/4 map
+    [DataRow(120, 90, 40, 30)] // 1/3 map
+    [DataRow(99, 77, 33, 25)] // 1/3 odd map
+    [DataRow(13, 7, 5, 3)] // small odd base and odd map
+    [DataRow(13, 7, 29, 17)] // odd map larger than odd base
+    [DataRow(100, 10, 50, 50)] // asymmetric aspect ratio
+    public void GetMapLevel_SelectsValidLevelNeverLargerThanBase(int baseW, int baseH, int mapW, int mapH)
+    {
+        var mapSize = new Size32(mapW, mapH);
+        foreach (var hasPartialPixels in new[] { false, true })
+        {
+            var maxMapLevels = hasPartialPixels
+                ? GetPartialLevelCount(mapSize)
+                : ImageLevels.GetCount(mapSize, isShared: false);
+
+            var bw = baseW;
+            var bh = baseH;
+            var baseLevel = 0;
+            while (true)
+            {
+                var baseLevelSize = new Size32(bw, bh);
+                var mapLevel = GainMapFormula.GetMapLevel(baseLevelSize, mapSize, hasPartialPixels);
+                Assert.IsGreaterThanOrEqualTo(0, mapLevel);
+                Assert.IsLessThan(maxMapLevels, mapLevel, $"base=({baseW}x{baseH}) L{baseLevel} ({bw}x{bh}) map=({mapW}x{mapH}) partial={hasPartialPixels}");
+
+                var chosen = GetLevelSize(mapSize, mapLevel, hasPartialPixels);
+                Assert.IsLessThanOrEqualTo(Math.Max(1, bw), chosen.Width, $"Width exceeds base at L{baseLevel}: chosen={chosen} vs base={baseLevelSize}");
+                Assert.IsLessThanOrEqualTo(Math.Max(1, bh), chosen.Height, $"Height exceeds base at L{baseLevel}: chosen={chosen} vs base={baseLevelSize}");
+
+                // Must not over-shrink: if mapLevel > 0, the previous level had at least one side larger than baseLevelSize.
+                if (mapLevel > 0)
+                {
+                    var prev = GetLevelSize(mapSize, mapLevel - 1, hasPartialPixels);
+                    Assert.IsTrue(prev.Width > bw || prev.Height > bh,
+                        $"Over-shrank map at L{baseLevel}: prev={prev} already fits base={baseLevelSize}");
+                }
+
+                if (bw == 1 && bh == 1)
+                {
+                    Assert.AreEqual(new Size32(1, 1), chosen);
+                    break;
+                }
+                bw = hasPartialPixels ? (int)(((long)bw + 1) / 2) : Math.Max(1, bw / 2);
+                bh = hasPartialPixels ? (int)(((long)bh + 1) / 2) : Math.Max(1, bh / 2);
+                baseLevel++;
+            }
+        }
+
+        static Size32 GetLevelSize(Size32 size, int level, bool partial)
+        {
+            var (w, h) = (size.Width, size.Height);
+            for (var i = 0; i < level; i++)
+            {
+                w = partial ? (int)(((long)w + 1) / 2) : Math.Max(1, w / 2);
+                h = partial ? (int)(((long)h + 1) / 2) : Math.Max(1, h / 2);
+            }
+            return new(w, h);
+        }
+
+        static int GetPartialLevelCount(Size32 size)
+        {
+            var (w, h) = (size.Width, size.Height);
+            var count = 1;
+            while (w > 1 || h > 1)
+            {
+                w = (int)(((long)w + 1) / 2);
+                h = (int)(((long)h + 1) / 2);
+                count++;
+            }
+            return count;
+        }
     }
 
     private sealed class ChunkedStream(byte[] data, int chunkSize) : Stream
