@@ -464,6 +464,10 @@ internal sealed class FilterPlan
     /// <returns>Whether something can be seen.</returns>
     public bool TryBuildBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, Rect32 area, Rect32 drawn, Rect32 visible, (int X, int Y) halvings, in Matrix3x2F64 matrix, in FilterLimits limits, bool isEncoded, bool isClipped)
     {
+        // Without a result there are no passes either: the ones of the last graph have other pictures.
+        Clear();
+        (_isClipped, _isBackdrop, _isTurned) = (isClipped, true, false);
+
         // A pixel of what shows the result can be partly in the area.
         var shown = GetArea(area, halvings.X, halvings.Y);
         visible = Rect32.Intersect(visible, new(shown.Left << halvings.X, shown.Top << halvings.Y, shown.Right << halvings.X, shown.Bottom << halvings.Y));
@@ -471,12 +475,10 @@ internal sealed class FilterPlan
         {
             return false;
         }
-        (_isClipped, _isBackdrop, _isTurned) = (isClipped, true, false);
         var needsAll = NeedsAll(graph, PictureEffects.None, isBackdrop: true);
         Halvings = GetHalvings(graph, numbers, matrix, area, needsAll, isArea: true, limits, out var reach);
         SetContentView(reach);
         _area = GetArea(area, Halvings, Halvings);
-        Clear();
 
         // What is in the target has its pixels. They are only halved after that.
         var pass = AddPass(new() { Step = new() { Kind = FilterStepKind.Content, HalvingsX = -Halvings, HalvingsY = -Halvings } }, s_everywhere);

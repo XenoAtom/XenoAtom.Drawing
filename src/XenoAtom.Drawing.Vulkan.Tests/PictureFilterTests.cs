@@ -375,6 +375,27 @@ public sealed class PictureFilterTests
         Backdrop,
     }
 
+    /// <summary>The area of a backdrop can be beside the target. Then it has no steps, and the ones of the filter are of no use for it.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ABackdropThatNobodySees_ChangesNothing(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var (first, second) = (CreateScene(1), CreateScene(2));
+        var options = new LayerOptions { Filter = new MergeFilter(new OffsetFilter(new(0, 0)), new PictureFilter(first)) };
+        var expected = Draw(options);
+        Check(expected, Draw(options with { BackdropFilter = new PictureFilter(second), BackdropArea = new RectF64(160, 0, 180, 20) }), "Beside the target");
+        Assert.IsTrue(painter.Result.IsComplete, $"{painter.Result}");
+
+        Vector4[] Draw(LayerOptions options) => painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(options);
+            recorder.FillRect(new(10, 10, 60, 50), Colors.Gold);
+        }, new RenderOptions { Background = Colors.SeaGreen });
+    }
+
     /// <summary>What the picture has can be beside all pixels that are needed of it. Then it is as transparent as a fill without a color.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
