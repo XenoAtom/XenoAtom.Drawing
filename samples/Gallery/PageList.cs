@@ -39,6 +39,7 @@ internal static class PageList
         ("masks", static () => new MasksPage()),
         ("shadows", static () => new ShadowsPage()),
         ("effects", static () => new EffectsPage()),
+        ("filters", static () => new FiltersPage()),
         ("backdrops", static () => new BackdropsPage()),
         ("text", static () => new TextPage()),
         ("text-layout", static () => new TextLayoutPage()),
