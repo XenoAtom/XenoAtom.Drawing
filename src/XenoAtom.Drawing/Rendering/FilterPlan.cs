@@ -142,6 +142,9 @@ internal struct FilterPass
     /// <summary>This area: the one of a backdrop, or the region of a step.</summary>
     internal Rect32 TileArea;
 
+    /// <summary>How far the area, what the program reads and all of its places are moved to be beside the pixels of the pass.</summary>
+    public Size32 WayOfTile;
+
     /// <summary>Whether it turns the picture that it reads. Only the last pass can do this.</summary>
     internal bool IsTurned;
 
@@ -256,6 +259,9 @@ internal sealed class FilterPlan
     private UnsafeList<Value> _values = new();
     private bool _isClipped;
 
+    // For each step, a pixel near all that can be seen of it in a complete frame.
+    private UnsafeList<Point32> _origins = new();
+
     // Whether the first pass is what lies below a layer. It is there already, and nothing is transparent around it. The passes up to the last one below only halve it.
     private bool _isBackdrop;
     private int _lastBelow = -1;
@@ -285,7 +291,7 @@ internal sealed class FilterPlan
 
     /// <summary>Gets the bytes of the lists in this plan.</summary>
     public long ListSize => (long)Unsafe.SizeOf<FilterPass>() * _passes.Count + (long)Unsafe.SizeOf<Operation>() * _operations.Count
-        + (long)Unsafe.SizeOf<GpuGradientStop>() * _program.Count + (long)Unsafe.SizeOf<Value>() * _values.Count;
+        + (long)Unsafe.SizeOf<GpuGradientStop>() * _program.Count + (long)Unsafe.SizeOf<Value>() * _values.Count + (long)Unsafe.SizeOf<Point32>() * _origins.Count;
 
     /// <summary>Gets the index of the pass that has the result.</summary>
     public int Result { get; private set; }
@@ -299,8 +305,8 @@ internal sealed class FilterPlan
     /// <summary>Gets what moves the layer to the pixels in which its content is drawn, without the halvings. If the filter is upright, but the layer is not, these are not the ones of the target.</summary>
     public Matrix3x2F64 ContentMatrix { get; private set; }
 
-    /// <summary>Gets how many pixels of the content can be visible in a complete frame, with the halvings.</summary>
-    public Size32 ContentView { get; private set; }
+    /// <summary>Gets what can be visible of the content in a complete frame, with the halvings.</summary>
+    public FilterView ContentView { get; private set; }
 
     /// <summary>Gets whether a step mixes pixels that are beside each other, so that a hard edge becomes a slow change.</summary>
     public bool HasBlur { get; private set; }
@@ -339,9 +345,8 @@ internal sealed class FilterPlan
             (_isTurned, ContentMatrix) = (true, upright);
         }
         var needsAll = NeedsAll(graph, effects);
-        Halvings = GetHalvings(graph, numbers, ContentMatrix, RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix), s_farthest), needsAll, isArea: false, limits, out var margin);
-        var view = GetView(limits.View, Halvings);
-        ContentView = new(GetLength(view.Width + margin.Size.Width), GetLength(view.Height + margin.Size.Height));
+        Halvings = GetHalvings(graph, numbers, ContentMatrix, RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix), s_farthest), needsAll, isArea: false, limits, out var reach);
+        ContentView = new(new(GetLength(reach.ContentView.Width), GetLength(reach.ContentView.Height)), RoundOut(reach.ContentPixels));
         var content = RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings))), Scale(s_farthest, Halvings));
         _end = !_isTurned || graph.GetBounds(bounds, s_endless, numbers).IsFinite ? s_everywhere : Inflate(RoundOut(content), new(RoomOfTurn, RoomOfTurn));
         content = effects.GetPixels(content);
@@ -356,8 +361,9 @@ internal sealed class FilterPlan
         ref var first = ref _passes.UnsafeGetRefAt(0);
         if (needsAll && !first.Needed.IsEmpty)
         {
+            // Beside pixels that are read wherever the visible ones are, nobody knows here what a backdrop needs. So each part of a frame has the same ones.
             seen = GetNeeded(seen, FilterRead.None, Halvings, Halvings);
-            first.Needed = Rect32.Union(first.Needed, RoundOut(((RectF64)(_isTurned ? GetTurned(seen, _turnBack) : seen)).Inflate(margin)));
+            first.Needed = reach.HasFarContent ? ContentView.Pixels : Rect32.Union(first.Needed, RoundOut(((RectF64)(_isTurned ? GetTurned(seen, _turnBack) : seen)).Inflate(reach.ContentMargin)));
         }
         return TrySetPixels(graph, numbers, content, hasMargin, limits.MaxLength);
 
@@ -561,24 +567,24 @@ internal sealed class FilterPlan
         var (width, height) = (0.0, 0.0);
         for (var halvings = 0; ; halvings++)
         {
-            var reach = GetReach(graph, numbers, matrix, content, needsAll, isArea, isTurned: pixelsOfTurn != 0, halvings, new(double.PositiveInfinity, double.PositiveInfinity), out var size, out _);
+            var reach = GetReach(graph, numbers, matrix, content, needsAll, isArea, isTurned: pixelsOfTurn != 0, halvings, new(double.PositiveInfinity, double.PositiveInfinity), s_endless, default);
             var (x, y, spline) = (reach.Width + pixelsOfTurn, reach.Height + pixelsOfTurn, halvings == 0 ? 0 : ReachOfSpline);
             width = Math.Max(width, Math.ScaleB(Math.Ceiling(Math.Abs(turn.M11) * x + Math.Abs(turn.M21) * y) + spline, halvings));
             height = Math.Max(height, Math.ScaleB(Math.Ceiling(Math.Abs(turn.M12) * x + Math.Abs(turn.M22) * y) + spline, halvings));
-            if (halvings == MaxHalvings || HasRoom(size, new(default, MinMaxPixels, MinMaxLength)))
+            if (halvings == MaxHalvings || HasRoom(reach.Size, new(default, MinMaxPixels, MinMaxLength)))
             {
                 return new((int)Math.Min(width, MaxPlace), (int)Math.Min(height, MaxPlace));
             }
         }
     }
 
-    // How far all steps read together, with some halvings of the whole filter and in its pixels. The size is the one of the largest picture: any step can need one
-    // with all that it has a color in. Of each picture, only what can be visible is needed, and what the steps after it read around that. The margin is how much
-    // this is for the content. It is less than the reach if a step reads pixels of the target that are far away.
-    private static (long Width, long Height) GetReach(
-        FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, bool isTurned, int halvings, SizeF64 view, out SizeF64 size, out InsetsF64 margin)
+    // What all steps read together, with some halvings of the whole filter and in its pixels. The view is how many pixels of the result can be visible at once, and
+    // the visible ones are where all of these can be. The origins are a pixel for each step, near the ones that are visible of it, unless nobody needs them.
+    private static GraphReach GetReach(
+        FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, bool isTurned, int halvings, SizeF64 view, RectF64 visible, Span<Point32> origins)
     {
         content = Scale(content, halvings);
+        var hasEndlessTile = false;
         Span<NodeReach> nodes = stackalloc NodeReach[graph.Nodes.Length];
         for (var i = 0; i < nodes.Length; i++)
         {
@@ -611,12 +617,14 @@ internal sealed class FilterPlan
                     {
                         // The pass before the blur also has what stands for the pixels beside the area. The first ones can be read for the last ones, and a region
                         // that is larger than the area shows more of them.
-                        (result.SizeWithEdges, result.Edges) = (new(result.Area.Width + 2 * width, result.Area.Height + 2 * height), new(width, height));
                         var region = node.HasRegion ? (RectF64)GetRegion(node, numbers, matrix, halvings) : default;
-                        var shown = RectF64.Union(result.Area, isArea ? RectF64.Intersect(region, content) : region);
-                        (farWidth, farHeight) = shown != result.Area || node.Edges == ImageTile.Repeat ? (Math.Max(width, shown.Width + 1), Math.Max(height, shown.Height + 1)) : (width, height);
-                        around = nodes[inputs[0]].StepsFromTarget >= 0 ? around : new(farWidth, farHeight);
-                        result.Bounds = shown;
+                        result.Bounds = RectF64.Union(result.Area, isArea ? RectF64.Intersect(region, content) : region);
+                        (result.SizeWithEdges, result.Edges) = (new(result.Bounds.Width + 2 * width, result.Bounds.Height + 2 * height), new(width, height));
+                        if (result.Bounds != result.Area || node.Edges == ImageTile.Repeat)
+                        {
+                            (farWidth, farHeight) = (Math.Max(width, result.Bounds.Width + 1), Math.Max(height, result.Bounds.Height + 1));
+                            result.AreaOfInput = nodes[inputs[0]].StepsFromTarget >= 0 ? null : result.Area;
+                        }
                     }
                     else
                     {
@@ -630,17 +638,23 @@ internal sealed class FilterPlan
                     }
                     break;
                 case FilterNodeKind.Tile when hasArea:
-                    // As for a blur that repeats its edges. Without a region, the content covers all that can be seen.
-                    (width, height) = nodes[inputs[0]].StepsFromTarget >= 0 ? default : (result.Area.Width + 1, result.Area.Height + 1);
-                    var repeated = RectF64.Union(result.Area, node.HasRegion && !isArea ? GetRegion(node, numbers, matrix, halvings) : content);
-                    Add(ref result, new(width, height), repeated.Width + 1, repeated.Height + 1);
+                    // As for a blur that repeats its edges. Where one without a region can be seen is only known at the end.
+                    var repeated = isArea ? content : node.HasRegion ? RectF64.Union(result.Area, GetRegion(node, numbers, matrix, halvings)) : result.Area;
+                    hasEndlessTile |= !isArea && !node.HasRegion;
+                    Add(ref result, default, repeated.Width + 1, repeated.Height + 1);
+                    result.AreaOfInput = nodes[inputs[0]].StepsFromTarget >= 0 ? null : result.Area;
                     (result.Bounds, hasArea) = (result.Bounds.IsEmpty ? default : s_endless, false);
                     break;
                 case FilterNodeKind.Morphology or FilterNodeKind.Displacement:
-                    var (moreX, moreY) = node.Kind == FilterNodeKind.Morphology ? GetRadius(node, numbers, matrix, halvings) : GetReachOfMap(numbers[node.FirstNumber], matrix, halvings);
+                    var (moreX, moreY) = node.Kind == FilterNodeKind.Displacement ? GetReachOfMap(numbers[node.FirstNumber], matrix, halvings)
+                        : GetRadius(node, numbers, matrix, halvings, isArea ? RoundOut(content).Size : new(MaxPlace, MaxPlace));
                     Add(ref result, new(moreX, moreY), moreX, moreY);
                     result.Bounds = nodes[inputs[^1]].Bounds; // The map only says where the colors come from
                     (result.Bounds, hasArea) = (result.Bounds.IsEmpty ? default : result.Bounds.Inflate(new InsetsF64(moreX, moreY)), false);
+                    if (node.Kind == FilterNodeKind.Morphology && 2L * Math.Max(moreX, moreY) + 1 > MaxPixelsOfWindow)
+                    {
+                        (result.SizeWithEdges, result.Edges) = (result.Bounds.Size, new(moreX, moreY)); // The first passes of a large window have a color as far away
+                    }
                     break;
                 case FilterNodeKind.Light:
                     Add(ref result, new(1), 1, 1);
@@ -651,11 +665,14 @@ internal sealed class FilterPlan
                     Add(ref result, GetWayBack(x, y), Math.Ceiling(Math.Abs(x)), Math.Ceiling(Math.Abs(y)));
                     (result.Bounds, hasArea) = (result.Bounds.IsEmpty ? default : result.Bounds.Offset(new(x, y)), false);
                     break;
-                case FilterNodeKind.Flood or FilterNodeKind.Noise:
+                case FilterNodeKind.Flood when FilterGraph.GetNumbers(node, numbers)[3] >= Paint.MinAlpha:
+                case FilterNodeKind.Noise:
                 case FilterNodeKind.ColorMatrix when new ColorMatrix(FilterGraph.GetNumbers(node, numbers)[..ColorMatrix.Length]).FillsEmpty:
                 case FilterNodeKind.Curves when FilterGraph.FillsEmpty(node):
-                case FilterNodeKind.Arithmetic when FilterGraph.GetExtent(node, numbers) == FilterExtent.Everywhere:
                     result.Bounds = s_endless;
+                    break;
+                case FilterNodeKind.Blend or FilterNodeKind.Arithmetic:
+                    result.Bounds = FilterGraph.GetBounds(FilterGraph.GetExtent(node, numbers), nodes[inputs[0]].Bounds, nodes[inputs[1]].Bounds);
                     break;
                 case FilterNodeKind.Crop or FilterNodeKind.ColorMatrix when !node.IsShared && nodes[inputs[0]].StepsFromTarget is >= 0 and < MaxStepsFromTarget and var steps:
                     result.StepsFromTarget = steps + 1;
@@ -674,29 +691,76 @@ internal sealed class FilterPlan
             }
         }
 
-        // From the result to the content. The recorder makes the content cover all that can be seen of a result without an end.
-        const double roomOfTurn = 2 * RoomOfTurn;
-        var visible = nodes[^1].Bounds is { IsFinite: true } bounds ? bounds.Size : isTurned ? content.Size + new SizeF64(roomOfTurn, roomOfTurn) : content.Size;
-        var viewOfResult = new SizeF64(Math.Min(view.Width, visible.Width), Math.Min(view.Height, visible.Height));
-        (size, margin, nodes[^1].After) = (default, default, default);
+        // The recorder makes the content cover all that can be seen of a result without an end.
+        ref var last = ref nodes[^1];
+        var shown = last.Bounds.IsFinite ? last.Bounds : isTurned ? content.Inflate(RoomOfTurn) : content;
+        var all = new GraphReach { Width = last.Width, Height = last.Height };
+        if (hasEndlessTile)
+        {
+            // No pixel of the result is farther away from one of the content than both are together.
+            var both = RectF64.Union(content, shown);
+            (all.Width, all.Height) = (Math.Max(all.Width, (long)Math.Ceiling(both.Width) + 1), Math.Max(all.Height, (long)Math.Ceiling(both.Height) + 1));
+        }
+
+        // From the result to the content. What is needed of a picture is near the visible pixels, or the area of a step that repeats it, which can be far away from them.
+        var viewOfResult = new SizeF64(Math.Min(view.Width, shown.Width), Math.Min(view.Height, shown.Height));
+        last.After = default;
         for (var i = nodes.Length - 1; i >= 0; i--)
         {
             ref readonly var node = ref nodes[i];
-            var isContent = graph.Nodes[i].Kind == FilterNodeKind.Source;
-            margin = isContent ? node.After : margin;
-            AddPicture(ref size, node.Bounds.Size, isContent && needsAll ? view : viewOfResult, node.After);
-            AddPicture(ref size, node.SizeWithEdges, viewOfResult, node.After + node.Edges);
-            var after = node.After + node.Step;
+            var (isNear, isFar) = (node.After.Left != double.NegativeInfinity, !node.Far.IsEmpty);
+            if (i < origins.Length)
+            {
+                var first = isNear || !isFar ? visible.Inflate(isNear ? node.After : default) : node.Far;
+                origins[i] = new((int)Math.Clamp(Math.Floor(first.Left), -MaxPlace, MaxPlace), (int)Math.Clamp(Math.Floor(first.Top), -MaxPlace, MaxPlace));
+            }
+            if (graph.Nodes[i].Kind == FilterNodeKind.Source)
+            {
+                (all.HasFarContent, all.ContentMargin) = (isFar, isNear ? node.After : default);
+                var near = isNear || !isFar ? visible.Inflate(all.ContentMargin) : default;
+                all.ContentPixels = RectF64.Union(near, node.Far);
+                all.ContentView = near.IsEmpty ? default : new(view.Width + all.ContentMargin.Size.Width, view.Height + all.ContentMargin.Size.Height);
+                if (isFar)
+                {
+                    var needed = needsAll ? RectF64.Intersect(all.ContentPixels, node.Bounds).Size : GetNeeded(node, default, viewOfResult, RectF64.Intersect(visible, shown));
+                    all.ContentView = new(Math.Max(all.ContentView.Width, needed.Width), Math.Max(all.ContentView.Height, needed.Height));
+                }
+                AddPicture(ref all.Size, node.Bounds.Size, needsAll ? all.ContentView : GetNeeded(node, default, viewOfResult, RectF64.Intersect(visible, shown)));
+            }
+            else
+            {
+                AddPicture(ref all.Size, node.Bounds.Size, GetNeeded(node, default, viewOfResult, RectF64.Intersect(visible, shown)));
+            }
+            AddPicture(ref all.Size, node.SizeWithEdges, GetNeeded(node, node.Edges, viewOfResult, RectF64.Intersect(visible, shown)));
             foreach (var input in graph.GetInputs(graph.Nodes[i]))
             {
                 ref var before = ref nodes[input];
+                if (node.AreaOfInput is { } area)
+                {
+                    before.Far = RectF64.Union(before.Far, area);
+                    continue;
+                }
+                var after = node.After + node.Step;
                 before.After = new(Math.Max(before.After.Left, after.Left), Math.Max(before.After.Top, after.Top), Math.Max(before.After.Right, after.Right), Math.Max(before.After.Bottom, after.Bottom));
+                before.Far = isFar ? RectF64.Union(before.Far, node.Far.Inflate(node.Step)) : before.Far;
             }
         }
-        return (nodes[^1].Width, nodes[^1].Height);
+        return all;
 
-        static void AddPicture(ref SizeF64 size, SizeF64 picture, SizeF64 view, InsetsF64 around)
-            => size = new(Math.Max(size.Width, Math.Min(picture.Width, view.Width + around.Size.Width)), Math.Max(size.Height, Math.Min(picture.Height, view.Height + around.Size.Height)));
+        static void AddPicture(ref SizeF64 size, SizeF64 picture, SizeF64 needed)
+            => size = new(Math.Max(size.Width, Math.Min(picture.Width, needed.Width)), Math.Max(size.Height, Math.Min(picture.Height, needed.Height)));
+
+        // How many pixels of a picture are needed at once, with some more around them. Only for both kinds together, it counts how far away they are from each other.
+        static SizeF64 GetNeeded(in NodeReach node, InsetsF64 more, SizeF64 view, RectF64 visible)
+        {
+            var after = node.After + more;
+            if (node.Far.IsEmpty)
+            {
+                return new(view.Width + after.Size.Width, view.Height + after.Size.Height); // Less than nothing if nobody reads it
+            }
+            var far = node.Far.Inflate(more);
+            return after.Left == double.NegativeInfinity ? far.Size : RectF64.Union(far, visible.Inflate(after + new InsetsF64(ReachOfSpline))).Size;
+        }
 
         static void Add(ref NodeReach result, InsetsF64 step, double farWidth, double farHeight)
         {
@@ -721,12 +785,15 @@ internal sealed class FilterPlan
     }
 
     // This must not depend on what is visible now, or a part of a frame would get other colors than the whole one.
-    private int GetHalvings(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, in FilterLimits limits, out InsetsF64 margin)
+    private int GetHalvings(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, in FilterLimits limits, out GraphReach reach)
     {
+        _origins.UnsafeSetCount(graph.Nodes.Length);
+        RectF64 visible = limits.View.Pixels;
+        visible = _isTurned ? _turnBack.TransformBounds(visible).Inflate(PixelsOfTurn) : visible;
         for (var halvings = 0; ; halvings++)
         {
-            GetReach(graph, numbers, matrix, content, needsAll, isArea, _isTurned, halvings, GetView(limits.View, halvings), out var size, out margin);
-            if (halvings == MaxHalvings || HasRoom(size, limits))
+            reach = GetReach(graph, numbers, matrix, content, needsAll, isArea, _isTurned, halvings, GetView(limits.View.Size, halvings), Scale(visible, halvings), _origins.AsSpan());
+            if (halvings == MaxHalvings || HasRoom(reach.Size, limits))
             {
                 return halvings;
             }
@@ -773,13 +840,13 @@ internal sealed class FilterPlan
     }
 
     // How many pixels count beside a pixel for the smallest or the largest number. If the axes of the layer change places, so do these numbers. A layer that is slanted
-    // has been made upright before, unless it shows what is below it.
-    private static (int X, int Y) GetRadius(in FilterNode node, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, int halvings)
+    // has been made upright before, unless it shows what is below it. Nothing is beyond the area of a backdrop, so no window needs more pixels than its size.
+    private static (int X, int Y) GetRadius(in FilterNode node, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, int halvings, Size32 most)
     {
         var radius = FilterGraph.GetRadius(node, numbers);
-        return (Get(radius.Width * matrix.M11, radius.Height * matrix.M21), Get(radius.Width * matrix.M12, radius.Height * matrix.M22));
+        return (Get(radius.Width * matrix.M11, radius.Height * matrix.M21, most.Width), Get(radius.Width * matrix.M12, radius.Height * matrix.M22, most.Height));
 
-        int Get(double x, double y) => (int)Math.Min(Math.Floor(Math.ScaleB(double.Hypot(x, y), -halvings) + NearPixel), MaxPlace);
+        int Get(double x, double y, int most) => (int)Math.Min(Math.Floor(Math.ScaleB(double.Hypot(x, y), -halvings) + NearPixel), most);
     }
 
     // How many pixels a table of factors reads on each side: the most of both.
@@ -907,7 +974,7 @@ internal sealed class FilterPlan
                 var limited = Vector4.Clamp(new((float)factors[0], (float)factors[1], (float)factors[2], (float)factors[3]), new(-MaxFactor), new(MaxFactor));
                 return WithoutArea(Mix(Convert(value, isEncoded), Convert(_values[inputs[1]], isEncoded), new() { Kind = FilterOperation.Arithmetic, Color = limited }, FilterGraph.GetExtent(node, numbers)));
             case FilterNodeKind.Morphology:
-                var (radiusX, radiusY) = GetRadius(node, numbers, matrix, Halvings);
+                var (radiusX, radiusY) = GetRadius(node, numbers, matrix, Halvings, _isBackdrop ? _area.Size : new(MaxPlace, MaxPlace));
                 var kind = ((MorphologyFilter)node.Step).IsDilation ? FilterOperation.Largest : FilterOperation.Smallest;
                 value = radiusX == 0 && radiusY == 0 ? value : Convert(value, isEncoded);
                 return WithoutArea(AddWindow(AddWindow(value, kind, radiusX, isColumn: false), kind, radiusY, isColumn: true));
@@ -976,7 +1043,9 @@ internal sealed class FilterPlan
         value = Draw(value);
         for (; size * MaxPixelsOfWindow < length; size *= MaxPixelsOfWindow)
         {
-            value = Draw(Add(0, (MaxPixelsOfWindow - 1) * size));
+            // Its pixels beside the area of a backdrop have a color of the area too, and the last pass reads them.
+            var next = Add(0, (MaxPixelsOfWindow - 1) * size);
+            value = Draw(next with { Bounds = GetReached(_passes[next.First.Pass].Area, _operations[next.Operation]) });
         }
         return Add(-radius, length - size - radius);
 
@@ -1490,7 +1559,9 @@ internal sealed class FilterPlan
                 var place = GetPixelsOfProgram(pass, pass.Step.Pixels);
                 if (pass.Tile != ImageTile.None)
                 {
-                    AddRectangle(pass, FilterOperation.Clamp + (int)pass.Tile, FilterTiles.GetNearArea(pass.Step.Pixels, pass.TileArea, pass.Tile));
+                    pass.WayOfTile = FilterTiles.GetWayTo(pass.Step.Pixels, pass.TileArea, pass.Tile);
+                    var near = FilterTiles.GetNearArea(pass.Step.Pixels, pass.TileArea.Offset(pass.WayOfTile), pass.Tile);
+                    AddRectangle(pass, FilterOperation.Clamp + (int)pass.Tile, near.Offset(new(-pass.WayOfTile.Width, -pass.WayOfTile.Height)));
                 }
                 if (pass.IsTurned)
                 {
@@ -1541,9 +1612,13 @@ internal sealed class FilterPlan
     // Its numbers begin at the pixels of the pass. So they are exact, also if the pass is far away from the target.
     private void AddRectangle(in FilterPass pass, FilterOperation operation, Rect32 rectangle)
     {
-        rectangle = rectangle.Offset(new(-pass.Step.Pixels.Left, -pass.Step.Pixels.Top));
-        _program.Add(new(new(rectangle.Left, rectangle.Top, rectangle.Right, rectangle.Bottom), (float)operation));
+        var (first, end) = (GetPlace(pass, rectangle.TopLeft), GetPlace(pass, new(rectangle.Right, rectangle.Bottom)));
+        _program.Add(new(new(first.X, first.Y, end.X, end.Y), (float)operation));
     }
+
+    // The place of a pixel in the program of a pass.
+    private static Vector2 GetPlace(in FilterPass pass, Point32 pixel)
+        => new(pixel.X + (long)pass.WayOfTile.Width - pass.Step.Pixels.Left, pixel.Y + (long)pass.WayOfTile.Height - pass.Step.Pixels.Top);
 
     // What an operation reads comes before it. A value has at most MaxOperations, so this is never deep.
     private void WriteOperation(FilterGraph graph, ReadOnlySpan<double> numbers, in FilterPass pass, int index, Rect32 pixels)
@@ -1608,10 +1683,10 @@ internal sealed class FilterPlan
                 Write(FilterOperation.Displace, new(GetPicture(pass, operation.Read), GetPicture(pass, _operations[operation.First].Read), GetChannel(step.ChannelX), GetChannel(step.ChannelY)));
                 break;
             case FilterOperation.Light:
-                WriteLight(graph.Nodes[operation.Node].Step, FilterGraph.GetNumbers(graph.Nodes[operation.Node], numbers), pass, operation, pixels);
+                WriteLight(graph.Nodes[operation.Node].Step, FilterGraph.GetNumbers(graph.Nodes[operation.Node], numbers), pass, operation, pixels, GetStart(pixels, _origins[operation.Node]));
                 break;
             case FilterOperation.Noise:
-                WriteNoise(graph.Nodes[operation.Node], numbers, pass, pixels);
+                WriteNoise(graph.Nodes[operation.Node], numbers, pass, GetStart(pixels, _origins[operation.Node]));
                 break;
             default:
                 Write(operation.Kind, operation.Color + new Vector4(0, 0, 0, 2 * GetPicture(pass, operation.Read)));
@@ -1641,7 +1716,7 @@ internal sealed class FilterPlan
 
     // The surface and the light are in the space of the layer. So nothing depends on the size of the pixels, but how fine the surface is. The light has its place from
     // the first pixel, so its numbers stay exact far away from the origin of the layer.
-    private void WriteLight(LayerFilter step, ReadOnlySpan<double> numbers, in FilterPass pass, in Operation operation, Rect32 pixels)
+    private void WriteLight(LayerFilter step, ReadOnlySpan<double> numbers, in FilterPass pass, in Operation operation, Rect32 pixels, Point32 start)
     {
         var (height, strength, exponent) = step switch
         {
@@ -1651,14 +1726,13 @@ internal sealed class FilterPlan
         };
         var light = LightSource.GetNumbers(numbers);
         _matrix.TryInvert(out var back);
-        var start = GetStart(pixels);
         var place = light.Kind == LightSourceKind.Distant ? default : back.Transform(new PointF64(start.X + 0.5, start.Y + 0.5));
 
         // An edge that is not beside one of the pixels does not count, and can be anywhere.
         var area = Rect32.Intersect(operation.Area, Inflate(pixels, new(2, 2)));
         AddRectangle(pass, FilterOperation.Light, area);
         Write(FilterOperation.Light, new(GetFactor(back.M11), GetFactor(back.M12), GetFactor(back.M21), GetFactor(back.M22)));
-        Write(FilterOperation.Light, new(start.X - pass.Step.Pixels.Left, start.Y - pass.Step.Pixels.Top, 0, 0));
+        Write(FilterOperation.Light, new(GetPlace(pass, start), 0, 0));
         Write(FilterOperation.Light, new(GetFactor(_matrix.M11 * height), GetFactor(_matrix.M12 * height), GetFactor(_matrix.M21 * height), GetFactor(_matrix.M22 * height)));
         Write(FilterOperation.Light, new(GetFactor(light.X - place.X), GetFactor(light.Y - place.Y), GetFactor(light.Z), (int)light.Kind));
         Write(FilterOperation.Light, new((float)light.AxisX, (float)light.AxisY, (float)light.AxisZ, (float)light.Cone));
@@ -1668,21 +1742,23 @@ internal sealed class FilterPlan
 
     // Each octave begins at a pixel whose cell is known exactly. The noise is the same after 256 cells. So of a high frequency, only what is beyond them counts, and a
     // shader has exact numbers for it. One that repeats has its cells once.
-    private void WriteNoise(in FilterNode node, ReadOnlySpan<double> numbers, in FilterPass pass, Rect32 pixels)
+    private void WriteNoise(in FilterNode node, ReadOnlySpan<double> numbers, in FilterPass pass, Point32 start)
     {
+        // The products of such numbers are still finite. A noise with more cells in a pixel is only a random number for each one.
+        const double most = 1e100;
         var step = (NoiseFilter)node.Step;
-        var (x, y) = (Math.Max(numbers[node.FirstNumber], 0), Math.Max(numbers[node.FirstNumber + 1], 0));
+        var (x, y) = (Math.Clamp(numbers[node.FirstNumber], 0, most), Math.Clamp(numbers[node.FirstNumber + 1], 0, most));
         var octaves = Math.Clamp(step.OctaveCount, 0, NoiseFilter.MaxOctaves);
-        var region = step.IsStitched && node.HasRegion ? FilterGraph.GetRegion(node, numbers) : default;
+        var region = step.IsStitched && node.HasRegion ? RectF64.Intersect(FilterGraph.GetRegion(node, numbers), new(-most, -most, most, most)) : default;
         (x, y) = region.IsEmpty ? (x, y) : (NoiseFilter.FitFrequency(x, region.Width), NoiseFilter.FitFrequency(y, region.Height));
 
         // The corner of a pixel, as in browsers
         _matrix.TryInvert(out var back);
         var cells = back * Matrix3x2F64.CreateScale(x, y);
-        var start = GetStart(pixels);
+        cells = new(Limit(cells.M11), Limit(cells.M12), Limit(cells.M21), Limit(cells.M22), Limit(cells.M31), Limit(cells.M32));
         var place = cells.Transform(new PointF64(start.X, start.Y));
         Write(FilterOperation.Noise, new(2 + 3 * octaves + NoiseFilter.TableLength, octaves, step.IsFractal ? 1 : 0, 0));
-        Write(FilterOperation.Noise, new(start.X - pass.Step.Pixels.Left, start.Y - pass.Step.Pixels.Top, 0, 0));
+        Write(FilterOperation.Noise, new(GetPlace(pass, start), 0, 0));
         for (var i = 0; i < octaves; i++)
         {
             var (left, top) = (Math.ScaleB(place.X, i), Math.ScaleB(place.Y, i));
@@ -1705,17 +1781,20 @@ internal sealed class FilterPlan
             Write(FilterOperation.Noise, item);
         }
 
+        static double Limit(double value) => Math.Clamp(value, -most, most);
+
         double GetCell(double cell) => region.IsEmpty ? GetRemainder(cell) : cell;
 
         static float GetRemainder(double cell) => (float)(cell - Math.Floor(cell / NoiseFilter.CellCount) * NoiseFilter.CellCount);
     }
 
-    // Where the numbers of a light or of a noise begin. This is the first pixel of the target, not the first one that is needed: each pixel then has the same numbers
-    // in a part of a frame. Far away from the target, a shader has no exact numbers for the way from there.
-    private static Point32 GetStart(Rect32 pixels)
+    // Where the numbers of a light or of a noise begin. This is not the first pixel that is needed: each one then has the same numbers in a part of a frame. A map can
+    // still ask for pixels that are far away from all others, and a shader has no exact numbers for the way to them.
+    private static Point32 GetStart(Rect32 pixels, Point32 origin)
     {
-        const int far = 1 << 14;
-        return pixels.Left >= -far && pixels.Top >= -far && pixels.Right <= far && pixels.Bottom <= far ? default : new(pixels.Left, pixels.Top);
+        const int far = 1 << 16;
+        return (long)pixels.Left - origin.X >= -far && (long)pixels.Top - origin.Y >= -far && (long)pixels.Right - origin.X <= far && (long)pixels.Bottom - origin.Y <= far
+            ? origin : new(pixels.Left, pixels.Top);
     }
 
     private static float GetFactor(double value) => (float)Math.Clamp(value, -MaxFactor, MaxFactor);
@@ -1807,6 +1886,27 @@ internal sealed class FilterPlan
         public ColorMatrix Matrix;
     }
 
+    /// <summary>What all steps read together.</summary>
+    private struct GraphReach
+    {
+        /// <summary>How far away the pixels are that are read for one.</summary>
+        public long Width;
+        public long Height;
+
+        /// <summary>The size of the largest picture. Any step can need one with all that it has a color in.</summary>
+        public SizeF64 Size;
+
+        /// <summary>How many pixels of the content can be visible at once, and where all of them can be.</summary>
+        public SizeF64 ContentView;
+        public RectF64 ContentPixels;
+
+        /// <summary>How much of the content is read around the visible pixels. This is less than the reach if a step reads pixels of the target that are far away.</summary>
+        public InsetsF64 ContentMargin;
+
+        /// <summary>Whether a part of the content is read wherever the visible pixels are.</summary>
+        public bool HasFarContent;
+    }
+
     // What is known about a step before there are passes.
     private struct NodeReach
     {
@@ -1822,10 +1922,16 @@ internal sealed class FilterPlan
         /// <summary>How much all steps after it read around the visible pixels.</summary>
         public InsetsF64 After;
 
-        /// <summary>The size of the picture that also has what a blur sees beside an area, or nothing without one.</summary>
+        /// <summary>For a step that repeats its input, the area that it reads, whatever is visible.</summary>
+        public RectF64? AreaOfInput;
+
+        /// <summary>What such steps after it read, or nothing.</summary>
+        public RectF64 Far;
+
+        /// <summary>The size of a picture between its passes that is larger than the one before: with what a blur sees beside an area, or the parts of a large window.</summary>
         public SizeF64 SizeWithEdges;
 
-        /// <summary>How much the blur reads of that around a pixel.</summary>
+        /// <summary>How much is read of that around a pixel.</summary>
         public InsetsF64 Edges;
 
         /// <summary>For what lies below a layer, how many steps have changed the colors of the target. It is -1 if there is a picture between them.</summary>

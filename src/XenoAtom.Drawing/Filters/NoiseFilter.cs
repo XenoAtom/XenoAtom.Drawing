@@ -11,8 +11,8 @@ namespace XenoAtom.Drawing;
 /// <summary>Fills all pixels with a noise that looks like clouds or marble, as <c>feTurbulence</c> of SVG.</summary>
 /// <remarks>
 /// <para>
-/// The numbers are the ones of the program in the specification, so the same seed gives the same picture as in a browser. A pixel gets the noise of its upper left
-/// corner. The noise is in the space of the layer, and moves with it.
+/// The same seed gives the same picture as in a browser. The program in the specification skips some of the random numbers, but no browser does. A pixel gets the
+/// noise of its upper left corner. The noise is in the space of the layer, and moves with it.
 /// </para>
 /// <para>
 /// All four numbers of a color have a noise of their own, also the alpha. They have the meaning that <see cref="LayerFilter.Space"/> gives them. Without a
@@ -99,7 +99,8 @@ public sealed class NoiseFilter(SizeF64 frequency) : LayerFilter
         return low > 0 && frequency / low < high / frequency ? low : high;
     }
 
-    // As the program in section 9.21 of Filter Effects Level 1. Two threads can do so at once. Then all layers get the same one.
+    // As the program in section 9.21 of Filter Effects Level 1, but for directions that are longer than 1 before they are divided by their length. The specification
+    // draws new numbers for these, and no browser does. Two threads can do so at once. Then all layers get the same one.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4[] CreateTable()
     {

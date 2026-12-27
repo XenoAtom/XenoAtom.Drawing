@@ -84,8 +84,8 @@ internal struct CellFrameOptions
             Matrix = matrix, Visible = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
             Blurs = maxPixels <= MaxPixelsOfBlur
-                ? new(visible.Size, maxPixels, int.MaxValue / 2)
-                : new(new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), MaxPixelsOfBlur, int.MaxValue / 2),
+                ? new(new(visible.Size, visible), maxPixels, int.MaxValue / 2)
+                : new(new(new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), visible), MaxPixelsOfBlur, int.MaxValue / 2),
             MaxCommands = CellFrame.MaxCommands, MaxClips = CellFrame.MaxCommands, MaxLayers = CellFrame.MaxLayers,
             MaxBlurredPixels = Math.Max((long)MaxBlursOfTarget * visible.Width * visible.Height, MinBlurredPixels),
         };

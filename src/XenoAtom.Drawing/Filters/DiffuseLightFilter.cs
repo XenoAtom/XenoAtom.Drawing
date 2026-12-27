@@ -48,7 +48,7 @@ public sealed class DiffuseLightFilter(LightSource light) : LayerFilter
 
     internal override int NumberCount => LightSource.NumberCount;
 
-    internal override bool IsFinite => double.IsFinite(SurfaceScale) && double.IsFinite(Strength);
+    internal override bool IsFinite => double.IsFinite(SurfaceScale) && double.IsFinite(Strength) && Color.IsFinite;
 
     internal override void CopyNumbers(Span<double> numbers) => Light.CopyTo(numbers);
 }

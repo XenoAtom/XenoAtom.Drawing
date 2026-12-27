@@ -126,7 +126,11 @@ public readonly struct LightSource : IEquatable<LightSource>
             var ((sinX, cosX), (sinZ, cosZ)) = (Math.SinCos(numbers[1] * RadiansPerDegree), Math.SinCos(numbers[2] * RadiansPerDegree));
             return new() { Kind = kind, X = cosX * cosZ, Y = sinX * cosZ, Z = sinZ };
         }
-        var (x, y, z) = (numbers[4] - numbers[1], numbers[5] - numbers[2], numbers[6] - numbers[3]);
+
+        // Half of the way is finite for all numbers. Its longest side becomes 1 first, or the squares of large numbers would be infinite, and the ones of small ones 0.
+        var (x, y, z) = (numbers[4] / 2 - numbers[1] / 2, numbers[5] / 2 - numbers[2] / 2, numbers[6] / 2 - numbers[3] / 2);
+        var longest = Math.Max(Math.Max(Math.Abs(x), Math.Abs(y)), Math.Abs(z));
+        (x, y, z) = longest > 0 ? (x / longest, y / longest, z / longest) : default;
         var length = Math.Sqrt(x * x + y * y + z * z);
         length = length > 0 ? 1 / length : 0;
         return new()

@@ -16,7 +16,7 @@ public sealed class BlurPlanTests
     // Filter.glsl adds this to each place between two pixels. A GPU rounds it away, but a driver on the CPU can mix with all bits.
     private const double AddedPlace = 1 / 1024.0;
 
-    private static readonly FilterLimits s_limits = new(new(1920, 1080), 2 * 1920 * 1080, 4096);
+    private static readonly FilterLimits s_limits = new(new Size32(1920, 1080), 2 * 1920 * 1080, 4096);
 
     [TestMethod]
     public void Taps_HaveTheVarianceOfTheBlur()
@@ -326,7 +326,7 @@ public sealed class BlurPlanTests
             // Also if the content is drawn smaller.
             steps.Clear();
             var view = new Rect32(300, 300, 301, 301);
-            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, view, new(deviation, deviation), new(new(600, 600), 1 << 14, 4096), ref steps))
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, view, new(deviation, deviation), new(new Size32(600, 600), 1 << 14, 4096), ref steps))
             {
                 var content = steps[steps.Count - 1];
                 Assert.IsLessThanOrEqualTo(reach, 300 - (content.Pixels.Left << content.HalvingsX));
@@ -359,7 +359,7 @@ public sealed class BlurPlanTests
 
             // Also if the content is drawn smaller.
             steps.Clear();
-            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, visible, ellipse, new(new(600, 600), 1 << 14, 4096), ref steps))
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, visible, ellipse, new(new Size32(600, 600), 1 << 14, 4096), ref steps))
             {
                 Check(steps[steps.Count - 1]);
             }

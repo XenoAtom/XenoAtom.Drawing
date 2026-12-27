@@ -110,6 +110,7 @@ internal sealed partial class FilterKernels
         _others.UnsafeSetCount(length);
         Span<Vector4> below = _colors.AsSpan(), top = _others.AsSpan();
         var (count, turn) = (0, default(Matrix3x2));
+        var place = new Point32(left + pass.WayOfTile.Width - pass.Step.Pixels.Left, y + pass.WayOfTile.Height - pass.Step.Pixels.Top); // In the program
         for (var i = 0; i < program.Length; i++)
         {
             ref readonly var item = ref program[i];
@@ -155,7 +156,7 @@ internal sealed partial class FilterKernels
                     (count++ == 0 ? below : top).Fill(item.Color);
                     break;
                 case FilterOperation.Cut:
-                    Cut(item.Color, left - pass.Step.Pixels.Left, y - pass.Step.Pixels.Top, pixels);
+                    Cut(item.Color, place.X, place.Y, pixels);
                     break;
                 case FilterOperation.Curves:
                     var itemCount = (int)item.Color.X;
@@ -183,7 +184,7 @@ internal sealed partial class FilterKernels
                     break;
                 case >= FilterOperation.Largest:
                     Debug.Assert(count < 2);
-                    i += ReadNeighbors(program[i..], first, second, left, y, new(left - pass.Step.Pixels.Left, y - pass.Step.Pixels.Top), count++ == 0 ? below : top) - 1;
+                    i += ReadNeighbors(program[i..], first, second, left, y, place, count++ == 0 ? below : top) - 1;
                     break;
                 default:
                     throw new UnreachableException();

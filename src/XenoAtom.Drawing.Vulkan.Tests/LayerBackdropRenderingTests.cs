@@ -326,6 +326,42 @@ public sealed class LayerBackdropRenderingTests
     }
 
     /// <summary>A step can give a color to pixels without one. Then nothing has to be below the layer, and the clip can hide the place of the panel itself.</summary>
+    /// <summary>A window with several passes reads all pixels of a backdrop up to its edges, and none beside them.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ALargeWindow_ReadsABackdropUpToItsEdges(PainterKind kind)
+    {
+        const int size = 32, left = 30, top = 20;
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var radius in (int[])[3, 8, 9, 15, 20, 31, 32, 1000, 1 << 29])
+        {
+            foreach (var place in (int[])[0, 8, 23, 31])
+            {
+                foreach (var isRow in (bool[])[true, false])
+                {
+                    var pixels = painter.Draw(recorder =>
+                    {
+                        // The stripes beside the area are not seen.
+                        recorder.FillRect(new(0, 0, Width, Height), Colors.Blue);
+                        recorder.FillRect(new(left, top, left + size, top + size), Colors.Black);
+                        recorder.FillRect(isRow ? new(left + place, top, left + place + 1, top + size) : new(left, top + place, left + size, top + place + 1), Colors.Red);
+                        using var panel = recorder.Layer(new LayerOptions
+                        {
+                            BackdropFilter = new MorphologyFilter(isRow ? new(radius, 0) : new(0, radius)) { IsDilation = true }, BackdropArea = new RoundedRectF64(new(left, top, left + size, top + size), 0),
+                        });
+                    });
+                    for (var i = 0; i < size; i++)
+                    {
+                        var pixel = isRow ? pixels[(top + 5) * Width + left + i] : pixels[(top + i) * Width + left + 5];
+                        Assert.AreEqual(new Vector4(Math.Abs(i - place) <= radius ? 1 : 0, 0, 0, 1), pixel, $"{i} with a stripe at {place} and a radius of {radius}, {(isRow ? "row" : "column")}");
+                    }
+                }
+            }
+        }
+    }
+
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]

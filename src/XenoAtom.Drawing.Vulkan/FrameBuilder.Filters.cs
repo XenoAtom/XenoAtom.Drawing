@@ -27,8 +27,8 @@ internal sealed partial class FrameBuilder
     // The same for the paints. It is another one only if a filter moves its content so far that a float has no place for the pixels of the target.
     private Size32 _wayOfPaints;
 
-    // How many pixels can be visible in what is drawn now, whatever clip there is.
-    private Size32 _view;
+    // What can be visible in what is drawn now, whatever clip there is.
+    private FilterView _view;
 
     private readonly int _maxLength = (int)Math.Min(device?.Adapter.Limits.MaxRenderTargetSize ?? MinMaxLength, int.MaxValue);
 
@@ -62,7 +62,7 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    private FilterLimits GetLimits(Size32 view) => new(view, Math.Max(2L * Layers.TargetSize.Width * Layers.TargetSize.Height, FilterPlan.MinMaxPixels), _maxLength);
+    private FilterLimits GetLimits(FilterView view) => new(view, Math.Max(2L * Layers.TargetSize.Width * Layers.TargetSize.Height, FilterPlan.MinMaxPixels), _maxLength);
 
     // Draws the short form of a filter, which also counts as a blur without one. The matrix moves the layer to the pixels of the target, not to the ones of
     // the page. Says whether the content is empty.
@@ -125,8 +125,8 @@ internal sealed partial class FrameBuilder
         FinishSteps(content, layer.Style.Filter, use, firstStep, begun, isVisible, hasSlowChanges: count > 1 || (layer.Style.Effects & PictureEffects.HasSlowChanges) != 0, clip);
     }
 
-    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says how many can be visible.
-    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view)
+    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says which can be visible.
+    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, FilterView view)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
         _below.Halvings = (step.HalvingsX, step.HalvingsY);

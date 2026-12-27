@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -146,7 +147,10 @@ internal sealed class FilterGraph
         _numbers = new double[count];
         foreach (ref var node in _nodes.AsSpan())
         {
-            node = node with { IsShared = _inputs.AsSpan().Count(_indices[new(node.Step)]) > 1 };
+            var index = _indices[new(node.Step)];
+            var readerCount = _inputs.AsSpan().Count(index);
+            Debug.Assert(readerCount > 0 || index == 0 || index == _nodes.Length - 1, "Only the last step and the source can have no reader.");
+            node = node with { IsShared = readerCount > 1 };
             node.Step.CopyNumbers(_numbers.AsSpan(node.FirstNumber, node.Step.NumberCount));
             if (node.Step.Region is { } region)
             {
@@ -263,6 +267,20 @@ internal sealed class FilterGraph
         _ => FilterExtent.Any,
     };
 
+    /// <summary>Gets the bounds of what two pictures give.</summary>
+    /// <param name="extent">Where they give a color.</param>
+    /// <param name="below">The bounds of the lower one.</param>
+    /// <param name="above">The bounds of the upper one.</param>
+    public static RectF64 GetBounds(FilterExtent extent, RectF64 below, RectF64 above) => extent switch
+    {
+        FilterExtent.None => default,
+        FilterExtent.Above => above,
+        FilterExtent.Below => below,
+        FilterExtent.Any => RectF64.Union(below, above),
+        FilterExtent.Both => RectF64.Intersect(below, above),
+        _ => new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity),
+    };
+
     /// <summary>Gets how many pixels count around a pixel, in the space of the layer.</summary>
     /// <param name="node">The step: a <see cref="FilterNodeKind.Morphology"/>.</param>
     /// <param name="numbers">The numbers of the graph.</param>
@@ -346,16 +364,7 @@ internal sealed class FilterGraph
                     area = inputs.Length == 1 && first.HasArea ? first.Area : null;
                     break;
                 case FilterNodeKind.Blend or FilterNodeKind.Arithmetic:
-                    var above = nodes[inputs[1]].Bounds;
-                    bounds = GetExtent(node, numbers) switch
-                    {
-                        FilterExtent.None => default,
-                        FilterExtent.Above => above,
-                        FilterExtent.Below => bounds,
-                        FilterExtent.Any => RectF64.Union(bounds, above),
-                        FilterExtent.Both => RectF64.Intersect(bounds, above),
-                        _ => endless,
-                    };
+                    bounds = GetBounds(GetExtent(node, numbers), bounds, nodes[inputs[1]].Bounds);
                     break;
             }
             if (node.HasRegion)

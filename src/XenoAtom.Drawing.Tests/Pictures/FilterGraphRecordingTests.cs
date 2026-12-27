@@ -360,7 +360,8 @@ public sealed class FilterGraphRecordingTests
             new MorphologyFilter(new(1, double.PositiveInfinity)), new MorphologyFilter(new(double.NaN, 1)), new NoiseFilter(new(double.NaN, 1)), new DisplacementFilter(LayerFilter.Source, double.NegativeInfinity),
             new ConvolutionFilter(2, 1, 1, double.NaN), new ConvolutionFilter(1, 1, 1) { Bias = double.NaN }, new ConvolutionFilter(1, 1, 1) { Divisor = double.PositiveInfinity }, new ConvolutionFilter(2, 1, 1e308, 1e308),
             new DiffuseLightFilter(LightSource.CreatePoint(new(double.NaN, 0), 1)), new DiffuseLightFilter(default) { SurfaceScale = double.NaN }, new DiffuseLightFilter(default) { Strength = double.PositiveInfinity },
-            new SpecularLightFilter(LightSource.CreateDistant(0, double.PositiveInfinity)), new SpecularLightFilter(default) { SurfaceScale = double.NaN }, new SpecularLightFilter(default) { Exponent = double.NaN }])
+            new SpecularLightFilter(LightSource.CreateDistant(0, double.PositiveInfinity)), new SpecularLightFilter(default) { SurfaceScale = double.NaN }, new SpecularLightFilter(default) { Exponent = double.NaN },
+            new DiffuseLightFilter(default) { Color = Color.FromLinear(double.NaN, 1, 1) }, new SpecularLightFilter(default) { Color = Color.FromLinear(1, double.PositiveInfinity, 1) }])
         {
             Assert.AreEqual("", GetKinds(Record(new() { Filter = filter })), $"{filter}");
             Assert.AreEqual("", GetKinds(Record(new() { Filter = new MergeFilter(filter, LayerFilter.Source) })), $"{filter}"); // Nothing of the layer is drawn, and not only one step

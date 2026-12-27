@@ -20,7 +20,7 @@ public sealed class FilterPlanTests
     private static readonly RectF64 s_content = new(100, 100, 300, 200);
     private static readonly RectF64 s_endless = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
     private static readonly ColorMatrix s_fill = new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f));
-    private static readonly FilterLimits s_limits = new(new(600, 400), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength);
+    private static readonly FilterLimits s_limits = new(new Size32(600, 400), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength);
 
     /// <summary>The content is always drawn once, and steps that only change colors are together in one pass.</summary>
     [TestMethod]
@@ -264,7 +264,7 @@ public sealed class FilterPlanTests
     public void AWindow_IsReadInFewPasses()
     {
         var plan = new FilterPlan();
-        var limits = new FilterLimits(new(16384, 1), long.MaxValue / 4, 1 << 20);
+        var limits = new FilterLimits(new Size32(16384, 1), long.MaxValue / 4, 1 << 20);
         foreach (var radius in (int[])[.. Enumerable.Range(1, 200), 1000, 2456, 2457, 5000])
         {
             foreach (var isDilation in (bool[])[false, true])
@@ -285,6 +285,136 @@ public sealed class FilterPlanTests
                 }
                 Assert.AreEqual((-radius, radius), (start, end));
             }
+        }
+    }
+
+    /// <summary>However large its radius is, a window reads no more than the area of a backdrop: nothing is beside it.</summary>
+    [TestMethod]
+    public void AWindowOfABackdrop_IsNotLargerThanItsArea()
+    {
+        var plan = new FilterPlan();
+        foreach (var radius in (double[])[16, 100, 1 << 29, 1e300])
+        {
+            Assert.IsTrue(TryBuildBackdrop(plan, new MorphologyFilter(new(radius, 0)) { IsDilation = true }, new(0, 0, 16, 1), s_view, s_view, Matrix3x2F64.Identity, s_limits));
+            var windows = plan.Program.ToArray().Where(static item => (FilterOperation)item.Offset == FilterOperation.Largest).ToArray();
+            Assert.HasCount(2, windows, $"{radius}");
+            Assert.IsTrue(windows.All(static item => item.Color.X >= -16 && item.Color.Y <= 16), $"{radius}: {string.Join(", ", windows.Select(static item => item.Color))}");
+        }
+    }
+
+    /// <summary>
+    /// The size of all pictures is known before there are any: also the ones between the passes of a large window, and the ones that have what is far apart. So the filter
+    /// gets larger pixels, and no picture is cut.
+    /// </summary>
+    [TestMethod]
+    public void NoPicture_IsCutAtTheLargestLength()
+    {
+        const int maxLength = 4096, height = 16;
+        var (random, plan, count, halvedCount) = (new RandomNumbers(33), new FilterPlan(), 0, 0);
+        CheckPlan(new MorphologyFilter(new(5000, 0)) { IsDilation = true }, new(0, 0, 1, 1), 1, "A pixel in a large window");
+        CheckPlan(new MorphologyFilter(new(100_000, 0)) { IsDilation = true }, new(0, 0, 1, 1), 1, "A pixel in a huge window");
+        CheckPlan(new MergeFilter(new CropFilter(new(0, 0, 8, 8)), new TileFilter { Input = new CropFilter(new(8192, 0, 8200, 8)), Region = new(64, 0, 72, 8) }), new(0, 0, 8200, 8), 96, "A tile of what is far away");
+        for (var i = 0; i < 20_000; i++)
+        {
+            var filter = NextStep(NextStep(i % 3 == 0 ? NextStep(LayerFilter.Source) : LayerFilter.Source));
+            CheckPlan(filter, new(NextPlace(), 0, NextPlace() + 6000, height), 1 + random.NextInt(3000), $"Graph {i}, {GetText(filter)}");
+        }
+        Assert.IsGreaterThan(5000, count);
+        Assert.IsGreaterThan(1000, halvedCount);
+
+        void CheckPlan(LayerFilter filter, RectF64 content, int width, string text)
+        {
+            var view = new Rect32(0, 0, width, height);
+            if (content.Left >= content.Right || !TryBuild(plan, filter, content, view, Matrix3x2F64.Identity, new(view.Size, FilterPlan.MinMaxPixels, maxLength)))
+            {
+                return;
+            }
+            count++;
+            halvedCount += plan.Halvings > 0 ? 1 : 0;
+            foreach (ref readonly var pass in plan.Passes)
+            {
+                Assert.IsLessThan(maxLength - 2 * BlurPlan.Border, pass.Step.Pixels.Width, $"{text}: {pass.Step.Kind} with {pass.Step.Pixels} and {plan.Halvings} halvings for {view} of {content}");
+            }
+        }
+
+        LayerFilter NextStep(LayerFilter input) => random.NextInt(7) switch
+        {
+            0 => new MorphologyFilter(new(Math.Exp(random.Next(0, 10)), random.NextInt(3))) { Input = input, IsDilation = random.NextInt(4) > 0 },
+            1 => new TileFilter { Input = new CropFilter(NextRegion()) { Input = input }, Region = random.NextInt(3) == 0 ? null : NextRegion() },
+            2 => new OffsetFilter(new(NextPlace(), 0)) { Input = input },
+            3 => new BlurFilter(new SizeF64(random.Next(0, 300), 0)) { Input = input, Edges = (ImageTile)random.NextInt(4), Region = NextRegion() },
+            4 => new CropFilter(NextRegion()) { Input = input },
+            5 => new MergeFilter(input, new OffsetFilter(new(NextPlace(), 0)) { Input = LayerFilter.Source }),
+            _ => new MergeFilter(new CropFilter(NextRegion()), input),
+        };
+
+        double NextPlace() => random.NextInt(2) == 0 ? random.Next(-9000, 9000) : random.Next(-500, 500);
+
+        RectF64 NextRegion() => RectF64.FromSize(Math.Round(NextPlace()), 0, 1 + random.NextInt(random.NextInt(2) == 0 ? 20 : 5000), height);
+    }
+
+    /// <summary>A light and a noise have the same numbers in each part of a frame. They begin near what can be seen, however far away an offset has brought it from.</summary>
+    [TestMethod]
+    public void ALightInAPartOfAFrame_BeginsAtTheSamePixel()
+    {
+        var (whole, part) = (new FilterPlan(), new FilterPlan());
+        foreach (var way in (int[])[0, 16368, 1 << 20, -(1 << 27)])
+        {
+            var region = new RectF64(way, 0, way + 600, 400);
+            foreach (var step in (LayerFilter[])[new DiffuseLightFilter(LightSource.CreatePoint(new(way + 0.5, 0.5), 0.25)) { Region = region }, new NoiseFilter(new(0.05, 0.08)) { Region = region }])
+            {
+                var filter = new OffsetFilter(new(-way, 0)) { Input = step };
+                Assert.IsTrue(TryBuild(whole, filter, s_content, s_view, Matrix3x2F64.Identity, s_limits));
+                foreach (var visible in (Rect32[])[new(0, 0, 8, 1), new(100, 100, 300, 101), new(590, 390, 600, 400)])
+                {
+                    Assert.IsTrue(TryBuild(part, filter, s_content, visible, Matrix3x2F64.Identity, s_limits));
+                    Assert.AreEqual(GetStart(whole), GetStart(part), $"{visible} moved by {way}");
+                }
+                Assert.IsLessThan(700, Math.Abs(GetStart(whole).X - way));
+            }
+        }
+
+        static Point32 GetStart(FilterPlan plan)
+        {
+            var pass = plan.Passes.ToArray().First(static pass => pass.Step.Kind == FilterStepKind.Points);
+            var program = plan.Program.Slice(pass.FirstItem, pass.ItemCount).ToArray();
+            var first = Array.FindIndex(program, static item => (FilterOperation)item.Offset is FilterOperation.Light or FilterOperation.Noise);
+            var place = program[first + ((FilterOperation)program[first].Offset == FilterOperation.Light ? 2 : 1)].Color;
+            return new((int)place.X + pass.Step.Pixels.Left, (int)place.Y + pass.Step.Pixels.Top);
+        }
+    }
+
+    /// <summary>What a tile repeats can be far away from its result. A shader gets the small numbers of a tile that is beside its pixels.</summary>
+    [TestMethod]
+    public void ATileThatIsFarAway_HasSmallNumbers()
+    {
+        const int far = 1 << 25;
+        var plan = new FilterPlan();
+        foreach (var left in (int[])[far, -far, far + 1])
+        {
+            var filter = new TileFilter { Input = new CropFilter(new(left, 0, left + 2, 3)), Region = new(0, 0, 16, 9) };
+            Assert.IsTrue(TryBuild(plan, filter, new(left, 0, left + 2, 3), s_view, Matrix3x2F64.Identity, s_limits));
+            ref readonly var pass = ref plan.Passes[^1];
+            var item = plan.Program[pass.FirstItem].Color;
+            Assert.AreEqual((2f, 3f), (item.Z - item.X, item.W - item.Y));
+            Assert.IsLessThanOrEqualTo(2, Math.Abs(item.X));
+            Assert.AreEqual(left & 1, (int)item.X & 1);
+        }
+    }
+
+    /// <summary>The direction of a lamp has a length of 1 for all numbers that are finite.</summary>
+    [TestMethod]
+    public void ALamp_LooksInOneDirection()
+    {
+        var plan = new FilterPlan();
+        foreach (var (from, fromZ, to, toZ, axis) in ((PointF64, double, PointF64, double, Vector3)[])[
+            (new(0.5, 0.5), 1, new(0.5, 0.5), -1e200, new(0, 0, -1)), (new(0.5, 0.5), 1e-200, new(0.5, 0.5), 0, new(0, 0, -1)), (new(0, 0), 0, new(3e-170, 4e-170), 0, new(0.6f, 0.8f, 0)),
+            (new(double.MaxValue, 0), 0, new(-double.MaxValue, 0), 0, new(-1, 0, 0)), (new(10, 20), 30, new(10, 20), 30, default)])
+        {
+            var filter = new DiffuseLightFilter(LightSource.CreateSpot(from, fromZ, to, toZ, 1));
+            Assert.IsTrue(TryBuild(plan, filter, s_content, s_view, Matrix3x2F64.Identity, s_limits));
+            var first = plan.Program.ToArray().ToList().FindIndex(static item => (FilterOperation)item.Offset == FilterOperation.Light);
+            Assert.IsLessThan(1e-6f, Vector3.Distance(axis, plan.Program[first + 5].Color.AsVector3()), $"{plan.Program[first + 5].Color} instead of {axis}");
         }
     }
 
@@ -330,7 +460,7 @@ public sealed class FilterPlanTests
             for (var i = 0; i < 50; i++)
             {
                 var filter = RandomFilters.CreateRare(() => random.Next(0, 1), step, static () => LayerFilter.Source, NextRegion, space: null, i % 2 == 0 ? null : NextRegion(), area);
-                var isSeen = TryBuild(plan, filter, content, new(0, 0, 4000, 3000), Matrix3x2F64.Identity, new(new(4000, 3000), 1 << 18, 16384));
+                var isSeen = TryBuild(plan, filter, content, new(0, 0, 4000, 3000), Matrix3x2F64.Identity, new(new Size32(4000, 3000), 1 << 18, 16384));
                 Assert.IsGreaterThan(0, plan.Halvings);
                 var size = new Size32(4000 >> plan.Halvings, 3000 >> plan.Halvings);
                 var isSmallSeen = TryBuild(small, filter, content, new(0, 0, size.Width, size.Height), Matrix3x2F64.CreateScale(Math.ScaleB(1, -plan.Halvings)), new(size, 1 << 26, 16384));
@@ -419,7 +549,12 @@ public sealed class FilterPlanTests
         }
         Assert.IsGreaterThan(1000, count);
 
-        double Next() => random.NextInt(3) == 0 ? random.NextFinite() : random.Next(-500, 500);
+        double Next() => random.NextInt(3) switch
+        {
+            0 => random.NextFinite(),
+            1 when random.NextInt(20) == 0 => random.NextInt(2) == 0 ? double.MaxValue : -double.MaxValue,
+            _ => random.Next(-500, 500),
+        };
     }
 
     /// <summary>What cuts the picture for one step leaves all of it for the others.</summary>
@@ -444,13 +579,13 @@ public sealed class FilterPlanTests
         var plan = new FilterPlan();
         var both = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(20_000, 0)));
         var filter = new MergeFilter(both, new OffsetFilter(new(-19_970, 0)) { Input = both });
-        Assert.IsTrue(TryBuild(plan, filter, new(10, 0, 20, 10), new(0, 0, 64, 10), Matrix3x2F64.Identity, new(new(64, 10), FilterPlan.MinMaxPixels, 4096)));
+        Assert.IsTrue(TryBuild(plan, filter, new(10, 0, 20, 10), new(0, 0, 64, 10), Matrix3x2F64.Identity, new(new Size32(64, 10), FilterPlan.MinMaxPixels, 4096)));
         Assert.AreEqual("Content, Points, Points", GetKinds(plan));
         Assert.AreEqual(3, plan.Halvings); // 20,010 pixels
         Assert.AreEqual((1, 2503), (plan.Passes[1].Step.Pixels.Left, plan.Passes[1].Step.Pixels.Right));
 
         // The two copies that can be seen need no room for what is between the others.
-        Assert.IsTrue(TryBuild(plan, new MergeFilter(LayerFilter.Source, new OffsetFilter(new(20_000, 0))), new(10, 0, 20, 10), new(0, 0, 64, 10), Matrix3x2F64.Identity, new(new(64, 10), FilterPlan.MinMaxPixels, 4096)));
+        Assert.IsTrue(TryBuild(plan, new MergeFilter(LayerFilter.Source, new OffsetFilter(new(20_000, 0))), new(10, 0, 20, 10), new(0, 0, 64, 10), Matrix3x2F64.Identity, new(new Size32(64, 10), FilterPlan.MinMaxPixels, 4096)));
         Assert.AreEqual(0, plan.Halvings);
     }
 
@@ -692,7 +827,7 @@ public sealed class FilterPlanTests
         var everything = new RectF64(-1e20, -1e20, 1e20, 1e20);
         Assert.IsTrue(TryBuild(plan, new BlurFilter(12) { Input = fill }, everything, s_view, Matrix3x2F64.Identity, s_limits));
         Assert.AreEqual(0, plan.Halvings);
-        Assert.AreEqual(new Size32(600 + 2 * reach, 400 + 2 * reach), plan.ContentView);
+        Assert.AreEqual(new Size32(600 + 2 * reach, 400 + 2 * reach), plan.ContentView.Size);
 
         // A picture that moves is as large as before, however far away it was. With two of them, or a shadow, what is between them counts once.
         foreach (var (filter, size) in (ReadOnlySpan<(LayerFilter, Size32)>)[
@@ -700,13 +835,13 @@ public sealed class FilterPlanTests
             (new DropShadowFilter(new(50, 0), 12, Colors.Black) { Input = fill }, new(650 + reach, 400 + 2 * reach))])
         {
             Assert.IsTrue(TryBuild(plan, filter, everything, s_view, Matrix3x2F64.Identity, s_limits));
-            Assert.AreEqual((0, size), (plan.Halvings, plan.ContentView), $"{filter}");
+            Assert.AreEqual((0, size), (plan.Halvings, plan.ContentView.Size), $"{filter}");
         }
 
         // With a larger blur, the whole filter is halved. The view is as much smaller.
         Assert.IsTrue(TryBuild(plan, new BlurFilter(1e5) { Input = fill }, everything, s_view, Matrix3x2F64.Identity, s_limits));
         Assert.IsGreaterThan(4, plan.Halvings);
-        Assert.IsLessThan(2 * FilterPlan.MinMaxPixels, (long)plan.ContentView.Width * plan.ContentView.Height);
+        Assert.IsLessThan(2 * FilterPlan.MinMaxPixels, (long)plan.ContentView.Size.Width * plan.ContentView.Size.Height);
     }
 
     /// <summary>A pixel of a layer can be larger than the area of its backdrop. Beside this area, nothing is drawn for it.</summary>
@@ -817,7 +952,7 @@ public sealed class FilterPlanTests
         var plan = new FilterPlan();
         var filter = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(0, 512)));
         var (bounds, target) = (new RectF64(0.25, 0, 2040.25, 1022), new Rect32(0, 0, 2048, 512));
-        Assert.IsTrue(TryBuildBackdrop(plan, filter, FilterPlan.GetAreaOfBackdrop(bounds), target, target, Matrix3x2F64.Identity, new(new(2048, 512), FilterPlan.MinMaxPixels, 16384)));
+        Assert.IsTrue(TryBuildBackdrop(plan, filter, FilterPlan.GetAreaOfBackdrop(bounds), target, target, Matrix3x2F64.Identity, new(new Size32(2048, 512), FilterPlan.MinMaxPixels, 16384)));
         Assert.AreEqual(1, plan.Halvings);
         Assert.IsGreaterThanOrEqualTo(3, FilterPlan.GetReachOfBackdrop(filter.Graph, filter.Graph.Numbers, Matrix3x2F64.Identity, bounds).Width);
     }

@@ -53,7 +53,7 @@ public sealed class SpecularLightFilter(LightSource light) : LayerFilter
 
     internal override int NumberCount => LightSource.NumberCount;
 
-    internal override bool IsFinite => double.IsFinite(SurfaceScale) && double.IsFinite(Strength) && double.IsFinite(Exponent);
+    internal override bool IsFinite => double.IsFinite(SurfaceScale) && double.IsFinite(Strength) && double.IsFinite(Exponent) && Color.IsFinite;
 
     internal override void CopyNumbers(Span<double> numbers) => Light.CopyTo(numbers);
 }

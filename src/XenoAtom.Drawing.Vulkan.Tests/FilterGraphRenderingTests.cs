@@ -502,6 +502,90 @@ public sealed class FilterGraphRenderingTests
         });
     }
 
+    /// <summary>What a tile repeats can be far away, or in the same picture as what is near. A light can be far away too, and a part of it has the colors of the whole one.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AStepFarAway_HasItsExactColors(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var far in (int[])[1 << 25, (1 << 25) + 1, -(1 << 25)])
+        {
+            var tile = new TileFilter { Input = new CropFilter(new(far, 0, far + 2, 1)), Region = new(0, 0, 16, 1) };
+            var pixels = Draw(tile, null, (new(far, 0, far + 1, 1), Colors.Red), (new(far + 1, 0, far + 2, 1), Colors.Blue));
+            for (var x = 0; x < 16; x++)
+            {
+                Assert.AreEqual((x - far) % 2 == 0 ? new Vector4(1, 0, 0, 1) : new Vector4(0, 0, 1, 1), pixels[x], $"{x} of a tile at {far}");
+            }
+        }
+
+        // Two squares that are farther away from each other than a texture is long. The picture that has both is smaller, and their middle still has their color.
+        const int apart = 20_000;
+        var both = new MergeFilter(new CropFilter(new(0, 0, 16, 16)), new TileFilter { Input = new CropFilter(new(apart, 0, apart + 16, 16)), Region = new(64, 0, 80, 16) });
+        var squares = Draw(both, null, (new(0, 0, 16, 16), Colors.Red), (new(apart, 0, apart + 16, 16), Colors.Blue));
+        Assert.AreEqual(new Vector4(1, 0, 0, 1), squares[8 * Width + 8]);
+        Assert.AreEqual(new Vector4(0, 0, 1, 1), squares[8 * Width + 72]);
+
+        // Beside the lamp, its light depends on less than a thousandth of a pixel.
+        const int way = 16368;
+        var light = new DiffuseLightFilter(LightSource.CreatePoint(new(way + 0.50025, 0.5), 0.00025)) { Region = new(way, 0, way + 64, 1), Space = BlendSpace.Linear };
+        var moved = new OffsetFilter(new(-way, 0)) { Input = light };
+        var (whole, part) = (Draw(moved, null), Draw(moved, new(0, 0, 8, 1)));
+        Assert.AreEqual(Math.Sqrt(0.5), whole[0].X, 0.002);
+        CollectionAssert.AreEqual(whole[..8], part[..8]);
+
+        Vector4[] Draw(LayerFilter filter, RectF64? clip, params (RectF64 Rect, Color Color)[] shapes) => painter.Draw(recorder =>
+        {
+            using var part = recorder.Clip(clip ?? new RectF64(0, 0, Width, Height));
+            using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+            foreach (var (rect, color) in shapes)
+            {
+                recorder.FillRect(rect, color);
+            }
+        });
+    }
+
+    /// <summary>A window reaches exactly as far as its radius, also if it has several passes, or more pixels than a texture.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ALargeWindow_ReachesAsFarAsItsRadius(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var radius in (int[])[8, 9, 40, 144, 145, 1000, 5000])
+        {
+            foreach (var isRow in (bool[])[true, false])
+            {
+                // A square before the target, and one after it. Between what they reach, 30 pixels are left.
+                var (length, square) = (isRow ? Width : Height, 40);
+                var (left, right) = ((length - 30) / 2, (length + 30) / 2);
+                var (first, second) = (Create(left - radius - square, left - radius), Create(right + radius, right + radius + square));
+                var pixels = Draw(new MorphologyFilter(isRow ? new(radius, 0) : new(0, radius)) { IsDilation = true }, first, second);
+                for (var i = 0; i < length; i++)
+                {
+                    var expected = i < left && i >= left - 2 * radius - square ? new Vector4(1, 0, 0, 1) : i >= right && i < right + 2 * radius + square ? new Vector4(0, 0, 1, 1) : default;
+                    Assert.AreEqual(expected, pixels[isRow ? 20 * Width + i : i * Width + 20], $"{i} with a radius of {radius}, {(isRow ? "row" : "column")}");
+                }
+
+                RectF64 Create(double start, double end) => isRow ? new(start, 0, end, 64) : new(0, start, 64, end);
+            }
+        }
+
+        // With this one, the pixels are larger.
+        var huge = Draw(new MorphologyFilter(new(100_000, 0)) { IsDilation = true }, new(-90_000, 0, -89_000, 64), new(500_000, 0, 500_001, 64));
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, painter.Result.ReducedBy);
+        Assert.AreEqual(new Vector4(1, 0, 0, 1), huge[32 * Width + Width - 1]);
+
+        Vector4[] Draw(LayerFilter filter, RectF64 first, RectF64 second) => painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+            recorder.FillRect(first, Colors.Red);
+            recorder.FillRect(second, Colors.Blue);
+        });
+    }
+
     /// <summary>A region is a rectangle of the layer, and not of the target. So a turned layer shows its upright result, which is turned as a picture.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]

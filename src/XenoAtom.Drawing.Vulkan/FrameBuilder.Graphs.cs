@@ -217,7 +217,7 @@ internal sealed partial class FrameBuilder
     private void AddPass(FilterPlan plan, int index, int firstPass, int group)
     {
         ref readonly var pass = ref plan.Passes[index];
-        var place = _passes[firstPass + index].Place;
+        var (place, wayOfTile) = (_passes[firstPass + index].Place, pass.WayOfTile);
         if (pass.Step.Kind != FilterStepKind.Points)
         {
             ref readonly var before = ref _passes.UnsafeGetRefAt(firstPass + pass.First.Pass);
@@ -251,7 +251,8 @@ internal sealed partial class FrameBuilder
             ReadPass(source);
             page = source.Place.Page;
             page.HasFilter = true;
-            var filter = CreateFilter(step, source.Place.Way, step.HalvingsX, step.HalvingsY, new(place.Way.Width + read.ShiftX, place.Way.Height + read.ShiftY));
+            var way = place.Way + wayOfTile;
+            var filter = CreateFilter(step, source.Place.Way, step.HalvingsX, step.HalvingsY, new(way.Width + read.ShiftX, way.Height + read.ShiftY));
             filter.Step = new(IsMixed(read.ShiftX, step.HalvingsX) ? 1 : 0, IsMixed(read.ShiftY, step.HalvingsY) ? 1 : 0);
             return filter;
         }

@@ -67,18 +67,20 @@ internal sealed partial class FilterKernels
 
     private void ReadWindow(Vector4 window, LightSurface? surface, bool isLargest, bool isColumn, int left, int y, Span<Vector4> pixels)
     {
+        // Pixels of a row that are far apart are read for themselves, and not all between them.
         var (first, last, step) = ((int)window.X, (int)window.Y, (int)window.Z);
-        var source = GetSource(pixels.Length + (isColumn ? 0 : last - first));
+        var isApart = isColumn || step >= pixels.Length;
+        var source = GetSource(pixels.Length + (isApart ? 0 : last - first));
         ReadRowOrNothing(surface, left + (long)(isColumn ? 0 : first), y + (long)(isColumn ? first : 0), source);
         source[..pixels.Length].CopyTo(pixels);
         for (var next = first; next < last;)
         {
             next = Math.Min(next + step, last);
-            if (isColumn)
+            if (isApart)
             {
-                ReadRowOrNothing(surface, left, y + (long)next, source);
+                ReadRowOrNothing(surface, left + (long)(isColumn ? 0 : next), y + (long)(isColumn ? next : 0), source);
             }
-            var others = isColumn ? source : source.Slice(next - first, pixels.Length);
+            var others = isApart ? source : source.Slice(next - first, pixels.Length);
             if (isLargest)
             {
                 for (var x = 0; x < pixels.Length; x++)
