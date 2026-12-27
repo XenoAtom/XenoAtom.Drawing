@@ -41,7 +41,8 @@ internal sealed partial class CellFrame
         get => _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
     }
 
-    // Whether the rows of cells have too many items together. Fewer rows always have fewer, so nobody has to ask if it helps to divide them.
+    // Whether the rows of cells have too many items together. Fewer rows have fewer, so nobody asks if it helps to divide them. Only what backdrops read can stay the
+    // same, and a frame has no surfaces for so many of them.
     private bool HasTooManyRowItems => Items.Count >= _sureItems && CountRowItems() >= _maxRowItems;
 
     // Counts the items that are new since the last time.
@@ -99,21 +100,22 @@ internal sealed partial class CellFrame
 
         // The count can be too small. If it says that the view has a place too, it does not know what was missing.
         static bool NeedsLess(in SurfaceNeed all, in SurfaceNeed one, in SurfaceNeed other)
-            => (all.Missing > 0 && one.Missing <= 0 && other.Missing <= 0) || one.Pixels + other.Pixels < all.Pixels + all.Pixels / 2;
+            => (all.Missing > 0 && one.Missing <= 0 && other.Missing <= 0) || 4 * (one.Pixels + other.Pixels) < 7 * all.Pixels;
     }
 
     // Whether nearly all items that had a place lie over the whole view, so that a single cell would have too many too. Nothing is known about glyphs, because one
-    // item can have all of them.
+    // item can have all of them. If there is no place for a paint, only the items with one count.
     private bool HasSameItemsInEachCell(Rect32 view)
     {
         if (Glyphs.IsFull)
         {
             return false;
         }
-        var (count, otherCount) = (0, 0);
+        var (count, otherCount, hasPaints) = (0, 0, _paints.IsFull || !_paints.HasPlaceForParts);
         foreach (ref readonly var item in Items.AsSpan())
         {
-            if (item.Kind is not (CellItemKind.LayerStart or CellItemKind.LayerEnd)) // A layer has none in a cell without its content
+            // A layer has none in a cell without its content
+            if ((item.Kind is not (CellItemKind.LayerStart or CellItemKind.LayerEnd) || item.BlendMode.ReachesOut()) && (item.Paint != 0 || !hasPaints))
             {
                 var pixels = item.Pixels;
                 var isInEachCell = pixels.Left < view.Left + TileSize && pixels.Top < view.Top + TileSize && pixels.Right > view.Right - TileSize && pixels.Bottom > view.Bottom - TileSize;
@@ -121,7 +123,7 @@ internal sealed partial class CellFrame
                 otherCount += isInEachCell ? 0 : 1;
             }
         }
-        return otherCount < count / 64;
+        return otherCount * 64L < count;
     }
 
     // Whether the pictures in a view have a place, as far as this is known before they are drawn.
@@ -199,7 +201,7 @@ internal sealed partial class CellFrame
             if (!visible.IsEmpty && TryFindSteps(content, layer, matrix, visible.Offset(back), Rect32.Intersect(area, need.View).Offset(back), out var first, out _))
             {
                 var (most, last) = CountPictures(layer.Steps.HasGraph, first.Pixels);
-                need.Add(LightSurfaces.GetCount(first.Pixels), most, last, _shared.Surfaces.MaxUsedPixels);
+                need.Add(Math.Max(LightSurfaces.GetCount(first.Pixels), last), most, last, _shared.Surfaces.MaxUsedPixels); // Some graphs read nothing of the content
             }
         }
     }
@@ -207,12 +209,11 @@ internal sealed partial class CellFrame
     // Counts the pictures of the steps in _steps or in _plan like LightSurfaces: the most that are in use together, at least, and the last one.
     private (long Most, long Last) CountPictures(bool hasGraph, Rect32 source)
     {
-        var most = GetCount(source);
         if (hasGraph)
         {
-            var result = LightSurfaces.GetCount(_plan!.LastStep.Pixels);
-            return (Math.Max(most, result), result);
+            return (CountPasses(source), LightSurfaces.GetCount(_plan!.LastStep.Pixels));
         }
+        var most = GetCount(source);
         var last = most;
         for (var i = _steps.Count - 2; i >= 0; i--)
         {
@@ -220,11 +221,40 @@ internal sealed partial class CellFrame
             if (step.Kind != FilterStepKind.Copy)
             {
                 var next = LightSurfaces.GetCount(step.Pixels);
-                (most, last) = (Math.Max(most, last + next), next);
+                (most, last) = (Math.Max(most, last + GetCount(step.Pixels)), next);
             }
         }
         return (most, last);
     }
+
+    // The most that the passes in _plan have in use together. CellShared.TryDraw takes and returns the same ones. What is in the pictures of a graph does not count.
+    private long CountPasses(Rect32 source)
+    {
+        var passes = _plan!.Passes;
+        var used = source.IsEmpty ? 0 : GetCount(source);
+        for (var i = 1; i < passes.Length; i++)
+        {
+            used += passes[i].Step.Kind == FilterStepKind.Picture ? GetCountOf(passes, i) : 0;
+        }
+        var most = used;
+        for (var i = 1; i < passes.Length; i++)
+        {
+            ref readonly var pass = ref passes[i];
+            if (pass.Step.Kind != FilterStepKind.Picture && !pass.Step.Pixels.IsEmpty)
+            {
+                used += GetCount(pass.Step.Pixels);
+                most = Math.Max(most, used);
+                used -= GetCountOfDone(passes, pass.First.Pass, i, source) + (pass.Second.Pass == pass.First.Pass ? 0 : GetCountOfDone(passes, pass.Second.Pass, i, source));
+            }
+        }
+        return most;
+    }
+
+    private long GetCountOf(ReadOnlySpan<FilterPass> passes, int pass) => passes[pass].Step.Pixels.IsEmpty ? 0 : GetCount(passes[pass].Step.Pixels);
+
+    // What goes back after a pass has read a picture for the last time.
+    private long GetCountOfDone(ReadOnlySpan<FilterPass> passes, int read, int reader, Rect32 source)
+        => read < 0 || passes[read].LastReader != reader || (read == 0 && source.IsEmpty) ? 0 : GetCountOf(passes, read);
 
     // For how many pixels a surface counts. One that is too large never has a place.
     private long GetCount(Rect32 pixels) => (long)pixels.Width * pixels.Height > _shared.Surfaces.MaxPixelsOfOne ? 1L << 40 : LightSurfaces.GetCount(pixels);

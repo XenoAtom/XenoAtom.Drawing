@@ -100,29 +100,31 @@ internal sealed partial class CellFrame
         {
             return false;
         }
-        if (_isCounting)
-        {
-            CountSteps(content, layer, matrix, pixels, area);
-            _below = null;
-            return true;
-        }
         var firstPicture = _allPixelsOfPictures.Count;
-        if (layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget))
+        if (!_isCounting && layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget))
         {
             return false;
         }
         _reducedBy |= layer.Steps.HasGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
 
         // The content can show what is below the layer. This is not drawn yet, so the content has to wait. If there is no room for the backdrop, the layer has none.
-        var (backdrop, isWaiting) = (new CellBackdrop { Pixels = pixels }, false);
+        var (backdrop, isWaiting) = (new CellBackdrop { Pixels = pixels, WaitingLayer = -1 }, false);
         if (readsContent && _below is { } below && content.Commands is [{ Kind: PictureCommandKind.BackdropOfLayer } command, ..])
         {
             var (halvings, reach) = ((first.HalvingsX, first.HalvingsY), GetReachOfContent(content, layer, transform));
-            backdrop = below with { IsOfLayer = true, Halvings = halvings, Reach = reach, View = GetViewOfContent(options.Blurs.View.WithoutHalvings(halvings), below.View, reach) };
+            backdrop = below with { IsOfLayer = true, WaitingLayer = _waitingLayers.Count, Halvings = halvings, Reach = reach, View = GetViewOfContent(options.Blurs.View.WithoutHalvings(halvings), below.View, reach) };
             SetGraph(ref backdrop, content, command, pixels);
             isWaiting = TryGetNeededPixels(ref backdrop, content, planeTarget);
         }
         _below = null;
+        if (_isCounting)
+        {
+            if (backdrop.WaitingLayer < 0) // The others are counted with their backdrops
+            {
+                CountSteps(content, layer, matrix, pixels, area);
+            }
+            return true;
+        }
         options.MaxBlurredPixels = _blurredPixelsLeft;
         var visible = Rect32.Intersect(backdrop.Pixels, _view);
         var isVisible = !isLeftOut && !visible.IsEmpty && HasPlace() && TryFindSteps(content, layer, matrix, visible.Offset(back), Rect32.Intersect(area, _view).Offset(back), out first, out _);
@@ -144,7 +146,6 @@ internal sealed partial class CellFrame
         isWaiting &= isVisible;
         if (isWaiting)
         {
-            backdrop.WaitingLayer = _waitingLayers.Count;
             _waitingLayers.Add(new(layer, options, area, firstPicture));
             AddPicture(backdrop, content, default);
         }

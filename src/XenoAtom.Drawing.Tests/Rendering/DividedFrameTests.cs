@@ -19,7 +19,7 @@ public sealed class DividedFrameTests
     {
         for (var i = 0; i < 12; i++)
         {
-            AddPlane(new(-40, -20, 552, 276), i);
+            AddPlane(_recorder, new(-40, -20, 552, 276), i);
         }
         var expected = Render(CellLimits.Default, out var divisions);
         Assert.IsTrue(_result.IsComplete);
@@ -38,11 +38,11 @@ public sealed class DividedFrameTests
     {
         for (var i = 0; i < 400; i++)
         {
-            AddPlane(new(60, 100, 124, 148), i);
+            AddPlane(_recorder, new(60, 100, 124, 148), i);
         }
         for (var i = 0; i < 8; i++)
         {
-            AddPlane(new(380, 40, 500, 200), i);
+            AddPlane(_recorder, new(380, 40, 500, 200), i);
         }
         var expected = Render(CellLimits.Default, out _);
         Assert.IsTrue(_result.IsComplete);
@@ -134,6 +134,103 @@ public sealed class DividedFrameTests
     }
 
     /// <summary>
+    /// The filter of these layers reads nothing of the content, or much around it. So they need more surfaces than for the content, and a part has none left if the
+    /// count does not know them.
+    /// </summary>
+    [TestMethod]
+    [DataRow("noise", 10)]
+    [DataRow("wide shadows", 4)]
+    public void LayersWithAFilter_AreCompleteInTheParts(string kind, int count)
+    {
+        LayerFilter filter = kind == "noise" ? new NoiseFilter(new SizeF64(0.05, 0.05)) : new DropShadowFilter(new SizeF64(5, 5), new SizeF64(60, 60), Color.FromSrgb(20, 20, 90));
+        for (var i = 0; i < count; i++)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Filter = filter, Opacity = 0.3 });
+            _recorder.FillRect(kind == "noise" ? new(0, 0, 512, 256) : new(100, 60, 412, 196), Color.FromSrgb((byte)(i * 6), 120, 90, 60));
+        }
+        Render(CellLimits.Default with { SurfacePixels = 1 << 19 }, out var divisions);
+        Assert.IsTrue(_result.IsComplete, $"{_result}");
+        Assert.IsLessThanOrEqualTo(16, divisions);
+    }
+
+    /// <summary>
+    /// The cards blur what is below them, and themselves. A half only needs the surfaces for its own ones. But if the blur below them is wide, each part reads nearly
+    /// all of its cards again, and it does not help to go on.
+    /// </summary>
+    [TestMethod]
+    [DataRow(3, 6, true)]
+    [DataRow(3, 7, true)]
+    [DataRow(3, 8, true)]
+    [DataRow(40, 5, false)]
+    public void CardsWithABlurAndABackdrop_AreDividedIfItHelps(int blur, int memory, bool isComplete)
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            var card = RectF64.FromSize(i % 2 == 0 ? 20 : 312, 28 + i, 180, 180);
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 2, BackdropFilter = new BlurFilter(blur), BackdropArea = card });
+            _recorder.FillRect(card, Color.FromSrgb((byte)(i * 6), 120, 90, 60));
+        }
+        Render(CellLimits.Default with { SurfacePixels = memory << 15 }, out var divisions);
+        Assert.AreEqual(isComplete ? RenderLimitKinds.None : RenderLimitKinds.LayerPixels, _result.OmittedBy);
+        Assert.IsLessThanOrEqualTo(8, divisions);
+    }
+
+    /// <summary>What the pictures before a picture with a limit use is not counted twice when it leaves a part for what comes after it.</summary>
+    [TestMethod]
+    public void APictureWithALimit_IsNotDividedIfItHasRoom()
+    {
+        for (var i = 0; i < 4; i++)
+        {
+            AddPlane(_recorder, new(0, 0, 512, 256), 5);
+        }
+        var recorder = new PictureRecorder();
+        AddPlane(recorder, new(0, 0, 512, 256), 5);
+        _recorder.Draw(recorder.Finish(), Matrix3x2F64.Identity, 1L << 40);
+        for (var memory = 36; memory <= 44; memory++)
+        {
+            var renderer = new BitmapRenderer(CellLimits.Default with { SurfacePixels = memory << 15, Divisions = 0 });
+            Render(renderer);
+            var hasRoom = _result == default; // Without room for the last level of a page, the plane has less quality
+            Render(CellLimits.Default with { SurfacePixels = memory << 15 }, out var divisions);
+            Assert.AreEqual(default, _result, $"{memory}");
+            Assert.AreEqual(hasRoom, divisions == 0, $"{memory}");
+        }
+    }
+
+    /// <summary>A gradient has nearly all places for colors. It is in one corner, so what is beside it has a place in another part.</summary>
+    [TestMethod]
+    public void AGradientWithManyColors_IsAloneInItsPart()
+    {
+        for (var i = 0; i < 200; i++)
+        {
+            _recorder.FillRect(new(0, 0, 511, 255), Color.FromSrgb((byte)(i * 6), 120, 90, 60));
+        }
+        _recorder.FillRect(new(5, 5, 60, 60), CreateLongGradient(1, 2000));
+        for (var i = 0; i < 40; i++)
+        {
+            _recorder.FillRect(RectF64.FromSize(300 + i, 20 + i * 3, 60, 40), CreateLongGradient(i, 3));
+        }
+        var expected = Render(CellLimits.Default, out _);
+        for (var items = 300; items <= 390; items += 10)
+        {
+            CheckEqual(expected, Render(CellLimits.Default with { Items = items }, out _), 256);
+        }
+    }
+
+    /// <summary>Only one of the gradients has a place, and each part of the target needs all of them.</summary>
+    [TestMethod]
+    public void GradientsWithManyColorsEverywhere_AreNotDivided()
+    {
+        for (var i = 0; i < 50; i++)
+        {
+            _recorder.FillRect(new(0, 0, 512, 256), CreateLongGradient(i, 500));
+        }
+        Render(CellLimits.Default with { Items = 300 }, out var divisions);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, _result);
+        Assert.AreEqual(0, divisions);
+    }
+
+    /// <summary>
     /// What a wide shadow reads around a single cell has more pixels than a surface can have. So the filter is halved, and the layer is not missing. A smaller part of
     /// the frame would not help.
     /// </summary>
@@ -157,14 +254,24 @@ public sealed class DividedFrameTests
         }
     }
 
+    private static LinearGradient CreateLongGradient(int index, int count)
+    {
+        var stops = new GradientStop[count];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            stops[i] = new(i / (count - 1.0), Color.FromSrgb((byte)(i * 7), (byte)i, (byte)index, 120)); // An opaque one would remove what is below it
+        }
+        return new(new(0, 0), new(512, 0), stops);
+    }
+
     // A card that turns around its middle
-    private void AddPlane(RectF64 bounds, int index)
+    private static void AddPlane(PictureRecorder recorder, RectF64 bounds, int index)
     {
         var (x, y) = ((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
         var matrix = Matrix4x4F64.CreateTranslation(-x, -y, 0) * Matrix4x4F64.CreateRotationY(0.2 + index % 12 * 0.02) * Matrix4x4F64.CreatePerspective(900) * Matrix4x4F64.CreateTranslation(x, y, 0);
-        using var plane = _recorder.Plane(matrix);
-        _recorder.FillRect(bounds, Color.FromSrgb((byte)(index * 9), 120, 200, 60));
-        _recorder.FillEllipse(bounds.Inflate(-10), Color.FromSrgb(200, (byte)(index * 9), 60, 90));
+        using var plane = recorder.Plane(matrix);
+        recorder.FillRect(bounds, Color.FromSrgb((byte)(index * 9), 120, 200, 60));
+        recorder.FillEllipse(bounds.Inflate(-10), Color.FromSrgb(200, (byte)(index * 9), 60, 90));
     }
 
     private byte[] Render(CellLimits limits, out int divisions)

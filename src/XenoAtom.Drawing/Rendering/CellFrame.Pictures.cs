@@ -32,7 +32,7 @@ partial class CellFrame
         (_maxItems, _maxRowItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxRowItems, CountRowItems()), PictureReserve.GetMax(maxClips, Clips.Count));
         _sureItems = 0;
         var (surfaces, maxPixels) = (_shared.Surfaces, _shared.Surfaces.MaxUsedPixels);
-        surfaces.MaxUsedPixels = PictureReserve.GetMax(maxPixels, surfaces.UsedPixels + _pixelsOfBackdrops);
+        surfaces.MaxUsedPixels = PictureReserve.GetMax(maxPixels, _isCounting ? _needs[0].Kept : surfaces.UsedPixels + _pixelsOfBackdrops);
         _batch.Picture = _clipBatch.Picture = number == 0 ? ++_pictureCount : number;
         Add(picture.Content, transform, clip);
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(_commandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
