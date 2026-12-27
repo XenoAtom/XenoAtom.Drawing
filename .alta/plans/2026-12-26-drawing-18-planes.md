@@ -67,12 +67,20 @@ Machine code instructions (body only, excluding frame saves/restores; ARM64 from
 | `IsFinite4x4` | 24 (0 stack, 0 calls) | 29 (0 stack, 0 calls) | 28 (0 stack, 0 calls) | 29 (0 stack, 0 calls) |
 | `Equality4x4` | 29 (0 stack, 0 calls) | 27 (0 stack, 0 calls) | 28 (0 stack, 0 calls) | 35 (0 stack, 0 calls) |
 
+`PlaneSpace.Build`, Apple M4 Pro (ARM64, .NET 11.0.100, undisturbed: 0.3 other cores, 0.2 % GPU):
+
+| Case | Mean | Allocated |
+| :--- | ---: | ---: |
+| 10 crossing planes in perspective | 25.7 µs | 0 B |
+| 129 pairwise-crossing planes (hits `MaxPieces` = 16,384) | 5.54 ms | 0 B |
+| 256 mutually crossing planes (hits `MaxPieces` = 16,384) | 14.09 ms | 0 B |
+
 ## Steps
 
 - [x] `Matrix4x4F64`, with the machine code and benchmarks as for the other values.
-- [ ] The exact reference: a ray for each of 16 × 16 samples of a pixel against all planes, in `double`.
+- [x] The exact reference: a ray for each of 16 × 16 samples of a pixel against all planes, in `double`.
 - [ ] One plane, with a GPU: cut, page, paint. The derivatives come from the formula and not from neighbors, so parts of a frame give the same pixels.
-- [ ] The space: cut and sort. Planes in the same place keep their order. Random and degenerate planes never hang.
+- [x] The space: cut and sort. Planes in the same place keep their order. Random and degenerate planes never hang.
 - [ ] The same without a GPU.
 - [ ] The same frame drawn first, again, after `Trim` and in parts gives the same pixels.
 - [ ] `Area`, `RedrawHistory`, `Bounds`, LCD text that is off in a plane, a plane inside of a layer and the other way round.
