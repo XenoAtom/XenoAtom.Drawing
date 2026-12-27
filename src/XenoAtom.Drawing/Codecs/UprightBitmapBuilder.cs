@@ -78,7 +78,7 @@ internal sealed class UprightBitmapBuilder : IDisposable
     /// <exception cref="BitmapDecodeException">One bitmap cannot have so many pixels.</exception>
     public static void CheckSize(Size32 size, BitmapFormat format)
     {
-        if ((long)size.Width * size.Height * format.BytesPerPixel > Array.MaxLength)
+        if ((long)size.Width * size.Height > Array.MaxLength / format.BytesPerPixel)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {size.Width} × {size.Height} pixels, too many for one bitmap.");
         }

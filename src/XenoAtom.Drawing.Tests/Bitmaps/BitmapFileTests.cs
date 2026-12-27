@@ -363,6 +363,56 @@ public sealed class BitmapFileTests
     }
 
     [TestMethod]
+    public void ThrowIfTooLarge_DoesNotOverflowOnHugeDimensions()
+    {
+        var huge = new Size32(1_073_741_824, 2_147_483_647);
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
+        {
+            foreach (var options in new[]
+                     {
+                         new BitmapDecodeOptions { Format = format },
+                         new BitmapDecodeOptions { Format = format, MaxBytes = long.MaxValue },
+                         new BitmapDecodeOptions { Format = format, MaxWidth = int.MaxValue, MaxHeight = int.MaxValue, MaxBytes = long.MaxValue },
+                     })
+            {
+                Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => options.ThrowIfTooLarge(huge, huge, 0)).Error);
+            }
+        }
+
+        // Valid PNG signature + IHDR with 1_073_741_824 x 2_147_483_647
+        var png = s_bitmap.Encode(PngEncodeOptions.Default);
+        BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(16, 4), huge.Width);
+        BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(20, 4), huge.Height);
+        BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(29, 4), Crc32.Compute(png.AsSpan(12, 17)));
+
+        // Valid BMP header (BITMAPINFOHEADER) with 1_073_741_824 x 2_147_483_647
+        var bmp = new byte[54];
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(2, 4), bmp.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(10, 4), 54);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(14, 4), 40);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(18, 4), huge.Width);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(22, 4), huge.Height);
+        BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(26, 2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(28, 2), 24);
+
+        foreach (var (codec, file) in new (IBitmapCodec, byte[])[] { (BitmapCodecs.Png, png), (BitmapCodecs.Bmp, bmp) })
+        {
+            foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
+            {
+                var options = new BitmapDecodeOptions { Format = format, MaxBytes = long.MaxValue };
+                Assert.IsFalse(Bitmap.TryDecode(file, options, out var bitmap, out var error));
+                Assert.IsNull(bitmap);
+                Assert.AreEqual(BitmapDecodeError.LimitExceeded, error);
+
+                using var decoder = codec.CreateDecoder(options);
+                Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(file, isFinalBlock: true)).Error);
+            }
+        }
+    }
+
+    [TestMethod]
     public void TryReadAndTryDecode_ReturnFalseForFileErrorsAndThrowForCallerErrors()
     {
         var png = s_bitmap.Encode(PngEncodeOptions.Default);

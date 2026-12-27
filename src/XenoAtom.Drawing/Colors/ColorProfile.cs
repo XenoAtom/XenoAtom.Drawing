@@ -5,6 +5,8 @@
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 
 namespace XenoAtom.Drawing;
 
@@ -20,15 +22,27 @@ public sealed class ColorProfile : IEquatable<ColorProfile>
 {
     private enum ProfileKind : byte { Cicp, Icc, Other }
 
+    internal readonly record struct IccHash(ulong A, ulong B, ulong C, ulong D)
+    {
+        public static IccHash Compute(ReadOnlySpan<byte> data)
+        {
+            IccHash hash = default;
+            SHA256.HashData(data, MemoryMarshal.AsBytes(MemoryMarshal.CreateSpan(ref hash, 1)));
+            return hash;
+        }
+
+        public int FirstInt32 => unchecked((int)A);
+    }
+
     // Three curves for colors, one for gray, none if the profile has tables or is not supported.
     private readonly ToneCurve[] _curves;
     private readonly ProfileKind _kind;
     private readonly int _cicpPrimaries;
     private readonly int _cicpTransfer;
-    private readonly byte[]? _iccBytes;
+    private readonly IccHash _iccHash;
     private readonly int _hashCode;
 
-    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, IccTables? tables = null, (int Primaries, int Transfer)? cicp = null, byte[]? iccBytes = null)
+    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, IccTables? tables = null, (int Primaries, int Transfer)? cicp = null, IccHash? iccHash = null)
     {
         Name = name;
         Tables = tables;
@@ -48,14 +62,11 @@ public sealed class ColorProfile : IEquatable<ColorProfile>
             _cicpTransfer = transfer;
             _hashCode = HashCode.Combine(ProfileKind.Cicp, primaries, transfer);
         }
-        else if (iccBytes is not null)
+        else if (iccHash is { } icc)
         {
             _kind = ProfileKind.Icc;
-            _iccBytes = iccBytes;
-            var hash = new HashCode();
-            hash.Add(ProfileKind.Icc);
-            hash.AddBytes(iccBytes);
-            _hashCode = hash.ToHashCode();
+            _iccHash = icc;
+            _hashCode = icc.FirstInt32;
         }
         else
         {
@@ -179,7 +190,8 @@ public sealed class ColorProfile : IEquatable<ColorProfile>
             : new(primariesName + transferName, [curve, curve, curve], matrix, cicp: (primaries, transfer));
     }
 
-    /// <inheritdoc />
+    /// <summary>Returns whether another profile describes the same colors.</summary>
+    /// <remarks>Two profiles from <see cref="FromCicp"/> are equal when they have the same codes. Two profiles from <see cref="FromIcc"/> are equal when they come from the same bytes.</remarks>
     public bool Equals(ColorProfile? other)
     {
         if (ReferenceEquals(this, other))
@@ -193,7 +205,7 @@ public sealed class ColorProfile : IEquatable<ColorProfile>
         return _kind switch
         {
             ProfileKind.Cicp => _cicpPrimaries == other._cicpPrimaries && _cicpTransfer == other._cicpTransfer,
-            ProfileKind.Icc => _iccBytes.AsSpan().SequenceEqual(other._iccBytes),
+            ProfileKind.Icc => _iccHash == other._iccHash,
             _ => Name == other.Name && IsSupported == other.IsSupported && Nullable.Equals(ToSrgb, other.ToSrgb)
                  && _curves.AsSpan().SequenceEqual(other._curves) && ReferenceEquals(Tables, other.Tables),
         };
@@ -214,18 +226,18 @@ public sealed class ColorProfile : IEquatable<ColorProfile>
     /// <inheritdoc cref="Name"/>
     public override string ToString() => Name;
 
-    internal static ColorProfile CreateUnsupported(string name, byte[]? iccBytes = null) => new(name, [], null, iccBytes: iccBytes);
+    internal static ColorProfile CreateUnsupported(string name, IccHash? iccHash = null) => new(name, [], null, iccHash: iccHash);
 
     /// <summary>Creates a profile for red, green and blue.</summary>
     /// <param name="name">Its name.</param>
     /// <param name="curves">Three curves for colors, or one for gray.</param>
     /// <param name="toSrgb">The matrix to linear sRGB. It is <c>null</c> for gray.</param>
-    /// <param name="iccBytes">The raw ICC profile bytes, when read from an ICC profile.</param>
-    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, byte[]? iccBytes = null)
-        => toSrgb is { IsUsable: false } ? CreateUnsupported(name, iccBytes) : new(name, curves, toSrgb, iccBytes: iccBytes);
+    /// <param name="iccHash">The hash of the ICC profile bytes, when read from an ICC profile.</param>
+    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, IccHash? iccHash = null)
+        => toSrgb is { IsUsable: false } ? CreateUnsupported(name, iccHash) : new(name, curves, toSrgb, iccHash: iccHash);
 
     /// <summary>Creates a profile that has tables.</summary>
-    internal static ColorProfile Create(string name, IccTables tables, byte[]? iccBytes = null) => new(name, [], null, tables, iccBytes: iccBytes);
+    internal static ColorProfile Create(string name, IccTables tables, IccHash? iccHash = null) => new(name, [], null, tables, iccHash: iccHash);
 
     /// <summary>Gets whether it only differs from sRGB by a curve, which is the same for red, green and blue.</summary>
     internal bool HasOnlyOneCurve => Tables is null && ToSrgb is null && _curves.Length == 3 && _curves[0] == _curves[1] && _curves[0] == _curves[2];

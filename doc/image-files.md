@@ -15,7 +15,7 @@ Console.WriteLine($"{info.Codec.Name}, {info.Size}, {info.Profile}");
 Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = new Size32(320, 0) });
 ```
 
-`Load` and `Decode` work on the thread that calls them. On an Apple M4 Pro, a photo with 2048 × 1365 pixels takes about 5 ms as JPEG, and 16 ms as PNG. `LoadAsync` reads the file without blocking a thread, and decodes on the thread pool.
+`Load` and `Decode` work on the thread that calls them. On an Apple M4 Pro, a photo with 2048 × 1365 pixels takes about 5 ms as JPEG, and 16 ms as PNG. `LoadAsync` reads the file without blocking a thread, and decodes on the thread pool. `BitmapInfo.TryRead` and `Bitmap.TryDecode` return `false` for what the file does wrong, with the reason in `error` for `TryDecode`, and still throw for caller errors.
 
 - **Orientation.** A photo that was taken with a turned camera is turned upright. `BitmapInfo.StoredSize` is the size before that, and `IgnoreOrientation` leaves the pixels as they are stored.
 - **Alpha.** A decoded bitmap is `Opaque` if every pixel has the full alpha, and otherwise `Straight`.
@@ -139,7 +139,7 @@ What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`
 
 In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the signal, as in CSS. Brighter colors have numbers above 1. For PNG files with `cLLI` or `mDCV` chunks, `BitmapInfo.PeakLuminance` and `Bitmap.PeakLuminance` record the content peak in cd/m² (`cLLI` wins when positive) for [HDR roll-off](images.md#gain-maps-and-hdr-roll-off).
 
-**Gain-map JPEGs (ISO/IEC 21496-1 and Ultra HDR XMP).** `BitmapInfo.HasGainMap` detects a gain map from the primary JPEG headers without decoding pixels. `Bitmap.Load` still returns the base image alone; use `GainMapImage.Load`, `LoadAsync`, or `Decode` to load the base, the raw gain map, and `GainMapMetadata` together. Both share `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and the combined `MaxBytes` limit.
+**Gain-map JPEGs (ISO/IEC 21496-1 and Ultra HDR XMP).** `BitmapInfo.HasGainMap` detects a gain map from the primary JPEG headers without decoding pixels. `Bitmap.Load` still returns the base image alone; use `GainMapImage.Load`, `LoadAsync`, or `Decode` to load the base, the raw gain map, and `GainMapMetadata` together, or `GainMapImage.TryDecode` to get `false` with the reason in `error` when the file is wrong. Both share `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and the combined `MaxBytes` limit.
 
 **Inks without a profile** are only estimated: each ink takes its part of the light away, and black takes it from all colors. With a profile, the image has the colors of the print. Paper without ink is white. A profile can have several tables: the one for photos is used (`A2B0`), or else the one that keeps the measured colors (`A2B1`).
 

@@ -29,7 +29,10 @@ public sealed class JpegEncodeOptions : BitmapEncodeOptions
     } = 90;
 
     /// <summary>Gets how many samples the colors get.</summary>
-    /// <value>The default is <see cref="ChromaSubsampling.Chroma420"/>.</value>
+    /// <value>
+    /// The default is <see cref="ChromaSubsampling.Chroma420"/>. Use <see cref="ChromaSubsampling.Chroma444"/> for screenshots and drawings, so colored lines
+    /// and text stay sharp.
+    /// </value>
     /// <exception cref="ArgumentOutOfRangeException">The value does not exist.</exception>
     public ChromaSubsampling Subsampling
     {

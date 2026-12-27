@@ -232,18 +232,16 @@ public sealed class BitmapDecodeOptions
         ArgumentOutOfRangeException.ThrowIfNegative(decodedSize.Width, nameof(decodedSize));
         ArgumentOutOfRangeException.ThrowIfNegative(decodedSize.Height, nameof(decodedSize));
         ArgumentOutOfRangeException.ThrowIfNegative(workingBytes, nameof(workingBytes));
-        var bitmapBytes = RowWriter.GetMemory(decodedSize, Format);
-        if (workingBytes > MaxBytes || bitmapBytes > MaxBytes - workingBytes)
+        ThrowIfTooLarge(storedSize, 0);
+        var needed = (decimal)decodedSize.Width * decodedSize.Height * Format.BytesPerPixel
+            + (decimal)decodedSize.Width * RowWriter.BytesPerColumn
+            + workingBytes;
+        if (needed > MaxBytes)
         {
-            ThrowIfTooLarge(storedSize, 0);
-            var needed = workingBytes > long.MaxValue - bitmapBytes ? (decimal)bitmapBytes + workingBytes : bitmapBytes + workingBytes;
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The image needs {needed:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(MaxBytes)} allows {MaxBytes:N0}."));
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"The image needs {needed:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(MaxBytes)} allows {MaxBytes:N0}."));
         }
-        ThrowIfTooLarge(storedSize, bitmapBytes + workingBytes);
-        if (decodedSize.Width > 0 && decodedSize.Height > 0)
-        {
-            UprightBitmapBuilder.CheckSize(decodedSize, Format);
-        }
+        UprightBitmapBuilder.CheckSize(decodedSize, Format);
     }
 
     /// <summary>Refuses an image that is too large. A codec calls it before it allocates memory.</summary>

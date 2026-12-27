@@ -91,9 +91,12 @@ public sealed class WritableBitmap : ImageSource
 
     /// <summary>
     /// Gets the content peak luminance in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if unknown.
-    /// Only kept for <see cref="BitmapFormat.RgbaF16Linear"/>, because the other formats end at normal white. Kept by <see cref="Snapshot"/> and
-    /// <see cref="ToBitmap"/>.
+    /// Only kept for <see cref="BitmapFormat.RgbaF16Linear"/>, because the other formats end at normal white.
     /// </summary>
+    /// <remarks>
+    /// <see cref="Snapshot"/>, <see cref="ToBitmap"/> and sending across processes keep this value. Drawn directly, a <see cref="WritableBitmap"/> is not
+    /// rolled off: light brighter than the headroom of the target is cut. To roll off highlights, draw the <see cref="Bitmap"/> from <see cref="ToBitmap"/>.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The peak is not finite or is not greater than zero.</exception>
     /// <exception cref="ArgumentException">A peak is given for a format other than <see cref="BitmapFormat.RgbaF16Linear"/>.</exception>
     public double? PeakLuminance

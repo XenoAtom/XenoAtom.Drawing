@@ -4,10 +4,10 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>How many samples a video has for its two color differences. The brightness always has one for each pixel.</summary>
+/// <summary>How many samples an image or a video has for its two color differences. The brightness always has one for each pixel.</summary>
 public enum ChromaSubsampling : byte
 {
-    /// <summary>One sample for 2 × 2 pixels, as nearly all videos have it.</summary>
+    /// <summary>One sample for 2 × 2 pixels, as nearly all photos and videos have it.</summary>
     Chroma420 = 0,
 
     /// <summary>One sample for two pixels side by side.</summary>
