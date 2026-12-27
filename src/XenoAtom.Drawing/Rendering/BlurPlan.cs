@@ -64,9 +64,23 @@ internal struct FilterStep
 /// <param name="Pixels">Where they can be. This is more if a target is drawn in parts.</param>
 internal readonly record struct FilterView(Size32 Size, Rect32 Pixels)
 {
+    // Farther than a target can be, and two of them still have a sum.
+    private const int MaxPlace = 1 << 29;
+
     /// <summary>Gets the view of a target that is drawn at once.</summary>
     /// <param name="size">The size of the target.</param>
     public static implicit operator FilterView(Size32 size) => new(size, new(0, 0, size.Width, size.Height));
+
+    /// <summary>Gets the same view in the pixels from which its own ones were halved.</summary>
+    /// <param name="halvings">How often the columns and the rows were halved.</param>
+    public FilterView WithoutHalvings((int X, int Y) halvings)
+    {
+        return halvings == default ? this : new(
+            new(Get(Size.Width, halvings.X), Get(Size.Height, halvings.Y)),
+            new(Get(Pixels.Left, halvings.X), Get(Pixels.Top, halvings.Y), Get(Pixels.Right, halvings.X), Get(Pixels.Bottom, halvings.Y)));
+
+        static int Get(int value, int halvings) => (int)Math.Clamp((long)value << halvings, -MaxPlace, MaxPlace);
+    }
 }
 
 /// <summary>How large the pictures of a filter can be.</summary>
