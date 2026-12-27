@@ -41,7 +41,7 @@ internal static class SrgbLines
     /// <param name="lines"><see cref="Reference"/>, which a loop only needs once.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<float> Encode(Vector128<float> light, ref float lines)
-        => GetNumbers(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines);
+        => GetNumbers(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines, PieceShift, LowestPiece);
 
     /// <summary>
     /// The same for light that can be below 0 or above 1. The curve is symmetric and goes on, until 65536. The time does not depend on the light.
@@ -52,15 +52,15 @@ internal static class SrgbLines
     public static Vector128<float> EncodeSigned(Vector128<float> light, ref float lines)
     {
         Vector128<float> size = Vector128.Abs(light), largest = Vector128.Create(LargestLight);
-        return GetNumbers(Vector128.ConditionalSelect(Vector128.LessThan(size, largest), size, largest), ref lines) | (light & Vector128<float>.NegativeZero);
+        return GetNumbers(Vector128.ConditionalSelect(Vector128.LessThan(size, largest), size, largest), ref lines, PieceShift, LowestPiece) | (light & Vector128<float>.NegativeZero);
     }
 
     // The light is not negative, and not larger than the largest one, so each index is one of the table.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetNumbers(Vector128<float> light, ref float lines)
+    internal static Vector128<float> GetNumbers(Vector128<float> light, ref float lines, int pieceShift, int lowestPiece)
     {
-        var lowest = Vector128.Create(LowestPiece);
-        var indices = (Vector128.Max(light.AsInt32() >> PieceShift, lowest) - lowest).AsUInt64();
+        var lowest = Vector128.Create(lowestPiece);
+        var indices = (Vector128.Max(light.AsInt32() >> pieceShift, lowest) - lowest).AsUInt64();
         ulong lower = indices.ToScalar(), upper = indices.GetElement(1);
         ref var pairs = ref Unsafe.As<float, double>(ref lines);
         var first = Vector128.Create(Unsafe.Add(ref pairs, (nuint)(uint)lower), Unsafe.Add(ref pairs, (nuint)(lower >> 32))).AsSingle();

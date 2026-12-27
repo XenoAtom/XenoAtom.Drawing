@@ -5,8 +5,6 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
-using System.Runtime.Intrinsics.Arm;
-using System.Runtime.Intrinsics.X86;
 
 namespace XenoAtom.Drawing.Helpers;
 
@@ -38,37 +36,12 @@ internal static class HdrLines
     /// <summary>Encodes normalized PQ light in [0, 1] (where 1 is 10,000 cd/m²). Values outside [0, 1] are clipped and NaN becomes 0.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<float> EncodePq(Vector128<float> light, ref float lines)
-        => Evaluate(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines, PqLowestPiece);
+        => SrgbLines.GetNumbers(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines, PieceShift, PqLowestPiece);
 
     /// <summary>Encodes normalized HLG signal light in [0, 1] (where 1 is peak signal white). Values outside [0, 1] are clipped and NaN becomes 0.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<float> EncodeHlg(Vector128<float> light, ref float lines)
-        => Evaluate(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines, HlgLowestPiece);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> Evaluate(Vector128<float> light, ref float lines, int lowestPiece)
-    {
-        var lowest = Vector128.Create(lowestPiece);
-        var indices = (Vector128.Max(light.AsInt32() >> PieceShift, lowest) - lowest).AsUInt64();
-        ulong lower = indices.ToScalar(), upper = indices.GetElement(1);
-        ref var pairs = ref Unsafe.As<float, double>(ref lines);
-        var first = Vector128.Create(Unsafe.Add(ref pairs, (nuint)(uint)lower), Unsafe.Add(ref pairs, (nuint)(lower >> 32))).AsSingle();
-        var second = Vector128.Create(Unsafe.Add(ref pairs, (nuint)(uint)upper), Unsafe.Add(ref pairs, (nuint)(upper >> 32))).AsSingle();
-        Vector128<float> start, slope;
-        if (AdvSimd.Arm64.IsSupported)
-        {
-            (start, slope) = (AdvSimd.Arm64.UnzipEven(first, second), AdvSimd.Arm64.UnzipOdd(first, second));
-        }
-        else if (Sse.IsSupported)
-        {
-            (start, slope) = (Sse.Shuffle(first, second, 0b10_00_10_00), Sse.Shuffle(first, second, 0b11_01_11_01));
-        }
-        else
-        {
-            (start, slope) = (Vector128.Create(first[0], first[2], second[0], second[2]), Vector128.Create(first[1], first[3], second[1], second[3]));
-        }
-        return light * slope + start;
-    }
+        => SrgbLines.GetNumbers(Vector128.MinNative(Vector128Helper.ClipNegative(light), Vector128<float>.One), ref lines, PieceShift, HlgLowestPiece);
 
     private static float[] CreateLines(int lowestPiece, Func<double, double> encode)
     {
