@@ -317,8 +317,7 @@ public sealed class LayerDrawingTests
         }
         var (expected, complete) = NewThread.Run(NewThread.LargeStack, () => (Render(new(), default), _result));
         Assert.AreEqual(default, complete);
-        var (actual, result) = NewThread.Run(160 * 1024, () => (Render(_renderer, default), _result));
-        Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
+        var (actual, result) = NewThread.RunWithLittleStack(() => (Pixels: Render(_renderer, default), Result: _result), static drawn => drawn.Pixels.AsSpan().ContainsAnyExcept((byte)0));
         CollectionAssert.AreNotEqual(expected, actual);
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }, result);
         CollectionAssert.AreEqual(expected, NewThread.Run(NewThread.LargeStack, () => Render(_renderer, default)));
