@@ -310,6 +310,9 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
     public readonly int Transform = transform;
     public readonly int Parent = parent;
 
+    /// <summary>Gets whether a renderer needs the edges of its shape. For another one, it has a formula.</summary>
+    public bool HasEdges => ShapeKind.IsPath() || ShapeKind == PictureCommandKind.Paths || Kind == PictureClipKind.Outside;
+
     /// <summary>Gets the same clip with a path that is an object, instead of a copy.</summary>
     /// <param name="path">The index of the object.</param>
     public PictureClip WithPath(int path) => new(Kind, PictureCommandKind.Path, path, FillRule, Transform, Parent, Bounds);

@@ -73,9 +73,9 @@ public sealed class WorkPricesTests
         Assert.AreEqual(WorkPrices.SmallImage, WorkPrices.GetPlace(Create(256, 256)));
         Assert.AreEqual(WorkPrices.Texture, WorkPrices.GetPlace(Create(257, 1)));
         Assert.AreEqual(WorkPrices.Texture, WorkPrices.GetPlace(writable));
-        Assert.AreEqual(WorkPrices.Group + WorkPrices.SmallImage, WorkPrices.GetPlace(Draw(Create(2, 2), 256)));
-        Assert.AreEqual(WorkPrices.Group + WorkPrices.Texture, WorkPrices.GetPlace(Draw(Create(2, 2), 257)));
-        Assert.AreEqual(WorkPrices.Group + WorkPrices.Texture, WorkPrices.GetPlace(Draw(writable, 256)));
+        Assert.AreEqual(3 * WorkPrices.Group + WorkPrices.SmallImage, WorkPrices.GetPlace(Draw(Create(2, 2), 256)));
+        Assert.AreEqual(3 * WorkPrices.Group + WorkPrices.Texture, WorkPrices.GetPlace(Draw(Create(2, 2), 257)));
+        Assert.AreEqual(3 * WorkPrices.Group + WorkPrices.Texture, WorkPrices.GetPlace(Draw(writable, 256)));
 
         // So does the copy of a pattern that repeats a part of an image
         var image = Create(1000, 1000);
@@ -160,14 +160,15 @@ public sealed class WorkPricesTests
     public void EachOptionOfABackdropAndOfAPlane_HasAPriceOrNeedsNone()
     {
         CheckProperties<Backdrop>([nameof(Backdrop.Blur), nameof(Backdrop.ColorMatrix)]);
-        var blur = GetPrice(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 4 }));
-        var colors = GetPrice(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { ColorMatrix = ColorMatrix.CreateSaturation(0.5) }));
+        var blur = GetPriceOfBackdrop(new() { Blur = 4 });
+        var colors = GetPriceOfBackdrop(new() { ColorMatrix = ColorMatrix.CreateSaturation(0.5) });
         Assert.IsGreaterThan(colors, blur);
         Assert.IsGreaterThan(WorkPrices.Group + 2 * s_rect.Width * s_rect.Height, colors);
-        Assert.IsGreaterThan(blur, GetPrice(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 4, ColorMatrix = ColorMatrix.CreateSaturation(0.5) })));
+        Assert.IsGreaterThan(blur, GetPriceOfBackdrop(new() { Blur = 4, ColorMatrix = ColorMatrix.CreateSaturation(0.5) }));
 
-        // Only a frame knows how large the page of a plane is. In a space, each plane can have one.
+        // Only a frame knows what is below a backdrop, and how large the page of a plane is. In a space, each plane can have one.
         CheckProperties<PlaneOptions>([nameof(PlaneOptions.Scale), nameof(PlaneOptions.IsBackHidden)]);
+        Assert.AreEqual(double.PositiveInfinity, GetPrice(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 4 })));
         Assert.AreEqual(double.PositiveInfinity, GetPrice(static recorder =>
         {
             using var plane = recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 });
@@ -187,11 +188,12 @@ public sealed class WorkPricesTests
         var recorder = new PictureRecorder();
         recorder.FillRect(new(0, 0, 10, 20), Colors.Red);
         var work = PictureWork.Get(recorder.Finish()).Total;
-        Assert.AreEqual(new Work(WorkPrices.Command + 1, 30, 200), work);
+        const double side = 1 + WorkPrices.SidePixel;
+        Assert.AreEqual(new Work(WorkPrices.Command + 1, 30 * side, 200), work);
         Assert.AreEqual(work, work.Transform(Matrix3x2F64.CreateTranslation(1000, -5)));
-        Assert.AreEqual(new Work(WorkPrices.Command + 1, 90, 1800), work.Transform(Matrix3x2F64.CreateScale(3)));
+        Assert.AreEqual(new Work(WorkPrices.Command + 1, 90 * side, 1800), work.Transform(Matrix3x2F64.CreateScale(3)));
         var turned = work.Transform(Matrix3x2F64.CreateRotation(1) * Matrix3x2F64.CreateScale(2, 5));
-        Assert.AreEqual(150, turned.Lengths, 1e-9);
+        Assert.AreEqual(150 * side, turned.Lengths, 1e-9);
         Assert.AreEqual(2000, turned.Areas, 1e-9);
         Assert.IsFalse(work.Transform(new Matrix3x2F64(1e200, 0, 0, 1e200, 0, 0)).Total <= long.MaxValue); // Infinite or NaN, which never fits
     }
@@ -216,6 +218,15 @@ public sealed class WorkPricesTests
         using var layer = recorder.Layer(options);
         DrawTwo(recorder);
     });
+
+    // What it costs with nothing below it
+    private static double GetPriceOfBackdrop(Backdrop backdrop)
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawBackdrop(s_rect, backdrop);
+        var content = recorder.Finish().Content;
+        return CommandWork.Get(content, content.Commands[0], 0, out _).Total;
+    }
 
     private static double GetPrice(Action<PictureRecorder> draw)
     {

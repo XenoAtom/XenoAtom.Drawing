@@ -15,17 +15,25 @@ namespace XenoAtom.Drawing;
 /// </summary>
 internal sealed class PictureWork
 {
-    private readonly Work[] _layers;
-    private readonly WorkBlocks?[] _blocks;
+    // A power of two
+    private const int RecentImages = 64;
 
-    private PictureWork(Work total, Work[] layers)
+    private readonly Work[] _layers;
+    private readonly (WorkBlocks? Blocks, bool IsWalked)[] _blocks;
+
+    private PictureWork(Work total, Work[] layers, bool hasBackdrops)
     {
-        (Total, _layers) = (total, layers);
-        _blocks = new WorkBlocks?[layers.Length + 1];
+        (Total, _layers, HasBackdrops) = (total, layers, hasBackdrops);
+        _blocks = new (WorkBlocks?, bool)[layers.Length + 1];
     }
 
     /// <summary>Gets what all of it costs, without the command that draws the picture.</summary>
     public Work Total { get; }
+
+    /// <summary>
+    /// Gets whether something in it is a backdrop, also in another picture that it draws. What a backdrop costs depends on what is below it, which only a frame knows.
+    /// </summary>
+    public bool HasBackdrops { get; }
 
     /// <summary>Gets what is in a layer costs, without the layer itself.</summary>
     /// <param name="index">The index of the layer in <see cref="PictureLayers.Layers"/>.</param>
@@ -41,8 +49,24 @@ internal sealed class PictureWork
     /// <summary>Gets the blocks of the picture or of a layer, or null if there are too few commands.</summary>
     /// <param name="content">The picture or the layer.</param>
     /// <param name="layer">The index of the layer, or -1 for the picture.</param>
-    public WorkBlocks? GetBlocks(in PictureContent content, int layer)
-        => content.Commands.Length <= WorkBlocks.Length ? null : _blocks[layer + 1] ??= new(content, this);
+    /// <param name="isOnlyForNextFrames">
+    /// Whether a frame looks at the commands anyway. Then the first one gets no blocks: to find them takes as long, and a picture that is recorded in each frame never
+    /// uses them again.
+    /// </param>
+    public WorkBlocks? GetBlocks(in PictureContent content, int layer, bool isOnlyForNextFrames)
+    {
+        if (content.Commands.Length <= WorkBlocks.Length)
+        {
+            return null;
+        }
+        ref var entry = ref _blocks[layer + 1];
+        if (entry.Blocks is null && isOnlyForNextFrames && !entry.IsWalked)
+        {
+            entry.IsWalked = true;
+            return null;
+        }
+        return entry.Blocks ??= new(content, this);
+    }
 
     /// <summary>Gets what a picture costs.</summary>
     /// <param name="picture">A picture that is not cut.</param>
@@ -61,7 +85,7 @@ internal sealed class PictureWork
             // Pictures that are images of each other can be very deep. The picture keeps this too, because otherwise each one around it would try again. Then a
             // frame looks at its commands, which has the same result.
             Array.Fill(layers, Work.Endless);
-            return picture.Work = new(Work.Endless, layers);
+            return picture.Work = new(Work.Endless, layers, hasBackdrops: true);
         }
         var images = new UnsafeHashSet<(long Image, double Headroom)>();
         var spaces = content.Layers?.Planes is { } planes ? planes.Spaces.AsSpan() : default;
@@ -76,7 +100,44 @@ internal sealed class PictureWork
             }
             layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images); // The ones in it come before it
         }
-        return picture.Work = new(GetWork(content, layers, ref images), layers);
+        var total = GetWork(content, layers, ref images);
+        return picture.Work = new(total, layers, !double.IsFinite(total.Total) && HasBackdrop(content));
+    }
+
+    // With a backdrop, the sum is always endless. So nobody else asks.
+    private static bool HasBackdrop(in PictureContent content)
+    {
+        if (HasOne(content))
+        {
+            return true;
+        }
+        for (var i = 0; i < content.Layers?.Layers.Count; i++)
+        {
+            if (HasOne(content.GetContent(content.GetLayer(i))))
+            {
+                return true;
+            }
+        }
+        return false;
+
+        static bool HasOne(in PictureContent content)
+        {
+            foreach (ref readonly var command in content.Commands)
+            {
+                if (command.Kind is PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer || (command.Kind == PictureCommandKind.Picture && Get(content.GetPicture(command)).HasBackdrops))
+                {
+                    return true;
+                }
+                foreach (var picture in content.GetGraphWithPictures(command) is { } graph ? graph.Pictures : [])
+                {
+                    if (Get(picture).HasBackdrops)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
     }
 
     private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<(long Image, double Headroom)> images)
@@ -89,28 +150,39 @@ internal sealed class PictureWork
             shapes[i] = CommandWork.GetClipShapes(content, i, shapes);
             sum += CommandWork.GetClip(content, content.Clips[i]);
         }
-        var last = -1; // Many commands that follow each other often have the same source
+        var last = -1; // Many commands that follow each other often have the same source, and most pages draw a few images again and again
+        Span<long> recent = stackalloc long[RecentImages];
+        var sumOfImages = 0.0;
         foreach (ref readonly var command in content.Commands)
         {
             sum += Find(content, command, command.Clip == 0 ? 0 : shapes[command.Clip - 1], layers);
             if (command.HasSource && (command.Source != last || command.HasMaxHeadroom))
             {
                 last = command.HasMaxHeadroom ? -1 : command.Source;
-                sum += GetImage(content, command, ref images);
+                sumOfImages += GetImage(content, command, recent, ref images);
             }
         }
-        return sum;
+        return sum + new Work(sumOfImages, 0, 0);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Work GetImage(in PictureContent content, in PictureCommand command, ref UnsafeHashSet<(long Image, double Headroom)> images)
+    private static double GetImage(in PictureContent content, in PictureCommand command, Span<long> recent, ref UnsafeHashSet<(long Image, double Headroom)> images)
     {
         if (FrameSlots.GetImage(content, command) is not { } image)
         {
-            return default;
+            return 0;
+        }
+        if (command.IsImage && !command.HasMaxHeadroom)
+        {
+            ref var paid = ref recent[(int)image.Id & (RecentImages - 1)];
+            if (paid == image.Id)
+            {
+                return 0;
+            }
+            paid = image.Id;
         }
         var price = images.Add((image.Id, WorkPrices.GetHeadroom(content, command, image))) ? GetImage(image) : 0;
-        return new(command.IsImage ? price : price + WorkPrices.GetPart((ImagePattern)content.GetSource(command)), 0, 0);
+        return command.IsImage ? price : price + WorkPrices.GetPart((ImagePattern)content.GetSource(command));
     }
 
     // The loops above are only as fast as this one: a picture that is recorded in each frame goes through it each time.
@@ -154,14 +226,10 @@ internal sealed class PictureWork
                 return content.GetGraphWithPictures(command) is { } graph ? sum + graph.WorkOfPictures : sum;
             case PictureCommandKind.Plane or PictureCommandKind.Space:
                 return Work.Endless; // Only a renderer knows how large a plane is
+            case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
+                return Work.Endless; // It depends on what is below it
             default:
-                var other = CommandWork.Get(content, command, clipShapes, out var pixelOfOther);
-                if (content.GetGraphWithPictures(command) is { } backdrop)
-                {
-                    return other + backdrop.WorkOfPictures;
-                }
-                pixel = pixelOfOther;
-                return other;
+                return CommandWork.Get(content, command, clipShapes, out pixel);
         }
     }
 
@@ -210,8 +278,7 @@ internal sealed class WorkBlocks
         var clip = 0;
         for (var i = 0; i < _blocks.Length; i++)
         {
-            var (sum, bounds, isWalked) = (default(Work), default(RectF64), false);
-            var firstClip = clip;
+            var (sum, bounds, isWalked, hasPlace) = (default(Work), default(RectF64), false, true);
             foreach (ref readonly var command in content.Commands.Slice(i * Length, Math.Min(Length, content.Commands.Length - i * Length)))
             {
                 for (; clip < command.Clip; clip++)
@@ -221,10 +288,11 @@ internal sealed class WorkBlocks
                 var place = content.GetBoundsInPixels(command, Matrix3x2F64.Identity);
                 place = command.Clip != 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } visible ? RectF64.Intersect(place, visible) : place;
                 bounds = RectF64.Union(bounds, place);
-                isWalked |= IsWalked(content, command) || !place.IsFinite;
+                isWalked |= IsWalked(content, command);
+                hasPlace &= place.IsFinite && HasPlace(content, command);
                 sum += work.GetWork(content, command, command.Clip == 0 ? 0 : shapes.Span[command.Clip - 1]);
             }
-            _blocks[i] = new(bounds, sum, firstClip, clip, isWalked || !double.IsFinite(sum.Total));
+            _blocks[i] = new(bounds, sum, clip, isWalked || !hasPlace || !double.IsFinite(sum.Total), hasPlace);
         }
     }
 
@@ -238,13 +306,30 @@ internal sealed class WorkBlocks
         PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => content.HasImages || (content.Effects & PictureEffects.HasLimits) != 0,
         _ => command.HasSource && FrameSlots.GetImage(content, command) is not null,
     };
+
+    // A filter and a clip that is turned change some pixels beside the bounds, however small the picture is drawn. For a space, a frame pays for each of its planes,
+    // also if nobody sees them.
+    private static bool HasPlace(in PictureContent content, in PictureCommand command)
+    {
+        switch (command.Kind)
+        {
+            case PictureCommandKind.Picture:
+                var picture = content.GetPicture(command);
+                return (picture.Effects & PictureEffects.LeavesBounds) == 0 && picture.ClipReach == default;
+            case PictureCommandKind.Layer:
+                ref readonly var layer = ref content.GetLayer(command);
+                return (content.GetOuterEffects(layer) & PictureEffects.LeavesBounds) == 0 && layer.ClipReach == default;
+            default:
+                return command.Kind is not (PictureCommandKind.Plane or PictureCommandKind.Space);
+        }
+    }
 }
 
 /// <summary>Some commands that follow each other.</summary>
 /// <param name="Bounds">Where they are, in the space of the content.</param>
 /// <param name="Work">What they cost together, with the clips that they are the first to use.</param>
-/// <param name="FirstClip">How many clips the commands before them use.</param>
 /// <param name="ClipCount">How many clips are used with these commands.</param>
-/// <param name="IsWalked">Whether their price is not the sum, so that a frame has to look at each of them.</param>
+/// <param name="IsWalked">Whether their price is not the sum, so that a frame that shows them has to look at each of them.</param>
+/// <param name="HasPlace">Whether nobody can see any of them if the bounds are outside.</param>
 [StructLayout(LayoutKind.Auto)]
-internal readonly record struct WorkBlock(RectF64 Bounds, Work Work, int FirstClip, int ClipCount, bool IsWalked);
+internal readonly record struct WorkBlock(RectF64 Bounds, Work Work, int ClipCount, bool IsWalked, bool HasPlace);

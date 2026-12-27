@@ -207,19 +207,21 @@ internal static class CommandWork
             for (var i = 0; i < count; i++)
             {
                 var (path, _, transform) = content.GetPath(clip.Shape, i);
-                sum += GetClipPath(path.Object!).Transform(transform);
+                sum += GetOutlineOfClip(path.Object!.GetSize()).Transform(transform);
             }
             return sum;
         }
-        var work = clip.ShapeKind == PictureCommandKind.Path ? GetClipPath((GeometryPath)content.Objects[clip.Shape]) : new(WorkPrices.Command, 0, 0);
+        if (!clip.HasEdges)
+        {
+            return new(WorkPrices.Command, clip.Kind == PictureClipKind.None || !clip.Bounds.IsFinite ? 0 : (clip.Bounds.Width + clip.Bounds.Height) * WorkPrices.SidePixel, 0);
+        }
+        var work = GetOutlineOfClip(clip.ShapeKind == PictureCommandKind.Path
+            ? ((GeometryPath)content.Objects[clip.Shape]).GetSize()
+            : content.GetRect(clip.Shape) is var shape ? GetSizeOfShape(clip.ShapeKind, shape.Width, shape.Height) : default);
         return clip.Transform == 0 ? work : work.Transform(content.GetTransform(clip.Transform));
     }
 
-    private static Work GetClipPath(GeometryPath path)
-    {
-        var size = path.GetSize();
-        return new(WorkPrices.Command + size.EdgeCount * WorkPrices.Edge, size.Length * WorkPrices.EdgePixel, 0);
-    }
+    private static Work GetOutlineOfClip(PathSize size) => new(WorkPrices.Command + size.EdgeCount * WorkPrices.Edge, size.Length * WorkPrices.EdgePixel, 0);
 
     /// <summary>Gets how many shapes hide something of each pixel in a clip and in the ones around it. A rectangle that is not turned needs none.</summary>
     /// <param name="content">What has the clip.</param>
