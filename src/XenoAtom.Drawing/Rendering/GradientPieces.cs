@@ -115,12 +115,12 @@ internal sealed class GradientPieces
 
     /// <summary>Computes the pieces of a gradient.</summary>
     /// <param name="gradient">The gradient. Its <see cref="Gradient.Spread"/> and its geometry do not matter.</param>
-    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     [SkipLocalsInit]
-    public GradientPieces(Gradient gradient, bool isEncoded)
+    public GradientPieces(Gradient gradient, BlendSpace blendSpace)
     {
         var stops = gradient.Stops;
-        var builder = new Builder(gradient, isEncoded, stackalloc GradientPiece[MaxCompared]);
+        var builder = new Builder(gradient, blendSpace, stackalloc GradientPiece[MaxCompared]);
         var last = stops.Length - 1;
         if (last < 1)
         {
@@ -292,7 +292,7 @@ internal sealed class GradientPieces
         public Vector128<float> Blue = blue;
     }
 
-    private ref struct Builder(Gradient gradient, bool isEncoded, Span<GradientPiece> memory)
+    private ref struct Builder(Gradient gradient, BlendSpace blendSpace, Span<GradientPiece> memory)
     {
         private readonly ColorSpace _space = gradient.Interpolation;
         private Span<GradientPiece> _pieces = memory;
@@ -333,7 +333,7 @@ internal sealed class GradientPieces
             var to = _last = gradient.GetComponents(index + 1, out _isLastRounded);
             var (start, end) = (gradient.Stops[index], gradient.Stops[index + 1]);
             ColorComponents.Match(ref from, ref to, gradient.HueDirection, isFromRounded || _isLastRounded);
-            Way = new(gradient, isEncoded, from, to, start.Offset, end.Offset, start.MiddleOffset, MaxPlace);
+            Way = new(gradient, blendSpace, from, to, start.Offset, end.Offset, start.MiddleOffset, MaxPlace);
             _isSimple = Way.IsLine && _space is ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.Oklab;
             (_from, _to) = (GetValue(from), GetValue(to));
 
@@ -349,7 +349,7 @@ internal sealed class GradientPieces
         public readonly Vector4 GetOwnColor(int index)
         {
             var color = ColorComponents.From(gradient.Stops[index].Color, _space);
-            return new GradientWay(gradient, isEncoded, color, color, 0, 0, null, MaxPlace).GetColorOfStop(0);
+            return new GradientWay(gradient, blendSpace, color, color, 0, 0, null, MaxPlace).GetColorOfStop(0);
         }
 
         private readonly Vector4 GetSimpleColor(Vector4 value)
@@ -393,8 +393,8 @@ internal sealed class GradientPieces
             }
 
             // The numbers of the target grow evenly, also if a color only fades. And in Oklab with the same alpha, light is a polynomial of degree 3.
-            var isExact = _isSimple && (_space == (isEncoded ? ColorSpace.EncodedSrgb : ColorSpace.Linear) || Math.Min(_from.W, _to.W) < Paint.MinAlpha
-                || (_space == ColorSpace.Oklab && !isEncoded && _from.W == _to.W));
+            var isExact = _isSimple && (_space == (blendSpace.IsEncoded() ? ColorSpace.EncodedSrgb : ColorSpace.Linear) || Math.Min(_from.W, _to.W) < Paint.MinAlpha
+                || (_space == ColorSpace.Oklab && !blendSpace.IsEncoded() && _from.W == _to.W));
             _splits = isExact ? 0 : Math.Clamp(MaxCount / gradient.Stops.Length, 1, _isSimple ? MaxPiecesOfStops : MaxPiecesOfRareWays) - 1;
 
             // A polynomial cannot bend at once, so the parts end where the way does it.
@@ -479,7 +479,7 @@ internal sealed class GradientPieces
         {
             // An error in light counts as the one of the number of sRGB. Large numbers have the same relative error.
             var size = Vector128.Abs(values);
-            var limit = (isEncoded ? Vector128<float>.One : GetStep(size)) * Vector128.Max(size, Vector128<float>.One) * _maxError;
+            var limit = (blendSpace.IsEncoded() ? Vector128<float>.One : GetStep(size)) * Vector128.Max(size, Vector128<float>.One) * _maxError;
             return Vector128.LessThanOrEqualAll(Vector128.Abs(values - Compute(polynomial, places)), limit);
         }
 
@@ -506,7 +506,7 @@ internal sealed class GradientPieces
         {
             alpha = Mix(from.W, to.W);
             Vector128<float> red = Mix(from.X, to.X), green = Mix(from.Y, to.Y), blue = Mix(from.Z, to.Z);
-            if (_space == (isEncoded ? ColorSpace.EncodedSrgb : ColorSpace.Linear))
+            if (_space == (blendSpace.IsEncoded() ? ColorSpace.EncodedSrgb : ColorSpace.Linear))
             {
                 return new(red, green, blue);
             }
@@ -523,7 +523,7 @@ internal sealed class GradientPieces
                 green = mediumCone * 2.6097574f - longCone * 1.2684380f - shortCone * 0.34131938f;
                 blue = shortCone * 1.7076147f - longCone * 0.0041960761f - mediumCone * 0.70341861f;
             }
-            if (isEncoded)
+            if (blendSpace.IsEncoded())
             {
                 (red, green, blue) = (VectorMath.EncodeSrgb(red), VectorMath.EncodeSrgb(green), VectorMath.EncodeSrgb(blue));
             }

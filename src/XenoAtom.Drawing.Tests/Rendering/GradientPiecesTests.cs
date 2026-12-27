@@ -465,7 +465,7 @@ public sealed class GradientPiecesTests
     }
 
     // Each renderer has a cache of its own.
-    private static GradientPieces GetPieces(Gradient gradient, bool isEncoded) => new GradientPiecesCache().GetPieces(gradient, isEncoded);
+    private static GradientPieces GetPieces(Gradient gradient, bool isEncoded) => new GradientPiecesCache().GetPieces(gradient, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear);
 
     private static LinearGradient CreateGradient(RandomNumbers random, int count, int kind, double first = 0, double last = 1)
     {

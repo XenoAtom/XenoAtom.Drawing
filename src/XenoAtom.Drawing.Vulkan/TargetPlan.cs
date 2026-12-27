@@ -18,9 +18,9 @@ internal enum ColorConversion
 /// <summary>How a picture gets into a target with some format.</summary>
 /// <param name="WorkingFormat">The format in which it is drawn first, or null to draw into the target.</param>
 /// <param name="Conversion">What happens on the way from there to the target.</param>
-/// <param name="IsEncoded">Whether the colors that are drawn have the numbers of sRGB, and not linear light.</param>
+/// <param name="BlendSpace">What the colors that are drawn mix.</param>
 /// <param name="IsClipped">Whether the final target only has numbers from 0 to 1.</param>
-internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConversion Conversion, bool IsEncoded, bool IsClipped)
+internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConversion Conversion, BlendSpace BlendSpace, bool IsClipped)
 {
     /// <summary>
     /// How many bits the final target has for a number, if a slow gradient would have bands there: 8 or 10. For all others it is 0.
@@ -82,7 +82,8 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         };
 
         var output = options.Output;
-        var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
+        var blendSpace = options.BlendSpace.Normalize();
+        var isEncoded = blendSpace.IsEncoded();
         if (isSurface && isEncoded)
         {
             // A pattern could round a product up where alpha rounds to zero. The next recording would see that color.
@@ -118,18 +119,18 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
             if (isDirect && (!options.IsPrecise || kind == Kind.Float))
             {
-                plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                plan = new(null, ColorConversion.None, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
             }
             else
             {
-                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
             }
             return true;
         }
 
         var isClipped = primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb;
         var workingFormat = format == PixelFormat.R32_G32_B32_A32_Float ? PixelFormat.R32_G32_B32_A32_Float : LayerTargets.Format;
-        plan = new(workingFormat, ColorConversion.None, isEncoded, isClipped)
+        plan = new(workingFormat, ColorConversion.None, blendSpace, isClipped)
         {
             DitheredBits = curve == OutputCurve.Srgb ? bits : 0,
             UsesOutputPass = true,

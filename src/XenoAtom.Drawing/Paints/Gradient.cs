@@ -151,13 +151,13 @@ public abstract class Gradient : PaintSource
     internal GradientStop[] StopArray => _stops;
 
     /// <summary>Gets the colors as the numbers of a target, if a renderer has already computed them. <see cref="GradientPiecesCache"/> does it.</summary>
-    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
-    internal GradientPieces? GetPieces(bool isEncoded) => Volatile.Read(ref (isEncoded ? ref _encodedPieces : ref _lightPieces));
+    /// <param name="blendSpace">What the target mixes.</param>
+    internal GradientPieces? GetPieces(BlendSpace blendSpace) => Volatile.Read(ref (blendSpace.IsEncoded() ? ref _encodedPieces : ref _lightPieces));
 
     /// <summary>Keeps the colors for the next frames. Several threads can draw the same gradient: the first pieces stay, and all of them have the same colors.</summary>
     /// <returns>The ones that the gradient has.</returns>
-    internal GradientPieces KeepPieces(bool isEncoded, GradientPieces pieces)
-        => Interlocked.CompareExchange(ref (isEncoded ? ref _encodedPieces : ref _lightPieces), pieces, null) ?? pieces;
+    internal GradientPieces KeepPieces(BlendSpace blendSpace, GradientPieces pieces)
+        => Interlocked.CompareExchange(ref (blendSpace.IsEncoded() ? ref _encodedPieces : ref _lightPieces), pieces, null) ?? pieces;
 
     /// <inheritdoc />
     internal override bool IsVisible => _isVisible && Transform.IsFinite;

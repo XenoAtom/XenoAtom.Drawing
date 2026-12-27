@@ -13,7 +13,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     // stack. The commands of the picture itself have the layer -1.
     private readonly HashSet<(Picture Picture, int Layer, ColorMixing Mixing)> _found = [];
     private readonly Stack<(Picture Picture, int Layer, ColorMixing Mixing)> _next = new();
-    private bool _isFrameEncoded;
+    private BlendSpace _frameSpace;
 
     /// <summary>Gets the ways to mix colors in textures like the pages of layers.</summary>
     public HashSet<ColorMixing> Pages { get; } = [];
@@ -52,7 +52,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <param name="mixing">How the frame mixes colors.</param>
     public void Find(Picture picture, ColorMixing mixing)
     {
-        _isFrameEncoded = mixing.IsEncoded;
+        _frameSpace = mixing.BlendSpace;
         if ((picture.Effects & PictureEffects.Blends) != 0)
         {
             Pages.Add(mixing);
@@ -131,7 +131,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
         {
             HasPlanes = true;
-            mixing = AddPage(mixing.IsEncoded, effects);
+            mixing = AddPage(mixing.BlendSpace, effects);
         }
         else if ((effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
         {
@@ -141,11 +141,11 @@ internal sealed class PipelineFinder(FrameSlots slots)
     }
 
     // Its target has the numbers above 1, whatever the one of the frame has.
-    private ColorMixing AddPage(bool isEncoded, PictureEffects effects)
+    private ColorMixing AddPage(BlendSpace blendSpace, PictureEffects effects)
     {
-        var mixing = new ColorMixing(isEncoded, IsClipped: false);
+        var mixing = new ColorMixing(blendSpace, IsClipped: false);
         Pages.Add(mixing);
-        HasConvertedPage |= isEncoded || (effects & PictureEffects.Blends) != 0;
+        HasConvertedPage |= blendSpace.IsEncoded() || (effects & PictureEffects.Blends) != 0;
         return mixing;
     }
 
@@ -158,7 +158,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         if (source is PictureImage image)
         {
             // Without a space of its own, it has the one of the frame, also in another image.
-            Add(image.Picture, AddPage(image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded, image.Picture.Effects));
+            Add(image.Picture, AddPage(image.BlendSpace?.Normalize() ?? _frameSpace, image.Picture.Effects));
         }
     }
 
@@ -193,6 +193,6 @@ internal sealed class PipelineFinder(FrameSlots slots)
 }
 
 /// <summary>What the shaders of shapes must know about the target of a frame, and about the pages of its layers.</summary>
-/// <param name="IsEncoded">Whether they mix the numbers of sRGB, and not linear light.</param>
+/// <param name="BlendSpace">What they mix.</param>
 /// <param name="IsClipped">Whether the target of the frame only has numbers from 0 to 1.</param>
-internal readonly record struct ColorMixing(bool IsEncoded, bool IsClipped);
+internal readonly record struct ColorMixing(BlendSpace BlendSpace, bool IsClipped);

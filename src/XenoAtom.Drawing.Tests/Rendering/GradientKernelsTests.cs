@@ -34,7 +34,7 @@ public sealed class GradientKernelsTests
         for (var i = 0; i < 600; i++)
         {
             var paints = new PaintTable(1 << 20, new());
-            paints.Begin(isEncoded, isClipped, bits);
+            paints.Begin(isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped, bits);
 
             // Short and long ways, so that a cell has one piece, some, or all of them. Most cells are not far behind the end.
             var gradient = CreateGradient(random, i);

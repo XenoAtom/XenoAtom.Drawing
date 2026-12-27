@@ -239,7 +239,7 @@ public sealed class BackgroundRenderingTests
     }
 
     // What a pixel of the format gets for a color.
-    private static Vector4 GetNumbers(PixelFormat format, Color color) => FrameBuilder.GetValues(color, isEncoded: format == PixelFormat.R8_G8_B8_A8_UNorm, isClipped: false) switch
+    private static Vector4 GetNumbers(PixelFormat format, Color color) => FrameBuilder.GetValues(color, format == PixelFormat.R8_G8_B8_A8_UNorm ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: false) switch
     {
         // The test reads an sRGB target without its curve.
         var values when format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb => new((float)ExactImage.Encode(values.X), (float)ExactImage.Encode(values.Y), (float)ExactImage.Encode(values.Z), values.W),

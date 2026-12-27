@@ -60,7 +60,7 @@ public sealed partial class VulkanRenderer
         var finder = new PipelineFinder(_slots);
         try
         {
-            finder.Find(picture, new(options.BlendSpace == BlendSpace.EncodedSrgb, knownPlan is not { IsClipped: false })); // Most targets have numbers from 0 to 1
+            finder.Find(picture, new(options.BlendSpace.Normalize(), knownPlan is not { IsClipped: false })); // Most targets have numbers from 0 to 1
         }
         finally
         {
@@ -73,7 +73,7 @@ public sealed partial class VulkanRenderer
         if (knownPlan is { } plan && target is { } known)
         {
             (output, keepsAlpha) = (plan.WorkingFormat is { } format ? WorkingTarget.GetOutput(format) : known, plan.KeepsAlpha);
-            Add(GetPipelines(output, HasSubpixels(options, plan), plan.IsEncoded, plan.IsClipped).Shapes, allShapes);
+            Add(GetPipelines(output, HasSubpixels(options, plan), plan.BlendSpace, plan.IsClipped).Shapes, allShapes);
             if (plan.UsesOutputPass)
             {
                 Add(GetOutputPass().GetPipelines(known, plan, options), 0);
@@ -90,11 +90,11 @@ public sealed partial class VulkanRenderer
         }
         foreach (var mixing in finder.Pages)
         {
-            Add(GetPipelines(LayerTargets.Output, hasSubpixels: false, mixing.IsEncoded, mixing.IsClipped).Shapes, allShapes);
+            Add(GetPipelines(LayerTargets.Output, hasSubpixels: false, mixing.BlendSpace, mixing.IsClipped).Shapes, allShapes);
         }
         foreach (var mixing in finder.SeamlessLayers)
         {
-            Add(GetSeamlessPipelines(mixing.IsEncoded, mixing.IsClipped), allShapes);
+            Add(GetSeamlessPipelines(mixing.BlendSpace, mixing.IsClipped), allShapes);
         }
         foreach (var mode in finder.Modes)
         {

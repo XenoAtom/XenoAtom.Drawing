@@ -117,7 +117,7 @@ public sealed partial class VulkanRenderer
 
         public SurfaceTexture Create(Size32 size, SurfaceOptions options)
         {
-            var encoded = options.BlendSpace == BlendSpace.EncodedSrgb;
+            var encoded = options.BlendSpace.IsEncoded();
             var format = encoded ? PixelFormat.R8_G8_B8_A8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm_SRgb;
             var target = new WorkingTarget(device, (uint)size.Width, (uint)size.Height, format, hasDepth: false);
             try

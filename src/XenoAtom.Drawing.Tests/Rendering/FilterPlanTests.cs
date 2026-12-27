@@ -1109,8 +1109,8 @@ public sealed class FilterPlanTests
     private static string GetKinds(FilterPlan plan) => string.Join(", ", plan.Passes.ToArray().Select(static pass => pass.Step.Kind));
 
     private static bool TryBuild(FilterPlan plan, LayerFilter filter, RectF64 bounds, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, PictureEffects effects = PictureEffects.None, bool isEncoded = false, bool canTurn = true, Rect32? seen = null, ClipReach clipReach = default)
-        => plan.TryBuild(filter.Graph, filter.Graph.Numbers, bounds, clipReach, effects, visible, seen ?? visible, matrix, canTurn, limits, isEncoded, isClipped: true);
+        => plan.TryBuild(filter.Graph, filter.Graph.Numbers, bounds, clipReach, effects, visible, seen ?? visible, matrix, canTurn, limits, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: true);
 
     private static bool TryBuildBackdrop(FilterPlan plan, LayerFilter filter, Rect32 area, Rect32 drawn, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, (int, int) halvings = default, bool isEncoded = false)
-        => plan.TryBuildBackdrop(filter.Graph, filter.Graph.Numbers, area, drawn, visible, halvings, matrix, limits, isEncoded, isClipped: true);
+        => plan.TryBuildBackdrop(filter.Graph, filter.Graph.Numbers, area, drawn, visible, halvings, matrix, limits, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped: true);
 }

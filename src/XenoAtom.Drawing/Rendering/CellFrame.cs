@@ -278,7 +278,7 @@ internal sealed partial class CellFrame
         (_options, _isLimited, _lastColor, _lastValues) = (options, isLimited, default, default);
 
         // The shaders get the weight as a byte.
-        (TextWeight, _textLook) = (options.IsEncoded ? 0 : (float)Math.Round(options.Text.Weight * byte.MaxValue) / byte.MaxValue, options.Text.Look);
+        (TextWeight, _textLook) = (options.BlendSpace.IsEncoded() ? 0 : (float)Math.Round(options.Text.Weight * byte.MaxValue) / byte.MaxValue, options.Text.Look);
         if ((content.Effects & PictureEffects.Blends) != 0)
         {
             _textLook = _textLook with { Order = SubpixelOrder.None }; // What a mode sees has one alpha
@@ -390,7 +390,7 @@ internal sealed partial class CellFrame
         {
             Glyphs.Clear();
         }
-        _paints.Begin(_options.IsEncoded, _options.IsClipped, _options.DitheredBits);
+        _paints.Begin(_options.BlendSpace, _options.IsClipped, _options.DitheredBits);
     }
 
     // Whether there is a place for something that can be seen. A part of a frame that is not limited is divided when it is full, and not drawn.
@@ -727,30 +727,30 @@ internal sealed partial class CellFrame
     // What the cells get, multiplied by the alpha.
     private Vector4 GetValues(Color color)
     {
-        if (!_options.IsEncoded && !_options.IsClipped)
+        if (!_options.BlendSpace.IsEncoded() && !_options.IsClipped)
         {
             return color.ToPremultiplied();
         }
         if (color != _lastColor)
         {
             _lastColor = color;
-            _lastValues = GetValues(color, _options.IsEncoded, _options.IsClipped);
+            _lastValues = GetValues(color, _options.BlendSpace, _options.IsClipped);
         }
         return _lastValues;
     }
 
     /// <summary>Gets the numbers that a cell has for a color, multiplied by its alpha.</summary>
     /// <param name="color">The color.</param>
-    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the cells mix.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
-    public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
+    public static Vector4 GetValues(Color color, BlendSpace blendSpace, bool isClipped)
     {
         var values = color.ToLinear();
         if (isClipped)
         {
             values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
         }
-        if (isEncoded)
+        if (blendSpace.IsEncoded())
         {
             var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
             values = new(red, green, blue, values.W);

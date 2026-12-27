@@ -60,7 +60,7 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
         {
             flags |= FlagHasMatrix;
         }
-        if (plan.IsEncoded)
+        if (plan.BlendSpace.IsEncoded())
         {
             flags |= FlagDecodeSrgb;
         }

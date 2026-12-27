@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>The numbers that are mixed where a color is transparent, or where the edge of a shape covers a part of a pixel.</summary>
@@ -19,4 +21,13 @@ public enum BlendSpace
     /// as there. Half of white over black is <c>#808080</c>, which has a fifth of the light.
     /// </summary>
     EncodedSrgb,
+}
+
+internal static class BlendSpaceExtensions
+{
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsEncoded(this BlendSpace space) => space != BlendSpace.Linear;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlendSpace Normalize(this BlendSpace space) => space == BlendSpace.EncodedSrgb ? space : BlendSpace.Linear;
 }

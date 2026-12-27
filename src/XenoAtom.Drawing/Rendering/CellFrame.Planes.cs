@@ -180,7 +180,7 @@ internal sealed partial class CellFrame
         }
 
         // In an EncodedSrgb frame, shapes inside the plane blended in encoded sRGB; decode rows to linear light for mipmaps and sampling.
-        if (_options.IsEncoded)
+        if (_options.BlendSpace.IsEncoded())
         {
             DecodeEncodedSurface(baseSurface, pagePlan.ContentWidth, pagePlan.ContentHeight);
         }

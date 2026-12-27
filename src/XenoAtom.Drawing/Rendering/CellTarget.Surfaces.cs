@@ -17,13 +17,13 @@ internal readonly ref partial struct CellTarget
     /// <summary>Creates a target that replaces all pixels of a surface.</summary>
     /// <param name="surface">The surface.</param>
     /// <param name="way">How far the pixels of the cells are from its pixels.</param>
-    public CellTarget(LightSurface surface, Size32 way) : this(default, surface.Pixels.Offset(way), isEncoded: false, null)
+    public CellTarget(LightSurface surface, Size32 way) : this(default, surface.Pixels.Offset(way), BlendSpace.Linear, null)
     {
         (_surface, _way, Background) = (surface, way, Vector4.Zero);
     }
 
     /// <summary>Reads the old bitmap but writes what a root backdrop sees into the surface of its blur.</summary>
-    public CellTarget(LightSurface surface, in CellTarget previous) : this(default, surface.Pixels, previous.IsEncoded, null)
+    public CellTarget(LightSurface surface, in CellTarget previous) : this(default, surface.Pixels, previous.BlendSpace, null)
     {
         this = previous;
         (_surface, _area, Background) = (surface, surface.Pixels, Vector4.Zero);

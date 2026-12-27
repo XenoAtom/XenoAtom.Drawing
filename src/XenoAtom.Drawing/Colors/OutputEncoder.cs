@@ -111,11 +111,11 @@ internal static class OutputEncoder
     /// <param name="alpha">What the alpha of the target means.</param>
     /// <param name="row">The destination bytes.</param>
     /// <param name="plan">The resolved output plan.</param>
-    /// <param name="isEncoded">Whether <paramref name="colors"/> are encoded with the mirrored sRGB curve.</param>
-    public static void Write(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, OutputPlan plan, bool isEncoded)
+    /// <param name="blendSpace">What the cells mix.</param>
+    public static void Write(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, OutputPlan plan, BlendSpace blendSpace)
     {
         var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
-        if (isEncoded)
+        if (blendSpace.IsEncoded())
         {
             foreach (ref var color in source)
             {
@@ -209,7 +209,7 @@ internal static class OutputEncoder
     }
 
     /// <summary>Reads pixels of a target with a non-default <see cref="OutputPlan"/> into working colors (not premultiplied).</summary>
-    public static void Read(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, OutputPlan plan, bool isEncoded)
+    public static void Read(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, OutputPlan plan, BlendSpace blendSpace)
     {
         var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         if (plan.Curve == OutputCurve.Srgb && format != BitmapFormat.RgbaF16Linear)
@@ -239,7 +239,7 @@ internal static class OutputEncoder
             ApplyInversePrimaries(result, plan.Primaries);
         }
 
-        if (isEncoded)
+        if (blendSpace.IsEncoded())
         {
             foreach (ref var color in result)
             {

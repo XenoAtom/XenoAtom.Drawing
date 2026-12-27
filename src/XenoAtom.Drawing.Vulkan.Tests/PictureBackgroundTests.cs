@@ -187,7 +187,7 @@ public sealed class PictureBackgroundTests
 
         // The colors in bytes at least, where the target has bytes.
         Assert.IsTrue(TargetPlan.TryCreate(format, options, out var plan));
-        var clears = colors.Count(color => TargetPlan.IsRoundedAlike(FrameBuilder.GetValues(color, isEncoded, plan.IsClipped), format));
+        var clears = colors.Count(color => TargetPlan.IsRoundedAlike(FrameBuilder.GetValues(color, options.BlendSpace, plan.IsClipped), format));
         TestContext.WriteLine($"The clear draws {clears} of them.");
         Assert.IsGreaterThanOrEqualTo(format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb or PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm ? 256 : 1, clears);
 

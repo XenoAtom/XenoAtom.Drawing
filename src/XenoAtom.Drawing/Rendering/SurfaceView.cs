@@ -32,7 +32,7 @@ internal abstract partial class SurfaceView : ImageSource
     internal override ImageColors Colors => ImageColors.Srgb;
     internal override bool IsSlot => true;
 
-    protected BitmapAlpha Storage => IsOpaque ? BitmapAlpha.Opaque : Options.BlendSpace == BlendSpace.EncodedSrgb
+    protected BitmapAlpha Storage => IsOpaque ? BitmapAlpha.Opaque : Options.BlendSpace.IsEncoded()
         ? BitmapAlpha.PremultipliedEncoded : BitmapAlpha.PremultipliedLinear;
 
     protected RenderOptions RenderOptions => new() { ContinuesTarget = true, BlendSpace = Options.BlendSpace };

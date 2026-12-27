@@ -784,7 +784,7 @@ public sealed class ImageRenderingTests
     {
         // Leave room for another draw, but no stop for its tint. Even a transparent draw would hide the blue in the depth pass.
         GradientStop[] stops = [new(0, Colors.Red), new(0.5, Colors.Lime), new(0.7, Colors.Teal), new(1, Colors.Blue)];
-        var count = new GradientPieces(new SweepGradient(default, stops), isEncoded: false).RecordCount;
+        var count = new GradientPieces(new SweepGradient(default, stops), BlendSpace.Linear).RecordCount;
         var builder = new FrameBuilder(new(new()), maxBufferSize: (uint)(4 * count * Unsafe.SizeOf<GpuGradientStop>()));
         var recorder = new PictureRecorder();
         for (var i = 0; i < 4; i++)

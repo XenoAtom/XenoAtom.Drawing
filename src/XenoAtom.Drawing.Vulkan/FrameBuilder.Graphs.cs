@@ -37,11 +37,11 @@ internal sealed partial class FrameBuilder
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         var around = _clips[clip].Pixels;
         _allPixels.Clear();
-        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, use.Pixels.Offset(back), around.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
+        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, use.Pixels.Offset(back), around.Offset(back), matrix, canTurn, limits, BlendSpace, _isClipped))
         {
             KeepAllPixels(plan);
         }
-        if (plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, visible.Offset(back), GetVisible(around).Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
+        if (plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, visible.Offset(back), GetVisible(around).Offset(back), matrix, canTurn, limits, BlendSpace, _isClipped))
         {
             SetAllPixels(plan);
             AddPlacesOfPasses(plan);
@@ -109,11 +109,11 @@ internal sealed partial class FrameBuilder
         var (plan, firstPass, openPlanSize, planeToTarget) = (BeginPlan(), _passes.Count, _openPlanSize, _planeToTarget);
         _planeToTarget = below.PlaneToTarget;
         _allPixels.Clear();
-        if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, limits, IsEncoded, _isClipped))
+        if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, limits, BlendSpace, _isClipped))
         {
             KeepAllPixels(plan);
         }
-        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, limits, IsEncoded, _isClipped)
+        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, limits, BlendSpace, _isClipped)
             && TryFinishBelow(plan, graph, numbers, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;

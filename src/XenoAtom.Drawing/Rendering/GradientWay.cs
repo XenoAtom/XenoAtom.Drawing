@@ -17,7 +17,7 @@ internal readonly struct GradientWay
     public const int MaxBends = 8;
 
     private readonly ColorSpace _space;
-    private readonly bool _isEncoded;
+    private readonly BlendSpace _blendSpace;
     private readonly bool _isMultiplied;
     private readonly double _exponent;
 
@@ -31,16 +31,16 @@ internal readonly struct GradientWay
 
     /// <summary>Creates the way from one stop to the next one.</summary>
     /// <param name="gradient">The gradient.</param>
-    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="from">The first color. <see cref="ColorComponents.Match"/> has prepared both.</param>
     /// <param name="to">The second one.</param>
     /// <param name="start">The place of the first color.</param>
     /// <param name="end">The place of the second one.</param>
     /// <param name="middle">Where the way is half done, or null.</param>
     /// <param name="maxPlace">The largest place. What is beyond it, and before the negative one, is cut off.</param>
-    public GradientWay(Gradient gradient, bool isEncoded, in ColorComponents from, in ColorComponents to, double start, double end, double? middle, double maxPlace)
+    public GradientWay(Gradient gradient, BlendSpace blendSpace, in ColorComponents from, in ColorComponents to, double start, double end, double? middle, double maxPlace)
     {
-        (_space, _isEncoded) = (gradient.Interpolation, isEncoded);
+        (_space, _blendSpace) = (gradient.Interpolation, blendSpace);
         var (first, last) = (from.Values, to.Values);
         (first.Alpha, last.Alpha) = (Math.Clamp(first.Alpha, 0, 1), Math.Clamp(last.Alpha, 0, 1));
         var isAlphaSeparate = gradient.IsAlphaSeparate && first.Alpha != last.Alpha;
@@ -158,10 +158,10 @@ internal readonly struct GradientWay
         }
         var (divisor, hueIndex) = (_isMultiplied ? alpha : 1, ColorSpaces.GetHueIndex(_space));
         var (first, second, third) = (value[0] / (hueIndex == 0 ? 1 : divisor), value[1] / divisor, value[2] / (hueIndex == 2 ? 1 : divisor));
-        if (_space != ColorSpace.EncodedSrgb || !_isEncoded)
+        if (_space != ColorSpace.EncodedSrgb || !_blendSpace.IsEncoded())
         {
             (first, second, third) = ColorSpaces.ToLinear(_space, first, second, third);
-            if (_isEncoded)
+            if (_blendSpace.IsEncoded())
             {
                 (first, second, third) = ColorSpaces.ToSrgb(first, second, third);
             }

@@ -27,10 +27,10 @@ public class GradientPiecesBenchmarks
     public object Gradient() => Create();
 
     [Benchmark]
-    public object Gradient_AndPiecesForLight() => new GradientPieces(Create(), isEncoded: false);
+    public object Gradient_AndPiecesForLight() => new GradientPieces(Create(), BlendSpace.Linear);
 
     [Benchmark]
-    public object Gradient_AndPiecesForSrgb() => new GradientPieces(Create(), isEncoded: true);
+    public object Gradient_AndPiecesForSrgb() => new GradientPieces(Create(), BlendSpace.EncodedSrgb);
 
     private LinearGradient Create() => new(new(0, 0), new(100, 0), _stops) { Interpolation = Interpolation };
 }
@@ -89,7 +89,7 @@ public class NewGradientsBenchmarks
             }
             if (Pieces != PiecesFor.Nothing)
             {
-                _cache.GetPieces(gradients[i], Pieces == PiecesFor.Srgb);
+                _cache.GetPieces(gradients[i], Pieces == PiecesFor.Srgb ? BlendSpace.EncodedSrgb : BlendSpace.Linear);
             }
             _recorder.FillRect(new(0, i, 100, i + 1), gradients[i]);
         }

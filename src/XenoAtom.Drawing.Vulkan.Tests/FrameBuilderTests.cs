@@ -753,7 +753,7 @@ public sealed class FrameBuilderTests
         }
 
         // The frame has room for the pieces of 4 gradients. The next one draws nothing, and ends the frame.
-        var count = new GradientPieces(new SweepGradient(new(0, 0), s_stops), isEncoded: false).RecordCount;
+        var count = new GradientPieces(new SweepGradient(new(0, 0), s_stops), BlendSpace.Linear).RecordCount;
         var builder = new FrameBuilder(new TileCache(new()), (uint)((5 * count - 1) * Unsafe.SizeOf<GpuGradientStop>()));
         for (var frame = 0; frame < 2; frame++)
         {
@@ -807,7 +807,7 @@ public sealed class FrameBuilderTests
         {
             recorder.FillRect(new(0, 0, 5, 5), gradients[i % 3]);
         }
-        var count = new GradientPieces(gradients[0], isEncoded: false).RecordCount;
+        var count = new GradientPieces(gradients[0], BlendSpace.Linear).RecordCount;
         var builder = new FrameBuilder(new TileCache(new()));
         for (var frame = 0; frame < 2; frame++)
         {

@@ -61,7 +61,7 @@ public sealed partial class BitmapRenderer
             _shared.Begin(content, all, all, options, extent);
             DrawPictureImages(options);
             var frame = GetFrameOptions(all, bitmap.Format, options);
-            if (frame.IsEncoded)
+            if (frame.BlendSpace.IsEncoded())
             {
                 // The next recording reads these products. A pattern could leave color where alpha rounds to zero.
                 frame.DitheredBits = 0;
