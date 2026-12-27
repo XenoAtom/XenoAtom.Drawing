@@ -35,6 +35,7 @@ public sealed partial class PictureWriter
             case WritableBitmap writable:
                 _out.Byte((byte)writable.Format);
                 _out.Byte((byte)writable.Alpha);
+                _out.Optional(writable.PeakLuminance);
                 using (var read = writable.LockRead())
                 {
                     Charge(read.Pixels.Length);
@@ -163,7 +164,7 @@ public sealed partial class PictureLoader
             case Record.Writable:
                 var format = (BitmapFormat)input.Tag((int)BitmapFormat.Rgba8DisplayP3);
                 var alpha = (BitmapAlpha)input.Tag((int)BitmapAlpha.PremultipliedEncoded);
-                var peak = kind == Record.Bitmap ? input.OptionalNumber() : null;
+                var peak = input.OptionalNumber();
                 var count = (long)size.Width * size.Height;
                 Require((format.HasAlpha || alpha == BitmapAlpha.Opaque) && count <= input.Left.Length / format.BytesPerPixel);
                 var pixels = input.Take((int)count * format.BytesPerPixel);
@@ -172,7 +173,7 @@ public sealed partial class PictureLoader
                 {
                     return new Bitmap(size, format, alpha, pixels) { PeakLuminance = peak };
                 }
-                var bitmap = new WritableBitmap(size, format, alpha);
+                var bitmap = new WritableBitmap(size, format, alpha) { PeakLuminance = peak };
                 bitmap.Write(new Rect32(Point32.Zero, size), pixels, bitmap.Stride);
                 return bitmap;
             case Record.Slot:

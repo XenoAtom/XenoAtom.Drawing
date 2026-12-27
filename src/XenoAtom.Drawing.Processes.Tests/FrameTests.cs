@@ -145,6 +145,9 @@ public sealed class FrameTests
         Assert.IsNotNull(pattern);
         Assert.AreSame(bitmap, pattern.Image);
         Assert.AreEqual(3d, pattern.MaxHeadroom);
+
+        var copiedLive = (WritableBitmap)FirstImage(Send(Show(new WritableBitmap(hdr))));
+        Assert.AreEqual(1000d, copiedLive.PeakLuminance);
         var renderer = new BitmapRenderer { MaxThreads = 1 };
         var target = new WritableBitmap(new(8, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
         var low = Draw(original, 1);
