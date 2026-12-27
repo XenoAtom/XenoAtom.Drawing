@@ -120,6 +120,12 @@ Colors along a line, from a center and around a point. [Source](../samples/Galle
 
 What is between two colors depends on how they are mixed. [Source](../samples/Gallery/Pages/ColorMixingPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Colors](rendering.md#colors)
 
+### Wide gamut and HDR
+
+![Display P3 swatches beside sRGB, wide-gamut gradients, HDR light above normal white, and the sRGB, Display P3 and Rec. 2020 gamut triangles](img/gallery/wide-gamut.png)
+
+On a screen with Display P3 the upper halves are stronger. A window on HDR hardware also shows the light above 1: `Gallery window --p3` or `--hdr`, on Windows for now. [Source](../samples/Gallery/Pages/WideGamutPage.cs) · [Wide gamut and HDR](rendering.md#wide-gamut-and-hdr), [Vulkan](vulkan.md#wide-gamut-and-hdr)
+
 ### Images
 
 ![A house in the six frames of an animation, photos that are transparent, turned and enlarged, a small cat with three filters, bubbles in four sizes, and a fractal](img/gallery/images.png)

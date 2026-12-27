@@ -54,12 +54,18 @@ const uint VectorsOfTable = 66;
 // Whether the draws can have a rare paint: GpuPaint.IsRare. The code for these made all others slower: an area with an image took 68 to 78 % longer with it.
 layout(constant_id = 4) const bool HasRarePaints = true;
 
-// What the numbers of the target are, if the pipeline knows it: 0 for linear light, and 1 for those of sRGB. With 2, each paint says it.
+// What the numbers of the target are, if the pipeline knows it:
+// 0 for linear clipped, 1 for encoded sRGB clipped, 2 for per-paint, 3 for linear unclipped, 4 for encoded sRGB unclipped.
 layout(constant_id = 5) const uint KnownTarget = 2;
 
 bool IsEncoded(uint target)
 {
-    return KnownTarget == 2 ? (target & TargetEncoded) != 0 : KnownTarget == 1;
+    return KnownTarget == 2 ? (target & TargetEncoded) != 0 : (KnownTarget == 1 || KnownTarget == 4);
+}
+
+bool IsClipped(uint target)
+{
+    return KnownTarget == 2 ? (target & TargetClipped) != 0 : KnownTarget < 2;
 }
 
 // What the target gets for the color of an image in linear light. Both are multiplied by the alpha.
@@ -106,6 +112,10 @@ vec4 GetSteps(vec4 color, uint target)
         return vec4(1, 1, 1, 0);
     }
     vec4 light = vec4(color.rgb, max(max(color.r, color.g), color.b) + (1 - color.a));
+    if (!IsClipped(target))
+    {
+        light = max(light, vec4(0));
+    }
     vec4 steps = max(1.7308 * sqrt(light) + 0.6061 * light - 0.0214, vec4(1 / 12.92));
     return vec4(steps.rgb, steps.a - max(max(steps.r, steps.g), steps.b));
 }
@@ -116,11 +126,14 @@ vec4 AddPattern(vec4 color, uint target)
     vec4 steps = GetSteps(color, target);
     float pattern = GetPattern(uvec2(gl_FragCoord.xy)) / ((target & TargetDithered8) != 0 ? 255 : 1023);
     vec3 light = color.rgb + pattern * steps.rgb;
-
-    // What is below has larger steps if it is brighter, and black has nothing to take away. The part that is missing goes into the alpha. It is
-    // never too much, whatever is below.
-    float below = 1 - color.a + pattern * steps.a + min(min(min(light.r, light.g), light.b), 0);
-    return vec4(clamp(light, 0, 1), clamp(1 - below, 0, 1));
+    if (IsClipped(target))
+    {
+        // What is below has larger steps if it is brighter, and black has nothing to take away. The part that is missing goes into the alpha. It is
+        // never too much, whatever is below.
+        float below = 1 - color.a + pattern * steps.a + min(min(min(light.r, light.g), light.b), 0);
+        return vec4(clamp(light, 0, 1), clamp(1 - below, 0, 1));
+    }
+    return vec4(light, clamp(color.a - pattern * steps.a, 0, 1));
 }
 
 // Where a place of a gradient is between its start (0) and its end (1).
@@ -256,7 +269,7 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     float share = (place - color2.w) * color3.w;
     share = share > 0 ? min(share, 1) : 0; // Also if it is no number
     vec4 color = vec4(((color3.rgb * share + color2.rgb) * share + color1.rgb) * share + color0.rgb, color1.a * share + color0.a);
-    if ((target & TargetClipped) != 0)
+    if (IsClipped(target))
     {
         color.rgb = clamp(color.rgb, 0, color.a);
     }

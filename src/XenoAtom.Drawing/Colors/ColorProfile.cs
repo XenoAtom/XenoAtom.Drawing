@@ -108,7 +108,7 @@ public sealed class ColorProfile
             1 => ("sRGB", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.30, 0.60), (0.15, 0.06))),
             5 => ("BT.470 BG", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.64, 0.33), (0.29, 0.60), (0.15, 0.06))),
             6 or 7 => ("SMPTE 170M", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.630, 0.340), (0.310, 0.595), (0.155, 0.070))),
-            9 => ("Rec. 2020", ColorSpaceMatrix.ToSrgb((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046))),
+            9 => ("Rec. 2020", ColorSpaceMatrix.Rec2020ToSrgb),
             11 => ("DCI-P3", ColorSpaceMatrix.ToSrgb((0.314, 0.351), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060))),
             12 => ("Display P3", ColorSpaceMatrix.DisplayP3ToSrgb),
             _ => (null, default),

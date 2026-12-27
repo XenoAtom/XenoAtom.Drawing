@@ -20,19 +20,33 @@ internal sealed class ToneCurve
 
     public static ToneCurve Linear { get; } = new(static value => value);
 
+    /// <summary>The white level of ITU-R BT.2408 and CSS Color HDR, in candelas per square meter.</summary>
+    internal const double DefaultWhiteLevel = 203.0;
+
+    /// <summary>The peak luminance of SMPTE ST 2084 (PQ), in candelas per square meter.</summary>
+    internal const double PqPeakNits = 10000.0;
+
+    internal const double PqM1 = 2610 / 16384.0;
+    internal const double PqM2 = 2523 / 4096.0 * 128;
+    internal const double PqC1 = 3424 / 4096.0;
+    internal const double PqC2 = 2413 / 4096.0 * 32;
+    internal const double PqC3 = 2392 / 4096.0 * 32;
+
+    internal const double HlgA = 0.17883277;
+    internal const double HlgB = 0.28466892;
+    internal const double HlgC = 0.55991073;
+
+    /// <summary>The brightest light of HLG relative to SDR white at 0.75, as CSS Color HDR defines it.</summary>
+    internal const double HlgPeak = 3.7743;
+
     /// <summary>
     /// Gets the curve of SMPTE ST 2084 for displays with a high range. It means a number of candelas per square meter. White is at 203 of
     /// them, as ITU-R BT.2408 recommends.
     /// </summary>
     public static ToneCurve PerceptualQuantizer { get; } = new(static value =>
     {
-        const double m1 = 2610 / 16384.0;
-        const double m2 = 2523 / 4096.0 * 128;
-        const double c1 = 3424 / 4096.0;
-        const double c2 = 2413 / 4096.0 * 32;
-        const double c3 = 2392 / 4096.0 * 32;
-        var power = Math.Pow(value, 1 / m2);
-        return Math.Pow(Math.Max(power - c1, 0) / (c2 - c3 * power), 1 / m1) * 10000 / 203;
+        var power = Math.Pow(value, 1 / PqM2);
+        return Math.Pow(Math.Max(power - PqC1, 0) / (PqC2 - PqC3 * power), 1 / PqM1) * PqPeakNits / DefaultWhiteLevel;
     });
 
     /// <summary>
@@ -40,12 +54,26 @@ internal sealed class ToneCurve
     /// changed for the brightness of a display.
     /// </summary>
     public static ToneCurve HybridLogGamma { get; } = new(static value =>
+        (value <= 0.5 ? value * value / 3 : (Math.Exp((value - HlgC) / HlgA) + HlgB) / 12) * HlgPeak);
+
+    /// <summary>Encodes normalized luminance from 0 to 1 (where 1 is 10,000 cd/m²) with SMPTE ST 2084 (PQ).</summary>
+    public static double EncodePq(double value)
     {
-        const double a = 0.17883277;
-        const double b = 0.28466892;
-        const double c = 0.55991073;
-        return (value <= 0.5 ? value * value / 3 : (Math.Exp((value - c) / a) + b) / 12) * 3.7743;
-    });
+        value = Math.Clamp(value, 0, 1);
+        if (value == 0)
+        {
+            return 0;
+        }
+        var power = Math.Pow(value, PqM1);
+        return Math.Pow((PqC1 + PqC2 * power) / (1 + PqC3 * power), PqM2);
+    }
+
+    /// <summary>Encodes normalized HLG scene light from 0 to 1 (where 1 is <see cref="HlgPeak"/> times SDR white).</summary>
+    public static double EncodeHlg(double value)
+    {
+        value = Math.Clamp(value, 0, 1);
+        return value <= 1 / 12.0 ? Math.Sqrt(3 * value) : HlgA * Math.Log(12 * value - HlgB) + HlgC;
+    }
 
     /// <summary>Gets the curve of a reference display for video, which ITU-R BT.1886 describes.</summary>
     public static ToneCurve Bt1886 { get; } = CreateGamma(2.4);

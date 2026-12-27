@@ -65,6 +65,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <summary>Gets whether the target gets the numbers of sRGB, and not linear light.</summary>
     public bool IsEncoded { get; private set; }
 
+    /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
+    public bool IsClipped => _isClipped;
+
     /// <summary>The paints of the draws that are not one color.</summary>
     public readonly PaintTable Paints = new(maxBufferSize, new());
 
