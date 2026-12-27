@@ -56,18 +56,27 @@ jobs:
       - name: Build
         run: dotnet build -c Release
       # The tests of the machine code expect the vectors. On Linux, the tests of the renderer run at the same time as the others, because one project
-      # needs most of the time without SIMD, on a single core. Six processes share them, about the same time each. A group has the beginnings of the
-      # names of its classes or tests, and the last process takes all that no group names.
+      # needs most of the time without SIMD, on a single core. Six processes share them, and the longest one starts first. A group has the beginnings of
+      # the names of its classes or tests, and one process takes all that no group names.
       # Where two jobs share the tests, the first job runs the odd processes, and the second one the even ones.
       # A test that needs more than 10 minutes hangs. Its process is stopped, without a dump, and the output names the test. The slowest one needs up to 3.
       # Lavapipe needs about 19 MB of the normal memory for each pipeline, and the computers for Linux have 16 GB for all processes. So the servers of the
       # build end first (3.5 GB), the allocator of Linux has two pools for all threads of a process, not one for nearly each of them (1.6 GB), and only
-      # five processes run at the same time.
+      # four processes run at the same time, as many as there are cores. A computer without memory ends in the middle of a test, without a message, so the
+      # output has the free memory each time it gets smaller by half a gigabyte.
       - name: Test
         run: |
           if [ "$RUNNER_OS" = 'Linux' ]; then
             dotnet build-server shutdown
             export MALLOC_ARENA_MAX=2
+            (
+              least=1000000
+              while sleep 5; do
+                free=$(awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo)
+                if [ "$free" -le $((least - 512)) ]; then least=$free; echo "Free memory: $free MB"; fi
+              done
+            ) &
+            trap "kill $!" EXIT
           fi
           count=0
           processes=()
@@ -80,20 +89,18 @@ jobs:
           if [ "$RUNNER_OS" = 'Linux' ]; then filter+='&FullyQualifiedName!~.Vulkan.Tests.'; fi # The other processes run them
           add XenoAtom.Drawing.slnx "$filter"
           if [ "$RUNNER_OS" = 'Linux' ]; then
-            groups=('Backdrop Gradient Image LayerFilter Redraw FeaturePairTests.Pairs3' 'Background Bitmap LongRun Reuse FeaturePairTests.Pairs2' 'Area LargeArea PartOfA FeaturePairTests.Pairs1' 'Canvas ContinuedRendering FailedCreation' 'Blend ColorGlyph FilterGraph LayerBackdrop Shadow FeaturePairTests.Pairs4')
+            groups=('Blend ColorGlyph FilterGraph LayerBackdrop Shadow FeaturePairTests.Pairs4' 'Backdrop Gradient Image LayerFilter Redraw FeaturePairTests.Pairs3' 'Background Bitmap LongRun Reuse FeaturePairTests.Pairs2' 'Area LargeArea PartOfA FeaturePairTests.Pairs1' 'Canvas ContinuedRendering FailedCreation')
             others=''
+            for name in ${groups[*]}; do others+="&FullyQualifiedName!~.Vulkan.Tests.$name"; done
+            add XenoAtom.Drawing.Vulkan.Tests "${others:1}"
             for group in "${groups[@]}"; do
               filter=''
-              for name in $group; do
-                filter+="|FullyQualifiedName~.Vulkan.Tests.$name"
-                others+="&FullyQualifiedName!~.Vulkan.Tests.$name"
-              done
+              for name in $group; do filter+="|FullyQualifiedName~.Vulkan.Tests.$name"; done
               add XenoAtom.Drawing.Vulkan.Tests "${filter:1}"
             done
-            add XenoAtom.Drawing.Vulkan.Tests "${others:1}"
           fi
           printf '%s\0' "${processes[@]}" |
-            xargs -0 -n 3 -P 5 dotnet test -c Release --no-build --blame-hang-timeout 10m --blame-hang-dump-type none
+            xargs -0 -n 3 -P 4 dotnet test -c Release --no-build --blame-hang-timeout 10m --blame-hang-dump-type none
         env:
           PART: ${{ matrix.part }}
           DOTNET_EnableAVX2: ${{ matrix.simd == 'no AVX2' && '0' || '1' }}
