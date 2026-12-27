@@ -20,6 +20,7 @@ This project is in development.
 - **[Surfaces](surfaces.md)** keep pixels between recordings and let you take snapshots.
 - **[Layers](layers.md)**: an opacity for several shapes, blend modes and masks.
 - **[Effects](effects.md)**: shadows, blur, frosted glass and other colors.
+- **[Planes in space](planes.md)**: flat pictures in perspective, sorted by depth and cut where they cross.
 
 ## Look up
 

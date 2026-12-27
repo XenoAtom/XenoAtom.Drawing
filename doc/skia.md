@@ -8,6 +8,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | :--- | :--- |
 | `SkCanvas`, `SkPictureRecorder`, `SkPicture` | `PictureRecorder` and `Picture`, see [Drawing](drawing.md) |
 | `concat`, `translate`, `scale` | The matrix is a parameter of each call |
+| Matrices with perspective (`SkM44`) | `Matrix4x4F64` with `Plane` and `Space`, see [Planes in space](planes.md) |
 | `clipRect`, `clipRRect`, `clipPath` | `Clip`, and `ClipOut` for `SkClipOp::kDifference`. A clip ends with its `using` |
 | `SkPaint::setAntiAlias(false)` | [`SharpEdges`](drawing.md#sharp-edges), a scope. The same pixels, but a stroke is never thinner than one |
 | `saveLayer` | `Layer` with `LayerOptions`, see [Layers](layers.md) |
@@ -58,7 +59,6 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | In Skia | Why, and what to do |
 | :--- | :--- |
 | Shaders of the program (`SkRuntimeEffect`) | A picture is data that any renderer can draw, also one without a GPU. Draw with your own shader into a texture, and show it with `TextureImage` |
-| Matrices with perspective (`SkM44`) | The edges of shapes, the text and what stays on the GPU all need a matrix without it. Draw the picture into a texture, and turn this one in space |
 | Meshes (`drawVertices`, `drawPatch`) | They belong to a 3D engine, which can share its texture |
 | Boolean operations on paths | They are for a design tool, and not for an interface. To draw what two shapes share, or one without the other, use `Clip` and `ClipOut`, and for what any of them covers, a `Clip` with [several shapes](drawing.md#a-clip-by-several-shapes) |
 | Path effects other than dashes and parts | Build the path itself. `PathMeasure.TryGetPoint` gives a place on it and its direction, also for text along a path |
