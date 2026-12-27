@@ -353,6 +353,186 @@ public sealed class ImageDrawingTests
     }
 
     [TestMethod]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)]
+    [DataRow(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque)]
+    public void APreview_DoesNotMakeTheLargerLevels(BitmapFormat format, BitmapAlpha alpha)
+    {
+        // Odd edges: the last square of a level can have fewer rows or columns.
+        var bitmap = CreateImage(37, new(49153, 19), format, alpha);
+        _recorder.DrawImage(bitmap, new(0, 0, bitmap.Width / 8.0, bitmap.Height / 8.0));
+        _renderer.MaxThreads = 1;
+        var first = Render(_recorder);
+        var levels = bitmap.Levels;
+        Assert.IsNull(levels.GetLevel(1).Bytes);
+        var area = new Rect32(Point32.Zero, bitmap.Size);
+        var expected = new byte[ImageReducer.GetLength(format, area, 2, 1)];
+        new ImageReducer().Reduce(bitmap.Pixels, bitmap.Size, format, alpha, area, 2, 1, 3, expected);
+        Assert.IsTrue(expected.AsSpan().SequenceEqual(levels.GetLevel(2).Bytes));
+        Assert.IsNotNull(levels.GetLevel(3).Bytes);
+
+        // A later zoom can fill a hole without changing the preview.
+        var zoom = new PictureRecorder();
+        zoom.DrawImage(bitmap, new(0, 0, bitmap.Width / 2.0, bitmap.Height / 2.0));
+        Render(zoom);
+        Assert.IsNotNull(levels.GetLevel(1).Bytes);
+        CollectionAssert.AreEqual(first, Render(_recorder));
+    }
+
+    [TestMethod]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)]
+    [DataRow(BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque)]
+    [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear)]
+    public void LargeLevels_HaveTheSameBytesTogetherOrInEitherOrder(BitmapFormat format, BitmapAlpha alpha)
+    {
+        var bitmap = CreateImage(39, new(49153, 19), format, alpha);
+        var area = new Rect32(Point32.Zero, bitmap.Size);
+        var bytes = new byte[ImageReducer.GetLength(format, area, 1, 2)];
+        // The GPU uploads the two levels one after the other from the same buffer.
+        new ImageReducer().Reduce(bitmap.Pixels, bitmap.Size, format, alpha, area, 1, 2, 3, bytes);
+        var first = (int)ImageReducer.GetLength(format, area, 1, 1);
+        var original = new ImagePixels(bitmap.Pixels.ToArray(), bitmap.Size, format, alpha);
+        foreach (var helpers in new[] { 0, 3 })
+        {
+            var reducer = new ImageReducer(costPerHelper: 1) { MaxHelpers = helpers };
+            foreach (var order in new[] { 0, 1, 2 })
+            {
+                var levels = new ImagePyramid(original, isLive: false);
+                Assert.AreEqual(2, levels.PartialLevels);
+                if (order != 0)
+                {
+                    levels.Prepare(order, false, reducer);
+                }
+                levels.Prepare(1, true, reducer);
+                Assert.IsTrue(bytes.AsSpan(0, first).SequenceEqual(levels.GetLevel(1).Bytes));
+                Assert.IsTrue(bytes.AsSpan(first).SequenceEqual(levels.GetLevel(2).Bytes));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void LargeLevels_AreSharedBetweenThreadsAndRenewedAfterAWrite(int threads)
+    {
+        _renderer.MaxThreads = threads;
+        var bitmap = CreateImage(38, new(49156, 20), Rgba, BitmapAlpha.Opaque);
+        _recorder.DrawImage(bitmap, new(0, 0, bitmap.Width / 4.0, bitmap.Height / 4.0));
+        var picture = _recorder.Finish();
+        var results = new Bitmap[4];
+        Parallel.For(0, results.Length, i => results[i] = picture.ToBitmap(200, 5));
+        Assert.IsNull(bitmap.Levels.GetLevel(1).Bytes);
+        foreach (var result in results)
+        {
+            Assert.IsTrue(results[0].Pixels.SequenceEqual(result.Pixels));
+        }
+        var live = new WritableBitmap(bitmap);
+        var target = new WritableBitmap(new(200, 5), Rgba, BitmapAlpha.PremultipliedLinear);
+        _recorder.DrawImage(live, new(0, 0, live.Width / 4.0, live.Height / 4.0));
+        var value = (byte)0;
+        Update();
+        Assert.AreEqual(0, target.ToBitmap().Pixels[0]);
+        value = 255;
+        Assert.AreEqual(0, AllocatedBytes.Count(Update, Update));
+        Assert.AreEqual(255, target.ToBitmap().Pixels[0]);
+        var before = target.ToBitmap();
+        _renderer.Trim();
+        _renderer.Render(target, _recorder);
+        Assert.IsTrue(before.Pixels.SequenceEqual(target.ToBitmap().Pixels));
+
+        void Update()
+        {
+            using (var write = live.LockWrite(new(0, 0, 4, 4)))
+            {
+                for (var y = 0; y < 4; y++)
+                {
+                    write.GetRow(y).Fill(value);
+                }
+            }
+            _renderer.Render(target, _recorder);
+        }
+    }
+
+    [TestMethod]
+    public void AValidPairOutsideTheSource_LeavesTheSlotEmpty()
+    {
+        var bitmap = Bitmap.Create(new(65537, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Clear();
+            pixels[2..4].Fill(255);
+        });
+        var slot = new ImageSlot(bitmap.Size);
+        slot.SetContent(bitmap, new(1, 0, 4, 1));
+        var target = new byte[4];
+        _recorder.DrawImage(slot, new(0, 0, 1, 1), new ImageOptions { Source = new(1.25, 0, 1.75, 1), Filter = ImageFilter.Nearest });
+        var result = _renderer.Render(new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.Straight), _recorder, default);
+        Assert.AreEqual(0, target[3]);
+        Assert.AreEqual(RenderLimitKinds.ImageSize, result.OmittedBy);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void APattern_RepeatsOnlyInItsOwnDirection(bool turn)
+    {
+        var size = turn ? new Size32(3, 16385) : new Size32(16385, 3);
+        var image = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, turn, static (pixels, vertical) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (vertical ? i % 3 : i / 16385) == 2 ? (byte)255 : (byte)0;
+            }
+        });
+        Assert.AreEqual(Draw(ImageTile.Clamp), Draw(ImageTile.Repeat));
+
+        byte Draw(ImageTile tile)
+        {
+            var scale = 1 / Math.Sqrt(8);
+            var pattern = new ImagePattern(image)
+            {
+                Filter = ImageFilter.LinearMipmap,
+                TileX = turn ? ImageTile.Clamp : tile,
+                TileY = turn ? tile : ImageTile.Clamp,
+                Transform = Matrix3x2F64.CreateScale(turn ? 1 : scale, turn ? scale : 1),
+            };
+            _recorder.Clear();
+            _recorder.FillRect(new(0, 0, 8, 8), pattern);
+            return _recorder.ToBitmap(8, 8).Pixels[4 * (turn ? 4 * 8 + 1 : 8 + 4)];
+        }
+    }
+
+    [TestMethod]
+    public void ALargeGrayBitmap_KeepsTheOriginalWhenItsHalfWouldOverflow()
+    {
+        // Only the dimensions matter. No need for a two gigabyte array.
+        var size = new Size32(65535, 32768);
+        Assert.IsGreaterThan((long)Array.MaxLength, ImageReducer.GetLength(BitmapFormat.Gray8Srgb, new(Point32.Zero, size), 1, 1));
+        var levels = new ImagePyramid(new([], size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), isLive: false);
+        Assert.AreEqual(size, levels.Size);
+        Assert.AreEqual(0, levels.Reduction);
+    }
+
+    [TestMethod]
+    public void APattern_StillRepeatsAfterTheOriginalWidth()
+    {
+        const int width = 65537;
+        var image = Bitmap.Create(new(width, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Clear();
+            pixels[..8].Fill(255);
+        });
+        var pattern = new ImagePattern(image)
+        {
+            Filter = ImageFilter.Nearest,
+            TileX = ImageTile.Repeat,
+            Transform = Matrix3x2F64.CreateTranslation(-width, 0),
+        };
+        _recorder.FillRect(new(0, 0, 1, 1), pattern);
+        Assert.AreEqual(255, _recorder.ToBitmap(1, 1).Pixels[0]);
+    }
+
+    [TestMethod]
     public void ALongGrayLine_KeepsOneBytePerPixelUntilItFits()
     {
         // At the array limit, even half a line would not fit in four bytes per pixel.
@@ -365,6 +545,7 @@ public sealed class ImageDrawingTests
             Assert.AreEqual(pixels.Length / 2, first.Bytes.Length);
             Assert.IsFalse(first.Bytes.AsSpan().ContainsAnyExcept((byte)255));
             var levels = new ImagePyramid(new(pixels, size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), isLive: false);
+            levels.Prepare(0, false, new());
             Assert.AreEqual(Rgba, levels.GetLevel(0).Format);
             Assert.IsFalse(levels.GetLevel(0).Bytes.AsSpan().ContainsAnyExcept((byte)255));
         }
@@ -373,7 +554,7 @@ public sealed class ImageDrawingTests
     [TestMethod]
     public void Levels_AreHalvesOfEachOther()
     {
-        foreach (var (size, isLive) in new[] { (new Size32(100, 37), false), (new(100, 37), true), (new(300, 1), false), (new(1, 1), false), (new(3, 2), false), (new(3, 2), true) })
+        foreach (var (size, isLive) in new[] { (new Size32(100, 37), false), (new(100, 37), true), (new(300, 1), false), (new(1, 1), false), (new(3, 2), false), (new(3, 2), true), (new(16384, 3), false), (new(16383, 19), true) })
         {
             var bitmap = CreateImage(1, size, Rgba, BitmapAlpha.Straight);
             var levels = new ImagePyramid(new(bitmap.Pixels.ToArray(), size, Rgba, BitmapAlpha.Straight), isLive);
@@ -382,7 +563,7 @@ public sealed class ImageDrawingTests
 
             // The ones that share a texture on a GPU end earlier.
             Assert.AreEqual(isLive || size.Width > 256 ? last + 1 : Math.Max(1, last - 1), levels.LevelCount, $"{size}, {isLive}");
-            levels.Prepare(levels.LevelCount - 1);
+            levels.Prepare(levels.LevelCount - 1, false, new());
             var expected = new ImagePixels(bitmap.Pixels.ToArray(), size, Rgba, BitmapAlpha.Straight);
             for (var level = 1; level < levels.LevelCount; level++)
             {

@@ -246,7 +246,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             const BitmapFormat format = BitmapFormat.RgbaF16Linear;
             var size = image.PixelSize;
             Pixels = new(allocate(size.Width * size.Height * format.BytesPerPixel), size, format, BitmapAlpha.PremultipliedLinear);
-            Levels = new(Pixels, image.Picture.HasLiveImages);
+            Levels = new(Pixels, image.Picture.HasLiveImages, isBitmap: false);
         }
 
         public ImagePixels Pixels { get; }

@@ -63,7 +63,7 @@ An image that is drawn with its size on whole pixels of the target keeps every p
 
 Down to 0.71 of its size, an image is read alone. Below that, `LinearMipmap` mixes two of the image, its copy at 1/2, the one at 1/4 and so on: the two around the size whose pixels are 1.4 times as fine as those of the target.
 
-- **They are made for the first draw that reads them,** and need a third more memory. An image that is never drawn below 0.71 of its size has none.
+- **They are made for the first draw that reads them.** All levels together need about a third more memory for most formats. An ordinary image that is never drawn below 0.71 of its size has none.
 - **Text and photos stay sharp.** Very fine and regular lines, such as a fabric or a fence in a photo, can show a weak pattern that is not in the image.
 - **At exactly 1/2, 1/4 and so on,** on whole pixels, only the copy of this size is read. Each pixel is then the mean of the ones that it covers. Without a GPU, this takes about half the time.
 
@@ -81,14 +81,15 @@ small.DrawImage(photo, new RectF64(0, 0, 3000, 3000));
 Bitmap preview = small.ToBitmap(3000, 3000);
 ```
 
-Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. This moves work off the thread of the window, but costs more. For the opaque image above, making the copy took 1.66 s and allocated 732 MB. With 10 bits it took 2.75 s and allocated 1427 MB. The copy has 8 bits. A zoom can still take time when it first needs a sharper level.
+Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. After warm-up, making this 8-bit preview on the same Mac took 54 ms and allocated 204 MB for the opaque image above. With 10 bits in the original it took 157 ms and allocated 373 MB. The first call in a fresh process took 377 ms for the opaque image.
 
 - **At small sizes,** the renderer keeps a small copy of the whole image. It keeps it while you zoom in, so that zooming out needs no new copy.
 - **On a screen from 3840 × 2160 pixels,** the [copy at 1/2](#smaller-copies) is read alone from 0.5 of the size and not from 0.35, because the part would need too much memory. A frame that still needs more than 256 MB gets it.
 - **`Linear` and `Nearest`** also read a smaller copy, if the part that they need would take too much memory. So they skip fewer pixels than with a usual image.
 - **Each part keeps its detail** when the same frame shows other parts of the image. Nearby parts can share a texture.
 - **[Patterns](#patterns-and-images-in-other-shapes) and [nine parts](#nine-parts)** read all of the image. If it is larger than a texture can be, they are drawn from the small copy.
-- **Without a GPU,** the renderer reads the bitmap where it is. Only an image with more than 65,535 pixels in one direction has to be drawn from a smaller copy.
+- **Without a GPU,** the renderer reads the original pixels directly to make the levels a preview needs. This applies when a side exceeds 16,384 pixels or the image with its levels would take more than 256 MB on a GPU. A zoom can still take time when it first needs a sharper level.
+- **At the edge of a very large image,** the last square of a level can have fewer columns or rows. The other squares keep their size. A pattern still repeats at the width and height of the image.
 
 The [`RenderResult`](rendering.md#when-something-is-missing) has `ImageSize` in `ReducedBy` if an image is less sharp because of its size. When the renderer needs a smaller copy but no pixel of it lies entirely in the valid area of a slot, it leaves the slot out and reports `ImageSize` in `OmittedBy`.
 

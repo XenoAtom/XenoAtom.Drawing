@@ -44,12 +44,14 @@ internal enum ImageColors : byte
 /// smaller copy is stretched.
 /// </param>
 /// <param name="beforeReduction">The size of the bitmap before halving it, if it was halved.</param>
-internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors, int reduction = 0, Size32 beforeReduction = default)
+/// <param name="partialLevels">How many of the following levels can have a partial last row or column.</param>
+internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors, int reduction = 0, Size32 beforeReduction = default, int partialLevels = 0)
 {
     public readonly Point32 Place = place;
     public readonly Size32 Size = size;
     public readonly int Levels = levels;
     public readonly ImageColors Colors = colors;
+    public readonly byte PartialLevels = (byte)partialLevels;
     public readonly int Reduction = reduction;
     public readonly Size32 BeforeReduction = beforeReduction == default ? size : beforeReduction;
 
@@ -238,7 +240,7 @@ internal struct GpuImage
     /// <param name="part">The pixels of the largest level. It is not empty.</param>
     public void SetPart(in ImagePlace image, RectF64 part)
     {
-        var levels = new ImageLevels(image.Size, part, Level + (double)NextShare);
+        var levels = new ImageLevels(image.Size, part, Level + (double)NextShare, image.PartialLevels);
         First = Pack(levels.Pixels.Left, levels.Pixels.Top);
         End = Pack(levels.Pixels.Right, levels.Pixels.Bottom);
         NextFirst = Pack(levels.NextPixels.Left, levels.NextPixels.Top);
@@ -285,7 +287,7 @@ internal struct GpuImage
         var isAligned = TryAlign(ref toPixels, scale, out var step);
         var isSmaller = IsSmaller(scale);
         var level = isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic ? ImageLevels.GetLevel(image.Size, image.Levels, part, isAligned ? step : scale, isAligned) : 0;
-        var levels = new ImageLevels(image.Size, part, level);
+        var levels = new ImageLevels(image.Size, part, level, image.PartialLevels);
         var gpuFilter = GetFilter(filter, isSmaller, isCopy: isAligned && step == 1);
         return new()
         {

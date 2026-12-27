@@ -22,7 +22,7 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
 {
     // Rows of images with a similar height, from the top to the bottom.
     private UnsafeList<Shelf> _shelves = new();
-    private long _bytes = source is null ? GetBytes(size, levels, isFloat) : 0; // The budget is for our own
+    private long _bytes = source is null ? ImageLevels.GetBytes(size, levels, isFloat) : 0; // The budget is for our own
 
     // Not the image itself, or the cache would keep it alive.
     private readonly BindableResource? _resource = source?.Resource;
@@ -117,18 +117,7 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     public void SetLevels(int levels)
     {
         Levels = levels;
-        _bytes = GetBytes(Size, levels, IsFloat);
-    }
-
-    /// <summary>Gets how many bytes a texture has.</summary>
-    public static long GetBytes(Size32 size, int levels, bool isFloat)
-    {
-        var area = 0L;
-        for (var i = 0; i < levels; i++)
-        {
-            area += (long)Math.Max(1, size.Width >> i) * Math.Max(1, size.Height >> i);
-        }
-        return area * (isFloat ? 8 : 4);
+        _bytes = ImageLevels.GetBytes(Size, levels, IsFloat);
     }
 
     /// <summary>Finds a free place.</summary>
@@ -262,7 +251,7 @@ internal struct CachedImage
 internal sealed class ImageCache : IPictureImagePixels
 {
     /// <summary>What the textures can have if nobody says something else: 256 MB.</summary>
-    public const long DefaultMaxBytes = 256L << 20;
+    public const long DefaultMaxBytes = ImageLevels.DefaultMaxBytes;
 
     private const int MinPageSize = 512;
     private const int MaxPageSize = 2048;
@@ -855,13 +844,8 @@ internal sealed class ImageCache : IPictureImagePixels
     [MethodImpl(MethodImplOptions.NoInlining)]
     private int AddImage(ImageSource source, bool isFloat, bool isLive)
     {
-        if (source is Bitmap or WritableBitmap && IsLarge(source.Size, isFloat, isLive))
+        if (source is Bitmap or WritableBitmap && ImageLevels.GetSmallLevel(source.Size, isFloat, isLive, _maxTextureSize, _maxBytes) is > 0 and var smallLevel)
         {
-            var smallLevel = 1;
-            while (!IsSmallCopy(ImageReducer.GetPixels(new(Point32.Zero, source.Size), smallLevel).Size, isFloat))
-            {
-                smallLevel++;
-            }
             return AddImage(new() { Source = new(source), Id = source.Id, Page = _pageOfLargeImages, Size = source.Size, Large = new(source, source.Colors, isFloat, smallLevel) });
         }
 
@@ -872,14 +856,6 @@ internal sealed class ImageCache : IPictureImagePixels
         }
         return index;
     }
-
-    // Whether a texture with all levels is not possible, or takes more than all images should have.
-    private bool IsLarge(Size32 size, bool isFloat, bool isLive) => !ImageLevels.IsShared(size, isLive)
-        && (IsLargerThanTexture(size) || ImagePage.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat) > _maxBytes);
-
-    // It leaves most of the memory to the windows. A copy with one pixel always has to be good enough.
-    private bool IsSmallCopy(Size32 size, bool isFloat)
-        => !IsLargerThanTexture(size) && (ImagePage.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat) <= _maxBytes / 4 || Math.Max(size.Width, size.Height) == 1);
 
     private int AddImage(in CachedImage image)
     {
