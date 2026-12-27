@@ -18,7 +18,7 @@ public sealed class CacheBudgetTests
         Assert.AreEqual(256L << 20, new LiveImages().MaxBytesOfPictures);
         Assert.AreEqual(64 << 20, CellLimits.Default.GlyphBytes);
         Assert.AreEqual(64L << 20, new GlyphPaintings().MaxSize);
-        Assert.AreEqual(640L << 20, (long)CellLimits.Default.SurfacePixels * LightSurface.BytesPerPixel * 5 / 4);
+        Assert.AreEqual(512L << 20, (long)CellLimits.Default.SurfacePixels * LightSurface.BytesPerPixel);
         Check(nameof(CacheBudgets.Images), () => new CacheBudgets { Images = -1 });
         Check(nameof(CacheBudgets.Shapes), () => new CacheBudgets { Shapes = long.MinValue });
         Check(nameof(CacheBudgets.Layers), () => new CacheBudgets { Layers = -1 });

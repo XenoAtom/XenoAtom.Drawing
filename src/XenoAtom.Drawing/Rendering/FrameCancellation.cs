@@ -23,6 +23,8 @@ internal sealed class FrameCancellation : IDisposable
 
     public Action CheckPath { get; }
 
+    public bool IsCancellationRequested => _token.IsCancellationRequested;
+
     public void Begin(CancellationToken token)
     {
         _token = token;

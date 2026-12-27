@@ -72,7 +72,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | Work space for halving [very large bitmaps](images.md#very-large-images) | Rows of sums for each thread that helped | With `Trim()` |
 | | Pixels of each [`PictureImage`](images.md#a-picture-as-an-image), and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | `Images` · 256 MB by default, or what one frame needs. Only the default excludes smaller copies | After 120 frames without use, and the oldest ones when there are more |
 | | Levels made for a gain map or reduced display headroom | `Images` · by default, the levels made so far | After 16 frames without use |
-| | Spare targets of blurs, filters and planes | `Layers` · up to 640 MB by default, including rounding up the sizes | After 60 frames without use |
+| | Spare targets of blurs, filters and planes | `Layers` · up to 512 MB by default, shared across all sizes | Shrinks to the most space used in 120 consecutive frames when each needed less than a quarter |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | `Shapes` · 64 MB by default, or what one frame needs | After 120 frames without use, but only when their buffer is full or more than half of them are so old |
 | | Coverage of tiles, and images of small glyphs | `Shapes` · 16 MB on the GPU by default | All, when there is no more place. The next frames make what they need again |
 | | Lists of the images of a `GlyphRun` | `Shapes` · 32 MB by default | When there are more, or with the run |

@@ -538,6 +538,130 @@ public sealed class BlurDrawingTests
         Assert.IsGreaterThan(10, count);
     }
 
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void ScrollingAndScalingBlurs_AllocateNothingInTheNextCycle(int threads)
+    {
+        var renderer = new BitmapRenderer(CellLimits.Default with { SurfacePixels = 1 << 16 }, costPerHelper: 1) { MaxThreads = threads };
+        var target = new WritableBitmap(new(144, 96), Rgba, BitmapAlpha.Straight);
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(4, 4, 132, 88), Colors.Red);
+        }
+        using (_recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(2), BackdropArea = new RectF64(20, 8, 112, 80) }))
+        {
+            _recorder.FillEllipse(new(24, 8, 92, 48), Colors.Teal);
+        }
+        var picture = _recorder.Finish();
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawCycle, DrawCycle));
+
+        void DrawCycle()
+        {
+            for (var i = 0; i < 96; i++)
+            {
+                var offset = Math.Abs(i - 48);
+                var transform = Matrix3x2F64.CreateScale(1 - offset / 256.0) * Matrix3x2F64.CreateTranslation(0, -offset);
+                if (renderer.Render(target, picture, new RenderOptions { Transform = transform }) != default)
+                {
+                    Assert.Fail($"Frame {i} did not fit");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TwoSmallPictures_FitTheirExactBudgetFromTheFirstFrame()
+    {
+        const long budget = 2L * 4096 * LightSurface.BytesPerPixel;
+        var renderer = new BitmapRenderer(new CacheBudgets { Layers = budget });
+        var target = new WritableBitmap(new(32, 32), Rgba, BitmapAlpha.Straight);
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(8, 8, 24, 24), Colors.Red);
+        }
+        for (var i = 0; i < 2; i++)
+        {
+            Assert.AreEqual(default, renderer.Render(target, _recorder));
+            Assert.AreEqual(budget, renderer.CachedLayerBytes);
+            renderer.Trim();
+        }
+    }
+
+    [TestMethod]
+    public void OneRowShortOfTheBudget_AllocatesOnlyOnePixelArrayPerFrame()
+    {
+        const int pixels = 2 * 4096;
+        const int row = 32;
+        var renderer = new BitmapRenderer(new CacheBudgets { Layers = (pixels - row) * LightSurface.BytesPerPixel }) { MaxThreads = 1 };
+        var target = new WritableBitmap(new(row, row), Rgba, BitmapAlpha.Straight);
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(8, 8, 24, 24), Colors.Red);
+        }
+        var bytes = AllocatedBytes.Count(Draw, Draw);
+        const int data = pixels * LightSurface.BytesPerPixel;
+        Assert.IsInRange((long)data, data + 32L, bytes); // One array and its header.
+        Assert.AreEqual(0L, renderer.CachedLayerBytes);
+
+        void Draw() => renderer.Render(target, _recorder);
+    }
+
+    [TestMethod]
+    public void InterruptedRedraw_KeepsTheLastCompleteFramesBlur()
+    {
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
+        using (_recorder.Layer(new LayerOptions { Blur = 2 }))
+        {
+            _recorder.FillRect(new(8, 8, 240, 160), Colors.Red);
+        }
+        var picture = _recorder.Finish();
+        Assert.AreEqual(default, _renderer.Render(target, picture));
+        var kept = _renderer.CachedLayerBytes;
+        Assert.IsGreaterThan(0L, kept);
+        using var source = new CancellationTokenSource();
+        _renderer.MaxThreads = 1;
+        _renderer.OnCancellationCheck = () =>
+        {
+            // Begin has reset the counter. This redraw has not yet got to its blur.
+            if (_renderer.PixelsOfPictures == 0)
+            {
+                source.Cancel();
+            }
+        };
+        Assert.ThrowsExactly<OperationCanceledException>(() => _renderer.Render(target, picture, default, source.Token));
+        _renderer.OnCancellationCheck = null;
+        _recorder.FillRect(new(0, 0, 4, 4), Colors.Teal);
+        for (var i = 0; i < 120; i++)
+        {
+            _renderer.Render(target, _recorder, new RenderOptions { Area = new Rect32(0, 0, 4, 4), Background = Colors.White });
+        }
+        Assert.AreEqual(kept, _renderer.CachedLayerBytes);
+    }
+
+    [TestMethod]
+    public void TrimAndZeroLayerBudget_ReleaseBlurPixels()
+    {
+        using (_recorder.Layer(new LayerOptions { Blur = 4 }))
+        {
+            _recorder.FillRect(new(15, 20, 200, 150), Colors.Red);
+        }
+        var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
+        var options = new RenderOptions { Background = Colors.White };
+        Assert.AreEqual(default, _renderer.Render(target, _recorder, options));
+        var expected = target.ToBitmap();
+        Assert.IsGreaterThan(0L, _renderer.CachedLayerBytes);
+        _renderer.Trim();
+        Assert.AreEqual(0L, _renderer.CachedLayerBytes);
+        var uncached = new BitmapRenderer(new CacheBudgets { Layers = 0 });
+        foreach (var renderer in new[] { _renderer, uncached })
+        {
+            Assert.AreEqual(default, renderer.Render(target, _recorder, options));
+            Assert.IsTrue(expected.Pixels.SequenceEqual(target.ToBitmap().Pixels));
+            Assert.AreEqual(renderer == _renderer, renderer.CachedLayerBytes > 0);
+        }
+    }
+
     /// <summary>The same graph in each frame: over content that changes, and with other numbers.</summary>
     [TestMethod]
     public void GraphsThatMove_AllocateNothing()

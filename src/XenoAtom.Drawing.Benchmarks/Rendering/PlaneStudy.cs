@@ -482,7 +482,7 @@ internal static class PlaneStudy
 
         var times = new List<double>(32);
         long bytes = 0;
-        // Warm up the exact 20-frame turning window before measuring it so all LightSurface capacity buckets stay within MaxIdleFrames (60).
+        // Draw the same turn once to give the renderer all the space its frames need.
         const int runs = 20;
         for (var i = 0; i < runs; i++)
         {

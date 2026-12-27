@@ -27,7 +27,8 @@ namespace XenoAtom.Drawing;
 /// with floats, and are rounded once, at the end.
 /// </para>
 /// <para>
-/// A picture that is too large for the memory of a frame, about 1 GB and 640 MB for its blurs, is drawn in parts, one after the other. This takes longer,
+/// A picture that is too large for the memory of a frame, about 1 GB plus up to 512 MB of blur pixels, is drawn in parts, one after the other.
+/// When the array for blurs grows, the old and new arrays can briefly take up to 1 GB together. Drawing in parts takes longer,
 /// but every byte is the same. It is divided 64 times at most, and not below 16 × 16 pixels. What does not fit into a part then is left out, for example the
 /// last ones of more than a million shapes in the same place. These are the same ones each time. What is below an opaque rectangle that covers the
 /// whole part does not count. A picture is also drawn only up to its first 4,194,304 commands. The ones of a picture that it draws count each time.
@@ -354,7 +355,7 @@ public sealed partial class BitmapRenderer
     }
 
     private CellShared CreateShared(int helpers)
-        => new(_limits, _costPerHelper) { MaxHelpers = helpers, ImageBudget = _budgets.Images };
+        => new(_limits, _costPerHelper, _budgets.Layers) { MaxHelpers = helpers, ImageBudget = _budgets.Images };
 
     /// <summary>Gets the bytes of image pixels kept by the renderer, including smaller levels.</summary>
     internal long CachedImageBytes => _shared.Images.Bytes;
@@ -402,10 +403,6 @@ public sealed partial class BitmapRenderer
                 glyphs.TrimTo(remaining);
                 remaining -= glyphs.RetainedBytes;
             }
-        }
-        if (_budgets.Layers is { } layers)
-        {
-            _shared.Surfaces.TrimTo(layers / LightSurface.BytesPerPixel);
         }
     }
 

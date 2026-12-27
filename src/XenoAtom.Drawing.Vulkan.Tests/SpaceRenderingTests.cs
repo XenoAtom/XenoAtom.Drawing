@@ -1529,7 +1529,6 @@ public sealed class SpaceRenderingTests
         {
             var bitmap = new WritableBitmap(new Size32(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
             var renderer = new BitmapRenderer { MaxThreads = 1 };
-            // A 20-frame turning round revisits every LightSurface capacity bucket within LightSurfaces.MaxIdleFrames (60), so no bucket is evicted by age.
             var bytes = AllocatedBytes.Count(
                 () =>
                 {

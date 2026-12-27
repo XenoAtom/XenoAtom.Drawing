@@ -22,9 +22,8 @@ public sealed class BlurRowsTests
     {
         const int size = 12, pad = 40;
         var random = new RandomNumbers(3);
-        var (small, large) = (new LightSurface(size * size), new LightSurface((size + 2 * pad) * (size + 2 * pad)));
-        small.Begin(new(0, 0, size, size), default);
-        large.Begin(new(-pad, -pad, size + pad, size + pad), default);
+        var small = CreateSurface(new(0, 0, size, size));
+        var large = CreateSurface(new(-pad, -pad, size + pad, size + pad));
         for (var y = 0; y < size; y++)
         {
             foreach (ref var color in small.GetRow(y))
@@ -57,9 +56,7 @@ public sealed class BlurRowsTests
         {
             foreach (var pixels in (Rect32[])[new(2, 3, 5, 6), new(-9, 2, 4, 7), new(4, 3, 15, 5), new(-6, -5, 15, 16), new(-12, 1, -3, 4), new(14, 2, 18, 6), new(3, -12, 6, -8), new(13, 14, 15, 17)])
             {
-                var (expected, actual) = (new LightSurface(pixels.Width * pixels.Height), new LightSurface(pixels.Width * pixels.Height));
-                expected.Begin(pixels, default);
-                actual.Begin(pixels, default);
+                var (expected, actual) = (CreateSurface(pixels), CreateSurface(pixels));
                 kernels.Draw(step, before, large, expected, pixels.Top, pixels.Bottom);
                 kernels.Draw(step, before, small, actual, pixels.Top, pixels.Bottom);
                 for (var y = pixels.Top; y < pixels.Bottom; y++)
@@ -81,9 +78,8 @@ public sealed class BlurRowsTests
         var (colors, blur) = (new FilterPlan(), new FilterPlan());
         Build(colors, new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)), 160, out var many);
         Build(blur, new BlurFilter(40), 60, out var few);
-        var (changed, halved) = (new LightSurface(8 * 160), new LightSurface(100 * 100));
-        changed.Begin(colors.Passes[1].Step.Pixels, default);
-        halved.Begin(blur.Passes[1].Step.Pixels, default);
+        var changed = CreateSurface(colors.Passes[1].Step.Pixels);
+        var halved = CreateSurface(blur.Passes[1].Step.Pixels);
         for (var i = 0; i < 3000; i++)
         {
             rows.Draw(colors, 1, many, null, changed);
@@ -96,12 +92,18 @@ public sealed class BlurRowsTests
         {
             Assert.IsTrue(plan.TryBuild(filter.Graph, filter.Graph.Numbers, new(0, 0, 8, height), default, PictureEffects.None, new(0, 0, 8, height), new(0, 0, 8, height), Matrix3x2F64.Identity, canTurn: true,
                 new(new Size32(8, height), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength), BlendSpace.Linear, isClipped: true));
-            content = new(8 * height);
-            content.Begin(plan.FirstStep.Pixels, default);
+            content = CreateSurface(plan.FirstStep.Pixels);
             for (var y = 0; y < height; y++)
             {
                 content.GetRow(y).Fill(Vector4.One);
             }
         }
+    }
+
+    private static LightSurface CreateSurface(Rect32 pixels)
+    {
+        var surface = new LightSurface();
+        surface.Begin(pixels, new Vector4[pixels.Width * pixels.Height], 0);
+        return surface;
     }
 }
