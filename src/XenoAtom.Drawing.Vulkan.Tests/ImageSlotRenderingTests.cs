@@ -71,8 +71,7 @@ public sealed class ImageSlotRenderingTests
             var result = bitmapRenderer.Render(new BitmapSpan(pixels, s_size, Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, default);
             var seen = Check(ToColors(pixels), "CPU: " + message);
             // Only the 70,001-column case needs a smaller copy on the CPU. At least one row and one column must be wholly valid.
-            if (size.Width > ushort.MaxValue && (!Resize(GetValid(size.Width, valid.Left, valid.Right), size.Width / 2).Contains(true)
-                || !Resize(GetValid(size.Height, valid.Top, valid.Bottom), size.Height / 2).Contains(true)))
+            if (size.Width > ushort.MaxValue && (!HasPair(valid.Left, valid.Right, size.Width) || !HasPair(valid.Top, valid.Bottom, size.Height)))
             {
                 Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.ImageSize }, result, message);
                 Assert.AreEqual(0, seen, message);
@@ -88,6 +87,9 @@ public sealed class ImageSlotRenderingTests
         var fewest = kind == ContentKind.LargeBitmap ? count / 4 : count / 2;
         Assert.IsGreaterThan(fewest, seenByGpu);
         Assert.IsGreaterThan(fewest, seenByCpu);
+
+        // A last pixel on its own also counts when the side is odd.
+        static bool HasPair(int start, int end, int length) => (end == length && (length & 1) != 0) || (start + 1 & ~1) + 2 <= end;
 
         // Returns 1 if some pixels show the image.
         static int Check(Vector4[] pixels, string message)

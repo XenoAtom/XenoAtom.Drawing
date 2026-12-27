@@ -483,8 +483,9 @@ public sealed partial class PictureRecorder : ITextTarget
         var center = options.NineSliceCenter ?? source;
         var pixelsPerUnit = options.NineSliceCenter is null ? 1 : options.NineSlicePixelsPerUnit;
         var opacity = (float)Math.Min(options.Opacity, 1);
-        if (destination.IsEmpty || !IsUsable(source) || !IsUsable(center) || !source.IntersectsWith(center) || !(pixelsPerUnit > 0 && double.IsFinite(pixelsPerUnit))
-            || !double.IsFinite(options.Opacity) || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
+        var tint = options.TintColor ?? Colors.White;
+        if (destination.IsEmpty || !ImageOptions.IsUsable(source) || !ImageOptions.IsUsable(center) || !source.IntersectsWith(center) || !(pixelsPerUnit > 0 && double.IsFinite(pixelsPerUnit))
+            || !double.IsFinite(options.Opacity) || !(tint.IsFinite && tint.A >= Paint.MinAlpha) || !TryAddBounds(destination, Color.FromLinear(1, 1, 1, opacity), transform))
         {
             return;
         }
@@ -498,13 +499,15 @@ public sealed partial class PictureRecorder : ITextTarget
             AddNumbers([pixelsPerUnit]);
             kind = PictureCommandKind.ImageInParts;
         }
+        if (options.TintColor is not null)
+        {
+            var values = tint.ToLinear();
+            AddNumbers([values.X, values.Y, values.Z, Math.Min(values.W, 1)]);
+        }
         _depth = Math.Max(_depth, 1);
         _hasImages = true;
         _hasLiveImages |= image.IsLive;
-        _commands.Add(new(kind, options.Filter, shape, AddTransform(transform), _clip, AddObject(image), opacity));
-
-        // The size of a rectangle with finite edges can be infinite.
-        static bool IsUsable(RectF64 rect) => !rect.IsEmpty && rect.IsFinite && rect.Size.IsFinite;
+        _commands.Add(new(kind, options.Filter, options.TintColor is not null, options.ReadsBesideSource, shape, AddTransform(transform), _clip, AddObject(image), opacity));
     }
 
     void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);

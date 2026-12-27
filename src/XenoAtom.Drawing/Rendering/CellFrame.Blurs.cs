@@ -21,6 +21,13 @@ internal sealed partial class CellFrame
     private UnsafeList<FilterStep> _steps = new();
     private FilterPlan? _plan;
 
+    // What the pictures of its steps have drawn, until the passes read them.
+    private UnsafeList<LightSurface?> _picturesOfPlan = new();
+
+    // The pixels that the pictures of steps have in the complete frame, for one filter after the other, and what decides the pages of the planes in them. A backdrop
+    // in such a picture can read all of them.
+    private UnsafeList<(Rect32 Pixels, RectF64 PlaneTarget)> _allPixelsOfPictures = new();
+
     // Draws what is in the layers with steps, one after the other.
     private CellRenderer? _inner;
 
@@ -36,10 +43,10 @@ internal sealed partial class CellFrame
     /// <summary>Gets or sets whether there was no place for the picture of a blur. In a smaller part of the frame, there can be one.</summary>
     public bool LacksMemory { get; private set; }
 
-    // Counts the pixels that a blur reads in a complete frame, so that each part of one leaves out the same ones.
-    private bool TryTakePixels(Rect32 pixels, int copiesBelow = 0)
+    // Counts the pixels that a filter reads in a complete frame, so that each part of one leaves out the same ones. Large tables count more of them.
+    private bool TryTakePixels(Rect32 pixels, long morePixels, int copiesBelow = 0)
     {
-        var count = (long)((double)pixels.Width * pixels.Height * (1 + (double)copiesBelow / CopiesPerBlur));
+        var count = (long)((double)pixels.Width * pixels.Height * (1 + (double)copiesBelow / CopiesPerBlur)) + morePixels;
         if (count > _blurredPixelsLeft)
         {
             // It takes something all the same. So a million of them do not all look for their pixels, only to find no room for them.
@@ -87,8 +94,14 @@ internal sealed partial class CellFrame
 
         // Some graphs read nothing of the content. Then it is not drawn at all.
         var readsContent = !first.Pixels.IsEmpty;
-        var options = readsContent ? GetOptions(content, layer, matrix, transform, first) : default;
-        if (!TryTakePixels(readsContent ? options.Cut : _plan!.LastStep.Pixels))
+        var planeTarget = GetPlaneTarget(content, layer, matrix);
+        var options = readsContent ? GetOptions(content, layer, matrix, transform, first, planeTarget) : default;
+        if (!TryTakePixels(readsContent ? options.Cut : _plan!.LastStep.Pixels, layer.Steps.HasGraph ? _plan!.MorePixels : 0))
+        {
+            return false;
+        }
+        var firstPicture = _allPixelsOfPictures.Count;
+        if (layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget))
         {
             return false;
         }
@@ -100,7 +113,7 @@ internal sealed partial class CellFrame
         {
             backdrop = below with { IsOfLayer = true, Halvings = (first.HalvingsX, first.HalvingsY), Reach = GetReachOfContent(content, layer, transform) };
             SetGraph(ref backdrop, content, command, pixels);
-            isWaiting = TryGetNeededPixels(ref backdrop, content);
+            isWaiting = TryGetNeededPixels(ref backdrop, content, planeTarget);
         }
         _below = null;
         options.MaxBlurredPixels = _blurredPixelsLeft;
@@ -110,7 +123,7 @@ internal sealed partial class CellFrame
         var picture = default(CellBlur);
         if (isVisible && !isWaiting)
         {
-            hasRoom = TryDrawSteps(content, layer, options, first, default, out picture);
+            hasRoom = TryDrawSteps(content, layer, options, first, firstPicture, default, out picture);
             LacksMemory |= !hasRoom;
         }
         else if (readsContent)
@@ -125,7 +138,7 @@ internal sealed partial class CellFrame
         if (isWaiting)
         {
             backdrop.WaitingLayer = _waitingLayers.Count;
-            _waitingLayers.Add(new(layer, options, area));
+            _waitingLayers.Add(new(layer, options, area, firstPicture));
             AddPicture(backdrop, content, default);
         }
         else if (picture.Surface is not null)
@@ -147,7 +160,7 @@ internal sealed partial class CellFrame
         => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, transform);
 
     // Draws the content of a layer, and its steps. There is no picture if nothing can be seen. Returns false if there is no room for one.
-    private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, in CellBlur below, out CellBlur picture)
+    private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, int firstPicture, in CellBlur below, out CellBlur picture)
     {
         picture = default;
         var surface = first.Pixels.IsEmpty ? null : _shared.Surfaces.TryRent(first.Pixels);
@@ -161,15 +174,104 @@ internal sealed partial class CellFrame
             // A step can still make a color itself.
             _shared.Surfaces.Return(surface);
             surface = null;
-            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out _), _options.Blurs.MaxLength))
+            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out var numbers), numbers))
             {
                 return true;
             }
         }
-        surface = layer.Steps.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface!);
+        surface = layer.Steps.HasGraph ? TryDrawPasses(content.GetFilterGraph(layer.Steps, out _), surface, firstPicture) : _shared.TryBlur(_steps.AsSpan(), surface!);
         picture = new(layer.Steps.HasGraph ? _plan!.LastStep : _steps[0], surface);
         return surface is not null;
     }
+
+    // Counts what the pictures of the steps have in them, for all pixels of the plan, and remembers these. Returns false if there is no room for something. Then
+    // nothing of the filter is drawn, and what is drawn later needs no limits.
+    private bool TryCountPictures(FilterGraph graph, RectF64 planeTarget)
+    {
+        if (graph.Pictures.IsEmpty)
+        {
+            return true;
+        }
+        for (var i = 1; i < _plan!.Passes.Length; i++)
+        {
+            var step = _plan.GetStep(i);
+            if (step.Kind != FilterStepKind.Picture)
+            {
+                continue;
+            }
+            _allPixelsOfPictures.Add((step.Pixels, planeTarget));
+            if (step.Pixels.IsEmpty)
+            {
+                continue;
+            }
+            var options = GetOptionsOfPicture(step, planeTarget);
+            if (!TryTakePixels(options.Cut, 0))
+            {
+                return false;
+            }
+            options.MaxBlurredPixels = _blurredPixelsLeft;
+            DrawContent(GetPicture(graph, _plan.Passes[i]), options, null, default);
+            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            if (_commandsLeft <= 0)
+            {
+                AddLimit(RenderLimitKinds.Shapes); // Nothing that is only counted says it
+            }
+            if (_commandsLeft <= 0 || _inner.Result.OmittedBy != RenderLimitKinds.None)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Draws the pictures of the steps, and then the passes, which read them and the content. Returns null if there is no room for one of them. The index is the one
+    // of the first picture in the list of their pixels.
+    private LightSurface? TryDrawPasses(FilterGraph graph, LightSurface? surface, int index)
+    {
+        var hasRoom = true;
+        for (var i = 1; !graph.Pictures.IsEmpty && i < _plan!.Passes.Length; i++)
+        {
+            var step = _plan.GetStep(i);
+            if (step.Kind != FilterStepKind.Picture)
+            {
+                continue;
+            }
+            var picture = step.Pixels.IsEmpty || !hasRoom ? null : _shared.Surfaces.TryRent(step.Pixels);
+            _picturesOfPlan.Add(picture);
+            if (picture is not null)
+            {
+                var (pixels, planeTarget) = _allPixelsOfPictures[index];
+                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptionsOfPicture(step with { Pixels = pixels }, planeTarget), picture, default);
+            }
+            index++;
+            hasRoom &= picture is not null || step.Pixels.IsEmpty;
+        }
+        if (hasRoom)
+        {
+            surface = _shared.TryDraw(_plan!, surface, _picturesOfPlan.AsSpan());
+        }
+        else
+        {
+            foreach (var picture in _picturesOfPlan.AsSpan())
+            {
+                Return(picture);
+            }
+            Return(surface);
+            surface = null;
+        }
+        _picturesOfPlan.Clear();
+        return surface;
+
+        void Return(LightSurface? surface)
+        {
+            if (surface is not null)
+            {
+                _shared.Surfaces.Return(surface);
+            }
+        }
+    }
+
+    private static PictureContent GetPicture(FilterGraph graph, in FilterPass pass) => ((PictureFilter)graph.Nodes[pass.Node].Step).Picture.Content;
 
     // Draws the content of a layer with steps into a picture. Without one, it only counts. Returns whether there is something in it.
     private bool DrawContent(in PictureContent content, CellFrameOptions options, LightSurface? surface, in CellBlur below)
@@ -201,63 +303,73 @@ internal sealed partial class CellFrame
             return isVisible;
         }
         _steps.Clear();
-        isVisible = BlurPlan.TryAddSteps(layer.ClipReach.GetPixels(layer.InnerBounds, matrix), content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
+        isVisible = BlurPlan.TryAddSteps(layer.InnerBounds, layer.ClipReach, matrix, content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
         (first, hasBlur) = (isVisible ? _steps[_steps.Count - 1] : default, _steps.Count > 1);
         return isVisible;
     }
 
     // How the content of a layer with steps is drawn: into the pixels of the first one, which can be larger than the ones of the target.
-    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
+    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step, RectF64 planeTarget)
+    {
+        var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
+        matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
+        var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
+        options.IsMirrored ^= layer.Steps.HasGraph && _plan!.IsMirrored;
+        if (layer.IsSeamless)
+        {
+            options.SeamlessBounds = content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, options.Matrix));
+            options.MaxLayers++; // The frame counts its seamless layer itself
+        }
+        return options;
+    }
+
+    // How the picture of a step in the plan is drawn.
+    private CellFrameOptions GetOptionsOfPicture(in FilterStep step, RectF64 planeTarget)
+    {
+        var options = GetOptions(_plan!.Matrix, step, _plan.ContentView, planeTarget);
+        options.IsMirrored ^= _plan.IsMirrored;
+        options.HasSharpEdges = false; // A finished picture keeps its own edges
+        return options;
+    }
+
+    // What decides the pages of the planes in a layer and in the pictures of its steps: all pixels of the target that can read them. The ones of a step do not,
+    // because regions and parts of a frame cut them. VulkanRenderer.PreparePlanes has the same. It is empty without a plane.
+    private RectF64 GetPlaneTarget(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix)
+    {
+        var effects = layer.Steps.HasGraph ? content.Effects | content.GetFilterGraph(layer.Steps, out _).EffectsOfPictures : content.Effects;
+        if ((effects & PictureEffects.HasPlanes) == 0)
+        {
+            return default;
+        }
+        var reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix);
+        var all = PlaneTarget.Inflate(new InsetsF64(reach.Width, reach.Height));
+        return layer.Steps.HasGraph && _plan!.UnscaledTurnBack is { IsIdentity: false } turnBack ? turnBack.TransformBounds(all).Inflate(FilterPlan.PixelsOfTurn) : all;
+    }
+
+    // The same for a plane that is in no layer with steps, without the way of the frame.
+    private RectF64 PlaneTarget => (_options.PlaneTarget.IsEmpty ? _options.Visible : _options.PlaneTarget).Offset(new(-_options.Way.Width, -_options.Way.Height));
+
+    // The matrix moves what is drawn to the pixels of the step. The target of planes has the pixels before its halvings.
+    private CellFrameOptions GetOptions(in Matrix3x2F64 matrix, in FilterStep step, FilterView view, RectF64 planeTarget)
     {
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
-        // Keep plane planning anchored to the full target (+ filter reach, mapped into the step's pixel space) rather than
-        // step.Pixels (which crops to filter regions or partial areas), matching VulkanRenderer.PreparePlanes.
-        var planeTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
-        var isPlaneMirrored = _options.IsPlaneMirrored;
-        if ((content.Effects & PictureEffects.HasPlanes) != 0)
-        {
-            planeTarget = planeTarget.Offset(new(-_options.Way.Width, -_options.Way.Height));
-            SizeF64 reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix);
-            if (reach != default)
-            {
-                planeTarget = new(planeTarget.Left - reach.Width, planeTarget.Top - reach.Height, planeTarget.Right + reach.Width, planeTarget.Bottom + reach.Height);
-            }
-            if (layer.Steps.HasGraph)
-            {
-                var turnBack = _plan!.UnscaledTurnBack;
-                if (!turnBack.IsIdentity)
-                {
-                    planeTarget = turnBack.TransformBounds(planeTarget).Inflate(FilterPlan.PixelsOfTurn);
-                    if (turnBack.M11 * turnBack.M22 - turnBack.M12 * turnBack.M21 < 0)
-                    {
-                        isPlaneMirrored = !isPlaneMirrored;
-                    }
-                }
-            }
-            var stepToPixels = Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
-            planeTarget = stepToPixels.TransformBounds(planeTarget);
-        }
-
-        var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
-        matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
-        var toPixels = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
         return _options with
         {
-            Matrix = toPixels,
+            Matrix = matrix * Matrix3x2F64.CreateTranslation(way.Width, way.Height),
             Visible = new(0, 0, all.Right + way.Width, all.Bottom + way.Height),
-            PlaneTarget = planeTarget,
-            IsPlaneMirrored = isPlaneMirrored,
+            PlaneTarget = (Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height)).TransformBounds(planeTarget),
             Cut = all.Offset(way),
             Way = way,
             DitheredBits = 0, // Only the last target gets a pattern
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
-            SeamlessBounds = layer.IsSeamless ? content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, toPixels)) : null,
+            SeamlessBounds = null,
+            HasSharpEdges = _isSharp,
             Blurs = _options.Blurs with { View = view },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,
-            MaxLayers = _options.MaxLayers - _layerCount - (layer.IsSeamless ? 0 : 1), // The frame counts its seamless layer itself
+            MaxLayers = _options.MaxLayers - _layerCount - 1,
         };
     }
 
@@ -282,6 +394,8 @@ internal sealed partial class CellFrame
             }
         }
         Blurs.Clear();
+        _allPixelsOfPictures.Clear();
+        _picturesOfPlan.Clear(); // Only an exception left something in it
         ClearBackdrops();
         LacksMemory = false;
     }

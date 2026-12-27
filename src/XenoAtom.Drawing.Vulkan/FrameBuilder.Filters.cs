@@ -27,8 +27,8 @@ internal sealed partial class FrameBuilder
     // The same for the paints. It is another one only if a filter moves its content so far that a float has no place for the pixels of the target.
     private Size32 _wayOfPaints;
 
-    // How many pixels can be visible in what is drawn now, whatever clip there is.
-    private Size32 _view;
+    // What can be visible in what is drawn now, whatever clip there is.
+    private FilterView _view;
 
     private readonly int _maxLength = (int)Math.Min(device?.Adapter.Limits.MaxRenderTargetSize ?? MinMaxLength, int.MaxValue);
 
@@ -62,7 +62,7 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    private FilterLimits GetLimits(Size32 view) => new(view, Math.Max(2L * Layers.TargetSize.Width * Layers.TargetSize.Height, FilterPlan.MinMaxPixels), _maxLength);
+    private FilterLimits GetLimits(FilterView view) => new(view, Math.Max(2L * Layers.TargetSize.Width * Layers.TargetSize.Height, FilterPlan.MinMaxPixels), _maxLength);
 
     // Draws the short form of a filter, which also counts as a blur without one. The matrix moves the layer to the pixels of the target, not to the ones of
     // the page. Says whether the content is empty.
@@ -70,14 +70,14 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
-        var (inner, effects, ellipse) = (layer.ClipReach.GetPixels(layer.Bounds, matrix), layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var (effects, ellipse) = (layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
         var allPixels = default(Rect32);
-        if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
+        if (visible != use.Pixels && BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
         {
             allPixels = _steps[_steps.Count - 1].Pixels;
             _steps.UnsafeSetCount(firstStep);
         }
-        if (BlurPlan.TryAddSteps(inner, effects, visible.Offset(back), ellipse, limits, ref _steps))
+        if (BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, visible.Offset(back), ellipse, limits, ref _steps))
         {
             _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
             AddPlaces();
@@ -125,22 +125,18 @@ internal sealed partial class FrameBuilder
         FinishSteps(content, layer.Style.Filter, use, firstStep, begun, isVisible, hasSlowChanges: count > 1 || (layer.Style.Effects & PictureEffects.HasSlowChanges) != 0, clip);
     }
 
-    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says how many can be visible.
-    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view, in Matrix3x2F64 turn)
+    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says which can be visible.
+    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, FilterView view, in Matrix3x2F64 turn)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
         _below.Halvings = (step.HalvingsX, step.HalvingsY);
-        var (savedToTarget, savedHasToTarget) = (_planeToTarget, _hasPlaneToTarget);
-        if ((step.HalvingsX | step.HalvingsY) != 0 || !turn.IsIdentity)
+        var planeToTarget = _planeToTarget;
+        if ((layer.Style.Effects & PictureEffects.HasPlanes) != 0)
         {
-            var stepToTarget = (step.HalvingsX | step.HalvingsY) == 0
-                ? turn
-                : Matrix3x2F64.CreateScale(Math.ScaleB(1, step.HalvingsX), Math.ScaleB(1, step.HalvingsY)) * turn;
-            _planeToTarget = _hasPlaneToTarget ? stepToTarget * _planeToTarget : stepToTarget;
-            _hasPlaneToTarget = true;
+            _planeToTarget = GetPlaneToTarget(step.HalvingsX, step.HalvingsY, turn);
         }
         AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
-        (_planeToTarget, _hasPlaneToTarget) = (savedToTarget, savedHasToTarget);
+        _planeToTarget = planeToTarget;
     }
 
     private bool TryReserveSteps(int draws, int clips)

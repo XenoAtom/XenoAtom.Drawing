@@ -7,7 +7,7 @@ summary: What the canvas of HTML needs - drawing over old pixels with all blend 
 
 # Drawing 17: surfaces that keep their pixels, and the colors of the screen
 
-Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). Recording and continuing need no new bitmap format. Storing and transferring premultiplied sRGB bytes needs `PremultipliedEncoded` from [plan 14](2026-12-26-drawing-14-shapes.md). The cases of the canvas with filters and text also use plans [13](2026-12-26-drawing-13-filters.md) and [15](2026-12-26-drawing-15-web-text.md). The second part starts in XenoAtom.Graphics.
+Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules for the plans of the web](2026-12-25-drawing-00-overview.md#rules-for-the-plans-of-the-web). Recording and continuing need no new bitmap format. Storing and transferring premultiplied sRGB bytes uses `PremultipliedEncoded` from [plan 14](2026-12-26-drawing-14-shapes.md). The cases of the canvas with filters and text also use plans [13](2026-12-26-drawing-13-filters.md) and [15](2026-12-26-drawing-15-web-text.md). The second part starts in XenoAtom.Graphics.
 
 ## 1. The canvas
 
@@ -50,7 +50,7 @@ public sealed class DrawingSurface : IDisposable
 - **All of a recording or nothing:** if a limit stops it, the surface keeps its old pixels, and `RenderResult` says so. Drawing half of it again would blend it twice.
 - **An opaque surface keeps its alpha at 1 after each draw**, also after `Clear` and `DestinationIn`, as a canvas with `alpha: false`.
 - **Where a script splits its calls does not matter:** a surface that is drawn in one recording or in ten has the same pixels, but for the rounding of its format.
-- **Opaque pixels come back with the same bytes.** For a surface that mixes linear light, reading a translucent color undoes the multiplication by alpha in that space.
+- **Opaque pixels come back with the same bytes.** A read of straight colors undoes the multiplication by alpha in the space of the surface.
 - **A canvas can move to the processor.** Chromium does this after the second read. Our renderer without a GPU gives the same pixels within a known tolerance, so an engine can do it too. `WritableBitmap` gets the same snapshot.
 
 Steps:
@@ -68,14 +68,21 @@ Steps:
 - [x] [`DrawingSurface`](../../doc/surfaces.md) with a live view and snapshots, including drawing into itself, in both renderers. `WritableBitmap.Snapshot` shares pixels until the next write.
   - A snapshot, a redraw history or GPU commands can still read an earlier version. Only a complete recording replaces it. The GPU can divide long series of modes between submissions when no live image needs to be read twice.
   - 160 focused checks passed, including disposal, replay, incomplete recordings, division into cells and the examples in the docs. Drawing and showing a surface allocated no managed memory on the calling thread after warmup.
-- [ ] Support `BlendSpace.EncodedSrgb` for HTML canvases in both renderers once plan 14 adds `BitmapAlpha.PremultipliedEncoded`. Until then surfaces mix linear light.
-- [x] [`Write` and `BeginRead`](../../doc/surfaces.md#writing-and-reading-pixels) for straight and opaque RGBA and BGRA bytes. `SurfaceRead.IsCompleted` checks without waiting. Its memory can be used again once the GPU is done and the caller has let go of it.
+- [x] `BlendSpace.EncodedSrgb` for HTML canvases in both renderers. Each pixel holds four bytes, with the numbers of sRGB multiplied by alpha. The GPU uses UNorm. Straight bytes convert directly to and from the products.
+  - Only the encoded canvas leaves out the pattern against bands on an 8-bit target. A later draw or read sees the rounded colors. An ordinary frame keeps its pattern even with `ContinuesTarget`.
+  - [Tests](../../src/XenoAtom.Drawing.Vulkan.Tests/EncodedSurfaceTests.cs) copy all 32,896 pairs of product and alpha through views, snapshots and layers. They also check the stored bytes before a sampler or a read can limit them to alpha.
+  - On an Apple M4 Pro with KosmicKrisp, the Release build had no warnings. Across 11 groups, 4,668 tests passed and 10 were skipped. After warmup, a write, a draw, a display and a read allocated no managed memory on the calling thread in either blend space.
+  - Against `e10c1918` without PGO, instructions rose by 0.0077 % for Dashboard, 0.0032 % for Moving shapes, 0.0005 % for Map, 0.0118 % for Board and 0.0003 % for Icons. For a stroke, display and read on a linear 3840 × 2160 canvas, median frame time over five pairs went from 2.4726 to 2.4382 ms on the CPU and from 0.7610 to 0.7413 ms with Vulkan.
+  - For 1920 × 1080 straight RGBA bytes, converting directly instead of going through `Color` cut the CPU write from 7.7482 to 0.6375 ms and the read from 16.9690 to 1.8654 ms. With Vulkan the write went from 7.8666 to 0.7850 ms and the read from 17.4952 to 2.4197 ms, including the wait in `CopyTo`.
+  - Seven rounds alternated the display order of three 3072 × 2048 canvases. At full size the median GPU times for linear, encoded with alpha and encoded opaque were 0.2832, 0.5101 and 0.4813 ms. At 80 % they were 0.2287, 0.5064 and 0.5027 ms.
+  - The extra time for the opaque encoded canvas over the linear one had a paired median of 0.2003 ms at full size (range −0.2529 to +0.2607 ms) and 0.2754 ms at 80 % (range +0.2608 to +0.3973 ms). Both medians were below 0.3 ms, so the existing sampler decodes the UNorm texture without a separate sRGB view.
+- [x] [`Write` and `BeginRead`](../../doc/surfaces.md#writing-and-reading-pixels) for straight, opaque and `PremultipliedEncoded` RGBA and BGRA bytes. `SurfaceRead.IsCompleted` checks without waiting. Its memory can be used again once the GPU is done and the caller has let go of it.
 - [x] A worker can copy and dispose a read while the surface keeps drawing. `DrawingSurface.Trim` releases spare versions and unused read buffers.
 - [x] The GPU reuses one copy per working format. A frame allows 4,096 extra passes in a row for modes and backdrops. A test draws 301 overlapping layers with `Difference`, beyond the old limit of 256.
   - Even with a shared copy, too many passes in one command buffer can lose the device. In isolated runs on an M4 Pro with KosmicKrisp, both sizes completed 16,384 passes and timed out at 32,768. At 65,536 on the small target the driver aborted the test host.
   - For 4,096 passes covering the whole target, the median of three frames including submission and GPU completion was 373.67 ms at 96 × 64 and 1,655.87 ms at 3072 × 2048. Recording alone took 187.95 and 199.43 ms.
-- [x] [Canvas tests](../../src/XenoAtom.Drawing.Vulkan.Tests/CanvasRenderingTests.cs) replay a chart, a game and a drawing program. Both renderers passed 14 cases including the following calls from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/html/canvas/tools/yaml).
-  - [Drawing into the same canvas](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/drawing-images-to-the-canvas.yaml), [a source outside the canvas](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/compositing.yaml), [erasing with a clip or transform](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/drawing-rectangles-to-the-canvas.yaml) and [the order of the bytes](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/pixel-manipulation.yaml) give the same results in either blend space. Tests of mixing encoded colors wait for plan 14.
+- [x] [Canvas tests](../../src/XenoAtom.Drawing.Vulkan.Tests/CanvasRenderingTests.cs) replay a chart, a game and a drawing program. The tests include the following calls from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/html/canvas/tools/yaml).
+  - [Drawing into the same canvas](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/drawing-images-to-the-canvas.yaml), [a source outside the canvas](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/compositing.yaml), [erasing with a clip or transform](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/drawing-rectangles-to-the-canvas.yaml) and [the order of the bytes](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/pixel-manipulation.yaml) give the same results in either blend space. The [global alpha cases](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/compositing.yaml) mix a fill and a second canvas with the numbers of sRGB.
 - [x] The [Gallery page](../../doc/gallery.md#surfaces) shows three steps of one drawing.
 
 **Zero allocations:** a canvas that is drawn, shown and read in each frame. Only a snapshot is a new object.
@@ -104,5 +111,41 @@ Steps here:
   - Real wide-gamut/HDR screens were not inspected by hand yet.
 - [ ] A canvas in Display P3 and one with 16-bit floats. Tests: a red that sRGB does not have, a transparent gradient between two such colors, reading back as P3 and as sRGB.
 - [ ] Photos with a gain map, made once for each image and headroom, and `dynamic-range-limit` of CSS.
+
+### Photos with a gain map and HDR roll-off
+
+- **Types:** `GainMapChannel`, `GainMapMetadata` (with one `ColorPrimaries Primaries`, `Automatic` = base primaries; base profiles outside sRGB/Display P3/Rec. 2020 are converted at decode, so the gain applies to converted colors) and `GainMapImage : ImageSource` (`Load`/`LoadAsync`/`Decode` like `Bitmap`, validating all metadata, non-empty bitmaps, and opaque `Gray8Srgb`/`Rgba8Srgb` map). `BitmapInfo.HasGainMap` comes from the primary JPEG alone. One `double? PeakLuminance` (cd/m²) on `BitmapInfo`, `VideoFormat`, and read-only on `Bitmap` (from PNG `cLLI` if > 0, else `mDCV`; propagated by `BitmapDecodeOptions.CreateBitmap`). `ImageOptions.MaxHeadroom` and `ImagePattern.MaxHeadroom` cap effective headroom without growing recorded commands when unset.
+- **Effective headroom and formula:** `MaxHeadroom` only lowers: for a gain map, $H = \min(\text{Headroom} \mathbin{??} 1, \text{MaxHeadroom} \mathbin{??} \infty)$; for PQ/HLG roll-off, $H = \min(\text{Headroom} \mathbin{??} \infty, \text{MaxHeadroom} \mathbin{??} \infty)$. Without `Headroom`, a gain map draws `Base` with zero cost and PQ/HLG draws as today. An sRGB target caps at $H = 1$ when `Headroom` is set. Weight $w = \text{clamp}((\log_2 H - \log_2 H_b) / (\log_2 H_a - \log_2 H_b), 0, 1)$, negated when $H_a < H_b$ (HDR base) and $0$ when $H_a = H_b$; per channel $g = \text{Min} + (\text{Max} - \text{Min}) \cdot v^{1/\gamma}$, $I_{\text{out}} = (I_{\text{base}} + \text{BaseOffset}) \cdot 2^{w g} - \text{AlternateOffset}$.
+- **Non-color map data and orientation:** gain map bytes are logarithms with a gamma, never colors: they bypass sRGB curves, ICC profiles (the secondary JPEG's ICC is read only to resolve alternate primaries), dithering, and `ImagePyramid` (their own halving averages raw map values without sRGB linearization). The map inherits the base's EXIF orientation; `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and combined `MaxMemory` apply to both.
+- **Files:** JPEG with ISO/IEC 21496-1 (`APP2 urn:iso:std:iso:ts:21496:-1`, primary has version only, secondary has full metadata) and XMP (`APP1 hdrgm:` with spec defaults and `rdf:Seq` per-channel lists; secondary found via MPF or GContainer XMP), parsed with a zero-allocation UTF-8 XML reader (`XmpXmlReader`, adding 16 KB to NativeAOT `HelloDrawing` vs 3,775 KB for `System.Xml`). ISO wins when both are present. Denominator 0 or missing/damaged secondary throws `BitmapDecodeException` in `GainMapImage`, while `Bitmap.Load` still returns the base.
+- **Applied levels and moving headroom:** each applied `R16F` level is computed directly from the same level of base and map (never `AddLevels` on the applied texture) with exact integer-level coordinates (`texelFetch` + own bilinear weights), so windows match the whole level bit-for-bit. Source pages are ordinary `ImageCache` pages shared with `Base` draws. Applied textures are keyed by weight (or $H$ and peak) and reused in place only when no recording can still read them (`ImagePage.Textures`, `Readers`), with zero managed allocations while headroom moves. Twenty 12 MP photos at 800 × 600 px use level 2 (~158 MB applied + ~75 MB source = ~233 MB vs 2.56 GB naive). `PictureImage`, planes, `ImageSlot` and `DrawingSurface` track headroom dependency (`DrawingSurface` has no headroom and shows `Base`).
+- **HDR roll-off (PQ and HLG):** hue-preserving $C^1$ rational knee in Rec. 2020 linear light on $M = \max(R, G, B)$ with $K = \min(1, 0.75 + 0.25(H - 1))$, $u = \min(M, P) - K$, $L = P - K$, $D = H - K$, $f(M) = K + D u / (D + u(1 - D / L))$ when $P > H$ and $M > K$ (for $H = 1$, PQ white 1.0 becomes 0.875). Runs per level for HDR `Bitmap`s with `PeakLuminance` and in a separate lazy video pipeline (non-Rec. 2020 video goes through Rec. 2020 for $M$).
+
+| Input (× white, $P = 4{,}000\text{ cd/m}^2$) | Ours $H=1$ | Chromium $H=1$ | Ours $H=2$ | Chromium $H=2$ | Ours $H=4$ | Chromium $H=4$ |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.25 (51 cd/m²) | 0.250 | 0.200 | 0.250 | 0.223 | 0.250 | 0.236 |
+| 0.50 (102 cd/m²) | 0.500 | 0.334 | 0.500 | 0.401 | 0.500 | 0.447 |
+| 0.75 (152 cd/m²) | 0.750 | 0.429 | 0.750 | 0.548 | 0.750 | 0.636 |
+| 1.00 (203 cd/m²) | 0.876 | 0.501 | 1.000 | 0.670 | 1.000 | 0.808 |
+| 2.00 (406 cd/m²) | 0.961 | 0.670 | 1.514 | 1.010 | 1.781 | 1.361 |
+| 4.00 (812 cd/m²) | 0.985 | 0.808 | 1.781 | 1.361 | 2.631 | 2.082 |
+| 10.00 (2,030 cd/m²) | 0.997 | 0.933 | 1.945 | 1.753 | 3.558 | 3.151 |
+| 19.70 (4,000 cd/m²) | 1.000 | 1.000 | 2.000 | 2.000 | 4.000 | 4.000 |
+
+- **Real-file comparison against macOS ImageIO (`kCGImageSourceDecodeToHDR`, 9 files outside the repository, relative linear error):**
+
+| File kind | Format | Median | 95 % | Max |
+| :--- | :--- | ---: | ---: | ---: |
+| Phone photo 1 (Display P3, 1/4 gray map) | XMP | 0.0055 | 0.0157 | 0.2227 |
+| Phone photo 2 (Display P3, 1/4 gray map) | XMP | 0.0044 | 0.0149 | 0.2217 |
+| Camera photo 1 (Display P3, 3-ch map) | XMP | 0.0015 | 0.0115 | 0.0602 |
+| Camera photo 2 (Display P3, 3-ch map) | XMP | 0.0027 | 0.0098 | 0.0351 |
+| High-headroom photo (sRGB, 3-ch map) | XMP | 0.0011 | 0.0121 | 0.3470 |
+| HDR photo (Display P3, 3-ch map) | ISO + XMP | 0.0011 | 0.0145 | 0.0574 |
+| HDR ramp chart (sRGB, 3-ch map) | ISO | 0.0031 | 0.0181 | 0.0471 |
+| Wide-gamut P3 chart (sRGB base, P3 alt) | ISO | 0.0152 | 0.1011 | 0.2203 |
+| Wide-gamut Rec. 2020 chart (sRGB base, 2020 alt) | ISO | 0.0178 | 0.4411 | 0.6290 |
+
+On the two wide-gamut charts with `use_base_colour_space = false`, our decoder applies the gain in the secondary JPEG's Display P3 or Rec. 2020 primaries per ISO/IEC 21496-1 (yielding extended linear sRGB values down to -0.22 and -0.67 on cyan), whereas macOS ImageIO applies the gain in the base sRGB primaries.
 
 HDR cannot be tested in the CI beyond its numbers. The real screens are looked at by hand.

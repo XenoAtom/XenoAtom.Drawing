@@ -29,4 +29,11 @@ public enum ImageFilter
     /// <see cref="LinearMipmap"/>.
     /// </summary>
     Cubic = 3,
+
+    /// <summary>
+    /// Keeps pixels of the same size as in <c>image-rendering: pixelated</c> of CSS. Each axis of the image grows to the nearest whole multiple of its size,
+    /// even when the image is turned, then scales with <see cref="Linear"/>. At a whole multiple this is the same as <see cref="Nearest"/>.
+    /// An image that gets smaller without growing to a multiple on the other axis is drawn as with <see cref="LinearMipmap"/>.
+    /// </summary>
+    Pixelated = 4,
 }

@@ -91,9 +91,23 @@ using (recorder.ClipOut(card))
 recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.8));
 ```
 
+A border of CSS can have another width at each side. It is what a rounded rectangle has more than a smaller one in it:
+
+```csharp
+// border: solid teal; border-width: 4px 4px 4px 18px; border-radius: 12px
+var outside = new RoundedRectF64(new RectF64(0, 0, 200, 80), 12);
+var inside = outside.Deflate(new InsetsF64(18, 4, 4, 4)); // left, top, right, bottom
+using (recorder.ClipOut(inside))
+{
+    recorder.FillRoundedRect(outside, Colors.Teal);
+}
+```
+
+If all sides have the same width, `StrokeRoundedRect` is faster.
+
 ![A photo in a rounded rectangle, a flower, a turned card, a leaf, a star, a stamp and the word SEA, and the shadow of a pane of glass](img/gallery/clips.png)
 
-- Clips can be in each other, and then all of them count.
+- Clips can be in each other, and then only what is inside of all of them can be seen. [Several shapes in one clip](#a-clip-by-several-shapes) show what is inside of any of them.
 - The edges of a clip are smooth. A shape in a clip of the same shape stays as it is, and what `Clip` and `ClipOut` show of a shape is together the whole shape.
 - To clip by a text, take the outlines of its glyphs: `recorder.Clip(new PathBuilder().AddGlyphs(run).Build())`. `TextLayout.AddOutline` adds those of a whole text.
 - A clip that changes in each frame can stay in its [`PathBuilder`](#shapes), like any other path.
@@ -106,6 +120,66 @@ recorder.ClearRect(new RectF64(10, 10, 90, 90)); // leaves a red frame
 ```
 
 A [layer](layers.md) is a scope too. It draws what is in it as one picture, for example with an opacity.
+
+### A clip by several shapes
+
+A `clipPath` of SVG can have several children, each with a rule and a matrix of its own:
+
+```xml
+<clipPath id="c"><path d="…" clip-rule="evenodd"/><path d="…" transform="rotate(30)"/></clipPath>
+```
+
+`Clip` takes them as `ClipShape` values:
+
+```csharp
+using (recorder.Clip([new(ring) { FillRule = FillRule.EvenOdd }, new(leaf) { Transform = Matrix3x2F64.CreateRotation(Math.PI / 6) }]))
+{
+    recorder.DrawImage(photo, new RectF64(0, 0, 300, 200));
+}
+```
+
+- Where edges meet in a pixel, the renderer uses 16 samples. Very narrow strips can fall between them. A tile with more than 255 edges keeps only the coverage of each pixel. The renderer then estimates the overlap by multiplying the two coverages.
+- Do not put the same joined clip inside itself. Where only the coverage of a pixel is left, the edge can count twice. A half-covered pixel can then have a quarter of its color. The two renderers can differ there.
+- Without any shape, nothing can be seen. A shape without an area covers nothing, and neither does one whose matrix is not finite or cannot be inverted.
+- To hide what is in several shapes, put one `ClipOut` into the other.
+- A renderer makes the tiles of such a clip in each frame. For shapes that stay the same and do not overlap, one `GeometryPath` with all contours is faster.
+
+## Sharp edges
+
+Where a shape covers only a part of a pixel, the pixel gets a part of its color. In SVG, `shape-rendering="crispEdges"` prevents this:
+
+```xml
+<path d="…" stroke="black" shape-rendering="crispEdges"/>
+```
+
+`SharpEdges` is a scope for it. Every pixel then has the whole color of a shape or nothing of it:
+
+```csharp
+using (recorder.SharpEdges())
+{
+    for (var y = 0.0; y <= 300; y += 17.3)
+    {
+        recorder.StrokeLine(new(0, y), new(400, y), new Stroke(1), Colors.LightGray); // one row of pixels each
+    }
+}
+```
+
+- The middle of a pixel decides. If it is on an edge, the pixel belongs to the shape at the left of the edge or above it. So shapes with a common edge cover each pixel once.
+- The pen of a stroke is at least one pixel wide. A widened corner or cap stops at the pixel bounds of the recorded stroke. A filled shape without the middle of a pixel in it is not drawn.
+- If the pen needs widening in only one direction, dashes and gaps can get longer in that direction. For exact lengths, cut the path into dashes before drawing it.
+- A smooth clip around the scope can hide a shape that only reaches the clip after rounding. Put the clip inside the scope to round both.
+- It counts for the shapes, strokes, images and clips that are recorded in the scope, also in its layers. The edges of a backdrop, of an inner shadow and of a shadow without a blur are sharp too, so they fit to a box with the same shape. Text, a blur and a finished `Picture` stay as they are, and so do the clips around the scope.
+- In a plane, the renderer draws sharp shapes before it filters the page for perspective.
+- Rectangles, images, and lines that are horizontal or vertical cost less than smooth ones. A renderer makes the tiles of all others in each frame.
+
+The boxes of a user interface need no scope. Move their edges to whole pixels, and their corners and their text stay smooth, here for a renderer that scales by `scaleOfTheScreen`, such as 1.25:
+
+```csharp
+RectF64 pixels = (box * scaleOfTheScreen).Round();
+recorder.FillRect(pixels / scaleOfTheScreen, Colors.Teal);
+```
+
+Boxes side by side stay side by side. A box that is narrower than a pixel can become empty.
 
 ## Pictures
 

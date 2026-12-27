@@ -179,6 +179,13 @@ var glow = new MergeFilter(gold, LayerFilter.Source); // The lowest picture come
 | `feMerge` | `MergeFilter` |
 | `feBlend`, and `feComposite` with `over`, `in`, `out`, `atop`, `xor` or `lighter` | `BlendFilter`, where `in2` is `Below` |
 | `feComposite` with `arithmetic` | `ArithmeticFilter` |
+| `feMorphology` | `MorphologyFilter`, with `IsDilation` for `dilate` |
+| `feConvolveMatrix` | `ConvolutionFilter`, with the same order of the factors |
+| `feTile` | `TileFilter`, which repeats the `Region` of its input |
+| `feImage` | `PictureFilter`, whose `Picture` has the image or the element where it belongs |
+| `feDisplacementMap` | `DisplacementFilter`, where `in2` is the map |
+| `feTurbulence` | `NoiseFilter`, with the same numbers for the same seed |
+| `feDiffuseLighting` and `feSpecularLighting` | `DiffuseLightFilter` and `SpecularLightFilter`, with a `LightSource` |
 | `x`, `y`, `width` and `height` of a step | Its `Region` |
 | The region of the filter | A `CropFilter`, which the steps read in the place of `LayerFilter.Source`, and the same `Region` for the last one |
 
@@ -186,6 +193,26 @@ var glow = new MergeFilter(gold, LayerFilter.Source); // The lowest picture come
 - **A `FloodFilter` without a region fills everything**, up to the clip around the layer. So do a curve and a matrix that give a color to what is empty.
 - **A step that several others read is drawn once.**
 - **The values of a `ColorCurve` cannot move.** For a line that does, use a `ColorMatrixFilter`: its [numbers](#numbers-that-move) can.
+
+### Surfaces, waves and outlines
+
+Some steps read the pixels around each pixel, or make a picture of their own. This prints a card on rough paper: a noise is the height of its surface, and a light from the upper left shows it.
+
+```csharp
+var noise = new NoiseFilter(new SizeF64(0.04, 0.04)) { OctaveCount = 5, IsFractal = true };
+var light = LightSource.CreateDistant(azimuthDegrees: 225, elevationDegrees: 60);
+var paper = new DiffuseLightFilter(light) { Input = noise, Color = Colors.Bisque, SurfaceScale = 2 };
+var print = new BlendFilter(BlendMode.Multiply, below: LayerFilter.Source) { Input = paper };
+var card = new BlendFilter(BlendMode.DestinationIn, below: print); // Only where the layer has drawn
+```
+
+- **A `PictureFilter` draws a `Picture`**: a mask, a pattern for a `TileFilter`, or the map of a `DisplacementFilter`. It is in the space of the layer, and sharp at each scale. A blend mode in it does not see the layer.
+- **A `MorphologyFilter` makes a picture thinner or thicker**, for an outline around a text or a picture. Its radius has whole pixels.
+- **A `ConvolutionFilter` mixes pixels with a table of factors**, to sharpen a picture or to find its edges. The table counts pixels, so the result depends on the scale. All other steps count in units of the layer.
+- **A `DisplacementFilter` moves pixels** as far as the colors of another picture say. With a noise as this picture, it makes waves or rough edges.
+- **A light takes the alpha of its input as the height of a surface.** Blur the alpha before for round edges.
+- **A noise and a `DiffuseLightFilter` fill everything**, up to the clip around the layer. Give them a `Region`, or blend them with the layer as above.
+- **These steps cost more than a color.** A convolution reads as many pixels as its table has factors. With 32 × 32 of them, a layer of 3072 × 2048 pixels takes 130 ms on an Apple M4 Pro, and only a few such layers fit in the [limits](vulkan.md#limits) of a frame. A noise calculates each octave for each pixel. For a large noise that stays, draw it once into a [bitmap](images.md).
 
 ### Numbers that move
 

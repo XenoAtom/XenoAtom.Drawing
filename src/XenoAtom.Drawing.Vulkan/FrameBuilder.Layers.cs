@@ -97,7 +97,10 @@ internal sealed partial class FrameBuilder
     {
         if (content.IsOnlyMoved(command))
         {
+            var isSharp = _isSharp;
+            _isSharp |= layer.Style.HasSharpEdges;
             Add(content.GetContent(layer), transform, clip);
+            _isSharp = isSharp;
         }
         else if (layer.Style.Filter != default)
         {
@@ -217,7 +220,7 @@ internal sealed partial class FrameBuilder
 
     // Draws what is in a layer. In it, nothing opaque is below a text, and only the last target gets a pattern. In a seamless layer, nothing is hidden by its depth.
     // With some bounds, the content is a seamless layer in this one. Whole means all pixels that the page has, and not only the ones of the area.
-    private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, in Matrix3x2F64 transform, Size32 way, Size32 view, int clip)
+    private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, in Matrix3x2F64 transform, Size32 way, FilterView view, int clip)
     {
         var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _wayOfPaints, _view);
         var (firstOfArea, areaCount) = (_firstOfArea, _area.Count);

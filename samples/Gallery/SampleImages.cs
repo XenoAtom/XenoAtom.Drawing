@@ -39,6 +39,21 @@ internal static class SampleImages
     /// <summary>Gets balloons over green hills.</summary>
     public static Bitmap Balloons => s_balloons.Value;
 
+    /// <summary>Decodes all frames of a GIF.</summary>
+    /// <param name="name">The name of the file in the Images folder.</param>
+    public static WritableBitmap[] LoadFrames(string name)
+    {
+        using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
+        decoder.Update(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Images", name)), isComplete: true);
+        var frames = new WritableBitmap[decoder.FrameCount];
+        for (var i = 0; i < frames.Length; i++)
+        {
+            frames[i] = decoder.CreateTarget();
+            decoder.Decode(i, frames[i]);
+        }
+        return frames;
+    }
+
     /// <summary>Gets a cat with 11 × 16 pixels, and a transparent pixel on each side.</summary>
     public static Bitmap Cat { get; } = CreatePixelArt(
         ".............",

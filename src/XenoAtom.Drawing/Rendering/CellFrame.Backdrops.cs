@@ -43,6 +43,9 @@ internal struct CellBackdrop
     /// <summary>For such a layer, its index in the list of layers that wait for their backdrops, or -1.</summary>
     public int WaitingLayer;
 
+    /// <summary>With a graph, the index of the first picture of its steps in the list of their pixels.</summary>
+    public int FirstPicture;
+
     /// <summary>The pixels that it reads.</summary>
     public Rect32 Source;
 
@@ -143,7 +146,7 @@ internal sealed partial class CellFrame
         var (isBlurred, hasPicture) = (filter.Deviation > 0, filter.Deviation > 0 || _openLayer > 0); // Without one, it changes the pixels of its layer
         var backdrop = GetBelow(transform);
         (backdrop.Pixels, backdrop.Ellipse) = (pixels, BlurEllipse.Create(filter.Deviation, transform));
-        if ((hasPicture && !TryGetNeededPixels(ref backdrop, content)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
+        if ((hasPicture && !TryGetNeededPixels(ref backdrop, content, default)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;
         }
@@ -178,7 +181,7 @@ internal sealed partial class CellFrame
     private void AddBackdropWithGraph(in PictureContent content, in PictureCommand command, CellBackdrop backdrop, Rect32 pixels, int clip)
     {
         SetGraph(ref backdrop, content, command, pixels);
-        if (TryGetNeededPixels(ref backdrop, content) && HasPlace())
+        if (TryGetNeededPixels(ref backdrop, content, PlaneTarget) && HasPlace())
         {
             var filter = AddPicture(backdrop, content, default);
             AddBackdropItem(BlendMode.SourceOver, _plan!.HasBlur && HasPattern(BlendMode.SourceOver), backdrop.IsOfLayer, filter, pixels, backdrop.Pixels, clip);
@@ -282,21 +285,45 @@ internal sealed partial class CellFrame
         return isVisible;
     }
 
+    private static FilterGraph GetGraph(in CellBackdrop backdrop, in PictureContent content)
+    {
+        var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
+        return owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out _);
+    }
+
+    // The same as the one of a layer, for the pictures of the steps. The target is the one for the layer around the backdrop.
+    private static RectF64 GetPlaneTarget(in CellBackdrop backdrop, in PictureContent content, RectF64 target)
+    {
+        var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
+        var graph = owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out var numbers);
+        if ((graph.EffectsOfPictures & PictureEffects.HasPlanes) == 0)
+        {
+            return default;
+        }
+        var reach = FilterPlan.GetReachOfBackdrop(graph, numbers, backdrop.Matrix, backdrop.Matrix.TransformBounds(owner.GetRect(backdrop.Shape)));
+        return target.Inflate(new InsetsF64(reach.Width, reach.Height));
+    }
+
     // Finds the pixels of a backdrop that are needed, unless there is no room for what all of them read. Each walk comes here for the same backdrops.
-    private bool TryGetNeededPixels(ref CellBackdrop backdrop, in PictureContent content)
+    private bool TryGetNeededPixels(ref CellBackdrop backdrop, in PictureContent content, RectF64 planeTarget)
     {
         if (backdrop.HasGraph && !CanTakePixels())
         {
             return false;
         }
-        TryFindSource(backdrop, content, out var source);
-        if (!TryTakePixels(source.IsEmpty ? backdrop.Pixels : source, backdrop.HasGraph ? GetDepthOfBackdrops(backdrop.Pixels) : 0))
+        var morePixels = TryFindSource(backdrop, content, out var source) && backdrop.HasGraph ? _plan!.MorePixels : 0;
+        if (!TryTakePixels(source.IsEmpty ? backdrop.Pixels : source, morePixels, backdrop.HasGraph ? GetDepthOfBackdrops(backdrop.Pixels) : 0))
         {
             return false;
         }
         if (backdrop.HasGraph)
         {
             AddDepthOfBackdrop(backdrop.Pixels);
+            backdrop.FirstPicture = _allPixelsOfPictures.Count;
+            if (!TryCountPictures(GetGraph(backdrop, content), GetPlaneTarget(backdrop, content, planeTarget)))
+            {
+                return false;
+            }
         }
         var index = _backdropCount++;
         if (_backdropWalk == BackdropWalk.Find)
@@ -433,7 +460,7 @@ internal sealed partial class CellFrame
             }
             _shared.Rows.DrawBelow(this, index, backdrop.LayerCount == 0 && previous.ContinuesTarget ? new(surface, previous) : new(surface, way));
         }
-        surface = backdrop.HasGraph ? _shared.TryDraw(_plan!, surface) : _shared.TryBlur(_steps.AsSpan(), surface!);
+        surface = backdrop.HasGraph ? TryDrawPasses(GetGraph(backdrop, content), surface, backdrop.FirstPicture) : _shared.TryBlur(_steps.AsSpan(), surface!);
         var last = backdrop.HasGraph ? _plan!.LastStep : _steps[0];
         (last.HalvingsX, last.HalvingsY) = (last.HalvingsX - backdrop.Halvings.X, last.HalvingsY - backdrop.Halvings.Y);
         picture = new(last, surface);
@@ -450,7 +477,7 @@ internal sealed partial class CellFrame
         var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
         owner = owner.GetContent(owner.Layers!.Layers[layer.Index]);
         TryFindSteps(owner, layer, backdrop.Matrix, backdrop.Pixels.Offset(back), seen.Offset(back), out var first, out _);
-        var hasRoom = TryDrawSteps(owner, layer, waiting.Options, first, below, out picture);
+        var hasRoom = TryDrawSteps(owner, layer, waiting.Options, first, waiting.FirstPicture, below, out picture);
         if (!hasRoom)
         {
             Items.UnsafeGetRefAt(backdrop.Item + 1).Pixels = default; // The end of the layer. The painter goes on below its start
@@ -484,6 +511,9 @@ internal sealed partial class CellFrame
         }
     }
 
-    /// <summary>A layer with steps, how its content is drawn as soon as there is a picture of what is below it, and all pixels in the clip around it.</summary>
-    private readonly record struct WaitingLayer(CellLayer Layer, CellFrameOptions Options, Rect32 Area);
+    /// <summary>
+    /// A layer with steps, how its content is drawn as soon as there is a picture of what is below it, all pixels in the clip around it, and the index for the
+    /// pictures of its steps.
+    /// </summary>
+    private readonly record struct WaitingLayer(CellLayer Layer, CellFrameOptions Options, Rect32 Area, int FirstPicture);
 }

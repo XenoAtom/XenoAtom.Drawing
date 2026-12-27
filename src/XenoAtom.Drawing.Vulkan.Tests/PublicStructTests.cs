@@ -34,7 +34,7 @@ public sealed class PublicStructTests
     {
         Type[] expected =
         [
-            typeof(ColorCurve), typeof(FilterChange), typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
+            typeof(ClipShape), typeof(ColorCurve), typeof(FilterChange), typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
             typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(SurfaceRead), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
             typeof(VisibleImage),
         ];
@@ -107,13 +107,17 @@ public sealed class PublicStructTests
         foreach (var constructor in typeof(T).GetConstructors().Where(_ => properties.Length > 0))
         {
             var parameters = constructor.GetParameters();
-            var value = constructor.Invoke(Array.ConvertAll(parameters, static parameter => parameter.ParameterType.IsValueType ? RuntimeHelpers.GetUninitializedObject(parameter.ParameterType) : null));
+            var value = constructor.Invoke(Array.ConvertAll(parameters, static parameter => CreateArgument(parameter.ParameterType)));
             foreach (var property in properties.Where(property => !parameters.Any(parameter => parameter.Name!.Equals(property.Name, StringComparison.OrdinalIgnoreCase))))
             {
                 Assert.AreEqual(property.GetValue(default(T)), property.GetValue(value), $"{typeof(T)}.{property.Name} after {constructor}");
             }
         }
     }
+
+    // A constructor may refuse null for these.
+    private static object? CreateArgument(Type type)
+        => type == typeof(GeometryPath) ? GeometryPath.Empty : type == typeof(PathBuilder) ? new PathBuilder() : type.IsValueType ? RuntimeHelpers.GetUninitializedObject(type) : null;
 
     private static void CompareDefaults<T>(T filled) where T : struct
     {
@@ -265,14 +269,26 @@ public sealed class PublicStructTests
             new Backdrop { Blur = 2, ColorMatrix = colors },
             new BitmapDecodeResult { Available = new(1, 2, 3, 5), Changed = new(1, 3, 3, 5), IsFinal = true },
             new BitmapFrameInfo { Duration = TimeSpan.FromSeconds(1), IsComplete = true, NeedsEarlierFrames = true },
+            new ClipShape(new PathBuilder().AddRect(rect).Build()) { FillRule = FillRule.EvenOdd, Transform = matrix },
             ColorCurve.CreatePower(2, 3, 4),
             colors,
             new FilterChange(new BlurFilter(2), 3),
+            new GainMapChannel(0.5, 2.5, 1.5, 0.01, 0.02),
+            new GainMapMetadata
+            {
+                Red = new(0.1, 2.0, 1.0, 0.01, 0.02),
+                Green = new(0.2, 2.5, 1.1, 0.02, 0.03),
+                Blue = new(0.3, 3.0, 1.2, 0.03, 0.04),
+                BaseHeadroom = 1.5,
+                AlternateHeadroom = 4.0,
+                Primaries = ColorPrimaries.DisplayP3,
+            },
             new GlyphOptions { IsGray = true, IsExact = true },
             new GradientStop(0.5, new ColorComponents(ColorSpace.Hsl, 120, 0.5, 0.25)) { MiddleOffset = 0.75 },
-            new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
+            new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5, ReadsBesideSource = true, TintColor = color },
             new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, IsCutOnce = true, IsOpenToBackdrops = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source,
                 BackdropFilter = new BlurFilter(2), BackdropArea = rect },
+            LightSource.CreateSpot(new(1, 2), 3, new(4, 5), 6, 7, 8),
             new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
             new Paint(color),
             new PlaneOptions { IsBackHidden = true, Scale = 2 },
@@ -288,7 +304,7 @@ public sealed class PublicStructTests
             surface.BeginRead(new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
             new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
-            new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
+            new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3, PeakLuminance = 1000 },
             new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
 
             // XenoAtom.Drawing.Text

@@ -52,6 +52,49 @@ public sealed class LargeImageRenderingTests
     }
 
     [TestMethod]
+    public void AWindow_KeepsTheTintAndThePixelsBesideTheSource()
+    {
+        using var painter = new Painter<Vector4>();
+        using var whole = new Painter<Vector4>(maxImageSize: 4096, maxImageBytes: 256 << 20);
+        var bitmap = TestImages.CreateRandom(new Random(34), new(1024, 768), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        foreach (var filter in new[] { ImageFilter.Linear, ImageFilter.Pixelated })
+        {
+            foreach (var readsBeside in new[] { false, true })
+            {
+                var options = new ImageOptions { Source = new(504, 300, 520, 316), Filter = filter, ReadsBesideSource = readsBeside, TintColor = Colors.Teal };
+                var (expected, actual) = (whole.Draw(Draw), painter.Draw(Draw));
+                Assert.AreEqual(default, painter.Result);
+                Assert.IsTrue(painter.PagesOfFrame.Any(static page => page.Window is { IsSmallCopy: false }));
+                for (var i = 0; i < expected.Length; i++)
+                {
+                    Assert.IsLessThanOrEqualTo(MaxError, (double)Vector4.Distance(expected[i], actual[i]), $"{filter}, {readsBeside}, {i % Width}, {i / Width}");
+                }
+
+                void Draw(PictureRecorder recorder) => recorder.DrawImage(bitmap, s_view, options);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AWindow_DoesNotRepeatThePixelsOfASmallerLevel()
+    {
+        // Four columns and one row per pixel. Neither direction grows, so Pixelated mixes levels 1 and 2 as LinearMipmap does.
+        var bitmap = TestImages.CreateRandom(new Random(35), new(1024, 768), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var options = new ImageOptions { Source = new(0, 0, 4 * Width, Height), Filter = ImageFilter.Pixelated };
+        using var painter = new Painter<Vector4>();
+        using var whole = new Painter<Vector4>(maxImageSize: 4096, maxImageBytes: 256 << 20);
+        var (expected, actual) = (whole.Draw(Draw), painter.Draw(Draw));
+        Assert.AreEqual(default, painter.Result);
+        Assert.IsTrue(painter.PagesOfFrame.Single().Window is { IsSmallCopy: false, Level: 1 });
+        for (var i = 0; i < expected.Length; i++)
+        {
+            Assert.IsLessThanOrEqualTo(MaxError, (double)Vector4.Distance(expected[i], actual[i]), $"Pixel {i % Width}, {i / Width}");
+        }
+
+        void Draw(PictureRecorder recorder) => recorder.DrawImage(bitmap, s_view, options);
+    }
+
+    [TestMethod]
     public void RandomParts_HaveTheColorsOfTheImage()
     {
         // The sides are multiples of all levels here, so the levels of the whole image have the same pixels.

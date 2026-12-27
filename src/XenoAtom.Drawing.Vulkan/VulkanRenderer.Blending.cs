@@ -14,8 +14,8 @@ public sealed partial class VulkanRenderer
     // More copies than this for a pass become one of all pixels around them.
     private const int MaxCopiesPerPass = 16;
 
-    private readonly Dictionary<(OutputDescription Output, BlendWay Way, BlendMode Mode, bool KeepsAlpha), Pipeline> _blendPipelines = [];
-    private readonly Dictionary<OutputDescription, Pipeline> _limitPipelines = [];
+    private readonly Dictionary<(OutputDescription Output, BlendWay Way, BlendMode Mode, bool KeepsAlpha), PipelineSet<Pipeline>> _blendPipelines = [];
+    private readonly Dictionary<OutputDescription, PipelineSet<Pipeline>> _limitPipelines = [];
 
     /// <summary>Gets or sets whether the GPU mixes some modes with two colors of a shader. Tests set it to false.</summary>
     internal bool HasSecondColor
@@ -26,39 +26,50 @@ public sealed partial class VulkanRenderer
 
     private Pipeline GetBlendPipeline(in BlendUse use, OutputDescription output, bool keepsAlpha)
     {
-        // The working target starts with alpha one. Leave it there even when a mode erases part of the color.
-        keepsAlpha &= !use.Mode.KeepsOpaque();
-        var key = (output, use.Way, use.Way == BlendWay.Copy ? default : use.Mode, keepsAlpha);
-        if (!_blendPipelines.TryGetValue(key, out var pipeline))
-        {
-            // With a copy, the shader has the final color, also for the pixels of a tile that the shape does not cover.
-            pipeline = use.Way switch
-            {
-                BlendWay.Factors => CreateBlendPipeline(output, GetFactors(use.Mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha),
-                BlendWay.Filter => CreateBlendPipeline(output, null, _filterShaders, [_layout, _imageArray.Layout], 0),
-                BlendWay.FilterProgram => CreateBlendPipeline(output, null, _filterProgramShaders, [_layout, _imageArray.Layout, _convertLayout], 0),
-                BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), GetPlaneShaders(), [_layout, _imageArray.Layout], 0, keepsAlpha),
-                BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(use.Mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
-                _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
-            };
-            _blendPipelines.Add(key, pipeline);
-        }
-        return pipeline;
+        return use.Way >= BlendWay.Filter ? _filterPipelines.GetExact(use.Way - BlendWay.Filter) : GetBlendPipelines(use.Way, use.Mode, output, keepsAlpha).GetExact(0);
     }
 
-    // Keeps the numbers of a sum at what a pixel can have.
-    private Pipeline GetLimitPipeline(OutputDescription output)
+    private PipelineSet<Pipeline> GetBlendPipelines(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha)
     {
-        if (!_limitPipelines.TryGetValue(output, out var pipeline))
+        // The working target starts with alpha one. Leave it there even when a mode erases part of the color.
+        keepsAlpha &= !mode.KeepsOpaque();
+        var key = (output, way, way == BlendWay.Copy ? default : mode, keepsAlpha);
+        if (!_blendPipelines.TryGetValue(key, out var pipelines))
         {
-            pipeline = CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.One, BlendFunction.Minimum), _limitShaders, [_layout], sizeof(float));
-            _limitPipelines.Add(output, pipeline);
+            pipelines = CreateSet(way, mode, output, keepsAlpha);
+            _blendPipelines.Add(key, pipelines);
         }
-        return pipeline;
+        return pipelines;
+
+        // With a copy, the shader has the final color, also for the pixels of a tile that the shape does not cover.
+        PipelineSet<Pipeline> CreateSet(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha) => new(_ => way switch
+        {
+            BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha),
+            BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha),
+            BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
+            _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
+        }, 1);
+    }
+
+    private Pipeline GetLimitPipeline(OutputDescription output) => GetLimitPipelines(output).GetExact(0);
+
+    // Keeps the numbers of a sum at what a pixel can have.
+    private PipelineSet<Pipeline> GetLimitPipelines(OutputDescription output)
+    {
+        if (!_limitPipelines.TryGetValue(output, out var pipelines))
+        {
+            pipelines = CreateSet(output);
+            _limitPipelines.Add(output, pipelines);
+        }
+        return pipelines;
+
+        PipelineSet<Pipeline> CreateSet(OutputDescription output)
+            => new(_ => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.One, BlendFunction.Minimum), _limitShaders, [_layout], sizeof(float)), 1);
     }
 
     private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize, bool keepsAlpha = false)
     {
+        ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for other threads
         var attachment = blend ?? BlendAttachmentDescription.OverrideBlend;
         if (keepsAlpha)
         {

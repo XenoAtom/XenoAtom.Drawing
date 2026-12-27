@@ -429,7 +429,10 @@ public sealed class BlurDrawingTests
         // The pictures of one cell have room in some of the scenes, and then the frame in parts has all pixels of the whole one.
         var targetSize = new Size32(s_size.Width / 2, s_size.Height / 2);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f), Transform = Matrix3x2F64.CreateScale(0.5) };
-        var limits = CellLimits.Default with { SurfacePixels = 24 << 10, Divisions = int.MaxValue };
+
+        // A layer in a layer is divided again for each part of the outer one, so without a limit one scene can take a minute. The ones that need more parts than
+        // this leave something out also without a limit, and do not count.
+        var limits = CellLimits.Default with { SurfacePixels = 24 << 10, Divisions = 1000 };
         var (renderer, count) = (new BitmapRenderer(limits), 0);
         for (var seed = 0; seed < 60; seed++)
         {
@@ -441,7 +444,7 @@ public sealed class BlurDrawingTests
                 count++;
             }
         }
-        Assert.IsGreaterThan(5, count);
+        Assert.IsGreaterThan(10, count);
     }
 
     /// <summary>The same graph in each frame: over content that changes, and with other numbers.</summary>
@@ -484,6 +487,35 @@ public sealed class BlurDrawingTests
                 }
                 _renderer.Render(target, _recorder);
             }
+        }
+    }
+
+    /// <summary>
+    /// The filters of a picture have a limit of 256 times the pixels of the target. A table of 8 x 8 counts like any other filter, and one of 32 x 32 reads 16 times as
+    /// much, and counts so. Each layer also has the pixels beside the target that its table reads, so a few less than 256 or 16 fit. A small part of the frame leaves
+    /// out the same ones as all of it.
+    /// </summary>
+    [TestMethod]
+    [DataRow(8, false, 240, 256)]
+    [DataRow(32, false, 15, 16)]
+    [DataRow(32, true, 15, 16)]
+    public void LargeTables_TakeMoreOfTheLimit(int length, bool isBackdrop, int count, int tooMany)
+    {
+        var target = new WritableBitmap(new(1024, 1024), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var area = new RectF64(0, 0, 1024, 1024);
+        var filter = new ConvolutionFilter(length, length, [.. Enumerable.Repeat(1.0, length * length)]);
+        Assert.AreEqual(default, Render(count));
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, Render(tooMany));
+
+        RenderResult Render(int count)
+        {
+            _recorder.Clear();
+            for (var i = 0; i < count; i++)
+            {
+                using var layer = _recorder.Layer(isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = area } : new LayerOptions { Filter = filter });
+                _recorder.FillRect(area, Colors.White.WithAlpha(0.5f));
+            }
+            return _renderer.Render(target, _recorder, new RenderOptions { Area = new Rect32(500, 500, 504, 504), Background = Colors.Transparent });
         }
     }
 
@@ -540,8 +572,7 @@ public sealed class BlurDrawingTests
         }
         var (expected, complete) = NewThread.Run(NewThread.LargeStack, () => (Render(new(), default), _result));
         Assert.AreEqual(default, complete);
-        var (actual, result) = NewThread.Run(200 * 1024, () => (Render(_renderer, default), _result));
-        Assert.IsTrue(actual.AsSpan().ContainsAnyExcept((byte)0));
+        var (actual, result) = NewThread.RunWithLittleStack(() => (Pixels: Render(_renderer, default), Result: _result), static drawn => drawn.Pixels.AsSpan().ContainsAnyExcept((byte)0));
         CollectionAssert.AreNotEqual(expected, actual);
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }, result);
         CheckEqual(expected, NewThread.Run(NewThread.LargeStack, () => Render(_renderer, default)), "After it");

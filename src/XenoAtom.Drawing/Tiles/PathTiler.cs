@@ -20,6 +20,8 @@ namespace XenoAtom.Drawing;
 internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTile, bool hasSharedGrid = false)
 {
     private readonly TileBuilder _builder = new(maxEdgesPerTile);
+    private SharpTileBuilder? _sharpBuilder;
+    private PathBuilder? _pathOfPen;
 
     // Which bits of the first pixel the origin keeps.
     private readonly int _originMask = hasSharedGrid ? -TileBuilder.TileSize : -1;
@@ -28,7 +30,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
     public bool HasTooManyDashes { get; private set; }
 
     /// <inheritdoc cref="TileBuilder.TakeListSize" />
-    public long TakeListSize() => _builder.TakeListSize();
+    public long TakeListSize() => _builder.TakeListSize() + (_sharpBuilder?.TakeListSize() ?? 0);
 
     /// <summary>Makes the tiles of the inside of a path.</summary>
     /// <param name="path">The path.</param>
@@ -71,6 +73,66 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         var sink = new Sink(_builder);
         PathFlattener.Flatten(verbs, points, matrix * toUnits, Tolerance, unitView, ref sink);
         return _builder.End(fillRule, isConvex, result);
+    }
+
+    /// <summary>Makes the tiles of the inside of one of several paths, whose tiles have the same origin.</summary>
+    /// <param name="path">The path.</param>
+    /// <param name="fillRule">What is inside.</param>
+    /// <param name="matrix">Moves the points of the path to pixels.</param>
+    /// <param name="bounds">A rectangle around this part, in pixels.</param>
+    /// <param name="view">The visible pixels of all parts together.</param>
+    /// <param name="isSharp">Whether the edges are sharp.</param>
+    /// <param name="result">What gets the tiles.</param>
+    /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
+    /// <returns><c>false</c> if the path has more lines, or the view more pixels, than a <see cref="TileBuilder"/> takes.</returns>
+    public bool TryAddPart(in PicturePath path, FillRule fillRule, in Matrix3x2F64 matrix, RectF64 bounds, Rect32 view, bool isSharp, TileList result, out Point32 origin)
+    {
+        const int size = TileBuilder.TileSize;
+        // Joined clips always use the grid of the target. Which edges share a tile decides whether it keeps samples.
+        origin = new(view.Left & -size, view.Top & -size);
+        var pixels = Rect32.Intersect(bounds.RoundOut(), view);
+        if (pixels.IsEmpty)
+        {
+            return true;
+        }
+
+        // Scan only the cells of this part, but start on a tile of the common grid.
+        if ((long)pixels.Right - origin.X > size * TileBuilder.MaxColumns || (long)pixels.Bottom - origin.Y > size * TileBuilder.MaxColumns)
+        {
+            return false;
+        }
+        var (x, y) = ((pixels.Left - origin.X) / size, (pixels.Top - origin.Y) / size);
+        var part = new Rect32(origin.X + x * size, origin.Y + y * size, pixels.Right, pixels.Bottom);
+        var (firstTile, firstSpan) = (result.Tiles.Count, result.Spans.Count);
+        if (isSharp)
+        {
+            if (!TryAddSharp(path.Verbs, path.Points, fillRule, null, matrix, part, result, out _))
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (!TryBegin(RectF64.Union(bounds, part), part, out _, out var toUnits, out var unitView, out var isTooLarge))
+            {
+                return !isTooLarge;
+            }
+            var sink = new Sink(_builder);
+            PathFlattener.Flatten(path.Verbs, path.Points, matrix * toUnits, Tolerance, unitView, ref sink);
+            if (!_builder.End(fillRule, path.Object is { } single && IsConvex(single, bounds), result))
+            {
+                return false;
+            }
+        }
+        foreach (ref var tile in result.Tiles.AsSpan()[firstTile..])
+        {
+            tile = new(tile.Column + x, tile.Row + y, tile.Winding, tile.Flags, tile.FirstEdge, tile.EdgeCount, tile.Box);
+        }
+        foreach (ref var span in result.Spans.AsSpan()[firstSpan..])
+        {
+            span = new(span.Column + x, span.Row + y, span.Width);
+        }
+        return true;
     }
 
     /// <summary>Makes the tiles of the outline of a glyph, which is still in its builder, and of which nobody knows the bounds.</summary>
@@ -138,7 +200,8 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         }
         // A redraw moves the grid. Subtracting its origin can round a line onto the edge of the view.
         // Measure from the same corner of the stroke each time. Move only the outline to the grid.
-        SizeF64 size = default, offset = default;
+        RectF64 whole = default;
+        SizeF64 offset = default;
         if (stroke.DashArray is not null)
         {
             const double scale = TileBuilder.UnitsPerPixel;
@@ -156,13 +219,60 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
             }
             if (!dashView.IsEmpty)
             {
-                size = new(((double)dashView.Right - dashView.Left) * scale, ((double)dashView.Bottom - dashView.Top) * scale);
-                unitView = RectF64.Intersect(unitView, new(0, 0, size.Width, size.Height));
+                whole = new(0, 0, ((double)dashView.Right - dashView.Left) * scale, ((double)dashView.Bottom - dashView.Top) * scale);
+                unitView = RectF64.Intersect(unitView, whole);
             }
         }
         var sink = new Sink(_builder);
-        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink, size, offset);
+        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink, whole, offset);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
+    }
+
+    /// <summary>Makes the tiles of a path or its stroke with sharp edges, which have the coverage 0 or 1.</summary>
+    /// <param name="verbs">The verbs of the path.</param>
+    /// <param name="points">The points of all verbs.</param>
+    /// <param name="fillRule">What is inside, if there is no stroke.</param>
+    /// <param name="stroke">How to draw its outline, or null to fill it.</param>
+    /// <param name="matrix">Moves the points of the path to pixels. These are the ones of the target, or common edges do not fit exactly.</param>
+    /// <param name="view">The pixels that get tiles. For a stroke, they end where <see cref="SharpEdges.GetPixels"/> says.</param>
+    /// <param name="result">What gets the tiles.</param>
+    /// <param name="origin">The pixel in the upper left corner of the first column and row of tiles.</param>
+    /// <param name="dashView">The visible part of a dashed stroke on the whole target.</param>
+    /// <returns><c>false</c> if the lines cross more rows, or the view has more pixels, than a <see cref="SharpTileBuilder"/> takes.</returns>
+    public bool TryAddSharp(
+        ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, FillRule fillRule, in Stroke? stroke, Matrix3x2F64 matrix, Rect32 view, TileList result, out Point32 origin,
+        Rect32 dashView = default)
+    {
+        HasTooManyDashes = false;
+        origin = default;
+        if (view.IsEmpty)
+        {
+            return true;
+        }
+        origin = new(view.Left & _originMask, view.Top & _originMask);
+        if (!TryGetGrid(view, origin, out var columns, out var rows))
+        {
+            return false;
+        }
+        var sink = _sharpBuilder ??= new();
+        if (!stroke.HasValue)
+        {
+            var grid = Rect32.FromSize(origin.X, origin.Y, columns * TileBuilder.TileSize, rows * TileBuilder.TileSize);
+            sink.Begin(origin, columns, grid);
+            PathFlattener.Flatten(verbs, points, matrix, SharpEdges.Tolerance, grid, ref sink);
+            return sink.End(fillRule, result);
+        }
+        sink.Begin(origin, columns, view);
+
+        var pen = SharpEdges.WidenPen(stroke.GetValueOrDefault(), ref matrix, out var toPen);
+        if (!toPen.IsIdentity)
+        {
+            var path = (_pathOfPen ??= new()).Clear().AddPath(verbs, points, toPen);
+            verbs = path.Verbs;
+            points = path.Points;
+        }
+        HasTooManyDashes = !PathStroker.Stroke(verbs, points, pen, matrix, SharpEdges.Tolerance, view, ref sink, dashView);
+        return sink.End(FillRule.NonZero, result);
     }
 
     private const double Tolerance = PathFlattener.DefaultTolerance * TileBuilder.UnitsPerPixel;
@@ -197,23 +307,33 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
 
         const int size = TileBuilder.TileSize;
         var first = new Point32(pixels.Left & _originMask, pixels.Top & _originMask);
-        long columns = ((long)pixels.Right - first.X + size - 1) / size, rows = ((long)pixels.Bottom - first.Y + size - 1) / size;
-        if (columns > TileBuilder.MaxColumns || rows > TileBuilder.MaxColumns || (columns + 2) * (rows + 1) > TileBuilder.MaxCells)
+        if (!TryGetGrid(pixels, first, out var columns, out var rows))
         {
             isTooLarge = true;
             return false;
         }
 
         origin = first;
-        var grid = new RectF64(origin.X, origin.Y, origin.X + (double)(columns * size), origin.Y + (double)(rows * size));
+        var grid = new RectF64(origin.X, origin.Y, origin.X + (double)columns * size, origin.Y + (double)rows * size);
         var isClipped = isOutsidePossible || !(bounds.Left >= grid.Left && bounds.Top >= grid.Top && bounds.Right <= grid.Right && bounds.Bottom <= grid.Bottom);
         const double scale = TileBuilder.UnitsPerPixel;
         toUnits = new(scale, 0, 0, scale, -scale * origin.X, -scale * origin.Y);
 
         // A place up to half a unit before the first tile is in it once it is rounded, so what is there must not count as outside.
         unitView = isClipped ? new(-1, -1, columns * size * scale, rows * size * scale) : s_everything;
-        _builder.Begin((int)columns, (int)rows, isClipped);
+        _builder.Begin(columns, rows, isClipped);
         return true;
+    }
+
+    // How many tiles there are from an origin to the end of some pixels. Returns false if these are too many.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryGetGrid(Rect32 pixels, Point32 origin, out int columns, out int rows)
+    {
+        const int size = TileBuilder.TileSize;
+        // The distances are positive and can be as large as uint.MaxValue.
+        columns = (int)((ulong)((long)pixels.Right - origin.X + size - 1) / size);
+        rows = (int)((ulong)((long)pixels.Bottom - origin.Y + size - 1) / size);
+        return columns <= TileBuilder.MaxColumns && rows <= TileBuilder.MaxColumns && (long)(columns + 2) * (rows + 1) <= TileBuilder.MaxCells;
     }
 
     private readonly struct Sink(TileBuilder builder) : ILineSink

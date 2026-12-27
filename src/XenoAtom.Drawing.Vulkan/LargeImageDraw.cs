@@ -81,7 +81,7 @@ internal readonly struct LargeImageDraw
     {
         draw = default;
         var toImage = matrix;
-        var scale = GpuImage.GetScale(toImage);
+        var scale = GpuImage.GetScale(toImage, filter);
         if (!GpuImage.IsUsable(toImage, scale))
         {
             return false;
@@ -90,14 +90,15 @@ internal readonly struct LargeImageDraw
         // As for each other image, until the level is known.
         var isAligned = GpuImage.TryAlign(ref toImage, scale, out var step);
         var isSmaller = GpuImage.IsSmaller(scale);
-        var hasLevels = isSmaller && filter is ImageFilter.LinearMipmap or ImageFilter.Cubic;
+        var multiple = GpuImage.GetMultiple(toImage, filter);
+        var hasLevels = GpuImage.UsesLevels(filter, isSmaller, multiple);
         var maxBytes = GetMaxBytes(view, image.BytesPerPixel, limits.Budget);
         var wanted = hasLevels ? ImageLevels.GetLevel(image.Size, 31, part, isAligned ? step : scale, isAligned, GetBias(toImage, scale, view, image.BytesPerPixel, maxBytes)) : 0;
         // A clip may touch only the edge of a pixel. The shader still reads its center.
         var bounds = toImage.TransformBounds(visible.RoundOut());
         for (var minLevel = image.MinLevel; minLevel < image.SmallLevel; minLevel++)
         {
-            var levels = new ImageLevels(image.Size, part, Math.Max(wanted, minLevel), hasPartialPixels: true);
+            var levels = new ImageLevels(image.Size, part, Math.Max(wanted, minLevel), partialLevels: image.SmallLevel);
             if (levels.Level >= image.SmallLevel)
             {
                 return false;
@@ -129,12 +130,16 @@ internal readonly struct LargeImageDraw
 
             // Even numbers, so that it is a whole pixel of the next level too
             var corner = new Point32((int)Math.Floor(toLevel.M31 * 0.5) * 2, (int)Math.Floor(toLevel.M32 * 0.5) * 2);
+            // Only a forced reduction can change the repeat count. When filtering between levels, NextFirst holds the next corner.
+            var repeat = hasLevels || levels.Level == 0 ? multiple : GpuImage.GetMultiple(toLevel, filter);
             var paint = new GpuImage
             {
                 Matrix = new((float)toLevel.M11, (float)toLevel.M12, (float)toLevel.M21, (float)toLevel.M22),
                 Offset = new((float)(toLevel.M31 - corner.X), (float)(toLevel.M32 - corner.Y)),
-                Flags = GpuImage.CreateFlags(GpuImage.GetFilter(filter, isSmaller, isCopy: isAligned && step == 1 && levels.Level == 0), image.Colors, target) | GpuImage.WindowFlag,
+                Flags = GpuImage.CreateFlags(GpuImage.GetFilter(filter, isSmaller, isCopy: isAligned && step == 1 && levels.Level == 0, repeat), image.Colors, target) | GpuImage.WindowFlag,
                 Level = (uint)levels.Level,
+                NextFirst = (uint)repeat.Width,
+                NextEnd = (uint)repeat.Height,
                 NextShare = levels.NextShare,
             };
             var reduced = ImageReducer.GetPixels(new(Point32.Zero, image.Size), levels.Level).Size;
@@ -152,12 +157,15 @@ internal readonly struct LargeImageDraw
         }
         var cropped = ImageReducer.GetPixels(new(Point32.Zero, source.Size), image.SmallLevel);
         var toCopy = toImage * Matrix3x2F64.CreateTranslation(-source.Left, -source.Top) * Matrix3x2F64.CreateScale(1.0 / (1L << image.SmallLevel));
+        var copyMultiple = GpuImage.GetMultiple(toCopy, filter);
         var copy = new GpuImage
         {
             Matrix = new((float)toCopy.M11, (float)toCopy.M12, (float)toCopy.M21, (float)toCopy.M22),
             Offset = new((float)toCopy.M31, (float)toCopy.M32),
-            Flags = GpuImage.CreateFlags(GpuImage.GetFilter(filter, isSmaller, isCopy: false), image.Colors, target) | GpuImage.WindowFlag,
+            Flags = GpuImage.CreateFlags(GpuImage.GetFilter(filter, isSmaller, isCopy: false, copyMultiple), image.Colors, target) | GpuImage.WindowFlag,
             Level = (uint)image.SmallLevel,
+            NextFirst = (uint)copyMultiple.Width,
+            NextEnd = (uint)copyMultiple.Height,
         };
         draw = new(copy, default, cropped, cropped, source, image.MinLevel == 0 && copy.Enlarges(cropped.Size, source.Size));
         return true;

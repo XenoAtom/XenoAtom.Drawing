@@ -1,6 +1,6 @@
 ---
 title: "Drawing 16: images, animations and video of the web"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP and ICO, all ICC profiles, and video frames in YUV.
 ---
@@ -77,7 +77,9 @@ public sealed class ImageSlot : ImageSource
 - [x] **Images larger than a texture of the GPU** stay sharp when they are zoomed. Only the visible part goes to the GPU: [the design](#images-larger-than-a-texture).
 - [x] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. `VideoConverter` is the same conversion for bitmaps, without a GPU.
 - [x] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 took 1.20 ms on one thread, and 0.32 ms with vImage of macOS. [Where the factor of four comes from](#times): vImage does less, and whole numbers are faster than floats.
-- [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
+- [x] **[Previews without a GPU](#previews-without-a-gpu).** Make the levels of a very large bitmap directly from the original pixels.
+- [x] **[Images that arrive and change](../../doc/gallery.md#images-that-arrive-and-change)** in the Gallery. JPEG rows fill three slots over small previews. Three shapes share one animated GIF, and a video plays in its own slot. The page records the picture once.
+- [x] **[Scrolling through photos](#scrolling-through-photos).** A bitmap can take over a texture that leaves the cache in the same frame.
 - [x] Limits for the frames of an animation together, and [a check with damaged files](#damaged-files) for each decoder, on ARM64 and x64.
 
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
@@ -128,7 +130,8 @@ An enlarged copy gives `ReducedBy` with `ImageSize`, if the image itself would l
 - **The edge of a window.** It is never in the view, because the window has everything that the filter reads for a visible pixel, also in the smaller level. The multiples of $2^{L+2}$ keep a pixel of a smaller level from being half outside. Where the image itself ends, its last pixels go on, as for each image. A blur reads pixels outside of the view. So "visible" are the bounds by which the renderer leaves out shapes, which have the reach of the blur in them.
 - **A turned or skewed matrix.** The part is the rectangle around the four corners of the view in the image. For 16:9 and 45 degrees, this is 2.2 times the view. The scale is the larger one of the two directions, as for each image, so a side of the part has at most 2.83 times the diagonal of the view. For a target of 4,000 × 4,000 pixels, these are 16,000, which always fit into a texture of 16,384. A skewed view can have more. What does not fit gets the next level, and `ReducedBy`. `Linear` and `Nearest` read no smaller level, so they come to this when the whole image is shown small.
 - **The budget.** Windows are pages like the other images. They count with all levels, the ones that were not drawn for the longest time leave first, and the ones of the frame stay. The small copy has the age of the image, so it leaves after the windows of a zoom. When a page stays in the cache without being drawn, it keeps its current texture. Other versions of a window or small copy leave as soon as the last recording releases them. The room for the margin gets smaller before a window takes more than a quarter of the budget, but not below 1/16 of the view on each side. Without it, each frame of a scroll or of a zoom out would need a new window. If there is not even memory for the small copy, the image is missing with `OmittedBy` and `Memory`, as today.
-- **The renderer without a GPU** needs no windows. It reads the pixels of the bitmap where they are, so such an image is sharp today. Its limit is 65,535 pixels in one direction, because a paint has 16 bits for a place. Above it, the image is halved and `ReducedBy` reports `ImageSize` when the result is less sharp.
+- **The renderer without a GPU** reads a bitmap where it is. The levels of a very large bitmap use the same squares as a GPU window, up to and including the small copy. The levels after it are ordinary halves of that copy. A paint has 16 bits for a place, so above 65,535 pixels in one direction the first level it can draw is already smaller. `ReducedBy` reports `ImageSize` if this costs detail.
+- **For readers of a level, including HDR gain maps in plan 17**, call `ImagePyramid.Prepare(level, withNext, reducer)` before `GetLevel(level)`. Only that level and, with `withNext`, the following one are guaranteed to be ready. `ImageLevels` takes the number of levels with a partial last square from `ImagePlace.PartialLevels`.
 
 ### Pixels that change
 
@@ -205,6 +208,66 @@ Apple M4 Pro, .NET 11, up to eight threads. Each time is in milliseconds, from t
 | Half floats | 1920 × 1080 | 105.8 | 87.4 | 40.4 | 6.5 | 33.4 |
 
 For the first line, zooming in made three windows and read 357 million pixels. Zooming out made three more and read 259 million. The scroll at 1/2.7 read 138 million pixels in 55 frames. The median of the other 145 frames was 0.90 ms. A zoom back and forth by 5 % across the border of two levels made two windows in 200 frames. No frame reported a limit.
+
+### Previews without a GPU
+
+On an Apple M4 Pro with .NET 11, `PictureRecorder.ToBitmap` drew each square into an 8-bit preview of 3,000 × 3,000 pixels. Each run began with a fresh bitmap. The table gives the median of three runs after one warm-up, and the managed memory allocated by all threads during the draw. The comparison is with `f66dd420`.
+
+| Source | Side | Before (ms) | After (ms) | Before (MB) | After (MB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 8 bits, opaque | 23,000 | 1,358 | 54 | 732 | 204 |
+| 8 bits, straight alpha | 23,000 | 1,646 | 83 | 732 | 207 |
+| 10 bits, opaque | 23,000 | 2,589 | 157 | 1,427 | 373 |
+| Half floats, premultiplied | 16,000 | 1,504 | 101 | 678 | 682 |
+
+The first call in a fresh process, with the opaque image, took 1,800 ms before and 377 ms after. The other formats followed in the same process.
+
+For the first three images the draw reads levels 2 and 3. Skipping level 1 saves 529 MB for 8 bits and twice that for 10 bits. For the half floats the draw needs levels 1 and 2, so the workers cost another 4 MB. They read the original once for both levels. `Trim()` releases the workers and the copies of writable bitmaps. A `Bitmap` owns its levels and shares them across renderers.
+
+**Pixels.** For 512 × 333 and 16,384 × 15, all 100 levels and all 32 pictures with the four formats and four filters were byte for byte the same as before. Each picture included a slot with an incomplete image and scales from 1 to 1/16.
+
+- For very large images the sums use the original pixels, with the same rounding as the windows on the GPU. Rounding each intermediate level gave different colors. At 49,152 × 16 the largest difference in an 8-bit result was three steps.
+- On odd sides the last square can be shorter. At 49,153 × 19 this changes which rows contribute to a pixel and can change a channel by the full range. At 65,537 × 5 even the largest drawable level is smaller than the image. A slot with rows 1 through 3 valid now has a whole pair of rows, 2 and 3, where the stretched copy had none.
+- A partial slot needs a whole square inside both the source pixels and the valid area. Tiling one axis keeps the period on that axis and leaves the other one alone.
+- At 65,535 × 32,768 a gray bitmap still fits in one array. Its first half would take 2,147,483,648 bytes as RGBA. The renderer keeps the original at full size and stores the direct reductions in one byte per pixel, with the same rounding as the red channel of the RGBA copy.
+- Tests compare both levels with the bytes for upload, made together or in either order, with one or four threads. A write invalidates all levels and keeps their arrays. Another frame with the same needs allocates nothing.
+
+**The five scenes.** The change in instructions against `f66dd420` with PGO off, over two alternating runs per build. No scene allocated more.
+
+| Scene | Vulkan | CPU |
+| --- | ---: | ---: |
+| Dashboard | 0.000 % | +0.019 % |
+| Moving shapes | 0.000 % | 0.000 % |
+| Map | -0.001 % | 0.000 % |
+| Board | +0.029 % | +0.015 % |
+| Icons | +0.001 % | 0.000 % |
+
+## Scrolling through photos
+
+A frame that brings a photo into view often pushes another one out of the [image budget](../../doc/memory.md#what-is-kept). If their sizes, formats, alpha and levels match, the renderer can write the new pixels into the old texture. Only a whole, fixed bitmap on a page of its own can give or take a texture. No spare texture stays in the cache for a later frame.
+
+A recording counts as a reader when it binds the texture. A command buffer that the program submits late, or can submit again, keeps its pixels. In a test with two targets, the window drew only the changed area and the other target submitted its frames late. The window saw 19 changes of owner in 100 frames. Both targets gave the same pixels as a complete redraw.
+
+On an Apple M4 Pro with .NET 11 and PGO off, a list of 48 opaque RGBA8 photos showed three at a time, each 320 pixels wide. The cache held five. Each frame brought one photo back. After 144 warm-up frames, each run of 480 frames created 480 textures on `23d76268` and none with reuse.
+
+Times in microseconds per frame, from recording the picture to the end of the command buffer, then including submission and the wait for the GPU. Each column gives the median of four alternating runs for each build. The bytes are managed allocations on the thread that draws.
+
+| Photo | Levels | Texture | Record, median | Record, 95th percentile | With wait, median | With wait, 95th percentile | Bytes per frame |
+| :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: |
+| 400 × 200 | 1 | New | 109.3 | 150.7 | 317.5 | 375.6 | 1,104 |
+| 400 × 200 | 1 | Reused | 87.1 | 110.3 | 289.8 | 333.9 | 0 |
+| 960 × 640 | 10 | New | 251.9 | 293.3 | 445.5 | 728.3 | 2,976 |
+| 960 × 640 | 10 | Reused | 173.4 | 207.9 | 360.8 | 555.6 | 0 |
+
+Change in instructions against `23d76268` for the five scenes, with PGO off. The caret used 30,176 instructions instead of 30,175. Allocations were unchanged.
+
+| Scene | Vulkan, building the frame | CPU, drawing the frame |
+| :--- | ---: | ---: |
+| Dashboard | -0.001 % | +0.010 % |
+| Moving shapes | -0.001 % | 0.000 % |
+| Map | 0.000 % | +0.029 % |
+| Board | +0.006 % | +0.008 % |
+| Icons | -0.001 % | +0.017 % |
 
 ## Postponed
 

@@ -13,8 +13,6 @@ public sealed partial class VulkanRenderer
     private readonly PlaneTargets _planeTargets;
     private readonly PreparedPlaneTable _preparedPlanes = new();
     private int _nextPlaneTargetId;
-    private Shader[]? _planeShaders;
-    private Shader[]? _seamlessPlaneShaders;
 
     /// <summary>Gets how many plane pages the last frame rasterized.</summary>
     internal int PlaneDraws { get; private set; }
@@ -27,47 +25,6 @@ public sealed partial class VulkanRenderer
         _planeTargets.Clear();
         _preparedPlanes.Clear();
     }
-
-    private Shader[] GetPlaneShaders()
-        => _planeShaders ??=
-        [
-            _shapeShaders[0],
-            _objects.Add(_device.CreateShader(new ShaderDescription(
-                ShaderStages.Fragment,
-                _imageArray.IsArray ? CompiledShaders.Shaders.PlaneWithImages_frag : CompiledShaders.Shaders.PlaneWithImage_frag))),
-        ];
-
-    private Shader[] GetSeamlessPlaneShaders()
-        => _seamlessPlaneShaders ??=
-        [
-            _seamlessShaders[0],
-            _objects.Add(_device.CreateShader(new ShaderDescription(
-                ShaderStages.Fragment,
-                _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessPlaneWithImages_frag : CompiledShaders.Shaders.SeamlessPlaneWithImage_frag))),
-        ];
-
-    private Pipelines GetSeamlessPlanePipeline(OutputDescription output)
-    {
-        if (!_seamlessPlanePipelines.TryGetValue(output, out var pipelines))
-        {
-            ObjectDisposedException.ThrowIf(_isDisposed, this);
-            var pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                BlendStateDescription.SinglePremultipliedAlphaBlend,
-                DepthStencilStateDescription.Disabled,
-                RasterizerStateDescription.CullNone,
-                PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], GetSeamlessPlaneShaders()),
-                [_seamlessLayout, _imageArray.Layout],
-                output)
-            {
-                PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
-            });
-            pipelines = new Pipelines(null, pipeline, HasImages: true);
-            _seamlessPlanePipelines.Add(output, pipelines);
-        }
-        return pipelines;
-    }
-
     private readonly ref struct PlanePrepareContext(
         CommandBuffer commands,
         Framebuffer framebuffer,
@@ -99,7 +56,7 @@ public sealed partial class VulkanRenderer
         var visitsLeft = VisibleImageFinder.MaxVisits;
         var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
         var context = new PlanePrepareContext(commands, framebuffer, targetId, options, maxSide, isClipped);
-        PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, ref visitsLeft, ref pixelsLeft);
+        PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, isSharp: false, ref visitsLeft, ref pixelsLeft);
         return targetId;
     }
 
@@ -112,6 +69,7 @@ public sealed partial class VulkanRenderer
         SizeF64 reachAround,
         in PixelArea areaToDraw,
         int depth,
+        bool isSharp,
         ref int visitsLeft,
         ref long pixelsLeft)
     {
@@ -132,6 +90,10 @@ public sealed partial class VulkanRenderer
                 _preparedPlanes.OmittedBy |= RenderLimitKinds.Shapes;
                 return;
             }
+            if (content.GetGraphWithPictures(command) is { } graph && (graph.EffectsOfPictures & PictureEffects.HasPlanes) != 0)
+            {
+                PreparePlanesInFilter(context, content, command, graph, matrix, visible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
+            }
             if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space))
             {
                 continue;
@@ -149,7 +111,7 @@ public sealed partial class VulkanRenderer
                 var pic = (Picture)content.Objects[command.Shape];
                 if ((pic.Effects & PictureEffects.HasPlanes) != 0)
                 {
-                    PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, false, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else if (command.Kind == PictureCommandKind.Layer)
@@ -157,17 +119,13 @@ public sealed partial class VulkanRenderer
                 ref readonly var layer = ref content.GetLayer(command);
                 if ((layer.Style.Effects & PictureEffects.HasPlanes) != 0)
                 {
-                    var layerVisible = RectF64.Intersect(innerVisible, content.GetBoundsInPixels(layer, transform).Inflate(1));
+                    var layerVisible = VisibleImageFinder.GetVisibleInLayer(content, layer, layer.Style.Effects, transform, innerVisible);
                     SizeF64 reach = content.GetReach(layer, transform);
                     var innerTarget = fullTarget;
                     var innerReach = reachAround;
                     if (reach != default)
                     {
-                        if (!layerVisible.IsEmpty)
-                        {
-                            layerVisible = new(layerVisible.Left - reach.Width, layerVisible.Top - reach.Height, layerVisible.Right + reach.Width, layerVisible.Bottom + reach.Height);
-                        }
-                        innerTarget = new(fullTarget.Left - reach.Width, fullTarget.Top - reach.Height, fullTarget.Right + reach.Width, fullTarget.Bottom + reach.Height);
+                        innerTarget = fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height));
                         innerReach = new(reachAround.Width + reach.Width, reachAround.Height + reach.Height);
                     }
                     // A seamless layer whose samples are interrupted by a plane is drawn as a whole when touched by the area.
@@ -184,17 +142,42 @@ public sealed partial class VulkanRenderer
                             innerArea = PixelArea.Everything;
                         }
                     }
-                    PreparePlanesInContent(context, content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, isSharp || layer.Style.HasSharpEdges, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else if (command.Kind == PictureCommandKind.Plane)
             {
-                PrepareOnePlane(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
+                PrepareOnePlane(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, isSharp, ref visitsLeft, ref pixelsLeft);
             }
             else
             {
-                PrepareOneSpace(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
+                PrepareOneSpace(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, isSharp, ref visitsLeft, ref pixelsLeft);
             }
+        }
+    }
+
+    // The pictures that the steps of a filter draw are in the space of its layer, and are read as far as its content.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void PreparePlanesInFilter(
+        in PlanePrepareContext context,
+        in PictureContent content,
+        in PictureCommand command,
+        FilterGraph graph,
+        in Matrix3x2F64 matrix,
+        RectF64 visible,
+        RectF64 fullTarget,
+        SizeF64 reachAround,
+        in PixelArea areaToDraw,
+        int depth,
+        ref int visitsLeft,
+        ref long pixelsLeft)
+    {
+        var transform = content.GetTransform(command.Transform) * matrix;
+        foreach (var picture in graph.Pictures)
+        {
+            var seen = VisibleImageFinder.GetVisibleInFilter(content, command, graph, picture, matrix, visible, fullTarget, out var reach);
+            var (target, around) = (fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height)), new SizeF64(reachAround.Width + reach.Width, reachAround.Height + reach.Height));
+            PreparePlanesInContent(context, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, isSharp: false, ref visitsLeft, ref pixelsLeft);
         }
     }
 
@@ -208,6 +191,7 @@ public sealed partial class VulkanRenderer
         SizeF64 reachAround,
         in PixelArea areaToDraw,
         int depth,
+        bool isSharp,
         ref int visitsLeft,
         ref long pixelsLeft)
     {
@@ -224,7 +208,7 @@ public sealed partial class VulkanRenderer
                 if ((flatContent.Effects & PictureEffects.HasPlanes) != 0)
                 {
                     var flatVisible = RectF64.Intersect(visible, layer.GetContentInPixels(flat2D).Inflate(1));
-                    PreparePlanesInContent(context, flatContent, flat2D, flatVisible, fullTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, flatContent, flat2D, flatVisible, fullTarget, reachAround, areaToDraw, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
                 }
             }
             return;
@@ -277,7 +261,7 @@ public sealed partial class VulkanRenderer
         var planeContent = content.GetContent(layer);
         var result = RasterizePlanePage(
             context, planeContent, pageSize, contentSize, pagePlan.ContentToPage,
-            pagePlan.MaxLevel + 1, pagePlan.IsScaleReduced, isClipped: false, needsDraw, depth,
+            pagePlan.MaxLevel + 1, pagePlan.IsScaleReduced, isClipped: false, isSharp, needsDraw, depth,
             ref visitsLeft, ref pixelsLeft, out var planePage);
         var prepared = new PreparedPlane(pagePlan, planePage, result, planTarget, budgetStart - pixelsLeft, IsSkippedByArea: !needsDraw && planePage is null && result.IsComplete);
         if (hasExisting)
@@ -300,6 +284,7 @@ public sealed partial class VulkanRenderer
         SizeF64 reachAround,
         in PixelArea areaToDraw,
         int depth,
+        bool isSharp,
         ref int visitsLeft,
         ref long pixelsLeft)
     {
@@ -355,7 +340,7 @@ public sealed partial class VulkanRenderer
                             ? spaceContent.GetVisible(spaceContent.Commands[children[i].FirstCommand], transform, visible)
                             : visible;
                         var flatVisible = RectF64.Intersect(childClipVisible, childState.PolyBounds.Inflate(PictureContent.RoomOfGlyphs));
-                        PreparePlanesInContent(context, childContent, childState.Flat2D, flatVisible, planTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+                        PreparePlanesInContent(context, childContent, childState.Flat2D, flatVisible, planTarget, reachAround, areaToDraw, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
                     }
                     continue;
                 }
@@ -382,7 +367,7 @@ public sealed partial class VulkanRenderer
                 var pageResult = RasterizePlanePage(
                     context, childContent, new Size32(plan.PageWidth, plan.PageHeight), new Size32(plan.ContentWidth, plan.ContentHeight),
                     plan.ContentToPage, plan.MaxLevel + 1, plan.IsScaleReduced,
-                    isClipped: childState.IsConstantW && context.IsClipped, needsDraw: true, depth,
+                    isClipped: childState.IsConstantW && context.IsClipped, isSharp, needsDraw: true, depth,
                     ref visitsLeft, ref pixelsLeft, out var planePage);
 
                 childData.Page = planePage;
@@ -457,7 +442,7 @@ public sealed partial class VulkanRenderer
                         ? spaceContent.GetVisible(spaceContent.Commands[children[i].FirstCommand], transform, effectiveVisible)
                         : effectiveVisible;
                     var flatVisible = RectF64.Intersect(childClipVisible, childState.PolyBounds.Inflate(PictureContent.RoomOfGlyphs));
-                    PreparePlanesInContent(context, childContent, childState.Flat2D, flatVisible, planTarget, reachAround, drawSpace ? areaToDraw : PixelArea.Empty, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, childContent, childState.Flat2D, flatVisible, planTarget, reachAround, drawSpace ? areaToDraw : PixelArea.Empty, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
                 }
                 continue;
             }
@@ -475,7 +460,7 @@ public sealed partial class VulkanRenderer
             var pageResult = RasterizePlanePage(
                 context, childContent, new Size32(plan.PageWidth, plan.PageHeight), new Size32(plan.ContentWidth, plan.ContentHeight),
                 plan.ContentToPage, plan.MaxLevel + 1, plan.IsScaleReduced,
-                isClipped: childState.IsConstantW && context.IsClipped, needsChildDraw, depth,
+                isClipped: childState.IsConstantW && context.IsClipped, isSharp, needsChildDraw, depth,
                 ref visitsLeft, ref pixelsLeft, out var planePage);
 
             _preparedPlanes.SpaceChildData[childIndex] = new PreparedSpaceChildData
@@ -548,6 +533,7 @@ public sealed partial class VulkanRenderer
         int neededLevels,
         bool isScaleReduced,
         bool isClipped,
+        bool isSharp,
         bool needsDraw,
         int depth,
         ref int visitsLeft,
@@ -591,7 +577,7 @@ public sealed partial class VulkanRenderer
                 var skippedTargetId = ++_nextPlaneTargetId;
                 var childFullTarget = (RectF64)contentView;
                 var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.MaxSide, isClipped);
-                PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, ref visitsLeft, ref pixelsLeft);
+                PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
             }
             return result;
         }
@@ -604,7 +590,7 @@ public sealed partial class VulkanRenderer
             var childFullTarget = (RectF64)contentView;
             PixelArea childArea = contentView;
             var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.MaxSide, isClipped);
-            PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, ref visitsLeft, ref pixelsLeft);
+            PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
         }
 
         var takenPage = _planeTargets.TryTake(pageSize, neededLevels);
@@ -631,7 +617,7 @@ public sealed partial class VulkanRenderer
 
             PixelArea area = contentView;
             var budgetBefore = pixelsLeft;
-            var drawResult = DrawFrame(context.Commands, new(target.Framebuffer, workingTarget, contentView, plan, FrameExtent.Small, context.Framebuffer, childTargetId, budgetBefore), planeContent, planeOptions, area, area);
+            var drawResult = DrawFrame(context.Commands, new(target.Framebuffer, workingTarget, contentView, plan, FrameExtent.Small, context.Framebuffer, childTargetId, budgetBefore, isSharp), planeContent, planeOptions, area, area);
             pixelsLeft = Math.Max(0, pixelsLeft - _frame.Layers.PixelsUsed);
             result = result.Add(drawResult);
             PlaneDraws++;

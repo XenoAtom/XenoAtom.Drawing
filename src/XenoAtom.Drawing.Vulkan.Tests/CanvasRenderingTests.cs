@@ -251,8 +251,43 @@ public sealed class CanvasRenderingTests
         Check(canvas, (_, _) => new(0, 0, 0, 128), tolerance: 1);
     }
 
-    private static DrawingSurface Create(VulkanRenderer? renderer)
-        => renderer is null ? new BitmapRenderer().CreateSurface(s_all.Size) : renderer.CreateSurface(s_all.Size);
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnHtmlCanvas_MixesTheNumbersOfSrgb(bool gpu)
+    {
+        using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
+        var options = new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb };
+        using var canvas = Create(renderer, options);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_all, Colors.Black);
+        recorder.FillRect(s_all, Colors.White.WithAlpha(0.5));
+        Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+        Check(canvas, (_, _) => new(128, 128, 128));
+
+        // compositing.yaml, 2d.composite.globalAlpha.fill and .canvas
+        using var source = Create(renderer, options);
+        recorder.FillRect(s_all, Colors.Red);
+        Assert.AreEqual(default(RenderResult), source.Render(recorder.Finish()));
+        foreach (var image in new[] { false, true })
+        {
+            recorder.FillRect(s_all, Colors.Lime);
+            Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+            if (image)
+            {
+                recorder.DrawImage(source.View, s_all, new ImageOptions { Opacity = 0.01 });
+            }
+            else
+            {
+                recorder.FillRect(s_all, Colors.Red.WithAlpha(0.01));
+            }
+            Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+            Check(canvas, (_, _) => new(2, 253, 0), tolerance: 1);
+        }
+    }
+
+    private static DrawingSurface Create(VulkanRenderer? renderer, SurfaceOptions options = default)
+        => renderer is null ? new BitmapRenderer().CreateSurface(s_all.Size, options) : renderer.CreateSurface(s_all.Size, options);
 
     private static ColorRgba8[] Read(DrawingSurface canvas)
     {

@@ -310,6 +310,30 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
+    public void Compact_ForgetsTilesThatNoOtherFrameCanFind()
+    {
+        var path = new PathBuilder().AddPolygon([new(5, 5), new(190, 5), new(5, 160)]);
+        var recorder = new PictureRecorder();
+        recorder.Fill(path, Colors.Teal);
+        using (recorder.SharpEdges())
+        using (recorder.Clip([new ClipShape(path), new ClipShape(path.Build())]))
+        {
+            recorder.FillEllipse(new(10, 10, 100, 100), Colors.Red);
+        }
+        var frame = new FrameBuilder(_cache);
+        _cache.BeginFrame();
+        frame.Build(recorder.Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
+        _cache.OnUploaded();
+        Assert.AreEqual(3, _cache.Count);
+
+        // A small area keeps tiles of the last complete frame, but only those that can come back.
+        _cache.BeginFrame(FrameExtent.Small);
+        _cache.Compact(int.MaxValue);
+        Assert.AreEqual(0, _cache.Count);
+        Assert.AreEqual(0, _cache.EdgeCount);
+    }
+
+    [TestMethod]
     public void WhatIsOld_IsWorthToCompact()
     {
         for (var i = 0; i < 10; i++)

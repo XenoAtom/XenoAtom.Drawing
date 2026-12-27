@@ -64,7 +64,7 @@ internal sealed partial class CellFrame
         // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
-            if (plane.Options.IsBackHidden && (isBackFacing ^ _options.IsPlaneMirrored))
+            if (plane.Options.IsBackHidden && isBackFacing != _options.IsMirrored)
             {
                 return;
             }
@@ -92,19 +92,12 @@ internal sealed partial class CellFrame
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
 
-        var planOptions = _options.IsPlaneMirrored && plane.Options.IsBackHidden
-            ? plane.Options with { IsBackHidden = false }
-            : plane.Options;
-
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(
-            layer.Bounds, layer.ClipReach, combined, planOptions, fullTarget,
+            layer.Bounds, layer.ClipReach, combined, plane.Options with { IsBackHidden = false }, fullTarget,
             PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
-            targetVerts, out var vertCount, out var pagePlan))
-        {
-            return;
-        }
-        if (plane.Options.IsBackHidden && (pagePlan.IsBackFacing ^ _options.IsPlaneMirrored))
+            targetVerts, out var vertCount, out var pagePlan)
+            || (plane.Options.IsBackHidden && pagePlan.IsBackFacing != _options.IsMirrored))
         {
             return;
         }
@@ -174,7 +167,7 @@ internal sealed partial class CellFrame
         builtMaxLevel = 0;
 
         var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
-        if (!TryTakePixels(pageRect))
+        if (!TryTakePixels(pageRect, morePixels: 0))
         {
             return false;
         }
@@ -183,9 +176,10 @@ internal sealed partial class CellFrame
         var pageOptions = _options with
         {
             Matrix = pagePlan.ContentToPage,
+            HasSharpEdges = _isSharp,
             Visible = contentRect,
             PlaneTarget = contentRect,
-            IsPlaneMirrored = false,
+            IsMirrored = false,
             Cut = contentRect,
             Way = default,
             IsClipped = isClipped,

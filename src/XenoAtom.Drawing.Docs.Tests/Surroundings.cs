@@ -35,6 +35,7 @@ public abstract class Surroundings
     protected RectF64 circle;
     protected RectF64 box;
     protected GeometryPath leaf = null!;
+    protected GeometryPath ring = null!;
     protected GeometryPath heart = null!;
     protected Stroke dashed;
     protected TextLayout layout = null!;
@@ -49,7 +50,9 @@ public abstract class Surroundings
     protected Bitmap photo = null!;
     protected Bitmap thumbnail = null!;
     protected Bitmap sheet = null!;
+    protected Bitmap icon = null!;
     protected Bitmap button = null!;
+    protected Bitmap frame = null!;
     protected Bitmap paper = null!;
     protected WritableBitmap plot = null!;
     protected ImageSlot slot = null!;

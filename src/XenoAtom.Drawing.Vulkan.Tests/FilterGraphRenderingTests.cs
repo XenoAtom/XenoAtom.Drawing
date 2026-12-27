@@ -76,6 +76,102 @@ public sealed class FilterGraphRenderingTests
         Assert.IsLessThan(4 * Step, error, text);
     }
 
+    /// <summary>Each step that reads neighbors, or makes a picture of its own, with random numbers and one other step before it at most.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void RareSteps_GiveTheNumbersOfTheSpecification(PainterKind kind, BlendSpace space)
+    {
+        var failures = new List<string>();
+        foreach (var step in Enum.GetValues<RareStep>())
+        {
+            var random = new RandomNumbers(24 + (int)step);
+            var error = GetLargestError(kind, space, 40, random, CreateFilter, out var text);
+            TestContext.WriteLine($"{step}: {text}");
+            if (!(error < 2 * Step))
+            {
+                failures.Add($"{step}: {text}");
+            }
+
+            LayerFilter CreateFilter(SizeF64 scale)
+            {
+                // Two regions that do not touch each other leave nothing, also if both show a part of the same pixel. The reference only knows whole pixels, so an area
+                // and the region after it end between two of them.
+                var (view, isBetweenPixels) = (GetView(scale), random.NextInt(2) == 0);
+                return RandomFilters.CreateRare(() => random.Next(0, 1), step, NextInput, NextRegion, NextSpace(), random.Next(0, 1) < 0.5 ? null : NextRegion(), view);
+
+                LayerFilter NextInput() => random.NextInt(4) switch
+                {
+                    0 or 3 when isBetweenPixels => new CropFilter(NextRegion()),
+                    1 => new ColorMatrixFilter(ColorMatrix.CreateHueRotation(random.Next(0, 360))) { Space = NextSpace() },
+                    _ => LayerFilter.Source,
+                };
+
+                RectF64 NextRegion()
+                {
+                    var (left, top) = (random.Next(-0.1, 0.6) * view.Width, random.Next(-0.1, 0.6) * view.Height);
+                    RectF64 region = new(left, top, left + random.Next(5, 90), top + random.Next(5, 70));
+                    return isBetweenPixels ? new(Round(region.Left, scale.Width), Round(region.Top, scale.Height), Round(region.Right, scale.Width), Round(region.Bottom, scale.Height)) : region;
+                }
+
+                static double Round(double place, double scale) => Math.Round(place * scale) / scale;
+            }
+
+            BlendSpace? NextSpace() => random.NextInt(3) switch { 0 => BlendSpace.Linear, 1 => BlendSpace.EncodedSrgb, _ => null };
+        }
+        Assert.IsEmpty(failures, string.Join('\n', failures));
+    }
+
+    /// <summary>As in browsers, the bias is added to numbers that are multiplied by the alpha, but it is not multiplied by it. The formula of SVG does that too.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheBias_IsNotMultipliedByTheAlpha(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var preservesAlpha in (bool[])[false, true])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = new ConvolutionFilter(1, 1, 1) { Bias = 0.2, PreservesAlpha = preservesAlpha, Region = new(0, 0, 40, 40), Space = BlendSpace.Linear } });
+                recorder.FillRect(new(0, 0, 20, 40), Color.FromLinear(0.8f, 0.2f, 0, 0.5));
+            });
+            Check(preservesAlpha ? new(0.5f, 0.2f, 0.1f, 0.5f) : new(0.6f, 0.3f, 0.2f, 0.7f), pixels[10 * Width + 10]);
+            Check(preservesAlpha ? default : new(0.2f), pixels[10 * Width + 30]);
+            Check(default, pixels[10 * Width + 50]);
+
+            void Check(Vector4 expected, Vector4 actual) => Assert.IsLessThan(0.002f, Vector4.Distance(expected, actual), $"{preservesAlpha}: {actual} instead of {expected}");
+        }
+    }
+
+    /// <summary>A device that lets a shader read only one texture draws the same pixels.</summary>
+    [TestMethod]
+    public void RareSteps_AreTheSameWithOneTexture()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var small = new TestPainter(PainterKind.Gpu, Width, Height, maxTextures: 1);
+        var area = new RectF64(5, 5, 100, 80);
+        foreach (var step in Enum.GetValues<RareStep>())
+        {
+            var random = new RandomNumbers(7 + (int)step);
+            var content = LayerFilterRenderingTests.CreateContent(random);
+            for (var i = 0; i < 4; i++)
+            {
+                var filter = RandomFilters.CreateRare(() => random.Next(0, 1), step, static () => LayerFilter.Source, () => area, BlendSpace.EncodedSrgb, region: null, area);
+                CollectionAssert.AreEqual(Draw(painter), Draw(small), $"{filter}");
+
+                Vector4[] Draw(TestPainter painter) => painter.Draw(recorder =>
+                {
+                    using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+                    recorder.Draw(content);
+                });
+            }
+        }
+    }
+
     /// <summary>Each cell is above the one beside it, with all of them having other colors and another alpha.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
@@ -395,6 +491,9 @@ public sealed class FilterGraphRenderingTests
             ("Shadow", (recorder, way) => recorder.DrawShadow(new RoundedRectF64(area.Offset(way), 9), new Shadow { Color = Colors.Orange, Blur = 9 })),
             ("Blur", (recorder, way) => DrawInLayer(recorder, new BlurFilter(3), way)),
             ("Graph", (recorder, way) => DrawInLayer(recorder, new DropShadowFilter(new(5, 6.5), 2, Colors.Black) { Input = new OffsetFilter(new(0.5, 0)) }, way)),
+            ("Light", (recorder, way) => DrawInLayer(recorder, new DiffuseLightFilter(LightSource.CreatePoint(new PointF64(30.5, 25) + way, 40)) { Region = area.Offset(way) }, way)),
+            ("Displacement", (recorder, way) => DrawInLayer(recorder, new DisplacementFilter(new BlurFilter(3), 9) { ChannelX = ColorChannel.Green }, way)),
+            ("Tile", (recorder, way) => DrawInLayer(recorder, new TileFilter { Input = new CropFilter(new RectF64(4, 3, 24, 18).Offset(way)) }, way)),
         ];
         foreach (var part in (SizeF64[])[default, new(0.25, 0.5)])
         {
@@ -426,6 +525,90 @@ public sealed class FilterGraphRenderingTests
         });
     }
 
+    /// <summary>What a tile repeats can be far away, or in the same picture as what is near. A light can be far away too, and a part of it has the colors of the whole one.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AStepFarAway_HasItsExactColors(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var far in (int[])[1 << 25, (1 << 25) + 1, -(1 << 25)])
+        {
+            var tile = new TileFilter { Input = new CropFilter(new(far, 0, far + 2, 1)), Region = new(0, 0, 16, 1) };
+            var pixels = Draw(tile, null, (new(far, 0, far + 1, 1), Colors.Red), (new(far + 1, 0, far + 2, 1), Colors.Blue));
+            for (var x = 0; x < 16; x++)
+            {
+                Assert.AreEqual((x - far) % 2 == 0 ? new Vector4(1, 0, 0, 1) : new Vector4(0, 0, 1, 1), pixels[x], $"{x} of a tile at {far}");
+            }
+        }
+
+        // Two squares that are farther away from each other than a texture is long. The picture that has both is smaller, and their middle still has their color.
+        const int apart = 20_000;
+        var both = new MergeFilter(new CropFilter(new(0, 0, 16, 16)), new TileFilter { Input = new CropFilter(new(apart, 0, apart + 16, 16)), Region = new(64, 0, 80, 16) });
+        var squares = Draw(both, null, (new(0, 0, 16, 16), Colors.Red), (new(apart, 0, apart + 16, 16), Colors.Blue));
+        Assert.AreEqual(new Vector4(1, 0, 0, 1), squares[8 * Width + 8]);
+        Assert.AreEqual(new Vector4(0, 0, 1, 1), squares[8 * Width + 72]);
+
+        // Beside the lamp, its light depends on less than a thousandth of a pixel.
+        const int way = 16368;
+        var light = new DiffuseLightFilter(LightSource.CreatePoint(new(way + 0.50025, 0.5), 0.00025)) { Region = new(way, 0, way + 64, 1), Space = BlendSpace.Linear };
+        var moved = new OffsetFilter(new(-way, 0)) { Input = light };
+        var (whole, part) = (Draw(moved, null), Draw(moved, new(0, 0, 8, 1)));
+        Assert.AreEqual(Math.Sqrt(0.5), whole[0].X, 0.002);
+        CollectionAssert.AreEqual(whole[..8], part[..8]);
+
+        Vector4[] Draw(LayerFilter filter, RectF64? clip, params (RectF64 Rect, Color Color)[] shapes) => painter.Draw(recorder =>
+        {
+            using var part = recorder.Clip(clip ?? new RectF64(0, 0, Width, Height));
+            using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+            foreach (var (rect, color) in shapes)
+            {
+                recorder.FillRect(rect, color);
+            }
+        });
+    }
+
+    /// <summary>A window reaches exactly as far as its radius, also if it has several passes, or more pixels than a texture.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ALargeWindow_ReachesAsFarAsItsRadius(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var radius in (int[])[8, 9, 40, 144, 145, 1000, 5000])
+        {
+            foreach (var isRow in (bool[])[true, false])
+            {
+                // A square before the target, and one after it. Between what they reach, 30 pixels are left.
+                var (length, square) = (isRow ? Width : Height, 40);
+                var (left, right) = ((length - 30) / 2, (length + 30) / 2);
+                var (first, second) = (Create(left - radius - square, left - radius), Create(right + radius, right + radius + square));
+                var pixels = Draw(new MorphologyFilter(isRow ? new(radius, 0) : new(0, radius)) { IsDilation = true }, first, second);
+                for (var i = 0; i < length; i++)
+                {
+                    var expected = i < left && i >= left - 2 * radius - square ? new Vector4(1, 0, 0, 1) : i >= right && i < right + 2 * radius + square ? new Vector4(0, 0, 1, 1) : default;
+                    Assert.AreEqual(expected, pixels[isRow ? 20 * Width + i : i * Width + 20], $"{i} with a radius of {radius}, {(isRow ? "row" : "column")}");
+                }
+
+                RectF64 Create(double start, double end) => isRow ? new(start, 0, end, 64) : new(0, start, 64, end);
+            }
+        }
+
+        // With this one, the pixels are larger.
+        var huge = Draw(new MorphologyFilter(new(100_000, 0)) { IsDilation = true }, new(-90_000, 0, -89_000, 64), new(500_000, 0, 500_001, 64));
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, painter.Result.ReducedBy);
+        Assert.AreEqual(new Vector4(1, 0, 0, 1), huge[32 * Width + Width - 1]);
+
+        Vector4[] Draw(LayerFilter filter, RectF64 first, RectF64 second) => painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+            recorder.FillRect(first, Colors.Red);
+            recorder.FillRect(second, Colors.Blue);
+        });
+    }
+
     /// <summary>A region is a rectangle of the layer, and not of the target. So a turned layer shows its upright result, which is turned as a picture.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
@@ -445,7 +628,7 @@ public sealed class FilterGraphRenderingTests
             Assert.IsTrue(matrix.TryInvert(out var back));
             var scale = new SizeF64(double.Hypot(matrix.M11, matrix.M12), double.Hypot(matrix.M21, matrix.M22));
             var filter = RandomFilters.CreateGraph(() => random.Next(0, 1), 5, maxBlur: i % 2 * 8, maxOffset: 6, GetView(new(1, 1)), scale);
-            filter = filter.Graph.HasRegions ? filter : new CropFilter(new(10.3, 5.2, 104.6, 80.9)) { Input = filter };
+            filter = filter.Graph.HasRectangles ? filter : new CropFilter(new(10.3, 5.2, 104.6, 80.9)) { Input = filter };
             var content = LayerFilterRenderingTests.CreateContent(random);
             var upright = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation(margin, margin);
             var pixels = painter.Draw(recorder =>
@@ -555,9 +738,23 @@ public sealed class FilterGraphRenderingTests
             BlendFilter blend => $"Blend({blend.Mode}, [{GetText(blend.Below)}; {GetText(blend.Input)}]",
             ArithmeticFilter mix => string.Create(CultureInfo.InvariantCulture, $"Arithmetic({mix.K1}, {mix.K2}, {mix.K3}, {mix.K4}, [{GetText(mix.Below)}; {GetText(mix.Input)}]"),
             CropFilter crop => $"{GetText(crop.Input)} > Crop(",
+            MorphologyFilter morphology => $"{GetText(morphology.Input)} > {(morphology.IsDilation ? "Dilate" : "Erode")}({morphology.Radius}",
+            ConvolutionFilter kernel => string.Create(CultureInfo.InvariantCulture, $"{GetText(kernel.Input)} > Convolution({kernel.Columns} x {kernel.Rows}, target {kernel.Target}, divisor {kernel.Divisor}, bias {kernel.Bias}, {kernel.Edges}, keeps alpha {kernel.PreservesAlpha}"),
+            TileFilter tile => $"{GetText(tile.Input)} > Tile(",
+            DisplacementFilter map => string.Create(CultureInfo.InvariantCulture, $"{GetText(map.Input)} > Displacement({map.Scale}, {map.ChannelX}, {map.ChannelY}, map [{GetText(map.Map)}]"),
+            NoiseFilter noise => $"Noise({noise.Frequency}, {noise.OctaveCount} octaves, seed {noise.Seed}, fractal {noise.IsFractal}, stitched {noise.IsStitched}",
+            DiffuseLightFilter light => string.Create(CultureInfo.InvariantCulture, $"{GetText(light.Input)} > Diffuse({GetText(light.Light)}, scale {light.SurfaceScale}, strength {light.Strength}"),
+            SpecularLightFilter light => string.Create(CultureInfo.InvariantCulture, $"{GetText(light.Input)} > Specular({GetText(light.Light)}, scale {light.SurfaceScale}, strength {light.Strength}, exponent {light.Exponent}"),
             _ => null,
         };
         return text is null ? "Source" : $"{text}{(filter.Space is { } space ? $", {space}" : "")}{(filter.Region is { } region ? $", in {region}" : "")})";
+    }
+
+    private static string GetText(LightSource light)
+    {
+        Span<double> numbers = stackalloc double[LightSource.NumberCount];
+        light.CopyTo(numbers);
+        return $"{(LightSourceKind)numbers[0]} {string.Join(' ', numbers[1..].ToArray().Select(static number => number.ToString("F2", CultureInfo.InvariantCulture)))}";
     }
 
     [TestMethod]

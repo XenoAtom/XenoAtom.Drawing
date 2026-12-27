@@ -179,9 +179,9 @@ internal sealed class UprightBitmapBuilder : IDisposable
     }
 
     /// <summary>Gets the bitmap, after all rows were written.</summary>
-    public Bitmap ToBitmap(BitmapAlpha alpha)
+    public Bitmap ToBitmap(BitmapAlpha alpha, double? peakLuminance = null)
     {
-        return Bitmap.FromArray(_pixels, _orientation.Turn(_storedSize), _format, alpha);
+        return Bitmap.FromArray(_pixels, _orientation.Turn(_storedSize), _format, alpha, peakLuminance);
     }
 
     private void EndRow<T>() where T : unmanaged

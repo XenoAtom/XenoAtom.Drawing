@@ -65,6 +65,7 @@ internal static class BackdropArea
         {
             return false;
         }
+        var everything = new SizeF64(view.Width, view.Height);
         foreach (ref readonly var command in content.Commands)
         {
             if (--visits < 0)
@@ -87,19 +88,31 @@ internal static class BackdropArea
                     break;
                 case PictureCommandKind.Layer:
                     ref readonly var layer = ref content.GetLayer(command);
+                    if (layer.Style.HasSharpEdges)
+                    {
+                        if (!TryAdd(content.GetContent(layer), transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                        {
+                            return false;
+                        }
+                        break;
+                    }
                     SizeF64 blur = content.GetReach(layer, transform);
                     var outer = RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1));
                     if (content.TryGetBackdropOfLayer(layer, out var backdrop))
                     {
-                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform),
-                            GetReadable(content, backdrop, transform), ref area, ref hasMore);
+                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)),
+                            HasBlurredBackdropInFilter(content, backdrop) ? everything : content.GetReachBelow(layer, backdrop, transform), GetReadable(content, backdrop, transform), ref area, ref hasMore);
                     }
-                    var pixels = Inflate(outer, blur);
 
                     // A region cuts the finished layer, but not what a backdrop in it can read. In an open layer, that is also what is below.
                     var filter = layer.Style.Filter;
-                    var readable = layer.Style.IsOpen ? surface : filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? Inflate(inner, blur) : pixels;
-                    if (!TryAdd(content.GetContent(layer), transform, pixels, readable, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+                    var whole = filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? inner : outer;
+                    if (HasBlurredBackdropInFilter(content, command))
+                    {
+                        AddBackdrop(outer, everything, whole, ref area, ref hasMore);
+                    }
+                    var pixels = Inflate(whole, blur);
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, layer.Style.IsOpen ? surface : pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;
                     }
@@ -157,7 +170,9 @@ internal static class BackdropArea
                     break;
                 }
                 default:
-                    AddBackdrop(RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), content.GetReachOfBackdrop(command, transform), GetReadable(content, command, transform), ref area, ref hasMore);
+                    var changed = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
+                    SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? everything : content.GetReachOfBackdrop(command, transform);
+                    AddBackdrop(changed, reachBelow, GetReadable(content, command, transform), ref area, ref hasMore);
                     break;
             }
         }
@@ -194,6 +209,10 @@ internal static class BackdropArea
             (area, hasMore) = (area.Union(needed), true);
         }
     }
+
+    // A backdrop in a picture that a step draws reads this picture. Such a filter is rare, so it is drawn completely.
+    private static bool HasBlurredBackdropInFilter(in PictureContent content, in PictureCommand command)
+        => content.GetGraphWithPictures(command) is { } graph && (graph.EffectsOfPictures & PictureEffects.HasBlurredBackdrop) != 0;
 
     private static RectF64 Inflate(RectF64 rect, SizeF64 reach)
         => rect.IsEmpty ? default : new(rect.Left - reach.Width, rect.Top - reach.Height, rect.Right + reach.Width, rect.Bottom + reach.Height);

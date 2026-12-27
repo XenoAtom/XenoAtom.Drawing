@@ -43,10 +43,11 @@ internal abstract class RowSource(Size32 size, RowLayout layout, ColorProfile pr
     /// <param name="orientation">How to turn the image.</param>
     /// <param name="format">The format of the bitmap.</param>
     /// <param name="cancellationToken">Stops the work.</param>
-    public Bitmap ReadBitmap(ReadOnlySpan<byte> file, BitmapOrientation orientation, BitmapFormat format, CancellationToken cancellationToken)
+    /// <param name="peakLuminance">Optional content peak luminance in candelas per square meter.</param>
+    public Bitmap ReadBitmap(ReadOnlySpan<byte> file, BitmapOrientation orientation, BitmapFormat format, CancellationToken cancellationToken, double? peakLuminance = null)
     {
         using var writer = new RowWriter(Size, Layout, orientation, format, Profile);
         Read(file, isComplete: true, writer, cancellationToken);
-        return !writer.ValidArea.IsEmpty ? writer.ToBitmap() : throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The file has not one complete row of pixels.");
+        return !writer.ValidArea.IsEmpty ? writer.ToBitmap(peakLuminance) : throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The file has not one complete row of pixels.");
     }
 }

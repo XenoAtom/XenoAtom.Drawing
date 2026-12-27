@@ -27,19 +27,23 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
     private readonly GraphicsDevice _device = device;
     private readonly Shader _vertexShader = vertexShader;
     private readonly ResourceLayout _layout = layout;
-    private Shader? _fragmentShader;
-    private readonly Dictionary<(OutputDescription Output, uint Curve, uint Flags), Pipeline> _pipelines = [];
+    private readonly Shader _fragmentShader = device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.OutputConvert_frag));
+    private readonly Dictionary<(OutputDescription Output, uint Curve, uint Flags), PipelineSet<Pipeline>> _pipelines = [];
 
-    public Pipeline GetPass(Framebuffer framebuffer, in TargetPlan plan, in RenderOptions options, Vector4? background, out GpuOutputConstants constants)
+    /// <summary>Gets the only item with the pipeline of a last pass. Another thread can create it before the first frame.</summary>
+    /// <param name="output">The target.</param>
+    /// <param name="plan">How the picture gets into it.</param>
+    /// <param name="options">The options of the frame.</param>
+    public PipelineSet<Pipeline> GetPipelines(OutputDescription output, in TargetPlan plan, in RenderOptions options)
     {
-        var format = framebuffer.OutputDescription.ColorAttachments[0].Format;
+        var format = output.ColorAttachments[0].Format;
         var isHardwareSrgb = format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb;
         var isUnsignedFloat = format == PixelFormat.R11_G11_B10_Float;
         var isHalfFloat = format == PixelFormat.R16_G16_B16_A16_Float;
 
         var primaries = plan.OutputPrimaries;
         var outputCurve = plan.OutputCurve;
-        var hasBackground = background is not null;
+        var hasBackground = options.Background is not null;
 
         uint shaderCurve = outputCurve switch
         {
@@ -81,18 +85,48 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
             flags |= FlagHalfFloat;
         }
 
-        var scale = outputCurve switch
+        var key = (output, shaderCurve, flags);
+        if (!_pipelines.TryGetValue(key, out var pipelines))
+        {
+            pipelines = CreateSet(output, shaderCurve, flags, hasBackground);
+            _pipelines.Add(key, pipelines);
+        }
+        return pipelines;
+
+        PipelineSet<Pipeline> CreateSet(OutputDescription output, uint curve, uint flags, bool hasBackground) => new(_ => _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            hasBackground ? BlendStateDescription.SingleOverrideBlend : BlendStateDescription.SinglePremultipliedAlphaBlend,
+            DepthStencilStateDescription.Disabled,
+            RasterizerStateDescription.CullNone with { ScissorTestEnabled = true },
+            PrimitiveTopology.TriangleStrip,
+            new ShaderSetDescription([], [_vertexShader, _fragmentShader], [new(0, curve), new(1, flags)]),
+            _layout,
+            output)
+        {
+            PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuOutputConstants>())],
+        }), 1);
+    }
+
+    /// <summary>Gets the pipeline of the last pass of a frame, and its constants.</summary>
+    /// <param name="output">The target.</param>
+    /// <param name="plan">How the picture gets into it.</param>
+    /// <param name="options">The options of the frame.</param>
+    /// <param name="background">The numbers of <see cref="RenderOptions.Background"/>, if there is one.</param>
+    /// <param name="constants">What the shader gets.</param>
+    public Pipeline GetPass(OutputDescription output, in TargetPlan plan, in RenderOptions options, Vector4? background, out GpuOutputConstants constants)
+    {
+        var headroom = options.Output.Headroom;
+        var scale = plan.OutputCurve switch
         {
             OutputCurve.ScRgb => (float)Math.Min(options.Output.WhiteLevel / 80.0, float.MaxValue),
             OutputCurve.Pq => (float)Math.Min(options.Output.WhiteLevel / ToneCurve.PqPeakNits, float.MaxValue),
             OutputCurve.Hlg => (float)(1.0 / ToneCurve.HlgPeak),
             _ => 1f,
         };
-        var headroomValue = outputCurve == OutputCurve.Hlg
+        var headroomValue = plan.OutputCurve == OutputCurve.Hlg
             ? (float)Math.Min(headroom ?? ToneCurve.HlgPeak, ToneCurve.HlgPeak)
             : (float)Math.Min(headroom ?? 1.0, float.MaxValue);
 
-        var matrix = primaries switch
+        var matrix = plan.OutputPrimaries switch
         {
             ColorPrimaries.DisplayP3 => ColorSpaceMatrix.SrgbToDisplayP3,
             ColorPrimaries.Rec2020 => ColorSpaceMatrix.SrgbToRec2020,
@@ -105,40 +139,19 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
             new((float)matrix.Column1.X, (float)matrix.Column1.Y, (float)matrix.Column1.Z, headroomValue),
             new((float)matrix.Column2.X, (float)matrix.Column2.Y, (float)matrix.Column2.Z, 0));
 
-        return GetPipeline(framebuffer.OutputDescription, shaderCurve, flags, hasBackground);
+        return GetPipelines(output, plan, options).GetExact(0);
     }
 
-    private Pipeline GetPipeline(OutputDescription output, uint curve, uint flags, bool hasBackground)
-    {
-        var key = (output, curve, flags);
-        if (!_pipelines.TryGetValue(key, out var pipeline))
-        {
-            _fragmentShader ??= _device.CreateShader(new ShaderDescription(ShaderStages.Fragment, CompiledShaders.Shaders.OutputConvert_frag));
-            SpecializationConstant[] constants = [new(0, curve), new(1, flags)];
-            pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                hasBackground ? BlendStateDescription.SingleOverrideBlend : BlendStateDescription.SinglePremultipliedAlphaBlend,
-                DepthStencilStateDescription.Disabled,
-                RasterizerStateDescription.CullNone with { ScissorTestEnabled = true },
-                PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], [_vertexShader, _fragmentShader], constants),
-                _layout,
-                output)
-            {
-                PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuOutputConstants>())],
-            });
-            _pipelines.Add(key, pipeline);
-        }
-        return pipeline;
-    }
+    /// <summary>Gets the number of pipelines.</summary>
+    public int PipelineCount => _pipelines.Values.Sum(static pipelines => pipelines.ItemCount);
 
     public void Dispose()
     {
-        foreach (var pipeline in _pipelines.Values)
+        foreach (var pipelines in _pipelines.Values)
         {
-            pipeline.Dispose();
+            pipelines.Dispose();
         }
         _pipelines.Clear();
-        _fragmentShader?.Dispose();
-        _fragmentShader = null;
+        _fragmentShader.Dispose();
     }
 }

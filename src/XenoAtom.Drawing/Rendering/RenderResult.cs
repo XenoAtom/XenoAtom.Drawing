@@ -57,7 +57,9 @@ public enum RenderLimitKinds
     /// </summary>
     Nesting = 2,
 
-    /// <summary>Layers and blurs with too many pixels together. The last ones are omitted.</summary>
+    /// <summary>
+    /// Layers and filters with too many pixels together. The last ones are omitted. A pixel of a large <see cref="ConvolutionFilter"/> counts more than once.
+    /// </summary>
     LayerPixels = 4,
 
     /// <summary>
@@ -85,6 +87,6 @@ public enum RenderLimitKinds
     /// </summary>
     Memory = 128,
 
-    /// <summary>A <see cref="PictureRecorder.Space"/> had too many visible planes or pieces to split them all, so planes were sorted without splitting.</summary>
+    /// <summary>A <see cref="PictureRecorder.Space()"/> had too many visible planes or pieces to split them all, so planes were sorted without splitting.</summary>
     Planes = 256,
 }

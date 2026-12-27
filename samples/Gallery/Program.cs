@@ -96,7 +96,7 @@ int DrawFiles(ReadOnlySpan<string> options)
     foreach (var (name, create) in chosenPages)
     {
         var path = Path.Combine(folder, $"{name}.png");
-        drawer.Draw(create(), scale).Save(path);
+        drawer.Draw(create, scale).Save(path);
         Console.WriteLine(path);
     }
     return 0;
@@ -112,7 +112,7 @@ int UpdateDocs(string[] names)
     using var drawer = PageDrawer.CreateWithoutGpu();
     foreach (var (name, create) in chosenPages)
     {
-        var picture = drawer.Draw(create(), DocPictures.Scale);
+        var picture = drawer.Draw(create, DocPictures.Scale);
         if (names.Length > 0 || !docs.IsCurrent(name, picture))
         {
             docs.Save(name, picture);

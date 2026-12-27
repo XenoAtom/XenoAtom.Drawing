@@ -61,15 +61,16 @@ public sealed partial class PictureRecorder
                 AddNumbers([0, filter.Matrix]);
                 Add(PictureCommandKind.BackdropOfLayer, index, 0, default(Color), Matrix3x2F64.Identity);
                 GetNumbersOfGraph(filter, out var graph);
-                _effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
+                _effects |= (graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None) | (graph.EffectsOfPictures & PictureEffects.HasPlanes);
             }
         }
     }
 
-    // What a layer does with the pixels below it because of its backdrop. If its own filter reads what is beside a pixel, it reads the backdrop there too.
+    // What a layer does with the pixels below it because of its backdrop. If its own filter reads what is beside a pixel, it reads the backdrop there too. And a
+    // picture that a step draws can have such a backdrop in it.
     private PictureEffects GetEffectsOfBackdrop(in PictureCommand backdrop, in PictureLayerFilter filter)
     {
         GetNumbersOfGraph(new(0, (int)_numbers[backdrop.Shape + 5], null), out var graph);
-        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.ReadsNeighbors || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
+        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.EffectsOfPictures & PictureEffects.HasBlurredBackdrop) | (graph.ReadsNeighbors || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
     }
 }

@@ -50,11 +50,13 @@ public sealed class TrimTests
     [DataRow(3, PixelFormat.B8_G8_R8_A8_UNorm)]
     public void ARentedRenderer_IsLikeANewOne(int seed, PixelFormat format)
     {
-        // The other tests rely on it: whatever was drawn with a renderer of the pool, and with which settings, it does the same work as a new one.
+        // The other tests rely on it: whatever was drawn with a renderer of the pool, and with which settings, it does the same work as a new one. No other test has
+        // this capacity. So the renderer does not have so many pipelines that the pool lets go of it.
+        const int minAtlasCapacity = 2 * AtlasStore.DefaultMinCapacity;
         using var target = new GpuTarget(Width, Height, hasDepth: true, format);
         var recorder = new PictureRecorder();
         VulkanRenderer used;
-        using (RendererPool.Rent(out used))
+        using (RendererPool.Rent(out used, minAtlasCapacity: minAtlasCapacity))
         {
             (used.MinAreaPixels, used.MinCommonPixels, used.WaitsForAreas, used.MinContent, used.HasSecondColor) = (1, 1, true, 1, false);
             (used.Layers.MaxPagesPerLevel, used.Layers.MaxInterrupts) = (1, 2);
@@ -65,9 +67,9 @@ public sealed class TrimTests
             used.ImageStore.TextureCreated = static _ => Assert.Fail("A setting of the test before.");
         }
 
-        using var rented = RendererPool.Rent(out var renderer);
+        using var rented = RendererPool.Rent(out var renderer, minAtlasCapacity: minAtlasCapacity);
         Assert.AreSame(used, renderer);
-        using var other = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true };
+        using var other = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, minAtlasCapacity) { HasExactPipelines = true };
         DrawFrames(seed, 20, 5, frame =>
         {
             CollectionAssert.AreEqual(Draw(other), Draw(renderer), $"Frame {frame}");

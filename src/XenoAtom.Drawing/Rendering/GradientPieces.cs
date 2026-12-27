@@ -388,7 +388,7 @@ internal sealed class GradientPieces
             }
             if (Way.IsChangedAtStart || Way.IsChangedAtEnd || (_isSimple ? _from == _to : Way.IsOneColor))
             {
-                AddColor(_isSimple ? GetSimpleColor(Way.IsChangedAtStart ? _to : _from) : Way.GetColorOfStop(Way.IsChangedAtStart ? 1 : 0), start);
+                AddColor(_isSimple ? GetSimpleColor(_from) : Way.GetColorOfStop(Way.IsChangedAtStart ? 1 : 0), start);
                 return;
             }
 

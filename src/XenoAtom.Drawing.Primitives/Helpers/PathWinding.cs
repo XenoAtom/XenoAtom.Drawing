@@ -163,6 +163,10 @@ internal static class PathWinding
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DivideQuadratic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 point, int depth)
     {
+        if (depth == 1 && IsTiny(p0) && IsTiny(p1) && IsTiny(p2))
+        {
+            return DivideQuadratic(p0 * Scale, p1 * Scale, p2 * Scale, point * Scale, depth + 1);
+        }
         PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), middle = GetMiddle(p01, p12);
         return GetQuadratic(p0, p01, middle, point, depth) + GetQuadratic(middle, p12, p2, point, depth);
     }
@@ -178,6 +182,10 @@ internal static class PathWinding
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static int DivideCubic(PointF64 p0, PointF64 p1, PointF64 p2, PointF64 p3, PointF64 point, int depth)
     {
+        if (depth == 1 && IsTiny(p0) && IsTiny(p1) && IsTiny(p2) && IsTiny(p3))
+        {
+            return DivideCubic(p0 * Scale, p1 * Scale, p2 * Scale, p3 * Scale, point * Scale, depth + 1);
+        }
         PointF64 p01 = GetMiddle(p0, p1), p12 = GetMiddle(p1, p2), p23 = GetMiddle(p2, p3);
         PointF64 p012 = GetMiddle(p01, p12), p123 = GetMiddle(p12, p23), middle = GetMiddle(p012, p123);
         return GetCubic(p0, p01, p012, middle, point, depth) + GetCubic(middle, p123, p23, p3, point, depth);
@@ -203,6 +211,12 @@ internal static class PathWinding
         }
         return false;
     }
+
+    // Leave room to halve the points of even the smallest curve without rounding a middle to zero.
+    private static readonly double Scale = Math.ScaleB(1, 1000);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsTiny(PointF64 point) => Math.Max(Math.Abs(point.X), Math.Abs(point.Y)) < 1e-280;
 
     // Two products, because the sum of two huge numbers can be infinite.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

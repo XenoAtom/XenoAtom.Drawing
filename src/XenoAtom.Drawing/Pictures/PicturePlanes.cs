@@ -25,7 +25,7 @@ internal readonly record struct PictureSpaceChild(
     PictureEffects Effects,
     bool IsExplicitPlane);
 
-/// <summary>A recorded <see cref="PictureRecorder.Space"/> backed by its <see cref="PictureLayer"/> and child descriptors.</summary>
+/// <summary>A recorded <see cref="PictureRecorder.Space()"/> backed by its <see cref="PictureLayer"/> and child descriptors.</summary>
 internal readonly record struct PictureSpace(int LayerIndex, int FirstChild, int ChildCount);
 
 /// <summary>

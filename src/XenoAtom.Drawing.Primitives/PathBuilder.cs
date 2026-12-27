@@ -269,7 +269,11 @@ public sealed class PathBuilder : ILineSink
     public PathBuilder AddPath(GeometryPath path, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var verbs = path.Verbs;
+        return AddPath(path.Verbs, path.Points, transform);
+    }
+
+    internal PathBuilder AddPath(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform)
+    {
         if (verbs.IsEmpty)
         {
             return this;
@@ -280,9 +284,9 @@ public sealed class PathBuilder : ILineSink
             _verbs.RemoveLast();
             _points.RemoveLast();
         }
-        _start = _points.Count + PathData.GetLastContourStart(verbs, path.Points.Length);
+        _start = _points.Count + PathData.GetLastContourStart(verbs, points.Length);
         _isOpen = verbs[^1] != PathVerb.Close;
-        transform.Transform(path.Points, AddBatch(ref _points, path.Points.Length));
+        transform.Transform(points, AddBatch(ref _points, points.Length));
         verbs.CopyTo(AddBatch(ref _verbs, verbs.Length));
         return this;
     }

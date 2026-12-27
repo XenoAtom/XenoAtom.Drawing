@@ -1472,6 +1472,65 @@ public sealed class PlaneRenderingTests
         Assert.IsTrue(shearPixels.Any(p => p.X - p.Y > 0.2f), $"Plane inside sheared region filter + outer blur must render ({kind}).");
     }
 
+    /// <summary>A step that needs an upright picture, or the pixels in their order, gets one also without a region. The planes in it stay where they are without the step.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PlaneInAStepWithARectangle_StaysAtItsPlace(PainterKind kind)
+    {
+        const int width = 96, height = 96, room = 4;
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
+        var center = Matrix3x2F64.CreateTranslation(48, 48);
+        foreach (var matrix in (Matrix3x2F64[])[center, Matrix3x2F64.CreateRotation(0.5) * center, new Matrix3x2F64(1, 0.2, 0.6, 1, 48, 48), Matrix3x2F64.CreateScale(-1, 1) * center, Matrix3x2F64.CreateRotation(Math.PI / 2) * center])
+        {
+            var expected = Draw(matrix, null);
+            foreach (var filter in (LayerFilter[])[new MorphologyFilter(new(1, 1)), new ConvolutionFilter(3, 3, 0, 0, 0, 0, 1, 0, 0, 0, 0)])
+            {
+                var pixels = Draw(matrix, filter);
+                AssertNoMissedPlanes(painter);
+                var count = 0;
+                for (var y = room; y < height - room; y++)
+                {
+                    for (var x = room; x < width - room; x++)
+                    {
+                        // Beside an edge, the steps have other colors.
+                        var color = expected[y * width + x];
+                        if (Math.Abs(color.X - color.Y) > 0.1f && HasOneColor(expected, x, y))
+                        {
+                            Assert.IsLessThan(0.005f, Vector4.Distance(color, pixels[y * width + x]), $"{x}, {y} of {filter} with {matrix}");
+                            count++;
+                        }
+                    }
+                }
+                Assert.IsGreaterThan(500, count, $"{filter} with {matrix}");
+            }
+        }
+
+        Vector4[] Draw(Matrix3x2F64 matrix, LayerFilter? filter) => painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = filter }, matrix);
+            using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(220));
+            recorder.FillRect(new(-28, -24, 4, 26), Colors.Red);
+            recorder.FillRect(new(4, -24, 30, 26), Colors.Lime);
+        }, options);
+
+        static bool HasOneColor(Vector4[] pixels, int x, int y)
+        {
+            for (var i = -room; i <= room; i++)
+            {
+                for (var j = -room; j <= room; j++)
+                {
+                    if (Vector4.Distance(pixels[y * width + x], pixels[(y + i) * width + x + j]) > 0.001f)
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+    }
+
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
@@ -1799,6 +1858,50 @@ public sealed class PlaneRenderingTests
             }
         }
         return count;
+    }
+
+    /// <summary>A page of a filter also has pixels that nobody sees, such as the corners of a turned one. A plane there has no page, and that is no fault.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void PlanesBesideWhatIsVisible_AreNotMissed(PainterKind kind)
+    {
+        const int width = 128, height = 96;
+        using var gpu = new TestPainter(kind, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+        var recorder = new PictureRecorder();
+        for (var x = -200; x <= 200; x += 20)
+        {
+            for (var y = -200; y <= 200; y += 20)
+            {
+                using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(x + y / 100.0, y + x / 100.0, 0));
+                recorder.FillRect(new(-7, -7, 7, 7), Colors.Red);
+            }
+        }
+        var picture = recorder.Finish();
+        var region = new RectF64(-200, -200, 200, 200);
+        LayerFilter?[] filters = [null, new CropFilter(region), new BlurFilter(3), new BlurFilter(30) { Region = region }, new OffsetFilter(new(9, 4)) { Region = region }, new PictureFilter(picture) { Region = region }];
+        for (var i = 0; i < filters.Length * 6; i++)
+        {
+            var (filter, angle) = (filters[i / 6], (i % 3) switch { 0 => 0, 1 => 0.3, _ => Math.PI / 4 });
+            recorder.Clear();
+            using (recorder.Layer(new LayerOptions { Filter = filter }))
+            {
+                if (i % 6 < 3)
+                {
+                    recorder.Draw(picture);
+                }
+                else
+                {
+                    using var clip = recorder.Clip(new RectF64(-30, -20, 25.5, 30.25), Matrix3x2F64.CreateRotation(-angle));
+                    recorder.Draw(picture);
+                }
+            }
+            var options = new RenderOptions { Transform = Matrix3x2F64.CreateRotation(angle) * Matrix3x2F64.CreateTranslation(64, 48) };
+            var (expected, actual) = (cpu.Draw(recorder, options), gpu.Draw(recorder, options));
+            Assert.AreEqual(0, gpu.Renderer!.MissedPlanes, $"{filter}, {angle}");
+            AssertPixelsNear(expected, actual, 0.01f, $"{filter}, {angle}");
+        }
     }
 
     private static void AssertNoMissedPlanes(TestPainter painter)

@@ -40,6 +40,9 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     private readonly ImageWriter _writer = new(device, maxLength);
     private VideoWriter? _videoWriter; // Most programs have no video
 
+    /// <summary>Gets the only item with the pipelines for videos. The first frame with a video creates it, or another thread before that.</summary>
+    internal PipelineSet<VideoPipelines> VideoPipelines { get; } = new(_ => new(device), 1);
+
     /// <summary>
     /// Gets or sets what is called with each new texture before an image is written. A test fills it with numbers that no draw may read.
     /// </summary>
@@ -70,6 +73,10 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         foreach (var image in cache.LargeImages)
         {
             Update(cache, image);
+        }
+        if (cache.OldPages.Count > 0)
+        {
+            TakeOldTextures(cache);
         }
         DisposeOldPages(cache);
         for (var images = cache.NewImages; !images.IsEmpty;)
@@ -213,11 +220,45 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
     }
 
-    /// <summary>Disposes the textures and views of the pages that have left.</summary>
-    public static void DisposeOldPages(ImageCache cache)
+    // A scroll can bring one photo into view for each one that leaves. A late recording still needs its own pixels.
+    private static void TakeOldTextures(ImageCache cache)
     {
-        foreach (var page in cache.OldPages)
+        foreach (var index in cache.NewImages)
         {
+            if (cache[index].Page is not { CanReset: true, Texture: null } page)
+            {
+                continue;
+            }
+            foreach (var old in cache.OldPages)
+            {
+                // IsFloat selects both the texture format and its view in ImageTexture.
+                if (old.CanReset && old.Texture is { } texture && old.PhotoFormat == page.PhotoFormat && texture.Size == page.Size
+                    && texture.Levels == page.Levels && texture.IsFloat == page.IsFloat && !texture.Readers.HasAny())
+                {
+                    old.Textures.Remove(texture);
+                    old.Texture = null;
+                    texture.WrittenArea = default;
+                    page.Textures.Add(texture);
+                    page.Texture = texture;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Disposes the textures and views of the pages that have left.</summary>
+    public static void DisposeOldPages(ImageCache cache, bool keepPhotos = false)
+    {
+        var pages = cache.OldPages;
+        var kept = 0;
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var page = pages[i];
+            if (keepPhotos && page.CanReset)
+            {
+                pages[kept++] = page;
+                continue;
+            }
             foreach (var texture in page.Textures)
             {
                 texture.Dispose();
@@ -226,14 +267,16 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             page.Texture = null;
             page.View?.Dispose();
             page.View = null;
+            cache.Recycle(page);
         }
-        cache.OldPages.Clear();
+        pages.RemoveRange(kept, pages.Count - kept);
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
         _videoWriter?.Dispose();
+        VideoPipelines.Dispose();
         _writer.Dispose();
     }
 
@@ -265,7 +308,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     {
         try
         {
-            _videoWriter ??= new(_device, _writer);
+            _videoWriter ??= new(_device, _writer, VideoPipelines.GetExact(0));
             _videoWriter.Prepare(frame.Video.Format, frameNumber);
             var writtenLevels = texture.Revision == frame.Revision ? texture.WrittenLevels : 0;
             if (!frame.HasTextures && writtenLevels < levels)

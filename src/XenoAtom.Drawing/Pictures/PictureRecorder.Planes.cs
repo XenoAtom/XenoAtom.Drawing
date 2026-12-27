@@ -19,7 +19,7 @@ public sealed partial class PictureRecorder
     /// <remarks>
     /// <para>
     /// Only <see cref="Plane(in Matrix4x4F64)"/> calls recorded directly inside this space (including inside its clips) are planes of the space.
-    /// Everything else — shapes, text, images, <see cref="Layer(in LayerOptions)"/>, <see cref="Draw(Picture)"/>, and a nested <see cref="Space"/> —
+    /// Everything else — shapes, text, images, <see cref="Layer(in LayerOptions)"/>, <see cref="Draw(Picture)"/>, and a nested <see cref="Space()"/> —
     /// is flattened into an implicit flat plane at <c>z = 0</c>.
     /// </para>
     /// <para>
@@ -28,7 +28,13 @@ public sealed partial class PictureRecorder
     /// </para>
     /// </remarks>
     /// <returns>What ends the space when it is disposed.</returns>
-    public RecordingScope Space()
+    public RecordingScope Space() => Space(Matrix3x2F64.Identity);
+
+    /// <summary>Starts a 3D space with a space of its own: its child planes are sorted by depth, cut where they cross, and moved by a matrix.</summary>
+    /// <inheritdoc cref="Space()" path="/remarks" />
+    /// <param name="transform">The matrix from the space to the one of the picture. With one that is not finite, nothing of the space is drawn.</param>
+    /// <returns>What ends the space when it is disposed.</returns>
+    public RecordingScope Space(in Matrix3x2F64 transform)
     {
         var data = GetDataCounts();
         var style = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, _effects, default);
@@ -44,7 +50,7 @@ public sealed partial class PictureRecorder
             Layer = _layer,
             Opacity = 1,
             Style = style,
-            Transform = Matrix3x2F64.Identity,
+            Transform = transform,
             Command = _commands.Count,
             FirstClip = _firstClip,
             Clip = _clip,
@@ -201,18 +207,19 @@ public sealed partial class PictureRecorder
         var clips = _clips.AsSpan()[firstClip..];
         var children = _openSpaceChildren.AsSpan()[openSpace.FirstChild..];
 
-        var hasContent = children.Length > 0 && !spaceOuter.IsEmpty && TryAddGlyphBounds(spaceBounds, spaceOuter);
+        var hasContent = children.Length > 0 && !spaceOuter.IsEmpty && open.Transform.IsFinite
+            && TryAddGlyphBounds(open.Transform.TransformBounds(spaceBounds), open.Transform.TransformBounds(spaceOuter));
         if (hasContent)
         {
             // A space isolates its children's blend modes and backdrops (each child plane is its own stacking context).
             var outerEffects = PictureEffects.HasPlanes | (spaceEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
             _effects |= outerEffects;
-            _clipReach = ClipReach.Union(_clipReach, clipReach);
+            _clipReach = ClipReach.Union(_clipReach, clipReach.Transform(open.Transform));
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, outerEffects, default);
             var layerIndex = _layers.Add(spaceOuter, commands, clips, clipReach, layerStyle);
             var recordedSpaceIndex = _layers.AddSpace(layerIndex, children);
             _commands.UnsafeSetCount(open.Command);
-            _commands.Add(new(PictureCommandKind.Space, FillRule.NonZero, recordedSpaceIndex, 0, 0, _clip, default(Color)));
+            _commands.Add(new(PictureCommandKind.Space, FillRule.NonZero, recordedSpaceIndex, 0, AddTransform(open.Transform), _clip, default(Color)));
             _depth = Math.Max(_depth, 1);
         }
         else

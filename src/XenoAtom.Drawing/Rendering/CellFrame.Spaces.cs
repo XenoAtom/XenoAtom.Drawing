@@ -41,7 +41,7 @@ internal sealed partial class CellFrame
         }
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
-        var cached = _shared.Spaces.GetOrAdd(content, command, transform, fullTarget, PlaneMath.DefaultMaxSide, _options.IsPlaneMirrored);
+        var cached = _shared.Spaces.GetOrAdd(content, command, transform, fullTarget, PlaneMath.DefaultMaxSide, _options.IsMirrored);
         if (cached.GroupCount == 0)
         {
             if (cached.WasSplitLimited)
@@ -204,7 +204,7 @@ internal sealed partial class CellFrame
         int outerClip)
     {
         // Budget counts the whole component on the full target, never Area.
-        if (!TryTakePixels(group.ComponentPixels))
+        if (!TryTakePixels(group.ComponentPixels, morePixels: 0))
         {
             return;
         }

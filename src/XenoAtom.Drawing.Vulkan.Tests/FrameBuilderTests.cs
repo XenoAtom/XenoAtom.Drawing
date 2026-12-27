@@ -70,6 +70,30 @@ public sealed class FrameBuilderTests
         Assert.AreEqual(0, builder.Draws.Count);
     }
 
+    /// <summary>
+    /// The pixels of all layers have a limit of 64 times the target. A table of 8 x 8 counts like any other step, and the content of its layer has some more pixels
+    /// than the target. One of 32 x 32 reads 16 times as much, and counts so.
+    /// </summary>
+    [TestMethod]
+    [DataRow(8, 31)]
+    [DataRow(32, 3)]
+    public void LargeTables_TakeMoreOfTheLimit(int length, int count)
+    {
+        var filter = new ConvolutionFilter(length, length, [.. Enumerable.Repeat(1.0, length * length)]);
+        var builder = new FrameBuilder(new TileCache(new()));
+        foreach (var isTooMuch in (bool[])[false, true])
+        {
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < count + (isTooMuch ? 1 : 0); i++)
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+                recorder.FillRect(new(0, 0, 1024, 1024), Colors.White);
+            }
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 1024, 1024), hasDepth: false);
+            Assert.AreEqual(new RenderResult { OmittedBy = isTooMuch ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None }, builder.GetResult());
+        }
+    }
+
     [TestMethod]
     public void TinyFlatMatrix_HasNoFormula()
     {
@@ -987,7 +1011,7 @@ public sealed class FrameBuilderTests
         var (builder, otherBuilder) = (new FrameBuilder(cache), new FrameBuilder(otherCache));
         for (var seed = 0; seed < 50; seed++)
         {
-            new RandomScene(seed, new(s_view.Width, s_view.Height), 40, RandomSceneParts.All & ~RandomSceneParts.Images).Record(recorder);
+            new RandomScene(seed, new(s_view.Width, s_view.Height), 40, RandomSceneParts.All & ~RandomSceneParts.AnyImages).Record(recorder);
             var picture = recorder.Finish();
             var deep = picture;
             for (var i = 0; i < levels; i++)

@@ -30,11 +30,14 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     public int MaxHelpers
     {
         get => Rows.MaxHelpers;
-        set => Rows.MaxHelpers = _blurRows.MaxHelpers = value;
+        set => Rows.MaxHelpers = _blurRows.MaxHelpers = Reducer.MaxHelpers = value;
     }
 
     /// <summary>Gets what draws the cells.</summary>
     public CellRows Rows { get; } = new(costPerHelper);
+
+    /// <summary>Gets the workers that make the smaller levels of large bitmaps.</summary>
+    public ImageReducer Reducer { get; } = new(costPerHelper);
 
     /// <summary>Gets the images whose pixels can change.</summary>
     public LiveImages Images { get; } = new();
@@ -103,22 +106,27 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>Draws the passes of a filter.</summary>
     /// <param name="plan">The passes.</param>
     /// <param name="content">The content, which goes back to <see cref="Surfaces"/>, or null if the passes read none.</param>
+    /// <param name="pictures">What each <see cref="FilterStepKind.Picture"/> has drawn, which goes back too, or null if nobody can see something of it.</param>
     /// <returns>The result, or null if there was no place for one of the pictures.</returns>
-    public LightSurface? TryDraw(FilterPlan plan, LightSurface? content)
+    public LightSurface? TryDraw(FilterPlan plan, LightSurface? content, ReadOnlySpan<LightSurface?> pictures)
     {
         var passes = plan.Passes;
         _pictures.Clear();
         _pictures.Add(content);
+        var picture = 0;
+        for (var i = 1; i < passes.Length; i++)
+        {
+            _pictures.Add(passes[i].Step.Kind == FilterStepKind.Picture ? pictures[picture++] : null);
+        }
         for (var i = 1; i < passes.Length; i++)
         {
             ref readonly var pass = ref passes[i];
-            if (pass.Step.Pixels.IsEmpty)
+            if (pass.Step.Pixels.IsEmpty || pass.Step.Kind == FilterStepKind.Picture)
             {
-                _pictures.Add(null);
                 continue;
             }
             var target = Surfaces.TryRent(pass.Step.Pixels);
-            _pictures.Add(target);
+            _pictures[i] = target;
             if (target is null)
             {
                 ReturnPictures();

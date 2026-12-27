@@ -73,7 +73,7 @@ public sealed class InstanceRunsTests
         {
             var builder = new FrameBuilder(new(new()));
             var recorder = new PictureRecorder();
-            new RandomScene(seed, new(view.Width, view.Height), 30, RandomSceneParts.All & ~RandomSceneParts.Images).Record(recorder);
+            new RandomScene(seed, new(view.Width, view.Height), 30, RandomSceneParts.All & ~RandomSceneParts.AnyImages).Record(recorder);
             for (var i = isAgain ? 0 : 1; i < 2; i++)
             {
                 builder.Build(recorder.Content, Matrix3x2F64.Identity, view, hasDepth: true);

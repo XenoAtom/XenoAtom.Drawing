@@ -214,6 +214,22 @@ public sealed class GeometryPath
         return fillRule == FillRule.EvenOdd ? (winding & 1) != 0 : winding != 0;
     }
 
+    /// <summary>Returns whether a point is inside of the path, filled with <see cref="FillRule.NonZero"/>, or on its outline.</summary>
+    /// <inheritdoc cref="Touches(PointF64, FillRule)" path="/remarks" />
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    public bool Touches(PointF64 point) => Touches(point, FillRule.NonZero);
+
+    /// <summary>Returns whether a point is inside of the filled path or on its outline. This is <c>isPointInPath</c> of a canvas.</summary>
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    /// <param name="fillRule">What is inside where contours cross or contain each other.</param>
+    /// <remarks>
+    /// All edges belong to the path, also the line that closes an open contour. A computed point is rarely exactly on an edge, so one also counts if it is
+    /// closer to the outline than a millionth of the longer side of the <see cref="Bounds"/>. If the points of the path are farther apart than
+    /// <see cref="double.MaxValue"/>, only its inside counts. With <see cref="Contains(PointF64, FillRule)"/>, a point is never in two shapes side by side.
+    /// </remarks>
+    public bool Touches(PointF64 point, FillRule fillRule)
+        => Contains(point, fillRule) || (IsFinite && !IsEmpty && PathDistance.IsOnOutline(_verbs, _points, Bounds, _controlBounds, point, 1e-6));
+
     /// <summary>Returns whether a point is on the line of a stroke, with its joins, its caps and its dashes.</summary>
     /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
     /// <param name="stroke">What the line looks like. To find a thin line near a pointer, use a wider one, without dashes.</param>
@@ -228,9 +244,40 @@ public sealed class GeometryPath
             return false;
         }
         var counter = new WindingCounter(point);
-        PathStroker.Stroke(this, stroke, Matrix3x2F64.Identity, Math.Max(stroke.Width / 4096, double.Epsilon), new RectF64(point, point), ref counter);
+        StrokeAt(point, stroke, ref counter);
         return counter.Winding != 0;
     }
+
+    /// <summary>Returns whether a point is on the line of a stroke or on the edge of this line. This is <c>isPointInStroke</c> of a canvas.</summary>
+    /// <param name="point">The point, in the space of the path. To test a pixel, transform it with the inverse of the matrix that draws the path.</param>
+    /// <param name="stroke">What the line looks like.</param>
+    /// <remarks>
+    /// As <see cref="StrokeContains"/>, but all edges of the line belong to it. A point also counts if it is closer to an edge than a thousandth of the width.
+    /// </remarks>
+    public bool StrokeTouches(PointF64 point, in Stroke stroke)
+    {
+        if (!point.IsFinite || !(stroke.Width > 0 && double.IsFinite(stroke.Width)))
+        {
+            return false;
+        }
+        var distance = stroke.Width / 1000;
+        var finder = new TouchFinder(point, distance);
+        // The chord of a round cap can be inside the circle by the tolerance of the stroker.
+        var tolerance = stroke.Width / (stroke.Cap == LineCap.Round || stroke.Join == LineJoin.Round ? 32768 : 4096);
+        var complete = PathStroker.Stroke(_verbs, _points, stroke, Matrix3x2F64.Identity, Math.Max(tolerance, double.Epsilon),
+            new RectF64(point, point).Inflate(distance), ref finder);
+        if (!complete)
+        {
+            // The wider view or finer round caps can put a contour over the dash limit. A solid line fills gaps and can lose caps.
+            // Test the outline of StrokeContains again with the same view and tolerance it uses.
+            finder = new(point, distance);
+            StrokeAt(point, stroke, ref finder);
+        }
+        return finder.HasTouched;
+    }
+
+    private void StrokeAt<TSink>(PointF64 point, in Stroke stroke, ref TSink sink) where TSink : ILineSink
+        => PathStroker.Stroke(this, stroke, Matrix3x2F64.Identity, Math.Max(stroke.Width / 4096, double.Epsilon), new RectF64(point, point), ref sink);
 
     /// <summary>Makes a path with transformed points.</summary>
     /// <param name="transform">What to do with the points.</param>

@@ -25,13 +25,25 @@ public readonly record struct Vector3D(double X, double Y, double Z)
 /// <c>feDiffuseLighting</c> and <c>feSpecularLighting</c>, after sections 9.10 and 9.19 of Filter Effects Level 1. The alpha of the pixels is the height of a
 /// surface.
 /// </summary>
-/// <param name="Position">Where the light is. For a distant one, the direction to it.</param>
+/// <param name="Position">Where the light is, in the units of the filter. For a distant one, the direction to it.</param>
 /// <param name="IsDistant">Whether it is <c>feDistantLight</c>.</param>
 /// <param name="Target">Where the axis of a <c>feSpotLight</c> points to.</param>
 /// <param name="Exponent">How fast the light of a <c>feSpotLight</c> gets weaker beside its axis.</param>
 /// <param name="ConeDegrees">The largest angle beside the axis that has light.</param>
 public sealed record LightReference(Vector3D Position, bool IsDistant = false, Vector3D? Target = null, double Exponent = 1, double? ConeDegrees = null)
 {
+    /// <summary>Gets how many pixels a unit of the filter has.</summary>
+    public SizeF64 PixelsPerUnit { get; init; } = new(1, 1);
+
+    /// <summary>Gets the place of the origin of the filter, in pixels.</summary>
+    public PointF64 Origin { get; init; }
+
+    /// <summary>
+    /// Gets how much larger than at the edge of a cone the cosine is where the light has all its strength. The specification has a hard edge, and browsers a soft one
+    /// of 0.016.
+    /// </summary>
+    public double EdgeOfCone { get; init; }
+
     /// <summary>Creates a <c>feDistantLight</c>.</summary>
     public static LightReference CreateDistant(double azimuthDegrees, double elevationDegrees)
     {
@@ -50,7 +62,7 @@ public sealed record LightReference(Vector3D Position, bool IsDistant = false, V
     public Vector4D ApplyDiffuse(FilterPixels source, int x, int y, Rect32 area, Vector4D color, double surfaceScale, double strength)
     {
         var (direction, share) = GetLight(x, y, surfaceScale * source[x, y].W);
-        var light = strength * Math.Max(Vector3D.Dot(GetNormal(source, x, y, area, surfaceScale), direction), 0) * share;
+        var light = strength * Math.Max(Vector3D.Dot(GetNormal(source, x, y, area, surfaceScale, PixelsPerUnit), direction), 0) * share;
         return new(color.X * light, color.Y * light, color.Z * light, 1);
     }
 
@@ -67,15 +79,17 @@ public sealed record LightReference(Vector3D Position, bool IsDistant = false, V
     {
         var (direction, share) = GetLight(x, y, surfaceScale * source[x, y].W);
         var half = (direction + new Vector3D(0, 0, 1)).Normalize();
-        var light = strength * Math.Pow(Math.Max(Vector3D.Dot(GetNormal(source, x, y, area, surfaceScale), half), 0), exponent) * share;
+        var light = strength * Math.Pow(Math.Max(Vector3D.Dot(GetNormal(source, x, y, area, surfaceScale, PixelsPerUnit), half), 0), exponent) * share;
         return new(color.X * light, color.Y * light, color.Z * light, Math.Max(color.X, Math.Max(color.Y, color.Z)) * light);
     }
 
     /// <summary>Gets the direction in which the surface points at a pixel.</summary>
-    public static Vector3D GetNormal(FilterPixels source, int x, int y, Rect32 area, double surfaceScale)
+    public static Vector3D GetNormal(FilterPixels source, int x, int y, Rect32 area, double surfaceScale) => GetNormal(source, x, y, area, surfaceScale, new(1, 1));
+
+    private static Vector3D GetNormal(FilterPixels source, int x, int y, Rect32 area, double surfaceScale, SizeF64 pixelsPerUnit)
     {
         var (slopeX, slopeY) = GetSlope(source, x, y, area);
-        return new Vector3D(-surfaceScale * slopeX, -surfaceScale * slopeY, 1).Normalize();
+        return new Vector3D(-surfaceScale * slopeX * pixelsPerUnit.Width, -surfaceScale * slopeY * pixelsPerUnit.Height, 1).Normalize();
     }
 
     /// <summary>
@@ -107,12 +121,13 @@ public sealed record LightReference(Vector3D Position, bool IsDistant = false, V
         {
             return (Position, 1);
         }
-        var direction = (Position - new Vector3D(x + 0.5, y + 0.5, height)).Normalize();
+        var direction = (Position - new Vector3D((x + 0.5 - Origin.X) / PixelsPerUnit.Width, (y + 0.5 - Origin.Y) / PixelsPerUnit.Height, height)).Normalize();
         if (Target is not { } target)
         {
             return (direction, 1);
         }
         var share = -Vector3D.Dot(direction, (target - Position).Normalize());
-        return (direction, share <= 0 || (ConeDegrees is { } cone && share < Math.Cos(Math.Abs(cone) * Math.PI / 180)) ? 0 : Math.Pow(share, Exponent));
+        var insideOfCone = ConeDegrees is { } cone ? share - Math.Cos(Math.Abs(cone) * Math.PI / 180) : 1;
+        return (direction, share <= 0 || insideOfCone < 0 ? 0 : Math.Pow(share, Exponent) * (insideOfCone < EdgeOfCone ? insideOfCone / EdgeOfCone : 1));
     }
 }

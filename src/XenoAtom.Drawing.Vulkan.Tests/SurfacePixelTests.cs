@@ -15,6 +15,7 @@ public sealed class SurfacePixelTests
     private const BitmapFormat Bgra = BitmapFormat.Bgra8Srgb;
     private const BitmapAlpha Straight = BitmapAlpha.Straight;
     private const BitmapAlpha Opaque = BitmapAlpha.Opaque;
+    private const BitmapAlpha Product = BitmapAlpha.PremultipliedEncoded;
 
     [TestMethod]
     [DataRow(false)]
@@ -26,21 +27,21 @@ public sealed class SurfacePixelTests
         var random = new Random(0);
         foreach (var format in new[] { Rgba, Bgra })
         {
-            foreach (var alpha in new[] { Straight, Opaque })
+            foreach (var alpha in new[] { Straight, Opaque, Product })
             {
                 var width = s_area.Width * 4;
                 var source = new byte[(width + 3) * s_area.Height];
                 random.NextBytes(source);
                 surface.Write(s_area, source, width + 3, format, alpha);
                 var stored = new Bitmap(s_area.Size, format, alpha, source, width + 3).ConvertTo(Rgba, BitmapAlpha.PremultipliedLinear);
-                foreach (var output in new[] { Rgba, Bgra })
+                foreach (var (output, resultAlpha) in new[] { (Rgba, Straight), (Bgra, Straight), (Rgba, Product), (Bgra, Product) })
                 {
-                    using var read = surface.BeginRead(s_area, output, Straight);
+                    using var read = surface.BeginRead(s_area, output, resultAlpha);
                     var result = new byte[(width + 7) * s_area.Height];
                     result.AsSpan().Fill(123);
                     read.CopyTo(result, width + 7);
                     Assert.IsTrue(read.IsCompleted);
-                    var expected = stored.ConvertTo(output, Straight);
+                    var expected = stored.ConvertTo(output, resultAlpha);
                     for (var y = 0; y < s_area.Height; y++)
                     {
                         var row = result.AsSpan(y * (width + 7), width + 7);
@@ -295,6 +296,8 @@ public sealed class SurfacePixelTests
         Assert.ThrowsExactly<ArgumentException>(() => surface.Write(s_area, bytes.AsSpan(1), Rgba, Straight));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.Write(s_area, bytes, 2, Rgba, Straight));
         Assert.ThrowsExactly<NotSupportedException>(() => surface.BeginRead(s_area, BitmapFormat.Gray8Srgb, Opaque));
+        Assert.ThrowsExactly<NotSupportedException>(() => surface.BeginRead(s_area, Rgba, BitmapAlpha.PremultipliedLinear));
+        Assert.ThrowsExactly<NotSupportedException>(() => surface.Write(s_area, bytes, Rgba, BitmapAlpha.PremultipliedLinear));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.BeginRead(s_area, Rgba, (BitmapAlpha)99));
         using var read = surface.BeginRead(s_area, Rgba, Straight);
         Assert.ThrowsExactly<ArgumentException>(() => read.CopyTo(bytes.AsSpan(1)));
@@ -413,7 +416,7 @@ public sealed class SurfacePixelTests
         // Check the argument without having to make a texture of four gigabytes.
         var size = new Size32(32768, 32768);
         var exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
-            SurfaceTransfer.Create(size, new(Point32.Zero, size), Rgba, Straight, false));
+            SurfaceTransfer.Create(size, new(Point32.Zero, size), Rgba, Straight, BitmapAlpha.PremultipliedLinear));
         Assert.AreEqual("area", exception.ParamName);
     }
 
@@ -444,18 +447,20 @@ public sealed class SurfacePixelTests
     }
 
     [TestMethod]
-    [DataRow(false)]
-    [DataRow(true)]
-    public void AFrameWithAWriteADrawAndARead_AllocatesNothingAfterWarmup(bool gpu)
+    [DataRow(false, BlendSpace.Linear)]
+    [DataRow(true, BlendSpace.Linear)]
+    [DataRow(false, BlendSpace.EncodedSrgb)]
+    [DataRow(true, BlendSpace.EncodedSrgb)]
+    public void AFrameWithAWriteADrawAndARead_AllocatesNothingAfterWarmup(bool gpu, BlendSpace space)
     {
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
-        using var surface = Make(renderer);
+        using var surface = Make(renderer, space: space);
         var bytes = new byte[s_area.Width * s_area.Height * 4];
         var part = new PictureRecorder();
         part.FillRect(s_area, Colors.Blue.WithAlpha(0.5));
         var page = new PictureRecorder();
         page.DrawImage(surface.View, s_all);
-        using var window = Make(renderer);
+        using var window = Make(renderer, space: space);
         for (var i = 0; i < 16; i++) Draw();
         var before = GC.GetAllocatedBytesForCurrentThread();
         for (var i = 0; i < 32; i++) Draw();
@@ -471,9 +476,9 @@ public sealed class SurfacePixelTests
         }
     }
 
-    private static DrawingSurface Make(VulkanRenderer? renderer, bool opaque = false)
+    private static DrawingSurface Make(VulkanRenderer? renderer, bool opaque = false, BlendSpace space = BlendSpace.Linear)
     {
-        var options = new SurfaceOptions { IsOpaque = opaque };
+        var options = new SurfaceOptions { IsOpaque = opaque, BlendSpace = space };
         return renderer is null ? new BitmapRenderer().CreateSurface(s_size, options) : renderer.CreateSurface(s_size, options);
     }
 }

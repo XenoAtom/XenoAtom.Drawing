@@ -269,8 +269,9 @@ internal sealed class PreparedPlaneTable
 internal sealed partial class FrameBuilder
 {
     private PicturePaths? _planePaths;
+
+    // Moves the pixels of the page, without its way, to the ones of the target for which the planes were prepared. Only a filter has other pixels.
     private Matrix3x2F64 _planeToTarget = Matrix3x2F64.Identity;
-    private bool _hasPlaneToTarget;
 
     /// <summary>The plane pages prepared by the renderer before building this frame, or null when the picture has no planes.</summary>
     public PreparedPlaneTable? PreparedPlanes;
@@ -285,8 +286,11 @@ internal sealed partial class FrameBuilder
     {
         _planePaths?.RemoveFrom(0);
         _planeToTarget = Matrix3x2F64.Identity;
-        _hasPlaneToTarget = false;
     }
+
+    // For the content of a step, and for a picture that it draws.
+    private Matrix3x2F64 GetPlaneToTarget(int halvingsX, int halvingsY, in Matrix3x2F64 turn)
+        => Matrix3x2F64.CreateScale(Math.ScaleB(1, halvingsX), Math.ScaleB(1, halvingsY)) * turn * _planeToTarget;
 
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -295,12 +299,14 @@ internal sealed partial class FrameBuilder
         ref readonly var plane = ref content.GetPlane(command);
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combinedPass = plane.Transform * (Matrix4x4F64)transform;
-        var isMirrored = _hasPlaneToTarget && (_planeToTarget.M11 * _planeToTarget.M22 - _planeToTarget.M12 * _planeToTarget.M21) < 0;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn).
+        // A filter can turn mirrored pixels back at its end. In these, the front of a plane looks like its back.
+        var isMirrored = _planeToTarget.Determinant < 0;
+
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2D, out var isFlatBackFacing))
         {
-            if (plane.Options.IsBackHidden && (isFlatBackFacing ^ isMirrored))
+            if (plane.Options.IsBackHidden && isFlatBackFacing != isMirrored)
             {
                 return;
             }
@@ -326,16 +332,17 @@ internal sealed partial class FrameBuilder
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
 
         // Lookup maps from the current pass back to the root target matrix used during preparation (cancelling any halving or FilterPlan turn).
+        // Halvings make each error larger, so that way back has no rounded numbers.
         var passMatrix = GetMatrixInTarget(transform);
-        var lookupMatrix = _hasPlaneToTarget ? passMatrix * _planeToTarget : passMatrix;
+        var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : GetExactMatrixInTarget(transform) * _planeToTarget;
 
         if (!PreparedPlanes.Planes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
-            // Only treat a missing lookup as a fault if the plane is actually visible and not omitted by preparation limits.
-            if (PreparedPlanes.OmittedBy == RenderLimitKinds.None
-                && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, passTarget, targetVerts, out var checkCount, out var checkBack)
-                && !(plane.Options.IsBackHidden && (checkBack ^ isMirrored))
-                && !IsOutside(PlaneMath.ComputePolygonBounds(targetVerts[..checkCount]), clip))
+            // Only a plane that reaches into what is visible is a fault, if no limit left it out. A page with turned or larger pixels than the target also has some
+            // beside that, and planes in them have no page. So only the pictures of the tests can show a fault there.
+            if (PreparedPlanes.OmittedBy == RenderLimitKinds.None && _planeToTarget.IsIdentity
+                && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, _clips[clip].Rect.Inflate(-1), targetVerts, out _, out var checkBack)
+                && !(plane.Options.IsBackHidden && checkBack))
             {
                 PreparedPlanes.MissedPlanes++;
                 Debug.Fail("Prepared plane lookup failed for a visible plane.");
@@ -355,7 +362,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        if (plane.Options.IsBackHidden && (isBackFacing ^ isMirrored))
+        if (plane.Options.IsBackHidden && isBackFacing != isMirrored)
         {
             return;
         }

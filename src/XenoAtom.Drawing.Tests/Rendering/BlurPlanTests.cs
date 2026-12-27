@@ -16,7 +16,7 @@ public sealed class BlurPlanTests
     // Filter.glsl adds this to each place between two pixels. A GPU rounds it away, but a driver on the CPU can mix with all bits.
     private const double AddedPlace = 1 / 1024.0;
 
-    private static readonly FilterLimits s_limits = new(new(1920, 1080), 2 * 1920 * 1080, 4096);
+    private static readonly FilterLimits s_limits = new(new Size32(1920, 1080), 2 * 1920 * 1080, 4096);
 
     [TestMethod]
     public void Taps_HaveTheVarianceOfTheBlur()
@@ -251,7 +251,7 @@ public sealed class BlurPlanTests
             steps.Clear();
             steps.Add(default);
             var limits = new FilterLimits(target, Math.Max(2L * target.Width * target.Height, 1 << 20), 16384);
-            var isVisible = BlurPlan.TryAddSteps(content, i % 2 == 0 ? PictureEffects.HasBackdrop : PictureEffects.None, visible, ellipse, limits, ref steps);
+            var isVisible = BlurPlan.TryAddSteps(content, default, Matrix3x2F64.Identity, i % 2 == 0 ? PictureEffects.HasBackdrop : PictureEffects.None, visible, ellipse, limits, ref steps);
             Assert.AreEqual(isVisible, steps.Count > 1);
             Assert.IsLessThan(30, steps.Count);
             for (var j = 1; j < steps.Count; j++)
@@ -283,8 +283,8 @@ public sealed class BlurPlanTests
             var visible = new Rect32(left, top, left + 1 + random.NextInt(target.Width - left), top + 1 + random.NextInt(target.Height - top));
             steps.Clear();
             part.Clear();
-            Assert.IsTrue(BlurPlan.TryAddSteps(content, PictureEffects.None, new(0, 0, target.Width, target.Height), ellipse, limits, ref steps));
-            if (!BlurPlan.TryAddSteps(content, PictureEffects.None, visible, ellipse, limits, ref part))
+            Assert.IsTrue(BlurPlan.TryAddSteps(content, default, Matrix3x2F64.Identity, PictureEffects.None, new(0, 0, target.Width, target.Height), ellipse, limits, ref steps));
+            if (!BlurPlan.TryAddSteps(content, default, Matrix3x2F64.Identity, PictureEffects.None, visible, ellipse, limits, ref part))
             {
                 continue; // Nothing of the content reaches this part
             }
@@ -297,6 +297,26 @@ public sealed class BlurPlanTests
             }
         }
         Assert.IsGreaterThan(4000, count);
+    }
+
+    /// <summary>A turned clip also gives a color to pixels beside it. The ones of a smaller content are larger, and so is the room for them.</summary>
+    [TestMethod]
+    public void TheRoomForClips_IsInPixelsOfTheContent()
+    {
+        var (steps, random, count) = (new UnsafeList<FilterStep>(), new RandomNumbers(11), 0);
+        for (var i = 0; i < 2000; i++)
+        {
+            var bounds = RectF64.FromPoints(new(random.Next(-3000, 0), random.Next(-3000, 0)), new(random.Next(10, 3000), random.Next(10, 3000)));
+            var matrix = Matrix3x2F64.CreateRotation(random.Next(-3, 3)) * Matrix3x2F64.CreateScale(random.Next(0.3, 3), random.Next(0.3, 3));
+            steps.Clear();
+            Assert.IsTrue(BlurPlan.TryAddSteps(bounds, ClipReach.OfClip, matrix, PictureEffects.None, new(-20_000, -20_000, 20_000, 20_000),
+                new(Math.Exp(random.Next(2, 8)), Math.Exp(random.Next(2, 8)), 0), new(new Size32(300, 300), 1 << 14, 1 << 16), ref steps));
+            var content = steps[steps.Count - 1];
+            count += content.HalvingsX > 1 && content.HalvingsY > 1 ? 1 : 0;
+            var toContent = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -content.HalvingsX), Math.ScaleB(1, -content.HalvingsY));
+            Assert.AreEqual(ClipReach.OfClip.GetPixels(bounds, toContent).RoundOut(), content.Pixels, $"{i}: {content.HalvingsX}, {content.HalvingsY}");
+        }
+        Assert.IsGreaterThan(500, count);
     }
 
     [TestMethod]
@@ -326,7 +346,7 @@ public sealed class BlurPlanTests
             // Also if the content is drawn smaller.
             steps.Clear();
             var view = new Rect32(300, 300, 301, 301);
-            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, view, new(deviation, deviation), new(new(600, 600), 1 << 14, 4096), ref steps))
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), default, Matrix3x2F64.Identity, PictureEffects.None, view, new(deviation, deviation), new(new Size32(600, 600), 1 << 14, 4096), ref steps))
             {
                 var content = steps[steps.Count - 1];
                 Assert.IsLessThanOrEqualTo(reach, 300 - (content.Pixels.Left << content.HalvingsX));
@@ -359,7 +379,7 @@ public sealed class BlurPlanTests
 
             // Also if the content is drawn smaller.
             steps.Clear();
-            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, visible, ellipse, new(new(600, 600), 1 << 14, 4096), ref steps))
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), default, Matrix3x2F64.Identity, PictureEffects.None, visible, ellipse, new(new Size32(600, 600), 1 << 14, 4096), ref steps))
             {
                 Check(steps[steps.Count - 1]);
             }
@@ -401,7 +421,7 @@ public sealed class BlurPlanTests
         {
             BlurPlan.AddStepsOfBackdrop(visible, ellipse, content, ref steps);
         }
-        else if (!BlurPlan.TryAddSteps(content, PictureEffects.None, visible, ellipse, s_limits, ref steps))
+        else if (!BlurPlan.TryAddSteps(content, default, Matrix3x2F64.Identity, PictureEffects.None, visible, ellipse, s_limits, ref steps))
         {
             return result;
         }

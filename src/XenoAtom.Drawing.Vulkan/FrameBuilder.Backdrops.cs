@@ -50,7 +50,8 @@ internal sealed partial class FrameBuilder
         var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), _clips[clip].Rect);
         if (!bounds.IsEmpty)
         {
-            AddBackdropWithGraph(content, command, _below, bounds.RoundOut(), clip);
+            var below = _below; // A picture that a step draws can have layers with backdrops
+            AddBackdropWithGraph(content, command, below, bounds.RoundOut(), clip);
         }
     }
 
@@ -81,7 +82,7 @@ internal sealed partial class FrameBuilder
     private LayerBelow GetBelow(in Matrix3x2F64 transform)
     {
         var count = _openLayers.Count;
-        var below = new LayerBelow { Level = Layers.Level, Way = _way, View = _view, Drawn = _cut, Matrix = GetMatrixInTarget(transform), FirstOpen = count, EndOpen = count };
+        var below = new LayerBelow { Level = Layers.Level, Way = _way, View = _view, Drawn = _cut, Matrix = GetMatrixInTarget(transform), PlaneToTarget = _planeToTarget, FirstOpen = count, EndOpen = count };
         while (below.FirstOpen > 0 && _openLayers.UnsafeGetRefAt(below.FirstOpen - 1) is var open && open.Level == below.Level)
         {
             (below.Level, below.Way, below.View, below.Drawn, below.FirstOpen) = (open.Level - 1, open.WayBelow, open.ViewBelow, open.DrawnBelow, below.FirstOpen - 1);
@@ -282,13 +283,16 @@ internal sealed partial class FrameBuilder
 
         /// <summary>How far its pixels are moved in its page, and how many of them can be visible.</summary>
         public Size32 Way;
-        public Size32 View;
+        public FilterView View;
 
         /// <summary>The pixels in its page that belong to it.</summary>
         public Rect32 Drawn;
 
         /// <summary>Moves the layer to these pixels, without the way in the page.</summary>
         public Matrix3x2F64 Matrix;
+
+        /// <summary>Moves these pixels to the ones for which planes were prepared.</summary>
+        public Matrix3x2F64 PlaneToTarget;
 
         /// <summary>How often the columns and the rows of the layer are halved.</summary>
         public (int X, int Y) Halvings;
@@ -313,7 +317,7 @@ internal sealed partial class FrameBuilder
 
         /// <summary>What <see cref="LayerBelow"/> has for what is below it.</summary>
         public Size32 WayBelow;
-        public Size32 ViewBelow;
+        public FilterView ViewBelow;
         public Rect32 DrawnBelow;
 
         /// <summary>Gets whether it has one of some pixels, which are not moved.</summary>

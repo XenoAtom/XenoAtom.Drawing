@@ -54,7 +54,7 @@ internal enum PictureEffects : ushort
     /// </summary>
     IsOpen = 512,
 
-    /// <summary>It has a plane with perspective, also in its layers. Pictures without planes skip all plane setup.</summary>
+    /// <summary>It has a plane with perspective, also in its layers and in the pictures that their filters draw. Pictures without planes skip all plane setup.</summary>
     HasPlanes = 1024,
 
     /// <summary>What a layer does not keep to itself.</summary>

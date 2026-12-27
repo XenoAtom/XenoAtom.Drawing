@@ -29,6 +29,9 @@ recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), Matrix3x2F64.CreateRotation(0.1));
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5 }, Matrix3x2F64.CreateRotation(0.1));
 
+// An icon in the color of the text
+recorder.DrawImage(icon, new RectF64(50, 10, 82, 42), new ImageOptions { TintColor = Colors.Teal });
+
 // With round corners
 using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 320, 240), 12)))
 {
@@ -43,8 +46,10 @@ The image is stretched to the destination, so give both the same proportions.
 | `ImageOptions` | Meaning | Default |
 | :--- | :--- | :--- |
 | `Source` | The part to draw, in pixels of the image. Nothing beside it gets into the picture. Outside of the image, its border goes on | The whole image |
+| `ReadsBesideSource` | Whether the filter may read the pixels around `Source`, as `drawImage` of a canvas does. Several parts that together show one image need it, or there can be lines between them | `false` |
 | `Filter` | How [pixels are mixed](#filters) | `LinearMipmap` |
 | `Opacity` | What the alpha is multiplied with, from 0 to 1 | 1 |
+| `TintColor` | One color for all pixels. Only their alpha stays: an icon in the color of the text beside it | They keep their colors |
 | `NineSliceCenter` | The middle of an image in [nine parts](#nine-parts) | Not split |
 | `NineSlicePixelsPerUnit` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
 
@@ -54,7 +59,8 @@ The image is stretched to the destination, so give both the same proportions.
 | :--- | :--- | :--- |
 | `LinearMipmap` | Everything. The default | [Smaller copies](#smaller-copies) of the image are used, so nothing flickers. If only one direction gets smaller, the other one gets softer too |
 | `Linear` | An image that is a bit smaller and must stay sharp | Below half of the size, pixels are skipped, and fine lines get holes |
-| `Nearest` | Pixel art, and looking at pixels | Pixels are skipped |
+| `Nearest` | Looking at pixels. At a scale such as 2.5, they have different sizes | Pixels are skipped |
+| `Pixelated` | Pixel art, as `image-rendering: pixelated` in CSS. Each axis of the image grows to the nearest whole multiple, then scales with `Linear`, even when turned | Like `LinearMipmap` if neither axis grows to a multiple |
 | `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
 
 An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. This is also the fastest way to draw one. Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
@@ -63,7 +69,7 @@ An image that is drawn with its size on whole pixels of the target keeps every p
 
 Down to 0.71 of its size, an image is read alone. Below that, `LinearMipmap` mixes two of the image, its copy at 1/2, the one at 1/4 and so on: the two around the size whose pixels are 1.4 times as fine as those of the target.
 
-- **They are made for the first draw that reads them,** and need a third more memory. An image that is never drawn below 0.71 of its size has none.
+- **They are made for the first draw that reads them.** All levels together need about a third more memory for most formats. An ordinary image that is never drawn below 0.71 of its size has none.
 - **Text and photos stay sharp.** Very fine and regular lines, such as a fabric or a fence in a photo, can show a weak pattern that is not in the image.
 - **At exactly 1/2, 1/4 and so on,** on whole pixels, only the copy of this size is read. Each pixel is then the mean of the ones that it covers. Without a GPU, this takes about half the time.
 
@@ -81,14 +87,15 @@ small.DrawImage(photo, new RectF64(0, 0, 3000, 3000));
 Bitmap preview = small.ToBitmap(3000, 3000);
 ```
 
-Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. This moves work off the thread of the window, but costs more. For the opaque image above, making the copy took 1.66 s and allocated 732 MB. With 10 bits it took 2.75 s and allocated 1427 MB. The copy has 8 bits. A zoom can still take time when it first needs a sharper level.
+Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. After warm-up, making this 8-bit preview on the same Mac took 54 ms and allocated 204 MB for the opaque image above. With 10 bits in the original it took 157 ms and allocated 373 MB. The first call in a fresh process took 377 ms for the opaque image.
 
 - **At small sizes,** the renderer keeps a small copy of the whole image. It keeps it while you zoom in, so that zooming out needs no new copy.
 - **On a screen from 3840 × 2160 pixels,** the [copy at 1/2](#smaller-copies) is read alone from 0.5 of the size and not from 0.35, because the part would need too much memory. A frame that still needs more than 256 MB gets it.
 - **`Linear` and `Nearest`** also read a smaller copy, if the part that they need would take too much memory. So they skip fewer pixels than with a usual image.
 - **Each part keeps its detail** when the same frame shows other parts of the image. Nearby parts can share a texture.
 - **[Patterns](#patterns-and-images-in-other-shapes) and [nine parts](#nine-parts)** read all of the image. If it is larger than a texture can be, they are drawn from the small copy.
-- **Without a GPU,** the renderer reads the bitmap where it is. Only an image with more than 65,535 pixels in one direction has to be drawn from a smaller copy.
+- **Without a GPU,** the renderer reads the original pixels directly to make the levels a preview needs. This applies when a side exceeds 16,384 pixels or the image with its levels would take more than 256 MB on a GPU. A zoom can still take time when it first needs a sharper level.
+- **At the edge of a very large image,** the last square of a level can have fewer columns or rows. The other squares keep their size. A pattern still repeats at the width and height of the image.
 
 The [`RenderResult`](rendering.md#when-something-is-missing) has `ImageSize` in `ReducedBy` if an image is less sharp because of its size. When the renderer needs a smaller copy but no pixel of it lies entirely in the valid area of a slot, it leaves the slot out and reports `ImageSize` in `OmittedBy`.
 
@@ -125,7 +132,22 @@ recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 
 **A pixel of the image is one unit of the shape, and the image begins at the origin and not at the shape.** `Transform` changes both.
 
-| `ImageTile` | What is outside of the image |
+`Source` takes a part of the image, and only this part repeats. It stays where it is in the image, so `CreateFromRects` with the same rectangle brings it to a place. This is the upper edge of a `border-image` of CSS, whose slices have 30 pixels:
+
+```csharp
+// border: 15px solid; border-image: url(frame.png) 30 repeat;
+var slice = new RectF64(30, 0, 60, 30);
+recorder.FillRect(new RectF64(15, 0, 385, 15), new ImagePattern(frame)
+{
+    Source = slice,
+    TileX = ImageTile.Repeat,
+    Transform = Matrix3x2F64.CreateFromRects(slice, new RectF64(15, 0, 30, 15)),
+});
+```
+
+The edges of a tile go to the nearest edges between pixels. A very small tile still shows the pixel it covers most. A tile of a `Bitmap` has smaller copies of its own. Other sources keep a larger copy if the next one would read across the edge.
+
+| `ImageTile` | What is outside of the image, or of its `Source` |
 | :--- | :--- |
 | `Clamp` | Its border goes on. The default |
 | `Repeat` | The image starts again |
@@ -136,8 +158,10 @@ recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 
 ### What draws nothing
 
-- A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
+- In `DrawImage`, a source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
 - An `Opacity` that is not finite or not above 0, and so for `NineSlicePixelsPerUnit` if there is a `NineSliceCenter`.
+- A `TintColor` without an alpha, or with a number that is not finite.
+- An `ImagePattern` whose `Source` has a `NaN` or misses the image. The source is cut to the image, so one that goes to infinity on all sides shows the whole image.
 - An `ImagePattern` or a call with a matrix that is not finite.
 
 ## Pixels

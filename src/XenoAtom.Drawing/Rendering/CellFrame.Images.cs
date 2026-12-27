@@ -12,6 +12,7 @@ namespace XenoAtom.Drawing;
 internal sealed partial class CellFrame
 {
     private UnsafeList<ImagePyramid> _images = new();
+    private Rect32 _validPixels;
 
     /// <summary>Gets the images that the paints show. <see cref="GpuImage.Texture"/> is the index of one.</summary>
     public ReadOnlySpan<ImagePyramid> Images => _images.AsSpan();
@@ -34,7 +35,7 @@ internal sealed partial class CellFrame
         {
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip));
         }
-        Span<double> numbers = stackalloc double[8];
+        Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
         var drawable = shown.Image?.FallbackBitmap ?? shown.Image;
         if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var part))
         {
@@ -52,17 +53,19 @@ internal sealed partial class CellFrame
             AddImageShape(innerContent, part, transform, clip);
             return true;
         }
-        var (levels, size, colors) = GetLevels(shown.Image!);
-        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, levels.Size);
+        var (levels, size, _) = GetLevels(shown.Image!);
+        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, size);
+        if (levels.Reduction > 0)
+        {
+            // A whole pair elsewhere in the slot cannot stand in for the requested pixels.
+            var source = ImageLevels.GetPixels(size, innerContent.GetImageRects(part.Shape).Source);
+            valid = ImageLevels.GetHalvedPixels(Rect32.Intersect(valid, source), size, levels.Reduction);
+        }
         if (!valid.IsEmpty)
         {
-            var (first, clearCount) = (_paints.Paints.Length, _clearCount);
+            _validPixels = valid;
             AddImageShape(innerContent, part, transform, clip);
-            if (clearCount != _clearCount)
-            {
-                first = 0; // It hides all that was there, so the list began anew
-            }
-            ImagePaints.Cut(_paints.Paints[first..], innerContent, part, new(Point32.Zero, levels.Size, levels.LevelCount, colors, beforeReduction: levels.ImageSize), valid);
+            _validPixels = default;
         }
         else if (levels.Size != levels.ImageSize)
         {
@@ -94,7 +97,11 @@ internal sealed partial class CellFrame
     // An image is a rectangle with a paint.
     private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (transform.IsAxisAligned)
+        if (_isSharp)
+        {
+            AddSharp(content, command, transform, clip);
+        }
+        else if (transform.IsAxisAligned)
         {
             AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
         }
@@ -120,20 +127,38 @@ internal sealed partial class CellFrame
         {
             return _paints.Add(source, transform);
         }
-        var image = GetPlace(pattern.Image, out var index);
-        return AddImagePaints([ImagePaints.Create(pattern, transform, image, _paints.Target)], index);
+        var patternImage = ImagePaints.GetImage(pattern, transform);
+        var image = GetPlace(patternImage, out var index, isPattern: true);
+        return AddImagePaints([ImagePaints.Create(pattern, patternImage, transform, image, _paints.Target)], index);
     }
 
     [SkipLocalsInit]
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        var image = GetPlace(content.GetImage(command), out var index);
-        if (command.Kind == PictureCommandKind.Image)
+        var tint = -1;
+        if (command.HasTint && !_paints.TryAddTint(GetValues(content.GetTint(command)), out tint))
         {
-            return AddImagePaints([ImagePaints.Create(content, command, transform, image, _paints.Target)], index);
+            return -1;
         }
-        Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
+        var image = GetPlace(content.GetImage(command), out var index);
+        Span<GpuPaint> paints = stackalloc GpuPaint[command.Kind == PictureCommandKind.Image ? 1 : PaintTable.PaintsOfParts];
+        if (paints.Length == 1)
+        {
+            paints[0] = ImagePaints.Create(content, command, transform, image, _paints.Target);
+            if (!_validPixels.IsEmpty)
+            {
+                // A narrow valid part can need a larger level. Choose it before making the pixels.
+                ImagePaints.Cut(paints, content, command, image, _validPixels);
+            }
+        }
+        else
+        {
+            ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
+        }
+        if (tint >= 0)
+        {
+            ImagePaints.SetTint(paints, tint);
+        }
         return AddImagePaints(paints, index);
     }
 
@@ -148,7 +173,7 @@ internal sealed partial class CellFrame
                 ref var part = ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
                 part.Texture = (uint)image;
                 var levels = _images[image];
-                levels.Prepare((int)part.Level + (part.NextShare > 0 ? 1 : 0));
+                levels.Prepare(part.FirstLevel, part.NextShare > 0, _shared.Reducer);
                 if (levels.Size != levels.ImageSize && part.EnlargesCopy(levels.Size, levels.ImageSize))
                 {
                     _reducedBy |= RenderLimitKinds.ImageSize;
@@ -160,7 +185,7 @@ internal sealed partial class CellFrame
     }
 
     // Finds the pixels of an image, and puts it into the list of the frame.
-    private ImagePlace GetPlace(ImageSource source, out int index)
+    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false)
     {
         var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source);
         index = _images.Count - 1;
@@ -169,7 +194,8 @@ internal sealed partial class CellFrame
             index++;
             _images.Add(levels);
         }
-        return new(Point32.Zero, levels.Size, levels.LevelCount, colors, beforeReduction: levels.ImageSize);
+        // A pattern stretches even a partial last column or row to keep its period.
+        return new(Point32.Zero, levels.Size, levels.LevelCount, colors, isPattern ? 0 : levels.Reduction, isPattern ? levels.Size : levels.ImageSize, levels.PartialLevels);
     }
 
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.

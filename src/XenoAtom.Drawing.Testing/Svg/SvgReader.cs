@@ -74,7 +74,7 @@ internal sealed partial class SvgReader
     /// <summary>Gets the element to which another one refers. The attribute without a namespace is the newer one, and counts first.</summary>
     public XElement? GetTarget(XElement element)
     {
-        var link = (string?)(element.Attribute("href") ?? element.Attribute(s_link + "href"));
+        var link = GetLink(element);
         return link is null ? null : link.StartsWith('#') ? Find(link[1..]) : element.Name.LocalName == "use" ? throw new SvgNotSupportedException("a link to another file") : null;
     }
 
@@ -203,26 +203,43 @@ internal sealed partial class SvgReader
             => s_shapes.Contains(element.Name.LocalName) || element.Name.LocalName == "text" || (element.Name.LocalName == "use" && GetTarget(element) is { Name.LocalName: not "use" } target && IsShape(target));
     }
 
-    /// <summary>Reads an image that is in the file itself. No other file is read.</summary>
-    private static Bitmap? ReadImage(XElement element, SvgStyle style, SizeF64 viewport, out RectF64 rect, out Matrix3x2F64 transform)
+    /// <summary>Reads what a step <c>feImage</c> draws: an element as <c>use</c> does it, or an image that fills a rectangle.</summary>
+    public SvgNode? ReadStepImage(XElement step, SizeF64 viewport, RectF64 rect)
     {
-        (rect, transform) = (default, Matrix3x2F64.Identity);
-        var link = (string?)(element.Attribute("href") ?? element.Attribute(s_link + "href")) ?? "";
+        var (style, link) = (GetStyle(step), GetLink(step));
+        if (link is null || link.StartsWith('#'))
+        {
+            return GetTarget(step) is { } target ? ReadUse(step, target, style, viewport) : null;
+        }
+        var image = DecodeImage(link);
+        return rect.IsEmpty ? null : new() { Style = style, Viewport = viewport, Image = image, ImageRect = rect, ImageTransform = FitViewBox(step, new(0, 0, image.Width, image.Height), rect) };
+    }
+
+    private static string? GetLink(XElement element) => (string?)(element.Attribute("href") ?? element.Attribute(s_link + "href"));
+
+    // The image has to be in the file itself. No other file is read.
+    private static Bitmap DecodeImage(string link)
+    {
         var start = link.IndexOf(";base64,", StringComparison.Ordinal);
         if (!link.StartsWith("data:", StringComparison.Ordinal) || start < 0)
         {
             throw new SvgNotSupportedException("an image that is not in the file");
         }
-        var data = Convert.FromBase64String(link[(start + 8)..]);
-        Bitmap image;
         try
         {
-            image = Bitmap.Decode(data);
+            return Bitmap.Decode(Convert.FromBase64String(link[(start + 8)..]));
         }
         catch (BitmapDecodeException e) when (e.Error == BitmapDecodeError.UnknownFormat)
         {
             throw new SvgNotSupportedException("a format of images");
         }
+    }
+
+    /// <summary>Reads an element <c>image</c> with its place.</summary>
+    private static Bitmap? ReadImage(XElement element, SvgStyle style, SizeF64 viewport, out RectF64 rect, out Matrix3x2F64 transform)
+    {
+        (rect, transform) = (default, Matrix3x2F64.Identity);
+        var image = DecodeImage(GetLink(element) ?? "");
 
         // One length that is missing follows from the other one
         var (width, height) = (GetLength(element, style, "width", viewport.Width), GetLength(element, style, "height", viewport.Height));

@@ -41,6 +41,25 @@ public sealed class ImageRecordingTests
     }
 
     [TestMethod]
+    public void Images_KeepTheirTint()
+    {
+        // The color comes after the numbers of the place, also after those of nine parts. Light above 1 stays, and an alpha above 1 is 1.
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { TintColor = Color.FromLinear(3, -0.25f, 0.5f, 0.75f), ReadsBesideSource = true });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { TintColor = Color.FromLinear(0, 1, 0, 7), NineSliceCenter = new RectF64(8, 8, 16, 16) });
+        recorder.DrawImage(s_image, s_rect);
+        var content = recorder.Finish().Content;
+        var (first, second, third) = (content.Commands[0], content.Commands[1], content.Commands[2]);
+        Assert.AreEqual((true, true, false), (first.HasTint, second.HasTint, third.HasTint));
+        Assert.AreEqual((true, false, false), (first.ReadsBesideSource, second.ReadsBesideSource, third.ReadsBesideSource));
+        Assert.AreEqual(Color.FromLinear(3, -0.25f, 0.5f, 0.75f), content.GetTint(first));
+        Assert.AreEqual(Color.FromLinear(0, 1, 0, 1), content.GetTint(second));
+        Assert.AreEqual((12, 17, 8), (content.GetNumbersOfImage(first).Length, content.GetNumbersOfImage(second).Length, content.GetNumbersOfImage(third).Length));
+        Assert.AreEqual((new RectF64(0, 0, 64, 32), s_rect), content.GetImageRects(first.Shape));
+        Assert.AreEqual(new RectF64(18, 28, 62, 54), content.GetImageParts(second.Shape).Middle);
+    }
+
+    [TestMethod]
     public void Images_TakeOptionsOrAMatrix()
     {
         // The compiler could take new() and default for both.
@@ -64,12 +83,31 @@ public sealed class ImageRecordingTests
         Assert.AreEqual(1, options.NineSlicePixelsPerUnit);
         Assert.AreEqual(1, options.Opacity);
         Assert.AreEqual(ImageFilter.LinearMipmap, options.Filter);
+        Assert.IsNull(options.TintColor);
+        Assert.IsFalse(options.ReadsBesideSource);
+    }
+
+    [TestMethod]
+    public void EachOption_Counts()
+    {
+        ImageOptions[] all =
+        [
+            default, new() { Source = s_rect }, new() { NineSliceCenter = s_rect }, new() { NineSlicePixelsPerUnit = 2 }, new() { Filter = ImageFilter.Pixelated }, new() { Opacity = 0.5 },
+            new() { TintColor = Colors.Red }, new() { TintColor = Colors.White }, new() { ReadsBesideSource = true },
+        ];
+        for (var i = 0; i < all.Length; i++)
+        {
+            for (var j = 0; j < all.Length; j++)
+            {
+                Assert.AreEqual(i == j, all[i] == all[j], $"{i}, {j}");
+            }
+        }
     }
 
     [TestMethod]
     public void AFilterThatDoesNotExist_IsTheDefault()
     {
-        foreach (var value in new[] { -1, 4, 16, 0x7FFFFFFF, int.MinValue })
+        foreach (var value in new[] { -1, 5, 16, 0x7FFFFFFF, int.MinValue })
         {
             var recorder = new PictureRecorder();
             recorder.DrawImage(s_image, s_rect, new ImageOptions { Filter = (ImageFilter)value });
@@ -98,6 +136,11 @@ public sealed class ImageRecordingTests
             var transform = new Matrix3x2F64(i == 0 ? bad : 1, i == 1 ? bad : 0, i == 2 ? bad : 0, i == 3 ? bad : 1, i == 4 ? bad : 0, i == 5 ? bad : 0);
             recorder.DrawImage(s_image, s_rect, transform);
         }
+        for (var i = 0; i < 4; i++)
+        {
+            var tint = Color.FromLinear((float)(i == 0 ? bad : 1), (float)(i == 1 ? bad : 1), (float)(i == 2 ? bad : 1), (float)(i == 3 ? bad : 1));
+            recorder.DrawImage(s_image, s_rect, new ImageOptions { TintColor = tint });
+        }
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = bad });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), NineSlicePixelsPerUnit = bad });
         Assert.IsTrue(recorder.IsEmpty);
@@ -116,6 +159,8 @@ public sealed class ImageRecordingTests
         recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), NineSlicePixelsPerUnit = 0 });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = 0 });
         recorder.DrawImage(s_image, s_rect, new ImageOptions { Opacity = -1 });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { TintColor = Colors.Red.WithAlpha(0) });
+        recorder.DrawImage(s_image, s_rect, new ImageOptions { TintColor = Colors.Red.WithAlpha(-1) });
         using (recorder.Clip(new RectF64(200, 200, 300, 300)))
         {
             recorder.DrawImage(s_image, s_rect);
@@ -178,6 +223,7 @@ public sealed class ImageRecordingTests
                 recorder.DrawImage(s_image, s_rect);
                 recorder.FillRect(s_rect, Colors.Red);
                 recorder.DrawImage(s_image, s_rect, new ImageOptions { NineSliceCenter = new RectF64(8, 8, 16, 16), Opacity = 0.5f }, Matrix3x2F64.CreateTranslation(i, i));
+                recorder.DrawImage(s_image, s_rect, new ImageOptions { TintColor = Colors.Red, ReadsBesideSource = true });
             }
         }
     }

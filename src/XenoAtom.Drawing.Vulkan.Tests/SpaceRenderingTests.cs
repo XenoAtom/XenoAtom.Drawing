@@ -2243,4 +2243,236 @@ public sealed class SpaceRenderingTests
         }
         Assert.IsGreaterThan(4500, checkedPixels);
     }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SpaceWithTransform_MatchesSpaceInMovedLayer(PainterKind kind)
+    {
+        const int width = 96, height = 96;
+        var move = Matrix3x2F64.CreateRotation(0.25) * Matrix3x2F64.CreateScale(1.1, 0.95) * Matrix3x2F64.CreateTranslation(22, 18);
+        var m1 = Matrix4x4F64.CreateRotationY(0.6) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+        var m2 = Matrix4x4F64.CreateRotationY(-0.6) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+
+        void DrawSpaceChildren(PictureRecorder r)
+        {
+            r.FillRect(new RectF64(8, 8, 56, 56), Colors.Gold);
+            using (r.Plane(m1))
+            {
+                r.FillRect(new RectF64(-22, -16, 22, 16), Colors.Crimson);
+            }
+            using (r.Plane(m2))
+            {
+                r.FillRect(new RectF64(-22, -16, 22, 16), Colors.RoyalBlue);
+            }
+        }
+
+        // Open and finished bounds must reflect the space transform; a non-finite transform draws nothing.
+        var rec = new PictureRecorder();
+        RectF64 openBounds;
+        using (rec.Space(move))
+        {
+            DrawSpaceChildren(rec);
+            openBounds = rec.Bounds;
+        }
+        var picSpaceTransform = rec.Finish();
+        Assert.IsFalse(openBounds.IsEmpty);
+        Assert.AreEqual(openBounds, picSpaceTransform.Bounds);
+
+        var picMovedLayer = CreateRecorder(r =>
+        {
+            using (r.Layer(default, move))
+            {
+                using (r.Space())
+                {
+                    DrawSpaceChildren(r);
+                }
+            }
+        }).Finish();
+
+        var picNaN = CreateRecorder(r =>
+        {
+            using (r.Space(new Matrix3x2F64(double.NaN, 0, 0, 1, 0, 0)))
+            {
+                DrawSpaceChildren(r);
+            }
+        }).Finish();
+        Assert.IsTrue(picNaN.Bounds.IsEmpty);
+
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White };
+        var viaSpace = DrawPicture(painter, picSpaceTransform, options);
+        AssertNoMissedPlanes(painter);
+        var viaLayer = DrawPicture(painter, picMovedLayer, options);
+        AssertNoMissedPlanes(painter);
+        AssertPixelsExact(viaLayer, viaSpace, $"Space(transform) vs Layer(default, transform) ({kind})");
+
+        var nanPixels = DrawPicture(painter, picNaN, options);
+        var white = Colors.White.ToLinear();
+        foreach (var px in nanPixels)
+        {
+            Assert.AreEqual(white, px);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SpaceInSharpEdgesScope_KeepsFlatAndTurnedPlanesSharp_AndFinishedPictureSmooth(PainterKind kind)
+    {
+        const int width = 128, height = 64;
+        var smoothPic = CreateRecorder(r =>
+        {
+            r.FillEllipse(new RectF64(90, 10, 120, 54), Colors.Black);
+        }).Finish();
+
+        var turned = Matrix4x4F64.CreateRotationY(0.35) * Matrix4x4F64.CreatePerspective(300) * Matrix4x4F64.CreateTranslation(64, 32, 0);
+
+        var sharpSpace = CreateRecorder(r =>
+        {
+            using (r.SharpEdges())
+            {
+                using (r.Space())
+                {
+                    // Flat plane: diagonal ellipse must be completely sharp (only pure white or pure black).
+                    using (r.Plane(Matrix4x4F64.CreateTranslation(22, 32, 0)))
+                    {
+                        r.FillEllipse(new RectF64(-16, -22, 16, 22), Colors.Black);
+                    }
+                    // Turned plane: content drawn sharp onto its page before perspective filtering.
+                    using (r.Plane(turned, new PlaneOptions { Scale = 1.0 }))
+                    {
+                        r.FillEllipse(new RectF64(-14, -20, 14, 20), Colors.Crimson);
+                    }
+                    // Finished picture inside the space must stay smooth (antialiased).
+                    r.Draw(smoothPic);
+                }
+            }
+        }).Finish();
+
+        var smoothSpace = CreateRecorder(r =>
+        {
+            using (r.Space())
+            {
+                using (r.Plane(Matrix4x4F64.CreateTranslation(22, 32, 0)))
+                {
+                    r.FillEllipse(new RectF64(-16, -22, 16, 22), Colors.Black);
+                }
+                using (r.Plane(turned, new PlaneOptions { Scale = 1.0 }))
+                {
+                    r.FillEllipse(new RectF64(-14, -20, 14, 20), Colors.Crimson);
+                }
+                r.Draw(smoothPic);
+            }
+        }).Finish();
+
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White };
+        var sharpPixels = DrawPicture(painter, sharpSpace, options);
+        AssertNoMissedPlanes(painter);
+        var smoothPixels = DrawPicture(painter, smoothSpace, options);
+        AssertNoMissedPlanes(painter);
+
+        // 1. Flat plane region (x in 0..42): zero intermediate gray pixels when sharp, vs smooth has antialiased edge pixels.
+        var sharpFlatMid = 0;
+        var smoothFlatMid = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < 42; x++)
+            {
+                var sv = sharpPixels[y * width + x].X;
+                if (sv > 0.01f && sv < 0.99f) sharpFlatMid++;
+                var mv = smoothPixels[y * width + x].X;
+                if (mv > 0.01f && mv < 0.99f) smoothFlatMid++;
+            }
+        }
+        Assert.AreEqual(0, sharpFlatMid, $"Flat plane in SharpEdges Space must have no antialiased pixels ({kind}).");
+        Assert.IsGreaterThan(20, smoothFlatMid, $"Smooth flat plane baseline must have antialiased pixels ({kind}).");
+
+        // 2. Turned plane region (x in 46..84): sharp page produces noticeably different edge pixels from smooth page.
+        var turnedDiffs = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 46; x < 84; x++)
+            {
+                if (Vector4.Abs(sharpPixels[y * width + x] - smoothPixels[y * width + x]).Length() > 0.05f)
+                {
+                    turnedDiffs++;
+                }
+            }
+        }
+        Assert.IsGreaterThan(10, turnedDiffs, $"Turned plane in SharpEdges Space must rasterize sharp onto its page ({kind}).");
+
+        // 3. Finished smooth picture region (x in 86..127): stays smooth and matches the non-sharp space bit-for-bit.
+        var finishedMid = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 86; x < width; x++)
+            {
+                var idx = y * width + x;
+                Assert.AreEqual(smoothPixels[idx], sharpPixels[idx], $"Finished picture inside SharpEdges Space must stay smooth at ({x},{y}) ({kind}).");
+                var v = sharpPixels[idx].X;
+                if (v > 0.01f && v < 0.99f) finishedMid++;
+            }
+        }
+        Assert.IsGreaterThan(20, finishedMid, $"Finished picture inside SharpEdges Space must have antialiased edge pixels ({kind}).");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SpaceInPictureFilter_WithMirroredFilterMatrix_RespectsIsBackHidden(PainterKind kind)
+    {
+        const int width = 96, height = 96;
+        // Two crossing planes with IsBackHidden = true: red is front-facing in local coords, blue is turned 180 deg (back-facing).
+        var frontMatrix = Matrix4x4F64.CreateRotationY(0.45) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(48, 48, 0);
+        var backMatrix = Matrix4x4F64.CreateRotationY(Math.PI - 0.45) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(48, 48, 0);
+        var spacePic = CreateRecorder(r =>
+        {
+            using (r.Space())
+            {
+                using (r.Plane(frontMatrix, new PlaneOptions { IsBackHidden = true }))
+                {
+                    r.FillRect(new RectF64(-24, -20, 24, 20), Colors.Crimson);
+                }
+                using (r.Plane(backMatrix, new PlaneOptions { IsBackHidden = true }))
+                {
+                    r.FillRect(new RectF64(-24, -20, 24, 20), Colors.RoyalBlue);
+                }
+            }
+        }).Finish();
+
+        // Mirror horizontally across the target inside a layer with a region filter (forces upright filter evaluation + IsMirrored).
+        var mirror = Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(width, 0);
+        var filter = new OffsetFilter(new SizeF64(0, 0))
+        {
+            Input = new PictureFilter(spacePic),
+            Region = new RectF64(0, 0, width, height),
+        };
+
+        var filteredPic = CreateRecorder(r =>
+        {
+            using (r.Layer(new LayerOptions { Filter = filter }, mirror))
+            {
+            }
+        }).Finish();
+
+        var directPic = CreateRecorder(r =>
+        {
+            r.Draw(spacePic, mirror);
+        }).Finish();
+
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White };
+        var filteredPixels = DrawPicture(painter, filteredPic, options);
+        AssertNoMissedPlanes(painter);
+        var directPixels = DrawPicture(painter, directPic, options);
+        AssertNoMissedPlanes(painter);
+
+        // Under horizontal mirror, frontMatrix becomes back-facing (hidden) and backMatrix becomes front-facing (blue visible).
+        AssertPixelsNear(directPixels, filteredPixels, 0.02f, $"Mirrored PictureFilter Space vs direct mirrored Space ({kind})");
+        var center = filteredPixels[48 * width + 48];
+        Assert.IsGreaterThan(0.5f, center.Z, $"Mirrored Space in PictureFilter must show the blue back-turned plane ({kind}): {center}");
+        Assert.IsLessThan(0.15f, center.X, $"Mirrored Space in PictureFilter must hide the red front-turned plane ({kind}): {center}");
+    }
 }

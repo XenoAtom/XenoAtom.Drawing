@@ -30,8 +30,8 @@ internal struct CellFrameOptions
     /// <summary>The full unclipped target rectangle for plane page planning (empty falls back to <see cref="Visible"/>).</summary>
     public RectF64 PlaneTarget;
 
-    /// <summary>Whether an enclosing upright filter turn reflects coordinates relative to the final target, flipping plane backface culling.</summary>
-    public bool IsPlaneMirrored;
+    /// <summary>Whether a filter mirrors the finished pixels. The front of a plane then looks like its back before that.</summary>
+    public bool IsMirrored;
 
     /// <summary>The pixels that a <see cref="Backdrop"/> can read. Beyond them, the ones at the edge are repeated.</summary>
     public Rect32 Cut;
@@ -56,6 +56,9 @@ internal struct CellFrameOptions
 
     /// <summary>The bounds, in pixels, of a layer around everything, whose shapes leave no seams, or null for none.</summary>
     public RectF64? SeamlessBounds;
+
+    /// <summary>Whether everything is in <see cref="PictureRecorder.SharpEdges"/>.</summary>
+    public bool HasSharpEdges;
 
     /// <summary>How large the pictures of a blurred layer can be.</summary>
     public FilterLimits Blurs;
@@ -90,8 +93,8 @@ internal struct CellFrameOptions
             Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
             Blurs = maxPixels <= MaxPixelsOfBlur
-                ? new(visible.Size, maxPixels, int.MaxValue / 2)
-                : new(new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), MaxPixelsOfBlur, int.MaxValue / 2),
+                ? new(new(visible.Size, visible), maxPixels, int.MaxValue / 2)
+                : new(new(new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), visible), MaxPixelsOfBlur, int.MaxValue / 2),
             MaxCommands = CellFrame.MaxCommands, MaxClips = CellFrame.MaxCommands, MaxLayers = CellFrame.MaxLayers,
             MaxBlurredPixels = Math.Max((long)MaxBlursOfTarget * visible.Width * visible.Height, MinBlurredPixels),
         };

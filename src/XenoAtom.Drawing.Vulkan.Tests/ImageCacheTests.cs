@@ -84,6 +84,8 @@ public sealed class ImageCacheTests
         CollectionAssert.AreEqual(new[] { indices[0] }, cache.NewImages.ToArray());
         CollectionAssert.AreEqual(new[] { indices[1] }, cache.LiveImages.ToArray());
         Assert.IsFalse(cache.Pages.Any(page => page.IsShared));
+        Assert.IsTrue(cache[indices[0]].Page!.CanReset);
+        Assert.IsFalse(cache[indices[1]].Page!.CanReset);
 
         // All levels down to one pixel
         Assert.AreEqual((new Size32(257, 3), 9), (cache[indices[0]].Size, cache[indices[0]].Levels));
@@ -128,6 +130,7 @@ public sealed class ImageCacheTests
             Assert.IsTrue(cache.GetWindow(image, draw).Window!.IsCrop);
         }
         var copy = cache[cache.GetSmallCopy(image)].Page!;
+        Assert.IsFalse(image.Pages.Any(page => page.CanReset));
         foreach (var page in image.Pages.Where(page => page != copy).ToArray())
         {
             cache.Fail(page);
@@ -146,7 +149,7 @@ public sealed class ImageCacheTests
     {
         // Three images fit, without smaller levels.
         var bitmaps = Enumerable.Range(0, 5).Select(_ => CreateBitmap(new(300, 300))).ToArray();
-        var cache = new ImageCache(MaxTextureSize, 3 * ImagePage.GetBytes(new(300, 300), 1, isFloat: false));
+        var cache = new ImageCache(MaxTextureSize, 3 * ImageLevels.GetBytes(new(300, 300), 1, isFloat: false));
         Draw(0, 1);
         Draw(1, 2);
         Assert.HasCount(3, cache.Pages);
@@ -161,7 +164,7 @@ public sealed class ImageCacheTests
         AssertCached(true, true, true, true, true);
         Draw(4);
         Assert.HasCount(3, cache.Pages);
-        Assert.AreEqual(3 * ImagePage.GetBytes(new(300, 300), 1, isFloat: false), cache.Bytes);
+        Assert.AreEqual(3 * ImageLevels.GetBytes(new(300, 300), 1, isFloat: false), cache.Bytes);
 
         void Draw(params int[] indices)
         {
@@ -201,8 +204,8 @@ public sealed class ImageCacheTests
     {
         var cache = new ImageCache(MaxTextureSize);
         var (small, large) = (CreateBitmap(new(100, 80)), CreateBitmap(new(300, 200)));
-        long shared = ImagePage.GetBytes(new(512, 512), 7, isFloat: false), alone = 300 * 200 * 4;
-        foreach (var (levels, bytes) in new[] { (false, alone), (true, ImagePage.GetBytes(new(300, 200), 9, isFloat: false)), (false, ImagePage.GetBytes(new(300, 200), 9, isFloat: false)) })
+        long shared = ImageLevels.GetBytes(new(512, 512), 7, isFloat: false), alone = 300 * 200 * 4;
+        foreach (var (levels, bytes) in new[] { (false, alone), (true, ImageLevels.GetBytes(new(300, 200), 9, isFloat: false)), (false, ImageLevels.GetBytes(new(300, 200), 9, isFloat: false)) })
         {
             cache.BeginFrame();
             foreach (var bitmap in new[] { small, large })
@@ -320,6 +323,32 @@ public sealed class ImageCacheTests
         {
             cache.GetImage(CreateBitmap(new(64, 64)), false, false);
             cache.GetImage(CreateBitmap(new(300, 300)), false, false);
+        }
+    }
+
+    [TestMethod]
+    public void TwoListsOfPhotos_ReuseAllTheirPages()
+    {
+        const int Count = 65;
+        var size = new Size32(300, 10);
+        var cache = new ImageCache(MaxTextureSize, Count * ImageLevels.GetBytes(size, 1, false));
+        var photos = Enumerable.Range(0, 2 * Count).Select(_ => CreateBitmap(size)).ToArray();
+        DrawBoth();
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawBoth, DrawBoth));
+
+        void DrawBoth()
+        {
+            for (var start = 0; start < photos.Length; start += Count)
+            {
+                cache.BeginFrame();
+                foreach (var photo in photos.AsSpan(start, Count))
+                {
+                    cache.GetImage(photo, false, false);
+                }
+                cache.EndFrame();
+                ImageStore.DisposeOldPages(cache);
+                cache.OnUploaded();
+            }
         }
     }
 

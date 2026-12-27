@@ -25,6 +25,9 @@ public sealed partial class Bitmap : ImageSource
     private readonly Size32 _size;
     private ImagePyramid? _levels;
 
+    // The copies of GetPart. A new array replaces it, so that many threads can read it.
+    private (Rect32 Area, Bitmap Part)[] _parts = [];
+
     /// <summary>Creates a bitmap with a copy of pixels that follow each other without a gap.</summary>
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="format">How the pixels are stored.</param>
@@ -68,18 +71,20 @@ public sealed partial class Bitmap : ImageSource
         }
     }
 
-    private Bitmap(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha)
+    private Bitmap(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, double? peakLuminance = null)
     {
         Debug.Assert(pixels.LongLength == BitmapMemory.GetLength(size, format, alpha));
         _pixels = pixels;
         _size = size;
         Format = format;
         Alpha = alpha;
+        PeakLuminance = peakLuminance;
         Stride = size.Width * format.BytesPerPixel;
     }
 
     /// <summary>Creates a bitmap that takes an array without a copy. Nobody may change it afterwards.</summary>
-    internal static Bitmap FromArray(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha) => new(pixels, size, format, alpha);
+    internal static Bitmap FromArray(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, double? peakLuminance = null)
+        => new(pixels, size, format, alpha, peakLuminance);
 
     /// <summary>Creates a bitmap and lets a method write its pixels, without a copy.</summary>
     /// <typeparam name="TState">The type of what the method needs.</typeparam>
@@ -123,6 +128,13 @@ public sealed partial class Bitmap : ImageSource
     /// <summary>Gets what the alpha of the pixels means.</summary>
     public BitmapAlpha Alpha { get; }
 
+    /// <summary>
+    /// Gets the content peak luminance in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if unknown.
+    /// Only kept for <see cref="BitmapFormat.RgbaF16Linear"/>, because the other formats end at normal white. Used by HDR highlight roll-off when
+    /// rendering to a screen with lower headroom.
+    /// </summary>
+    public double? PeakLuminance { get; }
+
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     internal override bool IsLive => false;
@@ -135,6 +147,39 @@ public sealed partial class Bitmap : ImageSource
 
     /// <summary>Gets the image with its smaller levels, for renderers without a GPU.</summary>
     internal ImagePyramid Levels => _levels ?? Interlocked.CompareExchange(ref _levels, new(new(_pixels, _size, Format, Alpha), isLive: false), null) ?? _levels;
+
+    /// <summary>The most parts that <see cref="GetPart"/> keeps.</summary>
+    internal const int MaxParts = 64;
+
+    /// <summary>Copies some pixels for a pattern. Other patterns can share recent copies up to the size of the bitmap.</summary>
+    /// <param name="area">The pixels. It is not empty, and in the bitmap.</param>
+    internal Bitmap GetPart(Rect32 area)
+    {
+        Bitmap? copy = null;
+        while (true)
+        {
+            var parts = Volatile.Read(ref _parts);
+            var first = parts.Length == MaxParts ? 1 : 0;
+            var room = _pixels.LongLength;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                ref readonly var part = ref parts[i];
+                if (part.Area == area)
+                {
+                    return part.Part;
+                }
+                if (i >= first)
+                {
+                    room -= part.Part._pixels.Length;
+                }
+            }
+            copy ??= new Bitmap(area.Size, Format, Alpha, _pixels.AsSpan(area.Top * Stride + area.Left * Format.BytesPerPixel), Stride);
+            if (copy._pixels.Length > room || Interlocked.CompareExchange(ref _parts, [.. parts.AsSpan(first), (area, copy)], parts) == parts)
+            {
+                return copy;
+            }
+        }
+    }
 
     /// <summary>Gets the bytes of all rows, the top one first.</summary>
     public ReadOnlySpan<byte> Pixels => _pixels;
@@ -178,10 +223,11 @@ public sealed partial class Bitmap : ImageSource
     public Bitmap ConvertTo(BitmapFormat format, BitmapAlpha alpha)
     {
         var length = BitmapMemory.GetLength(_size, format, alpha);
+        var peakLuminance = format == BitmapFormat.RgbaF16Linear ? PeakLuminance : null;
         if (format == Format && (alpha == Alpha || Alpha == BitmapAlpha.Opaque || format.IsLinear && IsMultiplied(Alpha) && IsMultiplied(alpha)))
         {
             // An opaque bitmap has full alpha. Linear halves have only one product, even at zero alpha.
-            return alpha == Alpha ? this : new(_pixels, _size, format, alpha);
+            return alpha == Alpha ? this : new(_pixels, _size, format, alpha, peakLuminance);
         }
 
         var pixels = GC.AllocateUninitializedArray<byte>(length);
@@ -199,7 +245,7 @@ public sealed partial class Bitmap : ImageSource
                 ColorKernels.Write(part, format, alpha, pixels.AsSpan(i * newSize, part.Length * newSize));
             }
         }
-        return new(pixels, _size, format, alpha);
+        return new(pixels, _size, format, alpha, peakLuminance);
     }
 
     // The conversions that need no linear light.

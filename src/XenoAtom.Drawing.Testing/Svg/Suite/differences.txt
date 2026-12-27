@@ -1,5 +1,7 @@
 # The files whose pictures are not the ones of resvg, and why. One line per file: name, how much differs (one pixel, mean square, mean: see SvgComparison), what differs,
 # and which side the specification supports.
+filters/feBlend/with-subregion-on-input-1: 1.00 0.040 0.112: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
+filters/feBlend/with-subregion-on-input-2: 1.00 0.040 0.112: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
 filters/feColorMatrix/type=hueRotate: 1.00 0.043 0.006: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
 filters/feColorMatrix/type=hueRotate-without-an-angle: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
 filters/feColorMatrix/type=matrix: 1.00 0.021 0.008: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
@@ -13,27 +15,87 @@ filters/feColorMatrix/type=saturate-with-a-large-coefficient: 0.99 0.379 0.048: 
 filters/feColorMatrix/type=saturate-with-negative-coefficient: 1.00 0.029 0.003: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
 filters/feColorMatrix/type=saturate-without-a-coefficient: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
 filters/feColorMatrix/without-attributes: 1.00 0.044 0.007: resvg rounds dark colors in linear light with 8 bits, although this matrix changes nothing. Filter Effects 1 supports us: the picture stays as it is.
-filters/feDropShadow/with-offset-clipped: 1.00 0.045 0.011: resvg's shadow ends too early: it has nothing where an exact blur still has 3 of 255. Filter Effects 1 supports us: we have the 3.
-filters/feFlood/complex-transform: 0.93 0.365 0.132: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
-filters/feMerge/color-interpolation-filters=linearRGB: 0.45 0.248 0.076: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
-filters/feMerge/color-interpolation-filters=sRGB: 0.45 0.186 0.041: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
-filters/feMerge/complex-transform: 0.59 0.211 0.060: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/feComposite/with-subregion-on-input-1: 1.00 0.038 0.098: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
+filters/feConvolveMatrix/bias=-0.5: 1.00 0.503 0.292: resvg multiplies the bias by the alpha of the result. We add it to the colors with their alpha, as Chrome, Firefox and Safari do. Filter Effects 1 says both: its formula multiplies, and its text adds the bias to each component.
+filters/feConvolveMatrix/bias=0.5: 1.00 0.508 0.583: resvg multiplies the bias by the alpha of the result. We add it to the colors with their alpha, as Chrome, Firefox and Safari do. Filter Effects 1 says both: its formula multiplies, and its text adds the bias to each component.
+filters/feConvolveMatrix/edgeMode=wrap-with-matrix-larger-than-target: 0.99 0.452 0.000: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/feDiffuseLighting/complex-transform: 0.67 0.174 0.049: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/feDiffuseLighting/lighting-color=currentColor: 1.00 0.014 0.001: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/lighting-color=hsla: 1.00 0.013 0.004: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/lighting-color=inherit: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/lighting-color=seagreen: 1.00 0.014 0.001: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/linearRGB-color-interpolation: 1.00 0.022 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/multiple-light-sources: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/single-light-source: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/single-light-source-with-comment: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/single-light-source-with-desc: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/single-light-source-with-invalid-child: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/single-light-source-with-title: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/single-light-source-with-title-and-desc: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/surfaceScale=-10: 1.00 0.034 0.000: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/surfaceScale=5: 1.00 0.013 0.001: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feDiffuseLighting/tiny-element-with-spot-light: 0.99 0.326 0.106: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/feDropShadow/with-offset-clipped: 1.00 0.021 0.001: resvg's shadow ends too early: it has nothing where an exact blur still has 3 of 255. Filter Effects 1 supports us: we have the 3.
+filters/feFlood/complex-transform: 0.99 0.305 0.054: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/feGaussianBlur/stdDeviation-with-two-different-values: 0.43 0.060 0.030: resvg is up to 4.3 of 255 away from an exact blur, we are up to 1.7. Filter Effects 1 supports us.
+filters/feImage/chained-feImage: 1.00 0.944 0.006: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-on-an-element-with-complex-transform: 1.00 0.898 0.785: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-on-an-element-with-transform: 1.00 0.817 0.619: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element: 1.00 0.792 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-outside-defs-1: 1.00 0.927 0.839: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-outside-defs-2: 1.00 0.768 0.529: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-with-opacity: 1.00 0.590 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-with-transform: 1.00 0.859 0.541: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-g: 1.00 0.792 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-use: 1.00 0.792 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/preserveAspectRatio=none: 1.00 0.375 0.228: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/recursive-links-1: 1.00 0.973 0.946: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/recursive-links-2: 1.00 0.973 0.946: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/recursive-links-3: 1.00 0.960 0.916: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/self-recursive: 1.00 0.992 0.984: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/with-subregion-1: 1.00 0.202 0.090: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-2: 1.00 0.202 0.090: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-3: 1.00 0.297 0.167: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-4: 1.00 0.297 0.162: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-5: 1.00 0.233 0.109: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feMorphology/radius=0.5: 0.99 0.575 0.270: the rectangle of resvg has twice the rounded up radius as its width. Ours has a pixel in its middle, and as many whole ones beside it as the radius has. Filter Effects 1 asks for twice the radius, which is not a number of whole pixels here.
+filters/feMorphology/radius=1-10: 0.99 0.434 0.134: the rectangle of resvg has twice the rounded up radius as its width. Ours has a pixel in its middle, and as many whole ones beside it as the radius has. Filter Effects 1 asks for twice the radius, which is not a number of whole pixels here.
+filters/feMorphology/radius=10-0: 1.00 0.889 0.780: resvg changes nothing if one radius is 0. Ours only changes nothing in this direction, as browsers do. Filter Effects 1 does not say it.
+filters/feMorphology/radius=10-1: 0.99 0.434 0.134: the rectangle of resvg has twice the rounded up radius as its width. Ours has a pixel in its middle, and as many whole ones beside it as the radius has. Filter Effects 1 asks for twice the radius, which is not a number of whole pixels here.
+filters/feOffset/complex-transform: 0.75 0.276 0.083: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
 filters/feOffset/fractional-offset: 0.40 0.129 0.048: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
-filters/filter-functions/drop-shadow-function-only-offset: 0.56 0.143 0.036: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/fePointLight/complex-transform: 1.00 0.338 0.133: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/fePointLight/primitiveUnits=objectBoundingBox: 1.00 0.925 0.930: resvg leaves the place of the light in pixels. Filter Effects 1 supports us: `primitiveUnits` holds for it too.
+filters/feSpecularLighting/specularExponent=0: 0.31 0.070 0.071: resvg takes the light at the upper left corner of each pixel, and we take it in the middle. Filter Effects 1 does not say which.
+filters/feSpecularLighting/specularExponent=256: 0.28 0.181 0.007: resvg takes the light at the upper left corner of each pixel, and we take it in the middle. Filter Effects 1 does not say which.
+filters/feSpecularLighting/with-feDistantLight: 1.00 0.052 0.001: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feSpecularLighting/with-feSpotLight-and-specular-and-exponent: 0.33 0.148 0.038: resvg takes the light at the upper left corner of each pixel, and we take it in the middle. Filter Effects 1 does not say which.
+filters/feSpecularLighting/with-feSpotLight-and-specularConstant=5: 0.30 0.065 0.064: resvg takes the light at the upper left corner of each pixel, and we take it in the middle. Filter Effects 1 does not say which.
+filters/feSpotLight/complex-transform: 1.00 0.395 0.159: resvg ends the cone of the light with a hard edge. Filter Effects 1 supports us: it asks for a smooth one.
+filters/feSpotLight/custom-attributes: 0.67 0.016 0.001: resvg finds the slope of the surface from an alpha with 8 bits, which has steps where the surface is nearly flat. Ours has more bits. Filter Effects 1 supports us: it asks for no rounding.
+filters/feSpotLight/limitingConeAngle-anti-aliasing: 1.00 0.185 0.107: resvg ends the cone of the light with a hard edge. Filter Effects 1 supports us: it asks for a smooth one.
+filters/feSpotLight/limitingConeAngle=-30: 1.00 0.185 0.107: resvg ends the cone of the light with a hard edge. Filter Effects 1 supports us: it asks for a smooth one.
+filters/feSpotLight/limitingConeAngle=30: 1.00 0.185 0.107: resvg ends the cone of the light with a hard edge. Filter Effects 1 supports us: it asks for a smooth one.
+filters/feSpotLight/primitiveUnits=objectBoundingBox: 1.00 0.881 0.900: resvg leaves the place of the light in pixels. Filter Effects 1 supports us: `primitiveUnits` holds for it too.
+filters/feSpotLight/specularExponent=-10: 1.00 0.917 0.905: with a negative exponent, resvg makes the light stronger beside its direction. We take 0 for it. Filter Effects 1 does not say what it means.
+filters/feTile/complex-transform: 1.00 0.587 0.055: the filter is as wide as 10.8 tiles, and resvg draws 10 columns with larger gaps. Filter Effects 1 supports us: a tile is as large as the region of the step before.
+filters/feTile/simple-case: 0.49 0.212 0.080: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/feTile/with-region: 0.49 0.224 0.091: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/feTile/with-subregion-1: 0.74 0.273 0.119: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/feTile/with-subregion-2: 0.74 0.273 0.120: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/feTile/with-subregion-3: 0.74 0.273 0.119: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
+filters/filter-functions/drop-shadow-function-only-offset: 1.00 0.132 0.036: resvg rounds the offset to whole pixels. Filter Effects 1 supports us: it recommends to interpolate.
 filters/filter-functions/one-invalid-url-in-list: 1.00 0.946 0.952: resvg ignores only the wrong link. Filter Effects 1 supports us: one wrong link, and the whole list is ignored.
 filters/filter-functions/two-exact-urls: 0.33 0.123 0.051: resvg is up to 5 of 255 away from two exact blurs, we are up to 1.5. Filter Effects 1 supports us.
 filters/filter/complex-order-and-xlink-href: 1.00 0.991 0.982: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
-filters/filter/default-color-interpolation-filters: 0.90 0.639 0.261: the file blurs two colors in linear light, and we have no filter in linear light: our blur mixes the numbers that the frame mixes. Filter Effects 1 supports resvg.
+filters/filter/default-color-interpolation-filters: 1.00 0.057 0.005: resvg rounds to 8 bits in linear light between its steps. An exact calculation gives our picture. Filter Effects 1 supports us: it asks for no rounding.
 filters/filter/everything-via-xlink-href: 1.00 0.989 0.979: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
 filters/filter/invalid-FuncIRI: 1.00 0.992 0.984: resvg does not draw the element. Filter Effects 1 supports us: with a link to nothing, there is no filter.
-filters/filter/on-a-thin-rect: 0.58 0.298 0.103: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
-filters/filter/path-bbox: 0.49 0.160 0.029: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
+filters/filter/on-a-thin-rect: 0.90 0.423 0.184: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/filter/on-group-with-child-outside-of-canvas: 1.00 0.981 0.140: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/filter/path-bbox: 0.99 0.124 0.012: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
 filters/filter/some-attributes-via-xlink-href: 1.00 0.961 0.264: resvg takes the place of the filter in the link. Filter Effects 1 supports us: a filter has no link.
-filters/filter/subregion-and-primitiveUnits=objectBoundingBox-3: 0.74 0.291 0.113: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
 filters/filter/transform-on-shape-with-filter-region: 0.45 0.183 0.053: at the slanted edges of the region, resvg is up to 72 of 255 away from an exact blur, we are up to 4. Filter Effects 1 supports us.
-filters/filter/with-region-and-subregion: 0.59 0.345 0.133: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
-filters/filter/with-subregion-1: 0.49 0.165 0.044: resvg rounds the region of the filter to whole pixels. Filter Effects 1 supports us: it only suggests that authors choose such regions.
-masking/clipPath/clipping-with-complex-text-and-clip-rule: 1.00 0.045 0.004: one pixel is 250 of 255, where the `x` of one `tspan` and the `e` of the other cover 168 and 239. Both renderers blend them one after the other, but the 16 points of resvg are all in the `e`. A place without an edge counts as 1.
 masking/mask/color-interpolation=linearRGB: 1.00 0.105 0.037: resvg rounds to 8 bits in linear light between its steps, so it is up to 2.6 of 255 away from an exact mask. CSS Masking 1 supports us: it asks for no rounding.
 masking/mask/recursive-on-child: 1.00 0.959 0.938: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
 masking/mask/recursive-on-self: 1.00 0.975 0.965: resvg removes one link of a circle of two masks for the whole file, we ignore a link to a mask that is being drawn. SVG 2 says that such links are invalid, but not which of them.
@@ -55,6 +117,9 @@ painting/fill/rgba-0-127-0-50percent: 1.00 0.946 0.952: resvg reads the alpha of
 painting/mix-blend-mode/color: 1.00 0.081 0.135: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
 painting/mix-blend-mode/hue: 1.00 0.039 0.068: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
 painting/mix-blend-mode/saturation: 1.00 0.163 0.232: resvg makes the colors too light where one is out of range. Compositing and Blending supports us: we are within 1 of its formula.
+painting/paint-order/on-tspan: 1.00 0.041 0.002: between the two lines around the bar of the `T` is a gap of 0.08 pixels, and we show 8.6 % of the green in it. The 4 points of resvg in a column all miss it. A place without an edge counts as 1.
+painting/shape-rendering/crispEdges-on-circle: 0.99 0.184 0.034: a few pixel centers lie so close to the circle that the two outlines put them on different sides. SVG allows both sharp edges.
+painting/shape-rendering/optimizeSpeed-on-circle: 0.99 0.184 0.034: the same sharp circle as with crispEdges. SVG does not prescribe which pixels to round in.
 painting/stroke-width/negative: 1.00 0.705 0.499: resvg draws no line. SVG 2 supports us: the value is invalid, so the width is 1.
 painting/stroke/control-points-clamping-1: 1.00 0.122 0.012: resvg draws a corner where the curve turns within 0.1 units. SVG 2 supports us: a curve has no joins, and its outer edge is an arc.
 painting/stroke/line-as-curve-1: 1.00 0.302 0.102: resvg cuts the ends across the line. SVG 2 supports us: the curve starts and ends horizontally, so its ends are vertical.
@@ -71,10 +136,11 @@ structure/image/preserveAspectRatio=xMinYMin-slice: 1.00 0.362 0.213: resvg mixe
 structure/symbol/with-transform: 1.00 0.970 0.510: resvg follows SVG 1.1 and ignores the matrix of a `symbol`. SVG 2 supports us.
 text/font-size/negative-size: 1.00 0.577 0.387: resvg draws nothing. CSS Fonts supports us: a negative size is invalid, so the text has the size around it.
 text/letter-spacing/5percent: 1.00 0.734 0.003: resvg takes 5 % of the view box. SVG 2 supports us: it has removed percentages, so there is no spacing.
-text/letter-spacing/filter-bbox: 0.94 0.315 0.101: resvg rounds the region of the filter to whole pixels. SVG 2 supports us: it is where the lines of the text end.
+text/letter-spacing/filter-bbox: 0.99 0.372 0.115: resvg rounds the region of the filter to whole pixels. SVG 2 supports us: it is where the lines of the text end.
 text/letter-spacing/large-negative: 1.00 0.411 0.105: resvg leaves out each letter whose width gets negative. Ours are all beside the picture. CSS Text allows limits and names none.
 text/letter-spacing/mixed-spacing: 1.00 0.291 0.001: resvg puts the whole space after each character, so 3 before `long` and 10 after it. CSS Text supports us: a half is on each side of a character, so it is 6.5 and 6.5. `long` is 5 pixels to the right, and the line has the same width.
-text/text/filter-bbox: 0.89 0.250 0.046: resvg rounds the region of the filter to whole pixels. SVG 2 supports us: it is where the lines of the text end.
+text/text-rendering/optimizeSpeed: 0.99 0.086 0.004: the two sharp outlines of the letters differ at a few pixel centers. SVG does not prescribe the rounding.
+text/text/filter-bbox: 0.99 0.379 0.105: resvg rounds the region of the filter to whole pixels. SVG 2 supports us: it is where the lines of the text end.
 text/tspan/mixed-font-size: 1.00 0.683 0.003: resvg moves the `e` to the `T` before it, by the kerning of the `T`. We do not kern letters of two sizes. CSS Text asks for it where it is reasonable.
 text/tspan/mixed-xml-space-1: 1.00 0.423 0.079: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.
 text/tspan/mixed-xml-space-2: 1.00 0.550 0.140: resvg drops a space that can be dropped after one that is kept. CSS Text supports us: it only goes after another one that can be dropped.

@@ -1,0 +1,232 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing.Vulkan;
+
+/// <summary>Finds what the layers, the filters, the planes and the images of a picture need from the GPU, also in the pictures that it draws.</summary>
+/// <remarks>What nobody can see counts too, because it is not known yet where the picture will be drawn. A color font does not say here what is in its glyphs.</remarks>
+/// <param name="slots">What the slots show now.</param>
+internal sealed class PipelineFinder(FrameSlots slots)
+{
+    // A picture can draw another one very often, so each is read once for each way to mix colors, and so is each of its layers. They wait in a list, and not on the
+    // stack. The commands of the picture itself have the layer -1.
+    private readonly HashSet<(Picture Picture, int Layer, ColorMixing Mixing)> _found = [];
+    private readonly Stack<(Picture Picture, int Layer, ColorMixing Mixing)> _next = new();
+    private bool _isFrameEncoded;
+
+    /// <summary>Gets the ways to mix colors in textures like the pages of layers.</summary>
+    public HashSet<ColorMixing> Pages { get; } = [];
+
+    /// <summary>Gets the same for the shapes of seamless layers.</summary>
+    public HashSet<ColorMixing> SeamlessLayers { get; } = [];
+
+    /// <summary>Gets the modes other than <see cref="BlendMode.SourceOver"/>.</summary>
+    public HashSet<BlendMode> Modes { get; } = [];
+
+    /// <summary>Gets the ways from <see cref="BlendWay.Filter"/> on that the steps of filters need.</summary>
+    public HashSet<BlendWay> FilterWays { get; } = [];
+
+    /// <summary>
+    /// Gets whether a picture image or the page of a plane is converted at the end: from the numbers of sRGB, or from the target that a mode or a backdrop in it needs.
+    /// </summary>
+    public bool HasConvertedPage { get; private set; }
+
+    /// <summary>Gets whether there is a plane with a page of its own.</summary>
+    public bool HasPlanes { get; private set; }
+
+    /// <summary>Gets whether there is a 3D space that can draw split plane components.</summary>
+    public bool HasSpaces { get; private set; }
+
+    /// <summary>Gets whether there is a video.</summary>
+    public bool HasVideos { get; private set; }
+
+    /// <summary>Reads a picture that is drawn into the target of a frame.</summary>
+    /// <param name="picture">The picture.</param>
+    /// <param name="mixing">How the frame mixes colors.</param>
+    public void Find(Picture picture, ColorMixing mixing)
+    {
+        _isFrameEncoded = mixing.IsEncoded;
+        if ((picture.Effects & PictureEffects.Blends) != 0)
+        {
+            Pages.Add(mixing);
+        }
+        Add(picture, mixing);
+        while (_next.TryPop(out var next))
+        {
+            var content = next.Picture.Content;
+            Read(next.Picture, next.Layer < 0 ? content : content.GetContent(content.Layers!.Layers[next.Layer]), next.Mixing);
+        }
+    }
+
+    private void Add(Picture picture, ColorMixing mixing, int layer = -1)
+    {
+        if (_found.Add((picture, layer, mixing)))
+        {
+            _next.Push((picture, layer, mixing));
+        }
+    }
+
+    // The content is the one of the picture, or of a layer in it.
+    private void Read(Picture picture, in PictureContent content, ColorMixing mixing)
+    {
+        foreach (ref readonly var command in content.Commands)
+        {
+            switch (command.Kind)
+            {
+                case PictureCommandKind.Picture:
+                    Add((Picture)content.Objects[command.Shape], mixing);
+                    break;
+                case PictureCommandKind.Layer:
+                    Add(picture, mixing, command.Shape);
+                    if (!content.IsOnlyMoved(command))
+                    {
+                        AddLayer(content, content.GetLayer(command).Style, mixing);
+                    }
+                    break;
+                case PictureCommandKind.Plane:
+                    AddPlane(picture, content, content.GetPlane(command), mixing);
+                    break;
+                case PictureCommandKind.Space:
+                    AddSpace(picture, content, content.GetSpace(command), mixing);
+                    break;
+                case PictureCommandKind.Backdrop:
+                    Modes.Add(BlendMode.Source); // It replaces what is below it
+                    goto case PictureCommandKind.BackdropOfLayer;
+                case PictureCommandKind.BackdropOfLayer:
+                    FilterWays.Add(BlendWay.Filter); // It reads a copy, and never the pixels that it changes
+                    AddFilter(content, content.GetBackdrop(command.Shape), mixing);
+                    break;
+                default:
+                    if (LiveImageFinder.GetImage(content, command) is { } image)
+                    {
+                        AddImage(slots.GetDrawn(image, needsAllPixels: false));
+                    }
+                    break;
+            }
+        }
+    }
+
+    private void AddLayer(in PictureContent content, in PictureLayerStyle style, ColorMixing mixing)
+    {
+        Pages.Add(mixing);
+        if (style.IsSeamless)
+        {
+            SeamlessLayers.Add(mixing);
+        }
+        if (style.BlendMode != BlendMode.SourceOver)
+        {
+            Modes.Add(style.BlendMode);
+        }
+        AddFilter(content, style.Filter, mixing);
+    }
+
+    // It is drawn like a picture image, and then shown with a pipeline of its own. The matrix around it cannot give it a perspective, so a flat one has no page.
+    private void AddPlane(Picture picture, in PictureContent content, in PicturePlane plane, ColorMixing mixing)
+    {
+        var effects = content.GetPlaneLayer(plane).Style.Effects;
+        if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+        {
+            HasPlanes = true;
+            mixing = AddPage(mixing.IsEncoded, effects);
+        }
+        else if ((effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
+        {
+            Pages.Add(mixing);
+        }
+        Add(picture, mixing, plane.LayerIndex);
+    }
+
+    // A space with several children can split any child into a seamless plane component, rasterizing flat children into clipped pages.
+    private void AddSpace(Picture picture, in PictureContent content, in PictureSpace space, ColorMixing mixing)
+    {
+        ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
+        var spaceContent = content.GetContent(spaceLayer);
+        var children = content.GetSpaceChildren(space);
+        var canSplit = children.Length > 1;
+        if (canSplit)
+        {
+            HasSpaces = true;
+            HasPlanes = true;
+            Pages.Add(mixing);
+        }
+        for (var i = 0; i < children.Length; i++)
+        {
+            ref readonly var child = ref children[i];
+            if (child.IsExplicitPlane)
+            {
+                ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[child.FirstCommand]);
+                AddPlane(picture, spaceContent, plane, mixing);
+                if (canSplit && plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+                {
+                    var effects = spaceContent.GetPlaneLayer(plane).Style.Effects;
+                    Pages.Add(mixing);
+                    HasConvertedPage |= mixing.IsEncoded || (effects & PictureEffects.Blends) != 0;
+                }
+            }
+            else
+            {
+                var childContent = content.GetSpaceChildContent(space, child);
+                if (canSplit || (child.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
+                {
+                    Pages.Add(mixing);
+                    HasConvertedPage |= canSplit && (mixing.IsEncoded || (child.Effects & PictureEffects.Blends) != 0);
+                }
+                Read(picture, childContent, mixing);
+            }
+        }
+    }
+
+    // Its target has the numbers above 1, whatever the one of the frame has.
+    private ColorMixing AddPage(bool isEncoded, PictureEffects effects)
+    {
+        var mixing = new ColorMixing(isEncoded, IsClipped: false);
+        Pages.Add(mixing);
+        HasConvertedPage |= isEncoded || (effects & PictureEffects.Blends) != 0;
+        return mixing;
+    }
+
+    private void AddImage(ImageSource? source)
+    {
+        HasVideos |= source is VideoFrame;
+        if (source is PictureImage image)
+        {
+            // Without a space of its own, it has the one of the frame, also in another image.
+            Add(image.Picture, AddPage(image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded, image.Picture.Effects));
+        }
+    }
+
+    private void AddFilter(in PictureContent content, in PictureLayerFilter filter, ColorMixing mixing)
+    {
+        if (filter.Deviation > 0)
+        {
+            FilterWays.Add(BlendWay.Filter);
+        }
+        if (!filter.HasGraph)
+        {
+            return;
+        }
+        var graph = content.GetFilterGraph(filter, out _);
+        foreach (ref readonly var node in graph.Nodes[1..]) // Without the source
+        {
+            FilterWays.Add(BlendWay.FilterProgram);
+            if (node.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow)
+            {
+                FilterWays.Add(BlendWay.Filter);
+            }
+            else if (node.Kind is FilterNodeKind.Morphology or FilterNodeKind.Convolution or FilterNodeKind.Displacement or FilterNodeKind.Noise or FilterNodeKind.Light)
+            {
+                FilterWays.Add(BlendWay.FilterNeighbors);
+            }
+        }
+        foreach (var picture in graph.Pictures)
+        {
+            Add(picture, mixing);
+        }
+    }
+}
+
+/// <summary>What the shaders of shapes must know about the target of a frame, and about the pages of its layers.</summary>
+/// <param name="IsEncoded">Whether they mix the numbers of sRGB, and not linear light.</param>
+/// <param name="IsClipped">Whether the target of the frame only has numbers from 0 to 1.</param>
+internal readonly record struct ColorMixing(bool IsEncoded, bool IsClipped);

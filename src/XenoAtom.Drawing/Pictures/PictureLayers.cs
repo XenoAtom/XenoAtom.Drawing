@@ -44,12 +44,21 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
     /// <summary>Gets whether a backdrop in it also sees what is below the layer.</summary>
     public bool IsOpen => (Effects & PictureEffects.IsOpen) != 0;
 
+    /// <summary>
+    /// Whether it is no group, but the scope of <see cref="PictureRecorder.SharpEdges"/>. Then it has nothing else, and what is in it does the same with the
+    /// pixels below as in a <see cref="Picture"/>.
+    /// </summary>
+    public bool HasSharpEdges { get; init; }
+
     /// <summary>Gets whether its shapes give the same picture without the layer, if this one is opaque.</summary>
     public bool ChangesNothing => this with { Effects = Effects & ~(PictureEffects.AlsoInLayers | (IsOpen ? PictureEffects.IsOpen | EffectsOfBackdrops : PictureEffects.None)) } == default;
 
     /// <summary>Gets what is in a picture because of the layer.</summary>
     public PictureEffects OuterEffects
-        => BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None) | (IsOpen ? EffectsOfBackdrops : PictureEffects.None);
+        => HasSharpEdges ? Effects : BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None) | (IsOpen ? EffectsOfBackdrops : PictureEffects.None);
+
+    /// <summary>Gets whether it also changes pixels in which nothing of it is.</summary>
+    public bool ReachesOut => HasSharpEdges ? (Effects & PictureEffects.ReachesOut) != 0 : BlendMode.ReachesOut();
 }
 
 /// <summary>What changes the pixels of a finished layer, in this order. The default value changes nothing.</summary>

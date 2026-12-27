@@ -40,14 +40,15 @@ internal sealed partial class FrameBuilder
         }
 
         var passMatrix = GetMatrixInTarget(transform);
-        var lookupMatrix = _hasPlaneToTarget ? passMatrix * _planeToTarget : passMatrix;
+        var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : GetExactMatrixInTarget(transform) * _planeToTarget;
 
         if (!PreparedPlanes.Spaces.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
-            if (PreparedPlanes.OmittedBy == RenderLimitKinds.None)
+            // Only a space that reaches into what is visible at the root of a frame is a fault, matching AddPlane.
+            if (PreparedPlanes.OmittedBy == RenderLimitKinds.None && _planeToTarget.IsIdentity)
             {
                 var checkBounds = content.GetSpaceBoundsInPixels(space, transform);
-                if (!IsOutside(checkBounds, clip))
+                if (!RectF64.Intersect(checkBounds, _clips[clip].Rect.Inflate(-1)).IsEmpty)
                 {
                     PreparedPlanes.MissedPlanes++;
                     Debug.Fail("Prepared space lookup failed for a visible space.");
@@ -75,12 +76,12 @@ internal sealed partial class FrameBuilder
             return;
         }
 
+        var hasInvPlaneToTarget = !_planeToTarget.IsIdentity;
         var invPlaneToTarget = Matrix3x2F64.Identity;
-        if (_hasPlaneToTarget && !_planeToTarget.TryInvert(out invPlaneToTarget))
+        if (hasInvPlaneToTarget && !_planeToTarget.TryInvert(out invPlaneToTarget))
         {
             return;
         }
-        var hasInvPlaneToTarget = _hasPlaneToTarget;
 
         // Text inside a space always uses grayscale antialiasing so it does not change look while cards turn.
         var outerTextLook = _textLook;

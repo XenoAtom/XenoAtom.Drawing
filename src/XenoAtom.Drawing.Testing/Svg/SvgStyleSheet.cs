@@ -55,6 +55,10 @@ internal sealed partial class SvgStyleSheet
         {
             values[name] = SvgStyle.IsKnown(name) ? value : throw new SvgNotSupportedException($"the property '{name}' in a style");
         }
+        if (element.Name.LocalName == "tspan")
+        {
+            values.Remove("text-rendering"); // It is only for a whole text
+        }
         return values;
     }
 

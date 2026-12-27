@@ -32,6 +32,12 @@ internal enum PictureCommandKind
     /// <summary>One of the <see cref="PicturePaths"/>, which a recorder has copied. A finished picture has none.</summary>
     PathCopy,
 
+    /// <summary>
+    /// Several paths, only for a clip, which shows what one of them covers: their number, and then 4 numbers for each, its index, its kind, its
+    /// <see cref="FillRule"/> and the index of its matrix. The clip has no matrix. Its tiles use EvenOdd only if all paths do.
+    /// </summary>
+    Paths,
+
     /// <summary>Another <see cref="XenoAtom.Drawing.Picture"/>, which has neither a color nor a stroke.</summary>
     Picture,
 
@@ -86,6 +92,9 @@ internal static class PictureCommandKinds
 internal readonly struct PictureCommand
 {
     // The kind in the lowest 5 bits, then the rule, the filter or the options of glyphs.
+    private const uint FlagTint = 1 << 9;
+    private const uint FlagReadsBesideSource = 1 << 10;
+
     private readonly uint _kind;
 
     private const uint IsGray = 1 << 5, IsExact = 1 << 6;
@@ -126,11 +135,12 @@ internal readonly struct PictureCommand
 
     /// <summary>
     /// Creates a command that draws an image: the index of this object, and the opacity, which is above 0. A filter that does not exist counts
-    /// as <see cref="ImageFilter.LinearMipmap"/>.
+    /// as <see cref="ImageFilter.LinearMipmap"/>. If it has a tint, the four numbers of this color come after the ones of the shape.
     /// </summary>
-    public PictureCommand(PictureCommandKind kind, ImageFilter filter, int shape, int transform, int clip, int image, float opacity)
+    public PictureCommand(PictureCommandKind kind, ImageFilter filter, bool hasTint, bool readsBesideSource, int shape, int transform, int clip, int image, float opacity)
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
-        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 5;
+        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Pixelated ? filter : ImageFilter.LinearMipmap) << 5
+            | (hasTint ? FlagTint : 0) | (readsBesideSource ? FlagReadsBesideSource : 0);
 
     /// <summary>Creates a command that draws a layer: its index, its opacity, its matrix, and the clip around it.</summary>
     public PictureCommand(int layer, float opacity, int transform, int clip)
@@ -169,7 +179,13 @@ internal readonly struct PictureCommand
     public bool IsImage => Kind is PictureCommandKind.Image or PictureCommandKind.ImageInParts;
 
     /// <summary>The filter of an image.</summary>
-    public ImageFilter Filter => (ImageFilter)(_kind >> 5);
+    public ImageFilter Filter => (ImageFilter)(_kind >> 5 & 0xF);
+
+    /// <summary>Whether all pixels of an image get one color.</summary>
+    public bool HasTint => (_kind & FlagTint) != 0;
+
+    /// <summary>Whether the filter of an image can read the pixels around its source.</summary>
+    public bool ReadsBesideSource => (_kind & FlagReadsBesideSource) != 0;
 
     /// <summary>How glyphs are drawn.</summary>
     public GlyphOptions GlyphOptions => new() { IsGray = (_kind & IsGray) != 0, IsExact = (_kind & IsExact) != 0 };
@@ -386,10 +402,10 @@ internal readonly ref struct PictureContent
     }
 
     /// <summary>
-    /// Gets whether the shapes in a layer are drawn as if there was no layer, because it only has a matrix for them. Without a matrix, the recorder makes no
-    /// layer of it.
+    /// Gets whether the shapes in a layer go directly to what is around it, because it only has a matrix or sharp edges for them. Without these, the recorder
+    /// makes no layer of it.
     /// </summary>
-    public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style.ChangesNothing;
+    public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style is { HasSharpEdges: true } or { ChangesNothing: true };
 
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
     public PictureContent GetContent(scoped in PictureLayer layer) => this with
@@ -420,6 +436,18 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the path of a command or of a clip.</summary>
     public PicturePath GetPath(PictureCommandKind kind, int shape) => kind == PictureCommandKind.PathCopy ? new(Layers!.Paths!, shape) : new((GeometryPath)Objects[shape]);
 
+    /// <summary>Gets how many shapes a clip has: 1, except for <see cref="PictureCommandKind.Paths"/>.</summary>
+    public int GetPathCount(in PictureClip clip) => clip.ShapeKind == PictureCommandKind.Paths ? (int)Numbers[clip.Shape] : 1;
+
+    /// <summary>Gets one of several <see cref="PictureCommandKind.Paths"/>, and its matrix to the space of the picture.</summary>
+    /// <param name="shape">The index of their first number.</param>
+    /// <param name="index">Which one.</param>
+    public (PicturePath Path, FillRule FillRule, Matrix3x2F64 Transform) GetPath(int shape, int index)
+    {
+        var numbers = Numbers.Slice(shape + 1 + index * 4, 4);
+        return (GetPath((PictureCommandKind)numbers[1], (int)numbers[0]), (FillRule)numbers[2], GetTransform((int)numbers[3]));
+    }
+
     /// <summary>Gets what has the colors of a command, if its paint has a source.</summary>
     public PaintSource GetSource(in PictureCommand command) => (PaintSource)Objects[command.Source];
 
@@ -432,7 +460,11 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets whether nothing can be seen through a pixel that the command covers.</summary>
     public bool IsOpaque(in PictureCommand command)
-        => command.Opacity >= 1 && (!command.HasSource || (command.IsImage ? GetImage(command).IsOpaque : GetSource(command).IsOpaque));
+        => command.Opacity >= 1 && (!command.HasSource || (command.IsImage ? IsOpaqueImage(command) : GetSource(command).IsOpaque));
+
+    // Keep the tint out of the test for every shape.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool IsOpaqueImage(in PictureCommand command) => GetImage(command).IsOpaque && (!command.HasTint || GetTint(command).A >= 1);
 
     public RectF64 GetRect(int shape) => new(Numbers[shape], Numbers[shape + 1], Numbers[shape + 2], Numbers[shape + 3]);
 
@@ -440,6 +472,18 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets which pixels of an image go where. For one that is split, this is the outside.</summary>
     public (RectF64 Source, RectF64 Destination) GetImageRects(int shape) => (GetRect(shape + 4), GetRect(shape));
+
+    /// <summary>Gets the numbers of an image: its shape, and its tint if it has one.</summary>
+    public ReadOnlySpan<double> GetNumbersOfImage(in PictureCommand command) => Numbers.Slice(command.Shape, GetCountOfImage(command) + (command.HasTint ? 4 : 0));
+
+    /// <summary>Gets the color that all pixels of an image get, in linear light. The command has one.</summary>
+    public Color GetTint(in PictureCommand command)
+    {
+        var numbers = Numbers.Slice(command.Shape + GetCountOfImage(command), 4);
+        return Color.FromLinear((float)numbers[0], (float)numbers[1], (float)numbers[2], (float)numbers[3]);
+    }
+
+    private static int GetCountOfImage(in PictureCommand command) => command.Kind == PictureCommandKind.Image ? 8 : 13;
 
     /// <summary>Gets the nine parts of an image that is split.</summary>
     public ImageParts GetImageParts(int shape) => new(GetRect(shape + 4), GetRect(shape + 8), Numbers[shape + 12], GetRect(shape));
@@ -472,6 +516,23 @@ internal readonly ref struct PictureContent
         var graph = (FilterGraph)Objects[(int)Numbers[first]];
         numbers = Numbers.Slice(first + PictureLayerFilter.LengthBeforeGraph, graph.Numbers.Length);
         return graph;
+    }
+
+    /// <summary>Gets the graph of a command that draws something with one: the filter of a layer, or a backdrop.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>The graph, or null without one that has a <see cref="PictureFilter"/>.</returns>
+    public FilterGraph? GetGraphWithPictures(in PictureCommand command) => command.Kind < PictureCommandKind.Layer ? null : FindGraphWithPictures(command);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private FilterGraph? FindGraphWithPictures(in PictureCommand command)
+    {
+        var filter = command.Kind switch
+        {
+            PictureCommandKind.Layer => GetLayer(command).Style.Filter,
+            PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => GetBackdrop(command.Shape),
+            _ => default,
+        };
+        return filter.HasGraph && GetFilterGraph(filter, out _) is { Pictures.IsEmpty: false } graph ? graph : null;
     }
 
     /// <summary>Gets all that a finished layer can be seen in, with its filter.</summary>
@@ -553,6 +614,30 @@ internal readonly ref struct PictureContent
         }
     }
 
+    /// <summary>Gets a rectangle around a shape or its stroke, in the space of the shape.</summary>
+    /// <param name="command">A command that draws a shape, an image, a shadow or a backdrop.</param>
+    public RectF64 GetBoundsOfShape(in PictureCommand command)
+    {
+        RectF64 bounds;
+        if (command.Kind == PictureCommandKind.Line)
+        {
+            var (from, to) = GetLine(command.Shape);
+            bounds = RectF64.FromPoints(from, to);
+        }
+        else
+        {
+            bounds = command.Kind.IsPath() ? GetPath(command.Kind, command.Shape).Bounds : GetRect(command.Shape);
+        }
+        if (command.Stroke == 0)
+        {
+            return bounds;
+        }
+
+        // Use the same reach as the recorder, including the caps of dashes.
+        ref readonly var stroke = ref GetStroke(command.Stroke);
+        return bounds.Inflate(command.Kind.IsPath() || command.Kind == PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind.IsPath()) : stroke.GetShapeReach());
+    }
+
     // The recorder cuts the stroke in the picture before a layer can turn or shear it.
     // Transforming its box and that of the clip separately can count dashes outside the layer.
     // A clip in an outer picture is already in pixels here. Under a shear, a change to the outer layer's bounds
@@ -578,19 +663,12 @@ internal readonly ref struct PictureContent
         RectF64 bounds;
         switch (command.Kind)
         {
-            case PictureCommandKind.Line:
-                var (from, to) = GetLine(command.Shape);
-                bounds = RectF64.FromPoints(from, to);
-                break;
-            case PictureCommandKind.Path or PictureCommandKind.PathCopy:
-                bounds = GetPath(command.Kind, command.Shape).Bounds;
-                break;
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
                 return ((Picture)Objects[command.Shape]).GetBoundsInPixels(GetTransform(command.Transform) * matrix);
-            case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
+            case PictureCommandKind.Layer when !GetLayer(command).Style.ReachesOut:
                 return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Plane:
                 ref readonly var plane = ref GetPlane(command);
@@ -598,17 +676,12 @@ internal readonly ref struct PictureContent
             case PictureCommandKind.Space:
                 return GetSpaceBoundsInPixels(GetSpace(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
+                or PictureCommandKind.Line or PictureCommandKind.Path or PictureCommandKind.PathCopy
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
-                bounds = GetRect(command.Shape);
+                bounds = GetBoundsOfShape(command);
                 break;
             default:
                 return new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
-        }
-        if (command.Stroke != 0)
-        {
-            // Use the same reach as the recorder, including the caps of dashes.
-            ref readonly var stroke = ref GetStroke(command.Stroke);
-            bounds = bounds.Inflate(command.Kind.IsPath() || command.Kind == PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind.IsPath()) : stroke.GetShapeReach());
         }
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds);
     }

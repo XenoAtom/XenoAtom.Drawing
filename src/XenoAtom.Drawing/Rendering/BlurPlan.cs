@@ -27,6 +27,9 @@ internal enum FilterStepKind
 
     /// <summary>Only in a <see cref="FilterPlan"/>: a program changes each pixel for itself, or mixes the ones of two pictures.</summary>
     Points,
+
+    /// <summary>Only in a <see cref="FilterPlan"/>: what a <see cref="PictureFilter"/> draws. The renderer draws it before all passes that read others.</summary>
+    Picture,
 }
 
 /// <summary>A picture on the way to a finished filter.</summary>
@@ -56,11 +59,21 @@ internal struct FilterStep
     public readonly Size32 Reach => Blur.GetReach(Kind == FilterStepKind.BlurRows);
 }
 
+/// <summary>What can be visible of a picture in a complete frame. It is the same for each part of the frame.</summary>
+/// <param name="Size">The most pixels that are drawn at once, whatever clip there is.</param>
+/// <param name="Pixels">Where they can be. This is more if a target is drawn in parts.</param>
+internal readonly record struct FilterView(Size32 Size, Rect32 Pixels)
+{
+    /// <summary>Gets the view of a target that is drawn at once.</summary>
+    /// <param name="size">The size of the target.</param>
+    public static implicit operator FilterView(Size32 size) => new(size, new(0, 0, size.Width, size.Height));
+}
+
 /// <summary>How large the pictures of a filter can be.</summary>
-/// <param name="View">The most pixels that can be visible, whatever clip there is.</param>
+/// <param name="View">What can be visible of the finished layer.</param>
 /// <param name="MaxPixels">How many pixels the content should have at most.</param>
 /// <param name="MaxLength">The largest width and height of a texture.</param>
-internal readonly record struct FilterLimits(Size32 View, long MaxPixels, int MaxLength);
+internal readonly record struct FilterLimits(FilterView View, long MaxPixels, int MaxLength);
 
 /// <summary>Finds the steps of a blur: the pixels of the pictures that <see cref="BlurFormula"/> needs. It knows no object of the GPU.</summary>
 internal static class BlurPlan
@@ -69,17 +82,21 @@ internal static class BlurPlan
     public const int Border = 1;
 
     /// <summary>Adds the steps of a blur, from the last one to the content.</summary>
-    /// <param name="content">What the content can cover, in pixels of the target, with the room for its clips.</param>
+    /// <param name="bounds">The bounds of the content.</param>
+    /// <param name="clipReach">How far its clips reach beyond them, in pixels of the content that is drawn.</param>
+    /// <param name="matrix">Moves the content to pixels of the target.</param>
     /// <param name="effects">What is in the content. A backdrop needs one more pixel on each side of it, to see that nothing is there.</param>
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="limits">How large the pictures can be.</param>
     /// <param name="steps">The steps are added here.</param>
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
-    public static bool TryAddSteps(RectF64 content, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
+    public static bool TryAddSteps(
+        RectF64 bounds, ClipReach clipReach, in Matrix3x2F64 matrix, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
     {
         var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
-        AddSteps(visible, ellipse, halvingsX, halvingsY, GetFirst(content.Size, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits), Math.Max(halvingsX, halvingsY), ref steps);
+        var content = GetContent(bounds, clipReach, matrix, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits, out var first);
+        AddSteps(visible, ellipse, halvingsX, halvingsY, first, Math.Max(halvingsX, halvingsY), ref steps);
         var added = steps.AsSpan()[count..];
         if (!TryLimit(content, effects, added))
         {
@@ -103,13 +120,19 @@ internal static class BlurPlan
         return true;
     }
 
-    /// <summary>Gets how many pixels of the content can be visible in a complete frame, with its halvings.</summary>
-    /// <param name="view">How many pixels of the finished layer can be visible.</param>
+    /// <summary>Gets what can be visible of the content in a complete frame, with its halvings.</summary>
+    /// <param name="view">What can be visible of the finished layer.</param>
     /// <param name="reach">How far the blur reads.</param>
     /// <param name="content">The step of the content.</param>
-    public static Size32 GetContentView(Size32 view, Size32 reach, in FilterStep content)
+    public static FilterView GetContentView(FilterView view, Size32 reach, in FilterStep content)
     {
-        return new(Halve(view.Width + 2 * reach.Width, content.HalvingsX), Halve(view.Height + 2 * reach.Height, content.HalvingsY));
+        var (size, pixels) = (view.Size, (RectF64)view.Pixels);
+        pixels = pixels.Inflate(new InsetsF64(reach.Width, reach.Height));
+        return new(
+            new(Halve(size.Width + 2 * reach.Width, content.HalvingsX), Halve(size.Height + 2 * reach.Height, content.HalvingsY)),
+            new RectF64(
+                Math.ScaleB(pixels.Left, -content.HalvingsX), Math.ScaleB(pixels.Top, -content.HalvingsY),
+                Math.ScaleB(pixels.Right, -content.HalvingsX), Math.ScaleB(pixels.Bottom, -content.HalvingsY)).RoundOut());
 
         static int Halve(int length, int halvings) => ((length - 1) >> halvings) + 1;
     }
@@ -142,26 +165,26 @@ internal static class BlurPlan
             => halvings == 0 ? (first, end) : ((first >> halvings) - 2, ((end - 1) >> halvings) + 3);
     }
 
-    // How often the content is halved before it is drawn, because it would have too many pixels: a huge blur also needs what is far away. This must not
-    // depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content would also save time, but edges
-    // that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them (FineParts in the tests).
-    private static int GetFirst(SizeF64 content, Size32 reach, int halvingsX, int halvingsY, in FilterLimits limits)
+    // Gets what the content can cover, in its own pixels, and how often these are halved before it is drawn, because it would have too many: a huge blur also
+    // needs what is far away. This must not depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content
+    // would also save time, but edges that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them
+    // (FineParts in the tests).
+    private static RectF64 GetContent(RectF64 bounds, ClipReach clipReach, in Matrix3x2F64 matrix, Size32 reach, int halvingsX, int halvingsY, in FilterLimits limits, out int first)
     {
-        var width = Math.Min(content.Width, limits.View.Width + 2.0 * reach.Width);
-        var height = Math.Min(content.Height, limits.View.Height + 2.0 * reach.Height);
-        var (first, last) = (0, Math.Max(halvingsX, halvingsY));
-        while (first < last)
+        for (first = 0; ; first++)
         {
+            var (x, y) = (Math.Min(first, halvingsX), Math.Min(first, halvingsY));
+            var content = clipReach.GetPixels(bounds, first == 0 ? matrix : matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -x), Math.ScaleB(1, -y)));
+
             // On each side, it can cover a part of a pixel, and one more is the margin.
             const int sides = 4;
-            double columns = Math.ScaleB(width, -Math.Min(first, halvingsX)) + sides, rows = Math.ScaleB(height, -Math.Min(first, halvingsY)) + sides;
-            if (columns * rows <= limits.MaxPixels && Math.Max(columns, rows) <= limits.MaxLength - 2 * Border)
+            var columns = Math.Min(content.Width, Math.ScaleB(limits.View.Size.Width + 2.0 * reach.Width, -x)) + sides;
+            var rows = Math.Min(content.Height, Math.ScaleB(limits.View.Size.Height + 2.0 * reach.Height, -y)) + sides;
+            if (first == Math.Max(halvingsX, halvingsY) || (columns * rows <= limits.MaxPixels && Math.Max(columns, rows) <= limits.MaxLength - 2 * Border))
             {
-                break;
+                return content;
             }
-            first++;
         }
-        return first;
     }
 
     // From the target back to the content: each step has all pixels that the one after it reads.
@@ -198,11 +221,11 @@ internal static class BlurPlan
             : ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5) - 1, (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 3);
     }
 
-    // From the content on: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the last to the first.
+    // From the content on, which has its own pixels: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the
+    // last to the first.
     private static bool TryLimit(RectF64 content, PictureEffects effects, Span<FilterStep> steps)
     {
         ref var first = ref steps[^1];
-        content = new(Math.ScaleB(content.Left, -first.HalvingsX), Math.ScaleB(content.Top, -first.HalvingsY), Math.ScaleB(content.Right, -first.HalvingsX), Math.ScaleB(content.Bottom, -first.HalvingsY));
         content = RectF64.Intersect(effects.GetPixels(content), first.Pixels);
         if (content.IsEmpty)
         {

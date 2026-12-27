@@ -107,10 +107,7 @@ internal static class TileCoverage
                         int min = Math.Min(Math.Min(smallest[0], smallest[1]), Math.Min(smallest[2], smallest[3])), max = Math.Max(Math.Max(largest[0], largest[1]), Math.Max(largest[2], largest[3]));
                         if (NeedsSamples(area, min, max))
                         {
-                            var isOutside = Vector128.Narrow(
-                                Vector128.Narrow(Vector128.Equals(windings0 & bits, Vector128<int>.Zero), Vector128.Equals(windings1 & bits, Vector128<int>.Zero)),
-                                Vector128.Narrow(Vector128.Equals(windings2 & bits, Vector128<int>.Zero), Vector128.Equals(windings3 & bits, Vector128<int>.Zero)));
-                            value = (SampleCount - BitOperations.PopCount(isOutside.ExtractMostSignificantBits())) * (1f / SampleCount);
+                            value = BitOperations.PopCount(GetMask(windings0 & bits, windings1 & bits, windings2 & bits, windings3 & bits)) * (1f / SampleCount);
                         }
                     }
                 }
@@ -118,6 +115,45 @@ internal static class TileCoverage
             }
         }
     }
+
+    /// <summary>Finds the samples that are inside of a tile. One that lies on an edge belongs to the shape at one side of it.</summary>
+    /// <param name="edges">The edges.</param>
+    /// <param name="winding">The winding number in the upper left corner.</param>
+    /// <param name="fillRule">What is inside.</param>
+    /// <param name="masks">Gets a bit for each of the 16 samples of the 256 pixels, row by row.</param>
+    [SkipLocalsInit]
+    public static void GetMasks(ReadOnlySpan<TileEdge> edges, int winding, FillRule fillRule, Span<ushort> masks)
+    {
+        Span<int> samples = stackalloc int[TileSize * SampledEdge.RowLength];
+        samples.Clear();
+        ref var firstSample = ref MemoryMarshal.GetReference(samples);
+        foreach (ref readonly var edge in edges)
+        {
+            SampledEdge.AddTo(ref firstSample, edge, 0, TileSize);
+        }
+
+        var bits = Vector128.Create(fillRule == FillRule.EvenOdd ? 1 : -1);
+        for (var y = 0; y < TileSize; y++)
+        {
+            Vector128<int> windings0 = Vector128.Create(winding), windings1 = windings0, windings2 = windings0, windings3 = windings0;
+            for (var x = 0; x < TileSize; x++)
+            {
+                ref var changes = ref Unsafe.Add(ref firstSample, (y * Stride + x) * SampleCount);
+                windings0 += Vector128.LoadUnsafe(ref changes);
+                windings1 += Vector128.LoadUnsafe(ref changes, 4);
+                windings2 += Vector128.LoadUnsafe(ref changes, 8);
+                windings3 += Vector128.LoadUnsafe(ref changes, 12);
+                masks[y * TileSize + x] = (ushort)GetMask(windings0 & bits, windings1 & bits, windings2 & bits, windings3 & bits);
+            }
+        }
+    }
+
+    // A bit for each of 16 numbers that is not 0.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint GetMask(Vector128<int> first, Vector128<int> second, Vector128<int> third, Vector128<int> fourth)
+        => ~Vector128.Narrow(
+            Vector128.Narrow(Vector128.Equals(first, Vector128<int>.Zero), Vector128.Equals(second, Vector128<int>.Zero)),
+            Vector128.Narrow(Vector128.Equals(third, Vector128<int>.Zero), Vector128.Equals(fourth, Vector128<int>.Zero))).ExtractMostSignificantBits() & ushort.MaxValue;
 
     // A thin part repeated many times can miss every sample. Do not trust an area that rounds outside the sampled range.
     public static bool NeedsSamples(float area, int min, int max) => max - min > 1 || area < min - 0.5f || area > max + 0.5f;

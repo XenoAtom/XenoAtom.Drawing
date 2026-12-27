@@ -237,6 +237,25 @@ internal static class GradientKernels
         }
     }
 
+    /// <summary>Gives all pixels one color, multiplied by the alpha that they have.</summary>
+    /// <param name="cell">The colors.</param>
+    /// <param name="box">The pixels that are needed. Up to three rows above and below them change too.</param>
+    /// <param name="color">What the target gets for an alpha of 1.</param>
+    public static void SetColor(Span<float> cell, TileBox box, Vector4 color)
+    {
+        ref var pixels = ref MemoryMarshal.GetReference(cell);
+        var (red, green, blue, alpha) = (Vector128.Create(color.X), Vector128.Create(color.Y), Vector128.Create(color.Z), Vector128.Create(color.W));
+        for (var column = box.Left; column <= box.LastColumn; column++)
+        {
+            for (var row = box.Top & ~3; row <= box.LastRow; row += 4)
+            {
+                var i = (nuint)(column * ColumnLength + row);
+                var share = PixelColors.Load(ref pixels, i).Alpha;
+                new PixelColors(red * share, green * share, blue * share, alpha * share).Store(ref pixels, i);
+            }
+        }
+    }
+
     /// <summary>Gets the number of the pattern for a pixel. The renderer for Vulkan has the same pattern.</summary>
     internal static float GetPattern(int column, int row)
     {
