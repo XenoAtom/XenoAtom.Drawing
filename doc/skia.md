@@ -9,9 +9,8 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkCanvas`, `SkPictureRecorder`, `SkPicture` | `PictureRecorder` and `Picture`, see [Drawing](drawing.md) |
 | `SkSurface`, `makeImageSnapshot` | [`DrawingSurface`](surfaces.md) stores pixels. `View` stays live and `Snapshot()` keeps the current pixels |
 | `SkPicture::playback` | `Draw` for the picture, [`Picture.Read()`](reading.md) for individual operations |
-| `SkM44`, perspective | `Plane` with a [`Matrix4x4F64`](primitives.md#matrices) projects the draws in the scope together |
 | `concat`, `translate`, `scale` | The matrix is a parameter of each call |
-| Matrices with perspective (`SkM44`) | `Matrix4x4F64` with `Plane` and `Space`, see [Planes in space](planes.md) |
+| `SkM44`, perspective | `Plane` with a [`Matrix4x4F64`](primitives.md#matrices) projects all draws in its scope together, see [Planes in space](planes.md) |
 | `clipRect`, `clipRRect`, `clipPath` | `Clip`, and `ClipOut` for `SkClipOp::kDifference`. A clip ends with its `using` |
 | `SkPaint::setAntiAlias(false)` | [`SharpEdges`](drawing.md#sharp-edges), a scope for shapes, clips and images. A stroke stays at least one pixel wide |
 | `saveLayer` | `Layer` with `LayerOptions`, see [Layers](layers.md) |
