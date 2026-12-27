@@ -332,7 +332,7 @@ public sealed class WebTransformTests
                     });
                     DrawPlane(recorder, Translate(50, 0, 0) * Around(50, 50, RotY(45) * RotX(45)) * shift, r => r.FillRect(half, Colors.Red));
                     DrawPlane(recorder, Around(50, 50, RotY(-45) * RotX(45)) * shift, r => r.FillRect(half, Colors.Green));
-                }, Steps: 179, Count: 920),
+                }, Steps: 64, Count: 55), // Cut group uses 16 coverage samples per pixel; the unsplit reference uses analytic edges.
 
             new("ttwf-css-3d-polygon-cycle",
                 static recorder =>
@@ -356,7 +356,7 @@ public sealed class WebTransformTests
                     recorder.FillRect(Rect(194, 100, 100, 50), Colors.Red);
                     recorder.FillRect(Rect(100, 194, 50, 100), Colors.Green);
                     DrawPlane(recorder, Around(25, 100, blueTransform) * container, static r => r.FillRect(Rect(0, 0, 50, 100.5), Colors.Blue));
-                }, Steps: 113, Count: 674),
+                }, Steps: 20, Count: 210), // Reference rounds 200*(1-cos(20°))/2 = 6.03px to 6px/94px, and cut edges use 16 coverage samples.
 
             new("3d-rendering-context-and-z-ordering-001",
                 recorder =>
@@ -414,14 +414,14 @@ public sealed class WebTransformTests
                     // Without preserve-3d, two nested rotateX(±45°) around top do not cancel: each scales Y by 1/sqrt(2).
                     DrawPlane(recorder, RotX(45), static r => DrawPlane(r, RotX(-45), static r2 => r2.FillRect(Rect(0, 0, 100, 200), Colors.Lime)));
                 },
-                recorder => recorder.FillRect(box, Colors.Lime), Steps: 55, Count: 299),
+                recorder => recorder.FillRect(box, Colors.Lime)),
 
             new("transform3d-preserve3d-007",
                 static recorder =>
                 {
                     DrawPlane(recorder, RotY(45), static r => DrawPlane(r, RotY(-45), static r2 => r2.FillRect(Rect(0, 0, 200, 100), Colors.Lime)));
                 },
-                recorder => recorder.FillRect(box, Colors.Lime), Steps: 55, Count: 200),
+                recorder => recorder.FillRect(box, Colors.Lime)),
 
             new("transform3d-preserve3d-008",
                 static recorder =>
@@ -435,7 +435,7 @@ public sealed class WebTransformTests
                         }
                     });
                 },
-                recorder => recorder.FillRect(box, Colors.Lime), Steps: 55, Count: 299),
+                recorder => recorder.FillRect(box, Colors.Lime)),
 
             new("transform3d-preserve3d-010",
                 static recorder =>
@@ -443,7 +443,7 @@ public sealed class WebTransformTests
                     // Two 22.5° rotations composed in 3D equal 45°, shrinking 141.421356px to 100px.
                     DrawPlane(recorder, RotX(22.5) * RotX(22.5), static r => r.FillRect(Rect(0, 0, 100, 141.421356), Colors.Lime));
                 },
-                recorder => recorder.FillRect(box, Colors.Lime), Steps: 200, Count: 100),
+                recorder => recorder.FillRect(box, Colors.Lime)),
 
             new("transform3d-preserve3d-011, -014",
                 static recorder =>
@@ -477,7 +477,7 @@ public sealed class WebTransformTests
                 {
                     var m = Translate(0, 0, 100) * Translate(0, 50, 0) * RotX(30) * Matrix4x4F64.CreatePerspective(1000) * Translate(50, 100, 0);
                     DrawPlane(recorder, m, r => r.FillRect(box, Colors.Blue));
-                }, Steps: 127, Count: 500),
+                }),
 
             new("preserve3d-and-flattening-002",
                 recorder =>
@@ -572,7 +572,7 @@ public sealed class WebTransformTests
                     var cover = CreateFilterCoverPolygon();
                     recorder.Fill(cover, Colors.Black);
                     recorder.Stroke(cover, new Stroke(11), Colors.Blue);
-                }, Steps: 4, Count: 26, Width: 500, Height: 500),
+                }, Width: 500, Height: 500),
         ];
         return cases;
     }
@@ -638,12 +638,12 @@ public sealed class WebTransformTests
                             DrawPlane(recorder, one, DrawTranslucentBlueBorderedSquare);
                         }
                     }
-                }, Steps: 255, Count: 538),
+                }, Steps: 40, Count: 538), // Rotated/mirrored local axes place the 3px border on different sub-texel page grids.
 
             new("perspective-split-by-zero-w",
                 static recorder => DrawZeroWSplitScene(recorder, withRedPatchBehind: false),
                 static recorder => DrawZeroWSplitScene(recorder, withRedPatchBehind: true),
-                Steps: 1, Count: 0, Width: 800, Height: 600),
+                Width: 800, Height: 600),
         ];
         return cases;
     }
