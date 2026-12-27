@@ -154,6 +154,49 @@ public sealed class GlyphTests
     }
 
     [TestMethod]
+    public void Direction_NormalizesAxesEvenNearUnitLength()
+    {
+        foreach (var length in new[] { Math.BitDecrement(1d), Math.BitIncrement(1d) })
+        {
+            Assert.AreEqual(1d, GlyphRotation.FromDirection(new(0, length)).Sin);
+            Assert.AreEqual(-1d, GlyphRotation.FromDirection(new(-length, 0)).Cos);
+            Assert.IsLessThanOrEqualTo(1d, GlyphRotation.FromDirection(new(1e-12, length)).Sin);
+        }
+        Assert.IsTrue(GlyphRotation.FromDirection(new(1, -0.0)).IsIdentity);
+        Assert.IsFalse(double.IsNegative(GlyphRotation.FromDirection(new(1, -0.0)).Sin));
+        Assert.IsTrue(double.IsNegative(GlyphRotation.FromDirection(new(-1, -0.0)).Sin));
+        Assert.IsTrue(double.IsNegative(GlyphRotation.FromDirection(new(-0.0, 1)).Cos));
+    }
+
+    [TestMethod]
+    public void Direction_KeepsTheComponentsOfARotation()
+    {
+        Check(new GlyphRotation(0.01));
+        for (var quarter = -4; quarter <= 4; quarter++)
+        {
+            var axis = quarter * (Math.PI / 2);
+            foreach (var angle in new[] { axis, Math.BitIncrement(axis), Math.BitDecrement(axis), axis - 1e-12, axis + 1e-12 })
+            {
+                Check(new GlyphRotation(angle));
+            }
+        }
+
+        var random = new Random(531);
+        for (var i = 0; i < 1_000_000; i++)
+        {
+            Check(new GlyphRotation((random.NextDouble() - 0.5) * Math.Tau));
+            Check(GlyphRotation.FromDirection(new(random.NextDouble() - 0.5, random.NextDouble() - 0.5)));
+        }
+
+        static void Check(GlyphRotation rotation)
+        {
+            var copy = GlyphRotation.FromDirection(new(rotation.Cos, rotation.Sin));
+            Assert.AreEqual(BitConverter.DoubleToInt64Bits(rotation.Sin), BitConverter.DoubleToInt64Bits(copy.Sin));
+            Assert.AreEqual(BitConverter.DoubleToInt64Bits(rotation.Cos), BitConverter.DoubleToInt64Bits(copy.Cos));
+        }
+    }
+
+    [TestMethod]
     public void Run_KeepsItsRotations()
     {
         GlyphRotation[] rotations = [default, new(Math.PI / 2), new(double.NaN)];

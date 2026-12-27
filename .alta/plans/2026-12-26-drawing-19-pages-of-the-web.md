@@ -71,6 +71,7 @@ public ref struct PictureReader // from Picture.Read()
   - A separate table keeps the boundaries. A layer that folds records how its commands and clips move. `Finish` applies the moves in opening order, once per layer and boundary. Neither renderer nor redraw history sees the marks.
   - The allocation test records and reads 2,048 marks per frame for 100 frames with 0 B allocated after warmup. The replay sample keeps marks in their scopes, including inside planes and sharp edges.
 - [ ] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
+  - `GlyphRotation.FromDirection` keeps the sine and cosine of a unit direction. The test compares the bits for a million random angles, a million directions and angles near the axes.
 
 The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../doc/known-issues.md#what-can-be-added).
 
