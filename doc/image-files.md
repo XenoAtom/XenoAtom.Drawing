@@ -137,7 +137,9 @@ What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`
 | `cICP`, primaries | sRGB (1), BT.470 BG (5), SMPTE 170M (6, 7), Rec. 2020 (9), DCI-P3 (11), Display P3 (12) |
 | `cICP`, curves | BT.1886 (1, 6, 14, 15), gamma 2.2 (4), gamma 2.8 (5), linear (8), sRGB (13), PQ (16), HLG (18) |
 
-In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the signal, as in CSS. Brighter colors have numbers above 1.
+In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the signal, as in CSS. Brighter colors have numbers above 1. For PNG files with `cLLI` or `mDCV` chunks, `BitmapInfo.PeakLuminance` and `Bitmap.PeakLuminance` record the content peak in cd/m² (`cLLI` wins when positive) for [HDR roll-off](images.md#gain-maps-and-hdr-roll-off).
+
+**Gain-map JPEGs (ISO/IEC 21496-1 and Ultra HDR XMP).** `BitmapInfo.HasGainMap` detects a gain map from the primary JPEG headers without decoding pixels. `Bitmap.Load` still returns the base image alone; use `GainMapImage.Load`, `LoadAsync`, or `Decode` to load the base, the raw gain map, and `GainMapMetadata` together. Both share `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and the combined `MaxMemory` limit.
 
 **Inks without a profile** are only estimated: each ink takes its part of the light away, and black takes it from all colors. With a profile, the image has the colors of the print. Paper without ink is white. A profile can have several tables: the one for photos is used (`A2B0`), or else the one that keeps the measured colors (`A2B1`).
 

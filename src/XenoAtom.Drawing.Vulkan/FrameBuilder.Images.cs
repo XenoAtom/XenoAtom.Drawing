@@ -74,13 +74,23 @@ internal sealed partial class FrameBuilder
         }
         if (!source.IsSlot)
         {
+            if (source is PictureImage picture && !HasPixels(picture, content, command, matrix, clip))
+            {
+                return true;
+            }
+            if (!_images.HasFailedImages)
+            {
+                return false;
+            }
+            double? patternMaxHeadroom = null;
             // A repeating part can have its own upload. On a retry check the same bitmap as AddPattern.
-            if (_images.HasFailedImages && !command.IsImage && content.GetSource(command) is ImagePattern pattern)
+            if (!command.IsImage && content.GetSource(command) is ImagePattern pattern)
             {
                 var toPixels = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
                 source = ImagePaints.GetImage(pattern, GetMatrixOfPaint(toPixels), _images.WindowLimits.MaxTextureSize);
+                patternMaxHeadroom = pattern.MaxHeadroom;
             }
-            return source is PictureImage picture && !HasPixels(picture, content, command, matrix, clip) || LacksMemory(source, command);
+            return LacksMemory(source, command, command.IsImage ? content.GetMaxHeadroom(command) : patternMaxHeadroom);
         }
         var slot = source;
         var shown = Slots.Get(slot);
@@ -88,9 +98,10 @@ internal sealed partial class FrameBuilder
         {
             AddLimit(RenderLimitKinds.Nesting);
         }
+        var commandMaxHeadroom = command.IsImage ? content.GetMaxHeadroom(command) : (content.GetSource(command) as ImagePattern)?.MaxHeadroom;
         if (command.Kind != PictureCommandKind.Image)
         {
-            return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip)) || LacksMemory(slot, command);
+            return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip)) || LacksMemory(slot, command, commandMaxHeadroom);
         }
         Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
         var drawable = shown.Image?.FallbackBitmap is null ? shown.Image : GetDrawable(shown.Image);
@@ -102,7 +113,7 @@ internal sealed partial class FrameBuilder
         var innerContent = content with { Numbers = numbers, Objects = new(in image) };
         var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
         if (IsOutside(transform.TransformBounds(innerContent.GetRect(inner.Shape)), clip)
-            || (shown.Image is PictureImage inPicture && !HasPixels(inPicture, innerContent, inner, transform, clip)) || LacksMemory(slot, command))
+            || (shown.Image is PictureImage inPicture && !HasPixels(inPicture, innerContent, inner, transform, clip)) || LacksMemory(slot, command, commandMaxHeadroom))
         {
             return true;
         }
@@ -111,7 +122,7 @@ internal sealed partial class FrameBuilder
             AddImageShape(innerContent, inner, transform, clip);
             return true;
         }
-        var index = GetImage(drawable, skipGainMap: command.HasTint);
+        var index = GetImage(drawable, skipGainMap: command.HasTint, maxHeadroom: commandMaxHeadroom);
         if (_images[index].Large is { } large)
         {
             var available = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, large.Size, large.Size);
@@ -188,7 +199,7 @@ internal sealed partial class FrameBuilder
     }
 
     // When rebuilding after an upload failure, only use images that were prepared in this frame.
-    private bool LacksMemory(ImageSource source, in PictureCommand command)
+    private bool LacksMemory(ImageSource source, in PictureCommand command, double? maxHeadroom)
     {
         if (!_images.HasFailedImages)
         {
@@ -198,7 +209,7 @@ internal sealed partial class FrameBuilder
         var isWhole = command.Kind != PictureCommandKind.Image;
         if (image is GainMapImage gainMap)
         {
-            var weight = command.HasTint ? 0.0 : GetGainMapWeight(gainMap);
+            var weight = command.HasTint ? 0.0 : GetGainMapWeight(gainMap, maxHeadroom);
             if (weight != 0.0)
             {
                 if (_images.IsGainMapPrepared(gainMap, weight, isWhole))
@@ -208,7 +219,32 @@ internal sealed partial class FrameBuilder
                 AddLimit(RenderLimitKinds.Memory);
                 return true;
             }
-            image = gainMap.Base;
+            // Zero weight draws gainMap.Base directly without HDR roll-off (matching GetGainMap).
+            if (_images.IsPrepared(gainMap.Base, isWhole))
+            {
+                return false;
+            }
+            AddLimit(RenderLimitKinds.Memory);
+            return true;
+        }
+        if (image is Bitmap hdrBitmap && !command.HasTint && TryGetBitmapRollOffHeadroom(hdrBitmap, maxHeadroom, out var bmpHeadroom))
+        {
+            if (_images.IsGainMapPrepared(hdrBitmap, bmpHeadroom, isWhole))
+            {
+                return false;
+            }
+            AddLimit(RenderLimitKinds.Memory);
+            return true;
+        }
+        if (image is VideoFrame videoFrame && !command.HasTint
+            && GainMapFormula.TryGetRollOffHeadroom(_headroom, maxHeadroom, videoFrame.Video.Format.EffectivePeakLuminance, out var vidHeadroom))
+        {
+            if (_images.IsGainMapPrepared(videoFrame.Video, vidHeadroom, isWhole: false))
+            {
+                return false;
+            }
+            AddLimit(RenderLimitKinds.Memory);
+            return true;
         }
         if (_images.IsPrepared(image is VideoFrame frame ? frame.Video : image, isWhole))
         {
@@ -246,7 +282,7 @@ internal sealed partial class FrameBuilder
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
         var source = ImagePaints.GetImage(pattern, transform, _images.WindowLimits.MaxTextureSize);
-        var image = GetWholeImage(source);
+        var image = GetWholeImage(source, maxHeadroom: pattern.MaxHeadroom);
         var paint = ImagePaints.Create(pattern, source, transform, GetPlace(image), Paints.Target);
         CheckCopy(image, ref paint);
         return Add(image, paint);
@@ -273,7 +309,10 @@ internal sealed partial class FrameBuilder
         {
             return AddParts(content, command, transform);
         }
-        var image = GetImage(content.GetImage(command), skipGainMap: command.HasTint);
+        var source = content.GetImage(command);
+        var image = source is Bitmap { Format: not BitmapFormat.RgbaF16Linear } bitmap
+            ? _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false)
+            : GetImage(source, skipGainMap: command.HasTint, maxHeadroom: command.HasMaxHeadroom ? content.GetMaxHeadroom(command) : null);
         if (_images[image].Large is { } large)
         {
             return AddLargeImage(large, content, command, transform);
@@ -319,7 +358,7 @@ internal sealed partial class FrameBuilder
     private int AddParts(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         var source = content.GetImage(command);
-        var image = GetWholeImage(source, skipGainMap: command.HasTint);
+        var image = GetWholeImage(source, skipGainMap: command.HasTint, maxHeadroom: content.GetMaxHeadroom(command));
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
         ImagePaints.CreateParts(content, command, transform, GetPlace(image, canBeReduced: true), Paints.Target, Paints.Paints.Length, paints);
         var index = Paints.Add(paints[0]); // The paint before the parts has no texture.
@@ -390,9 +429,9 @@ internal sealed partial class FrameBuilder
 
     // The index of an image for a draw that can read all of it, and not only the visible part. A large image then has a smaller copy, or a texture of its own.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private int GetWholeImage(ImageSource source, bool skipGainMap = false)
+    private int GetWholeImage(ImageSource source, bool skipGainMap = false, double? maxHeadroom = null)
     {
-        var index = GetImage(source, skipGainMap);
+        var index = GetImage(source, skipGainMap, maxHeadroom);
         if (_images[index].Large is not { } large)
         {
             return index;
@@ -402,29 +441,50 @@ internal sealed partial class FrameBuilder
     }
 
     // The index of an image in the cache.
-    private int GetImage(ImageSource source, bool skipGainMap = false) => GetDrawable(source) switch
+    private int GetImage(ImageSource source, bool skipGainMap = false, double? maxHeadroom = null) => GetDrawable(source) switch
     {
-        Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
+        Bitmap { Format: not BitmapFormat.RgbaF16Linear } bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
+        Bitmap bitmap => GetBitmap(bitmap, skipGainMap, maxHeadroom),
         WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
         PictureImage picture => _images.GetPicture(picture),
-        VideoFrame frame => GetVideo(frame.Video),
-        GainMapImage gainMap => skipGainMap ? GetImage(gainMap.Base) : GetGainMap(gainMap),
+        VideoFrame frame => GetVideo(frame.Video, skipGainMap, maxHeadroom),
+        GainMapImage gainMap => skipGainMap ? GetBitmap(gainMap.Base, skipGainMap: true, maxHeadroom: null) : GetGainMap(gainMap, maxHeadroom),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
 
-    private int GetGainMap(GainMapImage source)
+    private int GetBitmap(Bitmap bitmap, bool skipGainMap, double? maxHeadroom)
+        => !skipGainMap && TryGetBitmapRollOffHeadroom(bitmap, maxHeadroom, out var headroom)
+            ? _images.GetRollOffBitmap(bitmap, headroom)
+            : _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false);
+
+    private bool TryGetBitmapRollOffHeadroom(Bitmap bitmap, double? maxHeadroom, out double headroom)
     {
-        var weight = GetGainMapWeight(source);
-        return weight == 0.0 ? GetImage(source.Base) : _images.GetGainMap(source, weight);
+        if (bitmap.Format == BitmapFormat.RgbaF16Linear
+            && GainMapFormula.TryGetRollOffHeadroom(_headroom, maxHeadroom, bitmap.PeakLuminance, out headroom))
+        {
+            return true;
+        }
+        headroom = 0.0;
+        return false;
     }
 
-    private double GetGainMapWeight(GainMapImage source)
-        => _headroom is { } h ? GainMapFormula.GetWeight(h, source.Metadata.BaseHeadroom, source.Metadata.AlternateHeadroom) : 0.0;
+    private int GetGainMap(GainMapImage source, double? maxHeadroom)
+    {
+        var weight = GetGainMapWeight(source, maxHeadroom);
+        return weight == 0.0 ? _images.GetImage(source.Base, source.Base.Format.NeedsFloat, isLive: false) : _images.GetGainMap(source, weight);
+    }
 
-    private int GetVideo(VideoImage video)
+    private double GetGainMapWeight(GainMapImage source, double? maxHeadroom)
+        => GainMapFormula.GetWeight(_headroom, maxHeadroom, source.Metadata);
+
+    private int GetVideo(VideoImage video, bool skipGainMap, double? maxHeadroom)
     {
         HasVideos = true;
+        if (!skipGainMap && GainMapFormula.TryGetRollOffHeadroom(_headroom, maxHeadroom, video.Format.EffectivePeakLuminance, out var headroom))
+        {
+            return _images.GetVideoRollOff(video, headroom);
+        }
         return _images.GetVideo(video);
     }
 

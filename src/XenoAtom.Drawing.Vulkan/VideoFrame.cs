@@ -113,6 +113,9 @@ internal sealed class VideoFrame(VideoImage video) : ImageSource
     internal override bool CanBeKept => !HasTextures;
 
     /// <inheritdoc />
+    internal override bool DependsOnHeadroom => Video.Format.EffectivePeakLuminance is not null;
+
+    /// <inheritdoc />
     internal override Bitmap? FallbackBitmap => Video.Fallback;
 
     /// <inheritdoc />

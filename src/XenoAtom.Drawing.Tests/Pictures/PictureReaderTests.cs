@@ -319,6 +319,36 @@ public sealed class PictureReaderTests
     }
 
     [TestMethod]
+    public void OptionsOfAnImage_AreTheRecordedOnes()
+    {
+        var recorder = new PictureRecorder();
+        var slot = new ImageSlot(new(35, 30));
+        var source = new RectF64(0, 0, 35, 30);
+        var all = new List<ImageOptions>();
+        foreach (var center in (RectF64?[])[null, new RectF64(5, 6, 20, 21)])
+        {
+            foreach (var tint in (Color?[])[null, Colors.Teal])
+            {
+                foreach (var headroom in (double?[])[null, 1, 2.5])
+                {
+                    all.Add(new() { Source = source, NineSliceCenter = center, TintColor = tint, MaxHeadroom = headroom, ReadsBesideSource = headroom is null, Opacity = 0.5 });
+                }
+            }
+        }
+        foreach (var options in all)
+        {
+            recorder.DrawImage(slot, s_rect, options);
+        }
+        var reader = recorder.Finish().Read();
+        foreach (var options in all)
+        {
+            Next(ref reader, PictureItemKind.Image);
+            Assert.AreEqual(options, reader.ImageOptions);
+        }
+        Assert.IsFalse(reader.MoveNext());
+    }
+
+    [TestMethod]
     public void EffectiveChangesAreSharedAndTyped()
     {
         var blur = new BlurFilter(2) { Region = s_rect };

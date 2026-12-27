@@ -31,6 +31,9 @@ public abstract class ImageSource
     /// <summary>Gets whether its pixels can change, or the table of the frame, <see cref="FrameSlots"/>, knows more of it.</summary>
     internal virtual bool IsLive => true;
 
+    /// <summary>Gets whether the pixels drawn for this image can depend on the display headroom of the frame.</summary>
+    internal virtual bool DependsOnHeadroom => false;
+
     /// <summary>Gets whether it only shows another image, as an <see cref="ImageSlot"/> does. A frame reads it once, with <see cref="ReadSlot"/>.</summary>
     internal virtual bool IsSlot => false;
 

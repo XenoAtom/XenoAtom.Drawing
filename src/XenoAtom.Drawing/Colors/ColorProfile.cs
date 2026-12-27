@@ -152,6 +152,12 @@ public sealed class ColorProfile
     /// <summary>Gets the curve of a channel, if the profile has no tables. All channels of a profile for gray have the same.</summary>
     internal ToneCurve GetCurve(int channel) => _curves[_curves.Length == 1 ? 0 : channel];
 
+    /// <summary>Gets whether any channel uses the SMPTE ST 2084 (PQ) transfer curve.</summary>
+    internal bool IsPq => Array.Exists(_curves, static c => c == ToneCurve.PerceptualQuantizer);
+
+    /// <summary>Gets whether any channel uses the ITU-R BT.2100 HLG transfer curve.</summary>
+    internal bool IsHlg => Array.Exists(_curves, static c => c == ToneCurve.HybridLogGamma);
+
     /// <summary>
     /// Gets the profile for an image. One for gray says nothing about colors, and one for inks nothing about other images, so they are not
     /// supported for them.

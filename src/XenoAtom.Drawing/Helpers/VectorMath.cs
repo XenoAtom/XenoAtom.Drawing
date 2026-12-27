@@ -18,7 +18,13 @@ internal static class VectorMath
     /// <param name="value">The numbers, larger than 0 and not denormal.</param>
     /// <param name="power">The power. A result is never larger than 2^127 or smaller than 2^-126.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector128<float> Pow(Vector128<float> value, float power)
+    public static Vector128<float> Pow(Vector128<float> value, float power) => Pow(value, Vector128.Create(power));
+
+    /// <summary>Raises numbers to per-lane powers.</summary>
+    /// <param name="value">The numbers, larger than 0 and not denormal.</param>
+    /// <param name="power">The powers. A result is never larger than 2^127 or smaller than 2^-126.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector128<float> Pow(Vector128<float> value, Vector128<float> power)
     {
         // value = 2^exponent * mantissa, with a mantissa from sqrt(1/2) to sqrt(2). Its logarithm is a series of (mantissa - 1) / (mantissa + 1).
         var first = Vector128.Create(0x3F3504F3);
@@ -30,16 +36,18 @@ internal static class VectorMath
         var series = square * 0.41219858f + Vector128.Create(0.57707802f);
         series = series * square + Vector128.Create(0.96179669f);
         series = series * square + Vector128.Create(2.8853901f);
-        return GetPowerOf2((exponent + series * part) * power);
+        return Exp2((exponent + series * part) * power);
     }
 
     /// <summary>Raises e to a power.</summary>
     /// <param name="power">The powers. A result is never larger than 2^127 or smaller than 2^-126.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Vector128<float> Exp(Vector128<float> power) => GetPowerOf2(power * 1.44269504f);
+    public static Vector128<float> Exp(Vector128<float> power) => Exp2(power * 1.44269504f);
 
+    /// <summary>Raises 2 to a power.</summary>
+    /// <param name="power">The powers. A result is never larger than 2^127 or smaller than 2^-126.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> GetPowerOf2(Vector128<float> power)
+    public static Vector128<float> Exp2(Vector128<float> power)
     {
         // 2^whole goes into the exponent, and 2^rest is a series, with a rest from -1/2 to 1/2.
         power = Vector128.MinNative(Vector128.MaxNative(power, Vector128.Create(-126f)), Vector128.Create(127f));

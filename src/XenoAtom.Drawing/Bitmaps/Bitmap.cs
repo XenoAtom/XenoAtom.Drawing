@@ -137,7 +137,19 @@ public sealed partial class Bitmap : ImageSource
 
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
-    internal override bool IsLive => false;
+    internal override bool IsLive => PeakLuminance is not null;
+
+    internal override bool DependsOnHeadroom => PeakLuminance is not null;
+
+    internal override Rect32 GetChangesSince(ref long revision)
+    {
+        if (revision == 1)
+        {
+            return Rect32.Empty;
+        }
+        revision = 1;
+        return new(Point32.Zero, Size);
+    }
 
     /// <inheritdoc />
     internal override ImageColors Colors => Format.Colors;
@@ -173,7 +185,13 @@ public sealed partial class Bitmap : ImageSource
                     room -= part.Part._pixels.Length;
                 }
             }
-            copy ??= new Bitmap(area.Size, Format, Alpha, _pixels.AsSpan(area.Top * Stride + area.Left * Format.BytesPerPixel), Stride);
+            if (copy is null)
+            {
+                var partPixels = BitmapMemory.Allocate(area.Size, Format, Alpha);
+                var partStride = area.Width * Format.BytesPerPixel;
+                BitmapMemory.CopyRows(_pixels.AsSpan(area.Top * Stride + area.Left * Format.BytesPerPixel), Stride, partPixels, partStride, partStride, area.Height);
+                copy = new Bitmap(partPixels, area.Size, Format, Alpha, PeakLuminance);
+            }
             if (copy._pixels.Length > room || Interlocked.CompareExchange(ref _parts, [.. parts.AsSpan(first), (area, copy)], parts) == parts)
             {
                 return copy;

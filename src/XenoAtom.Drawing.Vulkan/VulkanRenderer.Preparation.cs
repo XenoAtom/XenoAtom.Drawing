@@ -118,6 +118,18 @@ public sealed partial class VulkanRenderer
         {
             Add(_imageStore.VideoPipelines, 0);
         }
+        if (finder.HasHdrVideos)
+        {
+            Add(_imageStore.VideoPipelines, 1);
+        }
+        if (finder.HasGainMaps)
+        {
+            Add(_imageStore.GainMapPipelines, 0);
+        }
+        if (finder.HasRollOffBitmaps)
+        {
+            Add(_imageStore.GainMapPipelines, 1);
+        }
         return missing.Count == 0 ? Task.CompletedTask : Task.Run(() =>
         {
             foreach (var create in missing)

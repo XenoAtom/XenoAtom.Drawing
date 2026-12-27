@@ -12,13 +12,22 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="Budget">How many bytes the textures of all images can have, if a frame does not need more.</param>
 internal readonly record struct ImageWindowLimits(int MaxTextureSize, long Budget);
 
+/// <summary>Kind of per-level applied shader processing performed on an <see cref="ImagePage"/> or <see cref="LargeImage"/>.</summary>
+internal enum AppliedImageKind : byte
+{
+    None = 0,
+    GainMap = 1,
+    RollOff = 2,
+}
+
 /// <summary>An image that is too large for one texture. It has windows, and a small copy of all of it. An <see cref="ImageCache"/> has them as pages.</summary>
 /// <param name="source">The image.</param>
 /// <param name="colors">Which numbers its pixels can have.</param>
 /// <param name="isFloat">Whether they need 16 bits for each number.</param>
 /// <param name="smallLevel">The level of the small copy.</param>
-/// <param name="key">An optional unique cache key for applied gain map entries; 0 uses <see cref="ImageSource.Id"/>.</param>
-internal sealed class LargeImage(ImageSource source, ImageColors colors, bool isFloat, int smallLevel, long key = 0)
+/// <param name="key">An optional unique cache key for applied gain map or roll-off entries; 0 uses <see cref="ImageSource.Id"/>.</param>
+/// <param name="appliedKind">Whether this large image represents an applied gain map or highlight roll-off image.</param>
+internal sealed class LargeImage(ImageSource source, ImageColors colors, bool isFloat, int smallLevel, long key = 0, AppliedImageKind appliedKind = AppliedImageKind.None)
 {
     // The least size of a window, in pixels of its level: small parts that are near each other share one.
     private const int MinSize = 1024;
@@ -32,13 +41,19 @@ internal sealed class LargeImage(ImageSource source, ImageColors colors, bool is
     /// <summary>Gets its size.</summary>
     public Size32 Size { get; } = source.Size;
 
-    /// <summary>Gets whether its pixels can change.</summary>
-    public bool IsLive { get; } = source is WritableBitmap or GainMapImage;
+    /// <summary>Gets the kind of applied shader processing for this large image.</summary>
+    public AppliedImageKind AppliedKind { get; } = appliedKind != AppliedImageKind.None ? appliedKind : source is GainMapImage ? AppliedImageKind.GainMap : AppliedImageKind.None;
+
+    /// <summary>Gets whether its pixels can change. Evaluated in the constructor so the primary parameter <c>source</c> is never captured strongly.</summary>
+    public bool IsLive { get; } = source is WritableBitmap or GainMapImage || appliedKind != AppliedImageKind.None;
+
+    /// <summary>Gets whether this large image is an applied gain map or highlight roll-off image.</summary>
+    public bool IsApplied => AppliedKind != AppliedImageKind.None;
 
     /// <summary>Gets whether this large image represents an applied <see cref="GainMapImage"/>.</summary>
-    public bool IsGainMap { get; } = source is GainMapImage;
+    public bool IsGainMap => AppliedKind == AppliedImageKind.GainMap;
 
-    /// <summary>For a gain map image, the signed weight currently assigned to this large image.</summary>
+    /// <summary>For a gain map image, the signed weight; for a rolled-off HDR bitmap, the effective headroom.</summary>
     public double GainMapWeight;
 
     /// <summary>Gets which numbers its pixels can have.</summary>
