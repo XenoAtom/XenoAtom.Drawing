@@ -130,7 +130,7 @@ internal sealed class ImagePyramid
     }
 
     /// <summary>Makes the levels that a paint reads. A preview skips the large levels before them.</summary>
-    public void Prepare(int level, bool withNext, ImageReducer reducer, GainMapRows? gainMaps = null)
+    public void Prepare(int level, bool withNext, ImageReducer reducer, GainMapRows gainMaps)
     {
         level += Reduction;
         var needed = (withNext ? 3u : 1u) << level;
@@ -207,13 +207,13 @@ internal sealed class ImagePyramid
         }
     }
 
-    private void PrepareAppliedPair(int first, ImageReducer reducer, GainMapRows? gainMaps)
+    private void PrepareAppliedPair(int first, ImageReducer reducer, GainMapRows gainMaps)
     {
         var baseLevels = (_gainMap?.Base ?? _rollOffBitmap!).Levels;
         // Prepare both base levels together when both are ordinary levels so the base is also read only once.
         if (_floatBaseLevels is null && first > 0)
         {
-            baseLevels.Prepare(first - baseLevels.Reduction, withNext: true, reducer);
+            baseLevels.Prepare(first - baseLevels.Reduction, withNext: true, reducer, gainMaps);
         }
         // Prepare both raw map levels in one ImageReducer pass when they are adjacent.
         if (_gainMap is { } gainMap)
@@ -230,12 +230,12 @@ internal sealed class ImagePyramid
         PrepareAppliedLevel(first + 1, reducer, gainMaps);
     }
 
-    private void PrepareAppliedLevel(int actual, ImageReducer reducer, GainMapRows? gainMaps)
+    private void PrepareAppliedLevel(int actual, ImageReducer reducer, GainMapRows gainMaps)
     {
         var baseBitmap = _gainMap?.Base ?? _rollOffBitmap!;
         var baseLevels = baseBitmap.Levels;
         var baseSmall = baseLevels._smallLevel;
-        ref readonly var baseLevel = ref GetGainMapBaseLevel(actual, baseLevels, baseSmall, reducer);
+        ref readonly var baseLevel = ref GetGainMapBaseLevel(actual, baseLevels, baseSmall, reducer, gainMaps);
 
         var length = checked(baseLevel.Size.Width * baseLevel.Size.Height * 8);
         var existing = _levels[actual].Bytes;
@@ -253,26 +253,11 @@ internal sealed class ImagePyramid
             var rawMap = gainMap.RawGainMapLevels;
             rawMap.Prepare(mapping.MapLevel, reducer);
             ref readonly var mapLevel = ref rawMap.GetLevel(mapping.MapLevel);
-            if (gainMaps is not null)
-            {
-                gainMaps.Apply(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
-            }
-            else
-            {
-                GainMapKernels.ApplyLevel(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
-            }
+            gainMaps.Apply(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
         }
         else
         {
-            var peakLuminance = baseBitmap.PeakLuminance!.Value;
-            if (gainMaps is not null)
-            {
-                gainMaps.ApplyRollOff(baseLevel, _gainMapWeight, peakLuminance, bytes);
-            }
-            else
-            {
-                GainMapKernels.ApplyRollOffLevel(baseLevel, _gainMapWeight, peakLuminance, bytes);
-            }
+            gainMaps.ApplyRollOff(baseLevel, _gainMapWeight, baseBitmap.PeakLuminance!.Value, bytes);
         }
 
         var alpha = baseBitmap.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
@@ -280,13 +265,13 @@ internal sealed class ImagePyramid
         _ready |= 1u << actual;
     }
 
-    private ref readonly ImagePixels GetGainMapBaseLevel(int actual, ImagePyramid baseLevels, int baseSmall, ImageReducer reducer)
+    private ref readonly ImagePixels GetGainMapBaseLevel(int actual, ImagePyramid baseLevels, int baseSmall, ImageReducer reducer, GainMapRows gainMaps)
     {
         if (_floatBaseLevels is null || actual == 0)
         {
             if (actual > 0)
             {
-                baseLevels.Prepare(actual - baseLevels.Reduction, withNext: false, reducer);
+                baseLevels.Prepare(actual - baseLevels.Reduction, withNext: false, reducer, gainMaps);
             }
             return ref baseLevels._levels[actual];
         }
@@ -307,7 +292,7 @@ internal sealed class ImagePyramid
             {
                 if ((_floatBaseReady & (1u << baseSmall)) == 0)
                 {
-                    _ = GetGainMapBaseLevel(baseSmall, baseLevels, baseSmall, reducer);
+                    _ = GetGainMapBaseLevel(baseSmall, baseLevels, baseSmall, reducer, gainMaps);
                 }
                 for (var i = baseSmall + 1; i <= actual; i++)
                 {

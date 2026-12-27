@@ -459,9 +459,15 @@ internal sealed partial class FrameBuilder
             : _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false);
 
     private bool TryGetBitmapRollOffHeadroom(Bitmap bitmap, double? maxHeadroom, out double headroom)
-        => bitmap.Format == BitmapFormat.RgbaF16Linear
-           && GainMapFormula.TryGetRollOffHeadroom(_headroom, maxHeadroom, bitmap.PeakLuminance, out headroom)
-           || (headroom = 0.0) != 0.0;
+    {
+        if (bitmap.Format == BitmapFormat.RgbaF16Linear
+            && GainMapFormula.TryGetRollOffHeadroom(_headroom, maxHeadroom, bitmap.PeakLuminance, out headroom))
+        {
+            return true;
+        }
+        headroom = 0.0;
+        return false;
+    }
 
     private int GetGainMap(GainMapImage source, double? maxHeadroom)
     {

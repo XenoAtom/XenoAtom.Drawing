@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Graphics;
 
@@ -177,10 +178,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             var writtenLevels = texture.WriterFrame == cache.FrameNumber && texture.RollOffHeadroomBits == rollOffBits ? texture.WrittenLevels : 0;
             if (writtenLevels < page.NeededLevels)
             {
-                System.Numerics.Vector4? rollOff = rollOffHeadroom > 0
-                    ? GainMapFormula.GetRollOffParameters(rollOffHeadroom, frame.Video.Format.EffectivePeakLuminance!.Value)
-                    : null;
-                _videoWriter!.Record(commands, frame, texture, page.NeededLevels, writtenLevels, rollOff);
+                _videoWriter!.Record(commands, frame, texture, page.NeededLevels, writtenLevels, GetVideoRollOff(frame, rollOffHeadroom));
                 (texture.Revision, texture.WrittenLevels, texture.Writer, texture.WriterFrame, texture.RollOffHeadroomBits) = (0, page.NeededLevels, commands.CurrentRecording, cache.FrameNumber, rollOffBits);
             }
         }
@@ -338,10 +336,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             var writtenLevels = texture.Revision == frame.Revision && texture.RollOffHeadroomBits == rollOffBits ? texture.WrittenLevels : 0;
             if (!frame.HasTextures && writtenLevels < levels)
             {
-                System.Numerics.Vector4? rollOff = rollOffHeadroom > 0
-                    ? GainMapFormula.GetRollOffParameters(rollOffHeadroom, frame.Video.Format.EffectivePeakLuminance!.Value)
-                    : null;
-                _videoWriter.Write(frame, texture, levels, writtenLevels, rollOff);
+                _videoWriter.Write(frame, texture, levels, writtenLevels, GetVideoRollOff(frame, rollOffHeadroom));
                 (texture.Revision, texture.WrittenLevels, texture.RollOffHeadroomBits) = (frame.Revision, levels, rollOffBits);
             }
             return true;
@@ -351,6 +346,11 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             return false;
         }
     }
+
+    private static Vector4? GetVideoRollOff(VideoFrame frame, double rollOffHeadroom)
+        => rollOffHeadroom > 0
+            ? GainMapFormula.GetRollOffParameters(rollOffHeadroom, frame.Video.Format.EffectivePeakLuminance!.Value)
+            : null;
 
     // Makes the smaller levels of the images that still lack them.
     private void AddLevels(ImageCache cache, CommandBuffer commands, bool isPicture)

@@ -10,6 +10,7 @@ namespace XenoAtom.Drawing.Vulkan;
 internal sealed class VideoPipelines : IDisposable
 {
     private readonly OwnedObjects _objects = new();
+    private readonly bool _hasRollOff;
     private readonly Pipeline[] _pipelines;
 
     /// <summary>Creates the pipelines.</summary>
@@ -17,10 +18,11 @@ internal sealed class VideoPipelines : IDisposable
     /// <param name="hasRollOff">Whether to create the lazy highlight roll-off pipelines instead of the standard ones.</param>
     public VideoPipelines(GraphicsDevice device, bool hasRollOff = false)
     {
+        _hasRollOff = hasRollOff;
         try
         {
             var (planes, textures) = (CreateLayout(ResourceKind.StructuredBufferReadOnly), CreateLayout(ResourceKind.TextureReadOnly));
-            _pipelines = hasRollOff
+            _pipelines = _hasRollOff
                 ? [
                     CreatePipeline(CompiledShaders.Shaders.VideoPlanes16RollOff_comp, planes),
                     CreatePipeline(CompiledShaders.Shaders.VideoTextures16RollOff_comp, textures),
@@ -56,7 +58,7 @@ internal sealed class VideoPipelines : IDisposable
     /// <param name="hasTextures">Whether its planes are textures, and not in memory.</param>
     /// <param name="isFloat">Whether the result has 16 bits for each number.</param>
     public Pipeline Get(bool hasTextures, bool isFloat)
-        => _pipelines.Length == 2 ? _pipelines[hasTextures ? 1 : 0] : _pipelines[(hasTextures ? 2 : 0) + (isFloat ? 1 : 0)];
+        => _hasRollOff ? _pipelines[hasTextures ? 1 : 0] : _pipelines[(hasTextures ? 2 : 0) + (isFloat ? 1 : 0)];
 
     /// <inheritdoc />
     public void Dispose() => _objects.Dispose();

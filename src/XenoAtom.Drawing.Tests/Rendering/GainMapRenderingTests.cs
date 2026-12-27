@@ -797,7 +797,7 @@ public sealed class GainMapRenderingTests
                 }
                 var fullArea = new Rect32(Point32.Zero, size);
                 var maxLevel = GainMapMapping.GetMaxPartialLevel(size);
-                var totalLen = checked((int)ImageReducer.GetRawLength(format, fullArea, 1, maxLevel));
+                var totalLen = checked((int)ImageReducer.GetLength(bpp, fullArea, 1, maxLevel));
                 var actualAll = new byte[totalLen];
                 reducer.ReduceRaw(src, size, format, fullArea, 1, maxLevel, actualAll);
 
@@ -931,8 +931,8 @@ public sealed class GainMapRenderingTests
             var outSimd = new byte[outScalar.Length];
             var outThreaded = new byte[outScalar.Length];
 
-            GainMapKernels.ApplyLevelScalar(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outScalar);
-            GainMapKernels.ApplyLevel(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outSimd);
+            GainMapReference.ApplyLevelScalar(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outScalar);
+            new GainMapRows().Apply(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outSimd);
             threaded.Apply(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outThreaded);
 
             // Multi-threaded GainMapRows must be bit-for-bit identical to single-threaded SIMD ApplyLevel.

@@ -1345,7 +1345,7 @@ public sealed class GainMapTests
         });
         var dst = new byte[2 * 2 * 8];
         var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
-        GainMapKernels.ApplyLevel(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dst);
+        new GainMapRows().Apply(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dst);
         var outBmp = new Bitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dst);
         var px = OutputColorReference.ReadRaw(outBmp, 0, 0);
         Assert.AreEqual(4.0, px.R, 0.01);
@@ -1369,8 +1369,8 @@ public sealed class GainMapTests
         var dstSimd = new byte[4 * 8];
         var dstScalar = new byte[4 * 8];
         var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
-        GainMapKernels.ApplyLevel(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstSimd);
-        GainMapKernels.ApplyLevelScalar(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstScalar);
+        new GainMapRows().Apply(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstSimd);
+        GainMapReference.ApplyLevelScalar(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstScalar);
 
         var simdBmp = new Bitmap(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dstSimd);
         var scalarBmp = new Bitmap(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dstScalar);

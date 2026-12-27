@@ -506,7 +506,7 @@ internal sealed partial class ImageStore
         var fullArea = new Rect32(Point32.Zero, mapBitmap.Size);
         var bpp = mapBitmap.Format.BytesPerPixel;
         using var reduced = minReduced <= maxReduced
-            ? new PooledBuffer<byte>(checked((int)ImageReducer.GetRawLength(mapBitmap.Format, fullArea, minReduced, maxReduced - minReduced + 1)))
+            ? new PooledBuffer<byte>(checked((int)ImageReducer.GetLength(bpp, fullArea, minReduced, maxReduced - minReduced + 1)))
             : default;
         if (minReduced <= maxReduced)
         {
@@ -525,7 +525,7 @@ internal sealed partial class ImageStore
             if (mapLevel >= 1 && mapBounds == new Rect32(Point32.Zero, mappings[i].MapLevelSize))
             {
                 if (!TryUploadRawMap(sources, i, mapBitmap, mapLevel, mapBounds,
-                    reduced.Span.Slice(checked((int)ImageReducer.GetRawLength(mapBitmap.Format, fullArea, minReduced, mapLevel - minReduced)), checked(mapBounds.Width * mapBounds.Height * bpp))))
+                    reduced.Span.Slice(checked((int)ImageReducer.GetLength(bpp, fullArea, minReduced, mapLevel - minReduced)), checked(mapBounds.Width * mapBounds.Height * bpp))))
                 {
                     return false;
                 }

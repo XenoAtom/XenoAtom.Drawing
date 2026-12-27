@@ -67,7 +67,8 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
     public static long GetLength(BitmapFormat format, Rect32 area, int level, int count, bool isFloat = false)
         => GetLength(GetFormat(format, isFloat: isFloat).BytesPerPixel, area, level, count);
 
-    private static long GetLength(int bytesPerPixel, Rect32 area, int level, int count)
+    /// <summary>Gets the number of bytes of some levels with <paramref name="bytesPerPixel"/> bytes per pixel.</summary>
+    public static long GetLength(int bytesPerPixel, Rect32 area, int level, int count)
     {
         var length = 0L;
         for (var i = level; i < level + count; i++)
@@ -77,10 +78,6 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         }
         return length;
     }
-
-    /// <summary>Gets the number of bytes of some raw non-color gain-map levels.</summary>
-    public static long GetRawLength(BitmapFormat format, Rect32 area, int level, int count)
-        => GetLength(format.BytesPerPixel, area, level, count);
 
     /// <summary>
     /// Makes some levels of a non-color gain map (<see cref="BitmapFormat.Gray8Srgb"/> or <see cref="BitmapFormat.Rgba8Srgb"/>) in one pass,
