@@ -2,7 +2,7 @@
 title: "Drawing 19: whole pages of the web"
 status: in-progress
 created: 2026-12-26
-summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read, sent to another process and printed as PDF, and a guide.
+summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read and sent to another process, and a guide.
 ---
 
 # Drawing 19: whole pages of the web
@@ -69,9 +69,8 @@ public ref struct PictureReader // from Picture.Read()
 - [x] **Where a glyph comes from.** In the text package, `Font.TryGetFont` finds a font whose face, size and options give the same glyph source. `FontFace` gives the file bytes and face index. The size of the run stays on the run. A foreign source supplies outlines. Eight tests cover all ten test fonts, repeated axis tags, palette overrides, tracking, collections and unpacked WOFF and WOFF2.
 - [ ] `RecordingScope Mark(int id)` for links, tags and tools. A mark ends with its scope, disappears when empty and changes nothing for renderers or redraw history.
 - [ ] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
-- [ ] **`XenoAtom.Drawing.Pdf`**: paths, text that can be searched, images, gradients, groups and blend modes as they are. Blurs and other effects become pixels with a chosen density. Subsets of fonts come from HarfBuzz, whose binding gets these functions in XenoAtom.Interop. Files are checked with veraPDF, and compared as pictures with a PDF renderer.
 
-Both packages use only public API. That proves that the reader is complete.
+The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../doc/known-issues.md#what-can-be-added).
 
 ## 4. The guide
 
