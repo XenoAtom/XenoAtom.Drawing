@@ -126,8 +126,9 @@ public sealed partial class Bitmap : ImageSource
     public BitmapAlpha Alpha { get; }
 
     /// <summary>
-    /// Gets the content peak luminance in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if unknown or if the
-    /// format clips highlights to SDR (formats other than <see cref="BitmapFormat.RgbaF16Linear"/>).
+    /// Gets the content peak luminance in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if unknown.
+    /// Only kept for <see cref="BitmapFormat.RgbaF16Linear"/>, because the other formats end at normal white. Used by HDR highlight roll-off when
+    /// rendering to a screen with lower headroom.
     /// </summary>
     public double? PeakLuminance { get; }
 

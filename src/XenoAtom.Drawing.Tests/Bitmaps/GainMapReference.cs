@@ -25,10 +25,25 @@ internal static class GainMapReference
         {
             return 0.0;
         }
-        var logH = Math.Log2(Math.Max(headroom, 1.0));
+        var h = Math.Max(headroom, 1.0);
+        if (alternateHeadroom > baseHeadroom)
+        {
+            if (h <= baseHeadroom) return 0.0;
+            if (h >= alternateHeadroom) return 1.0;
+        }
+        else
+        {
+            if (h >= baseHeadroom) return 0.0;
+            if (h <= alternateHeadroom) return -1.0;
+        }
+
         var logBase = Math.Log2(baseHeadroom);
         var logAlt = Math.Log2(alternateHeadroom);
-        var w = Math.Clamp((logH - logBase) / (logAlt - logBase), 0.0, 1.0);
+        if (logAlt == logBase)
+        {
+            return 0.0;
+        }
+        var w = Math.Clamp((Math.Log2(h) - logBase) / (logAlt - logBase), 0.0, 1.0);
         return alternateHeadroom < baseHeadroom ? -w : w;
     }
 
@@ -67,7 +82,7 @@ internal static class GainMapReference
             _ => (r, g, b),
         };
 
-        return (r, g, b, baseLinearSrgb.A);
+        return (ClampHalf(r), ClampHalf(g), ClampHalf(b), baseLinearSrgb.A);
     }
 
     /// <summary>
@@ -145,8 +160,11 @@ internal static class GainMapReference
     {
         var v = Math.Clamp(mapValue, 0.0, 1.0);
         var g = ch.Min + (ch.Max - ch.Min) * (v == 0.0 ? 0.0 : Math.Pow(v, 1.0 / ch.Gamma));
-        return (baseValue + ch.BaseOffset) * Math.Pow(2.0, weight * g) - ch.AlternateOffset;
+        var exponent = double.IsNaN(g) ? 0.0 : Math.Clamp(weight * g, -64.0, 64.0);
+        return ClampHalf((baseValue + ch.BaseOffset) * Math.Pow(2.0, exponent) - ch.AlternateOffset);
     }
+
+    private static double ClampHalf(double value) => double.IsNaN(value) ? 0.0 : Math.Clamp(value, -65504.0, 65504.0);
 
     private static (double R, double G, double B) ReadMapRaw(Bitmap map, int x, int y)
     {

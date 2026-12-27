@@ -212,6 +212,11 @@ public sealed class GainMapImage : ImageSource
     {
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
+        if (data.Length > options.MaxMemory)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture,
+                $"The file has more than {options.MaxMemory:N0} bytes, the most that {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows."));
+        }
         var codec = BitmapCodecs.FindOrThrow(data);
         if (codec != JpegCodec.Instance)
         {

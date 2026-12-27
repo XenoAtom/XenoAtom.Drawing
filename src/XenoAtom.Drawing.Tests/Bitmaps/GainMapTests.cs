@@ -5,6 +5,7 @@
 using System.Buffers.Binary;
 using System.Globalization;
 using System.Text;
+using System.Xml;
 using XenoAtom.Drawing.Codecs.Jpeg;
 using XenoAtom.Drawing.Tests.Codecs;
 using XenoAtom.Drawing.Tests.Colors;
@@ -106,6 +107,13 @@ public sealed class GainMapTests
         Assert.AreEqual(0.0, GainMapFormula.GetWeight(1.0, 1.0, 1.0), 1e-12);
         Assert.AreEqual(0.0, GainMapFormula.GetWeight(4.0, 2.0, 2.0), 1e-12);
         Assert.IsTrue(double.IsFinite(GainMapFormula.GetWeight(2.0, 2.0, 2.0)));
+
+        // Distinct headrooms whose Log2 values collide: must never produce NaN
+        var near16 = Math.BitIncrement(16.0);
+        Assert.AreEqual(0.0, GainMapFormula.GetWeight(16.0, 16.0, near16), 1e-12);
+        Assert.AreEqual(1.0, GainMapFormula.GetWeight(near16, 16.0, near16), 1e-12);
+        Assert.AreEqual(0.0, GainMapReference.GetWeight(16.0, 16.0, near16), 1e-12);
+        Assert.AreEqual(1.0, GainMapReference.GetWeight(near16, 16.0, near16), 1e-12);
 
         // MaxHeadroom only lowers effective headroom
         Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null), 1e-12);
@@ -440,8 +448,8 @@ public sealed class GainMapTests
         var baseJpeg = EncodeSolidJpeg(16, 12, 90, 140, 210);
         var mapJpeg = EncodeGrayGradientJpeg(8, 6);
 
-        // 1. Plain JPEG (no gain map) -> GainMapImage throws, Bitmap works
-        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(baseJpeg)).Error);
+        // 1. Plain JPEG (no gain map) -> GainMapImage throws Unsupported, Bitmap works
+        Assert.AreEqual(BitmapDecodeError.Unsupported, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(baseJpeg)).Error);
 
         // 2. Zero denominators in every ISO rational field -> BitmapDecodeException(Damaged)
         byte[][] zeroDenPayloads =
@@ -497,6 +505,404 @@ public sealed class GainMapTests
         // 7. Non-JPEG file (PNG) throws Unsupported
         var png = CreateSolidRgba8(4, 4, 255, 0, 0, 255).Encode(PngEncodeOptions.Default);
         Assert.AreEqual(BitmapDecodeError.Unsupported, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(png)).Error);
+
+        // 8. In-memory Decode enforces MaxMemory on file length, matching Load(Stream)
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(validFile, new BitmapDecodeOptions { MaxMemory = 128 })).Error);
+
+        // 9. Mid-scan damaged 3-channel gain map with AllowIncomplete=true throws BitmapDecodeException (never ArgumentException)
+        var rgbMap32 = EncodeSolidJpeg(32, 32, 200, 100, 50);
+        var damagedRgbMap = (byte[])rgbMap32.Clone();
+        damagedRgbMap[damagedRgbMap.Length - 20] = 0xFF;
+        damagedRgbMap[damagedRgbMap.Length - 19] = 0xD9;
+        var fileWithDamaged3Ch = BuildGainMapJpeg(baseJpeg, damagedRgbMap, primaryIsoVersion: true, secondaryIsoPayload: validIso, useMpf: true);
+        Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(fileWithDamaged3Ch, new BitmapDecodeOptions { AllowIncomplete = true }));
+    }
+
+    [TestMethod]
+    public void ExtremeFiniteMetadata_ProducesFiniteHalfRangeColors()
+    {
+        var baseBmp = CreateSolidRgba8(2, 2, 0, 128, 255, 255);
+        var mapBmp = CreateGray8(2, 2, 255);
+        GainMapChannel[] extremeChannels =
+        [
+            new(0.0, 1e300, 1.0, 0.0, 0.0),
+            new(-1e300, 1e300, 1.0, 0.0, 0.0),
+            new(0.0, 1e300, 1e-300, 1e300, 1e300),
+            new(-1e300, 0.0, 1e300, -1e300, 1e300),
+            new(double.MinValue / 4, double.MaxValue / 4, 1.0, 0.0, 0.0),
+        ];
+
+        foreach (var ch in extremeChannels)
+        {
+            var meta = new GainMapMetadata
+            {
+                Red = ch,
+                Green = ch,
+                Blue = ch,
+                BaseHeadroom = 1.0,
+                AlternateHeadroom = 4.0,
+                Primaries = ColorPrimaries.DisplayP3,
+            };
+            _ = new GainMapImage(baseBmp, mapBmp, meta);
+            foreach (var w in (double[])[1.0, -1.0])
+            {
+                var actual = GainMapFormula.ApplyPixel(Color.FromLinear(0.0, 0.5, 1.0, 0.75), 1.0, 0.5, 0.0, meta, BitmapFormat.Rgba8Srgb, w);
+                Assert.IsTrue(float.IsFinite(actual.R) && Math.Abs(actual.R) <= 65504f);
+                Assert.IsTrue(float.IsFinite(actual.G) && Math.Abs(actual.G) <= 65504f);
+                Assert.IsTrue(float.IsFinite(actual.B) && Math.Abs(actual.B) <= 65504f);
+                Assert.AreEqual(0.75f, actual.A, 1e-6f);
+
+                var refColor = GainMapReference.ApplyPixel((0.0, 0.5, 1.0, 0.75), (1.0, 0.5, 0.0), meta, BitmapFormat.Rgba8Srgb, w > 0 ? 4.0 : 1.0);
+                Assert.IsTrue(double.IsFinite(refColor.R) && Math.Abs(refColor.R) <= 65504.0);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ReviewEdgeCases_PrimariesVersionOnlyIsoGContainerAndXmpLimits()
+    {
+        var baseJpeg = EncodeSolidJpeg(16, 12, 140, 100, 80);
+        var grayMapJpeg = EncodeGrayGradientJpeg(8, 6);
+
+        // 1. Untagged JPEG decoded to Rgba8DisplayP3 still resolves Primaries to Srgb (not Automatic)
+        var xmpFile = BuildGainMapJpeg(baseJpeg, grayMapJpeg, primaryIsoVersion: false, secondaryXmp: MinimalXmp, useMpf: true);
+        var untaggedAsP3 = GainMapImage.Decode(xmpFile, new BitmapDecodeOptions { Format = BitmapFormat.Rgba8DisplayP3 });
+        Assert.AreEqual(ColorPrimaries.Srgb, untaggedAsP3.Metadata.Primaries);
+
+        // 2. LUT-based (A2B0) RGB ICC profile resolves to Automatic (not misclassified as Srgb)
+        var lutIcc = IccBuilder.Create("RGB ", "XYZ ", ("desc", IccBuilder.Text("LUT RGB")), ("A2B0", CreateIdentityA2B0Lut()));
+        var baseWithLut = InsertIcc(baseJpeg, lutIcc);
+        var iso = BuildIsoMetadataPayload(false, true, (0, 1), (2, 1), [(0, 1, 2, 1, 1, 1, 0, 1, 0, 1)]);
+        var lutFile = BuildGainMapJpeg(baseWithLut, grayMapJpeg, primaryIsoVersion: true, secondaryIsoPayload: iso, useMpf: true);
+        var decodedLut = GainMapImage.Decode(lutFile);
+        Assert.AreEqual(ColorPrimaries.Automatic, decodedLut.Metadata.Primaries);
+
+        // 3. Secondary JPEG with a 4-byte version-only ISO segment + valid XMP falls through to XMP
+        var secWith4ByteIsoAndXmp = InsertAppSegment(
+            InsertAppSegment(grayMapJpeg, 0xE1, [.. JpegGainMap.XmpPrefix, .. Encoding.UTF8.GetBytes(MinimalXmp)]),
+            0xE2, [.. JpegGainMap.IsoPrefix, 0, 0, 0, 0]);
+        var fileVersionOnlyIso = BuildGainMapJpeg(baseJpeg, secWith4ByteIsoAndXmp, primaryIsoVersion: true, useMpf: true);
+        var decodedFallback = GainMapImage.Decode(fileVersionOnlyIso);
+        Assert.AreEqual(4.0, decodedFallback.Metadata.AlternateHeadroom, 1e-12);
+
+        // 4. GContainer: shared item with Length="0" + nested <rdf:Description> inside <Container:Item>
+        var secondary = InsertAppSegment(grayMapJpeg, 0xE1, [.. JpegGainMap.XmpPrefix, .. Encoding.UTF8.GetBytes(MinimalXmp)]);
+        var nestedGContainerXmp = string.Create(CultureInfo.InvariantCulture, $"""
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                <rdf:Description xmlns:c="http://ns.google.com/photos/1.0/container/" xmlns:i="http://ns.google.com/photos/1.0/container/item/">
+                  <c:Directory><rdf:Seq>
+                    <rdf:li><c:Item><rdf:Description i:Semantic="Primary" i:Mime="image/jpeg"/></c:Item></rdf:li>
+                    <rdf:li><c:Item i:Semantic="Original" i:Mime="image/jpeg" i:Length="0"/></rdf:li>
+                    <rdf:li><c:Item><rdf:Description i:Semantic="GainMap" i:Mime="image/jpeg" i:Length="{secondary.Length}"/></c:Item></rdf:li>
+                  </rdf:Seq></c:Directory>
+                </rdf:Description>
+              </rdf:RDF>
+            </x:xmpmeta>
+            """);
+        var primaryGc = InsertAppSegment(baseJpeg, 0xE1, [.. JpegGainMap.XmpPrefix, .. Encoding.UTF8.GetBytes(nestedGContainerXmp)]);
+        byte[] gcFile = [.. primaryGc, .. secondary];
+        Assert.IsTrue(BitmapInfo.Read(gcFile).HasGainMap);
+        Assert.AreEqual(4.0, GainMapImage.Decode(gcFile).Metadata.AlternateHeadroom, 1e-12);
+
+        // 5. GContainer Item:Padding overflow must be rejected without signed long wraparound
+        var overflowPaddingXmp = """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                <rdf:Description xmlns:Container="http://ns.google.com/photos/1.0/container/" xmlns:Item="http://ns.google.com/photos/1.0/container/item/">
+                  <Container:Directory><rdf:Seq>
+                    <rdf:li><Container:Item Item:Semantic="Primary" Item:Padding="9223372036854775807"/></rdf:li>
+                    <rdf:li><Container:Item Item:Semantic="GainMap" Item:Mime="image/jpeg" Item:Length="100"/></rdf:li>
+                  </rdf:Seq></Container:Directory>
+                </rdf:Description>
+              </rdf:RDF>
+            </x:xmpmeta>
+            """;
+        Assert.IsFalse(JpegGainMap.TryParseGContainerGainMapRange(Encoding.UTF8.GetBytes(overflowPaddingXmp), 1000, 2000, out _, out _));
+
+        // 6. XMP rejects negative OffsetSDR/OffsetHDR and equal HDRCapacityMin == HDRCapacityMax
+        var negOffsetXmp = """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" hdrgm:GainMapMax="2" hdrgm:HDRCapacityMax="2" hdrgm:OffsetSDR="-0.1"/>
+            </rdf:RDF></x:xmpmeta>
+            """;
+        var eqCapXmp = """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:hdrgm="http://ns.adobe.com/hdr-gain-map/1.0/" hdrgm:Version="1.0" hdrgm:GainMapMax="2" hdrgm:HDRCapacityMin="2" hdrgm:HDRCapacityMax="2"/>
+            </rdf:RDF></x:xmpmeta>
+            """;
+        Assert.ThrowsExactly<BitmapDecodeException>(() => JpegGainMap.TryParseXmpMetadata(Encoding.UTF8.GetBytes(negOffsetXmp), null, out _));
+        Assert.ThrowsExactly<BitmapDecodeException>(() => JpegGainMap.TryParseXmpMetadata(Encoding.UTF8.GetBytes(eqCapXmp), null, out _));
+    }
+
+    [TestMethod]
+    public void XmpXmlReader_MatchesSystemXmlReaderAndAllocatesNothingOnNonGainMapXmp()
+    {
+        // Zero allocation when scanning a normal XMP packet without a gain map
+        var plainXmp = Encoding.UTF8.GetBytes("""
+            <?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>
+            <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+              <rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/" dc:title="Plain photo"/>
+            </rdf:RDF></x:xmpmeta>
+            <?xpacket end="w"?>
+            """);
+        _ = JpegGainMap.HasXmpGainMapMarker(plainXmp);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.IsFalse(JpegGainMap.HasXmpGainMapMarker(plainXmp));
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+
+        // Compare our reader against System.Xml.XmlReader across diverse valid XMP packets:
+        // custom prefixes (gm: instead of hdrgm:), entities (&amp;, &#49;, &#x30;), CDATA, comments, PIs, and > 80 attributes!
+        var manyAttrs = string.Join(" ", Enumerable.Range(0, 85).Select(i => $"crs:Attr{i}=\"{i}\""));
+        string[] samples =
+        [
+            MinimalXmp,
+            $"""
+            <?xpacket begin="" id="test"?>
+            <!-- comment mentioning hdrgm:Version="9.9" -->
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                <rdf:Description xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/" xmlns:gm="http://ns.adobe.com/hdr-gain-map/1.0/"
+                  {manyAttrs}
+                  gm:Version="&#49;.&#x30;"
+                  gm:GainMapMin="-0.25"
+                  gm:GainMapMax="3.5"
+                  gm:Gamma="1.25"
+                  gm:OffsetSDR="0.015625"
+                  gm:OffsetHDR="0.015625"
+                  gm:HDRCapacityMin="0"
+                  gm:HDRCapacityMax="3.5"/>
+              </rdf:RDF>
+            </x:xmpmeta>
+            <?xpacket end="w"?>
+            """,
+            """
+            <x:xmpmeta xmlns:x="adobe:ns:meta/">
+              <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                <rdf:Description xmlns="http://ns.adobe.com/hdr-gain-map/1.0/">
+                  <Version><![CDATA[1.0]]></Version>
+                  <GainMapMax><rdf:Seq><rdf:li>2.0</rdf:li><rdf:li>2.5</rdf:li><rdf:li>3.0</rdf:li></rdf:Seq></GainMapMax>
+                  <HDRCapacityMax>3.0</HDRCapacityMax>
+                </rdf:Description>
+              </rdf:RDF>
+            </x:xmpmeta>
+            """,
+        ];
+
+        foreach (var sample in samples)
+        {
+            var utf8 = Encoding.UTF8.GetBytes(sample);
+            Assert.AreEqual(XmlReaderHasMarker(utf8), JpegGainMap.HasXmpGainMapMarker(utf8));
+            Assert.IsTrue(JpegGainMap.TryParseXmpMetadata(utf8, null, out var ours));
+            var sys = XmlReaderParseMetadata(utf8);
+            Assert.AreEqual(sys, ours);
+        }
+
+        // Randomized mutations: ours never hangs or throws non-BitmapDecodeException, and agrees with XmlReader whenever XmlReader accepts it
+        var random = new Random(12345);
+        foreach (var sample in samples)
+        {
+            var src = Encoding.UTF8.GetBytes(sample);
+            for (var i = 0; i < 100; i++)
+            {
+                var mut = (byte[])src.Clone();
+                var pos = random.Next(mut.Length);
+                mut[pos] = (byte)random.Next(256);
+                if (random.Next(3) == 0 && mut.Length > 10)
+                {
+                    mut = mut[..random.Next(1, mut.Length)];
+                }
+
+                // Must never throw anything from HasXmpGainMapMarker
+                var ourMarker = JpegGainMap.HasXmpGainMapMarker(mut);
+                GainMapMetadata? ourMeta = null;
+                try
+                {
+                    if (JpegGainMap.TryParseXmpMetadata(mut, null, out var parsed))
+                    {
+                        ourMeta = parsed;
+                    }
+                }
+                catch (BitmapDecodeException)
+                {
+                }
+
+                // Whenever System.Xml.XmlReader parses valid metadata without error, ours must agree!
+                try
+                {
+                    var sysMarker = XmlReaderHasMarker(mut);
+                    if (XmlReaderTryParseMetadata(mut, out var sysMeta))
+                    {
+                        Assert.AreEqual(sysMarker, ourMarker);
+                        Assert.AreEqual(sysMeta, ourMeta);
+                    }
+                }
+                catch (XmlException)
+                {
+                }
+            }
+        }
+    }
+
+    private static bool XmlReaderHasMarker(byte[] utf8)
+    {
+        try
+        {
+            using var r = CreateSystemXmlReader(utf8);
+            var has = r.Read();
+            while (has)
+            {
+                if (r.NodeType == XmlNodeType.Element)
+                {
+                    if (r.NamespaceURI == "http://ns.adobe.com/hdr-gain-map/1.0/" && r.LocalName == "Version") return true;
+                    if (r.NamespaceURI == "http://ns.google.com/photos/1.0/container/item/" && r.LocalName == "Semantic")
+                    {
+                        if (r.ReadElementContentAsString().Trim() == "GainMap") return true;
+                        has = !r.EOF;
+                        continue;
+                    }
+                    if (r.GetAttribute("Version", "http://ns.adobe.com/hdr-gain-map/1.0/") is not null) return true;
+                    if (r.GetAttribute("Semantic", "http://ns.google.com/photos/1.0/container/item/") == "GainMap") return true;
+                }
+                has = r.Read();
+            }
+        }
+        catch (XmlException)
+        {
+        }
+        return false;
+    }
+
+    private static GainMapMetadata XmlReaderParseMetadata(byte[] utf8)
+    {
+        Assert.IsTrue(XmlReaderTryParseMetadata(utf8, out var meta));
+        return meta;
+    }
+
+    private static bool XmlReaderTryParseMetadata(byte[] utf8, out GainMapMetadata metadata)
+    {
+        metadata = default;
+        const string ns = "http://ns.adobe.com/hdr-gain-map/1.0/";
+        const string rdf = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+        string? ver = null;
+        double[]? min = null, max = null, gamma = null, osdr = null, ohdr = null;
+        double? cmin = null, cmax = null;
+        bool? isHdr = null;
+
+        using var r = CreateSystemXmlReader(utf8);
+        var has = r.Read();
+        while (has)
+        {
+            if (r.NodeType == XmlNodeType.Element)
+            {
+                if (r.HasAttributes)
+                {
+                    while (r.MoveToNextAttribute())
+                    {
+                        if (r.NamespaceURI != ns) continue;
+                        var v = r.Value.Trim();
+                        switch (r.LocalName)
+                        {
+                            case "Version": ver = v; break;
+                            case "GainMapMin": if (!TryD(v, out var d0)) return false; min = [d0]; break;
+                            case "GainMapMax": if (!TryD(v, out var d1)) return false; max = [d1]; break;
+                            case "Gamma": if (!TryD(v, out var d2)) return false; gamma = [d2]; break;
+                            case "OffsetSDR": if (!TryD(v, out var d3)) return false; osdr = [d3]; break;
+                            case "OffsetHDR": if (!TryD(v, out var d4)) return false; ohdr = [d4]; break;
+                            case "HDRCapacityMin": if (!TryD(v, out var d5)) return false; cmin = d5; break;
+                            case "HDRCapacityMax": if (!TryD(v, out var d6)) return false; cmax = d6; break;
+                            case "BaseRenditionIsHDR": if (!bool.TryParse(v, out var b0)) return false; isHdr = b0; break;
+                        }
+                    }
+                    r.MoveToElement();
+                }
+                if (r.NamespaceURI == ns)
+                {
+                    switch (r.LocalName)
+                    {
+                        case "Version": ver = r.ReadElementContentAsString().Trim(); has = !r.EOF; continue;
+                        case "HDRCapacityMin": if (!TryD(r.ReadElementContentAsString().Trim(), out var d5)) return false; cmin = d5; has = !r.EOF; continue;
+                        case "HDRCapacityMax": if (!TryD(r.ReadElementContentAsString().Trim(), out var d6)) return false; cmax = d6; has = !r.EOF; continue;
+                        case "BaseRenditionIsHDR": if (!bool.TryParse(r.ReadElementContentAsString().Trim(), out var b0)) return false; isHdr = b0; has = !r.EOF; continue;
+                        case "GainMapMin": if (!TrySeq(r, out min)) return false; break;
+                        case "GainMapMax": if (!TrySeq(r, out max)) return false; break;
+                        case "Gamma": if (!TrySeq(r, out gamma)) return false; break;
+                        case "OffsetSDR": if (!TrySeq(r, out osdr)) return false; break;
+                        case "OffsetHDR": if (!TrySeq(r, out ohdr)) return false; break;
+                    }
+                }
+            }
+            has = r.Read();
+        }
+
+        if (ver != "1.0" || max is null || cmax is null) return false;
+        double[] Exp(double[]? a, double def) => a is null ? [def, def, def] : a.Length == 1 ? [a[0], a[0], a[0]] : a;
+        var mn = Exp(min, 0); var mx = Exp(max, 0); var gm = Exp(gamma, 1); var sdr = Exp(osdr, 1.0 / 64.0); var hdr = Exp(ohdr, 1.0 / 64.0);
+        if (mn.Length != 3 || mx.Length != 3 || gm.Length != 3 || sdr.Length != 3 || hdr.Length != 3) return false;
+        var capMin = cmin ?? 0; var capMax = cmax.Value; var hb = isHdr ?? false;
+        if (!(capMin >= 0 && capMax > capMin)) return false;
+        for (var i = 0; i < 3; i++) if (sdr[i] < 0 || hdr[i] < 0 || mx[i] < mn[i] || gm[i] <= 0) return false;
+        var bOff = hb ? hdr : sdr; var aOff = hb ? sdr : hdr;
+        metadata = new GainMapMetadata
+        {
+            Red = new(mn[0], mx[0], gm[0], bOff[0], aOff[0]),
+            Green = new(mn[1], mx[1], gm[1], bOff[1], aOff[1]),
+            Blue = new(mn[2], mx[2], gm[2], bOff[2], aOff[2]),
+            BaseHeadroom = Math.Pow(2, hb ? capMax : capMin),
+            AlternateHeadroom = Math.Pow(2, hb ? capMin : capMax),
+            Primaries = ColorPrimaries.Srgb,
+        };
+        return true;
+
+        static bool TryD(string s, out double v) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) && double.IsFinite(v);
+        static bool TrySeq(XmlReader r, out double[]? arr)
+        {
+            arr = null;
+            if (r.IsEmptyElement) return false;
+            var d = r.Depth;
+            var list = new List<double>();
+            string? txt = null;
+            var h = r.Read();
+            while (h && !(r.NodeType == XmlNodeType.EndElement && r.Depth == d))
+            {
+                if (r.NodeType == XmlNodeType.Element && r.NamespaceURI == rdf && r.LocalName == "li")
+                {
+                    if (!TryD(r.ReadElementContentAsString().Trim(), out var v)) return false;
+                    list.Add(v);
+                    h = !r.EOF;
+                    continue;
+                }
+                if (r.NodeType is XmlNodeType.Text or XmlNodeType.CDATA && list.Count == 0) txt += r.Value.Trim();
+                h = r.Read();
+            }
+            if (list.Count > 0) { arr = [.. list]; return list.Count is 1 or 3; }
+            if (txt is not null && TryD(txt, out var single)) { arr = [single]; return true; }
+            return false;
+        }
+    }
+
+    private static XmlReader CreateSystemXmlReader(byte[] utf8) => XmlReader.Create(
+        new MemoryStream(utf8.AsSpan().TrimEnd((byte)0).ToArray(), writable: false),
+        new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, IgnoreComments = true, IgnoreProcessingInstructions = true, IgnoreWhitespace = true, ConformanceLevel = ConformanceLevel.Fragment });
+
+    private static byte[] CreateIdentityA2B0Lut()
+    {
+        // Minimal valid ICC lut8Type (mft1): 3 input, 3 output, 2x2x2 CLUT, 256-entry identity input/output tables
+        var buf = new byte[48 + 3 * 256 + 8 * 3 + 3 * 256];
+        Encoding.ASCII.GetBytes("mft1").CopyTo(buf, 0);
+        buf[8] = 3; buf[9] = 3; buf[10] = 2;
+        // 3x3 identity matrix (s15Fixed16Number: 0x00010000 on diagonal)
+        BinaryPrimitives.WriteInt32BigEndian(buf.AsSpan(12), 0x00010000);
+        BinaryPrimitives.WriteInt32BigEndian(buf.AsSpan(28), 0x00010000);
+        BinaryPrimitives.WriteInt32BigEndian(buf.AsSpan(44), 0x00010000);
+        var pos = 48;
+        for (var c = 0; c < 3; c++) for (var i = 0; i < 256; i++) buf[pos++] = (byte)i;
+        for (var r = 0; r < 2; r++) for (var g = 0; g < 2; g++) for (var b = 0; b < 2; b++)
+        {
+            buf[pos++] = (byte)(r * 255); buf[pos++] = (byte)(g * 255); buf[pos++] = (byte)(b * 255);
+        }
+        for (var c = 0; c < 3; c++) for (var i = 0; i < 256; i++) buf[pos++] = (byte)i;
+        return buf;
     }
 
     [TestMethod]

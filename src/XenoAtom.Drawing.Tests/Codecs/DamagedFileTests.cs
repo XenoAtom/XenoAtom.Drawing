@@ -100,6 +100,17 @@ public sealed class DamagedFileTests
                 {
                     Assert.Fail($"{name}, change {i}: {e}\n{Convert.ToBase64String(data)}");
                 }
+                try
+                {
+                    _ = GainMapImage.Decode(data, s_incomplete);
+                }
+                catch (BitmapDecodeException)
+                {
+                }
+                catch (Exception e)
+                {
+                    Assert.Fail($"{name}, incomplete change {i}: {e}\n{Convert.ToBase64String(data)}");
+                }
                 Assert.IsLessThan(5.0, Stopwatch.GetElapsedTime(time).TotalSeconds, $"{name}, change {i}");
             }
         }

@@ -307,10 +307,10 @@ internal sealed class JpegReader
                         if (_xmpSegments.Count < MaxXmpSegmentCount)
                         {
                             _xmpSegments.Add((_position - content.Length + JpegGainMap.XmpPrefix.Length, payload.Length));
-                        }
-                        if (!_hasGainMap && JpegGainMap.HasXmpGainMapMarker(payload))
-                        {
-                            _hasGainMap = true;
+                            if (!_hasGainMap && JpegGainMap.HasXmpGainMapMarker(payload))
+                            {
+                                _hasGainMap = true;
+                            }
                         }
                     }
                     break;

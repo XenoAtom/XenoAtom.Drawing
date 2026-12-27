@@ -9,6 +9,10 @@ namespace XenoAtom.Drawing;
 /// <summary>
 /// The numbers that turn one channel of a gain map into a linear-light multiplier, as in ISO/IEC 21496-1.
 /// </summary>
+/// <remarks>
+/// When evaluated, the log2 exponent <c>weight * logGain</c> is clamped to [-64, 64] and the resulting channel value is clamped to the finite
+/// half-precision float range [-65,504, 65,504] so extreme finite inputs never produce <see cref="double.NaN"/> or infinity.
+/// </remarks>
 /// <param name="Min">The minimum gain in base-2 logarithm (stops) when the stored map value is 0.</param>
 /// <param name="Max">The maximum gain in base-2 logarithm (stops) when the stored map value is 1. Must be at least <paramref name="Min"/>.</param>
 /// <param name="Gamma">

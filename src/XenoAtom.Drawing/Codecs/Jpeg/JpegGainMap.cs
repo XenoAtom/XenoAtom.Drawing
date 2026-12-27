@@ -3,8 +3,6 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers.Binary;
-using System.Globalization;
-using System.Xml;
 
 namespace XenoAtom.Drawing.Codecs.Jpeg;
 
@@ -22,12 +20,12 @@ internal static class JpegGainMap
     // XMP Specification Part 3 §1.1.3: APP1 segment identifier for standard XMP packets.
     public static ReadOnlySpan<byte> XmpPrefix => "http://ns.adobe.com/xap/1.0/\0"u8;
 
-    private const string HdrgmNamespace = "http://ns.adobe.com/hdr-gain-map/1.0/";
-    private const string ContainerNamespace = "http://ns.google.com/photos/1.0/container/";
-    private const string ItemNamespace = "http://ns.google.com/photos/1.0/container/item/";
-    private const string RdfNamespace = "http://www.w3.org/1999/02/22-rdf-syntax-ns#";
+    private static ReadOnlySpan<byte> HdrgmNamespace => "http://ns.adobe.com/hdr-gain-map/1.0/"u8;
+    private static ReadOnlySpan<byte> ContainerNamespace => "http://ns.google.com/photos/1.0/container/"u8;
+    private static ReadOnlySpan<byte> ItemNamespace => "http://ns.google.com/photos/1.0/container/item/"u8;
+    private static ReadOnlySpan<byte> RdfNamespace => "http://www.w3.org/1999/02/22-rdf-syntax-ns#"u8;
 
-    private const int MaxXmpLength = 1 << 20;
+    private const int MinFullIsoMetadataLength = 5;
     private const int MaxIfdEntries = 64;
     private const int MaxMpfImages = 64;
     private const int MaxGContainerItems = 64;
@@ -37,11 +35,11 @@ internal static class JpegGainMap
 
     /// <summary>
     /// Checks whether an APP1 XMP packet in the primary JPEG declares a gain map via <c>hdrgm:Version</c> or a GContainer <c>GainMap</c> item.
-    /// Never throws on malformed XMP so <see cref="BitmapInfo.Read(ReadOnlySpan{byte})"/> and <see cref="Bitmap.Decode(ReadOnlySpan{byte})"/> stay unaffected.
+    /// Allocates nothing and never throws on malformed XMP so <see cref="BitmapInfo.Read(ReadOnlySpan{byte})"/> and <see cref="Bitmap.Decode(ReadOnlySpan{byte})"/> stay unaffected.
     /// </summary>
     public static bool HasXmpGainMapMarker(ReadOnlySpan<byte> xmp)
     {
-        if (xmp.IsEmpty || xmp.Length > MaxXmpLength)
+        if (xmp.IsEmpty || xmp.Length > XmpXmlReader.MaxLength)
         {
             return false;
         }
@@ -50,49 +48,40 @@ internal static class JpegGainMap
             return false;
         }
 
-        try
+        var reader = new XmpXmlReader(xmp);
+        while (true)
         {
-            using var reader = CreateXmlReader(xmp);
-            var hasNode = reader.Read();
-            while (hasNode)
+            var token = reader.Read();
+            if (token is XmpXmlReader.Token.End or XmpXmlReader.Token.Error)
             {
-                if (reader.NodeType != XmlNodeType.Element)
-                {
-                    hasNode = reader.Read();
-                    continue;
-                }
-                if (reader.NamespaceURI == HdrgmNamespace && reader.LocalName == "Version")
+                return false;
+            }
+            if (token != XmpXmlReader.Token.StartElement)
+            {
+                continue;
+            }
+            if (reader.IsElement(HdrgmNamespace, "Version"u8))
+            {
+                return true;
+            }
+            if (reader.IsElement(ItemNamespace, "Semantic"u8))
+            {
+                if (TryReadElementTextMatches(ref reader, "GainMap"u8))
                 {
                     return true;
                 }
-                if (reader.NamespaceURI == ItemNamespace && reader.LocalName == "Semantic")
-                {
-                    if (reader.ReadElementContentAsString().Trim() == "GainMap")
-                    {
-                        return true;
-                    }
-                    hasNode = !reader.EOF;
-                    continue;
-                }
-                if (reader.HasAttributes)
-                {
-                    if (reader.GetAttribute("Version", HdrgmNamespace) is not null)
-                    {
-                        return true;
-                    }
-                    if (reader.GetAttribute("Semantic", ItemNamespace) == "GainMap")
-                    {
-                        return true;
-                    }
-                }
-                hasNode = reader.Read();
+                continue;
+            }
+            if (reader.TryGetAttribute(HdrgmNamespace, "Version"u8, out _))
+            {
+                return true;
+            }
+            if (reader.TryGetAttribute(ItemNamespace, "Semantic"u8, out var semantic)
+                && XmpXmlReader.ValueEquals(semantic, isCdata: false, "GainMap"u8))
+            {
+                return true;
             }
         }
-        catch (XmlException)
-        {
-            // Ignore malformed XMP when probing primary headers.
-        }
-        return false;
     }
 
     /// <summary>Decodes a JPEG file containing an ISO/IEC 21496-1 or Ultra HDR gain map.</summary>
@@ -101,7 +90,7 @@ internal static class JpegGainMap
         var baseReader = JpegReader.TryOpen(data) ?? throw JpegReader.Damaged(JpegDecoder.NoPixels);
         if (!baseReader.HasGainMap)
         {
-            // If the primary JPEG carries an ISO 21496-1 APP2 segment with a higher minimum_version, report Unsupported.
+            // If the primary JPEG carries an ISO 21496-1 APP2 segment with a higher minimum_version, report its version.
             if (baseReader.IsoGainMapSegment.Length >= 4)
             {
                 var minVersion = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(baseReader.IsoGainMapSegment.Start, 2));
@@ -110,7 +99,7 @@ internal static class JpegGainMap
                     throw new BitmapDecodeException(BitmapDecodeError.Unsupported, $"The JPEG gain map requires ISO/IEC 21496-1 version {minVersion}, which is not supported.");
                 }
             }
-            throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The JPEG file has no gain map.");
+            throw new BitmapDecodeException(BitmapDecodeError.Unsupported, "The JPEG file has no gain map.");
         }
 
         var primaryEnd = FindJpegEnd(data, baseReader.Position);
@@ -150,17 +139,22 @@ internal static class JpegGainMap
         UprightBitmapBuilder.CheckSize(mapDecodedSize, mapFormat);
 
         var primaryData = data[..primaryEnd];
-        if (!options.AllowIncomplete && (!JpegDecoder.CanHaveAllPixels(baseReader, primaryData.Length) || !JpegDecoder.CanHaveAllPixels(mapReader, mapData.Length)))
+        if (!options.AllowIncomplete && !JpegDecoder.CanHaveAllPixels(baseReader, primaryData.Length))
         {
             throw JpegReader.Damaged(JpegDecoder.NoPixels);
+        }
+        if (!JpegDecoder.CanHaveAllPixels(mapReader, mapData.Length))
+        {
+            throw JpegReader.Damaged("The gain map image is missing pixels.");
         }
 
         using var baseSource = JpegDecoder.CreateSource(baseReader, baseProfile, baseScale, options.AllowIncomplete);
         var baseBitmap = baseSource.ReadBitmap(primaryData, orientation, options.Format, cancellationToken);
 
         // Gain map numbers are not colors: pass ColorProfile.Srgb with Gray8Srgb/Rgba8Srgb so RowWriter copies raw 8-bit samples
-        // without ICC conversion, sRGB transfer tables, or dithering.
-        using var mapSource = JpegDecoder.CreateSource(mapReader, ColorProfile.Srgb, mapScale, options.AllowIncomplete);
+        // without ICC conversion, sRGB transfer tables, or dithering. Always require the secondary gain map to be complete so
+        // partial RGB scans cannot turn into transparent (Straight) bitmaps.
+        using var mapSource = JpegDecoder.CreateSource(mapReader, ColorProfile.Srgb, mapScale, allowIncomplete: false);
         var mapBitmap = mapSource.ReadBitmap(mapData, orientation, mapFormat, cancellationToken);
 
         return new GainMapImage(baseBitmap, mapBitmap, metadata);
@@ -372,7 +366,7 @@ internal static class JpegGainMap
         foreach (var (start, length) in baseReader.XmpSegments)
         {
             var xmp = data.Slice(start, length);
-            if (xmp.Length > MaxXmpLength || xmp.IndexOf("GainMap"u8) < 0)
+            if (xmp.Length > XmpXmlReader.MaxLength || xmp.IndexOf("GainMap"u8) < 0)
             {
                 continue;
             }
@@ -409,149 +403,213 @@ internal static class JpegGainMap
         return false;
     }
 
-    private static bool TryParseGContainerGainMapRange(ReadOnlySpan<byte> xmp, int primaryEnd, int fileLength, out int mapStart, out int mapLength)
+    internal static bool TryParseGContainerGainMapRange(ReadOnlySpan<byte> xmp, int primaryEnd, int fileLength, out int mapStart, out int mapLength)
     {
         mapStart = 0;
         mapLength = 0;
 
-        try
+        var reader = new XmpXmlReader(xmp);
+        var inDirectory = false;
+        var itemIndex = 0;
+        long offset = primaryEnd;
+
+        while (true)
         {
-            using var reader = CreateXmlReader(xmp);
-            var inDirectory = false;
-            var itemIndex = 0;
-            long offset = primaryEnd;
-
-            while (reader.Read())
+            var token = reader.Read();
+            if (token is XmpXmlReader.Token.End or XmpXmlReader.Token.Error)
             {
-                if (reader.NodeType == XmlNodeType.EndElement && reader.NamespaceURI == ContainerNamespace && reader.LocalName == "Directory")
+                return false;
+            }
+            if (token == XmpXmlReader.Token.EndElement && reader.IsElement(ContainerNamespace, "Directory"u8))
+            {
+                return false;
+            }
+            if (token != XmpXmlReader.Token.StartElement)
+            {
+                continue;
+            }
+            if (reader.IsElement(ContainerNamespace, "Directory"u8))
+            {
+                inDirectory = true;
+                continue;
+            }
+            if (!inDirectory)
+            {
+                continue;
+            }
+            if (reader.IsElement(ContainerNamespace, "Item"u8))
+            {
+                if (++itemIndex > MaxGContainerItems)
                 {
-                    break;
+                    return false;
                 }
-                if (reader.NodeType != XmlNodeType.Element)
+
+                if (!TryReadGContainerItem(ref reader, out var isPrimary, out var isGainMap, out var isJpegMime, out var itemLength, out var padding))
                 {
+                    return false;
+                }
+
+                if (itemIndex == 1)
+                {
+                    if (!isPrimary || padding > fileLength - offset)
+                    {
+                        return false;
+                    }
+                    offset += padding;
                     continue;
                 }
-                if (reader.NamespaceURI == ContainerNamespace && reader.LocalName == "Directory")
+
+                if (itemLength > fileLength - offset)
                 {
-                    inDirectory = true;
-                    continue;
+                    return false;
                 }
-                if (!inDirectory)
+
+                if (isGainMap && isJpegMime)
                 {
-                    continue;
+                    if (itemLength < 4 || offset < primaryEnd || itemLength > int.MaxValue)
+                    {
+                        return false;
+                    }
+                    mapStart = (int)offset;
+                    mapLength = (int)itemLength;
+                    return true;
                 }
-                if (reader.NamespaceURI == ContainerNamespace && reader.LocalName == "Item")
+
+                // Per Android Ultra HDR v1.1 GContainer spec, Item:Length="0" on a non-Primary item shares the preceding resource.
+                offset += itemLength;
+                if (padding > fileLength - offset)
                 {
-                    if (++itemIndex > MaxGContainerItems)
-                    {
-                        return false;
-                    }
-
-                    ReadGContainerItem(reader, out var semantic, out var mime, out var itemLength, out var padding);
-                    if (padding < 0 || itemLength < 0)
-                    {
-                        return false;
-                    }
-
-                    if (itemIndex == 1)
-                    {
-                        if (semantic != "Primary")
-                        {
-                            return false;
-                        }
-                        offset += padding;
-                        if (offset > fileLength)
-                        {
-                            return false;
-                        }
-                        continue;
-                    }
-
-                    if (itemLength == 0 || offset > fileLength - itemLength)
-                    {
-                        return false;
-                    }
-
-                    if (semantic == "GainMap" && (string.IsNullOrEmpty(mime) || mime.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase)))
-                    {
-                        if (offset < primaryEnd || itemLength < 4 || itemLength > int.MaxValue)
-                        {
-                            return false;
-                        }
-                        mapStart = (int)offset;
-                        mapLength = (int)itemLength;
-                        return true;
-                    }
-
-                    offset += itemLength + padding;
-                    if (offset > fileLength)
-                    {
-                        return false;
-                    }
+                    return false;
                 }
+                offset += padding;
             }
         }
-        catch (XmlException)
+    }
+
+    private static bool TryReadGContainerItem(
+        ref XmpXmlReader reader,
+        out bool isPrimary,
+        out bool isGainMap,
+        out bool isJpegMime,
+        out long length,
+        out long padding)
+    {
+        isPrimary = false;
+        isGainMap = false;
+        isJpegMime = true;
+        length = 0;
+        padding = 0;
+
+        if (!ReadGContainerAttributes(ref reader, ref isPrimary, ref isGainMap, ref isJpegMime, ref length, ref padding))
         {
             return false;
         }
-        return false;
-    }
-
-    private static void ReadGContainerItem(XmlReader reader, out string? semantic, out string? mime, out long length, out long padding)
-    {
-        semantic = reader.GetAttribute("Semantic", ItemNamespace);
-        mime = reader.GetAttribute("Mime", ItemNamespace);
-        length = ParseOptionalNonNegativeLong(reader.GetAttribute("Length", ItemNamespace));
-        padding = ParseOptionalNonNegativeLong(reader.GetAttribute("Padding", ItemNamespace));
-
         if (reader.IsEmptyElement)
         {
-            return;
+            return true;
         }
 
-        var depth = reader.Depth;
-        var hasNode = reader.Read();
-        while (hasNode && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
+        var itemDepth = reader.Depth;
+        Span<byte> buf = stackalloc byte[128];
+        while (true)
         {
-            if (reader.NodeType == XmlNodeType.Element && reader.NamespaceURI == ItemNamespace)
+            var token = reader.Read();
+            if (token is XmpXmlReader.Token.End or XmpXmlReader.Token.Error)
             {
-                var name = reader.LocalName;
-                var text = reader.ReadElementContentAsString().Trim();
-                switch (name)
-                {
-                    case "Semantic":
-                        semantic = text;
-                        break;
-                    case "Mime":
-                        mime = text;
-                        break;
-                    case "Length":
-                        length = ParseOptionalNonNegativeLong(text);
-                        break;
-                    case "Padding":
-                        padding = ParseOptionalNonNegativeLong(text);
-                        break;
-                }
-                hasNode = !reader.EOF;
+                return false;
+            }
+            if (token == XmpXmlReader.Token.EndElement && reader.Depth < itemDepth)
+            {
+                return true;
+            }
+            if (token != XmpXmlReader.Token.StartElement)
+            {
                 continue;
             }
-            hasNode = reader.Read();
+
+            // Support expanded RDF/XML: <Container:Item><rdf:Description Item:Semantic="GainMap" .../></Container:Item>
+            if (reader.IsElement(RdfNamespace, "Description"u8))
+            {
+                if (!ReadGContainerAttributes(ref reader, ref isPrimary, ref isGainMap, ref isJpegMime, ref length, ref padding))
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            if (reader.IsInNamespace(ItemNamespace))
+            {
+                var local = reader.LocalName;
+                if (local.SequenceEqual("Semantic"u8))
+                {
+                    if (!TryReadElementText(ref reader, buf, out var len)) return false;
+                    var text = buf[..len];
+                    isPrimary = text.SequenceEqual("Primary"u8);
+                    isGainMap = text.SequenceEqual("GainMap"u8);
+                }
+                else if (local.SequenceEqual("Mime"u8))
+                {
+                    if (!TryReadElementText(ref reader, buf, out var len)) return false;
+                    var text = buf[..len];
+                    isJpegMime = text.IsEmpty || XmpXmlReader.ValueEqualsAsciiIgnoreCase(text, isCdata: true, "image/jpeg"u8);
+                }
+                else if (local.SequenceEqual("Length"u8))
+                {
+                    if (!TryReadElementText(ref reader, buf, out var len)
+                        || !XmpXmlReader.TryParseNonNegativeLong(buf[..len], isCdata: true, out length))
+                    {
+                        return false;
+                    }
+                }
+                else if (local.SequenceEqual("Padding"u8))
+                {
+                    if (!TryReadElementText(ref reader, buf, out var len)
+                        || !XmpXmlReader.TryParseNonNegativeLong(buf[..len], isCdata: true, out padding))
+                    {
+                        return false;
+                    }
+                }
+            }
         }
     }
 
-    private static long ParseOptionalNonNegativeLong(string? text)
+    private static bool ReadGContainerAttributes(
+        ref XmpXmlReader reader,
+        ref bool isPrimary,
+        ref bool isGainMap,
+        ref bool isJpegMime,
+        ref long length,
+        ref long padding)
     {
-        if (string.IsNullOrEmpty(text))
+        if (reader.TryGetAttribute(ItemNamespace, "Semantic"u8, out var sem))
         {
-            return 0;
+            isPrimary = XmpXmlReader.ValueEquals(sem, isCdata: false, "Primary"u8);
+            isGainMap = XmpXmlReader.ValueEquals(sem, isCdata: false, "GainMap"u8);
         }
-        return long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) && value >= 0 ? value : -1;
+        if (reader.TryGetAttribute(ItemNamespace, "Mime"u8, out var mime))
+        {
+            isJpegMime = mime.IsEmpty || XmpXmlReader.ValueEqualsAsciiIgnoreCase(mime, isCdata: false, "image/jpeg"u8);
+        }
+        if (reader.TryGetAttribute(ItemNamespace, "Length"u8, out var lenRaw))
+        {
+            if (!XmpXmlReader.TryParseNonNegativeLong(lenRaw, isCdata: false, out length))
+            {
+                return false;
+            }
+        }
+        if (reader.TryGetAttribute(ItemNamespace, "Padding"u8, out var padRaw))
+        {
+            if (!XmpXmlReader.TryParseNonNegativeLong(padRaw, isCdata: false, out padding))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static bool HasSecondaryGainMapMetadata(ReadOnlySpan<byte> mapData, JpegReader mapReader)
     {
-        if (mapReader.IsoGainMapSegment.Length >= 5)
+        if (mapReader.IsoGainMapSegment.Length >= MinFullIsoMetadataLength)
         {
             return true;
         }
@@ -567,8 +625,9 @@ internal static class JpegGainMap
 
     private static GainMapMetadata ReadMetadata(ReadOnlySpan<byte> mapData, JpegReader mapReader, ColorProfile? baseRawProfile)
     {
-        // ISO/IEC 21496-1 wins when both ISO and XMP metadata are present (Ultra HDR v1.1).
-        if (mapReader.IsoGainMapSegment.Length > 0)
+        // ISO/IEC 21496-1 wins when a full ISO metadata block (>= 5 bytes) is present (Ultra HDR v1.1).
+        // A 4-byte version-only ISO block falls through to XMP if present.
+        if (mapReader.IsoGainMapSegment.Length >= MinFullIsoMetadataLength)
         {
             return ParseIsoMetadata(
                 mapData.Slice(mapReader.IsoGainMapSegment.Start, mapReader.IsoGainMapSegment.Length),
@@ -592,7 +651,7 @@ internal static class JpegGainMap
     /// </summary>
     internal static GainMapMetadata ParseIsoMetadata(ReadOnlySpan<byte> payload, ColorProfile? baseRawProfile, ColorProfile? mapRawProfile)
     {
-        if (payload.Length < 5)
+        if (payload.Length < MinFullIsoMetadataLength)
         {
             throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The ISO/IEC 21496-1 gain map metadata is too short.");
         }
@@ -674,7 +733,7 @@ internal static class JpegGainMap
         // ISO/IEC 21496-1 stores headrooms in log2 stops; GainMapMetadata exposes linear peak-to-white ratios.
         var baseHeadroom = Math.Pow(2.0, baseLogHeadroom);
         var alternateHeadroom = Math.Pow(2.0, alternateLogHeadroom);
-        var primaries = ResolvePrimariesFromProfile(useBaseColorSpace ? baseRawProfile : mapRawProfile);
+        var primaries = ResolvePrimariesFromProfile(useBaseColorSpace ? baseRawProfile : (mapRawProfile ?? baseRawProfile));
 
         var metadata = new GainMapMetadata
         {
@@ -690,19 +749,20 @@ internal static class JpegGainMap
     }
 
     /// <summary>
-    /// Parses Adobe Gain Map Specification v1.0 / Ultra HDR v1.0 XMP <c>hdrgm:</c> metadata.
+    /// Parses Adobe Gain Map Specification v1.0 / Ultra HDR v1.1 XMP <c>hdrgm:</c> metadata.
     /// Defaults per spec §"Gain Map Metadata": <c>GainMapMin = 0</c>, <c>Gamma = 1</c>,
     /// <c>OffsetSDR = OffsetHDR = 1/64</c>, <c>HDRCapacityMin = 0</c>, <c>BaseRenditionIsHDR = false</c>.
     /// </summary>
     internal static bool TryParseXmpMetadata(ReadOnlySpan<byte> xmp, ColorProfile? baseRawProfile, out GainMapMetadata metadata)
     {
         metadata = default;
-        if (xmp.IsEmpty || xmp.Length > MaxXmpLength || xmp.IndexOf("hdr-gain-map"u8) < 0)
+        if (xmp.IsEmpty || xmp.Length > XmpXmlReader.MaxLength || xmp.IndexOf("hdr-gain-map"u8) < 0)
         {
             return false;
         }
 
-        string? version = null;
+        var hasVersion = false;
+        var versionIs10 = false;
         double[]? gainMapMin = null;
         double[]? gainMapMax = null;
         double[]? gamma = null;
@@ -712,117 +772,117 @@ internal static class JpegGainMap
         double? hdrCapacityMax = null;
         bool? baseRenditionIsHdr = null;
 
-        try
+        var reader = new XmpXmlReader(xmp);
+        while (true)
         {
-            using var reader = CreateXmlReader(xmp);
-            var hasNode = reader.Read();
-            while (hasNode)
+            var token = reader.Read();
+            if (token == XmpXmlReader.Token.End)
             {
-                if (reader.NodeType != XmlNodeType.Element)
-                {
-                    hasNode = reader.Read();
-                    continue;
-                }
+                break;
+            }
+            if (token == XmpXmlReader.Token.Error)
+            {
+                throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The XMP gain map metadata is malformed.");
+            }
+            if (token != XmpXmlReader.Token.StartElement)
+            {
+                continue;
+            }
 
-                if (reader.HasAttributes)
+            var attrCursor = 0;
+            while (reader.TryNextAttribute(ref attrCursor, HdrgmNamespace, out var attrName, out var attrValue))
+            {
+                if (attrName.SequenceEqual("Version"u8))
                 {
-                    while (reader.MoveToNextAttribute())
-                    {
-                        if (reader.NamespaceURI != HdrgmNamespace)
-                        {
-                            continue;
-                        }
-                        var value = reader.Value.Trim();
-                        switch (reader.LocalName)
-                        {
-                            case "Version":
-                                version = value;
-                                break;
-                            case "GainMapMin":
-                                gainMapMin = [ParseDouble(value, "GainMapMin")];
-                                break;
-                            case "GainMapMax":
-                                gainMapMax = [ParseDouble(value, "GainMapMax")];
-                                break;
-                            case "Gamma":
-                                gamma = [ParseDouble(value, "Gamma")];
-                                break;
-                            case "OffsetSDR":
-                                offsetSdr = [ParseDouble(value, "OffsetSDR")];
-                                break;
-                            case "OffsetHDR":
-                                offsetHdr = [ParseDouble(value, "OffsetHDR")];
-                                break;
-                            case "HDRCapacityMin":
-                                hdrCapacityMin = ParseDouble(value, "HDRCapacityMin");
-                                break;
-                            case "HDRCapacityMax":
-                                hdrCapacityMax = ParseDouble(value, "HDRCapacityMax");
-                                break;
-                            case "BaseRenditionIsHDR":
-                                baseRenditionIsHdr = ParseBool(value, "BaseRenditionIsHDR");
-                                break;
-                        }
-                    }
-                    reader.MoveToElement();
+                    hasVersion = true;
+                    versionIs10 = XmpXmlReader.ValueEquals(attrValue, isCdata: false, "1.0"u8);
                 }
+                else if (attrName.SequenceEqual("GainMapMin"u8))
+                {
+                    gainMapMin = [ParseDouble(attrValue, isCdata: false, "GainMapMin")];
+                }
+                else if (attrName.SequenceEqual("GainMapMax"u8))
+                {
+                    gainMapMax = [ParseDouble(attrValue, isCdata: false, "GainMapMax")];
+                }
+                else if (attrName.SequenceEqual("Gamma"u8))
+                {
+                    gamma = [ParseDouble(attrValue, isCdata: false, "Gamma")];
+                }
+                else if (attrName.SequenceEqual("OffsetSDR"u8))
+                {
+                    offsetSdr = [ParseDouble(attrValue, isCdata: false, "OffsetSDR")];
+                }
+                else if (attrName.SequenceEqual("OffsetHDR"u8))
+                {
+                    offsetHdr = [ParseDouble(attrValue, isCdata: false, "OffsetHDR")];
+                }
+                else if (attrName.SequenceEqual("HDRCapacityMin"u8))
+                {
+                    hdrCapacityMin = ParseDouble(attrValue, isCdata: false, "HDRCapacityMin");
+                }
+                else if (attrName.SequenceEqual("HDRCapacityMax"u8))
+                {
+                    hdrCapacityMax = ParseDouble(attrValue, isCdata: false, "HDRCapacityMax");
+                }
+                else if (attrName.SequenceEqual("BaseRenditionIsHDR"u8))
+                {
+                    baseRenditionIsHdr = ParseBool(attrValue, isCdata: false, "BaseRenditionIsHDR");
+                }
+            }
 
-                if (reader.NamespaceURI != HdrgmNamespace)
-                {
-                    hasNode = reader.Read();
-                    continue;
-                }
+            if (!reader.IsInNamespace(HdrgmNamespace))
+            {
+                continue;
+            }
 
-                var localName = reader.LocalName;
-                switch (localName)
-                {
-                    case "Version":
-                        version = reader.ReadElementContentAsString().Trim();
-                        hasNode = !reader.EOF;
-                        continue;
-                    case "GainMapMin":
-                        gainMapMin = ReadXmpChannelList(reader, "GainMapMin");
-                        break;
-                    case "GainMapMax":
-                        gainMapMax = ReadXmpChannelList(reader, "GainMapMax");
-                        break;
-                    case "Gamma":
-                        gamma = ReadXmpChannelList(reader, "Gamma");
-                        break;
-                    case "OffsetSDR":
-                        offsetSdr = ReadXmpChannelList(reader, "OffsetSDR");
-                        break;
-                    case "OffsetHDR":
-                        offsetHdr = ReadXmpChannelList(reader, "OffsetHDR");
-                        break;
-                    case "HDRCapacityMin":
-                        hdrCapacityMin = ParseDouble(reader.ReadElementContentAsString().Trim(), "HDRCapacityMin");
-                        hasNode = !reader.EOF;
-                        continue;
-                    case "HDRCapacityMax":
-                        hdrCapacityMax = ParseDouble(reader.ReadElementContentAsString().Trim(), "HDRCapacityMax");
-                        hasNode = !reader.EOF;
-                        continue;
-                    case "BaseRenditionIsHDR":
-                        baseRenditionIsHdr = ParseBool(reader.ReadElementContentAsString().Trim(), "BaseRenditionIsHDR");
-                        hasNode = !reader.EOF;
-                        continue;
-                }
-                hasNode = reader.Read();
+            var localName = reader.LocalName;
+            if (localName.SequenceEqual("Version"u8))
+            {
+                hasVersion = true;
+                versionIs10 = TryReadElementTextMatches(ref reader, "1.0"u8);
+            }
+            else if (localName.SequenceEqual("GainMapMin"u8))
+            {
+                gainMapMin = ReadXmpChannelList(ref reader, "GainMapMin");
+            }
+            else if (localName.SequenceEqual("GainMapMax"u8))
+            {
+                gainMapMax = ReadXmpChannelList(ref reader, "GainMapMax");
+            }
+            else if (localName.SequenceEqual("Gamma"u8))
+            {
+                gamma = ReadXmpChannelList(ref reader, "Gamma");
+            }
+            else if (localName.SequenceEqual("OffsetSDR"u8))
+            {
+                offsetSdr = ReadXmpChannelList(ref reader, "OffsetSDR");
+            }
+            else if (localName.SequenceEqual("OffsetHDR"u8))
+            {
+                offsetHdr = ReadXmpChannelList(ref reader, "OffsetHDR");
+            }
+            else if (localName.SequenceEqual("HDRCapacityMin"u8))
+            {
+                hdrCapacityMin = ReadElementDouble(ref reader, "HDRCapacityMin");
+            }
+            else if (localName.SequenceEqual("HDRCapacityMax"u8))
+            {
+                hdrCapacityMax = ReadElementDouble(ref reader, "HDRCapacityMax");
+            }
+            else if (localName.SequenceEqual("BaseRenditionIsHDR"u8))
+            {
+                baseRenditionIsHdr = ReadElementBool(ref reader, "BaseRenditionIsHDR");
             }
         }
-        catch (XmlException e)
-        {
-            throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The XMP gain map metadata is malformed.", e);
-        }
 
-        if (version is null && gainMapMax is null && hdrCapacityMax is null)
+        if (!hasVersion && gainMapMax is null && hdrCapacityMax is null)
         {
             return false;
         }
-        if (version != "1.0")
+        if (!hasVersion || !versionIs10)
         {
-            throw new BitmapDecodeException(BitmapDecodeError.Unsupported, $"The XMP gain map version \"{version}\" is not supported.");
+            throw new BitmapDecodeException(BitmapDecodeError.Unsupported, "The XMP gain map version is not supported.");
         }
         if (gainMapMax is null || hdrCapacityMax is null)
         {
@@ -838,9 +898,18 @@ internal static class JpegGainMap
         var capMax = hdrCapacityMax.Value;
         var isHdrBase = baseRenditionIsHdr ?? false;
 
-        if (!(capMin >= 0.0 && capMax >= capMin && double.IsFinite(capMin) && double.IsFinite(capMax)))
+        // Per Android Ultra HDR v1.1 §"Gain Map Metadata": HDRCapacityMin >= 0, HDRCapacityMax > HDRCapacityMin,
+        // and OffsetSDR/OffsetHDR >= 0.
+        if (!(capMin >= 0.0 && capMax > capMin && double.IsFinite(capMin) && double.IsFinite(capMax)))
         {
             throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The XMP HDRCapacityMin and HDRCapacityMax values are invalid.");
+        }
+        for (var i = 0; i < 3; i++)
+        {
+            if (sdrOffsetArr[i] < 0.0 || hdrOffsetArr[i] < 0.0)
+            {
+                throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The XMP OffsetSDR and OffsetHDR values cannot be negative.");
+            }
         }
 
         // Per Adobe Gain Map Spec v1.0 / ISO 21496-1 mapping: when BaseRenditionIsHDR is true,
@@ -863,52 +932,121 @@ internal static class JpegGainMap
         return true;
     }
 
-    private static double[] ReadXmpChannelList(XmlReader reader, string name)
+    private static double[] ReadXmpChannelList(ref XmpXmlReader reader, string name)
     {
         if (reader.IsEmptyElement)
         {
             throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map element {name} is empty.");
         }
 
-        var values = new List<double>(3);
-        var depth = reader.Depth;
-        string? directText = null;
+        var values = new double[3];
+        var count = 0;
         var sawList = false;
+        var hasDirectValue = false;
+        var directValue = 0.0;
+        var elemDepth = reader.Depth;
 
-        var hasNode = reader.Read();
-        while (hasNode && !(reader.NodeType == XmlNodeType.EndElement && reader.Depth == depth))
+        while (true)
         {
-            if (reader.NodeType == XmlNodeType.Element && reader.NamespaceURI == RdfNamespace && reader.LocalName == "li")
+            var token = reader.Read();
+            if (token is XmpXmlReader.Token.End or XmpXmlReader.Token.Error)
+            {
+                throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map element {name} is malformed.");
+            }
+            if (token == XmpXmlReader.Token.EndElement && reader.Depth < elemDepth)
+            {
+                break;
+            }
+            if (token == XmpXmlReader.Token.StartElement && reader.IsElement(RdfNamespace, "li"u8))
             {
                 sawList = true;
-                if (values.Count >= 3)
+                if (count >= 3)
                 {
                     throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map list {name} has more than 3 channels.");
                 }
-                values.Add(ParseDouble(reader.ReadElementContentAsString().Trim(), name));
-                hasNode = !reader.EOF;
-                continue;
+                values[count++] = ReadElementDouble(ref reader, name);
             }
-            else if (!sawList && reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA)
+            else if (!sawList && token == XmpXmlReader.Token.Text)
             {
-                var trimmed = reader.Value.Trim();
-                if (trimmed.Length > 0)
-                {
-                    directText = directText is null ? trimmed : directText + trimmed;
-                }
+                directValue = ParseDouble(reader.RawText, reader.IsCdata, name);
+                hasDirectValue = true;
             }
-            hasNode = reader.Read();
         }
 
         if (sawList)
         {
-            return values.ToArray();
+            return values[..count];
         }
-        if (directText is not null)
+        if (hasDirectValue)
         {
-            return [ParseDouble(directText, name)];
+            return [directValue];
         }
         throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map element {name} has no value.");
+    }
+
+    private static double ReadElementDouble(ref XmpXmlReader reader, string name)
+    {
+        Span<byte> buf = stackalloc byte[128];
+        if (!TryReadElementText(ref reader, buf, out var len) || len == 0)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map element {name} has no value.");
+        }
+        return ParseDouble(buf[..len], isCdata: true, name);
+    }
+
+    private static bool ReadElementBool(ref XmpXmlReader reader, string name)
+    {
+        Span<byte> buf = stackalloc byte[128];
+        if (!TryReadElementText(ref reader, buf, out var len) || len == 0)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map element {name} has no value.");
+        }
+        return ParseBool(buf[..len], isCdata: true, name);
+    }
+
+    private static bool TryReadElementTextMatches(ref XmpXmlReader reader, ReadOnlySpan<byte> expected)
+    {
+        Span<byte> buf = stackalloc byte[128];
+        return TryReadElementText(ref reader, buf, out var len) && buf[..len].SequenceEqual(expected);
+    }
+
+    private static bool TryReadElementText(ref XmpXmlReader reader, scoped Span<byte> destination, out int written)
+    {
+        written = 0;
+        if (reader.IsEmptyElement)
+        {
+            return true;
+        }
+
+        Span<byte> chunk = stackalloc byte[128];
+        var depth = reader.Depth;
+
+        while (true)
+        {
+            var token = reader.Read();
+            if (token is XmpXmlReader.Token.End or XmpXmlReader.Token.Error)
+            {
+                return false;
+            }
+            if (token == XmpXmlReader.Token.EndElement && reader.Depth < depth)
+            {
+                break;
+            }
+            if (token == XmpXmlReader.Token.Text)
+            {
+                if (!XmpXmlReader.TryDecodeValue(reader.RawText, reader.IsCdata, chunk, out var part))
+                {
+                    return false;
+                }
+                if (written + part.Length > destination.Length)
+                {
+                    return false;
+                }
+                part.CopyTo(destination[written..]);
+                written += part.Length;
+            }
+        }
+        return true;
     }
 
     private static double[] ExpandChannels(double[]? values, double defaultValue, string name)
@@ -925,27 +1063,33 @@ internal static class JpegGainMap
         };
     }
 
-    private static double ParseDouble(string text, string name)
-        => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value)
+    private static double ParseDouble(ReadOnlySpan<byte> raw, bool isCdata, string name)
+        => XmpXmlReader.TryParseDouble(raw, isCdata, out var value)
             ? value
-            : throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map property {name} has an invalid number \"{text}\".");
+            : throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map property {name} has an invalid number.");
 
-    private static bool ParseBool(string text, string name)
+    private static bool ParseBool(ReadOnlySpan<byte> raw, bool isCdata, string name)
     {
-        if (text.Equals("true", StringComparison.OrdinalIgnoreCase))
+        if (XmpXmlReader.ValueEqualsAsciiIgnoreCase(raw, isCdata, "true"u8))
         {
             return true;
         }
-        if (text.Equals("false", StringComparison.OrdinalIgnoreCase))
+        if (XmpXmlReader.ValueEqualsAsciiIgnoreCase(raw, isCdata, "false"u8))
         {
             return false;
         }
-        throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map property {name} has an invalid boolean \"{text}\".");
+        throw new BitmapDecodeException(BitmapDecodeError.Damaged, $"The XMP gain map property {name} has an invalid boolean.");
     }
 
     private static ColorPrimaries ResolvePrimariesFromProfile(ColorProfile? profile)
     {
-        if (profile is null || !profile.IsSupported || profile.Model != ColorModel.Rgb)
+        // An untagged JPEG is sRGB (never Automatic, so decoding to Rgba8DisplayP3 still applies gains in sRGB).
+        if (profile is null)
+        {
+            return ColorPrimaries.Srgb;
+        }
+        // LUT-based (A2B0/A2B1) RGB profiles have Tables != null and ToSrgb == null; do not misclassify them as sRGB.
+        if (!profile.IsSupported || profile.Model != ColorModel.Rgb || profile.Tables is not null)
         {
             return ColorPrimaries.Automatic;
         }
@@ -1020,21 +1164,4 @@ internal static class JpegGainMap
 
     private static BitmapDecodeException ZeroDenominator()
         => new(BitmapDecodeError.Damaged, "The ISO/IEC 21496-1 gain map metadata contains a fraction with a denominator of 0.");
-
-    private static XmlReader CreateXmlReader(ReadOnlySpan<byte> xmp)
-    {
-        xmp = xmp.TrimEnd((byte)0);
-        var settings = new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null,
-            IgnoreComments = true,
-            IgnoreProcessingInstructions = true,
-            IgnoreWhitespace = true,
-            MaxCharactersInDocument = MaxXmpLength,
-            MaxCharactersFromEntities = 1024,
-            ConformanceLevel = ConformanceLevel.Fragment,
-        };
-        return XmlReader.Create(new MemoryStream(xmp.ToArray(), writable: false), settings);
-    }
 }
