@@ -41,6 +41,13 @@ public sealed class WorkLimiterTests
             using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.4), new PlaneOptions { Scale = 1 });
             DrawTwo(recorder);
         },
+        ["Space"] = static recorder =>
+        {
+            using var space = recorder.Space();
+            DrawTwo(recorder);
+            using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.4));
+            DrawTwo(recorder);
+        },
         ["Clip by a path"] = static recorder =>
         {
             using var clip = recorder.Clip(CreateStar());
@@ -184,11 +191,40 @@ public sealed class WorkLimiterTests
         Assert.AreEqual(1, GetCount(Record(recorder => Draw(recorder, i => images[i])), limit, out isCut));
         Assert.IsTrue(isCut);
 
+        // With another limit for the headroom, a photo with a gain map has other colors.
+        var channel = new GainMapChannel(0, 1, 1, 0.01, 0.01);
+        var photo = new GainMapImage(images[0], images[1], new() { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 });
+        limit = (long)(2 * WorkPrices.GetImage(photo));
+        foreach (var isPattern in (bool[])[false, true])
+        {
+            Assert.AreEqual(10, GetCount(Record(recorder => DrawPhoto(recorder, isPattern, static _ => 2)), limit, out isCut));
+            Assert.IsFalse(isCut);
+            Assert.AreEqual(1, GetCount(Record(recorder => DrawPhoto(recorder, isPattern, static i => 1 + i)), limit, out isCut));
+            Assert.IsTrue(isCut);
+        }
+        limit = (long)(2 * 100 * 100 * WorkPrices.ImagePixel);
+
         // A slot costs what it shows in this frame.
         var slot = new ImageSlot(new(100, 100));
         Assert.AreEqual(10, GetCount(Record(recorder => Draw(recorder, i => i == 0 ? images[0] : slot)), limit, out _));
         slot.SetContent(images[1]);
         Assert.AreEqual(1, GetCount(Record(recorder => Draw(recorder, i => i == 0 ? images[0] : slot)), limit, out _));
+
+        void DrawPhoto(PictureRecorder recorder, bool isPattern, Func<int, double> getHeadroom)
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                var rect = RectF64.FromSize(0, i * 10, 9, 9);
+                if (isPattern)
+                {
+                    recorder.FillRect(rect, new ImagePattern(photo) { MaxHeadroom = getHeadroom(i) });
+                }
+                else
+                {
+                    recorder.DrawImage(photo, rect, new ImageOptions { MaxHeadroom = getHeadroom(i) });
+                }
+            }
+        }
 
         static void Draw(PictureRecorder recorder, Func<int, ImageSource> getImage)
         {
@@ -243,6 +279,81 @@ public sealed class WorkLimiterTests
             var (exact, kept) = (GetSmallestLimit(picture), PictureWork.Get(picture).Total.Total);
             Assert.IsGreaterThan(50 * 40 * 40 * scale * scale, exact);
             Assert.IsLessThanOrEqualTo(kept + 1, exact, $"{scale}");
+        }
+    }
+
+    [TestMethod]
+    public void APlane_PaysForItsPageAndForWhatItCovers()
+    {
+        // A page with few pixels can cover the whole target.
+        var small = GetSmallestLimit(Record(static recorder => DrawPlane(recorder, 0.01)));
+        var large = GetSmallestLimit(Record(static recorder => DrawPlane(recorder, 1)));
+        Assert.IsGreaterThan(150 * 150 * WorkPrices.ShownPlanePixel, small);
+        Assert.IsGreaterThan(small + 150 * 150 * WorkPrices.PlanePixel, large);
+
+        static void DrawPlane(PictureRecorder recorder, double scale)
+        {
+            using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.1), new PlaneOptions { Scale = scale });
+            recorder.FillRect(new(0, 0, 200, 200), Colors.Red);
+        }
+    }
+
+    [TestMethod]
+    public void ASpace_PaysForEachPlaneAndForThePieces()
+    {
+        // The pieces grow faster than the planes, up to their limit.
+        var limits = ((int[])[1, 2, 10, 100, 200]).Select(static count => (Count: count, Limit: GetSmallestLimit(CreateSpace(count)))).ToArray();
+        foreach (var (count, limit) in limits)
+        {
+            Assert.IsGreaterThan(count * WorkPrices.Group, limit, $"{count}");
+        }
+        Assert.IsGreaterThan(limits[2].Limit + 100 * 99 / 2 * WorkPrices.Command, limits[3].Limit);
+        Assert.IsLessThan(4 * limits[3].Limit, limits[4].Limit);
+        Assert.AreEqual(1, GetCount(CreateSpace(10), limits[2].Limit, out var isCut));
+        Assert.IsFalse(isCut);
+        Assert.AreEqual(0, GetCount(CreateSpace(10), limits[2].Limit - 1, out isCut)); // It is complete or missing
+        Assert.IsTrue(isCut);
+
+        // Planes that nobody can see are not free, because only they say where the space is.
+        var hidden = GetSmallestLimit(Record(static recorder =>
+        {
+            recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+            DrawSpace(recorder, 200, 1000);
+        }));
+        Assert.IsGreaterThan(200 * WorkPrices.HiddenCommand, hidden);
+        Assert.IsLessThan(limits[2].Limit, hidden);
+
+        static Picture CreateSpace(int count) => Record(recorder => DrawSpace(recorder, count, 0));
+
+        static void DrawSpace(PictureRecorder recorder, int count, double x)
+        {
+            using var space = recorder.Space(Matrix3x2F64.CreateTranslation(x, 0));
+            for (var i = 0; i < count; i++)
+            {
+                using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.1 + i * 0.001));
+                recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AKeptImage_StillSaysThatItIsCut()
+    {
+        // The second frame does not draw the picture again, because nothing in it has changed. Its pixels still lack something.
+        var image = new PictureImage(Record(static recorder => recorder.Draw(Repeat(DrawTwo, 10), Matrix3x2F64.Identity, 50_000)), new(0, 0, 100, 100), new(100, 100));
+        var (recorder, images, all) = (new PictureRecorder(), new LiveImages(), new Rect32(0, 0, 200, 200));
+        recorder.DrawImage(image, s_rect);
+        for (var frame = 0; frame < 3; frame++)
+        {
+            images.Update(recorder.Content, all, new(all), new RenderOptions());
+            Assert.AreEqual(frame == 0 ? 1 : 0, images.Steps.Length, $"Frame {frame}");
+            foreach (var step in images.Steps)
+            {
+                Assert.IsTrue((step.Picture.Effects & PictureEffects.IsCut) != 0);
+                images.SetDrawn(step.Image, default(RenderResult).Add(step.Picture.Effects));
+            }
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Work }, images.GetState(image)!.Result);
+            images.EndFrame();
         }
     }
 

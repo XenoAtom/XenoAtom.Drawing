@@ -188,6 +188,7 @@ public sealed class PictureLimitTests
         {
             // From the second frame on, the pixels of the image are the ones of the last frame.
             Assert.AreEqual(expected, Count(recorder => recorder.DrawImage(image, new RectF64(0, 0, Width, Height), new ImageOptions { Filter = ImageFilter.Nearest }), isComplete: false));
+            Assert.AreEqual(kind == PainterKind.Gpu && frame == 0 ? 1 : 0, painter.Renderer?.PictureDraws ?? 0);
         }
 
         // What a filter draws is a part of it, so the layer is missing.
@@ -196,6 +197,30 @@ public sealed class PictureLimitTests
             using var layer = recorder.Layer(new LayerOptions { Filter = new PictureFilter(limited) });
             recorder.FillRect(new(0, 0, Width, Height), Colors.White);
         }, isComplete: false));
+
+        // The planes of a space hide each other, so it is missing too. It does not matter where in it the limit is.
+        foreach (var isPlane in (bool[])[false, true])
+        {
+            Assert.AreEqual(3, Count(recorder =>
+            {
+                DrawSquares(recorder, 3);
+                using var space = recorder.Space();
+                recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+                using var plane = isPlane ? recorder.Plane(Matrix4x4F64.CreateRotationY(0.1)) : default;
+                recorder.Draw(limited);
+            }, isComplete: false));
+
+            // The same if the limit around it is the one that ends.
+            var space = Record(recorder =>
+            {
+                DrawSquares(recorder, 3);
+                using var space = recorder.Space();
+                recorder.FillRect(new(100, 100, 110, 110), Colors.White);
+                using var plane = isPlane ? recorder.Plane(Matrix4x4F64.CreateRotationY(0.1)) : default;
+                recorder.Draw(column);
+            });
+            Assert.AreEqual(3, Count(recorder => recorder.Draw(space, Matrix3x2F64.Identity, 3 * limit), isComplete: false));
+        }
 
         // So is a mask. With a part of it, it would remove squares that the limit leaves.
         Assert.AreEqual(20, Count(recorder =>
@@ -508,6 +533,17 @@ public sealed class PictureLimitTests
             recorder.Draw(small, inner, limitOfSmall);
             new RandomScene(seed + 2000, s_size, 80, parts & ~RandomSceneParts.Layers).Record(recorder);
             recorder.Draw(small);
+            if (seed % 4 == 0)
+            {
+                using var space = recorder.Space(inner);
+                recorder.Draw(small);
+                for (var i = 0; i < 3; i++)
+                {
+                    using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.3 * i), new PlaneOptions { Scale = i == 1 ? 0.5 : null });
+                    recorder.Draw(small, inner, 1L << 50);
+                    recorder.FillRect(new(0, 0, 50 + i, 50), Colors.Red);
+                }
+            }
             var page = recorder.Finish();
 
             // From no limit to the smallest one with which everything is there, and then on both sides of it.

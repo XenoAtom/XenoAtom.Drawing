@@ -35,7 +35,7 @@ Use the properties in the row for the current `Kind`. The table writes `m` for `
 | `StrokeLine` | `StrokeLine(From, To, Stroke, Paint, m)` |
 | `Fill` | `Fill(Path, FillRule, Paint, m)` |
 | `Stroke` | `Stroke(Path, Stroke, Paint, m)` |
-| `Picture` | `Draw(Picture, m)` |
+| `Picture` | `Draw(Picture, m)`, or `Draw(Picture, m, MaxWork)` if it has a limit |
 | `Glyphs` | `DrawGlyphs(Glyphs, Paint, GlyphOptions, m)` |
 | `Image` | `DrawImage(Image, Destination, ImageOptions, m)` |
 | `Shadow` | `DrawShadow(RoundedRect, Shadow, m)` |

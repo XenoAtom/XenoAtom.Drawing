@@ -39,6 +39,9 @@ internal sealed partial class WorkLimiter
     // Sums of the same prices in another order are not exactly the same. What fits with this margin fits in any order.
     private const double SurelyFits = 1 - 1.0 / (1 << 20);
 
+    // Instead of the index of a layer, for commands of a space that are not in a plane. The picture has no blocks for them.
+    private const int RunOfSpace = -2;
+
     // A little more than a renderer moves a glyph or an edge, so that it never sees what counts as hidden here.
     private const double Room = 4;
 
@@ -52,7 +55,7 @@ internal sealed partial class WorkLimiter
     private UnsafeList<byte> _clipShapes = new();
 
     // Each picture with a limit pays once for an image, whether one around it does or not. So its cut does not depend on what is around it.
-    private UnsafeHashSet<(long Image, int Payer)> _images = new();
+    private UnsafeHashSet<(long Image, double Headroom, int Payer)> _images = new();
     private int _payer;
     private int _payerCount;
 
@@ -146,7 +149,7 @@ internal sealed partial class WorkLimiter
         }
 
         var firstShape = _clipShapes.Count;
-        var blocks = _isEstimate ? PictureWork.Get(content.Owner!).GetBlocks(content, layer) : null;
+        var blocks = _isEstimate && layer != RunOfSpace ? PictureWork.Get(content.Owner!).GetBlocks(content, layer) : null;
         var (clipsPaid, clipsUsed) = (0, 0);
         var commands = content.Commands;
         for (var i = 0; i < commands.Length; i++)
@@ -230,6 +233,8 @@ internal sealed partial class WorkLimiter
                 return (content.GetLayer(command).Style.Effects & limits) != 0 || HasLimitInFilter(content, command);
             case PictureCommandKind.Plane:
                 return (content.GetPlaneLayer(content.GetPlane(command)).Style.Effects & limits) != 0;
+            case PictureCommandKind.Space:
+                return (content.GetSpaceLayer(content.GetSpace(command)).Style.Effects & limits) != 0;
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 return HasLimitInFilter(content, command);
             default:
@@ -242,6 +247,11 @@ internal sealed partial class WorkLimiter
 
     private Step Take(in PictureContent content, in PictureCommand command, int firstShape, in Space space, Modes modes, ref PictureLayers? overlay, ref PictureCommand changed)
     {
+        var isPaid = (modes & Modes.Pays) != 0;
+        if (isPaid && command.Kind == PictureCommandKind.Space && !TryPay(content.GetSpace(command).ChildCount * WorkPrices.HiddenCommand))
+        {
+            return Step.Stop; // Only all its planes say where a space is
+        }
         var visible = content.GetVisible(command, space.Matrix, space.Visible);
         var bounds = content.GetBoundsInPixels(command, space.Matrix).Inflate(Room);
         var seen = RectF64.Intersect(bounds, visible);
@@ -258,9 +268,11 @@ internal sealed partial class WorkLimiter
                 return TakeLayer(content, command, space, inner, modes, ref overlay, ref changed);
             case PictureCommandKind.Plane:
                 return TakePlane(content, command, inner, modes, ref overlay, ref changed);
+            case PictureCommandKind.Space:
+                return TakeSpace(content, command, inner, RectF64.Intersect(bounds, inner.Target), modes);
         }
 
-        if ((modes & Modes.Pays) != 0)
+        if (isPaid)
         {
             var shapes = command.Clip == 0 ? 0 : _clipShapes[firstShape + command.Clip - 1];
             if (!TryPay(GetPrice(content, command, inner.Matrix, shapes, seen, visible.Contains(bounds))) || (command.HasSource && !TryPayImage(content, command)))
@@ -446,7 +458,6 @@ internal sealed partial class WorkLimiter
         return rest.Reason == Reasons.Limit ? Step.ChangeAndStop : Step.Change;
     }
 
-    // The page of a plane is as large in both renderers, so its price is too.
     private Step TakePlane(in PictureContent content, in PictureCommand command, in Space inner, Modes modes, ref PictureLayers? overlay, ref PictureCommand changed)
     {
         ref readonly var plane = ref content.GetPlane(command);
@@ -462,15 +473,11 @@ internal sealed partial class WorkLimiter
         }
         else
         {
-            Span<PointF64> corners = stackalloc PointF64[PlaneMath.MaxClippedVertices];
-            var target = RectF64.Intersect(inner.Target, new(-1e9, -1e9, 1e9, 1e9));
-            if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, combined, plane.Options, target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, corners, out var count, out var plan)
-                || RectF64.Intersect(PlaneMath.ComputePolygonBounds(corners[..count]), inner.Visible).IsEmpty)
+            (page, price) = GetPage(layer, plane.Options, combined, inner);
+            if (price == 0)
             {
                 return TryPay(WorkPrices.HiddenCommand) ? Step.Keep : Step.Stop;
             }
-            var all = new RectF64(0, 0, plan.PageWidth, plan.PageHeight);
-            (page, price) = (new(plan.ContentToPage, all, all), price + (double)plan.PageWidth * plan.PageHeight * WorkPrices.PlanePixel);
         }
         if ((modes & Modes.Pays) != 0 && !TryPay(price))
         {
@@ -479,6 +486,61 @@ internal sealed partial class WorkLimiter
         var planeContent = content.GetContent(layer);
         var rest = Walk(planeContent, plane.LayerIndex, page, modes, ref overlay);
         return ReplaceLayer(layer, planeContent, rest, modes, content, command, ref overlay, ref changed);
+    }
+
+    // The planes of a space hide each other, and the ones that cross are cut. So a space is complete or missing. The price of each plane is the one with a page, although
+    // a flat one that crosses no other needs none.
+    private Step TakeSpace(in PictureContent content, in PictureCommand command, in Space inner, RectF64 bounds, Modes modes)
+    {
+        ref readonly var space = ref content.GetSpace(command);
+        ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
+        var planes = content.GetContent(spaceLayer);
+        var children = content.GetSpaceChildren(space);
+        var isPaid = (modes & Modes.Pays) != 0;
+        if (isPaid && !TryPayGroupsOfSpace(planes, children.Length, inner, bounds.Width * bounds.Height * WorkPrices.GetLayerPixel(content, spaceLayer.Style)))
+        {
+            return Step.Stop;
+        }
+        var all = inner with { Visible = inner.Target };
+        foreach (ref readonly var child in children)
+        {
+            if (!isPaid && (child.Effects & PictureEffects.HasLimits) == 0)
+            {
+                continue;
+            }
+            PictureContent childContent;
+            (Space Space, double Price) page;
+            var index = RunOfSpace;
+            if (child.IsExplicitPlane)
+            {
+                ref readonly var plane = ref planes.GetPlane(planes.Commands[child.FirstCommand]);
+                ref readonly var layer = ref planes.GetPlaneLayer(plane);
+                var matrix = plane.Transform * (Matrix4x4F64)inner.Matrix;
+                page = plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(matrix, out var flat, out _)
+                    ? GetFlatPage(layer.GetContentInPixels(flat), flat, all)
+                    : GetPage(layer, plane.Options with { IsBackHidden = false }, matrix, all);
+                childContent = planes.GetContent(layer);
+                index = plane.LayerIndex;
+            }
+            else
+            {
+                page = GetFlatPage(child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, inner.Matrix)), inner.Matrix, all);
+                childContent = content.GetSpaceChildContent(space, child);
+            }
+            if (page.Price == 0)
+            {
+                continue;
+            }
+            if (isPaid && !TryPay(page.Price))
+            {
+                return Step.Stop;
+            }
+            if (TakeWhole(childContent, index, page.Space, modes) is not Step.Keep and var step)
+            {
+                return step;
+            }
+        }
+        return Step.Keep;
     }
 
     // The pictures that a filter draws are a part of it. So the layer or the backdrop is complete or missing.

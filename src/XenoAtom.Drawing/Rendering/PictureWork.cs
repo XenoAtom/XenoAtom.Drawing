@@ -63,15 +63,23 @@ internal sealed class PictureWork
             Array.Fill(layers, Work.Endless);
             return picture.Work = new(Work.Endless, layers);
         }
-        var images = new UnsafeHashSet<long>();
+        var images = new UnsafeHashSet<(long Image, double Headroom)>();
+        var spaces = content.Layers?.Planes is { } planes ? planes.Spaces.AsSpan() : default;
         for (var i = 0; i < layers.Length; i++)
         {
+            if (!spaces.IsEmpty && spaces[0].LayerIndex == i)
+            {
+                // It has the commands of all planes of a space. They are never drawn together, and only a frame knows what they cost.
+                layers[i] = Work.Endless;
+                spaces = spaces[1..];
+                continue;
+            }
             layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images); // The ones in it come before it
         }
         return picture.Work = new(GetWork(content, layers, ref images), layers);
     }
 
-    private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<long> images)
+    private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<(long Image, double Headroom)> images)
     {
         using var buffer = new PooledBuffer<byte>(content.Clips.Length);
         var shapes = buffer.Span;
@@ -85,7 +93,7 @@ internal sealed class PictureWork
         foreach (ref readonly var command in content.Commands)
         {
             sum += Find(content, command, command.Clip == 0 ? 0 : shapes[command.Clip - 1], layers);
-            if (command.HasSource && command.Source != last)
+            if (command.HasSource && (command.Source != last || command.HasMaxHeadroom))
             {
                 last = command.Source;
                 sum += GetImage(content, command, ref images);
@@ -95,8 +103,8 @@ internal sealed class PictureWork
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Work GetImage(in PictureContent content, in PictureCommand command, ref UnsafeHashSet<long> images)
-        => FrameSlots.GetImage(content, command) is { } image && images.Add(image.Id) ? new(GetImage(image), 0, 0) : default;
+    private static Work GetImage(in PictureContent content, in PictureCommand command, ref UnsafeHashSet<(long Image, double Headroom)> images)
+        => FrameSlots.GetImage(content, command) is { } image && images.Add((image.Id, WorkPrices.GetHeadroom(content, command, image))) ? new(GetImage(image), 0, 0) : default;
 
     // The loops above are only as fast as this one: a picture that is recorded in each frame goes through it each time.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -151,6 +159,8 @@ internal sealed class PictureWork
                 return plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out var matrix, out _)
                     ? new Work(WorkPrices.Group, 0, 0) + layers[plane.LayerIndex].Transform(matrix)
                     : Work.Endless;
+            case PictureCommandKind.Space:
+                return Work.Endless; // The same, for each of its planes
             default:
                 var other = CommandWork.Get(content, command, clipShapes, out var pixelOfOther);
                 if (content.GetGraphWithPictures(command) is { } backdrop)

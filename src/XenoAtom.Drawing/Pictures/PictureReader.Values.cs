@@ -115,6 +115,10 @@ public ref partial struct PictureReader
     /// <exception cref="InvalidOperationException">The item is not a picture.</exception>
     public readonly Picture Picture => _kind == PictureItemKind.Picture ? (Picture)_content.Objects[Command.Shape] : throw InvalidItem();
 
+    /// <summary>Gets the limit for the work of the nested picture, or null if it has none: see <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>.</summary>
+    /// <exception cref="InvalidOperationException">The item is not a picture.</exception>
+    public readonly long? MaxWork => _kind != PictureItemKind.Picture ? throw InvalidItem() : Command.MaxWork is > 0 and var limit ? limit : null;
+
     /// <summary>Gets the run, including its text and clusters if supplied.</summary>
     /// <exception cref="InvalidOperationException">The item is not a run.</exception>
     public readonly GlyphRun Glyphs => _kind == PictureItemKind.Glyphs ? (GlyphRun)_content.Objects[Command.Shape] : throw InvalidItem();

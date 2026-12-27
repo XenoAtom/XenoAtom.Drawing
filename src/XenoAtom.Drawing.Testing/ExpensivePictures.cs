@@ -68,6 +68,7 @@ public static class ExpensivePictures
         new("cubic images", 1_000_000, 16, (count, size) => CreateImages(count, size, ImageFilter.Cubic), PixelsOfOne: 1),
         new("new images", 512, 4, CreateNewImages),
         new("new gain maps", 512, 4, CreateNewGainMaps),
+        new("headrooms of a photo", 1000, 4, CreateHeadrooms),
         new("windows of a photo", 1000, 4, CreateWindows),
         new("picture images", 1000, 1, CreatePictureImages),
 
@@ -76,7 +77,10 @@ public static class ExpensivePictures
         new("small layers", 1_000_000, 1000, (count, size) => CreateSmallLayers(count, size, new() { Opacity = 0.5 })),
         new("blend modes", 10_000, 4, (count, size) => CreateLayers(count, size, new() { BlendMode = BlendMode.Luminosity }), PixelsOfOne: 1),
         new("seamless layer", 100_000, 16, CreateSeamless, PixelsOfOne: 1),
-        new("planes", 10_000, 4, CreatePlanes, PixelsOfOne: 1),
+        new("planes", 10_000, 4, (count, size) => CreatePlanes(count, size, default), PixelsOfOne: 1),
+        new("coarse planes", 1_000_000, 16, (count, size) => CreatePlanes(count, size, new() { Scale = 0.01 }), PixelsOfOne: 1),
+        new("spaces", 1000, 1, (count, size) => CreateSpaces(count, size, planes: 8, size.Height), PixelsOfOne: 8),
+        new("small spaces", 10_000, 1, (count, size) => CreateSpaces(count, size, planes: 50, 50)),
 
         // Filters
         new("blurs", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Blur = 500 }), PixelsOfOne: 1),
@@ -311,6 +315,15 @@ public static class ExpensivePictures
         });
     }
 
+    // Each limit for the headroom has other colors.
+    private static Picture CreateHeadrooms(int count, Size32 size)
+    {
+        var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
+        var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
+        var photo = new GainMapImage(CreateBitmap(new(1024, 1024), 1), CreateBitmap(new(1024, 1024), 2, BitmapAlpha.Opaque), metadata);
+        return Record(count, size, (recorder, i, size) => recorder.DrawImage(photo, GetSmall(i, size, 100), new ImageOptions { MaxHeadroom = 1 + i * 0.002 }));
+    }
+
     private static Picture CreateWindows(int count, Size32 size)
     {
         var photo = CreateBitmap(new(20_000, 12_000), 1, BitmapAlpha.Opaque);
@@ -364,13 +377,27 @@ public static class ExpensivePictures
         return recorder.Finish();
     }
 
-    private static Picture CreatePlanes(int count, Size32 size) => Record(count, size, static (recorder, i, size) =>
+    private static Picture CreatePlanes(int count, Size32 size, PlaneOptions options) => Record(count, size, (recorder, i, size) =>
     {
         var matrix = Matrix4x4F64.CreateTranslation(-size.Width / 2.0, -size.Height / 2.0, 0) * Matrix4x4F64.CreateRotationY(0.2 + i * 1e-5)
             * Matrix4x4F64.CreatePerspective(2000) * Matrix4x4F64.CreateTranslation(size.Width / 2.0, size.Height / 2.0, 0);
-        using (recorder.Plane(matrix))
+        using (recorder.Plane(matrix, options))
         {
             recorder.FillRect(GetAll(size), s_glass);
+        }
+    });
+
+    // The planes of a space all cross each other, and no three of them in one line. So this has as many pieces as possible.
+    private static Picture CreateSpaces(int count, Size32 size, int planes, double length) => Record(count, size, (recorder, i, size) =>
+    {
+        var place = GetPlace(i, size, length);
+        using var space = recorder.Space(Matrix3x2F64.CreateTranslation(place.X + length / 2, place.Y + length / 2));
+        for (var j = 0; j < planes; j++)
+        {
+            var matrix = Matrix4x4F64.CreateTranslation(0, 0, (j * 0.618 % 1 - 0.5) * length * 0.3) * Matrix4x4F64.CreateRotationX(j * 0.7548776662466927 % 1 * 2 - 1)
+                * Matrix4x4F64.CreateRotationY(j * 0.5698402909980532 % 1 * 2 - 1) * Matrix4x4F64.CreatePerspective(length * 4);
+            using var plane = recorder.Plane(matrix);
+            recorder.FillRect(new(-length / 2, -length / 2, length / 2, length / 2), s_glass);
         }
     });
 

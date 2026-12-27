@@ -17,7 +17,7 @@ public sealed class WorkPricesTests
         foreach (var kind in Enum.GetValues<PictureCommandKind>())
         {
             var price = WorkPrices.GetShapePixel(kind);
-            Assert.AreEqual(kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane, price == 0, $"{kind}: {price}");
+            Assert.AreEqual(kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space, price == 0, $"{kind}: {price}");
         }
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WorkPrices.GetShapePixel((PictureCommandKind)100));
     }
@@ -36,10 +36,11 @@ public sealed class WorkPricesTests
     [TestMethod]
     public void EachKindOfImage_HasAPrice()
     {
-        // The pixels of an image are read once. With a gain map, there are two images, and the pixels are changed.
+        // The pixels of an image are read once. With a gain map, there are two images, and the pixels are changed. The ones of an HDR photo can be changed too.
         var (bitmap, channel) = (CreateImage(), new GainMapChannel(0, 1, 1, 0.01, 0.01));
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 };
-        ImageSource[] images = [bitmap, new GainMapImage(bitmap, CreateImage(), metadata), new PictureImage(new PictureRecorder().Finish(), s_rect, bitmap.Size)];
+        ImageSource[] images = [bitmap, new GainMapImage(bitmap, CreateImage(), metadata), new PictureImage(new PictureRecorder().Finish(), s_rect, bitmap.Size),
+            Bitmap.FromArray(new byte[16 * 16 * 8], bitmap.Size, BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, peakLuminance: 1000)];
         var pixels = WorkPrices.GetPixelCount(bitmap.Size);
         foreach (var image in images)
         {
@@ -47,6 +48,21 @@ public sealed class WorkPricesTests
             Assert.IsGreaterThan(WorkPrices.GetImage(image), GetPrice(recorder => recorder.DrawImage(image, s_rect)), $"{image}");
         }
         Assert.AreEqual((2 * WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[1]));
+        Assert.AreEqual((WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[3]));
+
+        // Another limit for the headroom gives other colors, so a renderer finds them again. This is only so for images that depend on it.
+        foreach (var image in images)
+        {
+            var (same, other) = (GetPriceOfTwo(image, 2, 2), GetPriceOfTwo(image, 2, 3));
+            Assert.AreEqual(image is GainMapImage or Bitmap { PeakLuminance: not null } ? WorkPrices.GetImage(image) : 0, other - same, 1e-6, $"{image}");
+        }
+
+        static double GetPriceOfTwo(ImageSource image, double first, double second) => GetPrice(recorder =>
+        {
+            recorder.DrawImage(image, s_rect, new ImageOptions { MaxHeadroom = first });
+            recorder.DrawImage(image, s_rect, new ImageOptions { MaxHeadroom = second });
+            recorder.FillRect(s_rect, new ImagePattern(image) { MaxHeadroom = second });
+        });
     }
 
     [TestMethod]
@@ -122,11 +138,16 @@ public sealed class WorkPricesTests
         Assert.IsGreaterThan(WorkPrices.Group + 2 * s_rect.Width * s_rect.Height, colors);
         Assert.IsGreaterThan(blur, GetPrice(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 4, ColorMatrix = ColorMatrix.CreateSaturation(0.5) })));
 
-        // Only a frame knows how large the page of a plane is.
+        // Only a frame knows how large the page of a plane is. In a space, each plane can have one.
         CheckProperties<PlaneOptions>([nameof(PlaneOptions.Scale), nameof(PlaneOptions.IsBackHidden)]);
         Assert.AreEqual(double.PositiveInfinity, GetPrice(static recorder =>
         {
             using var plane = recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 });
+            DrawTwo(recorder);
+        }));
+        Assert.AreEqual(double.PositiveInfinity, GetPrice(static recorder =>
+        {
+            using var space = recorder.Space();
             DrawTwo(recorder);
         }));
     }

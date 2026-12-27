@@ -195,7 +195,42 @@ partial class WorkLimiter
         return run.Count * WorkPrices.HiddenGlyph + count * glyph + (GlyphWork.TryGet(run, out var more) ? more.Transform(matrix).Total : 0);
     }
 
-    // The pixels of an image are read once in a frame, whatever draws them.
+    // Gets the page of a plane with perspective, which is as large in both renderers, and what it costs to draw it and to show it. It is 0 if nobody can see it.
+    private static (Space Page, double Price) GetPage(in PictureLayer layer, in PlaneOptions options, in Matrix4x4F64 matrix, in Space around)
+    {
+        Span<PointF64> corners = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        var target = RectF64.Intersect(around.Target, new(-1e9, -1e9, 1e9, 1e9));
+        if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, matrix, options, target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, corners, out var count, out var plan)
+            || RectF64.Intersect(PlaneMath.ComputePolygonBounds(corners[..count]), around.Visible) is not { IsEmpty: false } seen)
+        {
+            return default;
+        }
+        var all = new RectF64(0, 0, plan.PageWidth, plan.PageHeight);
+        return (new(plan.ContentToPage, all, all), WorkPrices.GetPage((double)plan.PageWidth * plan.PageHeight, seen));
+    }
+
+    // The same for a plane of a space without perspective. Its page has the pixels of the target, and starts at a multiple of 16 of them.
+    private static (Space Page, double Price) GetFlatPage(RectF64 bounds, in Matrix3x2F64 matrix, in Space around)
+    {
+        var seen = RectF64.Intersect(bounds, around.Visible);
+        return seen.IsEmpty ? default : (around with { Matrix = matrix, Visible = seen }, WorkPrices.GetPage(Math.Min((seen.Width + 16) * (seen.Height + 16), PlaneMath.MaxPagePixels), seen));
+    }
+
+    // What a space costs besides its planes. It sorts them, and cuts the ones that cross into pieces. A group of them is a layer, and looks at all clips of the space.
+    private bool TryPayGroupsOfSpace(in PictureContent planes, int count, in Space space, double pixels)
+    {
+        var pairs = count * (count - 1.0) / 2;
+        var pieces = count + Math.Min(pairs + pairs * (count - 2) / 3, PlaneSpace.MaxPieces); // The others cut a plane along lines, and also where two lines cross
+        var groups = Math.Min(count, PlaneSpace.MaxSplitPlanes) / 2;
+        if (!TryPay(pieces * WorkPrices.Command + groups * (WorkPrices.Group + pixels)))
+        {
+            return false;
+        }
+        var (before, clipsPaid) = (_left, 0);
+        return TryPayClips(planes, planes.Clips.Length, space, ref clipsPaid) && TryPay((before - _left) * groups);
+    }
+
+    // The pixels of an image are read once in a frame, whatever draws them. With another limit for its headroom, its colors are found again.
     private bool TryPayImage(in PictureContent content, in PictureCommand command)
     {
         if (FrameSlots.GetImage(content, command) is not { } source || _slots!.GetDrawn(source, needsAllPixels: false) is not { } image)
@@ -210,7 +245,8 @@ partial class WorkLimiter
             var part = command.Kind == PictureCommandKind.Image ? content.GetImageRects(command.Shape).Source : new(0, 0, size.Width, size.Height);
             return TryPay(Math.Min(price, WorkPrices.GetArea(part, pixel).Total));
         }
-        if (!_images.Add((image.Id, _payer)))
+        var key = (image.Id, WorkPrices.GetHeadroom(content, command, image), _payer);
+        if (!_images.Add(key))
         {
             return true;
         }
@@ -218,7 +254,7 @@ partial class WorkLimiter
         {
             return true;
         }
-        _images.Remove((image.Id, _payer)); // The command is left out, so another one can still need it
+        _images.Remove(key); // The command is left out, so another one can still need it
         return false;
     }
 

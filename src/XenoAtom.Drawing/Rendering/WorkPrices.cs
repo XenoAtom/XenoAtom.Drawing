@@ -69,7 +69,7 @@ internal static class WorkPrices
     /// <summary>A pixel that is read from an image. Each image is read once.</summary>
     public const double ImagePixel = 16;
 
-    /// <summary>A pixel of an image that its gain map changes, whether the screen needs it or not.</summary>
+    /// <summary>A pixel of an image whose colors depend on the headroom of the screen, whether this screen changes them or not.</summary>
     public const double GainMapPixel = 64;
 
     /// <summary>A pixel in one shape of a clip that is not a simple rectangle.</summary>
@@ -77,6 +77,9 @@ internal static class WorkPrices
 
     /// <summary>A pixel of the page of a plane.</summary>
     public const double PlanePixel = 64;
+
+    /// <summary>A pixel in which a plane can be seen. Its page can have fewer of them.</summary>
+    public const double ShownPlanePixel = 16;
 
     /// <summary>A pixel of a blur.</summary>
     public const double BlurPixel = 64;
@@ -96,7 +99,7 @@ internal static class WorkPrices
         PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy => 4,
         PictureCommandKind.Shadow => 16,
         PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => 4,
-        PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane => 0,
+        PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space => 0,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This kind of command has no price."),
     };
 
@@ -180,9 +183,29 @@ internal static class WorkPrices
         _ => throw new ArgumentOutOfRangeException(nameof(node), node.Kind, "This step of a filter has no price."),
     };
 
-    /// <summary>Gets the price of a pixel that is read from an image, once in a frame.</summary>
+    /// <summary>Gets what the page of a plane costs, without what is drawn on it.</summary>
+    /// <param name="pixels">How many pixels the page has.</param>
+    /// <param name="seen">Where it can be seen.</param>
+    public static double GetPage(double pixels, RectF64 seen) => Group + pixels * PlanePixel + seen.Width * seen.Height * ShownPlanePixel;
+
+    /// <summary>Gets the price of a pixel that is read from an image, once in a frame for each <see cref="GetHeadroom"/>.</summary>
     /// <param name="image">An image that is not a slot.</param>
-    public static double GetPixelOf(ImageSource image) => image is GainMapImage { GainMap.Size: var map } ? GainMapPixel + ImagePixel * (1 + GetPixelCount(map) / GetPixelCount(image.Size)) : ImagePixel;
+    public static double GetPixelOf(ImageSource image)
+    {
+        var price = DependsOnHeadroom(image) ? ImagePixel + GainMapPixel : ImagePixel;
+        return image is GainMapImage { GainMap.Size: var map } ? price + ImagePixel * GetPixelCount(map) / GetPixelCount(image.Size) : price;
+    }
+
+    // Without a GPU, a video shows another image, but it has the same price.
+    private static bool DependsOnHeadroom(ImageSource image) => image.DependsOnHeadroom || image.FallbackBitmap is { DependsOnHeadroom: true };
+
+    /// <summary>Gets the limit for the headroom with which a command draws an image. A renderer has other pixels of the image for each.</summary>
+    /// <param name="content">What has the command.</param>
+    /// <param name="command">The command. It has an image, also in a pattern.</param>
+    /// <param name="image">What it draws, which is not a slot.</param>
+    /// <returns>The limit, infinite without one, or 0 for an image whose colors do not depend on it.</returns>
+    public static double GetHeadroom(in PictureContent content, in PictureCommand command, ImageSource image)
+        => !DependsOnHeadroom(image) ? 0 : (command.IsImage ? content.GetMaxHeadroom(command) : ((ImagePattern)content.GetSource(command)).MaxHeadroom) ?? double.PositiveInfinity;
 
     /// <summary>Gets the price of all pixels that are read from an image, once in a frame.</summary>
     /// <param name="image">An image that is not a slot.</param>
