@@ -541,16 +541,45 @@ public sealed partial class PictureRecorder : ITextTarget
     /// pixels.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
-    public void Draw(Picture picture, in Matrix3x2F64 transform)
+    public void Draw(Picture picture, in Matrix3x2F64 transform) => DrawPicture(picture, transform, 0);
+
+    /// <summary>Draws a picture that you do not trust, such as a page of the web, with a limit for the work of a frame.</summary>
+    /// <param name="picture">The picture, as for <see cref="Draw(Picture, in Matrix3x2F64)"/>.</param>
+    /// <param name="transform">The matrix from the space of that picture to the one of this picture.</param>
+    /// <param name="maxWork">
+    /// How much work a frame may do for this picture, at least 1. The unit is a pixel that is filled once with one color. So <c>4000L * width * height</c>, with the
+    /// size of the target in pixels, is as much as if everything was filled 4,000 times, and more than normal pages need.
+    /// </param>
+    /// <remarks>
+    /// <para>
+    /// Everything has a price in this unit, whatever a renderer still has from the last frame: a command or a glyph costs about 8,000, and a pixel of a gradient 16. The
+    /// first command that does not fit and all after it are omitted, also in layers and in other pictures. A picture that is used as an image or in a filter is
+    /// complete or missing, and so is a layer whose <see cref="LayerOptions.BlendMode"/> changes what is around it. Then <see cref="RenderResult.OmittedBy"/> has
+    /// <see cref="RenderLimitKinds.Work"/>.
+    /// </para>
+    /// <para>
+    /// The limit is only for this picture: what is drawn after it is always there. If the picture draws others with a limit, each of them gets the smaller one of
+    /// its limit and of what is left of this one. With a GPU, without one and for each <see cref="RenderOptions.Area"/>, the same commands are missing.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxWork"/> is less than 1.</exception>
+    public void Draw(Picture picture, in Matrix3x2F64 transform, long maxWork)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxWork, 1);
+        DrawPicture(picture, transform, maxWork);
+    }
+
+    private void DrawPicture(Picture picture, in Matrix3x2F64 transform, long maxWork)
     {
         ArgumentNullException.ThrowIfNull(picture);
         _effects |= picture.Depth < Picture.MaxDepth ? picture.Effects & PictureEffects.LacksPicture : PictureEffects.LacksPicture;
         if (picture.Depth is > 0 and < Picture.MaxDepth
             && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
         {
-            Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
+            _commands.Add(new(AddObject(picture), maxWork, AddTransform(transform), _clip));
             _depth = Math.Max(_depth, picture.Depth + 1);
-            _effects |= picture.Effects;
+            _effects |= picture.Effects | (maxWork > 0 ? PictureEffects.HasLimits : PictureEffects.None);
             _clipReach = ClipReach.Union(_clipReach, picture.ClipReach.Transform(transform));
             _hasImages |= picture.HasImages;
             _hasLiveImages |= picture.HasLiveImages;

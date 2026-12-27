@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -12,13 +11,13 @@ internal sealed partial class ImageCache
     // Synthetic keys for applied gain map / roll-off entries. Bits 61 and 62 are reserved for WholeImageKey and SmallCopyKey.
     private const long GainMapKeyStart = 1L << 58;
 
-    private UnsafeDictionary<long, List<int>> _gainMaps = new();
+    private readonly ImageVersions<int> _gainMaps = new();
     private long _gainMapKeyCount;
 
     /// <summary>Gets or creates an applied entry for a <see cref="GainMapImage"/> at a non-zero <paramref name="weight"/>.</summary>
     public int GetGainMap(GainMapImage source, double weight)
     {
-        if (TryReuseApplied(source, weight, isVideo: false, out var list, out var reused))
+        if (TryReuseApplied(source, weight, isVideo: false, out var reused))
         {
             return reused;
         }
@@ -31,24 +30,24 @@ internal sealed partial class ImageCache
                 smallLevel++;
             }
         }
-        return CreateAppliedEntry(source, list, weight, AppliedImageKind.GainMap, ImageColors.Extended, smallLevel);
+        return CreateAppliedEntry(source, weight, AppliedImageKind.GainMap, ImageColors.Extended, smallLevel);
     }
 
     /// <summary>Gets or creates a per-level highlight roll-off entry for an HDR <see cref="Bitmap"/> at <paramref name="headroom"/>.</summary>
     public int GetRollOffBitmap(Bitmap source, double headroom)
     {
-        if (TryReuseApplied(source, headroom, isVideo: false, out var list, out var reused))
+        if (TryReuseApplied(source, headroom, isVideo: false, out var reused))
         {
             return reused;
         }
         var smallLevel = ImageLevels.GetSmallLevel(source.Size, isFloat: true, isLive: false, _maxTextureSize, _maxBytes);
-        return CreateAppliedEntry(source, list, headroom, AppliedImageKind.RollOff, source.Colors, smallLevel);
+        return CreateAppliedEntry(source, headroom, AppliedImageKind.RollOff, source.Colors, smallLevel);
     }
 
     /// <summary>Gets or creates a rolled-off video entry for <paramref name="source"/> at effective <paramref name="headroom"/>.</summary>
     public int GetVideoRollOff(VideoImage source, double headroom)
     {
-        if (TryReuseApplied(source, headroom, isVideo: true, out var list, out var reused))
+        if (TryReuseApplied(source, headroom, isVideo: true, out var reused))
         {
             return reused;
         }
@@ -56,7 +55,7 @@ internal sealed partial class ImageCache
         var levels = ImageLevels.GetCount(source.Size, isShared: false);
         var page = new ImagePage(_pageCount++, source.Size, levels, isFloat: true, isShared: false) { IsVideo = true };
         _pages.Add(page);
-        return RegisterApplied(list, key, new()
+        return RegisterApplied(new()
         {
             Source = new(source),
             Id = key,
@@ -74,63 +73,40 @@ internal sealed partial class ImageCache
     /// <summary>Checks whether an applied gain-map, rolled-off bitmap, or rolled-off video entry at <paramref name="keyValue"/> was prepared in this frame (for OOM retry).</summary>
     public bool IsGainMapPrepared(ImageSource source, double keyValue, bool isWhole)
     {
-        if (!_gainMaps.TryGetValue(source.Id, out var list))
+        if (_gainMaps.Find(source.Id, keyValue) is not { } version)
         {
             return false;
         }
-        for (var i = 0; i < list.Count; i++)
+        ref readonly var entry = ref this[version.Value];
+        if (entry.LastFrame != _frame || entry.Page is null)
         {
-            var index = list[i];
-            ref readonly var entry = ref this[index];
-            if (entry.LastFrame == _frame && entry.Page is not null && GetGainMapWeight(entry) == keyValue)
-            {
-                if (!isWhole || entry.Large is not { } large || IsLargerThanTexture(large.Size, isGainMap: large.IsGainMap))
-                {
-                    return true;
-                }
-                return _indices.TryGetValue(large.Key | WholeImageKey, out var whole) && this[whole].LastFrame == _frame && this[whole].Page is not null;
-            }
+            return false;
         }
-        return false;
+        return !isWhole || entry.Large is not { } large || IsLargerThanTexture(large.Size, isGainMap: large.IsGainMap)
+            || (_indices.TryGetValue(large.Key | WholeImageKey, out var whole) && this[whole].LastFrame == _frame && this[whole].Page is not null);
     }
 
     // Finds an entry matching keyValue, or reuses an entry idle in this frame so moving headroom allocates nothing.
-    private bool TryReuseApplied(ImageSource source, double keyValue, bool isVideo, out List<int> list, out int index)
+    private bool TryReuseApplied(ImageSource source, double keyValue, bool isVideo, out int index)
     {
-        if (!_gainMaps.TryGetValue(source.Id, out list!))
+        var version = _gainMaps.Find(source.Id, keyValue);
+        if (version is null && _gainMaps.FindOldest(source.Id) is { } oldest && this[oldest.Value].LastFrame < _firstFrame)
         {
-            list = [];
-            _gainMaps.Add(source.Id, list);
+            version = oldest;
+            SetGainMapWeight(ref this[version.Value], keyValue);
         }
-
-        for (var i = 0; i < list.Count; i++)
+        if (version is null)
         {
-            index = list[i];
-            ref var entry = ref this[index];
-            if (entry.Page is not null && GetGainMapWeight(entry) == keyValue)
-            {
-                MarkAppliedUsed(index, isVideo);
-                return true;
-            }
+            index = -1;
+            return false;
         }
-
-        for (var i = 0; i < list.Count; i++)
-        {
-            index = list[i];
-            ref var entry = ref this[index];
-            if (entry.Page is not null && entry.LastFrame < _firstFrame)
-            {
-                SetGainMapWeight(ref entry, keyValue);
-                MarkAppliedUsed(index, isVideo);
-                return true;
-            }
-        }
-
-        index = -1;
-        return false;
+        index = version.Value;
+        _gainMaps.Use(version, keyValue);
+        MarkAppliedUsed(index, isVideo);
+        return true;
     }
 
-    private int CreateAppliedEntry(ImageSource source, List<int> list, double keyValue, AppliedImageKind kind, ImageColors colors, int smallLevel)
+    private int CreateAppliedEntry(ImageSource source, double keyValue, AppliedImageKind kind, ImageColors colors, int smallLevel)
     {
         var key = GainMapKeyStart | ++_gainMapKeyCount;
         CachedImage entry;
@@ -165,14 +141,14 @@ internal sealed partial class ImageCache
                 GainMapWeight = keyValue,
             };
         }
-        return RegisterApplied(list, key, entry, isVideo: false);
+        return RegisterApplied(entry, isVideo: false);
     }
 
-    private int RegisterApplied(List<int> list, long key, CachedImage entry, bool isVideo)
+    private int RegisterApplied(CachedImage entry, bool isVideo)
     {
         var created = AddImage(entry);
-        _indices.Add(key, created);
-        list.Add(created);
+        _indices.Add(entry.Id, created);
+        _gainMaps.Add(entry.GainMapSourceId, GetGainMapWeight(entry), created);
         MarkAppliedUsed(created, isVideo);
         return created;
     }
@@ -240,15 +216,13 @@ internal sealed partial class ImageCache
         }
     }
 
-    private void RemoveGainMapEntry(int index, long sourceId)
+    // An image without a page cannot be drawn, so it is no version any more, although it stays until the next frame.
+    private void RemoveVersion(int index)
     {
-        if (_gainMaps.TryGetValue(sourceId, out var list))
+        ref readonly var entry = ref this[index];
+        if (entry.GainMapSourceId != 0 && _gainMaps.Find(entry.GainMapSourceId, GetGainMapWeight(entry)) is { } version && version.Value == index)
         {
-            list.Remove(index);
-            if (list.Count == 0)
-            {
-                _gainMaps.Remove(sourceId);
-            }
+            _gainMaps.Remove(version);
         }
     }
 

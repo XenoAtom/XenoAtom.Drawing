@@ -57,8 +57,17 @@ internal enum PictureEffects : ushort
     /// <summary>It has a plane with perspective, also in its layers and in the pictures that their filters draw. Pictures without planes skip all plane setup.</summary>
     HasPlanes = 1024,
 
+    /// <summary>
+    /// It draws a picture with a limit, also in its layers and in the pictures that their filters draw: see
+    /// <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. A renderer passes the others on without looking for one.
+    /// </summary>
+    HasLimits = 2048,
+
+    /// <summary>Something in it was left out because of such a limit. Only the <see cref="WorkLimiter"/> makes such a picture, for one frame.</summary>
+    IsCut = 4096,
+
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds | HasPlanes,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds | HasPlanes | HasLimits | IsCut,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>

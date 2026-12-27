@@ -105,17 +105,19 @@ public sealed partial class VulkanRenderer
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
             var innerVisible = content.GetVisible(command, matrix, visible);
-            if (innerVisible.IsEmpty)
+            if (innerVisible.IsEmpty || (command.Kind == PictureCommandKind.Picture && RectF64.Intersect(content.GetBoundsInPixels(command, matrix), innerVisible).IsEmpty))
             {
                 continue;
             }
 
             if (command.Kind == PictureCommandKind.Picture)
             {
-                var pic = (Picture)content.Objects[command.Shape];
+                var pic = content.GetPicture(command);
                 if ((pic.Effects & PictureEffects.HasPlanes) != 0)
                 {
+                    var (visits, pixels) = command.MaxWork > 0 ? (PictureReserve.Take(ref visitsLeft), PictureReserve.Take(ref pixelsLeft)) : (0, 0);
                     PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, isSharp: false, needsAllLevels, ref visitsLeft, ref pixelsLeft);
+                    (visitsLeft, pixelsLeft) = (Math.Max(visitsLeft, 0) + visits, pixelsLeft + pixels);
                 }
             }
             else if (command.Kind == PictureCommandKind.Layer)

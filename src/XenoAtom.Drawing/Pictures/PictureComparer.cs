@@ -106,6 +106,18 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
     }
 
+    /// <summary>
+    /// Gets whether two pictures have the same commands, so that a limit for the work cuts both at the same place. Also what nobody can see has a price. An image only
+    /// has one where it can be seen, and <see cref="Compare"/> finds its changes there.
+    /// </summary>
+    /// <param name="before">What was drawn.</param>
+    /// <param name="after">What will be drawn.</param>
+    public bool HasSameWork(in PictureContent before, in PictureContent after)
+    {
+        (_visitsLeft, _pointsLeft) = (MaxVisits, MaxPoints);
+        return HasSameCommands(before, after, 0, checkImages: false);
+    }
+
     /// <summary>Reads the live images of a picture without a comparison. The next one then finds what has changed since now.</summary>
     /// <param name="content">What will be drawn.</param>
     public void Read(in PictureContent content)
@@ -307,7 +319,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         if (after.Kind == PictureCommandKind.Picture)
         {
-            return !((Picture)pair.After.Objects[after.Shape]).HasLiveImages || TryCompareContent(ref pair, before, after);
+            return !pair.After.GetPicture(after).HasLiveImages || TryCompareContent(ref pair, before, after);
         }
         if (pair.After.GetGraphWithPictures(after) is { } graph && HasChangedImage(graph))
         {
@@ -340,7 +352,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             var matrix = pair.After.GetTransform(after.Transform) * pair.Matrix;
             var isSame = before.Kind == PictureCommandKind.Layer
                 ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), matrix, visible)
-                : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, matrix, visible, pair.Depth + 1);
+                : TryCompare(pair.Before.GetPicture(before).Content, pair.After.GetPicture(after).Content, matrix, visible, pair.Depth + 1);
             if (!isSame)
             {
                 AddBounds(pair, pair.Before, before);
@@ -357,7 +369,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     private static bool HasLiveImagesInside(in PictureContent content, in PictureCommand command) => command.Kind switch
     {
-        PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).HasLiveImages,
+        PictureCommandKind.Picture => content.GetPicture(command).HasLiveImages,
         PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => content.HasLiveImages,
         _ => false,
     };
@@ -597,8 +609,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
             ref readonly var command = ref after.Commands[i];
             if (command.Kind == PictureCommandKind.Picture && HasSamePlace(ref pair, before.Commands[i], command))
             {
-                var left = (Picture)before.Objects[before.Commands[i].Shape];
-                var right = (Picture)after.Objects[command.Shape];
+                var left = before.GetPicture(before.Commands[i]);
+                var right = after.GetPicture(command);
                 if (ReferenceEquals(left, right) ? checkImages && !HasSameImages(right.Content)
                     : !HasSameCommands(left.Content, right.Content, depth + 1, checkImages && right.HasLiveImages))
                 {
@@ -724,7 +736,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             var inner = content.GetVisible(command, matrix, visible);
             if (command.Kind == PictureCommandKind.Picture || isOpen)
             {
-                if (!TryAddBackdrops(isOpen ? content.GetContent(content.GetLayer(command)) : ((Picture)content.Objects[command.Shape]).Content, transform, inner, depth + 1))
+                if (!TryAddBackdrops(isOpen ? content.GetContent(content.GetLayer(command)) : content.GetPicture(command).Content, transform, inner, depth + 1))
                 {
                     return false;
                 }
@@ -822,7 +834,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
             case PictureCommandKind.Picture:
-                return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);
+                return ReferenceEquals(pair.Before.GetPicture(before), pair.After.GetPicture(after));
             case PictureCommandKind.Layer:
                 // What is in it is compared later. These numbers only tell it from its neighbors.
                 ref readonly var first = ref pair.Before.Layers!.Layers.UnsafeGetRefAt(before);

@@ -112,6 +112,9 @@ internal sealed class FilterGraph
     private readonly double[] _numbers;
     private readonly Picture[] _pictures;
 
+    // Found when somebody asks. Two threads may both do the work, but they find the same.
+    private volatile object? _workOfPictures;
+
     // The index of each step. Many changes for one layer then need no walk over all steps for each of them.
     private UnsafeDictionary<StepKey, int> _indices = new();
 
@@ -230,6 +233,12 @@ internal sealed class FilterGraph
 
     /// <summary>Gets whether all numbers that cannot change are finite.</summary>
     public bool IsFinite { get; } = true;
+
+    /// <summary>Gets the price of a pixel of all steps together, without the pictures: see <see cref="WorkPrices"/>. No change of a number changes it.</summary>
+    public double PricePerPixel => field == 0 ? field = WorkPrices.GetGraphPixel(this) : field;
+
+    /// <summary>Gets what the <see cref="Pictures"/> cost, at most.</summary>
+    public Work WorkOfPictures => (Work)(_workOfPictures ??= PictureWork.GetPictures(this));
 
     /// <summary>Replaces some numbers.</summary>
     /// <param name="change">The change.</param>

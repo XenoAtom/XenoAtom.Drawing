@@ -17,9 +17,11 @@ public sealed partial class VulkanRenderer
     private readonly LayerTargets _pictureTargets;
     private readonly CommandBuffer _pictureCommands;
     private readonly LayerPage _pack = new();
-    private PictureImagePlan _picturePlan = new();
+    private WorkLimiter _limiter;
+    private PictureImagePlan _picturePlan;
     private PictureRecorder _packRecorder = new();
     private UnsafeList<PictureImage> _packedImages = new();
+    private UnsafeList<Picture> _packedPictures = new(); // What is drawn of them
     private UnsafeList<Point32> _packedPlaces = new();
 
     /// <summary>Gets how many frames the pictures needed that the last frame shows as images. Small ones share one.</summary>
@@ -33,6 +35,7 @@ public sealed partial class VulkanRenderer
         try
         {
             _picturePlan.Find(content, options.Transform, view, area, _frameSlots, _images);
+            _images.PicturesOmittedBy = _picturePlan.OmittedBy;
             var steps = _picturePlan.Steps;
             var count = 0;
             while (count < steps.Length && !steps[count].HasTexture)
@@ -70,9 +73,9 @@ public sealed partial class VulkanRenderer
         {
             var image = steps[i].Image;
             var size = _images[_images.FindPicture(image)].Size;
-            if (Math.Max(size.Width, size.Height) > MaxPackedLength || image.Picture.Depth >= Picture.MaxDepth || (image.Picture.Content.Effects & (PictureEffects.Blends | PictureEffects.HasPlanes)) != 0)
+            if (Math.Max(size.Width, size.Height) > MaxPackedLength || image.Picture.Depth >= Picture.MaxDepth || (image.Picture.Effects & (PictureEffects.Blends | PictureEffects.HasPlanes)) != 0)
             {
-                DrawPicture(commands, framebuffer, image, options, headroom); // A mode would see the images beside it
+                DrawPicture(commands, framebuffer, image, steps[i].Picture, options, headroom); // A mode would see the images beside it
             }
             else
             {
@@ -86,6 +89,7 @@ public sealed partial class VulkanRenderer
                     _pack.TryAdd(size, new(maxLength, maxLength), out place);
                 }
                 _packedImages.Add(image);
+                _packedPictures.Add(steps[i].Picture);
                 _packedPlaces.Add(place);
             }
             if (i + 1 == steps.Length || steps[i + 1].Level != steps[i].Level)
@@ -107,16 +111,16 @@ public sealed partial class VulkanRenderer
                 var (size, place) = (_images[_images.FindPicture(images[i])].Size, _packedPlaces[i]);
                 using (_packRecorder.Clip(RectF64.FromSize(place.X, place.Y, size.Width, size.Height)))
                 {
-                    _packRecorder.Draw(images[i].Picture, images[i].GetMatrix(size) * Matrix3x2F64.CreateTranslation(place.X, place.Y));
+                    _packRecorder.Draw(_packedPictures[i], images[i].GetMatrix(size) * Matrix3x2F64.CreateTranslation(place.X, place.Y));
                 }
             }
         }
         if (images.Length <= 1 || !TryDraw(commands, framebuffer, _packRecorder.Content, Matrix3x2F64.Identity, _pack.Size, images, _packedPlaces.AsSpan(), isPack: true, options, headroom))
         {
             // Something is missing, and nobody knows in which one.
-            foreach (var image in images)
+            for (var i = 0; i < images.Length; i++)
             {
-                DrawPicture(commands, framebuffer, image, options, headroom);
+                DrawPicture(commands, framebuffer, images[i], _packedPictures[i], options, headroom);
             }
         }
         ClearPack();
@@ -126,14 +130,15 @@ public sealed partial class VulkanRenderer
     {
         _pack.Clear(null, 0);
         _packedImages.Clear();
+        _packedPictures.Clear();
         _packedPlaces.Clear();
         _packRecorder.Clear();
     }
 
-    private void DrawPicture(CommandBuffer commands, Framebuffer framebuffer, PictureImage image, in RenderOptions options, double? headroom)
+    private void DrawPicture(CommandBuffer commands, Framebuffer framebuffer, PictureImage image, Picture picture, in RenderOptions options, double? headroom)
     {
         var size = _images[_images.FindPicture(image)].Size;
-        if (!TryDraw(commands, framebuffer, image.Picture.Content, image.GetMatrix(size), size, new(in image), [default], isPack: false, options, headroom))
+        if (!TryDraw(commands, framebuffer, picture.Content, image.GetMatrix(size), size, new(in image), [default], isPack: false, options, headroom))
         {
             _images[_images.FindPicture(image)].State!.LeaveOut(RenderLimitKinds.Memory);
         }
@@ -210,7 +215,8 @@ public sealed partial class VulkanRenderer
     private void TrimPictures()
     {
         _pictureTargets.Clear();
-        (_picturePlan, _packRecorder) = (new(), new());
-        (_packedImages, _packedPlaces) = (new(), new());
+        _limiter = new();
+        (_picturePlan, _packRecorder) = (new(_limiter), new());
+        (_packedImages, _packedPictures, _packedPlaces) = (new(), new(), new());
     }
 }

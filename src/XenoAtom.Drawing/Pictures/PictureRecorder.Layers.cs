@@ -346,7 +346,7 @@ public sealed partial class PictureRecorder
             if (style.Filter.HasGraph)
             {
                 GetNumbersOfGraph(style.Filter, out var graph);
-                _effects |= (graph.LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None) | (graph.EffectsOfPictures & (PictureEffects.HasBlurredBackdrop | PictureEffects.HasPlanes));
+                _effects |= (graph.LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None) | (graph.EffectsOfPictures & (PictureEffects.HasBlurredBackdrop | PictureEffects.HasPlanes | PictureEffects.HasLimits));
                 SetOuterBounds(style.Filter, outerBounds);
             }
             if (isAlone)

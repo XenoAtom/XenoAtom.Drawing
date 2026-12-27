@@ -289,6 +289,7 @@ public sealed class PictureReaderTests
         recorder.DrawGlyphs(run, pattern, glyphOptions, Matrix3x2F64.Identity);
         recorder.DrawGlyphs(new GlyphSpan(font, 16, run.Glyphs, run.Positions, run.Rotations) { IsVertical = true }, Colors.Blue);
         recorder.Draw(nested);
+        recorder.Draw(nested, Matrix3x2F64.Identity, 123_456_789_012);
         using (recorder.Layer(new LayerOptions { Filter = new PictureFilter(nested) }))
         {
             recorder.DrawImage(image, s_rect);
@@ -310,6 +311,10 @@ public sealed class PictureReaderTests
         Assert.AreSame(font, r.Glyphs.Source);
         Next(ref r, PictureItemKind.Picture);
         Assert.AreSame(nested, r.Picture);
+        Assert.IsNull(r.MaxWork);
+        Next(ref r, PictureItemKind.Picture);
+        Assert.AreSame(nested, r.Picture);
+        Assert.AreEqual(123_456_789_012, r.MaxWork);
         Next(ref r, Layer);
         Assert.AreSame(nested, ((PictureFilter)r.LayerOptions.Filter!).Picture);
         Next(ref r, PictureItemKind.Image);

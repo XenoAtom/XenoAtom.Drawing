@@ -81,7 +81,7 @@ internal static class BackdropArea
             switch (command.Kind)
             {
                 case PictureCommandKind.Picture:
-                    if (!TryAdd(((Picture)content.Objects[command.Shape]).Content, transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                    if (!TryAdd(content.GetPicture(command).Content, transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;
                     }

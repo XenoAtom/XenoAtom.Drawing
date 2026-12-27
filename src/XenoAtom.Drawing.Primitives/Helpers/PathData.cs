@@ -105,6 +105,160 @@ internal static class PathData
         return true;
     }
 
+    /// <summary>Gets how many lines and curves there are, with the lines that close the contours, and how long they are.</summary>
+    /// <param name="verbs">The verbs.</param>
+    /// <param name="points">The points of all verbs.</param>
+    /// <returns>A curve has the length of the lines between its points, which is never shorter. Of huge numbers, the length can be infinite.</returns>
+    public static PathSize GetSize(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points)
+    {
+        var (edgeCount, contourCount, length, index) = (0, 0, 0.0, 0);
+        var (start, last) = (default(PointF64), default(PointF64));
+        foreach (var verb in verbs)
+        {
+            if (verb == PathVerb.Move)
+            {
+                Close(ref edgeCount, ref length);
+                contourCount++;
+                start = last = points[index++];
+                continue;
+            }
+            var count = GetPointCount(verb);
+            edgeCount += count > 0 ? 1 : 0;
+            for (var i = 0; i < count; i++)
+            {
+                var point = points[index++];
+                length += GetDistance(last, point);
+                last = point;
+            }
+        }
+        Close(ref edgeCount, ref length);
+        return new(edgeCount, contourCount, length);
+
+        void Close(ref int edgeCount, ref double length)
+        {
+            if (last != start)
+            {
+                edgeCount++;
+                length += GetDistance(last, start);
+            }
+        }
+    }
+
+    /// <summary>Gets the length of the lines and curves that can be seen in a rectangle.</summary>
+    /// <param name="verbs">The verbs.</param>
+    /// <param name="points">The points of all verbs.</param>
+    /// <param name="matrix">Moves the points to the space of the rectangle.</param>
+    /// <param name="visible">The rectangle, which is finite.</param>
+    /// <returns>
+    /// The length in the space of the rectangle, and the one of the same parts in the space of the path. A curve near the rectangle counts as if all of it was there,
+    /// but not more than twice around the rectangle. The last number says in how many pieces the path is there, at most.
+    /// </returns>
+    public static (double Visible, double Length, int Pieces) GetVisibleLength(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix, RectF64 visible)
+    {
+        const int piecesOfCurve = 6; // A cubic curve crosses each side up to three times
+        var (sum, length, index, around) = (0.0, 0.0, 0, 4 * (visible.Width + visible.Height));
+        var (pieces, isInside) = (0, false); // Whether the end of the last line is in the rectangle
+        var (start, last) = (default(PointF64), default(PointF64));
+        foreach (var verb in verbs)
+        {
+            if (verb == PathVerb.Move)
+            {
+                AddLine(last, start, matrix);
+                (start, isInside) = (points[index++], false);
+                last = start;
+            }
+            else if (verb == PathVerb.Line)
+            {
+                AddLine(last, points[index], matrix);
+                last = points[index++];
+            }
+            else if (verb != PathVerb.Close)
+            {
+                var from = matrix.Transform(last);
+                var (min, max, sumOfCurve, lengthOfCurve) = (GetVector(from), GetVector(from), 0.0, 0.0);
+                for (var i = GetPointCount(verb); i > 0; i--)
+                {
+                    var to = matrix.Transform(points[index]);
+                    (min, max) = (Vector128.MinNative(min, GetVector(to)), Vector128.MaxNative(max, GetVector(to)));
+                    sumOfCurve += GetDistance(from, to);
+                    lengthOfCurve += GetDistance(last, points[index]);
+                    (from, last) = (to, points[index++]);
+                }
+                if (!(max[0] < visible.Left || max[1] < visible.Top || min[0] > visible.Right || min[1] > visible.Bottom))
+                {
+                    var part = sumOfCurve > around ? around / sumOfCurve : 1;
+                    sum += Math.Min(sumOfCurve, around);
+                    length += lengthOfCurve * part;
+                    var isComplete = min[0] >= visible.Left && min[1] >= visible.Top && max[0] <= visible.Right && max[1] <= visible.Bottom;
+                    pieces += !isComplete ? piecesOfCurve : isInside ? 0 : 1;
+                    isInside = isComplete;
+                }
+                else
+                {
+                    isInside = false;
+                }
+            }
+        }
+        AddLine(last, start, matrix);
+        return (sum, length, pieces);
+
+        void AddLine(PointF64 from, PointF64 to, in Matrix3x2F64 matrix)
+        {
+            if (from == to)
+            {
+                return; // Such as before the first contour. It is where the last line has ended.
+            }
+            var (first, second) = (matrix.Transform(from), matrix.Transform(to));
+            var (begin, end) = GetVisiblePart(first, second, visible);
+            if (end > begin)
+            {
+                sum += (end - begin) * GetDistance(first, second);
+                length += (end - begin) * GetDistance(from, to);
+                pieces += isInside && begin == 0 ? 0 : 1;
+                isInside = end == 1;
+            }
+            else
+            {
+                isInside = false;
+            }
+        }
+    }
+
+    // The part of a line in a rectangle, from 0 to 1. Each side cuts one of its ends. There is none if it does not begin before it ends.
+    private static (double Begin, double End) GetVisiblePart(PointF64 from, PointF64 to, RectF64 visible)
+    {
+        var (x, y) = (to.X - from.X, to.Y - from.Y);
+        var (first, last) = (0.0, 1.0);
+        Cut(-x, from.X - visible.Left, ref first, ref last);
+        Cut(x, visible.Right - from.X, ref first, ref last);
+        Cut(-y, from.Y - visible.Top, ref first, ref last);
+        Cut(y, visible.Bottom - from.Y, ref first, ref last);
+        return (first, last);
+
+        static void Cut(double direction, double distance, ref double first, ref double last)
+        {
+            if (direction < 0)
+            {
+                first = Math.Max(first, distance / direction);
+            }
+            else if (direction > 0)
+            {
+                last = Math.Min(last, distance / direction);
+            }
+            else if (distance < 0)
+            {
+                last = double.NegativeInfinity; // Beside the rectangle, and never nearer
+            }
+        }
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double GetDistance(PointF64 from, PointF64 to)
+    {
+        var (x, y) = (to.X - from.X, to.Y - from.Y);
+        return Math.Sqrt(x * x + y * y);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<double> GetVector(PointF64 point) => Vector128.Create(point.X, point.Y);
 
@@ -178,3 +332,9 @@ internal static class PathData
     // Two products, because the difference of two huge numbers can be infinite.
     private static double Lerp(double from, double to, double amount) => from * (1 - amount) + to * amount;
 }
+
+/// <summary>How much there is to draw of a path.</summary>
+/// <param name="EdgeCount">How many lines and curves it has, with the lines that close its contours.</param>
+/// <param name="ContourCount">How many contours it has.</param>
+/// <param name="Length">How long the lines between all its points are.</param>
+internal readonly record struct PathSize(int EdgeCount, int ContourCount, double Length);

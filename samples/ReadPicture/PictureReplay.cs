@@ -44,6 +44,9 @@ internal static class PictureReplay
                 case PictureItemKind.Stroke:
                     recorder.Stroke(r.Path, r.Stroke, r.Paint, r.Transform);
                     break;
+                case PictureItemKind.Picture when r.MaxWork is { } maxWork:
+                    recorder.Draw(r.Picture, r.Transform, maxWork);
+                    break;
                 case PictureItemKind.Picture:
                     recorder.Draw(r.Picture, r.Transform);
                     break;

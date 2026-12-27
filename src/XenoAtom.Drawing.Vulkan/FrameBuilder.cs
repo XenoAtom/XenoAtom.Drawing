@@ -32,10 +32,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     private readonly TileCache _cache = cache;
     private readonly ImageCache _images = images ?? new(4096);
-    private readonly int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
+    private int _maxInstances = GetMaxCount<GpuInstance>(maxBufferSize);
     private readonly int _maxDraws = Math.Min(GetMaxCount<GpuDraw>(maxBufferSize), GpuInstance.MaxDraws);
-    private readonly int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
-    private readonly int _maxShapes = GetMaxCount<GpuShape>(maxBufferSize);
+    private int _maxClips = GetMaxCount<GpuClip>(maxBufferSize);
+    private int _maxShapes = GetMaxCount<GpuShape>(maxBufferSize);
     private readonly int _maxNewEdges = (int)(maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
     private UnsafeList<WaitingTiles> _waiting = new();
     private UnsafeList<GpuInstance> _otherInstances = new();
@@ -107,7 +107,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _openLayers.Clear();
         (_planCount, _openPlanSize, _graphListSize) = (0, 0, 0);
         _laterInstances = 0;
-        _commandsLeft = _maxDraws;
+        (_commandsLeft, _pictureCount, _cache.Picture) = (_maxDraws, 0, 0);
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         (_hasDepth, BlendSpace, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom)
             = (hasDepth, blendSpace, isClipped, false, hasSharpEdges, false, headroom);
@@ -254,7 +254,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             // The rest of the picture keeps its own edges, even when its first shape became the background.
             var isSharp = _isSharp;
             _isSharp = false;
-            Add(((Picture)content.Objects[command.Shape]).Content, content.GetTransform(command.Transform) * matrix, clip, skipsFirst: true);
+            var transform = content.GetTransform(command.Transform) * matrix;
+            if (content.TryGetPlainPicture(command, out var picture))
+            {
+                Add(picture.Content, transform, clip, skipsFirst: true);
+            }
+            else
+            {
+                AddRarePicture(content, command, transform, clip, skipsFirst: true);
+            }
             _isSharp = isSharp;
         }
     }
@@ -270,7 +278,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                var picture = (Picture)content.Objects[command.Shape];
+                var picture = content.GetPicture(command);
                 return picture.ClipReach.AddTo(picture.OuterBounds, transform);
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
@@ -309,7 +317,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         var effects = command.Kind switch
         {
-            PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).Effects,
+            PictureCommandKind.Picture => content.GetPicture(command).Effects,
             PictureCommandKind.Layer => content.GetOuterEffects(content.GetLayer(command)),
             _ => PictureEffects.None,
         };
@@ -378,7 +386,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // Not in the method above, which would clear a whole content for each command.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddPicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
-        => Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
+    {
+        if (content.TryGetPlainPicture(command, out var picture))
+        {
+            Add(picture.Content, transform, clip);
+        }
+        else
+        {
+            AddRarePicture(content, command, transform, clip, skipsFirst: false);
+        }
+    }
 
     // Without the first attribute, here and below, the compiler clears the whole formula for each shape before it is computed.
     [SkipLocalsInit]
@@ -628,7 +645,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         else
         {
-            _waiting.Add(tiles);
+            _waiting.Add(tiles with { Picture = _cache.Picture });
         }
     }
 
@@ -637,13 +654,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     {
         (Instances, _otherInstances) = (_otherInstances, Instances);
         Instances.Clear();
-        var count = 0;
+        var (count, maxInstances) = (0, _maxInstances);
         foreach (ref readonly var tiles in _waiting.AsSpan())
         {
+            _maxInstances = (int)PictureReserve.GetMaxOf(maxInstances, tiles.Picture);
             AddReady(tiles.InstanceCount);
             SetOrigin(tiles.Draw, _cache[tiles.Index].Origin + tiles.Place, tiles.Clip);
             AddTiles(tiles);
         }
+        _maxInstances = maxInstances;
         AddReady(_otherInstances.Count);
 
         void AddReady(int end)
@@ -820,5 +839,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
         /// <summary>How many of the instances that were ready are below them.</summary>
         public int InstanceCount;
+
+        /// <summary>The number of the picture with a limit that has them, or 0. Tiles that are ready do not need it.</summary>
+        public int Picture;
     }
 }

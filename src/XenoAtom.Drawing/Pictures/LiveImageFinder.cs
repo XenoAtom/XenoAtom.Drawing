@@ -60,7 +60,7 @@ internal sealed class LiveImageFinder
         var isComplete = TryVisit(content, content.Commands, visitor, ref visitsLeft);
         while (isComplete && _nextLayers.Count > 0)
         {
-            isComplete = TryVisit(content, content.GetContent(content.Layers!.Layers[_nextLayers.RemoveLast()]).Commands, visitor, ref visitsLeft);
+            isComplete = TryVisit(content, content.GetContent(content.GetLayer(_nextLayers.RemoveLast())).Commands, visitor, ref visitsLeft);
         }
         return isComplete;
     }
@@ -83,7 +83,7 @@ internal sealed class LiveImageFinder
             }
             if (command.Kind == PictureCommandKind.Picture)
             {
-                Add((Picture)content.Objects[command.Shape]);
+                Add(content.GetPicture(command));
             }
             else if (command.Kind == PictureCommandKind.Layer)
             {

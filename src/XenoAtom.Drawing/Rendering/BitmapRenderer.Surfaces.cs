@@ -63,13 +63,13 @@ public sealed partial class BitmapRenderer
     }
 
     // One batch is indivisible. For a single part we know all omissions before we begin to paint. For several, commit a copy at the end.
-    private RenderResult DrawSurface(WritableBitmap bitmap, in PictureContent content, in RenderOptions options)
+    private RenderResult DrawAllToSurface(WritableBitmap bitmap, in PictureContent content, in RenderOptions options, FrameSlots? slots)
     {
         var all = new Rect32(Point32.Zero, bitmap.Size);
         const FrameExtent extent = FrameExtent.Small;
         try
         {
-            _shared.Begin(content, all, all, options, extent);
+            _shared.Begin(content, all, all, options, extent, slots);
             DrawPictureImages(options);
             var frame = GetFrameOptions(all, bitmap.Format, options);
             if (frame.BlendSpace.IsEncoded())

@@ -42,6 +42,9 @@ public sealed class GlyphRun
     // Found when somebody asks. Two threads may both do the work, but they find the same.
     private volatile Extent? _extent;
 
+    // What the glyphs cost whose outlines are large. Only the library that draws them knows what is in it.
+    internal volatile object? WorkOfGlyphs;
+
     /// <summary>Creates a run.</summary>
     /// <param name="source">What gives the shapes of the glyphs.</param>
     /// <param name="size">

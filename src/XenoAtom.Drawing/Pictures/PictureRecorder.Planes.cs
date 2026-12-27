@@ -172,7 +172,7 @@ public sealed partial class PictureRecorder
         if (hasContent)
         {
             // Blend modes and backdrops end at the plane boundary (CSS stacking context and backdrop root).
-            var planeOuterEffects = PictureEffects.HasPlanes | (innerEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
+            var planeOuterEffects = PictureEffects.HasPlanes | (innerEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds | PictureEffects.HasLimits));
             _effects |= planeOuterEffects;
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, innerEffects, default);
             var layerIndex = _layers.Add(content, commands, clips, clipReach, layerStyle);
@@ -270,7 +270,7 @@ public sealed partial class PictureRecorder
             }
 
             // A space isolates its children's blend modes and backdrops (each child plane is its own stacking context).
-            var outerEffects = PictureEffects.HasPlanes | (spaceEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
+            var outerEffects = PictureEffects.HasPlanes | (spaceEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds | PictureEffects.HasLimits));
             _effects |= outerEffects;
             _clipReach = ClipReach.Union(_clipReach, clipReach.Transform(open.Transform));
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, outerEffects, default);
@@ -341,7 +341,7 @@ public sealed partial class PictureRecorder
                 openSpace.SpaceBounds = openSpace.SpaceBounds.IsEmpty ? _bounds : RectF64.Union(openSpace.SpaceBounds, _bounds);
                 openSpace.SpaceGlyphBounds = openSpace.SpaceGlyphBounds.IsEmpty ? runOuter : RectF64.Union(openSpace.SpaceGlyphBounds, runOuter);
                 openSpace.SpaceClipReach = ClipReach.Union(openSpace.SpaceClipReach, runClipReach);
-                openSpace.SpaceEffects |= _effects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds | PictureEffects.HasPlanes);
+                openSpace.SpaceEffects |= _effects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds | PictureEffects.HasPlanes | PictureEffects.HasLimits);
             }
             else
             {

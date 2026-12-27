@@ -34,7 +34,12 @@ public readonly record struct RenderResult
 
     /// <summary>Adds what the picture itself lacks, because the recorder had no place for it.</summary>
     internal RenderResult Add(PictureEffects effects)
-        => (effects & PictureEffects.LacksPicture) == 0 ? this : this with { OmittedBy = OmittedBy | RenderLimitKinds.Nesting };
+        => (effects & (PictureEffects.LacksPicture | PictureEffects.IsCut)) == 0 ? this : this with
+        {
+            OmittedBy = OmittedBy
+                | ((effects & PictureEffects.LacksPicture) != 0 ? RenderLimitKinds.Nesting : RenderLimitKinds.None)
+                | ((effects & PictureEffects.IsCut) != 0 ? RenderLimitKinds.Work : RenderLimitKinds.None),
+        };
 }
 
 /// <summary>The kinds of limits that a frame can reach. The docs of the renderers have their numbers.</summary>
@@ -89,4 +94,10 @@ public enum RenderLimitKinds
 
     /// <summary>A <see cref="PictureRecorder.Space()"/> had too many visible planes or pieces to split them all, so planes were sorted without splitting.</summary>
     Planes = 256,
+
+    /// <summary>
+    /// A picture costs more than the <c>maxWork</c> given to <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. The first command that does not fit
+    /// and all after it in this picture are omitted. What comes after the picture is drawn.
+    /// </summary>
+    Work = 512,
 }

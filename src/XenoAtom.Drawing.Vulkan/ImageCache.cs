@@ -653,6 +653,9 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <param name="headroom">The effective display headroom of the target, or null when unset.</param>
     public void SetPictureOptions(in RenderOptions options, FrameSlots? slots, double? headroom = null) => (_options, _slots, _pictureHeadroom) = (options, slots, headroom);
 
+    /// <summary>Gets or sets why this frame can show a picture image that it has not looked for: see <see cref="PictureImagePlan.OmittedBy"/>.</summary>
+    public RenderLimitKinds PicturesOmittedBy { get; set; }
+
     /// <summary>Gets a picture image that this frame has looked for, or -1. It has no pixels unless <see cref="PictureImageState.HasPixels"/> says so.</summary>
     /// <returns>Its index, until the next frame begins.</returns>
     public int FindPicture(PictureImage source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame >= _firstFrame ? index : -1;
@@ -827,6 +830,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             {
                 continue;
             }
+            RemoveVersion(i);
             this[i].Page = null;
             if (this[i].State is { } state)
             {
@@ -841,6 +845,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
         if (page.Window is { Image: { } large } && _indices.TryGetValue(large.Key, out var index) && this[index].Page is not null)
         {
             // There is nothing smaller, so nothing of the image is drawn.
+            RemoveVersion(index);
             this[index].Page = null;
             _failedImages.Add(index);
         }
@@ -1095,10 +1100,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 }
             }
         }
-        if (image.GainMapSourceId != 0)
-        {
-            RemoveGainMapEntry(index, image.GainMapSourceId);
-        }
+        RemoveVersion(index);
         _indices.Remove(image.Id);
         image = default;
         _freeIndices.Add(index);

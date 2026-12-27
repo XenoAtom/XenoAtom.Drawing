@@ -278,7 +278,7 @@ internal sealed partial class TileCache
             if (placeOfPart == image.Place)
             {
                 // All colors have to fit. Otherwise write empty tiles for the whole glyph, not a colored part of it.
-                var remaining = maxNewEdges - _newEdges.Count;
+                var remaining = (int)PictureReserve.GetMaxOf(maxNewEdges, result.Picture) - _newEdges.Count;
                 for (var j = i; j < waiting.Length && waiting[j].Image == index; j++)
                 {
                     var part = j == i ? result : _batch.GetResult(waiting[j].Job);

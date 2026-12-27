@@ -172,6 +172,8 @@ internal sealed partial class CellFrame
     private RectF64 _viewRect;
     private int _commandsLeft;
     private long _blurredPixelsLeft;
+    private int _maxItems;
+    private int _maxClips;
     private bool _isLimited;
     private bool _convertsColors;
 
@@ -223,7 +225,7 @@ internal sealed partial class CellFrame
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => _isLeftOut || Items.Count >= _limits.Items || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull || (LacksMemory && !_isLimited);
+    public bool IsFull => _isLeftOut || Items.Count >= _maxItems || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull || (LacksMemory && !_isLimited);
 
     /// <summary>Gets the limits that count in the part of the frame that is built.</summary>
     public RenderResult Result => new() { OmittedBy = _itemLimits | _clipLimits | (LacksMemory ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None), ReducedBy = _reducedBy };
@@ -330,6 +332,7 @@ internal sealed partial class CellFrame
         Clear();
         (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
+        (_maxItems, _maxClips, _pictureCount, _batch.Picture, _clipBatch.Picture) = (_limits.Items, _limits.Clips, 0, 0, 0);
         (_layerCount, _spaceDepth, _isLeftOut, _isSeamless, _isSharp, LayerDepth, SeamlessLevels, HasBackdrops) = (0, 0, isLeftOut, false, _options.HasSharpEdges, 0, 0, false);
         _firstRow = view.Top >> TileShift;
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
@@ -518,8 +521,11 @@ internal sealed partial class CellFrame
         {
             case PictureCommandKind.Picture:
                 // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
-                var picture = (Picture)content.Objects[command.Shape];
-                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
+                if (!content.TryGetPlainPicture(command, out var picture))
+                {
+                    AddRarePicture(content, command, transform, clip);
+                }
+                else if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
                 {
                     Add(picture.Content, transform, clip);
                 }

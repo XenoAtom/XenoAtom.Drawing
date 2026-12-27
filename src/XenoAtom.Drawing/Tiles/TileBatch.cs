@@ -23,6 +23,9 @@ internal readonly ref struct TileBatchResult
     /// <summary>The pixel in the upper left corner of the first column and row of tiles.</summary>
     public Point32 Origin { get; init; }
 
+    /// <summary>The <see cref="TileBatch.Picture"/> of the shape.</summary>
+    public int Picture { get; init; }
+
     /// <summary>Whether the shape was left out, because the batch has too many edges.</summary>
     public bool IsLeftOut { get; init; }
 
@@ -58,7 +61,9 @@ internal sealed class TileBatch : SharedWork
     private long _cost;
     private long _costOfChunk;
     private long _maxEdges;
+    private long _firstEdge;
     private long _edgeCount;
+    private bool _hasPictures;
     private long _listSize;
 
     /// <summary>Creates a batch.</summary>
@@ -248,6 +253,12 @@ internal sealed class TileBatch : SharedWork
         }
     }
 
+    /// <summary>
+    /// Gets or sets the number of the picture with a limit that has the next shapes, or 0 if they are in none. All shapes of these pictures leave a part of the edges
+    /// for the others: see <see cref="PictureReserve.GetMaxOf"/>.
+    /// </summary>
+    public int Picture { get; set; }
+
     // The caller writes the rest into the job in its place. A copy of so many small parts waits for all of them.
     private ref Job AddJob(in Matrix3x2F64 matrix, Rect32 view, int pointCount, bool hasStroke)
     {
@@ -267,26 +278,30 @@ internal sealed class TileBatch : SharedWork
         job = default;
         job.Matrix = matrix;
         job.View = view;
+        if (Picture != 0)
+        {
+            (job.Picture, _hasPictures) = ((byte)Math.Min(Picture, byte.MaxValue), true);
+        }
         return ref job;
     }
 
     /// <summary>Makes the tiles of all shapes, and returns when they are done.</summary>
     /// <param name="maxEdges">How many edges there can be, and with a shared grid how many edges and spans together. The shapes after them are left out.</param>
-    public void Run(long maxEdges = long.MaxValue)
+    /// <param name="edgeCount">How many of them there already are.</param>
+    public void Run(long maxEdges = long.MaxValue, long edgeCount = 0)
     {
         if (_jobs.Count == 0)
         {
             return;
         }
-        _maxEdges = maxEdges;
-        _edgeCount = 0;
+        (_maxEdges, _firstEdge, _edgeCount) = (maxEdges, edgeCount, edgeCount);
         (HasTooManyLines, HasTooManyDashes) = (false, false);
         var helperCount = GetHelperCount(_chunks.Count, _cost);
         AddWorkers(helperCount + 1);
         try
         {
             DoAll(_chunks.Count, helperCount);
-            if (_edgeCount >= maxEdges)
+            if (_edgeCount >= (_hasPictures ? PictureReserve.GetMaxOf(maxEdges, 1) : maxEdges))
             {
                 _workers[0].ApplyLimit();
             }
@@ -323,7 +338,7 @@ internal sealed class TileBatch : SharedWork
         ref readonly var job = ref _jobs.UnsafeGetRefAt(index);
         if (job.IsLeftOut)
         {
-            return new() { IsLeftOut = true };
+            return new() { IsLeftOut = true, Picture = job.Picture };
         }
         var tiles = _workers[job.Worker].Tiles;
         return new()
@@ -335,6 +350,7 @@ internal sealed class TileBatch : SharedWork
             Origin = job.Origin,
             HasTooManyLines = job.HasTooManyLines,
             HasTooManyDashes = job.HasTooManyDashes,
+            Picture = job.Picture,
         };
     }
 
@@ -363,7 +379,7 @@ internal sealed class TileBatch : SharedWork
         _shapes.Clear();
         _parts.Clear();
         _chunks.Clear();
-        _cost = 0;
+        (_cost, _hasPictures) = (0, false);
         (HasTooManyLines, HasTooManyDashes) = (false, false);
     }
 
@@ -388,6 +404,7 @@ internal sealed class TileBatch : SharedWork
         public bool IsFitted;
         public bool IsSharp;
         public bool HasParts;
+        public byte Picture;
         public int Shape;
 
         /// <summary>The first path and the number that can be seen. Even a clip with no visible path has <see cref="HasParts"/>.</summary>
@@ -446,15 +463,17 @@ internal sealed class TileBatch : SharedWork
         // A later chunk may have used the last edges first. Now only the calling thread works.
         public void ApplyLimit()
         {
-            batch._edgeCount = 0;
+            batch._edgeCount = batch._firstEdge;
             (batch.HasTooManyLines, batch.HasTooManyDashes) = (false, false);
             foreach (ref var job in batch._jobs.AsSpan())
             {
-                if (batch._edgeCount >= batch._maxEdges)
+                var maxEdges = PictureReserve.GetMaxOf(batch._maxEdges, job.Picture);
+                if (batch._edgeCount >= maxEdges)
                 {
                     job.IsLeftOut = true;
+                    continue;
                 }
-                else if (job.IsLeftOut)
+                if (job.IsLeftOut)
                 {
                     Run(ref job);
                 }
@@ -464,6 +483,7 @@ internal sealed class TileBatch : SharedWork
                     batch.HasTooManyLines |= job.HasTooManyLines;
                     batch.HasTooManyDashes |= job.HasTooManyDashes;
                 }
+                batch._edgeCount = job.Picture == 0 ? batch._edgeCount : Math.Min(batch._edgeCount, maxEdges); // A long path can have more than there was
             }
         }
 

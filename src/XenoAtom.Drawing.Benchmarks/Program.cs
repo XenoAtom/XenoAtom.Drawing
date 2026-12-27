@@ -38,6 +38,10 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 //                                           eight. spaces after it measures only the spaces, and steps the scale that the renderer chooses against a fixed one
 // dotnet run -c Release -- canvas           a DrawingSurface in each blend space, with 8 and 16 bits: a stroke, a frame that shows it, and pixels that are written
 //                                           and read, with a GPU and with one thread
+// dotnet run -c Release -- expensive [gpu] [cpu] [cpu1]   pictures that are made to be slow, each in a process of its own and with the limit that the docs suggest for
+//                                           a page of a stranger: how long a frame takes, and what a unit of work costs. It ends after ten minutes at most. cpu1 has
+//                                           one thread. Names of pictures can follow, or --part 1/4 for a quarter of them. With --grow before the renderers, a
+//                                           picture has no limit and grows until a frame takes too long, and with --full, it has all it can have at once
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
 //
 // On a computer with several GPUs, the variable XENOATOM_DRAWING_GPU chooses one for all of them, with its number or a part of its name.
@@ -143,6 +147,12 @@ if (args is ["windows", .. var windowArguments])
 if (args is ["motion", .. var motionArguments])
 {
     MotionStudy.Run(motionArguments);
+    return 0;
+}
+
+if (args is ["expensive", .. var expensiveArguments])
+{
+    ExpensiveStudy.Run(expensiveArguments);
     return 0;
 }
 

@@ -15,7 +15,7 @@ internal struct DashWalker
 {
     // With more dashes and gaps than this in the view, a contour is solid. Nobody sees them, and they would take forever. Wide round caps count
     // for more.
-    private const double MaxDashesPerContour = 1 << 18;
+    internal const double MaxDashesPerContour = 1 << 18;
     private const double SmallCapLineCount = 32;
 
     // Longer dashes end here, so that their sum is finite. A program can use the largest number for a gap that never ends.

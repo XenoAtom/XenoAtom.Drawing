@@ -29,8 +29,10 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     private const int MaxStops = 1 << 20;
 
     // The index is a float in a draw.
-    private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
-    private readonly int _maxStops = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
+    private readonly int _maxCountOfFrame = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
+    private readonly int _maxStopsOfFrame = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
+    private int _maxCount;
+    private int _maxStops;
     private bool _hasNoPlace;
     private BlendSpace _blendSpace;
     private UnsafeList<GpuPaint> _paints = new();
@@ -63,6 +65,19 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     /// <summary>Gets whether there is a stop for another tint.</summary>
     public bool HasPlaceForTint => Stops.Count < _maxStops;
 
+    /// <summary>Leaves a part of the table for what comes after a picture with a limit: see <see cref="PictureReserve"/>.</summary>
+    /// <returns>What <see cref="EndPicture"/> needs.</returns>
+    public (int MaxCount, int MaxStops, bool HasNoPlace) BeginPicture()
+    {
+        var before = (_maxCount, _maxStops, _hasNoPlace);
+        (_maxCount, _maxStops) = (PictureReserve.GetMax(_maxCount, _paints.Count), PictureReserve.GetMax(_maxStops, Stops.Count));
+        return before;
+    }
+
+    /// <summary>Gives the rest of the table to what comes now.</summary>
+    /// <param name="before">What <see cref="BeginPicture"/> returned.</param>
+    public void EndPicture((int MaxCount, int MaxStops, bool HasNoPlace) before) => (_maxCount, _maxStops, _hasNoPlace) = before;
+
     /// <summary>Starts with an empty table.</summary>
     /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
@@ -72,7 +87,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
         _paints.Clear();
         Stops.Clear();
         _firstStops.Clear();
-        _hasNoPlace = false;
+        (_maxCount, _maxStops, _hasNoPlace) = (_maxCountOfFrame, _maxStopsOfFrame, false);
         (HasGradients, HasRarePaints) = (false, false);
         _firstTaps.Clear();
         _blendSpace = blendSpace;

@@ -120,6 +120,11 @@ internal sealed class RandomScene
     /// <summary>Draws all objects.</summary>
     public void Record(PictureRecorder recorder) => _root.Draw(recorder);
 
+    /// <summary>Draws the first shapes, and no group without one of them. A picture that is drawn twice has its shapes twice.</summary>
+    /// <param name="recorder">What gets them.</param>
+    /// <param name="left">How many shapes to draw. It gets how many of them are left after all of the scene.</param>
+    public void RecordFirst(PictureRecorder recorder, ref int left) => _root.DrawFirst(recorder, ref left);
+
     /// <summary>Changes one thing, somewhere.</summary>
     /// <returns>What has changed, for messages.</returns>
     public string Change()
@@ -535,6 +540,8 @@ internal sealed class RandomScene
     private abstract class Item
     {
         public abstract void Draw(PictureRecorder recorder);
+
+        public abstract void DrawFirst(PictureRecorder recorder, ref int left);
     }
 
     private sealed class Shape : Item
@@ -542,6 +549,12 @@ internal sealed class RandomScene
         public required Action<PictureRecorder> DrawShape;
 
         public override void Draw(PictureRecorder recorder) => DrawShape(recorder);
+
+        public override void DrawFirst(PictureRecorder recorder, ref int left)
+        {
+            DrawShape(recorder);
+            left--;
+        }
     }
 
     private sealed class Group : Item
@@ -575,18 +588,49 @@ internal sealed class RandomScene
                 recorder.Draw(Picture, Matrix);
                 return;
             }
-            using var scope = Kind switch
-            {
-                GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
-                GroupKind.ClipPath when HasSeveralShapes => recorder.Clip([new(Path!) { FillRule = FillRule.EvenOdd }, new(Rectangle!), new(Path!) { Transform = Matrix }], Matrix),
-                GroupKind.ClipPath when CopiedPath is not null => recorder.Clip(CopiedPath, FillRule.EvenOdd, Matrix),
-                GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
-                GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
-                GroupKind.Layer => recorder.Layer(Options, Matrix),
-                _ => default,
-            };
+            using var scope = Begin(recorder);
             DrawItems(recorder);
         }
+
+        public override void DrawFirst(PictureRecorder recorder, ref int left)
+        {
+            using var edges = HasSharpEdges ? recorder.SharpEdges() : default;
+            if (Kind != GroupKind.Picture)
+            {
+                using var scope = Begin(recorder);
+                DrawFirstItems(recorder, ref left);
+                return;
+            }
+            for (var i = 0; i < 2 && left > 0; i++)
+            {
+                var inner = new PictureRecorder();
+                DrawFirstItems(inner, ref left);
+                recorder.Draw(inner.Finish(), i == 0 ? Matrix3x2F64.Identity : Matrix);
+            }
+        }
+
+        private void DrawFirstItems(PictureRecorder recorder, ref int left)
+        {
+            foreach (var item in Items)
+            {
+                if (left <= 0)
+                {
+                    break;
+                }
+                item.DrawFirst(recorder, ref left);
+            }
+        }
+
+        private RecordingScope Begin(PictureRecorder recorder) => Kind switch
+        {
+            GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
+            GroupKind.ClipPath when HasSeveralShapes => recorder.Clip([new(Path!) { FillRule = FillRule.EvenOdd }, new(Rectangle!), new(Path!) { Transform = Matrix }], Matrix),
+            GroupKind.ClipPath when CopiedPath is not null => recorder.Clip(CopiedPath, FillRule.EvenOdd, Matrix),
+            GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
+            GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),
+            GroupKind.Layer => recorder.Layer(Options, Matrix),
+            _ => default,
+        };
 
         private void DrawItems(PictureRecorder recorder)
         {

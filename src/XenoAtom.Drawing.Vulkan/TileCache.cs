@@ -285,6 +285,13 @@ internal sealed partial class TileCache(TileBatch batch)
     private int _atlasInUse;
     private int _framesOfAtlas;
 
+    /// <inheritdoc cref="TileBatch.Picture"/>
+    public int Picture
+    {
+        get => _batch.Picture;
+        set => _batch.Picture = value;
+    }
+
     /// <summary>Gets how many edges the buffer on the GPU has.</summary>
     public int EdgeCount { get; private set; }
 
@@ -628,11 +635,12 @@ internal sealed partial class TileCache(TileBatch batch)
     /// </returns>
     public RenderLimitKinds MakeTiles(int maxNewEdges)
     {
-        _batch.Run(maxNewEdges - _newEdges.Count);
+        _batch.Run(maxNewEdges, _newEdges.Count);
         var hasAll = true;
         foreach (ref var tiles in _entries.AsSpan()[_firstWaiting..])
         {
-            hasAll &= TryComplete(ref tiles, _batch.GetResult(tiles.Job), maxNewEdges);
+            var result = _batch.GetResult(tiles.Job);
+            hasAll &= TryComplete(ref tiles, result, (int)PictureReserve.GetMaxOf(maxNewEdges, result.Picture));
         }
         _firstWaiting = _entries.Count;
         var limits = CompleteImages(maxNewEdges) | (hasAll ? RenderLimitKinds.None : RenderLimitKinds.Shapes);

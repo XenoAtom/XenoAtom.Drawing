@@ -19,6 +19,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     private const int MaxLargeDivisions = 1024;
 
     private readonly BlurRows _blurRows = new(costPerHelper);
+    private LiveImages? _images;
 
     // The pictures of the passes of a filter that somebody still reads.
     private UnsafeList<LightSurface?> _pictures = new();
@@ -42,8 +43,11 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>Gets the workers that apply gain maps across rows.</summary>
     public GainMapRows GainMaps { get; } = new(costPerHelper);
 
+    /// <summary>Gets what cuts the pictures that cost more than their limit. It comes before all others.</summary>
+    public WorkLimiter Limiter { get; } = new();
+
     /// <summary>Gets the images whose pixels can change.</summary>
-    public LiveImages Images { get; } = new();
+    public LiveImages Images => _images ??= new(Limiter);
 
     /// <summary>Gets the pictures of the glyphs that have colors of their own.</summary>
     public GlyphPaintings Paintings { get; } = new();

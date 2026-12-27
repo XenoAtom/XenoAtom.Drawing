@@ -107,7 +107,7 @@ internal readonly record struct PictureLayerFilter(double Deviation, int Matrix,
 /// The layers of a picture. The commands and the clips of each one are together, and count from its first clip. So a layer is like a picture of
 /// its own, but its shapes, matrices and strokes are the ones of the picture.
 /// </summary>
-internal sealed class PictureLayers
+internal sealed partial class PictureLayers
 {
     public UnsafeList<PictureLayer> Layers = new();
     public UnsafeList<PictureCommand> Commands = new();
@@ -129,10 +129,10 @@ internal sealed class PictureLayers
     /// The paths that a recorder has copied, or null in a finished picture, where they are objects. They are here and not in the content, because each picture
     /// in another one pays for what is there.
     /// </summary>
-    public PicturePaths? Paths { get; init; }
+    public PicturePaths? Paths { get; set; }
 
     /// <summary>The same for the glyphs that a recorder has copied.</summary>
-    public PictureRuns? Runs { get; init; }
+    public PictureRuns? Runs { get; set; }
 
     /// <summary>Adds a layer.</summary>
     /// <returns>Its index.</returns>

@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Helpers;
 
@@ -33,6 +34,11 @@ public sealed class GeometryPath
     private volatile int _shape;
     private volatile int _convexity;
     private volatile int _contentHash;
+
+    // The same, but of three numbers: the last one is written when the others are there.
+    private int _contourCount;
+    private double _length;
+    private volatile int _edgeCount;
 
     // The arrays belong to the path from now on. There is at least one contour, each has more than its start, and none is empty.
     internal GeometryPath(PathVerb[] verbs, PointF64[] points)
@@ -116,6 +122,25 @@ public sealed class GeometryPath
     /// A stroke needs more space.
     /// </remarks>
     public RectF64 Bounds { get; }
+
+    /// <summary>Gets how much there is to draw. The path keeps it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal PathSize GetSize()
+    {
+        if (_edgeCount == 0)
+        {
+            FindSize();
+        }
+        return new(_edgeCount - 1, _contourCount, _length);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FindSize()
+    {
+        var size = PathData.GetSize(_verbs, _points);
+        (_contourCount, _length) = (size.ContourCount, size.Length);
+        _edgeCount = size.EdgeCount + 1;
+    }
 
     internal double MaxContourLength => PathData.GetMaxContourLength(_controlBounds, _points.Length);
 

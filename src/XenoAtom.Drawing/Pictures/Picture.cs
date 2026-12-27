@@ -23,7 +23,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// </remarks>
 [DebuggerDisplay("{_commands.Length} commands, Bounds = {Bounds}")]
-public sealed class Picture
+public sealed partial class Picture
 {
     /// <summary>
     /// How deep pictures can be in each other: a picture of shapes only has a depth of 1. Deeper ones are not drawn.
@@ -153,16 +153,16 @@ public sealed class Picture
     /// rectangle: see <see cref="LayerOptions.BlendMode"/>. A <see cref="ColorMatrix"/> that fills what is empty reaches to the end of its clip, and
     /// without a clip, the rectangle is huge.
     /// </summary>
-    public RectF64 Bounds { get; }
+    public RectF64 Bounds { get; private set; }
 
     /// <summary>
     /// Gets the bounds with room around the glyphs for what a renderer changes: their places, their heights, and the colors of a pixel, which
     /// lie side by side.
     /// </summary>
-    internal RectF64 OuterBounds { get; }
+    internal RectF64 OuterBounds { get; private set; }
 
     /// <summary>Gets how far outside of <see cref="OuterBounds"/> pixels can change.</summary>
-    internal ClipReach ClipReach { get; }
+    internal ClipReach ClipReach { get; private set; }
 
     /// <summary>Gets a rectangle around all pixels that change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
     /// <param name="matrix">Moves the picture to pixels.</param>
@@ -172,16 +172,16 @@ public sealed class Picture
     public bool IsEmpty => _commands.Length == 0;
 
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
-    internal int Depth { get; }
+    internal int Depth { get; private set; }
 
     /// <summary>Gets what is in it, and what it does with the pixels below it.</summary>
-    internal PictureEffects Effects { get; }
+    internal PictureEffects Effects { get; private set; }
 
     /// <summary>Gets whether it can have an image, also in a pattern or in another picture.</summary>
-    internal bool HasImages { get; }
+    internal bool HasImages { get; private set; }
 
     /// <summary>Gets whether it can have an image whose pixels change.</summary>
-    internal bool HasLiveImages { get; }
+    internal bool HasLiveImages { get; private set; }
 
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
     /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
@@ -224,19 +224,30 @@ public sealed class Picture
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, options.GetSlots(this), out result);
 
-    internal PictureContent Content => new()
+    internal PictureContent Content
     {
-        Owner = this,
-        Commands = _commands,
-        Numbers = _numbers,
-        Transforms = _transforms,
-        Clips = _clips,
-        Strokes = _strokes,
-        Objects = _objects,
-        Layers = _layers,
-        Effects = Effects,
-        ClipReach = ClipReach,
-        HasImages = HasImages,
-        HasLiveImages = HasLiveImages,
-    };
+        get
+        {
+            // Two returns, because one with a condition copies the whole content
+            if (_cutOrWork is PictureCut cut)
+            {
+                return cut.GetContent(this);
+            }
+            return new()
+            {
+                Owner = this,
+                Commands = _commands,
+                Numbers = _numbers,
+                Transforms = _transforms,
+                Clips = _clips,
+                Strokes = _strokes,
+                Objects = _objects,
+                Layers = _layers,
+                Effects = Effects,
+                ClipReach = ClipReach,
+                HasImages = HasImages,
+                HasLiveImages = HasLiveImages,
+            };
+        }
+    }
 }
