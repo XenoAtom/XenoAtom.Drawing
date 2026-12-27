@@ -355,7 +355,16 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the picture that a command draws.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Picture GetPicture(in PictureCommand command) => command.Shape >= 0 ? (Picture)Objects[command.Shape] : Layers!.Cuts!.Pictures[~command.Shape];
+    public Picture GetPicture(in PictureCommand command)
+    {
+        // The test of the index that a list needs anyway also finds a cut picture, whose index is negative
+        var objects = Objects;
+        var index = command.Shape;
+        return (uint)index < (uint)objects.Length ? (Picture)objects[index] : GetCutPicture(index);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Picture GetCutPicture(int index) => Layers!.Cuts!.Pictures[~index];
 
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref GetLayer(command.Shape);

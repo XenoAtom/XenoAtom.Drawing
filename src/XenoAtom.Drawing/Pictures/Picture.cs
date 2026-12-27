@@ -212,21 +212,30 @@ public sealed partial class Picture
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, options.GetSlots(this), out result);
 
-    internal PictureContent Content => _cutOrWork is PictureCut cut ? cut.GetContent(this) : GetContent();
-
-    private PictureContent GetContent() => new()
+    internal PictureContent Content
     {
-        Owner = this,
-        Commands = _commands,
-        Numbers = _numbers,
-        Transforms = _transforms,
-        Clips = _clips,
-        Strokes = _strokes,
-        Objects = _objects,
-        Layers = _layers,
-        Effects = Effects,
-        ClipReach = ClipReach,
-        HasImages = HasImages,
-        HasLiveImages = HasLiveImages,
-    };
+        get
+        {
+            // Two returns, because one with a condition copies the whole content
+            if (_cutOrWork is PictureCut cut)
+            {
+                return cut.GetContent(this);
+            }
+            return new()
+            {
+                Owner = this,
+                Commands = _commands,
+                Numbers = _numbers,
+                Transforms = _transforms,
+                Clips = _clips,
+                Strokes = _strokes,
+                Objects = _objects,
+                Layers = _layers,
+                Effects = Effects,
+                ClipReach = ClipReach,
+                HasImages = HasImages,
+                HasLiveImages = HasLiveImages,
+            };
+        }
+    }
 }

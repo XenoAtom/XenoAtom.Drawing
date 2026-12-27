@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -76,6 +77,7 @@ internal sealed class PictureCut
 
     /// <summary>Gets what is left of the picture.</summary>
     /// <param name="owner">The cut picture.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)] // Otherwise the contents in here are cleared for each picture that is not cut
     public PictureContent GetContent(Picture owner)
     {
         var content = _source!.Content;
