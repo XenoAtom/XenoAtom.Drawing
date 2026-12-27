@@ -123,7 +123,7 @@ internal struct CellRowItem
 /// How many clips, where each layer is one too. Every part of a frame has all of them, so what is in more is left out, and the area is not divided.
 /// </param>
 /// <param name="Edges">How many edges and spans of tiles together, and as many again for clips.</param>
-/// <param name="RowItems">How many items in rows, where one counts for each row that it touches.</param>
+/// <param name="RowItems">How many items in rows, where one counts for each row that it touches, and a backdrop for each one that it reads too.</param>
 /// <param name="Entries">How many items in the cells of one row, for each thread. A single cell can have more.</param>
 /// <param name="GlyphBytes">How many bytes the images of small glyphs, which are kept for the next frames.</param>
 /// <param name="SurfacePixels">How many pixels the pictures of blurs, together. One of them can have half of these.</param>
@@ -177,6 +177,7 @@ internal sealed partial class CellFrame
     private long _blurredPixelsLeft;
     private int _maxItems;
     private int _maxClips;
+    private int _maxRowItems;
     private bool _isLimited;
     private bool _convertsColors;
 
@@ -196,6 +197,9 @@ internal sealed partial class CellFrame
     // For each row of cells of the view, its topmost item in RowItems, or -1.
     private UnsafeList<int> _rows = new();
     private int _firstRow;
+
+    // How many places the items need in all rows, at most, with the rows below backdrops. It is known before the rows are filled.
+    private int _rowItemCount;
 
     /// <summary>Creates a frame, which can be built again and again.</summary>
     /// <param name="limits">How much memory it can take.</param>
@@ -228,7 +232,7 @@ internal sealed partial class CellFrame
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => _isLeftOut || HasTooManyItems || (LacksMemory && !CanLackSurfaces);
+    public bool IsFull => _isLeftOut || HasTooManyItems || HasTooManyRowItems || (LacksMemory && !CanLackSurfaces);
 
     /// <summary>Gets the limits that count in the part of the frame that is built.</summary>
     public RenderResult Result => new() { OmittedBy = _itemLimits | _clipLimits | (LacksMemory ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None), ReducedBy = _reducedBy };
@@ -257,6 +261,9 @@ internal sealed partial class CellFrame
 
     // The last cells of the largest target end after the largest int.
     private static int GetEndCell(int end) => (int)((end + (long)TileSize - 1) >> TileShift);
+
+    // How many rows of cells have some pixels.
+    private static int CountRows(Rect32 pixels) => GetEndCell(pixels.Bottom) - (pixels.Top >> TileShift);
 
     // The columns and the rows of the cells that have some pixels.
     internal static Rect32 GetCellIndices(Rect32 pixels) => new(pixels.Left >> TileShift, pixels.Top >> TileShift, GetEndCell(pixels.Right), GetEndCell(pixels.Bottom));
@@ -343,7 +350,7 @@ internal sealed partial class CellFrame
         Clear();
         (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
-        (_maxItems, _maxClips, _pictureCount, _batch.Picture, _clipBatch.Picture) = (_limits.Items, _limits.Clips, 0, 0, 0);
+        (_maxItems, _maxClips, _maxRowItems, _pictureCount, _batch.Picture, _clipBatch.Picture) = (_limits.Items, _limits.Clips, _limits.RowItems, 0, 0, 0);
         (_layerCount, _spaceDepth, _isLeftOut, _isSeamless, _isSharp, LayerDepth, SeamlessLevels, HasBackdrops) = (0, 0, isLeftOut, false, _options.HasSharpEdges, 0, 0, false);
         _firstRow = view.Top >> TileShift;
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
@@ -395,7 +402,7 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
-        (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
+        (_itemLimits, _reducedBy, _rowItemCount) = (RenderLimitKinds.None, RenderLimitKinds.None, 0);
         Items.Clear();
         Shapes.Clear();
         Rects.Clear();
@@ -747,6 +754,7 @@ internal sealed partial class CellFrame
         }
         Bounds = Rect32.Union(Bounds, pixels);
         (item.Kind, item.Index, item.Pixels, item.Clip) = (kind, index, pixels, clip);
+        _rowItemCount += CountRows(pixels);
         Items.Add(item);
     }
 

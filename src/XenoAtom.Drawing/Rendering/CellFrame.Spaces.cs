@@ -286,7 +286,7 @@ internal sealed partial class CellFrame
         }
 
         var start = Items.Count;
-        Items.Add(new() { Kind = CellItemKind.LayerStart, BlendMode = BlendMode.SourceOver, IsSeamless = true, Pixels = Rect32.Intersect(groupPixels, _view) });
+        AddStart(new() { Kind = CellItemKind.LayerStart, BlendMode = BlendMode.SourceOver, IsSeamless = true, Pixels = Rect32.Intersect(groupPixels, _view) });
         LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
         SeamlessLevels |= (2UL << _layerCount) - 1;
 
@@ -334,7 +334,7 @@ internal sealed partial class CellFrame
 
         if (Items.Count == start + 1 && !IsFull)
         {
-            Items.UnsafeSetCount(start);
+            RemoveStart(start);
             return;
         }
 

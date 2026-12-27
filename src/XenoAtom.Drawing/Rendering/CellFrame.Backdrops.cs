@@ -417,6 +417,7 @@ internal sealed partial class CellFrame
         var hasRoom = _shared.Surfaces.UsedPixels + _pixelsOfBackdrops + most <= backdrop.MaxUsedPixels;
         LacksMemory |= !hasRoom;
         _pixelsOfBackdrops += hasRoom && backdrop.WaitingLayer < 0 ? last : 0;
+        _rowItemCount += CountRows(backdrop.Source);
         Backdrops.Add(backdrop);
         Blurs.Add(default);
         return filter with { Blur = Blurs.Count };

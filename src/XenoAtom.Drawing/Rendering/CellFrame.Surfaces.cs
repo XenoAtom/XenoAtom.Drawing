@@ -39,8 +39,11 @@ internal sealed partial class CellFrame
         get => Items.Count >= _maxItems || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
     }
 
+    // Whether the rows of cells have too many items together. Fewer rows always have fewer, so nobody has to ask if it helps to divide them.
+    private bool HasTooManyRowItems => _rowItemCount >= _maxRowItems;
+
     // Whether a smaller part of the frame is drawn, and not this one.
-    private bool MustBeDivided => !_isLimited && (Missing & ~_canLack) != CellMemory.None;
+    private bool MustBeDivided => !_isLimited && ((Missing & ~_canLack) != CellMemory.None || HasTooManyRowItems);
 
     private bool CanLackSurfaces => _isLimited || (_canLack & CellMemory.Surfaces) != CellMemory.None;
 

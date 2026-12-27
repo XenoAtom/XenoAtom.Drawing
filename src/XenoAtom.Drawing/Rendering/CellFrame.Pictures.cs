@@ -28,8 +28,8 @@ partial class CellFrame
             return;
         }
         var (commands, clips, blurredPixels) = (PictureReserve.Take(ref _commandsLeft), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
-        var (maxItems, maxClips, number, paints, glyphs) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture(), Glyphs.BeginPicture());
-        (_maxItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxClips, Clips.Count));
+        var (maxItems, maxRowItems, maxClips, number, paints, glyphs) = (_maxItems, _maxRowItems, _maxClips, _batch.Picture, _paints.BeginPicture(), Glyphs.BeginPicture());
+        (_maxItems, _maxRowItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxRowItems, _rowItemCount), PictureReserve.GetMax(maxClips, Clips.Count));
         var (surfaces, maxPixels) = (_shared.Surfaces, _shared.Surfaces.MaxUsedPixels);
         surfaces.MaxUsedPixels = PictureReserve.GetMax(maxPixels, surfaces.UsedPixels + _pixelsOfBackdrops);
         _batch.Picture = _clipBatch.Picture = number == 0 ? ++_pictureCount : number;
@@ -40,7 +40,7 @@ partial class CellFrame
         // A part of a frame that is full has to stay so: it is divided, and then nothing is missing.
         if (!MustBeDivided)
         {
-            _maxItems = maxItems;
+            (_maxItems, _maxRowItems) = (maxItems, maxRowItems);
             _paints.EndPicture(paints);
             Glyphs.EndPicture(glyphs, keepsFull: _keepsGlyphs); // Then the frame is built again, without the glyphs of others
         }
