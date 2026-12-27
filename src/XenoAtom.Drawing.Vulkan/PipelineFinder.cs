@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>Finds what the layers, the filters and the images of a picture need from the GPU, also in the pictures that it draws.</summary>
+/// <summary>Finds what the layers, the filters, the planes and the images of a picture need from the GPU, also in the pictures that it draws.</summary>
 /// <remarks>What nobody can see counts too, because it is not known yet where the picture will be drawn. A color font does not say here what is in its glyphs.</remarks>
 /// <param name="slots">What the slots show now.</param>
 internal sealed class PipelineFinder(FrameSlots slots)
@@ -27,8 +27,13 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets the ways from <see cref="BlendWay.Filter"/> on that the steps of filters need.</summary>
     public HashSet<BlendWay> FilterWays { get; } = [];
 
-    /// <summary>Gets whether a picture image is converted at the end: from the numbers of sRGB, or from the target that a mode or a backdrop in it needs.</summary>
-    public bool HasConvertedImage { get; private set; }
+    /// <summary>
+    /// Gets whether a picture image or the page of a plane is converted at the end: from the numbers of sRGB, or from the target that a mode or a backdrop in it needs.
+    /// </summary>
+    public bool HasConvertedPage { get; private set; }
+
+    /// <summary>Gets whether there is a plane with a page of its own.</summary>
+    public bool HasPlanes { get; private set; }
 
     /// <summary>Gets whether there is a video.</summary>
     public bool HasVideos { get; private set; }
@@ -39,7 +44,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     public void Find(Picture picture, ColorMixing mixing)
     {
         _isFrameEncoded = mixing.IsEncoded;
-        if (HasModes(picture))
+        if ((picture.Effects & PictureEffects.Blends) != 0)
         {
             Pages.Add(mixing);
         }
@@ -50,8 +55,6 @@ internal sealed class PipelineFinder(FrameSlots slots)
             Read(next.Picture, next.Layer < 0 ? content : content.GetContent(content.Layers!.Layers[next.Layer]), next.Mixing);
         }
     }
-
-    private static bool HasModes(Picture picture) => (picture.Content.Effects & PictureEffects.Blends) != 0;
 
     private void Add(Picture picture, ColorMixing mixing, int layer = -1)
     {
@@ -77,6 +80,9 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     {
                         AddLayer(content, content.GetLayer(command).Style, mixing);
                     }
+                    break;
+                case PictureCommandKind.Plane:
+                    AddPlane(picture, content, content.GetPlane(command), mixing);
                     break;
                 case PictureCommandKind.Backdrop:
                     Modes.Add(BlendMode.Source); // It replaces what is below it
@@ -109,17 +115,38 @@ internal sealed class PipelineFinder(FrameSlots slots)
         AddFilter(content, style.Filter, mixing);
     }
 
+    // It is drawn like a picture image, and then shown with a pipeline of its own. The matrix around it cannot give it a perspective, so a flat one has no page.
+    private void AddPlane(Picture picture, in PictureContent content, in PicturePlane plane, ColorMixing mixing)
+    {
+        var effects = content.GetPlaneLayer(plane).Style.Effects;
+        if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+        {
+            HasPlanes = true;
+            mixing = AddPage(mixing.IsEncoded, effects);
+        }
+        else if ((effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
+        {
+            Pages.Add(mixing);
+        }
+        Add(picture, mixing, plane.LayerIndex);
+    }
+
+    // Its target has the numbers above 1, whatever the one of the frame has.
+    private ColorMixing AddPage(bool isEncoded, PictureEffects effects)
+    {
+        var mixing = new ColorMixing(isEncoded, IsClipped: false);
+        Pages.Add(mixing);
+        HasConvertedPage |= isEncoded || (effects & PictureEffects.Blends) != 0;
+        return mixing;
+    }
+
     private void AddImage(ImageSource? source)
     {
         HasVideos |= source is VideoFrame;
         if (source is PictureImage image)
         {
             // Without a space of its own, it has the one of the frame, also in another image.
-            var isEncoded = image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded;
-            var mixing = new ColorMixing(isEncoded, IsClipped: false);
-            Pages.Add(mixing);
-            HasConvertedImage |= isEncoded || HasModes(image.Picture);
-            Add(image.Picture, mixing);
+            Add(image.Picture, AddPage(image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded, image.Picture.Effects));
         }
     }
 

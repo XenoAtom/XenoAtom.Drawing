@@ -479,7 +479,8 @@ public class PipelineSetTests
     {
         using var pipelines = new Pipelines();
         var format = !hasOldPixels ? PixelFormat.R32_G32_B32_A32_Float : space == BlendSpace.Linear ? PixelFormat.R8_G8_B8_A8_UNorm_SRgb : PixelFormat.R8_G8_B8_A8_UNorm;
-        using var target = new GpuTarget(20, 20, hasDepth, format, device: pipelines.Device);
+        using var first = new GpuTarget(20, 20, hasDepth, format, device: pipelines.Device);
+        var target = first;
         var options = new RenderOptions { BlendSpace = space, SubpixelOrder = order, IsPrecise = isPrecise, Background = hasDepth ? Colors.White : null, ContinuesTarget = hasOldPixels };
         var plain = Record(static recorder => recorder.FillRect(new(2, 2, 12, 12), Colors.White));
         var isFirst = false; // Every other picture is in the first frame of its renderer
@@ -505,6 +506,22 @@ public class PipelineSetTests
         }
         Check("Backdrop", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { Blur = 2 }));
         Check("Backdrop without a blur", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { ColorMatrix = ColorMatrix.CreateInversion(1) }));
+        foreach (var scale in (double?[])[null, 1])
+        {
+            foreach (var isFlat in (bool[])[false, true])
+            {
+                Check($"Plane, {scale}, {isFlat}", recorder => DrawPlane(recorder, CreateLayer(new() { Opacity = 0.5, IsSeamless = true }), isFlat, scale));
+                Check($"Plane with a mode, {scale}, {isFlat}", recorder => DrawPlane(recorder, CreateLayer(new() { BlendMode = BlendMode.Multiply }), isFlat, scale));
+            }
+        }
+        Check("Plane in a layer with a mode", static recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = BlendMode.Overlay });
+            DrawPlane(recorder, static recorder => recorder.FillRect(new(4, 4, 16, 16), Colors.Teal), isFlat: false, null);
+        });
+        var plane = Record(static recorder => DrawPlane(recorder, static recorder => recorder.FillRect(new(4, 4, 16, 16), Colors.Teal), isFlat: false, null));
+        Check("Plane in a filter", CreateLayer(new() { Filter = new PictureFilter(plane) }));
+        Check("Plane in an image", recorder => DrawPicture(recorder, plane, null));
         foreach (var isSeamless in (bool[])[false, true])
         {
             var layer = Record(CreateLayer(new() { Opacity = 0.5, IsSeamless = isSeamless }));
@@ -515,6 +532,19 @@ public class PipelineSetTests
                 var inner = Record(recorder => DrawPicture(recorder, layer, null));
                 Check($"Layer in an image in an image, {isSeamless}, {spaceOfImage}", recorder => DrawPicture(recorder, inner, spaceOfImage));
             }
+        }
+
+        // The curve and the primaries of a screen have a last pass of their own.
+        var formats = new[] { (PixelFormat.R16_G16_B16_A16_Float, OutputCurve.Pq, ColorPrimaries.Rec2020), (PixelFormat.R8_G8_B8_A8_UNorm_SRgb, OutputCurve.Srgb, ColorPrimaries.DisplayP3) };
+        foreach (var (screen, curve, primaries) in hasOldPixels ? [] : formats)
+        {
+            using var other = new GpuTarget(20, 20, hasDepth, screen, device: pipelines.Device);
+            (target, options) = (other, options with { Output = new() { Curve = curve, Primaries = primaries, WhiteLevel = 200 }, Background = Colors.White });
+            Check($"{curve}", static _ => { });
+            Check($"{curve}, the same", static _ => { });
+            Check($"Seamless layer, {curve}", CreateLayer(new() { Opacity = 0.5, IsSeamless = true }));
+            Check($"Mode, {curve}", CreateLayer(new() { BlendMode = BlendMode.Multiply }));
+            Check($"Plane, {curve}", recorder => recorder.Draw(plane));
         }
 
         void Check(string name, Action<PictureRecorder> draw)
@@ -553,6 +583,12 @@ public class PipelineSetTests
             {
                 target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
             }
+        }
+
+        static void DrawPlane(PictureRecorder recorder, Action<PictureRecorder> draw, bool isFlat, double? scale)
+        {
+            using var plane = recorder.Plane(isFlat ? Matrix4x4F64.CreateTranslation(2, 1, 5) : Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(60), new PlaneOptions { Scale = scale });
+            draw(recorder);
         }
 
         // In a slot, as an application shows what it changes

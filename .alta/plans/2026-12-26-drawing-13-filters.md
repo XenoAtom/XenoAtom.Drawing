@@ -117,7 +117,8 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
   - The five scenes have no such layer. They need between 0.011 % less and 0.003 % more instructions, and no picture of the Gallery changes.
 - [x] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
   - The five scenes, which have no filter, need between 0.005 % less and 0.005 % more instructions, and no picture of the Gallery changes.
-  - A region does not end what a backdrop in a picture of the filter reads. All pictures of such a filter then have the same pixels, also what is beside the region.
+  - A region does not end what a backdrop in a picture of the filter reads, and neither does the area of a `BackdropFilter`. All pictures of such a filter then have the same pixels, also what is beside the region or the area.
+  - A picture in a filter shows all that one in the layer shows, also planes, and images that change while the picture stays.
   - The noise is the one of browsers. They keep the long directions of its table, which the current text of the specification leaves out.
   - On an Apple M4 Pro, 16 layers of 3072 × 2048 pixels with a table of 32 × 32 took 2.06 s, and 5.9 s without a GPU. With 8 × 8 they took 157 ms and 525 ms. So a pass with more than 64 factors counts its reads for `LayerPixels`: its pixels, times the factors divided by 64. With a GPU, a frame then has three such layers, by these numbers about 0.4 s. Without one it has 15, by these numbers about 5.5 s, and 250 with a table of 8 × 8, about 8 s.
 - [x] All of it without a GPU, with threads and `Vector128`.
@@ -131,7 +132,7 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
     | A blend mode, in such a program | 88 to 170 ms | 6 to 9 ms |
     | A filter or a blend mode in the very first frame, with the overload | 173 to 199 ms | 35 to 63 ms |
 
-  - The rest of the time has no pipeline in it, which a test checks.
+  - The rest of the time has no pipeline in it, which a test checks. The test also has planes, and the last pass for a screen with PQ or Display P3.
 - [x] The limits: the memory of all results that live at the same time, and a smaller scale for a layer that is too large, which `RenderResult` reports. Lengths and places of the filter stay the same then. Tests: a chain of 200 steps, and one result that is read many times.
 - [x] The matrices of all functions of CSS in `ColorMatrix`: `CreateContrast`, `CreateGrayscale`, `CreateHueRotation(degrees)`, `CreateInversion` and `CreateSepia` are new, and `CreateSaturation` gets the numbers of the specification.
 

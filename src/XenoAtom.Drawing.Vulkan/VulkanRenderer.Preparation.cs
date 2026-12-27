@@ -13,13 +13,17 @@ public sealed partial class VulkanRenderer
     private (OutputDescription Output, RenderOptions Options, bool IsOpaque)? _lastTarget;
 
     /// <summary>Creates the pipelines that a picture needs, on another thread, so that the first frame with it does not wait for them.</summary>
-    /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, pictures, videos, and what its image slots show now.</param>
+    /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, planes, pictures, videos, and what its image slots show now.</param>
     /// <returns>A task that ends when all is there. It has the exception if something cannot be created.</returns>
     /// <remarks>
     /// <para>
-    /// The next frame should have a target with the same format and the same options as the last one, because the pipelines are the ones for these. Before the first
-    /// frame, this method only prepares what is the same for all targets: the layers in linear light, and their filters.
-    /// <see cref="PrepareAsync(Picture, OutputDescription, in RenderOptions)"/> then also prepares the target.
+    /// The next frame should have a target with the same format and the same options as the last one, because the pipelines are the ones for these. The last frame can
+    /// also be one that a <see cref="DrawingSurface"/> has drawn. A program that draws into targets of several kinds gives the next one to
+    /// <see cref="PrepareAsync(Picture, OutputDescription, in RenderOptions)"/>.
+    /// </para>
+    /// <para>
+    /// Before the first frame, nothing is known of the target. This method then only prepares the layers and the filters, in linear light, for a target with numbers
+    /// from 0 to 1. The other overload also prepares the target.
     /// </para>
     /// <para>
     /// Without this call, or before its task ends, frames are right too: they create what they need, and the first one takes longer. An error in the task stops no
@@ -69,7 +73,11 @@ public sealed partial class VulkanRenderer
         {
             (output, keepsAlpha) = (plan.WorkingFormat is { } format ? WorkingTarget.GetOutput(format) : known, plan.KeepsAlpha);
             Add(GetPipelines(output, HasSubpixels(options, plan), plan.IsEncoded, plan.IsClipped).Shapes, allShapes);
-            if (!options.ContinuesTarget || !hasModes)
+            if (plan.UsesOutputPass)
+            {
+                Add(GetOutputPass().GetPipelines(known, plan, options), 0);
+            }
+            else if (!options.ContinuesTarget || !hasModes)
             {
                 AddConversion(plan.WorkingFormat is null ? null : known, options.Background is not null);
             }
@@ -95,11 +103,16 @@ public sealed partial class VulkanRenderer
                 AddMode(mode, output, keepsAlpha);
             }
         }
+        if (finder.HasPlanes)
+        {
+            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false), 0);
+            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false), 0);
+        }
         foreach (var way in finder.FilterWays)
         {
             Add(_filterPipelines, way - BlendWay.Filter);
         }
-        AddConversion(finder.HasConvertedImage ? new(null, new OutputAttachmentDescription(LayerTargets.Format)) : null, hasBackground: true);
+        AddConversion(finder.HasConvertedPage ? new(null, new OutputAttachmentDescription(LayerTargets.Format)) : null, hasBackground: true);
         if (finder.HasVideos)
         {
             Add(_imageStore.VideoPipelines, 0);

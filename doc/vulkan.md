@@ -218,7 +218,7 @@ File.Move(file + ".new", file, overwrite: true); // So there is never half a fil
 - **Keep the file where only the user can write.** The hash finds damage, but not a change that somebody makes on purpose, and the driver trusts the data.
 - **The very first start of a new program is the slowest one**, because the system and the driver have never seen its shaders. It took 2.5 to 3 seconds here, and only once. What needs no device can happen on another thread meanwhile: [finding the fonts](fonts.md#fonts-by-their-name), loading images, and recording the first picture.
 
-The first frame with a layer, a [filter](effects.md#several-steps), another blend mode or a video needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
+The first frame with a layer, a [filter](effects.md#several-steps), another blend mode, a plane or a video needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
 
 ```csharp
 var sample = new PictureRecorder();
@@ -230,7 +230,8 @@ Task ready = renderer.PrepareAsync(sample.Finish());
 ```
 
 - **Nobody has to wait for the task.** A frame that comes earlier creates what is missing, and its pixels are the same.
-- **Call it after a first frame,** because it also prepares what the target of the last one needs. The next frame should have the same options. To prepare the first frame itself, give the `OutputDescription` of its target and its options to `PrepareAsync`.
+- **Call it after a first frame,** because it also prepares what the target of the last one needs, such as the curve of an HDR screen. The next frame should have the same format and the same options.
+- **Or give it the target:** the `OutputDescription` of the next frame, and its options. This prepares the very first frame too. It is also the way for a program that draws into a window and into a [`DrawingSurface`](surfaces.md): the last frame can be the one of the surface.
 - **All in the picture counts,** also what nobody can see, and what its [image slots](images.md#images-that-are-replaced) show now.
 - **All filters share three pipelines:** one for blurs, one for colors, offsets and mixing, and one for all that reads the pixels around a pixel, and for noise. Many blend modes share one too, such as all from `Overlay` on.
 
