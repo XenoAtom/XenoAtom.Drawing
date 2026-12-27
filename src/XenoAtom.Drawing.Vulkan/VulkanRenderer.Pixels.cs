@@ -44,9 +44,9 @@ public sealed partial class VulkanRenderer
     {
         private UnsafeList<Texture> _staging = new();
 
-        public Texture CreateStaging(Size32 size)
+        public Texture CreateStaging(Size32 size, PixelFormat format)
         {
-            var texture = device.CreateTexture(TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.Staging));
+            var texture = device.CreateTexture(TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, 1, 1, format, TextureUsage.Staging));
             try
             {
                 lock (_lock)
@@ -94,12 +94,13 @@ public sealed partial class VulkanRenderer
 
         protected override void Begin(SurfacePixels source, Rect32 area)
         {
-            _staging ??= store.CreateStaging(area.Size);
+            var texture = ((SurfaceTexture)source).Target.Texture;
+            _staging ??= store.CreateStaging(area.Size, texture.Format);
             var commands = store.Commands;
             try
             {
                 commands.Begin(CommandBufferBeginFlags.OneTime);
-                commands.CopyTexture(((SurfaceTexture)source).Target.Texture, (uint)area.Left, (uint)area.Top, 0, 0, 0,
+                commands.CopyTexture(texture, (uint)area.Left, (uint)area.Top, 0, 0, 0,
                     _staging, 0, 0, 0, 0, 0, (uint)area.Width, (uint)area.Height, 1, 1);
                 commands.End();
                 _submitted = device.Submit(commands);

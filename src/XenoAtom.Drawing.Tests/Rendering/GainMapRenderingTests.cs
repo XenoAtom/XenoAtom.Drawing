@@ -430,6 +430,51 @@ public sealed class GainMapRenderingTests
     }
 
     [TestMethod]
+    public void LargeOddBitmapOver16384_PartialLevelsMatchExactMapCoordinates()
+    {
+        // Bitmap longer than 16,384 pixels with odd dimensions (16,387 x 5) and odd 1/4 map (4,097 x 3):
+        // CPU ImagePyramid uses PartialLevels (2^L squares from level 0 via ImageReducer).
+        const int bw = 16387, bh = 5, mw = 4097, mh = 3;
+        var baseBytes = Enumerable.Repeat((byte)255, bw * bh * 4).ToArray();
+        var mapBytes = new byte[mw * mh];
+        for (var y = 0; y < mh; y++)
+        {
+            for (var x = 0; x < mw; x++)
+            {
+                // Left half 0 (gain 1x), right half 255 (gain 4x), with a sharp step at the middle.
+                mapBytes[y * mw + x] = x < mw / 2 ? (byte)0 : (byte)255;
+            }
+        }
+        var gm = new GainMapImage(
+            new Bitmap(new(bw, bh), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, baseBytes),
+            new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes),
+            new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+
+        // Verify ImagePyramid actually has PartialLevels > 0 for this > 16,384 px image.
+        var pyramid = new ImagePyramid(gm, 1.0);
+        Assert.IsGreaterThan(0, pyramid.PartialLevels, "Expected PartialLevels > 0 for > 16,384 px base.");
+
+        // Draw shrunk 4x (uses level 2 with 2^2 squares): left must be 1.0, right must be 4.0!
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        const int tw = 4097, th = 2;
+        var target = new WritableBitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, tw, th));
+        renderer.Render(target, rec, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } });
+        var bmp = target.ToBitmap();
+
+        AssertHalfClose(1.0, OutputColorReference.ReadRaw(bmp, 10, 0).R, "Odd >16384 left R");
+        AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, tw - 10, 0).R, "Odd >16384 right R");
+    }
+
+    [TestMethod]
     public void Large16384GrayBase_StepsFirstLevelAndReportsImageSize()
     {
         // Repro for Astra Finding 9: 16384x16384 Gray8Srgb base (256 MiB) needs 2,147,483,648 bytes for applied R16F (> int.MaxValue).

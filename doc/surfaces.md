@@ -20,12 +20,21 @@ painter.Render(target, picture);
 
 `Render` draws a recorder or a finished picture once. It leaves the recording in place. Here `Clear()` forgets the first stroke, and `ClearRect` erases a part of it on the surface. The [blend modes and backdrops](rendering.md#drawing-over-old-pixels) see the old pixels too.
 
-The surface starts transparent. With `new SurfaceOptions { IsOpaque = true }` it starts black and stays opaque after every draw. Erasing reveals black. Both renderers store four bytes per pixel and mix linear light. For now this is the only supported `BlendSpace`. An HTML canvas needs `EncodedSrgb`.
+The surface starts transparent. With `new SurfaceOptions { IsOpaque = true }` it starts black and stays opaque after every draw. Erasing reveals black. Both renderers store four bytes per pixel. By default they mix linear light.
+
+For an HTML canvas, mix the numbers of sRGB. Half-transparent white over black gives gray 128 here and 188 in linear light. An encoded canvas stores the rounded colors without the [fine pattern](paints.md#no-bands), so a slow gradient can have bands.
+
+```csharp
+var options = new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb };
+using var canvas = renderer.CreateSurface(new Size32(300, 150), options);
+```
 
 ## The view and a snapshot
 
 - **Show what is there now** with `surface.View`. This is always the same image. Each frame takes its pixels once. A [redraw history](redraw.md) keeps the version that `Update` saw and finds the area of later writes at the next `Update`.
 - **Keep what is there now** with `surface.Snapshot()`. A snapshot shares the pixels until the next write. When the surface uses an earlier bitmap or texture again, it copies only the rectangle around the changes since its last use. A first opaque rectangle or erase that covers every pixel needs no copy.
+
+At the same size on whole pixels, a copy between encoded canvases keeps the stored products. When scaling a view or snapshot, both kinds of canvas filter light multiplied by alpha, as for other images, where browsers often filter the encoded products.
 
 For example, to copy part of the drawing to its right, take a snapshot first. Drawing the surface's own view into it throws an `ArgumentException`.
 
@@ -59,8 +68,9 @@ read.CopyTo(result);
 ```
 
 - For rows with gaps, give `Write` or `CopyTo` the stride in bytes. This is the distance between the starts of two rows. A read leaves the gaps alone.
-- With `BitmapAlpha.Straight`, the fourth byte is the alpha. With `BitmapAlpha.Opaque`, a write ignores that byte and a read returns 255 there. An opaque surface always ignores the alpha of a write.
-- The surface stores colors multiplied by alpha in linear light. Opaque colors keep their bytes. With transparency, rounding can change the colors, especially at low alpha. A fully transparent pixel comes back black.
+- With `BitmapAlpha.Straight`, as in HTML `ImageData`, the first three bytes give the color and the fourth gives the alpha. With `BitmapAlpha.Opaque`, a write ignores the fourth byte and a read returns 255 there.
+- With `BitmapAlpha.PremultipliedEncoded`, the first three bytes are the sRGB numbers multiplied by alpha. Each is limited to the alpha byte. An opaque surface divides these products by alpha before discarding it. It ignores the alpha of straight colors.
+- The default surface multiplies by alpha in linear light, before encoding. With `EncodedSrgb` it multiplies after encoding. A transfer of encoded products then keeps every valid byte. For straight bytes it multiplies or divides directly in sRGB and rounds to the nearest byte, with ties going up. A fully transparent pixel gives black. At low alpha, few steps of each color remain.
 - On a GPU, `BeginRead` submits a copy of just the rectangle and returns. Check `IsCompleted` to see whether it is ready. `CopyTo` waits if needed. With a `BitmapRenderer` the copy is ready at once.
 
 You can draw again or dispose the surface before calling `CopyTo`. Dispose the read before the renderer. Disposing one copy of the `SurfaceRead` ends all copies of it without waiting for the GPU. Later reads can use the same memory once the GPU has finished with it.

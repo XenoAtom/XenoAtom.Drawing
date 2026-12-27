@@ -30,11 +30,14 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     public int MaxHelpers
     {
         get => Rows.MaxHelpers;
-        set => Rows.MaxHelpers = _blurRows.MaxHelpers = value;
+        set => Rows.MaxHelpers = _blurRows.MaxHelpers = Reducer.MaxHelpers = value;
     }
 
     /// <summary>Gets what draws the cells.</summary>
     public CellRows Rows { get; } = new(costPerHelper);
+
+    /// <summary>Gets the workers that make the smaller levels of large bitmaps.</summary>
+    public ImageReducer Reducer { get; } = new(costPerHelper);
 
     /// <summary>Gets the images whose pixels can change.</summary>
     public LiveImages Images { get; } = new();

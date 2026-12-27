@@ -154,6 +154,24 @@ public sealed class ImageReducerTests
     }
 
     [TestMethod]
+    [DataRow(3)]
+    [DataRow(8)]
+    public void AGrayCopy_HasTheSamePixelsInOneByte(int maxLevel)
+    {
+        var image = CreateImage(5, new(8193, 129), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var area = new Rect32(Point32.Zero, image.Size);
+        var rgba = new byte[ImageReducer.GetLength(image.Format, area, 1, 2)];
+        _reducer.Reduce(image.Pixels, image.Size, image.Format, image.Alpha, area, 1, 2, maxLevel, rgba);
+        var gray = new byte[rgba.Length / 4];
+        var first = (int)ImageReducer.GetLength(image.Format, area, 1, 1) / 4;
+        _reducer.Reduce(image.Pixels, image.Size, image.Format, image.Alpha, area, 1, 2, maxLevel, gray.AsSpan(0, first), next: gray.AsSpan(first), keepGray: true);
+        for (var i = 0; i < gray.Length; i++)
+        {
+            Assert.AreEqual(rgba[4 * i], gray[i]);
+        }
+    }
+
+    [TestMethod]
     public void OneTile_PreparesEvenLateHelpers()
     {
         var reducer = new ImageReducer(costPerHelper: 1) { MaxHelpers = 3 };
@@ -179,6 +197,10 @@ public sealed class ImageReducerTests
         Assert.AreEqual((20 * 15 + 10 * 8) * 4, length);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _reducer.Reduce(image.Pixels, image.Size, image.Format, image.Alpha, area, 1, 2, 2, new byte[length - 1]));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _reducer.Reduce(image.Pixels[..^1], image.Size, image.Format, image.Alpha, area, 1, 2, 2, new byte[length]));
+        var first = new byte[20 * 15 * 4];
+        var second = new byte[10 * 8 * 4];
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _reducer.Reduce(image.Pixels, image.Size, image.Format, image.Alpha, area, 1, 2, 2, first, next: second.AsSpan(1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _reducer.Reduce(image.Pixels, image.Size, image.Format, image.Alpha, area, 1, 2, 2, first.AsSpan(1), next: second));
     }
 
     private static Bitmap[] Reduce(ImageReducer reducer, Bitmap image, Rect32 area, int level, int count, int maxLevel)

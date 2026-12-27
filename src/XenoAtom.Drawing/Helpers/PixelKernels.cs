@@ -101,6 +101,70 @@ internal static class PixelKernels
         return true;
     }
 
+    /// <summary>Multiplies or divides the first three bytes by the fourth, or just limits the products to the alpha.</summary>
+    /// <remarks>Both rows have the same order. At least one of them has encoded products.</remarks>
+    public static void ConvertProducts(ReadOnlySpan<byte> source, Span<byte> destination, BitmapAlpha input, BitmapAlpha output)
+    {
+        Debug.Assert(input == BitmapAlpha.PremultipliedEncoded || output == BitmapAlpha.PremultipliedEncoded);
+        ref var from = ref MemoryMarshal.GetReference(source);
+        ref var to = ref MemoryMarshal.GetReference(destination[..source.Length]);
+        nuint i = 0, length = (nuint)source.Length;
+        var multiply = input == BitmapAlpha.Straight;
+        var divide = output != BitmapAlpha.PremultipliedEncoded;
+        if (Vector128.IsHardwareAccelerated && BitConverter.IsLittleEndian)
+        {
+            for (; i + 16 <= length; i += 16)
+            {
+                var pixels = Vector128.LoadUnsafe(ref from, i);
+                var alpha = Vector128.Shuffle(pixels, Vector128.Create((byte)3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15));
+                if (multiply)
+                {
+                    var (low, high) = Vector128.Widen(pixels | Vector128.Create(0xFF000000u).AsByte());
+                    var (first, last) = Vector128.Widen(alpha);
+                    pixels = Vector128.Narrow(Product(low, first), Product(high, last));
+                }
+                else
+                {
+                    pixels = Vector128.Min(pixels, alpha);
+                    if (divide)
+                    {
+                        var values = pixels.AsInt32();
+                        var a = values >>> 24;
+                        var divisor = Vector128.ConvertToSingle(Vector128.Max(a, Vector128<int>.One));
+                        pixels = (Straight(values, divisor) | (Straight(values >>> 8, divisor) << 8)
+                            | (Straight(values >>> 16, divisor) << 16) | (a << 24)).AsByte();
+                    }
+                }
+                pixels.StoreUnsafe(ref to, i);
+            }
+        }
+        for (; i + 4 <= length; i += 4)
+        {
+            var a = Unsafe.Add(ref from, i + 3);
+            for (nuint k = 0; k < 3; k++)
+            {
+                var c = (int)Unsafe.Add(ref from, i + k);
+                var value = multiply ? (c * a + 127) / 255 : divide && a > 0 ? Math.Min(255, (255 * c + a / 2) / a) : Math.Min(c, a);
+                Unsafe.Add(ref to, i + k) = (byte)value;
+            }
+            Unsafe.Add(ref to, i + 3) = a;
+        }
+
+        // Divide by 255, rounded to the nearest byte.
+        static Vector128<ushort> Product(Vector128<ushort> colors, Vector128<ushort> alpha)
+        {
+            var product = colors * alpha + Vector128.Create((ushort)128);
+            return (product + (product >> 8)) >> 8;
+        }
+
+        // Divide the exact numerator. A reciprocal rounded before the multiplication can lose a tie.
+        static Vector128<int> Straight(Vector128<int> values, Vector128<float> alpha)
+        {
+            var products = Vector128.ConvertToSingle(values & Vector128.Create(255));
+            return Vector128.ConvertToInt32(products * 255f / alpha + Vector128.Create(0.5f));
+        }
+    }
+
     /// <summary>Exchanges the first and the third of four bytes. Both spans can be the same.</summary>
     public static void SwapRedBlue(ReadOnlySpan<byte> source, Span<byte> destination)
     {

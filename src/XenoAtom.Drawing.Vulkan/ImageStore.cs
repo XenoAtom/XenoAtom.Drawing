@@ -665,9 +665,9 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             }
             if (reducedCount > 0)
             {
-                var target = batch.AddLevels(ImageReducer.GetFormat(format, texture.IsFloat), alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.PremultipliedLinear,
+                var target = batch.AddLevels(ImageReducer.GetFormat(format, isFloat: texture.IsFloat), alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.PremultipliedLinear,
                     ImageReducer.GetPixels(part.Offset(way), firstLevel), firstLevel - window.Level, reducedCount);
-                Reducer.Reduce(pixels, size, format, alpha, part, firstLevel, reducedCount, image.SmallLevel + 1, target, image.Size.Width, texture.IsFloat);
+                Reducer.Reduce(pixels, size, format, alpha, part, firstLevel, reducedCount, image.SmallLevel + 1, target, image.Size.Width, isFloat: texture.IsFloat);
             }
             if (window.IsSmallCopy && top == area.Bottom)
             {
@@ -678,7 +678,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
 
         Rect32 GetRows(int top, long count) => new(area.Left, top, area.Right, (int)Math.Min(top + count, area.Bottom));
 
-        long GetLength(Rect32 part) => (hasImage ? ImageWriter.GetLength(format, part.Size) : 0) + ImageReducer.GetLength(format, part, firstLevel, reducedCount, texture.IsFloat);
+        long GetLength(Rect32 part) => (hasImage ? ImageWriter.GetLength(format, part.Size) : 0) + ImageReducer.GetLength(format, part, firstLevel, reducedCount, isFloat: texture.IsFloat);
     }
 
     // One that no recording needs and that has all levels, or null. The one with the newest pixels needs the smallest area.

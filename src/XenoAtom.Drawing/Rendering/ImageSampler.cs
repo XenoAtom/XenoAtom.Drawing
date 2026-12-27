@@ -625,7 +625,8 @@ internal sealed class ImageSampler
 
         public Level(in GpuImage image, ImagePyramid pyramid, bool isNext, int left, int top)
         {
-            Pixels = pyramid.GetLevel((int)image.Level + (isNext ? 1 : 0));
+            var level = (int)image.Level + (isNext ? 1 : 0);
+            Pixels = pyramid.GetLevel(level);
             var (first, end) = isNext ? (image.NextFirst, image.NextEnd) : (image.First, image.End);
             Part = GpuImage.UnpackRect(first, end);
             Filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
@@ -639,7 +640,15 @@ internal sealed class ImageSampler
 
             // A place between two pixels belongs to the second one, also if the matrix is not exact. The other filters begin at the middle of a pixel.
             var isNearest = Filter == GpuImageFilter.Nearest;
-            _scale = isNearest ? Vector128<float>.One : Vector128.Create((float)Pixels.Size.Width / pyramid.Size.Width, (float)Pixels.Size.Height / pyramid.Size.Height, 1, 1);
+            var (width, height) = (pyramid.Size.Width, pyramid.Size.Height);
+            if (pyramid.PartialLevels > 0 && level > 0)
+            {
+                // A clamped side keeps the last partial square. A tiled side keeps the period of the image.
+                var mask = (1 << Math.Min(level, pyramid.PartialLevels)) - 1;
+                width = TileX == ImageTile.Clamp ? (width + mask) & ~mask : width;
+                height = TileY == ImageTile.Clamp ? (height + mask) & ~mask : height;
+            }
+            _scale = isNearest ? Vector128<float>.One : Vector128.Create((float)Pixels.Size.Width / width, (float)Pixels.Size.Height / height, 1, 1);
             _shift = Vector128.Create(isNearest ? 1f / 1024 : -0.5f);
             _isRounded = Filter == GpuImageFilter.Linear;
         }

@@ -961,6 +961,57 @@ public sealed class GainMapRenderingTests
     }
 
     [TestMethod]
+    public void Vulkan_LargeOddBitmapOver16384_MatchesCpu()
+    {
+        // Odd bitmap longer than 16,384 pixels (16,387 x 5) with odd 1/4 map (4,097 x 3) drawn shrunk 4x:
+        // CPU PartialLevels and Vulkan LargeImage window both use 2^L squares and must match across left, middle, right.
+        const int bw = 16387, bh = 5, mw = 4097, mh = 3;
+        var baseBytes = Enumerable.Repeat((byte)255, bw * bh * 4).ToArray();
+        var mapBytes = new byte[mw * mh];
+        for (var y = 0; y < mh; y++)
+        {
+            for (var x = 0; x < mw; x++)
+            {
+                mapBytes[y * mw + x] = (byte)(x * 255 / (mw - 1));
+            }
+        }
+        var gm = new GainMapImage(
+            new Bitmap(new(bw, bh), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, baseBytes),
+            new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes),
+            new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+
+        const int tw = 512, th = 2;
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, tw, th));
+        var pic = rec.Finish();
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        var cpuTarget = new WritableBitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(cpuTarget, pic, options);
+        var cpuBmp = cpuTarget.ToBitmap();
+
+        using var gpuTarget = new GpuTarget(tw, th, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var gpuRec = new PictureRecorder();
+        gpuRec.Draw(pic);
+        var gpuBmp = new Bitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, RenderF16Bytes(gpuTarget, renderer, gpuRec, options));
+
+        for (var x = 4; x < tw - 4; x += 16)
+        {
+            var cpu = OutputColorReference.ReadRaw(cpuBmp, x, 0);
+            var gpu = OutputColorReference.ReadRaw(gpuBmp, x, 0);
+            AssertHalfClose(cpu.R, gpu.R, $"Odd >16384 CPU vs GPU x={x}");
+        }
+    }
+
+    [TestMethod]
     public void Vulkan_CollectedGainMap_LeavesNoBytesAfterSweep()
     {
         // Repro for Astra Finding 12: once a GainMapImage is collected, 120 empty frames below budget must reclaim all bytes.

@@ -39,6 +39,34 @@ public sealed class PixelKernelTests
     }
 
     [TestMethod]
+    public void TheLastPixel_UsesTheSameRoundingAsFourAtATime()
+    {
+        var row = new byte[256 * 4];
+        var result = new byte[row.Length];
+        var single = new byte[4];
+        const BitmapAlpha product = BitmapAlpha.PremultipliedEncoded;
+        foreach (var (input, output) in new[] { (BitmapAlpha.Straight, product), (product, BitmapAlpha.Straight), (product, product) })
+        {
+            for (var a = 0; a <= 255; a++)
+            {
+                for (var i = 0; i < 256; i++)
+                {
+                    row[4 * i] = (byte)i;
+                    row[4 * i + 1] = (byte)(255 - i);
+                    row[4 * i + 2] = (byte)(i ^ 87);
+                    row[4 * i + 3] = (byte)a;
+                }
+                PixelKernels.ConvertProducts(row, result, input, output);
+                for (var i = 0; i < row.Length; i += 4)
+                {
+                    PixelKernels.ConvertProducts(row.AsSpan(i, 4), single, input, output);
+                    Assert.IsTrue(result.AsSpan(i, 4).SequenceEqual(single));
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void Conversions_OfManyPixels()
     {
         Check("swap", 4, 4, PixelKernels.SwapRedBlue, p => [p[2], p[1], p[0], p[3]]);

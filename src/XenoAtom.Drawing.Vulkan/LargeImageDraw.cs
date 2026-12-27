@@ -97,7 +97,7 @@ internal readonly struct LargeImageDraw
         var bounds = toImage.TransformBounds(visible.RoundOut());
         for (var minLevel = image.MinLevel; minLevel < image.SmallLevel; minLevel++)
         {
-            var levels = new ImageLevels(image.Size, part, Math.Max(wanted, minLevel), hasPartialPixels: true);
+            var levels = new ImageLevels(image.Size, part, Math.Max(wanted, minLevel), partialLevels: image.SmallLevel);
             if (levels.Level >= image.SmallLevel)
             {
                 return false;

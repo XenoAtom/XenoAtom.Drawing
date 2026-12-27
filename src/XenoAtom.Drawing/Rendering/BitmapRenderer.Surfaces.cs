@@ -21,7 +21,7 @@ public sealed partial class BitmapRenderer
     /// <returns>A surface that draws with this renderer.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The width or height is not positive.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
-    /// <exception cref="NotSupportedException">The blend space is not <see cref="BlendSpace.Linear"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The blend space does not exist.</exception>
     public DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options) => new(new BitmapView(this, size, options));
 
     private sealed partial class BitmapView : SurfaceView
@@ -34,7 +34,7 @@ public sealed partial class BitmapRenderer
             Current = CreatePixels();
         }
 
-        protected override SurfacePixels CreatePixels() => new Pixels(new(Size, BitmapFormat.Rgba8Srgb, IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear));
+        protected override SurfacePixels CreatePixels() => new Pixels(new(Size, BitmapFormat.Rgba8Srgb, Storage));
 
         protected override RenderResult Render(SurfacePixels previous, SurfacePixels target, in PictureContent content)
         {
@@ -61,6 +61,11 @@ public sealed partial class BitmapRenderer
             _shared.Begin(content, all, all, options, extent);
             DrawPictureImages(options);
             var frame = GetFrameOptions(all, bitmap.Format, options);
+            if (frame.IsEncoded)
+            {
+                // The next recording reads these products. A pattern could leave color where alpha rounds to zero.
+                frame.DitheredBits = 0;
+            }
             var writer = bitmap.LockWrite();
             var changes = Rect32.Empty;
             try

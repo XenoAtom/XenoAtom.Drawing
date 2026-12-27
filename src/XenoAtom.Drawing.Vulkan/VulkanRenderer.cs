@@ -413,12 +413,12 @@ public sealed partial class VulkanRenderer : IDisposable
         _objects.Dispose();
     }
 
-    internal RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots, bool isOpaque = false)
+    internal RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots, SurfaceOptions? surface = null)
     {
         _frameSlots = slots ?? _slots;
         try
         {
-            return Render(commands, framebuffer, content, options, isOpaque);
+            return Render(commands, framebuffer, content, options, surface);
         }
         finally
         {
@@ -428,7 +428,7 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, bool isOpaque)
+    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, SurfaceOptions? surface)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
@@ -439,7 +439,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             throw new ArgumentException("The framebuffer needs one color target with one sample for each pixel.", nameof(framebuffer));
         }
-        if (!TargetPlan.TryCreate(target.ColorAttachments[0].Format, options, out var plan))
+        if (!TargetPlan.TryCreate(target.ColorAttachments[0].Format, options, out var plan, isSurface: surface.HasValue))
         {
             throw new ArgumentException($"The format {target.ColorAttachments[0].Format} of the color target is not supported.", nameof(framebuffer));
         }
@@ -451,7 +451,7 @@ public sealed partial class VulkanRenderer : IDisposable
         var blends = (content.Effects & PictureEffects.Blends) != 0;
         if (blends)
         {
-            plan = options.ContinuesTarget ? plan.WithOldPixels(target.ColorAttachments[0].Format, isOpaque) : plan.WithWorkingTarget();
+            plan = options.ContinuesTarget ? plan.WithOldPixels(target.ColorAttachments[0].Format, surface?.IsOpaque == true) : plan.WithWorkingTarget();
         }
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
