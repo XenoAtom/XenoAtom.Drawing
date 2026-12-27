@@ -178,9 +178,63 @@ if (!result.IsComplete)
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
 | `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp, or a slot has no valid pixel in the smaller copy and is left out |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and a very large one is less sharp |
+| `Work` | Work for a picture that is drawn [with a limit](#pictures-of-strangers) | The last commands of this picture are missing. What is drawn after it is there |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).
 - **A limit can also be there when nobody sees a difference**, because what is missing is outside of the view or below an opaque shape.
 - **Later versions can have more kinds.** So ask for the ones that you mean, as in `result.OmittedBy.HasFlag(RenderLimitKinds.Memory)`, and use `IsComplete` and `HasFullQuality` for all others.
 - **An `Area` can lack other shapes than the complete frame**, because a part has fewer of them. Its pixels are the same as in the complete frame if nothing is missing in both.
 - **With a `RedrawHistory`**, give the result to its [`EndFrame`](redraw.md#skipping-a-frame). It then draws again what was missing.
+
+## Pictures of strangers
+
+A picture from somebody else, such as a page of the web, can be made to be slow: with a million gradients over the whole window, or with 60 pictures that each draw the one before twice. The limits above are for the memory of a frame, and not for its time. So draw such a picture with a limit for its work:
+
+```csharp
+long maxWork = 4000L * size.Width * size.Height;
+recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, 80), maxWork);
+recorder.FillRect(new(0, 0, size.Width, 80), Colors.White); // what comes after the picture is always there
+```
+
+**The unit is a pixel that is filled once with one color.** So this picture can cost about as much as filling the window 4,000 times, which is more than normal pages need. Everything has a price in this unit:
+
+| What | Price |
+| :--- | ---: |
+| A command, a clip or a glyph | 8,192 |
+| A layer, a backdrop or a plane, and a piece of a plane that others in its space cut | 32,768 and 49,152 |
+| An edge of a path, and a pixel of its length | 1,024 and 512 |
+| A pixel of a rectangle, and of another shape | 1 and 4 |
+| A pixel of the width and of the height of a rectangle, an image, a shadow, a layer or a clip | 64 |
+| A pixel with a gradient or an image, and with `ImageFilter.Cubic` | 15 and 47 more |
+| A pixel of a shadow | 16 |
+| A pixel of a layer, and with a blend mode | 4 and 8 |
+| A pixel of the page of a plane, and one of the window that shows it | 64 and 32 |
+| An image of up to 256 pixels on each side, a larger one, and the page of a plane | 8,192, 524,288 and 1,048,576 |
+| A pixel of an image, read once, and with a gain map or HDR for each `MaxHeadroom` | 16 and at least 80 |
+| A pixel of a blur, of light and of a morphology | 64, 128 and 512 |
+| A pixel of a convolution, for each of its factors | 4 |
+
+The width and the height count because a renderer without a GPU works on cells of 16 × 16 pixels, and a line of one pixel touches as many of them as a bar. A [backdrop](effects.md#frosted-glass) also pays for what this picture and others with a limit have drawn below it, because such a renderer draws that again for each one. What your program itself draws below such a picture is not counted. In a layer of its own, `recorder.Layer(new LayerOptions())`, the backdrops of the picture only see the picture, as a page that you do not trust should.
+
+These are some of the prices, and a later version can have others. They say what something costs at worst, so a picture has the same price whether the renderer still has its paths and images from the last frame or not. Only what can be seen in the window counts. Something hidden costs a little too, because a renderer has to look at it.
+
+- **The first command that does not fit and all after it are left out,** also in the layers and the pictures of this picture. Then `OmittedBy` has `RenderLimitKinds.Work`.
+- **Some things are complete or missing:** a picture that is used as an image, in a pattern or in a filter, a layer whose [blend mode](layers.md#blend-modes) changes what is around it, such as `DestinationIn`, and a space with its planes (`PictureRecorder.Space`). A filter, such a layer and a space are also missing if a picture in them reaches a limit of its own.
+- **The same commands are missing** with a GPU, without one and for each `Area`. While a page scrolls, other parts of it are seen, so the cut can move.
+- **A picture with a limit can draw others with one,** such as a frame in a page. Each gets its own limit, or what is left of the one around it if this is less.
+- **What comes after the picture has room.** A frame also has limits for its memory, such as the pixels of all layers together. A picture with a limit leaves an eighth of what is left of each of them, so that it cannot take the last layer or the last gradient of a frame. Of the edges of all paths, many such pictures together leave a sixty-fourth. This does not hold for the memory of images.
+- **Without a limit, a picture can need any time and a lot of memory.** The limit is only for the frame. To record a picture, to load its images and to shape its text takes time before that.
+
+The first time that a finished `Picture` is drawn with a limit, all of its commands get a price. It keeps the sum, so after that a limit costs next to nothing if all of the picture fits. Keep a page as a `Picture` for this reason, and do not record all of it again for each frame. In a long page, and in a picture with a backdrop or a plane, the renderer looks in each frame at what can be seen.
+
+### How long is that?
+
+A limit is not a time, because computers are not equally fast. These are the slowest of 72 pictures that were made to be slow, at 1920 × 1080 pixels with the limit above, on an Apple M4 Pro:
+
+| | The slowest one | In the middle |
+| :--- | ---: | ---: |
+| With a GPU | 0.6 s | 0.15 s |
+| Without a GPU, 14 threads | 2.6 s | 0.3 s |
+| Without a GPU, one thread | 3.5 s | 0.5 s |
+
+To find the number for another computer, draw a frame with a known price there: 250 half-transparent linear gradients over the whole window cost about as much as the limit above. Here such a frame takes 83 ms with a GPU, 190 ms with 14 threads and 1.4 s with one, so the slowest pictures take 7, 14 and 3 times as long.

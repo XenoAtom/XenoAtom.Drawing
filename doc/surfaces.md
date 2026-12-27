@@ -79,6 +79,6 @@ The [Gallery](gallery.md#surfaces) shows three moments of one drawing. It saves 
 
 ## When a recording is too large
 
-Check the [result](rendering.md#when-something-is-missing) of `surface.Render`. If `IsComplete` is false, the surface still has its old pixels. A complete recording with reduced quality stays. To keep a recording small, check `PictureRecorder.RecordedBytes` between strokes and draw what you have so far before recording more.
+Check the [result](rendering.md#when-something-is-missing) of `surface.Render`. If `IsComplete` is false, the surface still has its old pixels, also if only a picture with a [limit for its work](rendering.md#pictures-of-strangers) was cut. A complete recording with reduced quality stays. To keep a recording small, check `PictureRecorder.RecordedBytes` between strokes and draw what you have so far before recording more.
 
 On the GPU, a surface first tries the whole recording. If it needs too many passes for blend modes, the surface tries shorter parts on a private texture. It keeps a layer or a nested picture together. It also keeps a recording with live images together so it sees each image only once.
