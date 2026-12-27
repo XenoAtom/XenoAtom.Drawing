@@ -275,7 +275,7 @@ internal sealed partial class CellFrame
             backdrop.Pixels = Rect32.Intersect(pixels, view);
             if (!backdrop.Pixels.IsEmpty)
             {
-                var (most, last) = TryFindSource(backdrop, content, out var source) ? CountPictures(backdrop, source) : default;
+                var (most, last) = TryFindSource(backdrop, content, out var source) ? CountPictures(backdrop.HasGraph, source) : default;
                 missing = Math.Max(most - backdrop.MaxUsedPixels, last + missing); // The next ones need theirs beside the last picture of this one
                 changed += (long)backdrop.Pixels.Width * backdrop.Pixels.Height;
                 view = source.IsEmpty ? view : Rect32.Union(view, GetCells(source, _options.Visible));
@@ -283,52 +283,6 @@ internal sealed partial class CellFrame
             backdrop.Pixels = isKept ? backdrop.Pixels : pixels;
         }
         return (changed, missing);
-    }
-
-    /// <summary>
-    /// Finds out if it helps to divide a view without enough surfaces for its backdrops. The part of the frame that was built is gone then. Each half needs all that its
-    /// backdrops read. If many are above each other, this is nearly everything, and each division would draw all of it again.
-    /// </summary>
-    /// <param name="content">What was built.</param>
-    /// <param name="view">Its view.</param>
-    /// <param name="first">The first half of the view.</param>
-    /// <param name="second">The second half.</param>
-    /// <returns>Whether both halves have enough surfaces, or their backdrops change clearly fewer pixels.</returns>
-    public bool HelpsToDivide(in PictureContent content, Rect32 view, Rect32 first, Rect32 second)
-    {
-        var used = _shared.Surfaces.UsedPixels;
-        _backdropWalk = BackdropWalk.Find;
-        AddAll(content, view, isLeftOut: true);
-        var isKnown = _backdropWalk != BackdropWalk.None;
-        _backdropWalk = BackdropWalk.None;
-        if (!isKnown)
-        {
-            return false; // Too many of them. Then each half needs everything
-        }
-        var (all, one, other) = (FindNeededPixels(content, ref view, isKept: false), FindNeededPixels(content, ref first, isKept: false), FindNeededPixels(content, ref second, isKept: false));
-        return used + Math.Max(one.Missing, other.Missing) <= 0 || one.Changed + other.Changed < all.Changed + all.Changed / 2;
-    }
-
-    // Counts the pictures of a backdrop like LightSurfaces, after TryFindSource: the most that are in use together, at least, and the last one.
-    private (long Most, long Last) CountPictures(in CellBackdrop backdrop, Rect32 source)
-    {
-        var most = (long)source.Width * source.Height > _shared.Surfaces.MaxPixelsOfOne ? long.MaxValue / 2 : LightSurfaces.GetCount(source);
-        if (backdrop.HasGraph)
-        {
-            var result = LightSurfaces.GetCount(_plan!.LastStep.Pixels);
-            return (Math.Max(most, result), result);
-        }
-        var last = most;
-        for (var i = _steps.Count - 2; i >= 0; i--)
-        {
-            ref readonly var step = ref _steps.UnsafeGetRefAt(i);
-            if (step.Kind != FilterStepKind.Copy)
-            {
-                var next = LightSurfaces.GetCount(step.Pixels);
-                (most, last) = (Math.Max(most, last + next), next);
-            }
-        }
-        return (most, last);
     }
 
     // Finds the steps of a backdrop, and the pixels that they read, which can be none. Returns false if nobody sees something of it. The content is only used if it
@@ -390,7 +344,7 @@ internal sealed partial class CellFrame
         {
             AddDepthOfBackdrop(backdrop.Pixels);
             backdrop.FirstPicture = _allPixelsOfPictures.Count;
-            if (!TryCountPictures(GetGraph(backdrop, content), GetPlaneTarget(backdrop, content, planeTarget)))
+            if (!_isCounting && !TryCountPictures(GetGraph(backdrop, content), GetPlaneTarget(backdrop, content, planeTarget)))
             {
                 return false;
             }
@@ -455,13 +409,13 @@ internal sealed partial class CellFrame
     // Prepares the picture of a backdrop for the next item. Returns the filter that reads it.
     private CellFilter AddPicture(CellBackdrop backdrop, in PictureContent content, in CellFilter filter)
     {
-        var (most, last) = TryFindSource(backdrop, content, out backdrop.Source) ? CountPictures(backdrop, backdrop.Source) : default;
+        var (most, last) = TryFindSource(backdrop, content, out backdrop.Source) ? CountPictures(backdrop.HasGraph, backdrop.Source) : default;
         (backdrop.Blur, backdrop.Item) = (Blurs.Count, Items.Count);
         _reducedBy |= backdrop.HasGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
 
         // It is better to know now that they have no place than after some of them are drawn. A layer that waits for a backdrop has another picture in the end.
         var hasRoom = _shared.Surfaces.UsedPixels + _pixelsOfBackdrops + most <= backdrop.MaxUsedPixels;
-        (HasTooManyBackdrops, LacksMemory) = (HasTooManyBackdrops || !hasRoom, LacksMemory || !hasRoom);
+        LacksMemory |= !hasRoom;
         _pixelsOfBackdrops += hasRoom && backdrop.WaitingLayer < 0 ? last : 0;
         Backdrops.Add(backdrop);
         Blurs.Add(default);
@@ -513,7 +467,7 @@ internal sealed partial class CellFrame
             picture = layer;
         }
         Blurs.UnsafeGetRefAt(backdrop.Blur) = picture;
-        (HasTooManyBackdrops, LacksMemory) = (HasTooManyBackdrops || !hasRoom, LacksMemory || !hasRoom);
+        LacksMemory |= !hasRoom;
         _shared.Surfaces.MaxUsedPixels = maxPixels;
         return hasRoom;
     }
@@ -572,7 +526,7 @@ internal sealed partial class CellFrame
         LayersOpenToBackdrops.Clear();
         RowsBelow.Clear();
         _waitingLayers.Clear();
-        (_pixelsOfBackdrops, HasTooManyBackdrops) = (0, false);
+        _pixelsOfBackdrops = 0;
     }
 
     // What the next walk begins with. The one that draws a part of a frame needs what the walk before it has found.

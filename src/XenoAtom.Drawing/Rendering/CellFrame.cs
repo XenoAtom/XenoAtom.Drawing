@@ -176,7 +176,6 @@ internal sealed partial class CellFrame
     private int _maxClips;
     private bool _isLimited;
     private bool _convertsColors;
-    private bool _canLackBackdrops;
 
     // The limits because of which items are missing. An opaque rectangle over the whole view removes them with the items below it, but not the ones of the
     // clips: later items can have the same clip.
@@ -226,8 +225,7 @@ internal sealed partial class CellFrame
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => _isLeftOut || Items.Count >= _maxItems || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull
-        || (LacksMemory && !_isLimited && (_lacksMemoryOfOthers || !_canLackBackdrops));
+    public bool IsFull => _isLeftOut || HasTooManyItems || (LacksMemory && !CanLackSurfaces);
 
     /// <summary>Gets the limits that count in the part of the frame that is built.</summary>
     public RenderResult Result => new() { OmittedBy = _itemLimits | _clipLimits | (LacksMemory ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None), ReducedBy = _reducedBy };
@@ -280,11 +278,11 @@ internal sealed partial class CellFrame
     /// Whether to leave out what needs more memory than there can be. Otherwise the result is <c>false</c> then, and the caller draws a smaller
     /// view, which needs less.
     /// </param>
-    /// <param name="canLackBackdrops">Whether to leave out only the backdrops that have no place, because <see cref="HelpsToDivide"/> says no.</param>
+    /// <param name="canLack">What is left out if it has no place, because <see cref="HelpsToDivide"/> says no.</param>
     /// <returns>Whether the frame can be drawn. Before that, the <see cref="Backdrops"/> need their pictures.</returns>
-    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, bool isLimited, bool canLackBackdrops = false)
+    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, bool isLimited, CellMemory canLack = CellMemory.None)
     {
-        (_options, _isLimited, _canLackBackdrops) = (options, isLimited, canLackBackdrops);
+        (_options, _isLimited, _canLack, _isCounting) = (options, isLimited, canLack, false);
         (_convertsColors, _lastColor, _lastValues) = (options.BlendSpace.IsEncoded() || options.IsClipped, default, default);
 
         // The shaders get the weight as a byte.
@@ -296,6 +294,11 @@ internal sealed partial class CellFrame
         var isDrawn = !options.IsLeftOut;
         _keepsGlyphs = _shared.GlyphRestartsLeft > 0;
         _batch.MaxHelpers = _clipBatch.MaxHelpers = Glyphs.MaxHelpers = Math.Min(_shared.MaxHelpers, TileBatch.MostHelpers);
+        if (isDrawn && !CanLackSurfaces && (content.Effects & PictureEffects.HasPlanes) != 0 && !HasPlaceForPictures(content, view))
+        {
+            LacksMemory = true; // Nothing is drawn for it: a page takes longer than all that is found before it
+            return false;
+        }
         var pixels = GetPixelsToBuild(content, view);
         AddAll(content, pixels, !isDrawn);
         if (isDrawn && _keepsGlyphs && Glyphs.IsFull)
@@ -312,7 +315,7 @@ internal sealed partial class CellFrame
         {
             return true;
         }
-        if ((IsFull || !CanSee(pixels)) && !isLimited)
+        if (MustBeDivided || (!CanSee(pixels) && !isLimited))
         {
             return false;
         }

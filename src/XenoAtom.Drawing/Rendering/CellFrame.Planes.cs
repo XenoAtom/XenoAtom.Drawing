@@ -140,6 +140,12 @@ internal sealed partial class CellFrame
             return false;
         }
 
+        if (_isCounting)
+        {
+            CountPage(pagePlan, homography, pixels);
+            return false;
+        }
+
         var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
         var pageOptions = _options with
         {
@@ -169,7 +175,7 @@ internal sealed partial class CellFrame
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
         if (baseSurface is null)
         {
-            (LacksMemory, _lacksMemoryOfOthers) = (LacksMemory || !region.IsEmpty, _lacksMemoryOfOthers || !region.IsEmpty);
+            LacksMemory |= !region.IsEmpty;
             return false;
         }
         if (!hasContent)
@@ -200,7 +206,7 @@ internal sealed partial class CellFrame
             var nextSurface = _shared.Surfaces.TryRent(GetLevel(region, level));
             if (nextSurface is null)
             {
-                (LacksMemory, _lacksMemoryOfOthers) = (LacksMemory || !_isLimited, _lacksMemoryOfOthers || !_isLimited); // A smaller part of the frame can have all levels
+                LacksMemory |= !CanLackSurfaces; // A smaller part of the frame can have all levels
                 _reducedBy |= RenderLimitKinds.LayerPixels;
                 break;
             }

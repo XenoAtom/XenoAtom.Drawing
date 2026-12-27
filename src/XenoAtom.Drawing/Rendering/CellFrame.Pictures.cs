@@ -38,7 +38,7 @@ partial class CellFrame
         (_maxClips, _batch.Picture, _clipBatch.Picture, surfaces.MaxUsedPixels) = (maxClips, number, number, maxPixels);
 
         // A part of a frame that is full has to stay so: it is divided, and then nothing is missing.
-        if (_isLimited || !IsFull)
+        if (!MustBeDivided)
         {
             _maxItems = maxItems;
             _paints.EndPicture(paints);

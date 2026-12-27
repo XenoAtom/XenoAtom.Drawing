@@ -1,0 +1,118 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+/// <summary>Tests for a frame without a GPU that has too little memory. It is divided if its parts need less, and not if they need as much.</summary>
+[TestClass]
+public sealed class DividedFrameTests
+{
+    private static readonly Size32 s_size = new(512, 256);
+
+    private readonly PictureRecorder _recorder = new();
+    private RenderResult _result;
+
+    /// <summary>Each part draws only what it shows of a page, and no page is drawn before all of them have a place.</summary>
+    [TestMethod]
+    public void PlanesOverTheWholeTarget_AreDividedOnlyAFewTimes()
+    {
+        for (var i = 0; i < 12; i++)
+        {
+            AddPlane(new(-40, -20, 552, 276), i);
+        }
+        var expected = Render(CellLimits.Default, out var divisions);
+        Assert.IsTrue(_result.IsComplete);
+        Assert.AreEqual(0, divisions);
+
+        // There is room for about five of them
+        var actual = Render(CellLimits.Default with { SurfacePixels = 1 << 20 }, out divisions);
+        Assert.IsTrue(_result.IsComplete, $"{_result}");
+        Assert.IsLessThanOrEqualTo(4, divisions);
+        CheckEqual(expected, actual, 0);
+    }
+
+    /// <summary>Many small planes on one place need as much in each part of it. What is beside them still has room.</summary>
+    [TestMethod]
+    public void APileOfPlanes_IsNotDividedForNothing()
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            AddPlane(new(60, 100, 124, 148), i);
+        }
+        for (var i = 0; i < 8; i++)
+        {
+            AddPlane(new(380, 40, 500, 200), i);
+        }
+        var expected = Render(CellLimits.Default, out _);
+        Assert.IsTrue(_result.IsComplete);
+        var actual = Render(CellLimits.Default with { SurfacePixels = 1 << 19 }, out var divisions);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
+        Assert.IsLessThanOrEqualTo(8, divisions);
+        CheckEqual(expected, actual, 256);
+    }
+
+    /// <summary>The shapes over the whole target are in each part of it. Lines are only in some columns, and small shapes only in some cells.</summary>
+    [TestMethod]
+    [DataRow("whole", false)]
+    [DataRow("columns", true)]
+    [DataRow("rows", true)]
+    [DataRow("small", true)]
+    public void TooManyShapes_AreDividedIfItHelps(string shapes, bool isComplete)
+    {
+        for (var i = 0; i < 3000; i++)
+        {
+            var (x, y) = (i * 37 % 1021 * 0.5, i * 53 % 509 * 0.5);
+            _recorder.FillRect(shapes switch
+            {
+                "whole" => new(i % 7, i % 5, 512 - i % 3, 256 - i % 11),
+                "columns" => new(x, 0, x + 1.5, 256),
+                "rows" => new(0, y, 512, y + 1.5),
+                _ => RectF64.FromSize(x, y, 3, 3),
+            }, Color.FromSrgb((byte)i, (byte)(i * 7), 90, 20));
+        }
+        var expected = Render(CellLimits.Default, out _);
+        var actual = Render(CellLimits.Default with { Items = 1000 }, out var divisions);
+        if (isComplete)
+        {
+            Assert.IsTrue(_result.IsComplete, $"{_result}");
+            Assert.IsLessThanOrEqualTo(16, divisions);
+            CheckEqual(expected, actual, 0);
+        }
+        else
+        {
+            Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Shapes }, _result);
+            Assert.AreEqual(0, divisions);
+        }
+    }
+
+    // A card that turns around its middle
+    private void AddPlane(RectF64 bounds, int index)
+    {
+        var (x, y) = ((bounds.Left + bounds.Right) / 2, (bounds.Top + bounds.Bottom) / 2);
+        var matrix = Matrix4x4F64.CreateTranslation(-x, -y, 0) * Matrix4x4F64.CreateRotationY(0.2 + index % 12 * 0.02) * Matrix4x4F64.CreatePerspective(900) * Matrix4x4F64.CreateTranslation(x, y, 0);
+        using var plane = _recorder.Plane(matrix);
+        _recorder.FillRect(bounds, Color.FromSrgb((byte)(index * 9), 120, 200, 60));
+        _recorder.FillEllipse(bounds.Inflate(-10), Color.FromSrgb(200, (byte)(index * 9), 60, 90));
+    }
+
+    private byte[] Render(CellLimits limits, out int divisions)
+    {
+        var (renderer, pixels) = (new BitmapRenderer(limits), new byte[s_size.Width * s_size.Height * 4]);
+        _result = renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, default);
+        divisions = limits.Divisions - renderer.DivisionsLeft;
+        return pixels;
+    }
+
+    private static void CheckEqual(byte[] expected, byte[] actual, int left)
+    {
+        for (var y = 0; y < s_size.Height; y++)
+        {
+            for (var x = left; x < s_size.Width; x++)
+            {
+                var place = (y * s_size.Width + x) * 4;
+                Assert.IsTrue(expected.AsSpan(place, 4).SequenceEqual(actual.AsSpan(place, 4)), $"Pixel {x}, {y}");
+            }
+        }
+    }
+}
