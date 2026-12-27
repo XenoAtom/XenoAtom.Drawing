@@ -739,8 +739,9 @@ public sealed class PictureRecorderTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.IsFalse(picture.IsEmpty);
 
-        // The object itself has 6 arrays, two rectangles, the reach of its clips and its depth.
-        Assert.IsLessThanOrEqualTo(expected + 160, allocated);
+        // The object itself has 176 bytes: 6 arrays, its layers, what it costs, two rectangles, the reach of its clips and its depth. 8 of them are a gap, because
+        // the rectangles start at a multiple of 16.
+        Assert.IsLessThanOrEqualTo(expected + 176, allocated);
         Assert.AreEqual(36, Unsafe.SizeOf<PictureCommand>());
 
         static long Array<T>(int length) => 24 + (((long)length * Unsafe.SizeOf<T>() + 7) & ~7);
