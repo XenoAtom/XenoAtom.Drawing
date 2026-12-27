@@ -159,6 +159,22 @@ File.Move(file + ".new", file, overwrite: true); // So there is never half a fil
 - **Keep the file where only the user can write.** The hash finds damage, but not a change that somebody makes on purpose, and the driver trusts the data.
 - **The very first start of a new program is the slowest one**, because the system and the driver have never seen its shaders. It took 2.5 to 3 seconds here, and only once. What needs no device can happen on another thread meanwhile: [finding the fonts](fonts.md#fonts-by-their-name), loading images, and recording the first picture.
 
+The first frame with a layer, a [filter](effects.md#several-steps) or another blend mode needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
+
+```csharp
+var sample = new PictureRecorder();
+using (sample.Layer(new LayerOptions { Filter = new BlurFilter(20), BlendMode = BlendMode.Multiply }))
+{
+    sample.FillRect(new(0, 0, 1, 1), Colors.White);
+}
+Task ready = renderer.PrepareAsync(sample.Finish());
+```
+
+- **Nobody has to wait for the task.** A frame that comes earlier creates what is missing, and its pixels are the same.
+- **Call it after a first frame,** because it also prepares what the target of the last one needs. The next frame should have the same options. To prepare the first frame itself, give the `OutputDescription` of its target and its options to `PrepareAsync`.
+- **All in the picture counts,** also what nobody can see, and what its [image slots](images.md#images-that-are-replaced) show now.
+- **All filters share three pipelines:** one for blurs, one for colors, offsets and mixing, and one for all that reads the pixels around a pixel, and for noise. Many blend modes share one too, such as all from `Overlay` on.
+
 ## When the device is lost
 
 A GPU can be reset by its driver, get a new driver, or be unplugged. Then `Submit`, `Present`, a wait for the GPU, or `Render` throws a `GraphicsDeviceLostException`, and so does every later frame. Nothing repairs this device. Dispose it with everything that was created from it, the renderer too, and begin again with a new one:

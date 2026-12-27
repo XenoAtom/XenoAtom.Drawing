@@ -1,0 +1,149 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Graphics;
+
+namespace XenoAtom.Drawing.Vulkan;
+
+// Creates pipelines before a frame needs them.
+public sealed partial class VulkanRenderer
+{
+    // The target of the last frame, and what of its options counts here. The next one will be alike.
+    private (OutputDescription Output, RenderOptions Options, bool IsOpaque)? _lastTarget;
+
+    /// <summary>Creates the pipelines that a picture needs, on another thread, so that the first frame with it does not wait for them.</summary>
+    /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, pictures, and what its image slots show now.</param>
+    /// <returns>A task that ends when all is there. It has the exception if something cannot be created.</returns>
+    /// <remarks>
+    /// <para>
+    /// The next frame should have a target with the same format and the same options as the last one, because the pipelines are the ones for these. Before the first
+    /// frame, this method only prepares what is the same for all targets: the layers in linear light, and their filters.
+    /// <see cref="PrepareAsync(Picture, OutputDescription, in RenderOptions)"/> then also prepares the target.
+    /// </para>
+    /// <para>
+    /// Without this call, or before its task ends, frames are right too: they create what they need, and the first one takes longer. An error in the task stops no
+    /// later frame, which tries it again. The call itself only reads the picture, and belongs on the thread that renders. If all is there, its task has ended.
+    /// </para>
+    /// <para>
+    /// The pipelines stay until <see cref="Dispose"/>, which waits for the one that is being created. A task that has not created the others then ends with an
+    /// <see cref="ObjectDisposedException"/>.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
+    public Task PrepareAsync(Picture picture)
+        => _lastTarget is { } last ? PrepareAsync(picture, last.Output, last.Options, last.IsOpaque) : PrepareAsync(picture, null, default, isOpaque: false);
+
+    /// <summary>Creates the pipelines that a picture needs in a target, on another thread, so that the first frame does not wait for them.</summary>
+    /// <param name="picture">The picture, as for <see cref="PrepareAsync(Picture)"/>, whose remarks count here too.</param>
+    /// <param name="target">The target of the frame: <see cref="Framebuffer.OutputDescription"/>, or that of a swapchain.</param>
+    /// <param name="options">The options of the frame.</param>
+    /// <returns>A task that ends when all is there. It has the exception if something cannot be created.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    /// <exception cref="ArgumentException">A frame cannot have this target, or not with these options.</exception>
+    /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
+    public Task PrepareAsync(Picture picture, OutputDescription target, in RenderOptions options)
+        => PrepareAsync(picture, (OutputDescription?)target, options, isOpaque: false);
+
+    private Task PrepareAsync(Picture picture, OutputDescription? target, in RenderOptions options, bool isOpaque)
+    {
+        ArgumentNullException.ThrowIfNull(picture);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
+        var finder = new PipelineFinder(_slots);
+        try
+        {
+            finder.Find(picture, isEncoded);
+        }
+        finally
+        {
+            _slots.Clear();
+        }
+
+        // The last item of a set can draw all shapes. A frame then lets another thread create the ones that are faster for what it has.
+        const int allShapes = (int)FrameContent.Effects;
+        var (missing, output, keepsAlpha) = (new List<Action>(), LayerTargets.Output, false);
+        var hasModes = (picture.Content.Effects & PictureEffects.Blends) != 0;
+        if (target is { } known)
+        {
+            var plan = GetPlan(known, options, hasModes, isOpaque, nameof(target));
+            (output, keepsAlpha) = (plan.WorkingFormat is { } format ? WorkingTarget.GetOutput(format) : known, plan.KeepsAlpha);
+            Add(GetPipelines(output, HasSubpixels(options, plan), isEncoded).Shapes, allShapes);
+            if (plan.WorkingFormat is not null && !(options.ContinuesTarget && hasModes))
+            {
+                Add(GetConvertPipelines(known, options.Background is not null), 0);
+            }
+        }
+        for (var space = 0; space < 2; space++)
+        {
+            if (finder.HasPages[space])
+            {
+                Add(GetPipelines(LayerTargets.Output, hasSubpixels: false, space == 1).Shapes, allShapes);
+            }
+            if (finder.HasSeamlessLayers[space])
+            {
+                Add(GetSeamlessPipelines(space == 1), allShapes);
+            }
+        }
+        foreach (var mode in finder.Modes)
+        {
+            AddMode(mode, LayerTargets.Output, keepsAlpha: false);
+            if (hasModes)
+            {
+                AddMode(mode, output, keepsAlpha);
+            }
+        }
+        foreach (var way in finder.FilterWays)
+        {
+            Add(_filterPipelines, way - BlendWay.Filter);
+        }
+        if (finder.HasConvertedImage)
+        {
+            Add(GetConvertPipelines(new OutputDescription(null, new OutputAttachmentDescription(LayerTargets.Format)), hasBackground: true), 0);
+        }
+        return missing.Count == 0 ? Task.CompletedTask : Task.Run(() =>
+        {
+            foreach (var create in missing)
+            {
+                create();
+            }
+        });
+
+        void AddMode(BlendMode mode, OutputDescription output, bool keepsAlpha)
+        {
+            Add(GetBlendPipelines(BlendUse.GetWay(mode, HasSecondColor), mode, output, keepsAlpha), 0);
+            if (mode == BlendMode.Plus)
+            {
+                Add(GetLimitPipelines(output), 0);
+            }
+        }
+
+        void Add<T>(PipelineSet<T> pipelines, int index) where T : class, IDisposable
+        {
+            if (!pipelines.Has(index))
+            {
+                missing.Add(() => pipelines.GetExact(index));
+            }
+        }
+    }
+
+    // Three coverages for a pixel need something opaque below, and a target of the renderer is transparent at first.
+    private bool HasSubpixels(in RenderOptions options, in TargetPlan plan) => options.TextOrder != SubpixelOrder.None && plan.WorkingFormat is null && _subpixelShaders.Length > 0;
+
+    // How a frame gets into its target.
+    private static TargetPlan GetPlan(OutputDescription target, in RenderOptions options, bool hasModes, bool isOpaque, string parameterName)
+    {
+        options.CheckTarget();
+        if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
+        {
+            throw new ArgumentException("The framebuffer needs one color target with one sample for each pixel.", parameterName);
+        }
+        var format = target.ColorAttachments[0].Format;
+        if (!TargetPlan.TryCreate(format, options, out var plan))
+        {
+            throw new ArgumentException($"The format {format} of the color target is not supported.", parameterName);
+        }
+        return !hasModes ? plan : options.ContinuesTarget ? plan.WithOldPixels(format, isOpaque) : plan.WithWorkingTarget();
+    }
+}

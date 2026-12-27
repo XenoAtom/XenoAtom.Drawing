@@ -93,7 +93,13 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
 /// <summary>A texture to draw into and to read then.</summary>
 internal sealed class WorkingTarget : IDisposable
 {
+    private const PixelFormat DepthFormat = PixelFormat.R32_Float;
+
     private readonly SharedDepth? _depth;
+
+    /// <summary>Gets what a pipeline has to know about a target with a depth.</summary>
+    /// <param name="format">The format of its colors.</param>
+    public static OutputDescription GetOutput(PixelFormat format) => new(new OutputAttachmentDescription(DepthFormat), new OutputAttachmentDescription(format));
 
     /// <summary>Creates a target.</summary>
     /// <param name="device">The device.</param>
@@ -110,7 +116,7 @@ internal sealed class WorkingTarget : IDisposable
         {
             if (hasDepth)
             {
-                _depth = sibling?._depth ?? new(device.CreateTexture(description with { Format = PixelFormat.R32_Float, Usage = TextureUsage.DepthStencil }));
+                _depth = sibling?._depth ?? new(device.CreateTexture(description with { Format = DepthFormat, Usage = TextureUsage.DepthStencil }));
                 _depth.UserCount++;
             }
             Framebuffer = device.CreateFramebuffer(new FramebufferDescription(_depth?.Texture, Texture));

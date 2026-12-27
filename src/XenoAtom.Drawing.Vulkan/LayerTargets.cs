@@ -14,6 +14,9 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     // Linear light needs more than 8 bits.
     internal const PixelFormat Format = PixelFormat.R16_G16_B16_A16_Float;
 
+    /// <summary>Gets what a pipeline has to know about the page of a layer, or of a step of a filter.</summary>
+    internal static OutputDescription Output { get; } = WorkingTarget.GetOutput(Format);
+
     // A layer that grows needs a new texture again and again. Then the ones that nobody has used for some frames leave at once, if together they have
     // more pixels than the target and than this. An animation that starts again would miss the small ones.
     private const int MaxAgeWhileGrowing = 8;

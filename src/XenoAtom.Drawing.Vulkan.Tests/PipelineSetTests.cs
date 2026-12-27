@@ -117,6 +117,42 @@ public class PipelineSetTests
     }
 
     [TestMethod]
+    public void GetExact_CreatesItemsOnSeveralThreads()
+    {
+        var factory = new Factory();
+        var set = new PipelineSet<Item>(factory.Create, 3);
+        var first = Task.Run(() => set.GetExact(0));
+        factory.WaitForBegin(0);
+        var second = Task.Run(() => set.GetExact(1));
+        factory.WaitForBegin(1); // It does not wait for the first one
+        Assert.AreEqual(2, factory.InWork);
+        var same = Task.Run(() => set.GetExact(0));
+        factory.LetThrough(1);
+        Assert.AreEqual(1, second.Result.Index);
+        Assert.IsTrue(set.Has(1));
+        Assert.IsFalse(set.Has(0));
+
+        var dispose = Task.Run(set.Dispose);
+        Assert.IsFalse(dispose.Wait(50));
+        Assert.IsFalse(same.IsCompleted);
+        factory.LetThrough(0);
+        Assert.IsTrue(dispose.Wait(s_timeout));
+        Assert.AreEqual(0, first.Result.Index);
+
+        // The call that has waited for the same item gets it, or comes too late. It never creates another one.
+        try
+        {
+            Assert.AreEqual(0, same.Result.Index);
+        }
+        catch (AggregateException exception) when (exception.InnerException is ObjectDisposedException)
+        {
+        }
+        Assert.ThrowsExactly<ObjectDisposedException>(() => set.GetExact(2));
+        CollectionAssert.AreEqual(new[] { 0, 1 }, factory.Begun);
+        Assert.IsTrue(factory.Items.All(static item => item.IsDisposed));
+    }
+
+    [TestMethod]
     public void Dispose_WaitsForOneItem_AndBeginsNoOther()
     {
         var factory = new Factory();
@@ -402,6 +438,216 @@ public class PipelineSetTests
         Assert.AreEqual(5, pipelines.Count);
 
         void Draw() => Assert.IsLessThanOrEqualTo(1e-6f, Vector4.Distance(new(0.5f), target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0]));
+    }
+
+    /// <summary>The layers and their filters are the same for all targets, so a picture can prepare them before there is one.</summary>
+    [TestMethod]
+    public void PreparedFilters_ShareTheirPipelines()
+    {
+        using var pipelines = new Pipelines();
+        var all = CreateLayer(new() { Filter = new MergeFilter(new BlurFilter(1), new NoiseFilter(new(1, 1))) });
+        foreach (var kind in Enum.GetValues<FilterNodeKind>())
+        {
+            using var renderer = new VulkanRenderer(pipelines.Device);
+            Assert.AreEqual(0, CountNew(static recorder => recorder.FillRect(new(0, 0, 9, 9), Colors.White)));
+            CountNew(CreateLayer(new() { Opacity = 0.5 }));
+            var layer = CreateLayer(new() { Filter = CreateFilter(kind) });
+            var prepared = CountNew(layer);
+            Assert.AreEqual(kind == FilterNodeKind.Source ? 0 : kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow || kind >= FilterNodeKind.Morphology && kind is not (FilterNodeKind.Tile or FilterNodeKind.Picture) ? 2 : 1, prepared, $"{kind}");
+            Assert.AreEqual(0, CountNew(layer), $"{kind} again");
+            Assert.AreEqual(3 - prepared, CountNew(all), $"All after {kind}");
+
+            int CountNew(Action<PictureRecorder> draw)
+            {
+                var (before, picture) = (pipelines.Count, Record(draw));
+                Assert.IsTrue(renderer.PrepareAsync(picture).Wait(s_timeout));
+                Assert.IsTrue(renderer.PrepareAsync(picture).IsCompletedSuccessfully);
+                return pipelines.Count - before;
+            }
+        }
+    }
+
+    /// <summary>The thread that renders creates nothing for a prepared picture, either after a frame without it or in the very first one.</summary>
+    [TestMethod]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.None, true, false)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.Rgb, false, false)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.None, false, true)]
+    [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None, false, false)]
+    public void AfterACall_NoFrameWaitsForAPipeline(BlendSpace space, SubpixelOrder order, bool hasDepth, bool isPrecise)
+    {
+        using var pipelines = new Pipelines();
+        using var target = new GpuTarget(20, 20, hasDepth, device: pipelines.Device);
+        var options = new RenderOptions { BlendSpace = space, SubpixelOrder = order, IsPrecise = isPrecise, Background = hasDepth ? Colors.White : null };
+        var plain = Record(static recorder => recorder.FillRect(new(2, 2, 12, 12), Colors.White));
+        var isFirst = false; // Every other picture is in the first frame of its renderer
+        Check("Nothing", static _ => { });
+        Check("Shadow", static recorder => recorder.DrawShadow(new(new(4, 4, 12, 12), 2), new Shadow { Color = Colors.Black, Blur = 3 }));
+        foreach (var kind in Enum.GetValues<FilterNodeKind>())
+        {
+            Check($"{kind}", CreateLayer(new() { Filter = CreateFilter(kind) }));
+        }
+        foreach (var kind in (FilterNodeKind[])[FilterNodeKind.Crop, FilterNodeKind.Blur, FilterNodeKind.Morphology])
+        {
+            Check($"{kind} of a backdrop", CreateLayer(new() { BackdropFilter = CreateFilter(kind), BackdropArea = new RectF64(0, 0, 10, 10) }));
+        }
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            Check($"{mode}", CreateLayer(new() { BlendMode = mode, Opacity = 0.5 }));
+        }
+        foreach (var mode in (BlendMode[])[BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay])
+        {
+            var layer = Record(CreateLayer(new() { BlendMode = mode, Opacity = 0.5 }));
+            Check($"{mode} in a layer", CreateLayer(new() { Opacity = 0.5 }, mode));
+            Check($"{mode} in an image", recorder => DrawPicture(recorder, layer, null));
+        }
+        Check("Backdrop", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { Blur = 2 }));
+        foreach (var isSeamless in (bool[])[false, true])
+        {
+            var layer = Record(CreateLayer(new() { Opacity = 0.5, IsSeamless = isSeamless }));
+            Check($"Layer, {isSeamless}", recorder => recorder.Draw(layer));
+            foreach (var spaceOfImage in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb])
+            {
+                Check($"Layer in an image, {isSeamless}, {spaceOfImage}", recorder => DrawPicture(recorder, layer, spaceOfImage));
+            }
+        }
+
+        void Check(string name, Action<PictureRecorder> draw)
+        {
+            var picture = Record(recorder =>
+            {
+                recorder.FillRect(new(2, 2, 12, 12), Colors.White);
+                draw(recorder);
+            });
+            isFirst = !isFirst;
+            using var renderer = new VulkanRenderer(pipelines.Device);
+            pipelines.IsFailing = static _ => false;
+            if (!isFirst)
+            {
+                Draw(renderer, plain);
+            }
+            Assert.IsTrue((isFirst ? renderer.PrepareAsync(picture, target.Framebuffer.OutputDescription, options) : renderer.PrepareAsync(picture)).Wait(s_timeout));
+            var (created, thread) = ("", Environment.CurrentManagedThreadId);
+            pipelines.IsFailing = _ =>
+            {
+                created += Environment.CurrentManagedThreadId == thread ? $"{Environment.StackTrace}\n" : "";
+                return false;
+            };
+            Draw(renderer, picture);
+            Assert.AreEqual("", created, $"{name}, {isFirst}");
+            Assert.IsTrue(renderer.PrepareAsync(picture).IsCompletedSuccessfully, $"{name}, {isFirst}");
+        }
+
+        void Draw(VulkanRenderer renderer, Picture picture) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+
+        // In a slot, as an application shows what it changes
+        static void DrawPicture(PictureRecorder recorder, Picture picture, BlendSpace? space)
+        {
+            var slot = new ImageSlot(new(20, 20));
+            slot.SetContent(new PictureImage(picture, new(0, 0, 20, 20), new(20, 20)) { BlendSpace = space });
+            recorder.DrawImage(slot, new(0, 0, 20, 20));
+        }
+    }
+
+    [TestMethod]
+    public void ATargetThatNoFrameCanHave_CannotBePrepared()
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var picture = Record(static recorder => recorder.FillRect(new(0, 0, 9, 9), Colors.White));
+        foreach (var output in (OutputDescription[])[
+            new(null), new(null, new OutputAttachmentDescription(PixelFormat.R32_UInt)), new(null, new OutputAttachmentDescription(PixelFormat.R8_G8_B8_A8_UNorm), new OutputAttachmentDescription(PixelFormat.R8_G8_B8_A8_UNorm))])
+        {
+            Assert.AreEqual("target", Assert.ThrowsExactly<ArgumentException>(() => _ = renderer.PrepareAsync(picture, output, default)).ParamName);
+        }
+    }
+
+    private static Picture Record(Action<PictureRecorder> draw)
+    {
+        var recorder = new PictureRecorder();
+        draw(recorder);
+        return recorder.Finish();
+    }
+
+    // A layer with two shapes, which has another one with a mode
+    private static Action<PictureRecorder> CreateLayer(LayerOptions options, BlendMode modeOfShape = BlendMode.SourceOver) => recorder =>
+    {
+        using var layer = recorder.Layer(options);
+        recorder.FillRect(new(4, 4, 16, 16), new LinearGradient(new(0, 0), new(20, 0), Colors.Red, Colors.Blue));
+        using var shape = recorder.Layer(new LayerOptions { BlendMode = modeOfShape });
+        recorder.FillRect(new(6, 6, 18, 18), Colors.Teal);
+    };
+
+    private static LayerFilter CreateFilter(FilterNodeKind kind)
+    {
+        return kind switch
+        {
+            FilterNodeKind.Source => LayerFilter.Source,
+            FilterNodeKind.Crop => new CropFilter(new(3, 3, 9, 9)),
+            FilterNodeKind.Blur => new BlurFilter(2),
+            FilterNodeKind.DropShadow => new DropShadowFilter(new(1, 1), 2, Colors.Black),
+            FilterNodeKind.ColorMatrix => new ColorMatrixFilter(ColorMatrix.CreateInversion(1)),
+            FilterNodeKind.Curves => new ColorCurveFilter { Red = ColorCurve.CreateTable(1, 0) },
+            FilterNodeKind.Offset => new OffsetFilter(new(1.5, 1)),
+            FilterNodeKind.Flood => new FloodFilter(Colors.Red),
+            FilterNodeKind.Merge => new MergeFilter(new OffsetFilter(new(1, 1)), LayerFilter.Source),
+            FilterNodeKind.Blend => new BlendFilter(BlendMode.Overlay, new FloodFilter(Colors.Red)),
+            FilterNodeKind.Arithmetic => new ArithmeticFilter(1, 0.5, 0.5, 0, new FloodFilter(Colors.Red)),
+            FilterNodeKind.Morphology => new MorphologyFilter(new(2, 2)),
+            FilterNodeKind.Convolution => new ConvolutionFilter(3, 1, 1, 2, 1),
+            FilterNodeKind.Tile => new TileFilter { Input = new CropFilter(new(2, 2, 7, 7)) },
+            FilterNodeKind.Displacement => new DisplacementFilter(LayerFilter.Source, 5),
+            FilterNodeKind.Noise => new NoiseFilter(new(0.1, 0.1)),
+            FilterNodeKind.Light => new DiffuseLightFilter(LightSource.CreateDistant(45, 45)),
+            FilterNodeKind.Picture => new PictureFilter(Record(static recorder => recorder.FillRect(new(3, 3, 8, 8), Colors.Teal))),
+            _ => throw new NotSupportedException($"{kind}"),
+        };
+    }
+
+    [TestMethod]
+    public void APictureThatCannotBePrepared_StopsNoLaterFrame()
+    {
+        using var pipelines = new Pipelines();
+        using var target = new GpuTarget(20, 20, hasDepth: true, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device) { HasExactPipelines = true };
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = renderer.PrepareAsync(null!));
+        pipelines.IsFailing = static _ => true;
+        var picture = Record(static recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) });
+            recorder.FillRect(new(0, 0, 20, 20), Colors.Black);
+        });
+        var task = renderer.PrepareAsync(picture);
+        Assert.IsInstanceOfType<GraphicsException>(Assert.ThrowsExactly<AggregateException>(() => task.Wait(s_timeout)).InnerException);
+        Assert.IsTrue(pipelines.All.All(static pipeline => pipeline.IsDisposed));
+
+        pipelines.IsFailing = static _ => false;
+        Assert.AreEqual(Vector4.One, target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default))[0]);
+        Assert.IsTrue(renderer.PrepareAsync(picture).Wait(s_timeout));
+        renderer.Dispose();
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = renderer.PrepareAsync(picture));
+    }
+
+    [TestMethod]
+    public void DisposeWhileAPictureIsPrepared_ReleasesAll()
+    {
+        using var pipelines = new Pipelines();
+        using var isBlocked = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        pipelines.IsFailing = _ =>
+        {
+            isBlocked.Set();
+            Assert.IsTrue(goOn.Wait(s_timeout));
+            return false;
+        };
+        var renderer = new VulkanRenderer(pipelines.Device);
+        var task = renderer.PrepareAsync(Record(CreateLayer(new() { Filter = new BlurFilter(3) { Input = new NoiseFilter(new(0.1, 0.1)) } })));
+        Assert.IsTrue(isBlocked.Wait(s_timeout));
+        var dispose = Task.Run(renderer.Dispose);
+        Assert.IsFalse(dispose.Wait(50));
+        goOn.Set();
+        Assert.IsTrue(dispose.Wait(s_timeout));
+        Assert.IsInstanceOfType<ObjectDisposedException>(Assert.ThrowsExactly<AggregateException>(() => task.Wait(s_timeout)).InnerException);
+        Assert.AreEqual(1, pipelines.Count);
+        Assert.IsTrue(pipelines.All[0].IsDisposed);
     }
 
     [TestMethod]

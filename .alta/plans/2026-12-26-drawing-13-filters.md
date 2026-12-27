@@ -79,7 +79,7 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 
 `FilterChange` has a constructor for each kind of step with numbers, and one for the `Region` of any step. Not in it: kinds, inputs, `Space`, `Edges`, tables, curves and kernels. The last change of a number counts, and a step that is in both graphs changes in both.
 
-**Pipelines:** `Task VulkanRenderer.PrepareAsync(LayerFilter filter)`, called on the thread that renders. `Dispose` waits for it. A failure of the device is in the task, and does not stop a later frame.
+**Pipelines:** `Task VulkanRenderer.PrepareAsync(Picture picture)`, called on the thread that renders, creates what the first frame with a picture needs: for its layers, filters, blend modes and backdrops. The target is the one of the last frame. An overload takes the `OutputDescription` and the `RenderOptions` of a first frame. `Dispose` waits for it. A failure of the device is in the task, and does not stop a later frame.
 
 ## Decisions
 
@@ -121,7 +121,16 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
   - On an Apple M4 Pro, 16 layers of 3072 × 2048 pixels with a table of 32 × 32 took 2.06 s, and 5.9 s without a GPU. With 8 × 8 they took 157 ms and 525 ms. So a pass with more than 64 factors counts its reads for `LayerPixels`: its pixels, times the factors divided by 64. With a GPU, a frame then has three such layers, by these numbers about 0.4 s. Without one it has 15, by these numbers about 5.5 s, and 250 with a table of 8 × 8, about 8 s.
 - [x] All of it without a GPU, with threads and `Vector128`.
   - Random graphs of all steps give the same pixels with 1, 2, 5 and 16 threads, and the CI runs all tests without AVX2 and without SIMD.
-- [ ] `PrepareAsync`. A measurement decides whether it also takes a `BlendMode`: only if the first frame with one costs more than 4 ms with a cold cache of the driver.
+- [x] `PrepareAsync`.
+  - It takes a picture and not a filter, because a page can need pipelines of several features at once, and only the renderer knows which. Its time on the thread that renders, on an Apple M4 Pro with 800 × 600 pixels, without a cache of pipelines:
+
+    | First use | Without it | After it |
+    |---|---|---|
+    | A layer with a filter in linear light, in a program that draws already | 97 to 119 ms | 12 to 24 ms |
+    | A blend mode, in such a program | 88 to 170 ms | 6 to 9 ms |
+    | A filter or a blend mode in the very first frame, with the overload | 173 to 199 ms | 35 to 63 ms |
+
+  - The rest of the time has no pipeline in it, which a test checks.
 - [x] The limits: the memory of all results that live at the same time, and a smaller scale for a layer that is too large, which `RenderResult` reports. Lengths and places of the filter stay the same then. Tests: a chain of 200 steps, and one result that is read many times.
 - [x] The matrices of all functions of CSS in `ColorMatrix`: `CreateContrast`, `CreateGrayscale`, `CreateHueRotation(degrees)`, `CreateInversion` and `CreateSepia` are new, and `CreateSaturation` gets the numbers of the specification.
 

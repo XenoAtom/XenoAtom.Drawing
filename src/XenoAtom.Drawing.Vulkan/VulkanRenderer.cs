@@ -97,7 +97,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly ResourceLayout _seamlessLayout;
     private readonly ResourceLayout _convertLayout;
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels, bool IsEncoded), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
-    private readonly Dictionary<(OutputDescription Output, bool HasBackground), Pipeline> _convertPipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasBackground), PipelineSet<Pipeline>> _convertPipelines = [];
     private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[2]; // For linear light, and for the numbers of sRGB
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
@@ -163,6 +163,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _seamlessLayout = CreateLayout(s_seamlessResources);
             _layout = CreateLayout(s_resources);
             _convertLayout = CreateLayout(s_convertResources);
+            _filterPipelines = new(CreateFilterPipeline, CountOfFilterPipelines);
         }
         catch
         {
@@ -377,15 +378,12 @@ public sealed partial class VulkanRenderer : IDisposable
             shapes?.Dispose();
             shapes = null;
         }
-        foreach (var pipeline in _convertPipelines.Values)
+        _filterPipelines.Dispose();
+        foreach (var pipelines in (IEnumerable<PipelineSet<Pipeline>>)[.. _convertPipelines.Values, .. _blendPipelines.Values, .. _limitPipelines.Values])
         {
-            pipeline.Dispose();
+            pipelines.Dispose();
         }
         _convertPipelines.Clear();
-        foreach (var pipeline in (IEnumerable<Pipeline>)[.. _blendPipelines.Values, .. _limitPipelines.Values])
-        {
-            pipeline.Dispose();
-        }
         _blendPipelines.Clear();
         _limitPipelines.Clear();
         _images.Clear();
@@ -413,26 +411,14 @@ public sealed partial class VulkanRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        options.CheckTarget();
         var target = framebuffer.OutputDescription;
-        if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
-        {
-            throw new ArgumentException("The framebuffer needs one color target with one sample for each pixel.", nameof(framebuffer));
-        }
-        if (!TargetPlan.TryCreate(target.ColorAttachments[0].Format, options, out var plan))
-        {
-            throw new ArgumentException($"The format {target.ColorAttachments[0].Format} of the color target is not supported.", nameof(framebuffer));
-        }
-
+        var blends = (content.Effects & PictureEffects.Blends) != 0;
+        var plan = GetPlan(target, options, blends, isOpaque, nameof(framebuffer));
         if (options.ContinuesTarget)
         {
             plan.CheckContinuation(framebuffer);
         }
-        var blends = (content.Effects & PictureEffects.Blends) != 0;
-        if (blends)
-        {
-            plan = options.ContinuesTarget ? plan.WithOldPixels(target.ColorAttachments[0].Format, isOpaque) : plan.WithWorkingTarget();
-        }
+        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise }, isOpaque);
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
@@ -496,8 +482,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _ => (1f / GpuInstance.MaxDraws, GpuInstance.MaxDraws / 2),
         };
 
-        // Three coverages for a pixel need something opaque below, and a target of the renderer is transparent at first.
-        var hasSubpixels = options.TextOrder != SubpixelOrder.None && workingTarget is null && _subpixelShaders.Length > 0;
+        var hasSubpixels = HasSubpixels(options, plan);
         var text = new TextOptions(options.TextWeightCorrection, new(hasSubpixels ? options.TextOrder : SubpixelOrder.None, options.IsSmallTextFitted));
 
         // It replaces what is in the target: at the beginning, by the clear of the pass or as a part of the picture, or in the conversion.
@@ -727,7 +712,7 @@ public sealed partial class VulkanRenderer : IDisposable
             }
             if (pass.IsSeamless)
             {
-                GetSeamlessPipeline(pass, target);
+                GetSeamlessPipeline(pass);
             }
             else
             {
@@ -822,7 +807,7 @@ public sealed partial class VulkanRenderer : IDisposable
             {
                 return;
             }
-            var pipeline = GetSeamlessPipeline(pass, target);
+            var pipeline = GetSeamlessPipeline(pass);
             BindableResource buffer = Write(instances);
             entries ??= Write(_frame.Lists.Entries.AsSpan());
             cells ??= Write(_frame.Lists.Cells.AsSpan());
@@ -1079,18 +1064,7 @@ public sealed partial class VulkanRenderer : IDisposable
     // Blends an area of a finished picture over what is in its target, or over a background that replaces it.
     private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, PixelArea area, ColorConversion conversion, Vector4? background)
     {
-        var key = (framebuffer.OutputDescription, background is not null);
-        if (!_convertPipelines.TryGetValue(key, out var pipeline))
-        {
-            pipeline = _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
-                background is null ? BlendStateDescription.SinglePremultipliedAlphaBlend : BlendStateDescription.SingleOverrideBlend, DepthStencilStateDescription.Disabled,
-                RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], _convertShaders), _convertLayout, framebuffer.OutputDescription)
-            {
-                PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuConvertConstants>())],
-            });
-            _convertPipelines.Add(key, pipeline);
-        }
+        var pipeline = GetConvertPipelines(framebuffer.OutputDescription, background is not null).GetExact(0);
         commands.SetFramebuffer(framebuffer);
         SetRenderArea(commands, framebuffer, area);
         if (background is not null && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
@@ -1106,6 +1080,28 @@ public sealed partial class VulkanRenderer : IDisposable
             SetScissor(commands, area[i]);
             commands.Draw(4, 1, 0, 0);
         }
+    }
+
+    private PipelineSet<Pipeline> GetConvertPipelines(OutputDescription output, bool hasBackground)
+    {
+        if (!_convertPipelines.TryGetValue((output, hasBackground), out var pipelines))
+        {
+            pipelines = CreateSet(output, hasBackground);
+            _convertPipelines.Add((output, hasBackground), pipelines);
+        }
+        return pipelines;
+
+        PipelineSet<Pipeline> CreateSet(OutputDescription output, bool hasBackground) => new(_ =>
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for other threads
+            return _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+                hasBackground ? BlendStateDescription.SingleOverrideBlend : BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled,
+                RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
+                new ShaderSetDescription([], _convertShaders), _convertLayout, output)
+            {
+                PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuConvertConstants>())],
+            });
+        }, 1);
     }
 
     // Those for what the common shapes of the pass have, or others that can draw more until these are ready.
@@ -1134,7 +1130,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private Pipelines GetPipelineOfEffects(Framebuffer target, bool hasSubpixels) => GetPipelines(target, hasSubpixels).Shapes.Get((int)FrameContent.Effects);
 
     // The one for the shapes of a seamless layer. All pages have the same format. Its shader draws the effects too.
-    private Pipelines GetSeamlessPipeline(in LayerPass pass, Framebuffer target)
+    private Pipelines GetSeamlessPipeline(in LayerPass pass)
     {
         // A pixel looks at all shapes at once. The shader always knows clips with a shape.
         var content = (int)(_frame.HasRareDraws(pass) ? FrameContent.AllPaints : _frame.HasClipDraws(pass) || _frame.HasCommonClips ? FrameContent.Images : GetContent(pass));
@@ -1142,12 +1138,12 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
         }
-        ref var pipelines = ref _seamlessPipelines[_frame.IsEncoded ? 1 : 0];
-        pipelines ??= CreateSeamlessPipelines(target.OutputDescription, _frame.IsEncoded);
-        return GetItem(pipelines, Math.Max(content, MinContent));
+        return GetItem(GetSeamlessPipelines(_frame.IsEncoded), Math.Max(content, MinContent));
     }
 
     private Pipelines GetItem(PipelineSet<Pipelines> pipelines, int content) => HasExactPipelines ? pipelines.GetExact(content) : pipelines.Get(content);
+
+    private PipelineSet<Pipelines> GetSeamlessPipelines(bool isEncoded) => _seamlessPipelines[isEncoded ? 1 : 0] ??= CreateSeamlessPipelines(LayerTargets.Output, isEncoded);
 
     private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output, bool isEncoded)
     {
@@ -1172,12 +1168,14 @@ public sealed partial class VulkanRenderer : IDisposable
         : FrameContent.Colors;
 
     private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(Framebuffer target, bool hasSubpixels)
+        => GetPipelines(target.OutputDescription, hasSubpixels, _frame.IsEncoded);
+
+    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(OutputDescription output, bool hasSubpixels, bool isEncoded)
     {
-        var key = (target.OutputDescription, hasSubpixels, _frame.IsEncoded);
-        if (!_pipelines.TryGetValue(key, out var pipelines))
+        if (!_pipelines.TryGetValue((output, hasSubpixels, isEncoded), out var pipelines))
         {
-            pipelines = CreatePipelines(target.OutputDescription, hasSubpixels, _frame.IsEncoded);
-            _pipelines.Add(key, pipelines);
+            pipelines = CreatePipelines(output, hasSubpixels, isEncoded);
+            _pipelines.Add((output, hasSubpixels, isEncoded), pipelines);
         }
         return pipelines;
     }
