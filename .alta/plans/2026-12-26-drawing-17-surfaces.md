@@ -111,24 +111,26 @@ Steps here:
 - [x] A canvas in Display P3 and one with 16-bit floats. Tests: a red that sRGB does not have, a transparent gradient between two such colors, reading back as P3 and as sRGB.
   - `BlendSpace.EncodedDisplayP3` (for canvases, `RenderOptions`, filter steps, `PictureImage`, planes, 3D spaces, and gradients) and `SurfaceOptions.IsFloat16` (8 bytes/pixel `R16_G16_B16_A16_Float` storage in any blend space; encoded float surfaces keep values outside 0 to 1 with the mirrored sRGB curve; `Linear` float surfaces preserve additive alpha-0 light while encoded surfaces zero it on write). No new `BitmapFormat`: to produce float16 HTML `ImageData`, an engine reads straight `BitmapFormat.RgbaF16Linear` and applies the Display P3 matrix (when needed) and mirrored sRGB curve in `float`; across `[0, 1]` the half-float round trip adds at most `0.000031` in sRGB and `0.00034` in Display P3 (saturating above encoded `106.9`), smaller than the `0.00049` half-ULP error of a browser's premultiplied float16 store.
   - `FilterPlan` cuts cross-gamut filter graphs on clipped targets once at the end with `FilterOperation.CutColor` (zero cost for sRGB + Linear SVG graphs). `SurfaceTransfer.SanitizeHalfRow` sanitizes `NaN` to 0, clamps infinite colors to ±65,504 with their sign, and clamps alpha to `[0, 1]` using `Vector128<ushort>` (verified bit-for-bit against scalar over all 65,536 half-float bit patterns; 1920 × 1080 raw half-float row pass on Apple M4 Pro: `14.684 ms` scalar → `4.205 ms` `Vector128`, `3.49×`; end-to-end 1080p `Linear f16` `PremultipliedLinear` write `1.008 ms` CPU / `2.211 ms` Vulkan).
-  - [Tests](../../src/XenoAtom.Drawing.Vulkan.Tests/DisplayP3AndFloatSurfaceTests.cs) (40 cases, CPU and Vulkan), zero-allocation checks in [SurfacePixelTests](../../src/XenoAtom.Drawing.Vulkan.Tests/SurfacePixelTests.cs) (0 bytes across all 6 surface kinds in both renderers), `wide-gamut` [Gallery page](../../doc/gallery.md#wide-gamut-and-hdr), and updated [surfaces](../../doc/surfaces.md) and [web-engine](../../doc/web-engine.md) docs.
+  - [Tests](../../src/XenoAtom.Drawing.Vulkan.Tests/DisplayP3AndFloatSurfaceTests.cs) (CPU and Vulkan), zero-allocation checks in [SurfacePixelTests](../../src/XenoAtom.Drawing.Vulkan.Tests/SurfacePixelTests.cs) (0 bytes across all 6 surface kinds in both renderers), `wide-gamut` [Gallery page](../../doc/gallery.md#wide-gamut-and-hdr), and updated [surfaces](../../doc/surfaces.md) and [web-engine](../../doc/web-engine.md) docs.
   - **Five-scene instruction counts without PGO (`e6553a7f` → `d67eed1a`, Apple M4 Pro, Release; Dashboard, Moving shapes, Map, Board, Icons):**
     - Vulkan `FrameBuilder` (`Linear`): `-0.071, +0.116, -0.054, +0.090, -0.068 %`
     - CPU `BitmapRenderer` (`MaxThreads = 1`, `Linear`): `+0.029, -0.029, +0.050, +0.045, +0.036 %`
     - Vulkan `FrameBuilder` (`EncodedSrgb`): `+0.128, +0.212, +0.079, +0.183, +0.116 %`
     - CPU `BitmapRenderer` (`MaxThreads = 1`, `EncodedSrgb`): `+0.034, -0.018, +0.064, +0.057, +0.055 %`
-  - **Canvas benchmarks (Apple M4 Pro, Release, KosmicKrisp, median of 5 alternating pairs; 4K = 3840 × 2160 stroke + show + 64 × 64 straight read; 1080p = 1920 × 1080 straight write / read):**
+  - **What a canvas costs (Apple M4 Pro, Release, without PGO).** One thread of the processor, warmed up, median of three rounds in ms. A stroke into a canvas of 3840 × 2160, the whole canvas shown at its size, and 1920 × 1080 straight pixels written and read, also for a canvas on the GPU. The instructions of the 8-bit kinds that were there before stay within 0.4 % of `e6553a7f`.
 
-| Surface (straight I/O format) | 4K CPU (ms) | 4K GPU (ms) | 1080p CPU W (ms) | 1080p CPU R (ms) | 1080p GPU W (ms) | 1080p GPU R (ms) |
+| Canvas (straight format) | Stroke | Show | Write | Read | Write, GPU | Read, GPU |
 | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
-| `Linear` u8 (`Rgba8Srgb`, before `e6553a7f`) | 26.320 | 1.819 | 4.865 | 5.610 | 5.324 | 6.251 |
-| `Linear` u8 (`Rgba8Srgb`, after) | 26.295 | 1.845 | 4.897 | 5.624 | 5.177 | 6.399 |
-| `EncodedSrgb` u8 (`Rgba8Srgb`, before `e6553a7f`) | 4.235 | 2.450 | 0.982 | 1.948 | 1.814 | 3.944 |
-| `EncodedSrgb` u8 (`Rgba8Srgb`, after) | 4.671 | 2.452 | 0.945 | 1.978 | 2.022 | 3.987 |
-| `EncodedDisplayP3` u8 (`Rgba8DisplayP3`) | 10.020 | 2.309 | 1.435 | 2.801 | 1.808 | 4.241 |
-| `Linear` f16 (`RgbaF16Linear`) | 11.413 | 2.298 | 5.506 | 6.394 | 6.390 | 7.843 |
-| `EncodedSrgb` f16 (`RgbaF16Linear`) | 11.535 | 2.420 | 9.526 | 17.538 | 9.852 | 18.258 |
-| `EncodedDisplayP3` f16 (`RgbaF16Linear`) | 6.809 | 2.433 | 10.663 | 18.686 | 10.947 | 19.472 |
+| `Linear`, before (`Rgba8Srgb`) | 0.59 | 24.6 | 4.45 | 5.42 | 5.13 | 6.03 |
+| `Linear` (`Rgba8Srgb`) | 0.61 | 25.2 | 4.32 | 5.20 | 5.05 | 5.88 |
+| `EncodedSrgb`, before (`Rgba8Srgb`) | 0.56 | 26.7 | 0.81 | 1.80 | 1.44 | 2.59 |
+| `EncodedSrgb` (`Rgba8Srgb`) | 0.58 | 27.3 | 0.75 | 1.79 | 2.41 | 2.62 |
+| `EncodedDisplayP3` (`Rgba8DisplayP3`) | 0.57 | 35.8 | 0.79 | 1.78 | 2.19 | 2.69 |
+| `Linear`, 16-bit floats (`RgbaF16Linear`) | 0.56 | 33.0 | 5.20 | 6.26 | 6.36 | 6.98 |
+| `EncodedSrgb`, 16-bit floats (`RgbaF16Linear`) | 0.57 | 37.1 | 9.69 | 17.5 | 10.8 | 18.3 |
+| `EncodedDisplayP3`, 16-bit floats (`RgbaF16Linear`) | 0.58 | 41.9 | 10.9 | 18.7 | 12.1 | 19.6 |
+
+  - The write of an encoded canvas on the GPU is about 1.2 ms at best in both versions. Its median moves between 1.3 and 2.5 ms from round to round, also before the change.
 - [x] Photos with a gain map, made once for each image and headroom, and `dynamic-range-limit` of CSS.
 
 ### Photos with a gain map and HDR roll-off
