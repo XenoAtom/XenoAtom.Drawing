@@ -118,7 +118,7 @@ internal sealed partial class FrameBuilder
         if (begun == count)
         {
             var first = _steps[_steps.Count - 1];
-            AddContentOfSteps(content, layer, first, _places[_steps.Count - 1], transform, BlurPlan.GetContentView(_view, layer.Style.Filter.GetReach(transform), first));
+            AddContentOfSteps(content, layer, first, _places[_steps.Count - 1], transform, BlurPlan.GetContentView(_view, layer.Style.Filter.GetReach(transform), first), Matrix3x2F64.Identity);
             isEmpty = !Layers.HasDraws(Draws.Count);
             isVisible = !isEmpty && HasPlaceForSteps(count);
         }
@@ -126,11 +126,21 @@ internal sealed partial class FrameBuilder
     }
 
     // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says how many can be visible.
-    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view)
+    private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view, in Matrix3x2F64 turn)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
         _below.Halvings = (step.HalvingsX, step.HalvingsY);
+        var (savedToTarget, savedHasToTarget) = (_planeToTarget, _hasPlaneToTarget);
+        if ((step.HalvingsX | step.HalvingsY) != 0 || !turn.IsIdentity)
+        {
+            var stepToTarget = (step.HalvingsX | step.HalvingsY) == 0
+                ? turn
+                : Matrix3x2F64.CreateScale(Math.ScaleB(1, step.HalvingsX), Math.ScaleB(1, step.HalvingsY)) * turn;
+            _planeToTarget = _hasPlaneToTarget ? stepToTarget * _planeToTarget : stepToTarget;
+            _hasPlaneToTarget = true;
+        }
         AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
+        (_planeToTarget, _hasPlaneToTarget) = (savedToTarget, savedHasToTarget);
     }
 
     private bool TryReserveSteps(int draws, int clips)

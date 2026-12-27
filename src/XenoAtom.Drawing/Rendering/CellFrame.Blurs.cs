@@ -209,6 +209,29 @@ internal sealed partial class CellFrame
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
+        // Keep plane planning anchored to the full target (+ filter reach, mapped into the step's pixel space) rather than
+        // step.Pixels (which crops to filter regions or partial areas), matching VulkanRenderer.PreparePlanes.
+        var planeTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
+        if ((content.Effects & PictureEffects.HasPlanes) != 0)
+        {
+            planeTarget = planeTarget.Offset(new(-_options.Way.Width, -_options.Way.Height));
+            SizeF64 reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix);
+            if (reach != default)
+            {
+                planeTarget = new(planeTarget.Left - reach.Width, planeTarget.Top - reach.Height, planeTarget.Right + reach.Width, planeTarget.Bottom + reach.Height);
+            }
+            if (layer.Steps.HasGraph)
+            {
+                var turnBack = _plan!.UnscaledTurnBack;
+                if (!turnBack.IsIdentity)
+                {
+                    planeTarget = turnBack.TransformBounds(planeTarget).Inflate(FilterPlan.PixelsOfTurn);
+                }
+            }
+            var stepToPixels = Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
+            planeTarget = stepToPixels.TransformBounds(planeTarget);
+        }
+
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         var toPixels = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
@@ -216,6 +239,7 @@ internal sealed partial class CellFrame
         {
             Matrix = toPixels,
             Visible = new(0, 0, all.Right + way.Width, all.Bottom + way.Height),
+            PlaneTarget = planeTarget,
             Cut = all.Offset(way),
             Way = way,
             DitheredBits = 0, // Only the last target gets a pattern

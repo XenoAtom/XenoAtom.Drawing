@@ -54,8 +54,11 @@ internal enum PictureEffects : ushort
     /// </summary>
     IsOpen = 512,
 
+    /// <summary>It has a plane with perspective, also in its layers. Pictures without planes skip all plane setup.</summary>
+    HasPlanes = 1024,
+
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds | HasPlanes,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>
@@ -76,7 +79,7 @@ internal static class PictureEffectsExtensions
     /// A blend mode or a backdrop interrupts the samples of an entire seamless layer. A shared edge far from the mode can change
     /// when the mode comes into view. Draw the whole layer in a part of a frame, and include it all when its content changes.
     /// </summary>
-    public static bool InterruptsSamples(this PictureEffects effects, bool isSeamless) => isSeamless && (effects & PictureEffects.Blends) != 0;
+    public static bool InterruptsSamples(this PictureEffects effects, bool isSeamless) => isSeamless && (effects & (PictureEffects.Blends | PictureEffects.HasPlanes)) != 0;
 }
 
 /// <summary>What the modes do.</summary>

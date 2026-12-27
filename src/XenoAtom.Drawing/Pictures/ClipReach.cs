@@ -27,7 +27,7 @@ namespace XenoAtom.Drawing;
 internal readonly record struct ClipReach(float XX, float XY, float YX, float YY)
 {
     // From an edge to the middle of a pixel that touches it: half of its diagonal, or three standard deviations of the blur that a shadow adds for it.
-    private const double ReachOfPixel = 0.8661;
+    internal const double ReachOfPixel = 0.8661;
 
     /// <summary>Gets the reach of content with clips, if no matrix turns or slants a part of it.</summary>
     public static ClipReach OfClip => new(1, 0, 0, 1);

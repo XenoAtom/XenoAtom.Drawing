@@ -172,7 +172,7 @@ internal sealed class FilterPlan
     private const int PixelsOfSpline = 2;
 
     // A turned pixel covers parts of others, and its place is between them.
-    private const int PixelsOfTurn = 3;
+    internal const int PixelsOfTurn = 3;
 
     // So many pixels beside the content, a turned result without an end has one. It is seldom needed as far: only if the axes of the layer are almost parallel, and
     // then a few pixels of the target would touch millions of them.
@@ -238,6 +238,16 @@ internal sealed class FilterPlan
     /// <summary>Gets what moves the layer to the pixels in which its content is drawn, without the halvings. If the filter is upright, but the layer is not, these are not the ones of the target.</summary>
     public Matrix3x2F64 ContentMatrix { get; private set; }
 
+    /// <summary>Gets the unhalved turn matrix such that <c>ContentMatrix * UnscaledTurn == matrix</c> (identity when not turned).</summary>
+    public Matrix3x2F64 UnscaledTurn => _isTurned
+        ? new(_turn.M11, _turn.M12, _turn.M21, _turn.M22, Math.ScaleB(_turn.M31, Halvings), Math.ScaleB(_turn.M32, Halvings))
+        : Matrix3x2F64.Identity;
+
+    /// <summary>Gets the inverse of <see cref="UnscaledTurn"/> (identity when not turned).</summary>
+    public Matrix3x2F64 UnscaledTurnBack => _isTurned
+        ? new(_turnBack.M11, _turnBack.M12, _turnBack.M21, _turnBack.M22, Math.ScaleB(_turnBack.M31, Halvings), Math.ScaleB(_turnBack.M32, Halvings))
+        : Matrix3x2F64.Identity;
+
     /// <summary>Gets how many pixels of the content can be visible in a complete frame, with the halvings.</summary>
     public Size32 ContentView { get; private set; }
 
@@ -273,7 +283,7 @@ internal sealed class FilterPlan
         FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, ClipReach clipReach, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, bool isEncoded, bool isClipped)
     {
         (_isClipped, _isBackdrop, _lastBelow, _isTurned, ContentMatrix) = (isClipped, false, -1, false, matrix);
-        if (canTurn && graph.HasRegions && TrySplit(matrix, out var upright, out _turn, out _turnBack))
+        if (canTurn && TryMakeUpright(graph, matrix, out var upright, out _turn, out _turnBack))
         {
             (_isTurned, ContentMatrix) = (true, upright);
         }
@@ -406,6 +416,17 @@ internal sealed class FilterPlan
         }
     }
 
+    // Divides a matrix that turns or slants into one that only stretches when the graph needs upright regions, and one for the finished picture.
+    internal static bool TryMakeUpright(FilterGraph graph, in Matrix3x2F64 matrix, out Matrix3x2F64 upright, out Matrix3x2F64 turn, out Matrix3x2F64 back)
+    {
+        if (graph.HasRegions && TrySplit(matrix, out upright, out turn, out back))
+        {
+            return true;
+        }
+        (upright, turn, back) = (matrix, Matrix3x2F64.Identity, Matrix3x2F64.Identity);
+        return false;
+    }
+
     // Divides a matrix that turns or slants into one that only stretches, for the content and all steps, and one for the finished picture. Other matrices need this
     // not: with them, a rectangle stays one.
     private static bool TrySplit(in Matrix3x2F64 matrix, out Matrix3x2F64 upright, out Matrix3x2F64 turn, out Matrix3x2F64 back)
@@ -455,7 +476,7 @@ internal sealed class FilterPlan
     {
         var needsAll = NeedsAll(graph, effects);
         var reach = GetReach(graph, numbers, matrix, clipReach.GetPixels(bounds, matrix), needsAll, isArea: false, Matrix3x2F64.Identity, 0);
-        if (!graph.HasRegions || !TrySplit(matrix, out var upright, out var turn, out _))
+        if (!TryMakeUpright(graph, matrix, out var upright, out var turn, out _))
         {
             return reach;
         }

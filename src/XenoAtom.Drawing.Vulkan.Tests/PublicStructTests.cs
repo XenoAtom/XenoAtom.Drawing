@@ -275,6 +275,7 @@ public sealed class PublicStructTests
                 BackdropFilter = new BlurFilter(2), BackdropArea = rect },
             new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
             new Paint(color),
+            new PlaneOptions { IsBackHidden = true, Scale = 2 },
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
             new RenderOptions

@@ -52,6 +52,9 @@ internal enum GpuPaintKind
 
     /// <summary>A <see cref="GpuFilter"/>: a finished layer whose colors change on their way to the target.</summary>
     FilteredLayer = 131,
+
+    /// <summary>A <see cref="GpuPlanePaint"/>: a flat plane rasterized into a mipmapped page and read with perspective.</summary>
+    Plane = 132,
 }
 
 /// <summary>What the numbers of the target are. The shaders have the same flags.</summary>
@@ -116,8 +119,53 @@ internal struct GpuPaint
         GpuPaintKind.LinearStops or GpuPaintKind.CircleStops or GpuPaintKind.SweepStops => (GradientSpread)((flags >> 8) & 0xF) != GradientSpread.Pad,
         GpuPaintKind.Image => GpuImage.IsRare(flags),
         GpuPaintKind.Layer => false,
-        GpuPaintKind.Shadow or GpuPaintKind.InnerShadow or GpuPaintKind.FilteredLayer => false, // These have a pipeline of their own
+        GpuPaintKind.Shadow or GpuPaintKind.InnerShadow or GpuPaintKind.FilteredLayer or GpuPaintKind.Plane => false, // These have a pipeline of their own
         _ => true,
+    };
+}
+
+/// <summary>
+/// How a draw reads a rasterized plane page with perspective: the normalized 3×3 inverse homography from rebased target pixels
+/// to page pixels, target color flags, texture slot, and page dimensions. Has the exact 64-byte size and <see cref="Flags"/>/<see cref="Texture"/>
+/// offsets of <see cref="GpuPaint"/> and <see cref="GpuImage"/>.
+/// </summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuPlanePaint
+{
+    /// <summary>Row-vector inverse homography entries <c>(H00, H01, H02, H10)</c>.</summary>
+    public Vector4 Col0And1Lo;
+
+    /// <summary>Row-vector inverse homography entries <c>(H11, H12)</c>.</summary>
+    public Vector2 Col1Hi;
+
+    /// <summary>As <see cref="GpuPaint.Flags"/> (byte offset 24).</summary>
+    public uint Flags;
+
+    /// <summary>The texture slot in the draw call's array on GPU, or the index in <see cref="CellFrame.Planes"/> on CPU (byte offset 28).</summary>
+    public uint Texture;
+
+    /// <summary>Row-vector inverse homography entries <c>(H20, H21, H22)</c> and the maximum mip level in <c>W</c>.</summary>
+    public Vector4 Col2AndLod;
+
+    /// <summary>The target pixel origin subtracted before applying the inverse homography.</summary>
+    public Vector2 Origin;
+
+    /// <summary>The width of mip level 0 of the plane's page in pixels.</summary>
+    public uint PageWidth;
+
+    /// <summary>The height of mip level 0 of the plane's page in pixels.</summary>
+    public uint PageHeight;
+
+    public static GpuPlanePaint Create(in PlaneHomography h, int maxLevel, Size32 pageSize, GpuPaintTarget target, uint texture = 0) => new()
+    {
+        Col0And1Lo = new(h.H00, h.H01, h.H02, h.H10),
+        Col1Hi = new(h.H11, h.H12),
+        Flags = GpuPaint.CreateFlags(GpuPaintKind.Plane, GradientSpread.Pad, target),
+        Texture = texture,
+        Col2AndLod = new(h.H20, h.H21, h.H22, maxLevel),
+        Origin = new(h.OriginX, h.OriginY),
+        PageWidth = (uint)pageSize.Width,
+        PageHeight = (uint)pageSize.Height,
     };
 }
 

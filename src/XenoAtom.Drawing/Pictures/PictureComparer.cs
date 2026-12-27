@@ -265,6 +265,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
         {
             return TryCompareContent(ref pair, before, after);
         }
+        if (after.Kind == PictureCommandKind.Plane)
+        {
+            return TryComparePlane(ref pair, before, after);
+        }
         if (!pair.After.HasLiveImages)
         {
             return true;
@@ -318,9 +322,50 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private static bool HasLiveImagesInside(in PictureContent content, in PictureCommand command) => command.Kind switch
     {
         PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).HasLiveImages,
-        PictureCommandKind.Layer => content.HasLiveImages,
+        PictureCommandKind.Layer or PictureCommandKind.Plane => content.HasLiveImages,
         _ => false,
     };
+
+    // Two planes with the same transform, options, local bounds, and clip reach. Any change inside dirties the plane's projected bounds.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryComparePlane(ref Pair pair, in PictureCommand before, in PictureCommand after)
+    {
+        var visible = GetVisible(pair, pair.After, after);
+        if (visible.IsEmpty)
+        {
+            _hasUnreadImages |= pair.After.HasLiveImages;
+            return _visitsLeft > 0;
+        }
+
+        ref readonly var planeBefore = ref pair.Before.GetPlane(before);
+        ref readonly var planeAfter = ref pair.After.GetPlane(after);
+        ref readonly var layerBefore = ref pair.Before.GetPlaneLayer(planeBefore);
+        ref readonly var layerAfter = ref pair.After.GetPlaneLayer(planeAfter);
+
+        var (savedArea, savedWay) = (_area, _way);
+        (_area, _way) = (PixelArea.Empty, Way);
+        var shiftX = Math.Round(Way - layerAfter.Bounds.Left);
+        var shiftY = Math.Round(Way - layerAfter.Bounds.Top);
+        const double maxSpan = 1 << 29;
+        var fitsWindow = double.IsFinite(shiftX) && double.IsFinite(shiftY)
+            && layerAfter.Bounds.Width <= maxSpan && layerAfter.Bounds.Height <= maxSpan
+            && layerBefore.Bounds.Width <= maxSpan && layerBefore.Bounds.Height <= maxSpan;
+        var innerMatrix = Matrix3x2F64.CreateTranslation(shiftX, shiftY);
+        var innerVisible = new RectF64(0, 0, 1 << 30, 1 << 30);
+        var first = pair.Before.GetContent(layerBefore);
+        var second = pair.After.GetContent(layerAfter);
+        var isKnown = fitsWindow && TryCompare(first, second, innerMatrix, innerVisible, pair.Depth + 1);
+        var changes = _area;
+        (_area, _way) = (savedArea, savedWay);
+
+        if (!isKnown || !changes.IsEmpty)
+        {
+            AddBounds(pair, pair.Before, before);
+            AddBounds(pair, pair.After, after);
+            _hasUnreadImages |= pair.After.HasLiveImages;
+        }
+        return _visitsLeft > 0;
+    }
 
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
@@ -510,6 +555,16 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 ref readonly var first = ref pair.Before.Layers!.Layers.UnsafeGetRefAt(before);
                 ref readonly var second = ref pair.After.Layers!.Layers.UnsafeGetRefAt(after);
                 return HasSameLook(pair, first, second) && first.CommandCount == second.CommandCount && first.Bounds == second.Bounds;
+            case PictureCommandKind.Plane:
+                ref readonly var planeBefore = ref pair.Before.Layers!.Planes!.Planes.UnsafeGetRefAt(before);
+                ref readonly var planeAfter = ref pair.After.Layers!.Planes!.Planes.UnsafeGetRefAt(after);
+                ref readonly var planeLayerBefore = ref pair.Before.GetPlaneLayer(planeBefore);
+                ref readonly var planeLayerAfter = ref pair.After.GetPlaneLayer(planeAfter);
+                return planeBefore.Transform == planeAfter.Transform
+                    && planeBefore.Options == planeAfter.Options
+                    && planeLayerBefore.Bounds == planeLayerAfter.Bounds
+                    && planeLayerBefore.ClipReach == planeLayerAfter.ClipReach
+                    && planeLayerBefore.CommandCount == planeLayerAfter.CommandCount;
             default:
                 return false;
         }

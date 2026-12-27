@@ -112,12 +112,12 @@ public static class PlaneReference
             return false;
         }
 
-        // Match the homogeneous w > 0 clip threshold relative to the normalized quad's maximum |w|.
+        // Match the homogeneous w > 0 clip threshold relative to the normalized quad's maximum positive w.
         var b = plane.Bounds;
         var maxW = Math.Max(
-            Math.Max(Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top)), Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top))),
-            Math.Max(Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Right, b.Bottom)), Math.Abs(EvalLine(m.M14, m.M24, m.M44, b.Left, b.Bottom))));
-        if (!double.IsFinite(maxW) || w < Math.Max(maxW * MinWRatio, double.Epsilon))
+            Math.Max(EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top), EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top)),
+            Math.Max(EvalLine(m.M14, m.M24, m.M44, b.Right, b.Bottom), EvalLine(m.M14, m.M24, m.M44, b.Left, b.Bottom)));
+        if (!double.IsFinite(maxW) || !(maxW > 0) || w < Math.Max(maxW * MinWRatio, double.Epsilon))
         {
             return false;
         }

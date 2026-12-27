@@ -27,12 +27,12 @@ public sealed partial class VulkanRenderer
 
     // What can be kept is drawn with commands of the renderer that are submitted at once: the ones of the caller can come later, twice or never. What shows a
     // texture of the application is drawn with those, because only then its pixels are the right ones.
-    private void DrawPictures(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in PixelArea area, in RenderOptions options)
+    private void DrawPictures(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options)
     {
         _images.SetPictureOptions(options, _frameSlots);
         try
         {
-            _picturePlan.Find(content, options.Transform, area, _frameSlots, _images);
+            _picturePlan.Find(content, options.Transform, view, area, _frameSlots, _images);
             var steps = _picturePlan.Steps;
             var count = 0;
             while (count < steps.Length && !steps[count].HasTexture)
@@ -70,7 +70,7 @@ public sealed partial class VulkanRenderer
         {
             var image = steps[i].Image;
             var size = _images[_images.FindPicture(image)].Size;
-            if (Math.Max(size.Width, size.Height) > MaxPackedLength || image.Picture.Depth >= Picture.MaxDepth || (image.Picture.Content.Effects & PictureEffects.Blends) != 0)
+            if (Math.Max(size.Width, size.Height) > MaxPackedLength || image.Picture.Depth >= Picture.MaxDepth || (image.Picture.Content.Effects & (PictureEffects.Blends | PictureEffects.HasPlanes)) != 0)
             {
                 DrawPicture(commands, framebuffer, image, options); // A mode would see the images beside it
             }
@@ -155,7 +155,15 @@ public sealed partial class VulkanRenderer
                 return false;
             }
             PixelArea view = new Rect32(Point32.Zero, size);
-            var result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer), content, frameOptions, view, view);
+            var planeTargetId = 0;
+            var maxLayerPixels = -1L;
+            if ((content.Effects & PictureEffects.HasPlanes) != 0)
+            {
+                var pixelsLeft = LayerPlan.GetMaxPixels(size);
+                planeTargetId = PreparePlanes(commands, framebuffer, content, view[0], view, frameOptions, ref pixelsLeft);
+                maxLayerPixels = pixelsLeft;
+            }
+            var result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer, planeTargetId, maxLayerPixels), content, frameOptions, view, view);
             PictureDraws++;
             if (isPack && result != default)
             {

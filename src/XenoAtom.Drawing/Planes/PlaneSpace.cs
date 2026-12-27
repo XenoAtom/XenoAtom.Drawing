@@ -34,9 +34,7 @@ internal sealed class PlaneSpace
     /// <summary>The maximum total number of polygon pieces created while splitting a space.</summary>
     public const int MaxPieces = 16_384;
 
-    private const double MinWRatio = 1e-9;
     private const double CoplanarTolerance = 1e-12;
-    private const double SingularTolerance = 1.0 / (1L << 48);
     private const int MaxSplitterCandidates = 16;
 
     private UnsafeList<InputPlane> _inputs = new();
@@ -46,8 +44,6 @@ internal sealed class PlaneSpace
     private UnsafeList<PlanePiece> _output = new();
 
     // Scratch buffers reused across calls so steady-state frames allocate nothing.
-    private UnsafeList<LocalVertex> _localA = new(12);
-    private UnsafeList<LocalVertex> _localB = new(12);
     private UnsafeList<PlaneVertex> _clippedVertices = new(12);
     private UnsafeList<PlaneVertex> _splitFront = new(16);
     private UnsafeList<PlaneVertex> _splitBack = new(16);
@@ -109,7 +105,7 @@ internal sealed class PlaneSpace
     public bool TryClipSinglePlane(int id, RectF64 bounds, in Matrix4x4F64 transform, bool isBackHidden, RectF64 target, out PlanePiece piece)
     {
         Clear();
-        if (!IsValidTarget(target))
+        if (!PlaneMath.IsValidTarget(target))
         {
             piece = default;
             return false;
@@ -139,7 +135,7 @@ internal sealed class PlaneSpace
         _bspStack.Clear();
         WasSplitLimited = false;
 
-        if (!IsValidTarget(target) || _inputs.Count == 0)
+        if (!PlaneMath.IsValidTarget(target) || _inputs.Count == 0)
         {
             return;
         }
@@ -687,15 +683,15 @@ internal sealed class PlaneSpace
         }
 
         // Normalize extreme or subnormal projective matrices by a positive power of two (invariant under homogeneous division).
-        var m = NormalizeMatrix(input.Transform);
+        var m = PlaneMath.NormalizeMatrix(input.Transform);
         var b = input.Bounds;
 
         // Determine the quad's maximum |W| and reject planes completely behind the viewer before clipping.
-        var w0 = EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top);
-        var w1 = EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top);
-        var w2 = EvalLine(m.M14, m.M24, m.M44, b.Right, b.Bottom);
-        var w3 = EvalLine(m.M14, m.M24, m.M44, b.Left, b.Bottom);
-        if (!IsAllFinite(w0, w1, w2, w3))
+        var w0 = PlaneMath.EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top);
+        var w1 = PlaneMath.EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top);
+        var w2 = PlaneMath.EvalLine(m.M14, m.M24, m.M44, b.Right, b.Bottom);
+        var w3 = PlaneMath.EvalLine(m.M14, m.M24, m.M44, b.Left, b.Bottom);
+        if (!PlaneMath.IsAllFinite(w0, w1, w2, w3))
         {
             return false;
         }
@@ -704,37 +700,35 @@ internal sealed class PlaneSpace
             return false;
         }
 
-        var maxW = MaxAbs4(w0, w1, w2, w3);
-        if (maxW == 0)
+        var maxW = Math.Max(Math.Max(w0, w1), Math.Max(w2, w3));
+        if (!(maxW > 0))
         {
             return false;
         }
-        var wMin = Math.Max(maxW * MinWRatio, double.Epsilon);
+        var wMin = Math.Max(maxW * PlaneMath.MinWRatio, double.Epsilon);
 
         // Build the initial rectangle in local (u, v) space with exact line equations for its four edges.
         // Clipping in (u, v) using exact 2x2 line intersections avoids cancellation even when bounds are +-2^60.
-        _localA.Clear();
-        _localA.Add(new LocalVertex(b.Left, b.Top, 0, 1, -b.Top));
-        _localA.Add(new LocalVertex(b.Right, b.Top, 1, 0, -b.Right));
-        _localA.Add(new LocalVertex(b.Right, b.Bottom, 0, 1, -b.Bottom));
-        _localA.Add(new LocalVertex(b.Left, b.Bottom, 1, 0, -b.Left));
+        Span<PlaneLocalVertex> bufA = stackalloc PlaneLocalVertex[PlaneMath.MaxClippedVertices];
+        Span<PlaneLocalVertex> bufB = stackalloc PlaneLocalVertex[PlaneMath.MaxClippedVertices];
+        bufA[0] = new(b.Left, b.Top, 0, 1, -b.Top);
+        bufA[1] = new(b.Right, b.Top, 1, 0, -b.Right);
+        bufA[2] = new(b.Right, b.Bottom, 0, 1, -b.Bottom);
+        bufA[3] = new(b.Left, b.Bottom, 1, 0, -b.Left);
+        var clippedCount = 4;
 
         // 1. Near plane: M14*u + M24*v + (M44 - wMin) >= 0
-        if (!ClipLocal(ref _localA, ref _localB, m.M14, m.M24, m.M44 - wMin)) return false;
+        if ((clippedCount = PlaneMath.ClipLocal(bufA[..clippedCount], bufB, m.M14, m.M24, m.M44 - wMin)) < 3) return false;
         // 2. Left target plane: X - target.Left * W >= 0
-        if (!ClipLocal(ref _localB, ref _localA, m.M11 - target.Left * m.M14, m.M21 - target.Left * m.M24, m.M41 - target.Left * m.M44)) return false;
+        if ((clippedCount = PlaneMath.ClipLocal(bufB[..clippedCount], bufA, m.M11 - target.Left * m.M14, m.M21 - target.Left * m.M24, m.M41 - target.Left * m.M44)) < 3) return false;
         // 3. Right target plane: target.Right * W - X >= 0
-        if (!ClipLocal(ref _localA, ref _localB, target.Right * m.M14 - m.M11, target.Right * m.M24 - m.M21, target.Right * m.M44 - m.M41)) return false;
+        if ((clippedCount = PlaneMath.ClipLocal(bufA[..clippedCount], bufB, target.Right * m.M14 - m.M11, target.Right * m.M24 - m.M21, target.Right * m.M44 - m.M41)) < 3) return false;
         // 4. Top target plane: Y - target.Top * W >= 0
-        if (!ClipLocal(ref _localB, ref _localA, m.M12 - target.Top * m.M14, m.M22 - target.Top * m.M24, m.M42 - target.Top * m.M44)) return false;
+        if ((clippedCount = PlaneMath.ClipLocal(bufB[..clippedCount], bufA, m.M12 - target.Top * m.M14, m.M22 - target.Top * m.M24, m.M42 - target.Top * m.M44)) < 3) return false;
         // 5. Bottom target plane: target.Bottom * W - Y >= 0
-        if (!ClipLocal(ref _localA, ref _localB, target.Bottom * m.M14 - m.M12, target.Bottom * m.M24 - m.M22, target.Bottom * m.M44 - m.M42)) return false;
+        if ((clippedCount = PlaneMath.ClipLocal(bufA[..clippedCount], bufB, target.Bottom * m.M14 - m.M12, target.Bottom * m.M24 - m.M22, target.Bottom * m.M44 - m.M42)) < 3) return false;
 
-        var clipped = _localB.AsSpan();
-        if (clipped.Length < 3)
-        {
-            return false;
-        }
+        var clipped = bufB[..clippedCount];
 
         // Transform the already target-clipped local vertices and compute an exact interior reference point.
         double avgU = 0, avgV = 0;
@@ -745,7 +739,7 @@ internal sealed class PlaneSpace
             var u = Math.Clamp(clipped[i].U, b.Left, b.Right);
             var v = Math.Clamp(clipped[i].V, b.Top, b.Bottom);
             var (hx, hy, hz, hw) = m.Transform(new PointF64(u, v));
-            if (!IsAllFinite(hx, hy, hz, hw) || hw <= 0)
+            if (!PlaneMath.IsAllFinite(hx, hy, hz, hw) || hw <= 0)
             {
                 return false;
             }
@@ -785,7 +779,7 @@ internal sealed class PlaneSpace
         }
 
         var (refHx, refHy, refHz, refHw) = m.Transform(new PointF64(avgU, avgV));
-        if (!IsAllFinite(refHx, refHy, refHz, refHw) || refHw <= 0)
+        if (!PlaneMath.IsAllFinite(refHx, refHy, refHz, refHw) || refHw <= 0)
         {
             return false;
         }
@@ -822,15 +816,15 @@ internal sealed class PlaneSpace
         a = b = c = cErrorScale = 0;
 
         // Scale the 2D screen tangent components (dux, duy) and (dvx, dvy) independently of duz/dvz so steep depth slopes never underflow det.
-        var maxRow0 = MaxAbs4(transform.M11, transform.M12, transform.M13, transform.M14);
-        var maxRow1 = MaxAbs4(transform.M21, transform.M22, transform.M23, transform.M24);
+        var maxRow0 = PlaneMath.MaxAbs4(transform.M11, transform.M12, transform.M13, transform.M14);
+        var maxRow1 = PlaneMath.MaxAbs4(transform.M21, transform.M22, transform.M23, transform.M24);
         if (maxRow0 == 0 || maxRow1 == 0)
         {
             return false;
         }
 
-        var s0 = InvPowerOfTwo(maxRow0);
-        var s1 = InvPowerOfTwo(maxRow1);
+        var s0 = PlaneMath.InvPowerOfTwo(maxRow0);
+        var s1 = PlaneMath.InvPowerOfTwo(maxRow1);
         double m11 = transform.M11 * s0, m12 = transform.M12 * s0, m13 = transform.M13 * s0, m14 = transform.M14 * s0;
         double m21 = transform.M21 * s1, m22 = transform.M22 * s1, m23 = transform.M23 * s1, m24 = transform.M24 * s1;
 
@@ -852,7 +846,7 @@ internal sealed class PlaneSpace
         var p = ux * vy;
         var q = uy * vx;
         var det = p - q;
-        if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * SingularTolerance))
+        if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * PlaneMath.SingularTolerance))
         {
             return false;
         }
@@ -882,193 +876,6 @@ internal sealed class PlaneSpace
         c = refZ - ax - by;
         cErrorScale = Math.Abs(refZ) + Math.Abs(ax) + Math.Abs(by);
         return double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(cErrorScale);
-    }
-
-    private static bool ClipLocal(ref UnsafeList<LocalVertex> input, ref UnsafeList<LocalVertex> output, double ca, double cb, double cc)
-    {
-        output.Clear();
-        var count = input.Count;
-        if (count < 3 || !double.IsFinite(ca) || !double.IsFinite(cb) || !double.IsFinite(cc))
-        {
-            return false;
-        }
-
-        var maxLine = Math.Max(Math.Abs(ca), Math.Max(Math.Abs(cb), Math.Abs(cc)));
-        if (maxLine == 0)
-        {
-            // 0 >= 0: whole polygon stays inside.
-            for (var i = 0; i < count; i++) output.Add(input[i]);
-            return true;
-        }
-
-        var scale = InvPowerOfTwo(maxLine);
-        ca *= scale;
-        cb *= scale;
-        cc *= scale;
-
-        if (ca == 0 && cb == 0)
-        {
-            if (cc < 0)
-            {
-                return false;
-            }
-            for (var i = 0; i < count; i++) output.Add(input[i]);
-            return true;
-        }
-
-        var prev = input[count - 1];
-        var prevDist = EvalLine(ca, cb, cc, prev.U, prev.V);
-        if (!double.IsFinite(prevDist))
-        {
-            return false;
-        }
-        var prevInside = prevDist >= 0;
-
-        for (var i = 0; i < count; i++)
-        {
-            var curr = input[i];
-            var currDist = EvalLine(ca, cb, cc, curr.U, curr.V);
-            if (!double.IsFinite(currDist))
-            {
-                return false;
-            }
-            var currInside = currDist >= 0;
-
-            if (prevInside != currInside)
-            {
-                IntersectLocalEdge(prev, prevDist, curr, currDist, ca, cb, cc, out var iu, out var iv);
-                // If exiting inside -> outside, the outgoing edge follows the clip line; otherwise it follows prev's edge line.
-                if (prevInside)
-                {
-                    output.Add(new LocalVertex(iu, iv, ca, cb, cc));
-                }
-                else
-                {
-                    output.Add(new LocalVertex(iu, iv, prev.EdgeA, prev.EdgeB, prev.EdgeC));
-                }
-            }
-            if (currInside)
-            {
-                output.Add(curr);
-            }
-
-            prev = curr;
-            prevDist = currDist;
-            prevInside = currInside;
-        }
-
-        return output.Count >= 3;
-    }
-
-    private static void IntersectLocalEdge(
-        in LocalVertex a, double da,
-        in LocalVertex b, double db,
-        double ca, double cb, double cc,
-        out double u, out double v)
-    {
-        // Solve the exact 2x2 line intersection between the edge's line (EdgeA*u + EdgeB*v + EdgeC = 0) and clip line (ca*u + cb*v + cc = 0).
-        if (TrySolveLineIntersection(a.EdgeA, a.EdgeB, a.EdgeC, ca, cb, cc, out u, out v))
-        {
-            var minU = Math.Min(a.U, b.U);
-            var maxU = Math.Max(a.U, b.U);
-            var minV = Math.Min(a.V, b.V);
-            var maxV = Math.Max(a.V, b.V);
-            u = Math.Clamp(u, minU, maxU);
-            v = Math.Clamp(v, minV, maxV);
-            return;
-        }
-
-        // Fallback when lines are nearly parallel.
-        if (Math.Abs(da) <= Math.Abs(db))
-        {
-            var denom = da - db;
-            var t = denom == 0 ? 0.5 : Math.Clamp(da / denom, 0.0, 1.0);
-            u = a.U + (b.U - a.U) * t;
-            v = a.V + (b.V - a.V) * t;
-        }
-        else
-        {
-            var denom = db - da;
-            var t = denom == 0 ? 0.5 : Math.Clamp(db / denom, 0.0, 1.0);
-            u = b.U + (a.U - b.U) * t;
-            v = b.V + (a.V - b.V) * t;
-        }
-    }
-
-    private static bool TrySolveLineIntersection(double a1, double b1, double c1, double a2, double b2, double c2, out double u, out double v)
-    {
-        u = v = 0;
-        var r1 = Math.Max(Math.Abs(a1), Math.Abs(b1));
-        var r2 = Math.Max(Math.Abs(a2), Math.Abs(b2));
-        if (r1 == 0 || r2 == 0)
-        {
-            return false;
-        }
-
-        var e1 = Math.Clamp(Math.ILogB(r1), -1022, 1022);
-        var e2 = Math.Clamp(Math.ILogB(r2), -1022, 1022);
-        double m11 = Math.ScaleB(a1, -e1), m12 = Math.ScaleB(b1, -e1);
-        double m21 = Math.ScaleB(a2, -e2), m22 = Math.ScaleB(b2, -e2);
-
-        var p = m11 * m22;
-        var q = m12 * m21;
-        var det = p - q;
-        if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * SingularTolerance))
-        {
-            return false;
-        }
-
-        double rhs1 = -c1, rhs2 = -c2;
-        if (rhs1 == 0 && rhs2 == 0)
-        {
-            return true;
-        }
-
-        var er1 = rhs1 == 0 ? int.MinValue : Math.ILogB(rhs1) - e1;
-        var er2 = rhs2 == 0 ? int.MinValue : Math.ILogB(rhs2) - e2;
-        var commonExp = Math.Max(er1, er2);
-        var k1 = rhs1 == 0 ? 0 : Math.ScaleB(rhs1, -(e1 + commonExp));
-        var k2 = rhs2 == 0 ? 0 : Math.ScaleB(rhs2, -(e2 + commonExp));
-
-        u = Math.ScaleB((k1 * m22 - m12 * k2) / det, commonExp);
-        v = Math.ScaleB((m11 * k2 - k1 * m21) / det, commonExp);
-        return double.IsFinite(u) && double.IsFinite(v);
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double EvalLine(double a, double b, double c, double u, double v)
-    {
-        var au = a * u;
-        var bv = b * v;
-        // Sum the two largest-magnitude terms first so cancellation between huge opposite terms preserves the third term.
-        double absAu = Math.Abs(au), absBv = Math.Abs(bv), absC = Math.Abs(c);
-        if (absC <= absAu && absC <= absBv)
-        {
-            return (au + bv) + c;
-        }
-        if (absBv <= absAu)
-        {
-            return (au + c) + bv;
-        }
-        return (bv + c) + au;
-    }
-
-    private static Matrix4x4F64 NormalizeMatrix(in Matrix4x4F64 m)
-    {
-        var max = Math.Max(
-            Math.Max(MaxAbs4(m.M11, m.M12, m.M13, m.M14), MaxAbs4(m.M21, m.M22, m.M23, m.M24)),
-            Math.Max(MaxAbs4(m.M31, m.M32, m.M33, m.M34), MaxAbs4(m.M41, m.M42, m.M43, m.M44)));
-        if (max == 0 || (max >= Math.ScaleB(1.0, -500) && max <= Math.ScaleB(1.0, 500)))
-        {
-            return m;
-        }
-
-        var scale = InvPowerOfTwo(max);
-        return new(
-            m.M11 * scale, m.M12 * scale, m.M13 * scale, m.M14 * scale,
-            m.M21 * scale, m.M22 * scale, m.M23 * scale, m.M24 * scale,
-            m.M31 * scale, m.M32 * scale, m.M33 * scale, m.M34 * scale,
-            m.M41 * scale, m.M42 * scale, m.M43 * scale, m.M44 * scale);
     }
 
     private static PointF64 IntersectSplitEdge(in PlaneVertex front, double dFront, in PlaneVertex back, double dBack)
@@ -1223,25 +1030,6 @@ internal sealed class PlaneSpace
     private static bool BoundsOverlap(RectF64 a, RectF64 b)
         => a.Left < b.Right && b.Left < a.Right && a.Top < b.Bottom && b.Top < a.Bottom;
 
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsValidTarget(RectF64 target)
-        => target.IsFinite && !target.IsEmpty && double.IsFinite(target.Right - target.Left) && double.IsFinite(target.Bottom - target.Top);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsAllFinite(double a, double b, double c, double d)
-        => double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(d);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double MaxAbs4(double a, double b, double c, double d)
-        => Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double InvPowerOfTwo(double value)
-    {
-        var exponent = Math.Clamp(Math.ILogB(value), -1022, 1022);
-        return BitConverter.Int64BitsToDouble((long)(1023 - exponent) << 52);
-    }
-
     private enum SplitResult : byte
     {
         Coplanar,
@@ -1254,8 +1042,6 @@ internal sealed class PlaneSpace
     private readonly record struct InputPlane(int Id, int Order, RectF64 Bounds, Matrix4x4F64 Transform, bool IsBackHidden);
 
     private readonly record struct ClippedPlane(int Id, int Order, double A, double B, double C, double CErrorScale, bool IsBackFacing);
-
-    private readonly record struct LocalVertex(double U, double V, double EdgeA, double EdgeB, double EdgeC);
 
     private readonly record struct Polygon(int PlaneIndex, int VertexStart, int VertexCount, RectF64 Bounds);
 

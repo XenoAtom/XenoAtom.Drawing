@@ -104,6 +104,12 @@ internal sealed class PictureLayers
     public UnsafeList<PictureCommand> Commands = new();
     public UnsafeList<PictureClip> Clips = new();
 
+    /// <summary>The planes recorded in this picture, allocated lazily on the first plane so 2D pictures pay nothing.</summary>
+    public PicturePlanes? Planes { get; private set; }
+
+    /// <summary>Gets the number of recorded planes.</summary>
+    public int PlanesCount => Planes?.Count ?? 0;
+
     /// <summary>
     /// The paths that a recorder has copied, or null in a finished picture, where they are objects. They are here and not in the content, because each picture
     /// in another one pays for what is there.
@@ -123,9 +129,18 @@ internal sealed class PictureLayers
         return Layers.Count - 1;
     }
 
-    /// <summary>Removes the last layers.</summary>
-    /// <param name="count">How many stay.</param>
-    public void RemoveFrom(int count)
+    /// <summary>Adds a plane referencing an inner layer.</summary>
+    /// <returns>Its index in <see cref="Planes"/>.</returns>
+    public int AddPlane(int layerIndex, in Matrix4x4F64 transform, in PlaneOptions options)
+    {
+        Planes ??= new();
+        return Planes.Add(layerIndex, transform, options);
+    }
+
+    /// <summary>Removes the last layers and planes.</summary>
+    /// <param name="count">How many layers stay.</param>
+    /// <param name="planesCount">How many planes stay.</param>
+    public void RemoveFrom(int count, int planesCount = 0)
     {
         if (count < Layers.Count)
         {
@@ -133,14 +148,20 @@ internal sealed class PictureLayers
             Clips.UnsafeSetCount(Layers[count].FirstClip);
             Layers.UnsafeSetCount(count);
         }
+        Planes?.RemoveFrom(planesCount);
     }
 
-    /// <summary>Adds all layers, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
+    /// <summary>Adds all layers, all planes, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
     public void Append(PictureLayers other)
     {
         Append(ref Layers, other.Layers.AsSpan());
         Append(ref Commands, other.Commands.AsSpan());
         Append(ref Clips, other.Clips.AsSpan());
+        if (other.Planes is { Count: > 0 } planes)
+        {
+            Planes ??= new();
+            Planes.Append(planes);
+        }
         if (other.Paths is { } paths)
         {
             Paths!.Append(paths);
@@ -152,7 +173,13 @@ internal sealed class PictureLayers
     }
 
     /// <summary>Creates the ones of a finished picture, which never change.</summary>
-    public PictureLayers Copy() => new() { Layers = new(Layers.ToArray()), Commands = new(Commands.ToArray()), Clips = new(Clips.ToArray()) };
+    public PictureLayers Copy() => new()
+    {
+        Layers = new(Layers.ToArray()),
+        Commands = new(Commands.ToArray()),
+        Clips = new(Clips.ToArray()),
+        Planes = Planes is { Count: > 0 } planes ? planes.Copy() : null,
+    };
 
     /// <summary>Adds values to a list.</summary>
     public static void Append<T>(ref UnsafeList<T> list, ReadOnlySpan<T> values)

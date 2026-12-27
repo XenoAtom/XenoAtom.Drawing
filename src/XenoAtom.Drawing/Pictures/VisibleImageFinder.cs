@@ -28,9 +28,16 @@ internal static class VisibleImageFinder
     /// <param name="visitsLeft">How many commands it may still look at, which begins with <see cref="MaxVisits"/>.</param>
     /// <returns><c>false</c> if this takes too long, or if the thread has too little stack. Then the visitor did not get all of them.</returns>
     public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft)
-        => TryFind(content, matrix, visible, visitor, findsAll, 0, ref visitsLeft);
+        => TryFind(content, matrix, visible, visible, visitor, findsAll, 0, ref visitsLeft);
 
-    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    /// <summary>
+    /// Gives the images to a visitor, using <paramref name="target"/> (the unclipped target bounds) to plan plane pages identically to the renderers
+    /// while still culling against <paramref name="visible"/>.
+    /// </summary>
+    public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft)
+        => TryFind(content, matrix, visible, target, visitor, findsAll, 0, ref visitsLeft);
+
+    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
     {
         if (!(findsAll ? content.HasImages : content.HasLiveImages) || visible.IsEmpty)
         {
@@ -46,13 +53,28 @@ internal static class VisibleImageFinder
             {
                 return false;
             }
-            if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer)
+            if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane)
             {
                 var transform = content.GetTransform(command.Transform) * matrix;
                 var inner = content.GetVisible(command, matrix, visible);
-                var isComplete = command.Kind == PictureCommandKind.Picture
-                    ? TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, findsAll, depth + 1, ref visitsLeft)
-                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content, content.GetLayer(command), transform, inner), visitor, findsAll, depth + 1, ref visitsLeft);
+                bool isComplete;
+                if (command.Kind == PictureCommandKind.Picture)
+                {
+                    isComplete = TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
+                }
+                else if (command.Kind == PictureCommandKind.Layer)
+                {
+                    ref readonly var layer = ref content.GetLayer(command);
+                    SizeF64 reach = content.GetReach(layer, transform);
+                    var innerTarget = reach != default && target.IsFinite
+                        ? new RectF64(target.Left - reach.Width, target.Top - reach.Height, target.Right + reach.Width, target.Bottom + reach.Height)
+                        : target;
+                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
+                }
+                else
+                {
+                    isComplete = TryFindInPlane(content, command, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
+                }
                 if (!isComplete)
                 {
                     return false;
@@ -65,6 +87,38 @@ internal static class VisibleImageFinder
             }
         }
         return true;
+    }
+
+    // Images inside a plane are drawn into the plane's page, which is planned against the unclipped target (plus enclosing layer reach),
+    // matching both renderers. Once the plane itself is visible, its full page is searched so backdrops inside it never miss a PictureImage.
+    private static bool TryFindInPlane(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    {
+        if (visible.IsEmpty || target.IsEmpty)
+        {
+            return true;
+        }
+        ref readonly var plane = ref content.GetPlane(command);
+        ref readonly var layer = ref content.GetPlaneLayer(plane);
+        var finiteTarget = RectF64.Intersect(target, new RectF64(-1e9, -1e9, 1e9, 1e9));
+        var combined = plane.Transform * (Matrix4x4F64)transform;
+        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
+        {
+            return plane.Options.IsBackHidden && isBackFacing
+                ? true
+                : TryFind(content.GetContent(layer), flat2D, visible, target, visitor, findsAll, depth, ref visitsLeft);
+        }
+        Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, combined, plane.Options, finiteTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out var vertCount, out var pagePlan))
+        {
+            return true;
+        }
+        var polyBounds = PlaneMath.ComputePolygonBounds(targetVerts[..vertCount]);
+        if (RectF64.Intersect(polyBounds, visible).IsEmpty)
+        {
+            return true;
+        }
+        var pageRect = new RectF64(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
+        return TryFind(content.GetContent(layer), pagePlan.ContentToPage, pageRect, pageRect, visitor, findsAll, depth, ref visitsLeft);
     }
 
     // The filter of a layer brings the colors of what is beside the visible pixels into them.

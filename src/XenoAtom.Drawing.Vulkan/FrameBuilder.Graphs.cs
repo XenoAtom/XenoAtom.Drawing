@@ -134,7 +134,7 @@ internal sealed partial class FrameBuilder
             {
                 return;
             }
-            AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, plan.ContentMatrix, plan.ContentView);
+            AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, plan.ContentMatrix, plan.ContentView, plan.UnscaledTurn);
             var hasContent = Layers.HasDraws(Draws.Count);
             _passes[firstPass].Result = Layers.EndResult(Draws.Count);
             isEmpty = !hasContent && !plan.TryLeaveOutContent(graph, _maxLength); // A step can still make a color itself

@@ -21,7 +21,7 @@ internal static class CellFrameExtensions
     {
         var shared = new CellShared(limits);
         var all = options.Visible;
-        shared.Begin(content, all, default);
+        shared.Begin(content, all, all, default);
         var renderer = new CellRenderer(limits, shared);
         var isBuilt = renderer.TryBuild(content, options, all);
         if (isBuilt)

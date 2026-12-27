@@ -88,6 +88,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// </remarks>
     public long RecordedBytes => Unsafe.SizeOf<PictureCommand>() * (_commands.Count + (long)_layers.Commands.Count)
         + Unsafe.SizeOf<PictureClip>() * (_clips.Count + (long)_layers.Clips.Count) + (long)Unsafe.SizeOf<PictureLayer>() * _layers.Layers.Count
+        + (long)Unsafe.SizeOf<PicturePlane>() * _layers.PlanesCount + (long)Unsafe.SizeOf<OpenPlane>() * _openPlanes.Count
         + (long)Unsafe.SizeOf<OpenLayer>() * _openLayers.Count + (long)sizeof(double) * _numbers.Count + (long)Unsafe.SizeOf<Matrix3x2F64>() * _transforms.Count
         + (long)Unsafe.SizeOf<Stroke>() * _strokes.Count + (long)IntPtr.Size * _objects.Count + CopiedPaths.RecordedBytes + CopiedRuns.RecordedBytes;
 
@@ -615,6 +616,7 @@ public sealed partial class PictureRecorder : ITextTarget
         _source = -1;
         _layers.RemoveFrom(0);
         _openLayers.Clear();
+        _openPlanes.Clear();
         (_layer, _lastLayer, _firstClip) = (0, 0, 0);
         _ended?.Clear();
         _recording++;

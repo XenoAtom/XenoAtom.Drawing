@@ -30,6 +30,9 @@ internal enum BlendWay
 
     /// <summary>The same for the program of a <see cref="FilterPass"/>, which can read two pages.</summary>
     FilterProgram,
+
+    /// <summary>The GPU, with the dedicated perspective plane shader reading a mipmapped plane page.</summary>
+    Plane,
 }
 
 /// <summary>

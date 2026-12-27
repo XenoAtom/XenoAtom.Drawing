@@ -158,6 +158,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _targets = _objects.Add(new WorkingTargets(device));
             _layerTargets = _objects.Add(new LayerTargets(device));
             _pictureTargets = _objects.Add(new LayerTargets(device));
+            _planeTargets = _objects.Add(new PlaneTargets(device));
             _pictureCommands = _objects.Add(device.CreateCommandBuffer());
             _seamlessLayout = CreateLayout(s_seamlessResources);
             _layout = CreateLayout(s_resources);
@@ -336,6 +337,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _targets.Clear();
         _layerTargets.Clear();
         TrimPictures();
+        TrimPlanes();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
         _imageStore.Trim();
@@ -459,16 +461,28 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _targets.BeginFrame(extent);
         _pictureTargets.BeginFrame(extent);
+        _planeTargets.BeginFrame(extent);
+        _preparedPlanes.Clear();
+        _nextPlaneTargetId = 0;
         _images.BeginFrame();
         PictureDraws = 0;
+        PlaneDraws = 0;
         if (content.HasLiveImages)
         {
-            DrawPictures(commands, framebuffer, content, areaToDraw, options);
+            DrawPictures(commands, framebuffer, content, view, areaToDraw, options);
+        }
+        var planeTargetId = 0;
+        var maxLayerPixels = -1L;
+        if ((content.Effects & PictureEffects.HasPlanes) != 0)
+        {
+            var pixelsLeft = LayerPlan.GetMaxPixels(view.Size);
+            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, ref pixelsLeft);
+            maxLayerPixels = pixelsLeft;
         }
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
-        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer), content, options, area, areaToDraw);
+        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw);
         _hasFailed = false;
         return result;
     }
@@ -476,7 +490,21 @@ public sealed partial class VulkanRenderer : IDisposable
     // Draws a frame, or a picture that it shows as an image.
     private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
-        var (framebuffer, workingTarget, view, plan, extent, _) = frameTarget;
+        try
+        {
+            return DrawFrameCore(commands, frameTarget, content, options, area, areaToDraw);
+        }
+        finally
+        {
+            _frame.PreparedPlanes = null;
+            _frame.PlaneTargetId = 0;
+            _frame.MaxLayerPixels = -1;
+        }
+    }
+
+    private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
+    {
+        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
         _layerTargets.BeginFrame(extent);
@@ -487,6 +515,9 @@ public sealed partial class VulkanRenderer : IDisposable
             _frame = CreateFrame();
         }
         _frame.Slots = _frameSlots;
+        _frame.PreparedPlanes = planeTargetId != 0 && (_preparedPlanes.Count > 0 || _preparedPlanes.OmittedBy != RenderLimitKinds.None) ? _preparedPlanes : null;
+        _frame.PlaneTargetId = planeTargetId;
+        _frame.MaxLayerPixels = maxLayerPixels;
         _frame.BeginFrame(extent);
 
         var output = workingTarget?.Framebuffer.OutputDescription ?? target;
@@ -1276,7 +1307,15 @@ public sealed partial class VulkanRenderer : IDisposable
 
     // Where a frame is drawn: into the framebuffer, or first into a target of the renderer. Both can have more pixels than the view. The last one is what
     // the caller of the renderer has, also for a picture that is drawn before the frame.
-    private readonly record struct FrameTarget(Framebuffer Framebuffer, WorkingTarget? WorkingTarget, Rect32 View, TargetPlan Plan, FrameExtent Extent, Framebuffer TargetOfCaller);
+    private readonly record struct FrameTarget(
+        Framebuffer Framebuffer,
+        WorkingTarget? WorkingTarget,
+        Rect32 View,
+        TargetPlan Plan,
+        FrameExtent Extent,
+        Framebuffer TargetOfCaller,
+        int PlaneTargetId = 0,
+        long MaxLayerPixels = -1);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable

@@ -104,6 +104,10 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
         return _paints.Count - 1;
     }
 
+    /// <summary>Adds a perspective plane paint.</summary>
+    /// <returns>Its index.</returns>
+    public int Add(in GpuPlanePaint plane) => Add(Unsafe.BitCast<GpuPlanePaint, GpuPaint>(plane));
+
     /// <summary>Adds the shadow of a rounded rectangle.</summary>
     /// <param name="kind">Whether it is an inner one.</param>
     /// <param name="toPaint">Moves pixels to standard deviations from the middle of the rectangle. It is small.</param>

@@ -101,9 +101,9 @@ public sealed class ImageSlotTests
         static int CountItems(Picture picture)
         {
             var shared = new CellShared(CellLimits.Default);
-            shared.Begin(picture.Content, new Rect32(Point32.Zero, s_size), default);
-            var frame = new CellFrame(CellLimits.Default, shared);
             var view = new Rect32(Point32.Zero, s_size);
+            shared.Begin(picture.Content, view, view, default);
+            var frame = new CellFrame(CellLimits.Default, shared);
             Assert.IsTrue(frame.TryBuildCells(picture.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false));
             return frame.Items.Count;
         }

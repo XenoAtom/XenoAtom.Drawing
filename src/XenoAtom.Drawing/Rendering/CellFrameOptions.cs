@@ -27,6 +27,9 @@ internal struct CellFrameOptions
     /// <summary>All pixels that are drawn, before, now or after this. The upper left corner is one of a cell.</summary>
     public Rect32 Visible;
 
+    /// <summary>The full unclipped target rectangle for plane page planning (empty falls back to <see cref="Visible"/>).</summary>
+    public RectF64 PlaneTarget;
+
     /// <summary>The pixels that a <see cref="Backdrop"/> can read. Beyond them, the ones at the edge are repeated.</summary>
     public Rect32 Cut;
 
@@ -81,7 +84,7 @@ internal struct CellFrameOptions
         var maxPixels = Math.Max(2L * visible.Width * visible.Height, MinPixelsOfBlur);
         return new()
         {
-            Matrix = matrix, Visible = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Text = text,
+            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
             Blurs = maxPixels <= MaxPixelsOfBlur
                 ? new(visible.Size, maxPixels, int.MaxValue / 2)

@@ -385,6 +385,7 @@ internal sealed partial class CellFrame
         GlyphPlaces.Clear();
         Filters.Clear();
         ClearBlurs();
+        ClearPlanes();
         _batch.Clear();
         _images.Clear();
         Glyphs.BeginFrame();
@@ -500,6 +501,10 @@ internal sealed partial class CellFrame
             else if (command.Kind == PictureCommandKind.Layer)
             {
                 AddLayer(content, command, transform, clip);
+            }
+            else if (command.Kind == PictureCommandKind.Plane)
+            {
+                AddPlane(content, command, transform, clip);
             }
             else if (command.Kind == PictureCommandKind.Backdrop)
             {
