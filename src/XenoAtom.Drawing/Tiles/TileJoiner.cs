@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -71,7 +72,7 @@ internal sealed class TileJoiner
     public void Join(FillRule fillRule, TileList result)
     {
         var first = result.Spans.Count;
-        MemoryExtensions.Sort(_spans.AsSpan());
+        _spans.AsSpan().SortNumbers();
         foreach (var key in _spans.AsSpan())
         {
             var span = _parts.Spans[(int)(uint)key];
@@ -89,7 +90,7 @@ internal sealed class TileJoiner
 
         var spans = result.Spans.AsSpan()[first..];
         var tiles = _tiles.AsSpan();
-        MemoryExtensions.Sort(tiles);
+        tiles.SortNumbers();
         int end;
         for (var i = 0; i < tiles.Length; i = end)
         {

@@ -476,11 +476,12 @@ public sealed class ReuseTests
         var wave = new PathBuilder();
         var commands = target.Commands;
 
-        // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
-        // depends on the thread pool. It does everything while the pool is busy, so its lists are never larger than after that.
+        // After some frames, the lists have their sizes, also when all tiles are new in each frame. The one with all edges is the last: it grows until the old
+        // ones are worth to leave out, after more than 300 frames. How much of the work this thread does depends on the thread pool. It does everything while
+        // the pool is busy, so its lists are never larger than after that.
         using (new BusyThreadPool())
         {
-            DrawFrames(200);
+            DrawFrames(400);
         }
         DrawFrames(100);
         Assert.AreEqual(0, DrawFrames(100));
@@ -525,6 +526,15 @@ public sealed class ReuseTests
                 {
                     recorder.FillRect(new(0, 0, 100, 100), Colors.Blue);
                     recorder.Fill(s_paths[1], Colors.Teal, matrix);
+                }
+                using (recorder.Clip([new(s_paths[0]) { Transform = matrix }, new(s_paths[1]), new(wave)]))
+                {
+                    recorder.FillRect(new(0, 0, 100, 100), Colors.Blue);
+                }
+                using (recorder.SharpEdges())
+                {
+                    recorder.Fill(s_paths[2], Colors.Teal, matrix);
+                    recorder.Stroke(wave, new Stroke(2), Colors.Black, matrix);
                 }
                 using (recorder.Layer(0.5f))
                 {
