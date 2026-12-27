@@ -280,8 +280,15 @@ internal sealed partial class CellFrame
             if (!backdrop.Pixels.IsEmpty)
             {
                 var (most, last) = TryFindSource(backdrop, content, out var source) ? CountPictures(backdrop.HasGraph, source) : default;
+                var count = (long)backdrop.Pixels.Width * backdrop.Pixels.Height;
+                if (backdrop.WaitingLayer >= 0)
+                {
+                    // The layer is drawn beside it, and then only the picture of the layer stays. It has these pixels, and maybe more.
+                    var layer = LightSurfaces.GetCount(backdrop.Pixels);
+                    (most, last, count) = (Math.Max(most, last + layer), layer, count + layer);
+                }
                 missing = Math.Max(most - backdrop.MaxUsedPixels, last + missing); // The next ones need theirs beside the last picture of this one
-                changed += (long)backdrop.Pixels.Width * backdrop.Pixels.Height;
+                changed += count;
                 view = source.IsEmpty ? view : Rect32.Union(view, GetCells(source, _options.Visible));
             }
             backdrop.Pixels = isKept ? backdrop.Pixels : pixels;
@@ -421,7 +428,7 @@ internal sealed partial class CellFrame
         var hasRoom = _shared.Surfaces.UsedPixels + _pixelsOfBackdrops + most <= backdrop.MaxUsedPixels;
         LacksMemory |= !hasRoom;
         _pixelsOfBackdrops += hasRoom && backdrop.WaitingLayer < 0 ? last : 0;
-        _rowItemCount += CountRows(backdrop.Source);
+        (_rowItemCount, _sureItems) = (_rowItemCount + CountRows(backdrop.Source), 0);
         Backdrops.Add(backdrop);
         Blurs.Add(default);
         return filter with { Blur = Blurs.Count };
