@@ -112,7 +112,7 @@ internal sealed class TestPainter : IDisposable
 
     private void Render(CommandBuffer commands, PictureRecorder recorder, in RenderOptions options)
         => Result = IsOpaque
-            ? _renderer!.Render(commands, _target!.Framebuffer, recorder.Content, options, slots: null, isOpaque: true)
+            ? _renderer!.Render(commands, _target!.Framebuffer, recorder.Content, options, slots: null, surface: new SurfaceOptions { IsOpaque = true, BlendSpace = options.BlendSpace })
             : _renderer!.Render(commands, _target!.Framebuffer, recorder, options);
 
     private void Render(PictureRecorder recorder, RenderOptions options)

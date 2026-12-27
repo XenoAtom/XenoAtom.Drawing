@@ -11,21 +11,21 @@ public sealed partial class DrawingSurface
 {
     /// <summary>Replaces pixels without blending. The first row is at the top and the rows follow one another without gaps.</summary>
     /// <param name="area">A nonempty rectangle inside the surface.</param>
-    /// <param name="pixels">The new pixels. An opaque surface ignores their alpha.</param>
+    /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <param name="format">The order of the bytes, <see cref="BitmapFormat.Rgba8Srgb"/> or <see cref="BitmapFormat.Bgra8Srgb"/>.</param>
-    /// <param name="alpha">How to read the alpha, <see cref="BitmapAlpha.Straight"/> or <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="alpha">How to read the alpha, <see cref="BitmapAlpha.Straight"/>, <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.PremultipliedEncoded"/>.</param>
     /// <exception cref="ArgumentException">There are too few bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The rectangle is empty, outside the surface or too large for one byte array, or a value does not exist.</exception>
-    /// <exception cref="NotSupportedException">The format or alpha is not supported for writing.</exception>
+    /// <exception cref="NotSupportedException">The format is not RGBA or BGRA in sRGB bytes, or the alpha is not straight, opaque or <see cref="BitmapAlpha.PremultipliedEncoded"/>.</exception>
     /// <exception cref="ObjectDisposedException">The surface or its renderer is disposed.</exception>
     public void Write(Rect32 area, ReadOnlySpan<byte> pixels, BitmapFormat format, BitmapAlpha alpha)
         => _view.Write(area, pixels, null, format, alpha);
 
     /// <summary>Replaces pixels without blending, with a given distance between rows.</summary>
     /// <param name="area">A nonempty rectangle inside the surface.</param>
-    /// <param name="pixels">The new pixels. An opaque surface ignores their alpha.</param>
+    /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <param name="format">The order of the bytes, <see cref="BitmapFormat.Rgba8Srgb"/> or <see cref="BitmapFormat.Bgra8Srgb"/>.</param>
-    /// <param name="alpha">How to read the alpha, <see cref="BitmapAlpha.Straight"/> or <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="alpha">How to read the alpha, <see cref="BitmapAlpha.Straight"/>, <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.PremultipliedEncoded"/>.</param>
     /// <param name="stride">The distance in bytes from the start of one row to the start of the next.</param>
     /// <inheritdoc cref="Write(Rect32, ReadOnlySpan{byte}, BitmapFormat, BitmapAlpha)" path="/exception"/>
     /// <exception cref="ArgumentOutOfRangeException">The stride is shorter than one row.</exception>
@@ -35,10 +35,10 @@ public sealed partial class DrawingSurface
     /// <summary>Starts a copy of the current pixels of a rectangle. On a GPU it returns without waiting for the copy.</summary>
     /// <param name="area">A nonempty rectangle inside the surface.</param>
     /// <param name="format">The order of the bytes, <see cref="BitmapFormat.Rgba8Srgb"/> or <see cref="BitmapFormat.Bgra8Srgb"/>.</param>
-    /// <param name="alpha">The alpha to return, <see cref="BitmapAlpha.Straight"/> or <see cref="BitmapAlpha.Opaque"/>.</param>
+    /// <param name="alpha">The alpha to return, <see cref="BitmapAlpha.Straight"/>, <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.PremultipliedEncoded"/>.</param>
     /// <returns>The read. Dispose it when the pixels are no longer needed.</returns>
     /// <exception cref="ArgumentOutOfRangeException">The rectangle is empty, outside the surface or too large for one byte array, or a value does not exist.</exception>
-    /// <exception cref="NotSupportedException">The format or alpha is not supported for reading.</exception>
+    /// <exception cref="NotSupportedException">The format is not RGBA or BGRA in sRGB bytes, or the alpha is not straight, opaque or <see cref="BitmapAlpha.PremultipliedEncoded"/>.</exception>
     /// <exception cref="ObjectDisposedException">The surface or its renderer is disposed.</exception>
     public SurfaceRead BeginRead(Rect32 area, BitmapFormat format, BitmapAlpha alpha) => _view.BeginRead(area, format, alpha);
 }
@@ -53,7 +53,7 @@ internal abstract partial class SurfaceView
     public void Write(Rect32 area, ReadOnlySpan<byte> pixels, int? stride, BitmapFormat format, BitmapAlpha alpha)
     {
         var previous = Current;
-        var transfer = SurfaceTransfer.Create(Size, area, format, alpha, IsOpaque);
+        var transfer = SurfaceTransfer.Create(Size, area, format, alpha, Storage);
         var step = stride ?? transfer.RowLength;
         BitmapMemory.CheckSource(pixels, step, area.Size, transfer.RowLength, nameof(pixels));
         var target = previous.CanWrite ? previous : GetSpare();
@@ -75,7 +75,7 @@ internal abstract partial class SurfaceView
     public SurfaceRead BeginRead(Rect32 area, BitmapFormat format, BitmapAlpha alpha)
     {
         var current = Current;
-        var transfer = SurfaceTransfer.Create(Size, area, format, alpha, IsOpaque);
+        var transfer = SurfaceTransfer.Create(Size, area, format, alpha, Storage);
         foreach (var buffer in _reads.AsSpan())
         {
             if (buffer.TryBegin(current, area, transfer, out var read))
@@ -101,7 +101,7 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
 {
     public int RowLength => Size.Width * 4;
 
-    public static SurfaceTransfer Create(Size32 size, Rect32 area, BitmapFormat format, BitmapAlpha alpha, bool isOpaque)
+    public static SurfaceTransfer Create(Size32 size, Rect32 area, BitmapFormat format, BitmapAlpha alpha, BitmapAlpha storage)
     {
         if (!new Rect32(Point32.Zero, size).Contains(area) || (long)area.Width * area.Height > Array.MaxLength / 4)
         {
@@ -115,7 +115,7 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
             }
             throw new NotSupportedException($"The surface cannot transfer {format}.");
         }
-        if (alpha is not (BitmapAlpha.Straight or BitmapAlpha.Opaque))
+        if (alpha is not (BitmapAlpha.Straight or BitmapAlpha.Opaque or BitmapAlpha.PremultipliedEncoded))
         {
             if (!Enum.IsDefined(alpha))
             {
@@ -123,7 +123,7 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
             }
             throw new NotSupportedException($"The surface cannot transfer {alpha}.");
         }
-        return new(area.Size, format, alpha, isOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear);
+        return new(area.Size, format, alpha, storage);
     }
 
     public void Read(ReadOnlySpan<byte> source, int stride, Span<byte> pixels, int step)
@@ -150,6 +150,19 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
                     PixelKernels.SwapRedBlue(row, result);
                 }
                 PixelKernels.FillAlpha(result, to);
+                continue;
+            }
+            if (input != BitmapAlpha.PremultipliedLinear && output != BitmapAlpha.PremultipliedLinear)
+            {
+                PixelKernels.ConvertProducts(row, result, input, output);
+                if (from != to)
+                {
+                    PixelKernels.SwapRedBlue(result, result);
+                }
+                if (output == BitmapAlpha.Opaque)
+                {
+                    PixelKernels.FillAlpha(result, to);
+                }
                 continue;
             }
             for (var x = 0; x < Size.Width; x += colors.Length)
