@@ -133,6 +133,8 @@ internal sealed class SharpTileBuilder : ILineSink
             var row = (int)(crossings[i] >> 32);
             if (row / TileSize != tileRow)
             {
+                // A single pair of crossings can fill the whole width.
+                cancellation?.Check();
                 AddTiles(tileRow, result);
                 tileRow = row / TileSize;
             }
@@ -140,6 +142,10 @@ internal sealed class SharpTileBuilder : ILineSink
             var (winding, start) = (0, 0);
             for (; i < crossings.Length && (int)(crossings[i] >> 32) == row; i++)
             {
+                if ((i & (FrameCancellation.Interval - 1)) == FrameCancellation.Interval - 1)
+                {
+                    cancellation?.Check();
+                }
                 var column = (int)((uint)crossings[i] >> 1);
                 var wasInside = (winding & insideMask) != 0;
                 winding += (crossings[i] & 1) != 0 ? 1 : -1;

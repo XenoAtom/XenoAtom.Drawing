@@ -56,7 +56,7 @@ internal sealed class OutputPlan
     /// Resolves and validates <see cref="RenderOptions.Output"/> for a <see cref="BitmapFormat"/>.
     /// Returns <c>null</c> when the target's default path produces the same pixels.
     /// </summary>
-    public static OutputPlan? Resolve(BitmapFormat format, in RenderOptions options, ref OutputPlan? cache)
+    public static OutputPlan? Resolve(BitmapFormat format, in RenderOptions options, ref OutputPlan? cache, CancellationToken cancellationToken)
     {
         var output = options.Output;
         if (output.IsDefault)
@@ -96,6 +96,8 @@ internal sealed class OutputPlan
             return null;
         }
 
+        // An already cancelled frame validates its arguments but leaves even the cached plan alone.
+        cancellationToken.ThrowIfCancellationRequested();
         var plan = cache ??= new OutputPlan();
         plan.Primaries = primaries;
         plan.Curve = curve;

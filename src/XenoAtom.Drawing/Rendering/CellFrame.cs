@@ -835,15 +835,26 @@ internal sealed partial class CellFrame
     {
         _openLayers.Clear();
         var backdropCount = 0;
-        var interval = Cells.Height <= 16 ? FrameCancellation.Interval : Math.Max(65536 / Cells.Height, 1);
-        var remaining = interval;
-        for (var i = 0; i < Items.Count; i++)
+        var count = Items.Count;
+        var interval = Cancellation is null ? count : FrameCancellation.BatchSize(_rows.Count);
+        for (var start = 0; start < count; start += interval)
         {
-            if (--remaining == 0)
+            if (start != 0)
             {
                 Cancellation?.Check();
-                remaining = interval;
             }
+            if (!TryAddRows(start, Math.Min(start + interval, count), ref backdropCount, isLimited))
+            {
+                return isLimited;
+            }
+        }
+        return true;
+    }
+
+    private bool TryAddRows(int start, int endItem, ref int backdropCount, bool isLimited)
+    {
+        for (var i = start; i < endItem; i++)
+        {
             ref readonly var item = ref Items.UnsafeGetRefAt(i);
             int row = (item.Pixels.Top >> TileShift) - _firstRow, end = GetEndCell(item.Pixels.Bottom) - _firstRow;
             if (item.Kind == CellItemKind.LayerEnd)
@@ -859,7 +870,7 @@ internal sealed partial class CellFrame
                     EndLayersInRows(i);
                     _itemLimits |= RenderLimitKinds.Shapes;
                 }
-                return isLimited;
+                return false;
             }
             if (item.Kind == CellItemKind.LayerStart)
             {

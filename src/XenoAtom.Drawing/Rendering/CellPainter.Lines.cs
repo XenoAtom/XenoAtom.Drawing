@@ -19,17 +19,13 @@ internal sealed partial class CellPainter
     // Draws an opaque cell in which all pixels of a row have the same color, or all pixels of a column: only horizontal sides go through it, or only
     // vertical ones. One column stands for all of them then, or one row. Most sides of a user interface are like this. The bytes are the ones that all
     // pixels would get. Returns false if the cell has something else, which nearly always is its first item.
-    private bool TryDrawLines(CellFrame frame, int column, int row, in CellTarget target, int first, Vector4 ground)
+    private bool TryDrawLines<TRow>(CellFrame frame, int column, int row, in CellTarget target, int first, Vector4 ground) where TRow : struct
     {
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var (hasRows, hasColumns) = (target.IsBitmap, target.IsBitmap);
-        var count = 0;
         for (var i = first; i >= 0 && (hasRows || hasColumns); i = _entries[i].Next)
         {
-            if ((++count & (FrameCancellation.Interval - 1)) == 0)
-            {
-                frame.Cancellation?.Check();
-            }
+            CheckEntry<TRow>(frame);
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             if (entry.IsCut || item.Paint != 0)
@@ -65,7 +61,7 @@ internal sealed partial class CellPainter
         {
             if (!HasSameRows(first, ground))
             {
-                DrawLines(frame, left, top, first, ground, new(0, 0, 0, TileSize - 1));
+                DrawLines<TRow>(frame, left, top, first, ground, new(0, 0, 0, TileSize - 1));
                 target.ConvertRows(_cell, _rows);
             }
             (_firstOfRows, _groundOfRows) = (first, ground);
@@ -73,23 +69,19 @@ internal sealed partial class CellPainter
         }
         else
         {
-            DrawLines(frame, left, top, first, ground, new(0, 0, TileSize - 1, 0));
+            DrawLines<TRow>(frame, left, top, first, ground, new(0, 0, TileSize - 1, 0));
             target.WriteColumns(_firstColumn + column, row, _cell);
         }
         return true;
     }
 
     // Draws the items into the pixels of a box.
-    private void DrawLines(CellFrame frame, int left, int top, int first, Vector4 ground, TileBox pixels)
+    private void DrawLines<TRow>(CellFrame frame, int left, int top, int first, Vector4 ground, TileBox pixels) where TRow : struct
     {
         TileBlendKernels.Fill(_cell, ground, pixels);
-        var count = 0;
         for (var i = first; i >= 0; i = _entries[i].Next)
         {
-            if ((++count & (FrameCancellation.Interval - 1)) == 0)
-            {
-                frame.Cancellation?.Check();
-            }
+            CheckEntry<TRow>(frame);
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             var box = GetBox(item.Pixels, left, top);

@@ -39,11 +39,10 @@ internal interface IPictureImagePixels
 /// <param name="limiter">What cuts the pictures of the images that have a limit in them. Who draws the steps clears it after the frame.</param>
 internal sealed class PictureImagePlan(WorkLimiter limiter) : IVisibleImageVisitor
 {
-    private readonly struct StepOrder(FrameCancellation? cancellation) : IComparerByRef<PictureImageStep>
+    private readonly struct StepOrder : IComparerByRef<PictureImageStep>
     {
         public bool LessThan(in PictureImageStep left, in PictureImageStep right)
         {
-            cancellation?.Check();
             return left.HasTexture != right.HasTexture ? !left.HasTexture : left.Level != right.Level ? left.Level < right.Level : left.Order < right.Order;
         }
     }
@@ -91,7 +90,8 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : IVisibleImageVisit
         }
         if (_steps.Count > 1)
         {
-            var order = new StepOrder(slots.Cancellation);
+            slots.Cancellation?.Check();
+            var order = new StepOrder();
             _steps.AsSpan().SortByRef(in order);
         }
     }

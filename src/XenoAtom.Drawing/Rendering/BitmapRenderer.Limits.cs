@@ -9,17 +9,20 @@ partial class BitmapRenderer
 {
     private FrameSlots? _slotsOfLimits; // If no history has read the slots
 
-    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(target);
+        options.CheckTarget();
+        var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan, cancellationToken);
+        using var scope = _shared.BeginCancellation(cancellationToken);
         if ((content.Effects & PictureEffects.HasLimits) == 0)
         {
-            return RenderAll(target, content, options, slots);
+            return RenderAll(target, content, options, slots, output);
         }
         try
         {
             slots ??= _slotsOfLimits ??= new();
-            return RenderAll(target, _shared.Limiter.Limit(content, options.Transform, target.Size, slots), options, slots);
+            return RenderAll(target, _shared.Limiter.Limit(content, options.Transform, target.Size, slots), options, slots, output);
         }
         finally
         {
@@ -27,16 +30,23 @@ partial class BitmapRenderer
         }
     }
 
-    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots, CancellationToken cancellationToken = default)
     {
+        if (target.Size.Width <= 0)
+        {
+            throw new ArgumentException("The target has no pixels.", nameof(target));
+        }
+        options.CheckTarget();
+        var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan, cancellationToken);
+        using var scope = _shared.BeginCancellation(cancellationToken);
         if ((content.Effects & PictureEffects.HasLimits) == 0)
         {
-            return RenderAll(target, content, options, slots);
+            return RenderAll(target, content, options, slots, output);
         }
         try
         {
             slots ??= _slotsOfLimits ??= new();
-            return RenderAll(target, _shared.Limiter.Limit(content, options.Transform, target.Size, slots), options, slots);
+            return RenderAll(target, _shared.Limiter.Limit(content, options.Transform, target.Size, slots), options, slots, output);
         }
         finally
         {

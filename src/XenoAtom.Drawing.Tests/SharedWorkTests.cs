@@ -59,6 +59,37 @@ public sealed class SharedWorkTests
     }
 
     [TestMethod]
+    public void CancellationDoesNotHideAWorkerFailure()
+    {
+        Check(new InvalidOperationException());
+        Check(new OperationCanceledException(new CancellationToken(canceled: true)));
+
+        static void Check<T>(T fault) where T : Exception
+        {
+            using var source = new CancellationTokenSource();
+            var shared = new CellShared(CellLimits.Default);
+            using var scope = shared.BeginCancellation(source.Token);
+            var checks = 0;
+            shared.OnCancellationCheck = () => checks++;
+            var work = new FailingWork(source, fault) { Cancellation = scope };
+            Assert.AreSame(fault, Assert.ThrowsExactly<T>(work.Run));
+            Assert.AreEqual(2, checks);
+        }
+    }
+
+    private sealed class FailingWork(CancellationTokenSource source, Exception fault) : SharedWork(0, 1)
+    {
+        public void Run() => DoAll(2, 0);
+
+        protected override void Work(int chunk, int worker)
+        {
+            // The first chunk fails. The check of the second sees cancellation.
+            source.Cancel();
+            throw fault;
+        }
+    }
+
+    [TestMethod]
     public void Exception_ComesToTheCaller()
     {
         var work = new Counter { BadChunk = 20 };

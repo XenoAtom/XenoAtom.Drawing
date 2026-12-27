@@ -120,15 +120,16 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
             }
             catch (Exception exception)
             {
-                // The thread that waits throws it.
-                _exception = exception;
-                if (exception is OperationCanceledException && Cancellation is not null)
+                if (exception is OperationCanceledException canceled && Cancellation?.IsCancellation(canceled) == true)
                 {
+                    // A fault from another worker wins, whichever came first.
+                    Interlocked.CompareExchange(ref _exception, exception, null);
                     // Count the untaken chunks with this one. The caller still waits for every chunk already claimed.
                     var skipped = Interlocked.Exchange(ref _waitingChunks, 0);
                     Interlocked.Add(ref _finishedChunks, 1 + Math.Max(0, skipped));
                     return;
                 }
+                Interlocked.Exchange(ref _exception, exception);
             }
             Interlocked.Increment(ref _finishedChunks);
         }

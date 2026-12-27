@@ -62,27 +62,25 @@ internal sealed partial class CellPainter
     private bool IsTop(int column) => _first.UnsafeGetRefAt(column) < 0 && _hiddenFrom.UnsafeGetRefAt(column) == Open;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void AddTopGlyph(int index, int column)
+    private void AddTopGlyph(int index, int column, bool continues)
     {
         _grounds.UnsafeGetRefAt(column) = TextGround.Unknown;
         _topEntries++;
-        if (_topGlyphs.Count > 0)
+        if (continues)
         {
-            ref var last = ref _topGlyphs.UnsafeGetRefAt(_topGlyphs.Count - 1);
-            if (last.Item == index && last.End == column)
-            {
-                last.End++;
-                return;
-            }
+            _topGlyphs.UnsafeGetRefAt(_topGlyphs.Count - 1).End++;
         }
-        _topGlyphs.Add(new(index, column));
+        else
+        {
+            _topGlyphs.Add(new(index, column));
+        }
     }
 
     // Gets the color below the glyphs of a cell, if it has one.
-    private bool TryGetGround(CellFrame frame, int column, in CellTarget target, out Vector4 color)
+    private bool TryGetGround<TRow>(CellFrame frame, int column, in CellTarget target, out Vector4 color) where TRow : struct
     {
         color = default;
-        var isOneColor = !HasLayers(column) && GetColor(frame, column, target, out color, out var isOpaque) < 0 && isOpaque;
+        var isOneColor = !HasLayers(column) && GetColor<TRow>(frame, column, target, out color, out var isOpaque) < 0 && isOpaque;
         color.W = 1;
         _grounds.UnsafeGetRefAt(column) = isOneColor ? TextGround.OneColor : TextGround.Pixels;
         _groundColors.UnsafeGetRefAt(column) = color;
@@ -93,19 +91,32 @@ internal sealed partial class CellPainter
     private void DrawTopGlyphs(CellFrame frame, int row, in CellTarget target)
     {
         _coveredRows.AsSpan().Clear();
-        for (var i = _topGlyphs.Count - 1; i >= 0; i--)
+        var glyphs = _topGlyphs.AsSpan();
+        while (glyphs.Length > FrameCancellation.Interval)
         {
-            var glyph = _topGlyphs[i];
+            DrawGlyphs(frame, row, target, glyphs[^FrameCancellation.Interval..]);
+            frame.Cancellation?.Check();
+            glyphs = glyphs[..^FrameCancellation.Interval];
+        }
+        DrawGlyphs(frame, row, target, glyphs);
+    }
+
+    // AddTopGlyph recorded each range inside this row. Its columns index both ground lists.
+    private void DrawGlyphs(CellFrame frame, int row, in CellTarget target, ReadOnlySpan<TopGlyph> glyphs)
+    {
+        for (var i = glyphs.Length - 1; i >= 0; i--)
+        {
+            ref readonly var glyph = ref glyphs[i];
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(glyph.Item);
             for (int first = glyph.First, end; first < glyph.End; first = end)
             {
                 end = first + 1;
-                if (_grounds[first] != TextGround.OneColor)
+                if (_grounds.UnsafeGetRefAt(first) != TextGround.OneColor)
                 {
                     continue;
                 }
-                var color = _groundColors[first];
-                while (end < glyph.End && _grounds[end] == TextGround.OneColor && _groundColors[end] == color)
+                var color = _groundColors.UnsafeGetRefAt(first);
+                while (end < glyph.End && _grounds.UnsafeGetRefAt(end) == TextGround.OneColor && _groundColors.UnsafeGetRefAt(end) == color)
                 {
                     end++;
                 }
@@ -115,7 +126,6 @@ internal sealed partial class CellPainter
                 }
             }
         }
-        DrawOtherTextCells(frame, row, target);
     }
 
     // Returns false if another glyph covers one of its pixels, or if its colors have no table yet.
@@ -137,7 +147,7 @@ internal sealed partial class CellPainter
     }
 
     // Draws the cells that need more than a look into a table, or whose glyphs are not over one color. The entries of these glyphs come after all others.
-    private void DrawOtherTextCells(CellFrame frame, int row, in CellTarget target)
+    private void DrawOtherTextCells<TRow>(CellFrame frame, int row, in CellTarget target) where TRow : struct
     {
         if (!_grounds.AsSpan().Contains(TextGround.Pixels))
         {
@@ -146,6 +156,7 @@ internal sealed partial class CellPainter
         _firstOfText.AsSpan().Fill(-1);
         foreach (ref readonly var glyph in _topGlyphs.AsSpan())
         {
+            CheckEntry<TRow>(frame);
             for (var column = glyph.First; column < glyph.End; column++)
             {
                 if (_grounds[column] == TextGround.Pixels)
@@ -164,10 +175,11 @@ internal sealed partial class CellPainter
             ref var next = ref _first.UnsafeGetRefAt(column);
             while (next >= 0)
             {
+                CheckEntry<TRow>(frame);
                 next = ref _entries.UnsafeGetRefAt(next).Next;
             }
             next = _firstOfText[column];
-            var isOneColor = HasLayers(column) ? DrawCellWithLayers(frame, column, row, target, out var color) : DrawCell(frame, column, row, target, out color);
+            var isOneColor = HasLayers(column) ? DrawCellWithLayers<TRow>(frame, column, row, target, out var color) : DrawCell<TRow>(frame, column, row, target, out color);
             if (isOneColor)
             {
                 target.Fill(_firstColumn + column, row, 1, color);

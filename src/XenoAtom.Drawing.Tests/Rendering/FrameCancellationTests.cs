@@ -1,3 +1,4 @@
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
@@ -16,6 +17,82 @@ public sealed class FrameCancellationTests
     private static readonly RenderOptions s_options = new() { Background = Colors.White, Area = s_area };
 
     [TestMethod]
+    public void LongSortChecksInBatchesAndPreservesTheOrder()
+    {
+        var shared = new CellShared(CellLimits.Default);
+        using var source = new CancellationTokenSource();
+        using var scope = shared.BeginCancellation(source.Token);
+        var random = new Random(19);
+        var values = Enumerable.Range(0, 150_000).Select(_ => (ulong)random.NextInt64()).ToArray();
+        var expected = (ulong[])values.Clone();
+        expected.AsSpan().SortNumbers();
+        var checks = 0;
+        shared.OnCancellationCheck = () => checks++;
+        values.AsSpan().SortNumbers(scope);
+        CollectionAssert.AreEqual(expected, values);
+        Assert.IsInRange(2, values.Length - 1, checks);
+
+        checks = 0;
+        shared.OnCancellationCheck = () =>
+        {
+            if (++checks == 2)
+            {
+                source.Cancel();
+            }
+        };
+        var error = Assert.ThrowsExactly<OperationCanceledException>(() => values.AsSpan().SortNumbers(scope));
+        Assert.AreEqual(source.Token, error.CancellationToken);
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    public void DenseTileCanStopInTheAreaAndSamplePasses(int stop)
+    {
+        var shared = new CellShared(CellLimits.Default);
+        using var source = new CancellationTokenSource();
+        using var scope = shared.BeginCancellation(source.Token);
+        var edges = new TileEdge[FrameCancellation.Interval + 1];
+        Array.Fill(edges, new TileEdge(0, 0, 16384, 16384));
+        shared.OnCancellationCheck = () =>
+        {
+            if (--stop == 0)
+            {
+                source.Cancel();
+            }
+        };
+        var error = Assert.ThrowsExactly<OperationCanceledException>(() =>
+            TileCoverage.Compute(edges, 0, FillRule.EvenOdd, TileFlags.MayOverlap, new byte[256], scope));
+        Assert.AreEqual(source.Token, error.CancellationToken);
+    }
+
+    [TestMethod]
+    public void StopBeforeOrderingPictureImages()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_area, Colors.Red);
+        var content = recorder.Finish();
+        recorder.Clear();
+        recorder.DrawImage(new PictureImage(content, s_area, s_size), s_area);
+        recorder.DrawImage(new PictureImage(content, s_area, s_size), s_area);
+        var shared = new CellShared(CellLimits.Default);
+        using var source = new CancellationTokenSource();
+        using var scope = shared.BeginCancellation(source.Token);
+        var slots = new FrameSlots { Cancellation = scope };
+        var plan = new PictureImagePlan(shared.Limiter);
+        shared.OnCancellationCheck = () =>
+        {
+            if (plan.Steps.Length == 2)
+            {
+                source.Cancel();
+            }
+        };
+        var error = Assert.ThrowsExactly<OperationCanceledException>(() =>
+            plan.Find(recorder.Content, Matrix3x2F64.Identity, s_area, s_area, slots, shared.Images));
+        Assert.AreEqual(source.Token, error.CancellationToken);
+    }
+
+    [TestMethod]
     public void AlreadyCancelledLeavesTheTargetAndHistoryAlone()
     {
         var bitmap = new WritableBitmap(s_size, Format, BitmapAlpha.Straight);
@@ -29,6 +106,14 @@ public sealed class FrameCancellationTests
         var history = new RedrawHistory();
         history.Update(picture, s_options);
         var options = s_options with { Area = history.GetArea(s_size, 1), History = history };
+        Assert.ThrowsExactly<ArgumentNullException>(() => renderer.Render(null!, picture, options, token));
+        Assert.ThrowsExactly<ArgumentNullException>(() => renderer.Render(bitmap, (Picture)null!, options, token));
+        Assert.ThrowsExactly<ArgumentNullException>(() => renderer.Render(Span(pixels), (PictureRecorder)null!, options, token));
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(default(BitmapSpan), recorder, options, token));
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(bitmap, recorder, new RenderOptions { Area = s_area }, token));
+        var incompatible = new RenderOptions { Output = new() { Curve = OutputCurve.Linear } };
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(bitmap, picture, incompatible, token));
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(Span(pixels), recorder, incompatible, token));
         Check(() => renderer.Render(bitmap, picture, options, token));
         Check(() => renderer.Render(bitmap, recorder, s_options, token));
         Check(() => renderer.Render(Span(pixels), picture, s_options, token));
@@ -155,6 +240,67 @@ public sealed class FrameCancellationTests
         }
         Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
         CollectionAssert.AreEqual(expected, pixels);
+    }
+
+    [TestMethod]
+    [DataRow(16, 512)]
+    [DataRow(512, 16)]
+    public void TallItemsAndLongRowsDrawTheSameAcrossBatches(int width, int height)
+    {
+        var size = new Size32(width, height);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 4200; i++)
+        {
+            var color = Color.FromSrgb((byte)i, (byte)(i >> 4), 80).WithAlpha(0.01);
+            recorder.FillRect(new(0, 0, width - i % 3, height - i % 5), color);
+        }
+        var target = new WritableBitmap(size, Format, BitmapAlpha.Straight);
+        var options = new RenderOptions { Background = Colors.White };
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        renderer.Render(target, recorder, options);
+        var expected = target.ToBitmap();
+        using var source = new CancellationTokenSource();
+        var checks = 0;
+        renderer.OnCancellationCheck = () => checks++;
+        renderer.Render(target, recorder, options, source.Token);
+        Assert.IsGreaterThan(height / 16 + 5, checks);
+        Assert.IsTrue(expected.Pixels.SequenceEqual(target.ToBitmap().Pixels));
+    }
+
+    [TestMethod]
+    [DataRow(1, 4096)]
+    [DataRow(15, 240)]
+    public void DenseCellsCanStopWhilePainting(int columns, int copies)
+    {
+        var all = new Rect32(0, 0, columns * 16, 16);
+        var path = ExpensivePictures.Find("long edges")!.Create(240, new(16, 16));
+        var recorder = new PictureRecorder();
+        for (var x = 0; x < columns; x++)
+        {
+            for (var i = 0; i < copies; i++)
+            {
+                recorder.Draw(path, Matrix3x2F64.CreateTranslation(x * 16, 0));
+            }
+        }
+        var shared = new CellShared(CellLimits.Default);
+        var renderer = new CellRenderer(CellLimits.Default, shared);
+        using var source = new CancellationTokenSource();
+        using var cancellation = shared.BeginCancellation(source.Token);
+        shared.Begin(recorder.Content, all, all, default);
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, all, BlendSpace.Linear, true, 8, default);
+        Assert.IsTrue(renderer.TryBuild(recorder.Content, options, all));
+        var checks = 0;
+        shared.OnCancellationCheck = () =>
+        {
+            if (++checks == 2) // The first one claims the row.
+            {
+                source.Cancel();
+            }
+        };
+        var pixels = new byte[all.Width * all.Height * 4];
+        var error = Assert.ThrowsExactly<OperationCanceledException>(() =>
+            renderer.DrawRows(new(new BitmapSpan(pixels, all.Size, all.Width * 4, Format, BitmapAlpha.Straight), all, BlendSpace.Linear, null)));
+        Assert.AreEqual(source.Token, error.CancellationToken);
     }
 
     [TestMethod]

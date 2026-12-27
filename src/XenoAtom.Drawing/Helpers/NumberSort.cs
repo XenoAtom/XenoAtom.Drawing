@@ -19,22 +19,30 @@ internal static class NumberSort
     }
 
     /// <summary>Sorts the crossings of a sharp edge or the parts of a clip, which can number in the millions.</summary>
-    public static void SortNumbers(this Span<ulong> numbers, FrameCancellation? cancellation)
+    public static unsafe void SortNumbers(this Span<ulong> numbers, FrameCancellation? cancellation)
     {
-        if (cancellation is null || numbers.Length < FrameCancellation.Interval)
+        // Sorting 100,000 crossings takes about 4 ms on an M4 Pro. Only larger sorts need a check inside.
+        if (cancellation is null || numbers.Length <= 1 << 17)
         {
+            cancellation?.Check();
             numbers.SortNumbers();
             return;
         }
-        var comparer = new CheckedComparer(cancellation);
+        // SortByRef is synchronous. Copies of its comparer share this count, local to the worker.
+        var comparisons = 0;
+        var comparer = new CheckedComparer(cancellation, &comparisons);
         numbers.SortByRef(in comparer);
     }
 
-    private readonly struct CheckedComparer(FrameCancellation cancellation) : IComparerByRef<ulong>
+    private readonly unsafe struct CheckedComparer(FrameCancellation cancellation, int* comparisons) : IComparerByRef<ulong>
     {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool LessThan(in ulong left, in ulong right)
         {
-            cancellation.Check();
+            if (((*comparisons)++ & (FrameCancellation.Interval - 1)) == 0)
+            {
+                cancellation.Check();
+            }
             return left < right;
         }
     }
