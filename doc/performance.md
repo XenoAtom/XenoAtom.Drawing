@@ -48,7 +48,7 @@ The first frame for a new format of the target creates the pipelines that it nee
 
 - a `Clip` with a path, and every `ClipOut`,
 - gradients that repeat, reflect or lie between two different circles,
-- images with tiles, in nine parts, with the `Cubic` filter or with floats.
+- images with tiles, in nine parts, with the `Cubic` filter, with floats, or with `BitmapAlpha.PremultipliedEncoded` in a texture of yours.
 
 These too have draw calls of their own. Draw shapes of the same kind together where you can:
 

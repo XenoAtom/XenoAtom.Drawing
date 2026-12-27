@@ -75,7 +75,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         _alpha = alpha;
         _builder = builder;
         Height = storedSize.Height;
-        if (!HasNumbersOf(format, profile, layout) || !CanConvertDirectly(layout, format) || alpha == BitmapAlpha.PremultipliedLinear && layout.HasAlpha)
+        if (!HasNumbersOf(format, profile, layout) || !CanConvertDirectly(layout, format) || alpha is (BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded) && layout.HasAlpha)
         {
             _converter = new(layout, profile);
             _colors = new(_width);

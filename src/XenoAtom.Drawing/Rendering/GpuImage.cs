@@ -32,6 +32,15 @@ internal enum ImageColors : byte
 
     /// <summary>From 0 to 1, with the primaries of Display P3. They become the ones of sRGB after the filter, so a texture needs only 8 bits.</summary>
     DisplayP3 = 2,
+
+    /// <summary>
+    /// From 0 to 1, with the primaries of sRGB, and multiplied by the alpha after they were encoded: a texture of another program. Each pixel becomes linear
+    /// light before the filter. All bitmaps are converted when a renderer takes them.
+    /// </summary>
+    EncodedAlpha = 4,
+
+    /// <summary>The same in a texture whose format has sRGB. So the texture unit has decoded the numbers already, which does not fit.</summary>
+    DecodedAlpha = 12,
 }
 
 /// <summary>What a renderer keeps of an image.</summary>
@@ -115,14 +124,13 @@ internal struct GpuImage
     private const double MaxCopyScaleError = 1e-10;
     private const double MaxCopyMoveError = 1e-5;
 
-    // Where the ImageColors are in the flags. They have two bits.
     private const int ColorsShift = 28;
 
     /// <summary>
     /// The bit of <see cref="Flags"/> for a part of a large image, see <c>LargeImageDraw</c>. Its matrix leads to the pixels of <see cref="Level"/>, and
     /// <see cref="Place"/> and <see cref="Size"/> are the way from there to the pixels of the texture.
     /// </summary>
-    public const uint WindowFlag = 1u << 30;
+    public const uint WindowFlag = 1u << 15;
 
     /// <summary>From pixels to the ones of the largest level of the image: the two columns.</summary>
     public Vector4 Matrix;
@@ -131,8 +139,8 @@ internal struct GpuImage
     public Vector2 Offset;
 
     /// <summary>
-    /// The bits of <see cref="GpuPaint.Flags"/>, with the <see cref="ImageTile"/> of the columns in the place of the spread. Then the
-    /// <see cref="GpuImageFilter"/> (from bit 20 on), the one of the rows (24), and the <see cref="ImageColors"/> (28).
+    /// Bits 0–7 hold the paint kind, 8–11 the tile mode of the columns. Bits 12–13 are free, 14 is reserved for tint and 15 marks a window.
+    /// Bits 16–19 hold the target, 20–23 the filter, 24–27 the tile mode of the rows and 28–31 the <see cref="ImageColors"/>.
     /// </summary>
     public uint Flags;
 
@@ -165,10 +173,10 @@ internal struct GpuImage
 
     // GpuPaint.IsRare, for an image. It is common as a whole, without tiles, with a simple filter, and with colors that no target has to cut off.
     internal static bool IsRare(uint flags) => (ImageTile)((flags >> 8) & 0xF) != ImageTile.Clamp || (ImageTile)((flags >> 24) & 0xF) != ImageTile.Clamp
-        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || flags >> ColorsShift != 0;
+        || (GpuImageFilter)((flags >> 20) & 0xF) is not (GpuImageFilter.Linear or GpuImageFilter.Nearest) || (flags & (WindowFlag | (0xFu << ColorsShift))) != 0;
 
     /// <summary>Gets which numbers the pixels can have.</summary>
-    public static ImageColors GetColors(uint flags) => (ImageColors)((flags >> ColorsShift) & 3);
+    public static ImageColors GetColors(uint flags) => (ImageColors)(flags >> ColorsShift);
 
     /// <summary>Puts two numbers together: x in the lower 16 bits, and y in the upper ones.</summary>
     public static uint Pack(int x, int y) => (uint)x | (uint)y << 16;

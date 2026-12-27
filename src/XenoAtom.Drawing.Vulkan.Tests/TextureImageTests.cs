@@ -300,6 +300,109 @@ public sealed class TextureImageTests
     }
 
     [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void PixelsMultipliedAfterEncoding_AreThoseOfTheBitmap(PixelFormat format)
+    {
+        // A page with WebGL has such pixels, in a format without sRGB. The format changes nothing here. With each filter and tile, turned or not.
+        var random = new Random(5);
+        var bytes = TestImages.CreateRandom(random, new(20, 14), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var bitmap = bytes.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+        using var texture = CreateTexture(format, bitmap.Size, bitmap);
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var image = new TextureImage(texture, BitmapAlpha.PremultipliedEncoded);
+        foreach (var filter in Enum.GetValues<ImageFilter>())
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                var matrix = i % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(0.3, new(30, 20));
+                var options = new ImageOptions { Filter = filter, Opacity = i >= 4 ? 0.5 : 1 };
+                var (expected, pixels) = (Draw(bitmap), Draw(image));
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    var difference = Vector4.Abs(pixels[j] - expected[j]);
+                    Assert.IsLessThan(0.012f, Math.Max(Math.Max(difference.X, difference.Y), Math.Max(difference.Z, difference.W)), $"{filter}, {i}, pixel {j}: {pixels[j]} and not {expected[j]}");
+                }
+
+                Vector4[] Draw(ImageSource source)
+                {
+                    // Smaller copies come from the program for a texture, and from the renderer for a bitmap, so the image never gets smaller here.
+                    var recorder = new PictureRecorder();
+                    recorder.DrawImage(source, i < 2 ? new(3, 4, 23, 18) : new(3, 4, 55, 40), options, matrix);
+                    recorder.FillEllipse(new(20, 10, 60, 46), new ImagePattern(source) { Filter = filter, TileX = (ImageTile)(i % 4), TileY = ImageTile.Repeat, Transform = Matrix3x2F64.CreateScale(1.4) });
+                    return target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = i % 3 == 0 ? BlendSpace.EncodedSrgb : BlendSpace.Linear }));
+                }
+            }
+        }
+
+        // The formula, for one pixel: half transparent red of 200 has the number 100.
+        using var one = CreateTexture(format, new(1, 1), new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, [100, 0, 0, 128]));
+        var simple = new PictureRecorder();
+        simple.DrawImage(new TextureImage(one, BitmapAlpha.PremultipliedEncoded), s_all);
+        var color = target.Draw(commands => renderer.Render(commands, target.Framebuffer, simple, default))[0];
+        var exact = Color.FromSrgb(199, 0, 0).WithAlpha(128 / 255f).ToPremultiplied();
+        Assert.IsLessThan(0.003f, Vector4.Distance(exact, color), $"{color} and not {exact}");
+    }
+
+    [TestMethod]
+    public void EncodedProducts_UseAllTenBitsOfAChannelReadAsAlpha()
+    {
+        // A view reads the same number for white and alpha. At one step in ten bits the product is smaller than any nonzero byte.
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R10_G10_B10_A2_UNorm, TextureUsage.Sampled));
+        Device.UpdateTexture(texture, new uint[] { 1 | (1 << 10) | (1 << 20) }, 0, 0, 0, 1, 1, 1, 0, 0);
+        using var view = Device.CreateTextureView(new TextureViewDescription(texture)
+        {
+            Swizzle = new(TextureComponent.Identity, TextureComponent.Identity, TextureComponent.Identity, TextureComponent.Red),
+        });
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new TextureImage(view, BitmapAlpha.PremultipliedEncoded), s_all);
+        var color = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[0];
+        Assert.IsLessThan(0.00001f, Vector4.Distance(new(1f / 1023), color), $"{color}");
+    }
+
+    [TestMethod]
+    public void EncodedProducts_KeepTheAlphaSeparateWithAnSrgbView()
+    {
+        const BitmapAlpha alpha = BitmapAlpha.PremultipliedEncoded;
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled | TextureUsage.MutableFormat));
+        var description = new TextureViewDescription(texture, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, 0, 1, 0, 1);
+        description.Swizzle = new(TextureComponent.Blue, TextureComponent.Identity, TextureComponent.Red, TextureComponent.Identity);
+        using var colors = Device.CreateTextureView(description);
+        Assert.AreEqual(alpha, new TextureImage(colors, alpha).Alpha);
+
+        description.Swizzle = new(TextureComponent.Alpha, TextureComponent.Identity, TextureComponent.Identity, TextureComponent.Red);
+        using var swapped = Device.CreateTextureView(description);
+        Assert.ThrowsExactly<ArgumentException>(() => new TextureImage(swapped, alpha));
+        using var numbers = Device.CreateTextureView(new TextureViewDescription(texture) { Swizzle = description.Swizzle });
+        Assert.AreEqual(alpha, new TextureImage(numbers, alpha).Alpha);
+    }
+
+    [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
+    public void EncodedProducts_UseTheAverageLightOfTheNextLevel(PixelFormat format)
+    {
+        // Black and white with the same alpha. Their average has half the light of white, or 188 in sRGB and 94 after multiplication.
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(8, 8, 2, 1, format, TextureUsage.Sampled));
+        var pixels = new ColorRgba8[64];
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            pixels[i] = i % 2 == 0 ? new(128, 128, 128, 128) : new(0, 0, 0, 128);
+        }
+        Device.UpdateTexture(texture, pixels, 0, 0, 0, 8, 8, 1, 0, 0);
+        Device.UpdateTexture(texture, [.. Enumerable.Repeat(new ColorRgba8(94, 94, 94, 128), 16)], 0, 0, 0, 4, 4, 1, 1, 0);
+        using var target = new GpuTarget(Width, Height);
+        using var rented = RendererPool.Rent(out var renderer);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new TextureImage(texture, BitmapAlpha.PremultipliedEncoded), new(0, 0, 4, 4), new() { Filter = ImageFilter.LinearMipmap });
+        var color = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default))[Width + 1];
+        Assert.IsLessThan(0.005f, Vector4.Distance(new(0.25f, 0.25f, 0.25f, 128 / 255f), color), $"{color}");
+    }
+
+    [TestMethod]
     public void WhatCannotBeDrawn_IsRefused()
     {
         using var good = CreateTexture(PixelFormat.R8_G8_B8_A8_UNorm);

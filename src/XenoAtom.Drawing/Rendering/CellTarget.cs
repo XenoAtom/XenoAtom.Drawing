@@ -38,8 +38,13 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private readonly OutputPlan? _output = output;
 
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
-    private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.PremultipliedLinear && !isEncoded
-        && (output is null || (output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear));
+    // A matrix of primaries can act on products of linear light. For encoded products the color must first go through the matrix and the curve.
+    private readonly bool _isPremultiplied = target.Alpha switch
+    {
+        BitmapAlpha.PremultipliedLinear => !isEncoded && (output is null || output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear),
+        BitmapAlpha.PremultipliedEncoded => output is null && (isEncoded ? target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb : target.Format.IsLinear),
+        _ => false,
+    };
 
     // What gets the numbers of the cells instead of a bitmap, or null. The pixels of the cells are this far from its own.
     private readonly LightSurface? _surface;
@@ -598,27 +603,26 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private void ReadPremultiplied(ReadOnlySpan<byte> pixels, Span<Vector4> colors)
     {
         var numbers = MemoryMarshal.Cast<Vector4, Color>(colors);
+        var kind = _isPremultiplied ? BitmapAlpha.Straight : _alpha; // This leaves the numbers as they are
         if (_output is not null)
         {
-            if (_isPremultiplied)
-            {
-                OutputEncoder.Read(pixels, _format, BitmapAlpha.Straight, numbers, _output, isEncoded: false);
-                return;
-            }
-            OutputEncoder.Read(pixels, _format, _alpha, numbers, _output, _isEncoded);
-        }
-        else if (_isPremultiplied)
-        {
-            ColorKernels.Read(pixels, _format, BitmapAlpha.Straight, numbers); // This leaves the numbers as they are
-            return;
+            OutputEncoder.Read(pixels, _format, kind, numbers, _output, _isEncoded);
         }
         else if (_isEncoded)
         {
-            ColorKernels.ReadEncoded(pixels, _format, _alpha, numbers);
+            ColorKernels.ReadEncoded(pixels, _format, kind, numbers);
         }
         else
         {
-            ColorKernels.Read(pixels, _format, _alpha, numbers);
+            ColorKernels.Read(pixels, _format, kind, numbers);
+        }
+        if (_isPremultiplied)
+        {
+            if (_isEncoded)
+            {
+                ClipToAlpha(colors);
+            }
+            return;
         }
         foreach (ref var color in colors)
         {
@@ -628,12 +632,25 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
     }
 
+    // Encoded products stop at the alpha on both read and write. Linear light can be brighter.
+    private static void ClipToAlpha(Span<Vector4> colors)
+    {
+        foreach (ref var color in colors)
+        {
+            color = Vector4.Min(color, new(color.W));
+        }
+    }
+
     // Writes pixels as a cell has them. They contain anything afterwards.
     private void WritePremultiplied(Span<Vector4> colors, Span<byte> bytes, bool exact = false)
     {
         if (_isPremultiplied)
         {
-            if (!exact)
+            if (_isEncoded)
+            {
+                ClipToAlpha(colors);
+            }
+            else if (!exact)
             {
                 foreach (ref var color in colors)
                 {

@@ -46,6 +46,18 @@ internal static class AnimationAssert
                 }
             }
         }
+
+        // Pixels as other libraries have them
+        var multiplied = new WritableBitmap(targets[0].Size, BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded);
+        for (var index = 0; index < frames.Length; index++)
+        {
+            decoder.Decode(index, multiplied);
+            var (expected, actual) = (frames[index].Bitmap.ConvertTo(multiplied.Format, multiplied.Alpha), multiplied.ToBitmap());
+            for (var i = 0; i < expected.Pixels.Length; i++)
+            {
+                Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[i] - actual.Pixels[i]), $"{name}, frame {index}, byte {i}");
+            }
+        }
     }
 
     /// <summary>Gives the file to a decoder byte by byte. The first frame is shown as far as it has arrived, and all others when they are complete.</summary>
@@ -170,7 +182,7 @@ internal static class AnimationAssert
     /// <summary>Plays an animation several times.</summary>
     public static void NothingIsAllocated(IBitmapCodec codec, byte[] file)
     {
-        foreach (var (format, alpha) in ((BitmapFormat, BitmapAlpha)[])[(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear)])
+        foreach (var (format, alpha) in ((BitmapFormat, BitmapAlpha)[])[(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded)])
         {
             using var decoder = codec.CreateDecoder(BitmapDecodeOptions.Default);
             decoder.Update(file, isComplete: true);

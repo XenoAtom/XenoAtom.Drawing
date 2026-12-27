@@ -30,17 +30,18 @@ internal static class ColorReference
     {
         var size = bitmap.Format.BytesPerPixel;
         var pixel = bitmap.GetRow(y).Slice(x * size, size);
+        var divisor = bitmap.Alpha == BitmapAlpha.PremultipliedEncoded && size == 4 ? pixel[3] : 255.0;
         double[] color;
         switch (bitmap.Format)
         {
             case BitmapFormat.Rgba8Srgb:
-                color = [Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0];
+                color = [Light(pixel[0]), Light(pixel[1]), Light(pixel[2]), pixel[3] / 255.0];
                 break;
             case BitmapFormat.Rgba8DisplayP3:
-                color = [.. FromDisplayP3(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0)), pixel[3] / 255.0];
+                color = [.. FromDisplayP3(Light(pixel[0]), Light(pixel[1]), Light(pixel[2])), pixel[3] / 255.0];
                 break;
             case BitmapFormat.Bgra8Srgb:
-                color = [Decode(pixel[2] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[0] / 255.0), pixel[3] / 255.0];
+                color = [Light(pixel[2]), Light(pixel[1]), Light(pixel[0]), pixel[3] / 255.0];
                 break;
             case BitmapFormat.Gray8Srgb:
                 var gray = Decode(pixel[0] / 255.0);
@@ -54,15 +55,20 @@ internal static class ColorReference
                 color = [ReadHalf(pixel), ReadHalf(pixel[2..]), ReadHalf(pixel[4..]), ReadHalf(pixel[6..])];
                 break;
         }
-        if (bitmap.Alpha == BitmapAlpha.PremultipliedLinear)
+        if (IsMultipliedLight(bitmap))
         {
             var alpha = color[3];
             color = alpha == 0 ? [0, 0, 0, 0] : [color[0] / alpha, color[1] / alpha, color[2] / alpha, alpha];
         }
         return color;
 
+        double Light(byte number) => divisor == 0 ? 0 : Decode(Math.Min(number / divisor, 1));
+
         static double ReadHalf(ReadOnlySpan<byte> data) => (double)BinaryPrimitives.ReadHalfLittleEndian(data);
     }
+
+    private static bool IsMultipliedLight(Bitmap bitmap)
+        => bitmap.Alpha == BitmapAlpha.PremultipliedLinear || bitmap.Alpha == BitmapAlpha.PremultipliedEncoded && bitmap.Format.IsLinear;
 
     /// <summary>Checks that a pixel is the nearest one to a color in linear light. In the middle between two, both are fine.</summary>
     /// <param name="color">Red, green, blue and alpha, not multiplied by it.</param>
@@ -74,7 +80,7 @@ internal static class ColorReference
     public static void AssertNearest(ReadOnlySpan<double> color, Bitmap bitmap, int x, int y, string message, double tolerance = 0.005)
     {
         var (red, green, blue, alpha) = (color[0], color[1], color[2], bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color[3]);
-        if (bitmap.Alpha == BitmapAlpha.PremultipliedLinear)
+        if (IsMultipliedLight(bitmap))
         {
             (red, green, blue) = (red * alpha, green * alpha, blue * alpha);
         }
@@ -88,9 +94,10 @@ internal static class ColorReference
                 {
                     (red, green, blue) = ToDisplayP3(red, green, blue);
                 }
-                Check(Encode(red), pixel[first], 255);
-                Check(Encode(green), pixel[1], 255);
-                Check(Encode(blue), pixel[third], 255);
+                var factor = bitmap.Alpha == BitmapAlpha.PremultipliedEncoded ? alpha : 1;
+                Check(Math.Clamp(Encode(red), 0, 1) * factor, pixel[first], 255);
+                Check(Math.Clamp(Encode(green), 0, 1) * factor, pixel[1], 255);
+                Check(Math.Clamp(Encode(blue), 0, 1) * factor, pixel[third], 255);
                 Check(alpha, pixel[3], 255);
                 break;
             case BitmapFormat.Gray8Srgb:
@@ -104,10 +111,12 @@ internal static class ColorReference
                 Assert.AreEqual(3u, bits >> 30, message);
                 break;
             default:
-                CheckHalf(red, pixel);
-                CheckHalf(green, pixel[2..]);
-                CheckHalf(blue, pixel[4..]);
-                CheckHalf(alpha, pixel[6..]);
+                // In a change of primaries a small component can be the difference of two large ones. The alpha is independent.
+                var error = Math.ScaleB(Math.Max(Math.Max(Math.Abs(red), Math.Abs(green)), Math.Abs(blue)), -23);
+                CheckHalf(red, pixel, error);
+                CheckHalf(green, pixel[2..], error);
+                CheckHalf(blue, pixel[4..], error);
+                CheckHalf(alpha, pixel[6..], 0);
                 break;
         }
 
@@ -118,11 +127,11 @@ internal static class ColorReference
         }
 
         // The distance of two numbers depends on how large they are.
-        void CheckHalf(double expected, ReadOnlySpan<byte> data)
+        void CheckHalf(double expected, ReadOnlySpan<byte> data, double error)
         {
             var stored = (double)BinaryPrimitives.ReadHalfLittleEndian(data);
             var distance = Math.Max(Math.ScaleB(1, Math.ILogB(Math.Max(Math.Abs(expected), 1e-10)) - 10), Math.ScaleB(1, -24));
-            Assert.IsLessThanOrEqualTo((0.5 + tolerance) * distance, Math.Abs(expected - stored), $"{message}: {stored} instead of {expected} at {x}, {y}");
+            Assert.IsLessThanOrEqualTo((0.5 + tolerance) * distance + error, Math.Abs(expected - stored), $"{message}: {stored} instead of {expected} at {x}, {y}");
         }
     }
 }

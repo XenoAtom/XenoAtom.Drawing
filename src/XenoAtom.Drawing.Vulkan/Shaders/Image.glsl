@@ -1,4 +1,4 @@
-// The colors of images. Paint.glsl includes this file in the shaders that can have images. The structure is the one of GpuImage.cs.
+// The colors of images. Paint.glsl includes this file in the shaders that can have images. See GpuImage.Flags in GpuImage.cs for the layout of all 32 bits.
 
 // The kinds of a paint that are images.
 const uint PaintImage = 128;
@@ -6,12 +6,12 @@ const uint PaintImageInParts = 129;
 const uint PaintLayer = 130; // A finished layer: its offset moves a pixel to the one in the texture, and its colors are the ones of the target
 const uint PaintFilteredLayer = 131; // One that Filter.glsl reads
 
-// How an image is read: 4 bits of the flags, from bit 20 on.
+// How an image is read.
 const uint FilterLinear = 0;
 const uint FilterNearest = 1;
 const uint FilterCubic = 2;
 
-// What is outside of an image: 4 bits from bit 8 on for the columns, and from bit 24 on for the rows.
+// What is outside of an image.
 const uint TileClamp = 0;
 const uint TileRepeat = 1;
 const uint TileMirror = 2;
@@ -22,12 +22,16 @@ const uint TileMask = 0x0F000F00u;
 const float MaxPlaceError = 1.0 / 64;
 
 // Which numbers the pixels can have, as in ImageColors: also negative ones and those larger than their alpha, or the primaries of Display P3.
-const uint FlagExtendedRange = 1u << 28;
-const uint FlagDisplayP3 = 2u << 28;
+const uint FlagExtendedRange = 0x10000000u;
+const uint FlagDisplayP3 = 0x20000000u;
 
 // A part of a large image, as in GpuImage.WindowFlag: the matrix leads to the pixels of the larger of the two levels, counted from one that is near the corner of
 // the target. The place and the size are the way from there to the pixels of the same level in the texture. So the same draw gives the same bits with each part.
-const uint FlagWindow = 1u << 30;
+const uint FlagWindow = 0x00008000u;
+
+// Whether the colors were multiplied by their alpha after they were encoded, and whether the texture unit has decoded these products.
+const uint FlagEncodedAlpha = 0x40000000u;
+const uint FlagDecodedAlpha = 0x80000000u;
 
 // From the linear light of Display P3 to the one of sRGB, column by column.
 const mat3 DisplayP3ToSrgb = mat3(
@@ -131,16 +135,34 @@ bool HasTiles(Image image)
     return HasRarePaints && (image.Flags & TileMask) != 0;
 }
 
+// Whether each pixel has to become linear light alone, before it is mixed with others.
+bool HasEncodedAlpha(Image image)
+{
+    return HasRarePaints && (image.Flags & FlagEncodedAlpha) != 0;
+}
+
+vec4 ReadTexel(Image image, ImageLevel level, ivec2 pixel)
+{
+    vec4 color = texelFetch(TEXTURE(image.Texture), level.Place + pixel, level.Number);
+    if (HasEncodedAlpha(image))
+    {
+        vec3 numbers = (image.Flags & FlagDecodedAlpha) != 0 ? Encode(color.rgb) : color.rgb;
+        // A view can take the alpha from a ten-bit channel.
+        color.rgb = color.a > 0 ? Decode(min(numbers, color.a) / color.a) * color.a : vec3(0);
+    }
+    return color;
+}
+
 vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
 {
     if (!HasTiles(image))
     {
-        return texelFetch(TEXTURE(image.Texture), level.Place + clamp(pixel, level.First, level.End - 1), level.Number);
+        return ReadTexel(image, level, clamp(pixel, level.First, level.End - 1));
     }
     pixel = ivec2(
         GetTiledPixel(pixel.x, level.First.x, level.End.x, level.Size.x, (image.Flags >> 8) & 0xFu),
         GetTiledPixel(pixel.y, level.First.y, level.End.y, level.Size.y, (image.Flags >> 24) & 0xFu));
-    return min(pixel.x, pixel.y) < 0 ? vec4(0) : texelFetch(TEXTURE(image.Texture), level.Place + pixel, level.Number);
+    return min(pixel.x, pixel.y) < 0 ? vec4(0) : ReadTexel(image, level, pixel);
 }
 
 vec4 ReadLinear(Image image, bool isNext, vec2 place)
@@ -156,7 +178,7 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote. For a part of a large image, it would get
     // other numbers in each texture, and could round them to another step.
-    if (!HasTiles(image) && !IsWindow(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
+    if (!HasTiles(image) && !IsWindow(image) && !HasEncodedAlpha(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
     {
         return textureLod(SAMPLED_TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
     }

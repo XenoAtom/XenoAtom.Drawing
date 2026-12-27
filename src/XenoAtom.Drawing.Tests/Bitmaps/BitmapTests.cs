@@ -83,7 +83,7 @@ public sealed class BitmapTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(-1, -1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), (BitmapFormat)6, BitmapAlpha.Opaque, pixels));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), (BitmapFormat)(-1), BitmapAlpha.Opaque, pixels));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, (BitmapAlpha)3, pixels));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, (BitmapAlpha)4, pixels));
         Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Straight, pixels));
         Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(1, 1), BitmapFormat.Rgb10Srgb, BitmapAlpha.PremultipliedLinear, pixels));
         Assert.ThrowsExactly<ArgumentException>(() => new Bitmap(new(5, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels));

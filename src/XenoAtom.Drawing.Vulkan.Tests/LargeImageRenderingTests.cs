@@ -30,6 +30,28 @@ public sealed class LargeImageRenderingTests
     private static GraphicsDevice Device => GpuDevice.Instance;
 
     [TestMethod]
+    public void AWindowOfEncodedProducts_ConvertsEachPixelOnce()
+    {
+        // A window of a bitmap already holds linear products after upload. The shader must not decode them a second time.
+        var bytes = new byte[1024 * 768 * 4];
+        MemoryMarshal.Cast<byte, ColorRgba8>(bytes).Fill(new(64, 32, 16, 128));
+        var bitmap = new Bitmap(new(1024, 768), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, bytes);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, s_view, new ImageOptions { Source = new(512, 384, 512 + Width, 384 + Height), Filter = ImageFilter.Nearest });
+        using var gpu = new Painter<Vector4>();
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+        var expected = Color.FromSrgbF32(0.5f, 0.25f, 0.125f, 128f / 255).ToPremultiplied();
+        foreach (var pixels in new[] { cpu.Draw(recorder), gpu.Draw(recorder) })
+        {
+            foreach (var pixel in pixels)
+            {
+                Assert.IsLessThan(MaxError, (double)Vector4.Distance(expected, pixel));
+            }
+        }
+        Assert.IsTrue(gpu.PagesOfFrame.Single().Window is { IsSmallCopy: false });
+    }
+
+    [TestMethod]
     public void RandomParts_HaveTheColorsOfTheImage()
     {
         // The sides are multiples of all levels here, so the levels of the whole image have the same pixels.

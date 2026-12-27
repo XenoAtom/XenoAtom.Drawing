@@ -282,6 +282,8 @@ public sealed class TextDrawingTests
     [DataRow(BitmapAlpha.Straight, 255)]
     [DataRow(BitmapAlpha.PremultipliedLinear, 0)]
     [DataRow(BitmapAlpha.PremultipliedLinear, 255)]
+    [DataRow(BitmapAlpha.PremultipliedEncoded, 0)]
+    [DataRow(BitmapAlpha.PremultipliedEncoded, 255)]
     [DataRow(BitmapAlpha.Opaque, 255)]
     public void TextWithSubpixels_SeesThePixelsOfTheTarget(BitmapAlpha alpha, int groundAlpha)
     {

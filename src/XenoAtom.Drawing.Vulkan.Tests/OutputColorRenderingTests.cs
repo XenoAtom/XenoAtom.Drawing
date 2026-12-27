@@ -326,6 +326,45 @@ public sealed class OutputColorRenderingTests
     }
 
     [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void TransparentDisplayP3_MultipliesAfterEncoding(BlendSpace blendSpace)
+    {
+        // With UNorm the shader writes the encoded products. The same bytes go to a transparent BGRA window on the CPU.
+        const PixelFormat format = PixelFormat.B8_G8_R8_A8_UNorm;
+        var options = new RenderOptions
+        {
+            Background = default(Color),
+            BlendSpace = blendSpace,
+            Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3 },
+        };
+        (double R, double G, double B)[] colors = [(0.92, 0.24, 0.45), (0.18, 0.83, 0.32)];
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < colors.Length; i++)
+        {
+            var (r, g, b) = colors[i];
+            recorder.FillRect(new(i, 0, i + 1, 1), Color.FromDisplayP3(r, g, b, 0.5));
+        }
+        var target = new WritableBitmap(new(colors.Length, 1), BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded);
+        new BitmapRenderer().Render(target, recorder, options);
+        var cpu = target.ToBitmap();
+        using var gpu = new GpuTarget(colors.Length, 1, format: format);
+        using var rented = RendererPool.Rent(out var renderer);
+        var pixels = ReadRaw(gpu, format, commands => renderer.Render(commands, gpu.Framebuffer, recorder, options));
+        for (var i = 0; i < colors.Length; i++)
+        {
+            var (r, g, b) = colors[i];
+            foreach (var pixel in new[] { OutputColorReference.ReadRaw(cpu, i, 0), pixels[i] })
+            {
+                Assert.AreEqual(r * 0.5, pixel.R, 1.0 / 255);
+                Assert.AreEqual(g * 0.5, pixel.G, 1.0 / 255);
+                Assert.AreEqual(b * 0.5, pixel.B, 1.0 / 255);
+                Assert.AreEqual(0.5, pixel.A, 1.0 / 255);
+            }
+        }
+    }
+
+    [TestMethod]
     public void TransparentDisplayP3_ClipsAfterPremultiply_MatchesCpu()
     {
         var recorder = new PictureRecorder();

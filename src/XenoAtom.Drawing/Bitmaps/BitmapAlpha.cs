@@ -24,9 +24,23 @@ public enum BitmapAlpha
     /// With <see cref="BitmapFormat.RgbaF16Linear"/>, where nothing is encoded, both are the same.
     /// </para>
     /// <para>
-    /// For pixels of such a library, ask it for ones that are not multiplied, and take <see cref="Straight"/>: <c>SKAlphaType.Unpremul</c> of Skia,
-    /// or <c>PixelFormats.Bgra32</c> of WPF. Cairo has only the multiplied ones: divide their red, green and blue by the alpha.
+    /// The pixels of such a library are <see cref="PremultipliedEncoded"/>.
     /// </para>
     /// </remarks>
     PremultipliedLinear = 2,
+
+    /// <summary>
+    /// The colors are multiplied by the alpha <b>after they are encoded</b>, as Skia, WPF, Cairo, windows with transparency and the canvas of a browser have
+    /// them.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Half transparent white is 128. With 8 bits, a color with a small alpha has few steps left, so <see cref="Straight"/> is better for pixels that are kept.
+    /// </para>
+    /// <para>
+    /// A channel of an encoded pixel that exceeds the alpha counts as the alpha. With <see cref="BitmapFormat.RgbaF16Linear"/>, both ways of
+    /// multiplying are the same. Changing between them keeps every bit, even for light added at zero alpha.
+    /// </para>
+    /// </remarks>
+    PremultipliedEncoded = 3,
 }

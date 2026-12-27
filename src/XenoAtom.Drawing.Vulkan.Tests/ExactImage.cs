@@ -176,17 +176,21 @@ internal sealed class ExactImage
             var pixel = bitmap.Pixels.Slice(i * bitmap.Format.BytesPerPixel, bitmap.Format.BytesPerPixel);
             var color = bitmap.Format switch
             {
-                BitmapFormat.Rgba8Srgb or BitmapFormat.Rgba8DisplayP3 => new Vector4D(Decode(pixel[0] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[2] / 255.0), pixel[3] / 255.0),
-                BitmapFormat.Bgra8Srgb => new(Decode(pixel[2] / 255.0), Decode(pixel[1] / 255.0), Decode(pixel[0] / 255.0), pixel[3] / 255.0),
+                BitmapFormat.Rgba8Srgb or BitmapFormat.Rgba8DisplayP3 => new Vector4D(Light(pixel[0], pixel[3]), Light(pixel[1], pixel[3]), Light(pixel[2], pixel[3]), pixel[3] / 255.0),
+                BitmapFormat.Bgra8Srgb => new(Light(pixel[2], pixel[3]), Light(pixel[1], pixel[3]), Light(pixel[0], pixel[3]), pixel[3] / 255.0),
                 BitmapFormat.Gray8Srgb => new(Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), Decode(pixel[0] / 255.0), 1),
                 BitmapFormat.Rgb10Srgb => ReadRgb10(MemoryMarshal.Read<uint>(pixel)),
                 _ => ReadF16(MemoryMarshal.Cast<byte, Half>(pixel)),
             };
             var alpha = bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color.W;
-            var scale = bitmap.Alpha == BitmapAlpha.Straight ? alpha : 1;
+            var scale = bitmap.Alpha == BitmapAlpha.Straight || bitmap.Alpha == BitmapAlpha.PremultipliedEncoded && !bitmap.Format.IsLinear ? alpha : 1;
             result[i] = new(color.X * scale, color.Y * scale, color.Z * scale, alpha);
         }
         return result;
+
+        // Of a number that is multiplied by the alpha, the light without it
+        double Light(byte number, byte alpha)
+            => bitmap.Alpha != BitmapAlpha.PremultipliedEncoded ? Decode(number / 255.0) : alpha == 0 ? 0 : Decode(Math.Min(1, number / (double)alpha));
 
         static Vector4D ReadRgb10(uint bits) => new(Decode((bits & 1023) / 1023.0), Decode((bits >> 10 & 1023) / 1023.0), Decode((bits >> 20 & 1023) / 1023.0), 1);
 
