@@ -280,7 +280,6 @@ internal sealed partial class TileCache(TileBatch batch)
     // The entries from here on have no tiles yet.
     private int _firstWaiting;
     private bool _wasAtlasFull;
-    private bool _hasTooManyDashes;
     private int _atlasDemand;
     private int _atlasInUse;
     private int _framesOfAtlas;
@@ -659,25 +658,6 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <param name="index">Their index. The caller has seen that they are not ready, so nobody else pays for the question.</param>
     public void ShareTiles(int index) => _batch.Share(this[index].Job);
 
-    /// <summary>Gets whether this frame has a stroke that is solid because of too many dashes.</summary>
-    public bool HasTooManyDashes()
-    {
-        if (!_hasTooManyDashes)
-        {
-            return false;
-        }
-        var isDrawn = _hasTooManyDashes = false;
-        foreach (ref readonly var entry in _entries.AsSpan())
-        {
-            if (entry.HasTooManyDashes)
-            {
-                _hasTooManyDashes = true;
-                isDrawn |= entry.LastUse.Frame == _clock.Frame;
-            }
-        }
-        return isDrawn;
-    }
-
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private int Find<TKey>(scoped ref TileTable<TKey> table, scoped in TKey key, scoped in TilePlacement placement, out bool isNew) where TKey : struct, ITileKey<TKey>
@@ -735,7 +715,6 @@ internal sealed partial class TileCache(TileBatch batch)
         }
 
         (tiles.HasTooManyLines, tiles.HasTooManyDashes) = (result.HasTooManyLines, result.HasTooManyDashes);
-        _hasTooManyDashes |= result.HasTooManyDashes;
         tiles.Origin = result.Origin;
         tiles.SolidCount = result.Spans.Length;
         tiles.TileCount = result.Tiles.Length;

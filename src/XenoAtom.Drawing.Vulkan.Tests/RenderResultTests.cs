@@ -14,6 +14,41 @@ public sealed class RenderResultTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void ANewPictureDoesNotInheritTheLimitsOfTheLastFrame(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var line = new PathBuilder().MoveTo(new(10, 30)).LineTo(new(110, 30)).Build();
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, Colors.Teal);
+        var rectangle = recorder.Finish();
+        var image = new PictureImage(rectangle, s_view, s_view.Size);
+        foreach (var draw in new Action<PictureRecorder>[]
+        {
+            r => r.DrawImage(image, s_view),
+            r => { using var layer = r.Layer(new LayerOptions { Blur = 2 }); r.Draw(rectangle); },
+            r => { using var plane = r.Plane(Matrix4x4F64.CreateRotationY(0.1)); r.Draw(rectangle); },
+            r => r.Layer(new LayerOptions { Filter = new PictureFilter(rectangle) }).Dispose(),
+        })
+        {
+            painter.Draw(r =>
+            {
+                r.Stroke(line, new Stroke(8) { Dashes = [1e-5, 1e-5] }, Colors.White);
+                r.Draw(rectangle, maxWork: 1);
+            });
+            Assert.AreEqual(RenderLimitKinds.Work, painter.Result.OmittedBy);
+            Assert.AreEqual(RenderLimitKinds.Paths, painter.Result.ReducedBy);
+            for (var i = 0; i < 2; i++)
+            {
+                var pixels = painter.Draw(draw);
+                Assert.AreEqual(default(RenderResult), painter.Result);
+                Assert.IsTrue(pixels.Any(static pixel => pixel.W > 0));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void OnlyVisibleDashes_CountAgainstTheLimit(PainterKind kind)
     {
         using var painter = new TestPainter(kind, 256, 256);

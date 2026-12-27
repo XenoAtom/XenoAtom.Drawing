@@ -495,6 +495,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             var tiles = path.Object is { } stored
                 ? _cache.GetTiles(stored, command.FillRule, stroke, placement)
                 : _cache.GetTilesOfCopy(path, command.FillRule, stroke, placement);
+            CheckDashes(tiles);
             AddTiles(tiles, placement, content, command, transform, clip);
         }
     }
@@ -514,7 +515,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         var placement = new TilePlacement(bounds, stroke, transform, view);
         if (!placement.Visible.IsEmpty)
         {
-            AddTiles(_cache.GetTiles(content, command, stroke, placement), placement, content, command, transform, clip);
+            var tiles = _cache.GetTiles(content, command, stroke, placement);
+            CheckDashes(tiles);
+            AddTiles(tiles, placement, content, command, transform, clip);
         }
     }
 
@@ -666,6 +669,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             _maxInstances = (int)PictureReserve.GetMaxOf(maxInstances, tiles.Picture);
             AddReady(tiles.InstanceCount);
+            CheckDashes(tiles.Index);
             SetOrigin(tiles.Draw, _cache[tiles.Index].Origin + tiles.Place, tiles.Clip);
             AddTiles(tiles);
         }
@@ -680,6 +684,16 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             var first = Instances.Count;
             Instances.UnsafeSetCount(first + instances.Length);
             instances.CopyTo(Instances.AsSpan()[first..]);
+        }
+    }
+
+    // Check newly finished tiles and the two draws that can reuse a dashed stroke. Several builds share
+    // the cache's frame number, so only the build that uses the tiles can report a reduction.
+    private void CheckDashes(int index)
+    {
+        if (_cache[index].HasTooManyDashes)
+        {
+            _reducedBy |= RenderLimitKinds.Paths;
         }
     }
 

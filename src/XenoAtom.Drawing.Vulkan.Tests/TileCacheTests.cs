@@ -142,7 +142,7 @@ public sealed class TileCacheTests
             var frame = new FrameBuilder(_cache);
             _cache.BeginFrame();
             frame.Build(recorder.Finish().Content, Matrix3x2F64.Identity, s_view, hasDepth: false);
-            Assert.AreEqual(stretchPath, _cache.HasTooManyDashes());
+            Assert.AreEqual(stretchPath ? RenderLimitKinds.Paths : RenderLimitKinds.None, frame.GetResult().ReducedBy);
             _cache.OnUploaded();
         }
     }
@@ -171,8 +171,10 @@ public sealed class TileCacheTests
         var stroke = new Stroke(2) { Join = LineJoin.Bevel, Dashes = [1, 1] };
         foreach (var x in new[] { 0, -8, 0, -8 })
         {
-            Draw(path, Matrix3x2F64.CreateTranslation(x, 0), out _, stroke: stroke);
-            Assert.AreEqual(x == -8, _cache.HasTooManyDashes(), $"Move by {x}");
+            _cache.BeginFrame();
+            var placement = new TilePlacement(path.Bounds, stroke, Matrix3x2F64.CreateTranslation(x, 0), s_view);
+            Assert.AreEqual(x == -8, GetTiles(path, FillRule.NonZero, stroke, placement).HasTooManyDashes, $"Move by {x}");
+            _cache.OnUploaded();
         }
     }
 
