@@ -769,7 +769,10 @@ public sealed class PictureFilterTests
         Assert.IsLessThan(20, watch.Elapsed.TotalSeconds);
     }
 
-    /// <summary>With too many commands, all of the layer is missing. Nothing comes after it that could find out that there are none left.</summary>
+    /// <summary>
+    /// Without a GPU, all of the layer is missing if it has too many commands. Nothing comes after it that could find out that there are none left. With a GPU, the first
+    /// shapes are drawn, and the size of its buffers decides if all of them have a place.
+    /// </summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
@@ -786,9 +789,9 @@ public sealed class PictureFilterTests
             picture = recorder.Finish();
         }
         var pixels = painter.Draw(recorder => recorder.Layer(new LayerOptions { Filter = new PictureFilter(picture) }).Dispose());
-        var isDrawn = kind != PainterKind.Cpu; // The limit with a GPU is higher
+        var isDrawn = kind != PainterKind.Cpu;
         Assert.AreEqual(isDrawn, pixels[(10 * Width) + 10] == new Vector4(1, 0, 0, 1));
-        Assert.AreEqual(isDrawn ? RenderLimitKinds.None : RenderLimitKinds.Shapes, painter.Result.OmittedBy);
+        Assert.IsTrue(painter.Result.OmittedBy == RenderLimitKinds.Shapes || (isDrawn && painter.Result.OmittedBy == RenderLimitKinds.None), $"{painter.Result}");
     }
 
     /// <summary>The pages and the lists for its picture are the ones of the last frame.</summary>
