@@ -34,18 +34,32 @@ public readonly record struct GlyphRotation
     public bool IsIdentity => _sin == 0 && _cos == 0;
 
     /// <summary>Creates the rotation of a glyph that stands on a line with a direction, such as the tangent of a curve.</summary>
+    /// <remarks>The direction of an existing rotation keeps its sine and cosine to the last bit. The identity always has a positive zero sine.</remarks>
     /// <param name="direction">
     /// Where the line goes. Its length does not count. With a width and a height of 0, the glyph is not turned. With one that is infinite or
     /// <c>NaN</c>, it is not drawn.
     /// </param>
     public static GlyphRotation FromDirection(SizeF64 direction)
     {
-        // Without the first division, the squares of large and of small numbers have no place in a double.
         var longest = Math.Max(Math.Abs(direction.Width), Math.Abs(direction.Height));
         if (longest == 0)
         {
             return default;
         }
+
+        // The squared length of a rounded unit vector can differ from 1 by two units in the last place.
+        // Keep axes exact and never let a sine or cosine go beyond 1.
+        if (longest <= 1 && direction.Width != 0 && direction.Height != 0)
+        {
+            const double tolerance = 2 * 2.2204460492503131e-16;
+            var squared = direction.Width * direction.Width + direction.Height * direction.Height;
+            if (Math.Abs(squared - 1) <= tolerance)
+            {
+                return new(direction.Height, direction.Width);
+            }
+        }
+
+        // Without the first division, the squares of large and of small numbers have no place in a double.
         var (x, y) = (direction.Width / longest, direction.Height / longest);
         var length = Math.Sqrt(x * x + y * y);
         return new(y / length, x / length);

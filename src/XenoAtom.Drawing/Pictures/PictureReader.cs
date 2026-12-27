@@ -191,6 +191,7 @@ public ref partial struct PictureReader
             PictureCommandKind.Backdrop => _content.GetBackdrop(Command.Shape).HasGraph ? PictureItemKind.Layer : PictureItemKind.Backdrop,
             PictureCommandKind.Layer => _content.GetLayer(Command).Style.HasSharpEdges ? PictureItemKind.SharpEdges : PictureItemKind.Layer,
             PictureCommandKind.Plane => PictureItemKind.Plane,
+            PictureCommandKind.Space => throw new NotSupportedException("Reading a picture that contains a 3D space is not supported yet."),
             _ => throw InvalidItem(),
         };
         return true;

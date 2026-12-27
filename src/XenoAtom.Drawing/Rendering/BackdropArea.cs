@@ -72,7 +72,7 @@ internal static class BackdropArea
             {
                 return false;
             }
-            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop))
+            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.Plane or PictureCommandKind.Space))
             {
                 continue;
             }
@@ -117,6 +117,58 @@ internal static class BackdropArea
                         return false;
                     }
                     break;
+                case PictureCommandKind.Plane:
+                {
+                    ref readonly var plane = ref content.GetPlane(command);
+                    ref readonly var planeLayer = ref content.GetPlaneLayer(plane);
+                    if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing)
+                        && !(plane.Options.IsBackHidden && isBackFacing))
+                    {
+                        var flatPixels = RectF64.Intersect(inner, planeLayer.GetContentInPixels(flat2D).Inflate(1));
+                        if (!TryAdd(content.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                        {
+                            return false;
+                        }
+                    }
+                    break;
+                }
+                case PictureCommandKind.Space:
+                {
+                    ref readonly var space = ref content.GetSpace(command);
+                    ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
+                    var spaceContent = content.GetContent(spaceLayer);
+                    var children = content.GetSpaceChildren(space);
+                    for (var i = 0; i < children.Length; i++)
+                    {
+                        ref readonly var child = ref children[i];
+                        if (child.IsExplicitPlane)
+                        {
+                            ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
+                            ref readonly var plane = ref spaceContent.GetPlane(childCmd);
+                            ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
+                            if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing)
+                                && !(plane.Options.IsBackHidden && isBackFacing))
+                            {
+                                var childInner = spaceContent.GetVisible(childCmd, transform, inner);
+                                var flatPixels = RectF64.Intersect(childInner, planeLayer.GetContentInPixels(flat2D).Inflate(1));
+                                if (!TryAdd(spaceContent.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                                {
+                                    return false;
+                                }
+                            }
+                        }
+                        else if ((child.Effects & PictureEffects.HasBlurredBackdrop) != 0)
+                        {
+                            var childContent = content.GetSpaceChildContent(space, child);
+                            var childPixels = RectF64.Intersect(inner, child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform)).Inflate(1));
+                            if (!TryAdd(childContent, transform, childPixels, childPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                    break;
+                }
                 default:
                     var changed = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
                     SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? everything : content.GetReachOfBackdrop(command, transform);

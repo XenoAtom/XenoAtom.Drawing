@@ -31,6 +31,9 @@ internal sealed partial class CellFrame
     // Draws what is in the layers with steps, one after the other.
     private CellRenderer? _inner;
 
+    /// <summary>Gets the inner renderer used for blurs and plane pages, if created.</summary>
+    internal CellRenderer? Inner => _inner;
+
     // The pixels of the layer around the next item, or of the target.
     private Rect32 _cut;
 

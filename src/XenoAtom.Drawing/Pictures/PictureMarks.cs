@@ -104,8 +104,8 @@ internal sealed class PictureMarks
         }
     }
 
-    public void EndLayer(int outerDepth, int command, int number)
-        => CloseLayer(outerDepth, number == 0, new(number, command + 1, 0, 0));
+    public void EndLayer(int outerDepth, int command, int number, bool hasClips = true)
+        => CloseLayer(outerDepth, number == 0, new(number, command + 1, 0, hasClips ? 0 : -1));
 
     public void FoldLayer(int outerDepth, int outerClip, int clipOffset, bool hasClips)
     {
