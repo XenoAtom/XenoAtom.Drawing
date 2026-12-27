@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Vulkan;
 
 // A frame that only draws an area of the target. Everything in it is built as in a complete frame, or a pixel could get another color: the same
 // tiles, formulas and layers in the same order. But what touches no rectangle of the area is left out, and the clips on the GPU end at the area.
-internal sealed partial class FrameBuilder : IVisibleImageVisitor
+internal sealed partial class FrameBuilder
 {
     // The rectangles of the area, in the pixels that _way moves to the ones of a page. In a layer that needs more than the area, there is another one
     // from _firstOfArea on: all pixels that its page has.
@@ -65,79 +65,7 @@ internal sealed partial class FrameBuilder : IVisibleImageVisitor
                 return true;
             }
         }
-        // Most programs never need to count windows. An image outside the area is known from the earlier frame,
-        // unless this is the first draw, the cache was cleared, or the image had no memory.
-        if (_images.HasLargeImages && !bounds.IsEmpty && content.HasImages)
-        {
-            if (command.Kind == PictureCommandKind.Image)
-            {
-                CountWindow(content, command, matrix, _clips[clip].Rect);
-            }
-            else if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer)
-            {
-                var inner = command.Kind == PictureCommandKind.Picture
-                    ? ((Picture)content.Objects[command.Shape]).Content : content.GetContent(content.GetLayer(command));
-                _outsideClip = _clips[clip].Rect;
-                if (!VisibleImageFinder.TryFind(inner, content.GetTransform(command.Transform) * matrix, _outsideClip, this, findsAll: true, ref _commandsLeft))
-                {
-                    _commandsLeft = 0;
-                    AddLimit(RenderLimitKinds.Shapes);
-                }
-            }
-        }
         return false;
-    }
-
-    // An inner picture or layer outside the area can still use windows of a large image.
-    private RectF64 _outsideClip;
-
-    void IVisibleImageVisitor.Visit(ImageSource image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix)
-    {
-        if (command.Kind == PictureCommandKind.Image)
-        {
-            CountWindow(content, command, matrix, content.GetVisible(command, matrix, _outsideClip));
-        }
-    }
-
-    // Count the window without giving it a texture or uploading its pixels.
-    private void CountWindow(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 clip)
-    {
-        var source = content.GetImage(command);
-        var shown = source.IsSlot ? Slots.Get(source) : default;
-        var drawn = source.IsSlot ? shown.Image : source;
-        if (drawn is null || (drawn is not (Bitmap or WritableBitmap) && drawn.FallbackBitmap is null))
-        {
-            return;
-        }
-        var bitmap = GetDrawable(drawn);
-        var isFloat = bitmap is Bitmap fixedImage ? fixedImage.Format.NeedsFloat : bitmap is WritableBitmap live && live.Format.NeedsFloat;
-        if (bitmap is not (Bitmap or WritableBitmap) || !_images.IsLarge(bitmap.Size, isFloat, bitmap is WritableBitmap))
-        {
-            return;
-        }
-        var image = _images[GetImage(bitmap)].Large!;
-        var transform = GetMatrixInTarget(content.GetTransform(command.Transform) * matrix);
-        var visible = clip.Offset(new(-_way.Width, -_way.Height));
-        if (!source.IsSlot)
-        {
-            if (TryGetDraw(image, content, command, transform, default, visible, out var draw))
-            {
-                _images.CountWindow(image, draw);
-            }
-            return;
-        }
-        Span<double> numbers = stackalloc double[8];
-        if (!shown.TryCreateCommand(content, command, source.Size, numbers, out var inner))
-        {
-            return;
-        }
-        object original = drawn;
-        var innerContent = content with { Numbers = numbers, Objects = new(in original) };
-        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, drawn.Size, image.Size, image.Size);
-        if (!valid.IsEmpty && TryGetDraw(image, innerContent, inner, transform, shown.IsWhole ? default : valid, visible, out var part))
-        {
-            _images.CountWindow(image, part);
-        }
     }
 
     // A rectangle around the pixels of the area that are in another one.

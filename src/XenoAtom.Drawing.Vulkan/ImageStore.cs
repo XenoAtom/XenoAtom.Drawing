@@ -436,14 +436,19 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         var live = (WritableBitmap)source;
         var whole = image.WholeIndex < 0 ? null : cache[image.WholeIndex].Page;
         var revision = live.Revision;
-        if (HasAllPixels(cache, image, revision) && (whole is null || whole.Texture?.Revision == revision))
+        var needsWhole = whole is not null && whole.Texture?.Revision != revision;
+        if (whole is not null && !needsWhole)
+        {
+            DisposeFreeTextures(whole, whole.Texture);
+        }
+        if (HasAllPixels(cache, image, revision) && !needsWhole)
         {
             return; // Nobody waits for a thread that writes the next ones
         }
 
         // Make room for the pattern before locking the bitmap. The windows and the pattern must read the same revision.
         ImageTexture? next = null;
-        if (whole is not null && whole.Texture?.Revision != revision)
+        if (whole is not null && needsWhole)
         {
             next = GetFreeTexture(whole);
             DisposeFreeTextures(whole, next);

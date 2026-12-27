@@ -86,7 +86,6 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     {
         KeepLastFrame();
         _frame++;
-        _images.BeginBuild();
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
@@ -689,9 +688,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             if (index < 0)
             {
                 AddLimit(RenderLimitKinds.Shapes);
+                return default; // Nothing: its colors have no place
             }
         }
-        return index < 0 ? default : new(index, _way.Width, _way.Height, -command.Opacity);
+        return new(index, _way.Width, _way.Height, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.

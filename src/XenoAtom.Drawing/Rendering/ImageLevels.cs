@@ -122,30 +122,30 @@ internal readonly struct ImageLevels
     /// <param name="size">The size of the image.</param>
     /// <param name="drawn">The size of the image that is drawn instead, such as a fallback. It is stretched.</param>
     /// <param name="copy">The size of the copy. If it is smaller, it was made by halving the image several times.</param>
-    /// <returns>The pixels, which can be empty.</returns>
+    /// <returns>The pixels. Even if there are no rows, the columns still count, and the other way around.</returns>
     public static Rect32 GetPixelsOfCopy(Rect32 pixels, Size32 size, Size32 drawn, Size32 copy)
     {
         pixels = GetNextPixels(pixels, size, drawn);
-        while ((drawn.Width > copy.Width || drawn.Height > copy.Height) && !pixels.IsEmpty)
+        while (drawn.Width > copy.Width || drawn.Height > copy.Height)
         {
             var next = GetNextSize(drawn);
             pixels = GetNextPixels(pixels, drawn, next);
             drawn = next;
         }
-        return pixels.IsEmpty ? Rect32.Empty : pixels;
+        return pixels;
     }
 
     /// <summary>Finds the pixels of a level that only cover some pixels of an image, if a pixel of the level n always has 2^n × 2^n of the image.</summary>
     /// <param name="pixels">The pixels of the image.</param>
     /// <param name="size">The size of the image.</param>
     /// <param name="level">The level.</param>
-    /// <returns>The pixels, which can be empty.</returns>
+    /// <returns>The pixels. Even if there are no rows, the columns still count, and the other way around.</returns>
     public static Rect32 GetHalvedPixels(Rect32 pixels, Size32 size, int level)
     {
         var last = (1L << level) - 1;
         var (left, top) = ((int)((pixels.Left + last) >> level), (int)((pixels.Top + last) >> level));
         var (right, bottom) = (GetEnd(pixels.Right, size.Width), GetEnd(pixels.Bottom, size.Height));
-        return left < right && top < bottom ? new(left, top, right, bottom) : Rect32.Empty;
+        return new(left, top, right, bottom);
 
         // The last pixel can have less of the image.
         int GetEnd(int end, int length) => (int)((end + (end == length ? last : 0)) >> level);

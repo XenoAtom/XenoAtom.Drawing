@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -28,35 +29,38 @@ internal readonly struct SlotContent
     /// <param name="content">The picture of the command.</param>
     /// <param name="command">The command. It has <see cref="PictureCommandKind.Image"/>.</param>
     /// <param name="slot">The size of the slot.</param>
+    /// <param name="drawable">The image or its fallback, or null for an empty slot.</param>
     /// <param name="numbers">Gets the 8 numbers of the new command.</param>
     /// <param name="result">The new command. The image is the first object of its picture, and it has no transform and no clip.</param>
     /// <returns>Whether there is something to draw.</returns>
-    public bool TryCreateCommand(in PictureContent content, in PictureCommand command, Size32 slot, Span<double> numbers, out PictureCommand result)
+    public bool TryCreateCommand(in PictureContent content, in PictureCommand command, Size32 slot, [NotNullWhen(true)] ImageSource? drawable, Span<double> numbers, out PictureCommand result)
     {
         result = new(PictureCommandKind.Image, command.Filter, shape: 0, transform: 0, clip: 0, image: 0, command.Opacity);
-        if (Image is null)
+        if (Image is null || drawable is null)
         {
             return false;
         }
         var (source, destination) = content.GetImageRects(command.Shape);
         var size = Image.Size;
-        return TryCut(source.Left, source.Right, destination.Left, destination.Right, ValidArea.Left, ValidArea.Right, slot.Width, size.Width, numbers)
-            && TryCut(source.Top, source.Bottom, destination.Top, destination.Bottom, ValidArea.Top, ValidArea.Bottom, slot.Height, size.Height, numbers[1..]);
+        return TryCut(source.Left, source.Right, destination.Left, destination.Right, ValidArea.Left, ValidArea.Right, slot.Width, size.Width, drawable.Size.Width, numbers)
+            && TryCut(source.Top, source.Bottom, destination.Top, destination.Bottom, ValidArea.Top, ValidArea.Bottom, slot.Height, size.Height, drawable.Size.Height, numbers[1..]);
 
         // The border of an image goes on outside of it, so only an edge of the valid pixels within the image cuts something. What is not cut stays exact.
-        static bool TryCut(double start, double end, double newStart, double newEnd, int validStart, int validEnd, int from, int to, Span<double> numbers)
+        static bool TryCut(double start, double end, double newStart, double newEnd, int validStart, int validEnd, int from, int to, int drawn, Span<double> numbers)
         {
             var scale = (newEnd - newStart) / (end - start);
-            var (first, first2, last2) = (start * to / from, newStart, newEnd);
-            var last = Math.Max(end * to / from, Math.BitIncrement(first)); // Both can be rounded to the same number
-            if (validStart > 0 && first < validStart)
+            // Go straight from the slot to the fallback. Rounding twice can admit a pixel beside the source.
+            var (first, first2, last2) = (from == drawn ? start : start * drawn / from, newStart, newEnd);
+            var last = Math.Max(from == drawn ? end : end * drawn / from, Math.BitIncrement(first));
+            var (left, right) = ((double)validStart * drawn / to, (double)validEnd * drawn / to);
+            if (validStart > 0 && first < left)
             {
-                first = validStart;
+                first = left;
                 first2 = newStart + ((double)validStart * from / to - start) * scale;
             }
-            if (validEnd < to && last > validEnd)
+            if (validEnd < to && last > right)
             {
-                last = validEnd;
+                last = right;
                 last2 = newStart + ((double)validEnd * from / to - start) * scale;
             }
             (numbers[0], numbers[2], numbers[4], numbers[6]) = (first2, last2, first, last);

@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
@@ -21,9 +20,11 @@ internal sealed partial class FrameBuilder
     /// <summary>What the slots show in this frame. The renderer sets it.</summary>
     public FrameSlots Slots = new();
 
-    // For a large image, of which a draw only gets the visible part: the clip, and the pixels that it has if these are not all.
     private int _clipOfImage;
-    private Rect32 _validPixels;
+
+    // A partly valid slot can be missing altogether. Choose its window or its valid pixels before adding the shape.
+    private LargeImageDraw _slotWindow;
+    private Rect32 _validCopyPixels;
 
     /// <summary>Gets whether an image of the frame is a video.</summary>
     public bool HasVideos { get; private set; }
@@ -85,11 +86,12 @@ internal sealed partial class FrameBuilder
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip)) || LacksMemory(slot, command);
         }
         Span<double> numbers = stackalloc double[8];
-        if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var inner))
+        var drawable = shown.Image?.FallbackBitmap is null ? shown.Image : GetDrawable(shown.Image);
+        if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var inner))
         {
             return true;
         }
-        object image = shown.Image!;
+        object image = drawable;
         var innerContent = content with { Numbers = numbers, Objects = new(in image) };
         var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
         if (IsOutside(transform.TransformBounds(innerContent.GetRect(inner.Shape)), clip)
@@ -102,25 +104,37 @@ internal sealed partial class FrameBuilder
             AddImageShape(innerContent, inner, transform, clip);
             return true;
         }
-        var index = GetImage(slot);
+        var index = GetImage(drawable);
         if (_images[index].Large is { } large)
         {
-            _validPixels = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, large.Size, large.Size);
-            if (!_validPixels.IsEmpty)
+            var available = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, large.Size, large.Size);
+            if (available.IsEmpty)
             {
-                try
+                AddLimit(RenderLimitKinds.ImageSize);
+                return true;
+            }
+            // Even a transparent paint would hide what is below the rectangle in the opaque pass.
+            if (!TryGetDraw(large, innerContent, inner, GetMatrixInTarget(transform), clip, available, out _slotWindow))
+            {
+                _validCopyPixels = ImageLevels.GetHalvedPixels(available, large.Size, large.SmallLevel);
+                if (_validCopyPixels.IsEmpty)
                 {
-                    AddImageShape(innerContent, inner, transform, clip);
+                    AddLimit(RenderLimitKinds.ImageSize);
+                    return true;
                 }
-                finally
-                {
-                    _validPixels = default;
-                }
+            }
+            try
+            {
+                AddImageShape(innerContent, inner, transform, clip);
+            }
+            finally
+            {
+                _slotWindow = default;
+                _validCopyPixels = default;
             }
             return true;
         }
         var place = GetPlace(index);
-        var drawable = GetDrawable(slot);
         var size = drawable is PictureImage { PixelSize: var pixelSize } ? pixelSize : drawable.Size;
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, place.Size);
         if (!valid.IsEmpty)
@@ -205,9 +219,9 @@ internal sealed partial class FrameBuilder
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
         var image = GetWholeImage(pattern.Image);
-        var paint = ImagePaints.Create(pattern, transform, GetPlace(image, isStretched: true), Paints.Target);
+        var paint = ImagePaints.Create(pattern, transform, GetPlace(image), Paints.Target);
         CheckCopy(image, ref paint);
-        return Add(image, [paint]);
+        return Add(image, paint);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
@@ -217,37 +231,42 @@ internal sealed partial class FrameBuilder
             return AddParts(content, command, transform);
         }
         var image = GetImage(content.GetImage(command));
-        return _images[image].Large is { } large ? AddLargeImage(large, content, command, transform) : AddImage(image, content, command, transform);
+        if (_images[image].Large is { } large)
+        {
+            return AddLargeImage(large, content, command, transform);
+        }
+        return Add(image, ImagePaints.Create(content, command, transform, GetPlace(image), Paints.Target));
     }
-
-    private int AddImage(int image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
-        => Add(image, [ImagePaints.Create(content, command, transform, GetPlace(image), Paints.Target)]);
 
     // Large images and nine parts are rare, so the code for all other images stays short.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private int AddLargeImage(LargeImage large, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        if (!TryAddWindow(large, content, command, transform, out var page, out var draw))
+        if (!_slotWindow.Area.IsEmpty)
         {
-            var valid = _validPixels.IsEmpty ? default : ImageLevels.GetHalvedPixels(_validPixels, large.Size, large.SmallLevel);
-            if (!_validPixels.IsEmpty && valid.IsEmpty)
-            {
-                AddLimit(RenderLimitKinds.ImageSize); // No pixel of the copy covers only valid pixels
-                return -1;
-            }
-            var copy = _images.GetSmallCopy(large);
-            var place = GetPlace(copy, isStretched: content.GetImage(command).Size != large.Size);
-            var paint = ImagePaints.Create(content, command, transform, place, Paints.Target);
-            if (!valid.IsEmpty)
-            {
-                ImagePaints.Cut(new Span<GpuPaint>(ref paint), content, command, place, valid);
-            }
-            if (large.MinLevel == 0) // Lack of memory has its own limit
-            {
-                CheckCopy(copy, ref paint);
-            }
-            return Add(copy, [paint]);
+            return AddWindow(large, _slotWindow);
         }
+        if (_validCopyPixels.IsEmpty && TryGetDraw(large, content, command, transform, _clipOfImage, default, out var draw))
+        {
+            return AddWindow(large, draw);
+        }
+        var copy = _images.GetSmallCopy(large);
+        var place = GetPlace(copy, canBeReduced: true);
+        var paint = ImagePaints.Create(content, command, transform, place, Paints.Target);
+        if (!_validCopyPixels.IsEmpty)
+        {
+            ImagePaints.Cut(new Span<GpuPaint>(ref paint), content, command, place, _validCopyPixels);
+        }
+        if (large.MinLevel == 0) // Lack of memory has its own limit
+        {
+            CheckCopy(copy, ref paint);
+        }
+        return Add(copy, paint);
+    }
+
+    private int AddWindow(LargeImage large, in LargeImageDraw draw)
+    {
+        var page = _images.GetWindow(large, draw);
         _reducedBy |= draw.IsReduced ? RenderLimitKinds.ImageSize : RenderLimitKinds.None;
         Images.Add(Draws.Count, page, Paints.Add(draw.GetPaint(page.Window!)), 1);
         return Paints.Paints.Length - 1;
@@ -258,14 +277,22 @@ internal sealed partial class FrameBuilder
     {
         var source = content.GetImage(command);
         var image = GetWholeImage(source);
-        var stretched = _images[image].Page!.Window is { } copy && source.Size != copy.Image.Size;
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, GetPlace(image, stretched), Paints.Target, Paints.Paints.Length, paints);
+        ImagePaints.CreateParts(content, command, transform, GetPlace(image, canBeReduced: true), Paints.Target, Paints.Paints.Length, paints);
+        var index = Paints.Add(paints[0]); // The paint before the parts has no texture.
+        var needsLevels = false;
         foreach (ref var paint in paints[1..])
         {
             CheckCopy(image, ref paint);
+            needsLevels |= AsImage(ref paint).HasNextLevels;
+            Paints.Add(paint);
         }
-        return Add(image, paints);
+        if (needsLevels)
+        {
+            _images.UseLevels(image);
+        }
+        Images.Add(Draws.Count, _images[image].Page!, index + 1, paints.Length - 1);
+        return index;
     }
 
     private void CheckCopy(int index, ref GpuPaint paint)
@@ -276,35 +303,16 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // Finds the page with the part of a large image that a command shows. The matrix moves its shape to the pixels of the target. Without a window, the draw gets
-    // the small copy.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private bool TryAddWindow(
-        LargeImage image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, [NotNullWhen(true)] out ImagePage? page, out LargeImageDraw draw)
+    // Choose a window without reserving a texture. The shape can still be clipped out.
+    private bool TryGetDraw(LargeImage image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip, Rect32 valid, out LargeImageDraw draw)
     {
-        var visible = _clips[_clipOfImage].Rect.Offset(new(-_way.Width, -_way.Height));
-        page = null;
-        if (TryGetDraw(image, content, command, transform, _validPixels, visible, out draw))
-        {
-            page = _images.GetWindow(image, draw);
-            if (page is null)
-            {
-                _reducedBy |= RenderLimitKinds.ImageSize; // The frame needs too many parts, even if the small copy is not enlarged
-            }
-        }
-        return page is not null;
-    }
-
-    // Both visible draws and those counted for a partial frame use the same coordinates.
-    private bool TryGetDraw(LargeImage image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, Rect32 valid, RectF64 visible, out LargeImageDraw draw)
-    {
+        var visible = _clips[clip].Rect.Offset(new(-_way.Width, -_way.Height));
         _images.Use(image);
         var (part, matrix) = ImagePaints.GetPart(content, command, transform);
         var original = content.GetImage(command).Size;
         if (original != image.Size)
         {
-            // A fallback covers the texture, whatever its size.
-            part = new ImagePlace(default, image.Size, 1, image.Colors).GetPart(part, original);
+            part = ImagePlace.MapPart(part, original, image.Size);
             matrix *= Matrix3x2F64.CreateScale((double)image.Size.Width / original.Width, (double)image.Size.Height / original.Height);
         }
         if (!valid.IsEmpty)
@@ -315,28 +323,27 @@ internal sealed partial class FrameBuilder
     }
 
     // Adds an image to the draw that comes next.
-    private int Add(int image, ReadOnlySpan<GpuPaint> paints)
+    private int Add(int image, in GpuPaint paint)
     {
-        var firstImage = paints.Length == PaintTable.PaintsOfParts ? 1 : 0; // The one before the parts has no texture
-        var index = Paints.Paints.Length;
-        foreach (ref readonly var paint in paints)
+        var index = Paints.Add(paint);
+        if (AsImage(ref Paints.Paints[index]).HasNextLevels)
         {
-            Paints.Add(paint);
+            _images.UseLevels(image);
         }
-        foreach (ref var paint in Paints.Paints[(index + firstImage)..])
-        {
-            if (AsImage(ref paint).HasNextLevels)
-            {
-                _images.UseLevels(image);
-                break;
-            }
-        }
-        Images.Add(Draws.Count, _images[image].Page!, index + firstImage, paints.Length - firstImage);
+        Images.Add(Draws.Count, _images[image].Page!, index, 1);
         return index;
     }
 
     // If something has failed, the frame is built again after all levels are made.
-    private ImagePlace GetPlace(int image, bool isStretched = false) => _images[image].GetPlace(canAddLevels: !_images.HasFailedImages && !_images.HasFailedLevels, isStretched);
+    private ImagePlace GetPlace(int image, bool canBeReduced = false)
+    {
+        ref var entry = ref _images[image];
+        var levels = entry.HasLevels || !_images.HasFailedImages && !_images.HasFailedLevels ? entry.Levels : 1;
+        // Only a large image or nine parts can use the grid of the small copy. A pattern stretches it to the whole period.
+        return canBeReduced && entry.Page?.Window is { IsSmallCopy: true } copy
+            ? new(entry.Place, entry.Size, levels, entry.Colors, copy.Level, copy.Image.Size)
+            : new(entry.Place, entry.Size, levels, entry.Colors);
+    }
 
     // The index of an image for a draw that can read all of it, and not only the visible part. A large image then has a smaller copy, or a texture of its own.
     [MethodImpl(MethodImplOptions.NoInlining)]

@@ -279,6 +279,10 @@ public sealed class LargeImageRenderingTests
             Assert.IsTrue(painter.Renderer.ImageCache.Pages.Contains(copy));
             Assert.IsLessThanOrEqualTo(512L << 10, painter.Renderer.ImageCache.Bytes);
         }
+        // A new image needs room. Even when the last window has the same age as the overview, the overview stays.
+        var other = CreateBitmap(19, new(256, 256), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        painter.Draw(Record(other, 128, 128, 1));
+        Assert.IsTrue(painter.Renderer.ImageCache.Pages.Contains(copy));
         var before = painter.Renderer.ImageStore.PixelsRead;
         AssertSame(expected, painter.Draw(overview), new(0, 0, Width, Height), "Zoom out");
         Assert.AreEqual(before, painter.Renderer.ImageStore.PixelsRead);
@@ -432,7 +436,7 @@ public sealed class LargeImageRenderingTests
     [DataRow(true, false)]
     [DataRow(false, true)]
     [DataRow(true, true)]
-    public void AnArea_CountsTheWindowsBeforeIt(bool inSlot, bool inPicture)
+    public void AnArea_KeepsTheDetailOfDistantParts(bool inSlot, bool inPicture)
     {
         using var painter = new Painter<Vector4>();
         var bitmap = Bitmap.Create(new(8192, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
@@ -446,9 +450,9 @@ public sealed class LargeImageRenderingTests
         var slot = new ImageSlot(bitmap.Size);
         slot.SetContent(bitmap, new(0, 0, 8192, 16));
         var recorder = new PictureRecorder();
-        for (var i = 0; i < LargeImage.MaxWindows; i++)
+        for (var i = 0; i < 20; i++)
         {
-            recorder.DrawImage(inSlot ? slot : bitmap, new(i, 0, i + 1, 1), new ImageOptions { Source = new(i * 400, 0, i * 400 + 1, 1), Filter = ImageFilter.Nearest });
+            recorder.DrawImage(inSlot ? slot : bitmap, new(i, 0, i + 1, 1), new ImageOptions { Source = new(i * 320, 0, i * 320 + 1, 1), Filter = ImageFilter.Nearest });
         }
         if (inPicture)
         {
@@ -456,14 +460,15 @@ public sealed class LargeImageRenderingTests
             using var layer = recorder.Layer(new LayerOptions { Opacity = 0.8 });
             recorder.Draw(picture);
         }
-        // The small copy has the mean, but the nearest pixel of the window would be white.
+        // Each nearest pixel is white, even when the draw follows many distant parts.
         recorder.DrawImage(bitmap, new(40, 0, 44, 1), new ImageOptions { Source = new(7040, 0, 7168, 32), Filter = ImageFilter.Nearest });
         var options = new RenderOptions { Background = Colors.Black };
         var all = painter.Draw(recorder, options);
         var area = new Rect32(40, 0, 44, 1);
         var part = painter.Target.DrawOver<Vector4>(commands => painter.Render(commands, painter.Target.Framebuffer, recorder, options with { Area = area }));
-        AssertSame(all, part, area, "After sixteen windows");
-        Assert.AreEqual(RenderLimitKinds.ImageSize, painter.Result.ReducedBy);
+        AssertSame(all, part, area, "The same part alone");
+        Assert.AreEqual(1f, all[40].X);
+        Assert.AreEqual(default, painter.Result);
     }
 
     [TestMethod]
@@ -490,7 +495,9 @@ public sealed class LargeImageRenderingTests
     }
 
     [TestMethod]
-    public void NineParts_StretchALargeFallback()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void NineParts_StretchALargeFallback(bool inSlot)
     {
         using var painter = new Painter<Vector4>();
         using var texture = Device.CreateTexture(TextureDescription.Texture2D(128, 128, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
@@ -501,7 +508,9 @@ public sealed class LargeImageRenderingTests
         });
         var image = new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = fallback };
         texture.Dispose();
-        var pixels = painter.Draw(recorder => recorder.DrawImage(image, s_view, new ImageOptions { NineSliceCenter = new(8, 8, 120, 120) }));
+        var slot = new ImageSlot(image.Size);
+        slot.SetContent(image);
+        var pixels = painter.Draw(recorder => recorder.DrawImage(inSlot ? slot : image, s_view, new ImageOptions { NineSliceCenter = new(8, 8, 120, 120) }));
         Assert.AreEqual(0f, pixels[0].X);
         Assert.IsGreaterThan(0.99f, pixels[^1].X);
     }
@@ -605,12 +614,241 @@ public sealed class LargeImageRenderingTests
     }
 
     [TestMethod]
-    public void ManyPartsInOneFrame_HaveUpTo16Windows()
+    public void MovingParts_LeavesTheOthersUnchanged()
+    {
+        using var painter = new Painter<Vector4>();
+        using var complete = new Painter<Vector4>();
+        var bitmap = CreateBitmap(18, new(2048, 1536), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var history = new RedrawHistory();
+        var options = new RenderOptions { Background = Colors.Black };
+        foreach (var together in new[] { true, false, true })
+        {
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < 24; i++)
+            {
+                // Switch between sharing one window and reading distant parts. The right edge never changes.
+                var x = (together ? 0 : i % 8) * 256;
+                var y = (together ? 0 : i / 8) * 256;
+                recorder.DrawImage(bitmap, new(i, 0, i + 1, 1), new ImageOptions { Source = new(x, y, x + 1, y + 1) });
+            }
+            recorder.DrawImage(bitmap, new(55, 0, 63, 8), new ImageOptions { Source = new(1010, 1200, 1018, 1208) });
+            history.Update(recorder, options);
+            var area = history.GetArea(new(Width, Height), 1);
+            var actual = painter.Target.DrawOver<Vector4>(commands => painter.Render(commands, painter.Target.Framebuffer, recorder, options with { Area = area, History = history }));
+            history.EndFrame(painter.Result);
+            AssertSame(complete.Draw(recorder, options), actual, new(0, 0, Width, Height), $"Together {together}, {area}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnOmittedSlot_LeavesTheColorBelowIt(bool hasDepth)
+    {
+        using var painter = new Painter<Vector4>();
+        using var target = new GpuTarget(Width, Height, hasDepth);
+        var bitmap = Bitmap.Create(new(512, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Clear());
+        var slot = new ImageSlot(bitmap.Size);
+        slot.SetContent(bitmap, new(0, 0, 512, 1));
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(36, 0, 50, 5), Colors.Red);
+        // The offset is beyond the range of a window, and the small copy has no pixel of just the first row.
+        recorder.DrawImage(slot, new(40, 0, 44, 1), new ImageOptions { Source = new(1e10, 0, 1e10 + 4, 1), Filter = ImageFilter.Nearest });
+        var pixels = target.Draw(commands => painter.Render(commands, target.Framebuffer, recorder));
+        Assert.AreEqual(RenderLimitKinds.ImageSize, painter.Result.OmittedBy);
+        Assert.AreEqual(new Vector4(1, 0, 0, 1), pixels[40]);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void AnOddFallback_OnlyReadsPixelsOfTheSource(bool inSlot)
+    {
+        using var painter = new Painter<Vector4>();
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(1026, 32, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+        var fallback = Bitmap.Create(new(513, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Fill(255);
+            for (var y = 0; y < 16; y++)
+            {
+                pixels.Slice(y * 513 + 4, 4).Clear();
+            }
+        });
+        var image = new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = fallback };
+        texture.Dispose();
+        var slot = new ImageSlot(image.Size);
+        slot.SetContent(image, new(0, 0, 512, 32));
+        var options = new ImageOptions { Source = new(8, 0, 16, 32), Filter = ImageFilter.LinearMipmap };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(inSlot ? slot : image, new(0, 0, 64, 2), options);
+        var direct = painter.Draw(r => r.DrawImage(fallback, new(0, 0, 64, 2), options with { Source = new(4, 0, 8, 16) }));
+        var cpuPixels = cpu.Draw(recorder);
+        var pixels = painter.Draw(recorder);
+        Assert.AreEqual(0f, cpuPixels[Width - 1].X);
+        Assert.AreEqual(0f, direct[Width - 1].X);
+        AssertSame(direct, pixels, new(0, 0, Width, 2), "The black strip of the fallback");
+    }
+
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(12)]
+    public void ASlot_MapsTheSourceStraightToTheFallback(int height)
+    {
+        using var painter = new Painter<Vector4>(maxImageSize: 1024);
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(4096, 16, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+        var bitmap = Bitmap.Create(new(19001, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Clear();
+            for (var y = 0; y < 16; y++)
+            {
+                pixels[y * 19001 + 47] = 255;
+            }
+        });
+        var image = new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = bitmap };
+        texture.Dispose();
+        var slot = new ImageSlot(bitmap.Size);
+        slot.SetContent(image, new(0, 0, 2048, 16));
+        // Through the 4,096 columns of the texture, the end of the source rounds up to just beyond 47.
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(slot, new(0, 0, Width, 4), new ImageOptions { Source = new(15, 0, 47, height), Filter = ImageFilter.LinearMipmap });
+        Assert.AreEqual(0f, painter.Draw(recorder)[Width - 1].X);
+        Assert.AreEqual(0f, cpu.Draw(recorder)[Width - 1].X);
+    }
+
+    [TestMethod]
+    public void AThinBorder_KeepsTheColumnsOfItsPart()
+    {
+        using var painter = new Painter<Vector4>();
+        using var texture = Device.CreateTexture(TextureDescription.Texture2D(1026, 32, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+        var bitmap = Bitmap.Create(new(513, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Fill(255);
+            for (var y = 0; y < 16; y++)
+            {
+                pixels.Slice(y * 513 + 3, 32).Clear();
+            }
+        });
+        var image = new TextureImage(texture, BitmapAlpha.Opaque) { Fallback = bitmap };
+        texture.Dispose();
+        var slot = new ImageSlot(image.Size);
+        slot.SetContent(image);
+        // No whole row fits in the top border. There are still seven whole columns.
+        var pixels = painter.Draw(r => r.DrawImage(slot, s_view, new ImageOptions { Source = new(6, 0, 70, 32), NineSliceCenter = new(6, 2, 70, 30) }));
+        Assert.AreEqual(0f, pixels[0].X);
+        Assert.AreEqual(0f, pixels[Width - 1].X);
+    }
+
+    [TestMethod]
+    public void ALongRow_OnlyReadsColumnsInsideTheSourceWithoutAGpu()
+    {
+        using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
+        var bitmap = Bitmap.Create(new(65537, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+        {
+            pixels.Fill(255);
+            for (var y = 0; y < 4; y++)
+            {
+                pixels.Slice(y * 65537 + 4, 8).Clear();
+            }
+        });
+        var slot = new ImageSlot(bitmap.Size);
+        slot.SetContent(bitmap, new(0, 0, 128, 4));
+        foreach (ImageSource image in new ImageSource[] { slot, bitmap })
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(image, new(0, 0, Width, 4), new ImageOptions { Source = new(4, 0, 12, 4) });
+            var pixels = cpu.Draw(recorder);
+            Assert.AreEqual(0f, pixels[0].X);
+            Assert.AreEqual(0f, pixels[Width - 1].X);
+        }
+    }
+
+    [TestMethod]
+    public void AWholeImage_ReleasesUnusedTexturesWithoutAnotherWrite()
+    {
+        using var painter = new Painter<Vector4>(maxImageSize: 2048, maxImageBytes: 512 << 10);
+        var live = new WritableBitmap(new(1536, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, new ImagePattern(live));
+        var recordings = new List<CommandBuffer>();
+        try
+        {
+            for (var i = 0; i < 6; i++)
+            {
+                using (var write = live.LockWrite(new(0, 0, 1, 1)))
+                {
+                    write.GetRow(0)[0] = (byte)i;
+                }
+                var commands = Device.CreateCommandBuffer();
+                recordings.Add(commands);
+                painter.Target.Record(commands, cmd => painter.Render(cmd, painter.Target.Framebuffer, recorder));
+            }
+        }
+        finally
+        {
+            foreach (var commands in recordings)
+            {
+                commands.Dispose();
+            }
+        }
+        Device.WaitForIdle();
+        for (var i = 0; i < 5; i++)
+        {
+            painter.Draw(recorder);
+        }
+        var textures = painter.PagesOfFrame.Single().Textures;
+        Assert.IsLessThanOrEqualTo(3, textures.Count, $"{textures.Count} retained, {textures.Count(t => t.Readers.HasAny())} still read");
+    }
+
+    [TestMethod]
+    public void ThousandsOfNarrowParts_DrawAndLeaveWithTheirImage()
+    {
+        using var painter = new Painter<Vector4>();
+        DrawRows(painter);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        for (var i = 0; i < 120; i++)
+        {
+            painter.Draw(static recorder => recorder.FillRect(s_view, Colors.White));
+        }
+        Assert.IsEmpty(painter.Renderer.ImageCache.Pages);
+        Assert.AreEqual(0, painter.Renderer.ImageCache.Bytes);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static void DrawRows(Painter<Vector4> painter)
+        {
+            const int count = 2000;
+            var bitmap = Bitmap.Create(new(512, count), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) =>
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    pixels.Slice(i * 512, 512).Fill((byte)((i & 1) * 255));
+                }
+            });
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < count; i++)
+            {
+                var (x, y) = (i % Width, i / Width);
+                recorder.DrawImage(bitmap, new(x, y, x + 1, y + 1), new ImageOptions { Source = new(0, i, 512, i + 1), Filter = ImageFilter.Nearest });
+            }
+            var pixels = painter.Draw(recorder);
+            Assert.AreEqual(default, painter.Result);
+            Assert.AreEqual(count, painter.PagesOfFrame.Count(static page => page.Window!.IsCrop && page.Texture is not null));
+            for (var i = 0; i < count; i++)
+            {
+                Assert.AreEqual((float)(i & 1), pixels[i].X, $"Row {i}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void ManyPartsInOneFrame_KeepTheirOwnPixels()
     {
         using var painter = new Painter<Vector4>();
         var size = new Size32(2048, 1536);
         var bitmap = CreateBitmap(8, size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        foreach (var count in new[] { 16, 17, 40 })
+        foreach (var count in new[] { 40, 8, 40 })
         {
             // Each part is so far from the others that no two of them share a window.
             var recorder = new PictureRecorder();
@@ -621,20 +859,17 @@ public sealed class LargeImageRenderingTests
             for (var frame = 0; frame < 2; frame++)
             {
                 var pixels = painter.Draw(recorder);
-                Assert.AreEqual(count <= 16 ? default : new RenderResult { ReducedBy = RenderLimitKinds.ImageSize }, painter.Result);
-                Assert.AreEqual((LargeImage.MaxWindows, count > 16 ? 1 : 0), (painter.PagesOfFrame.Count(static page => !page.Window!.IsSmallCopy), painter.PagesOfFrame.Count(static page => page.Window!.IsSmallCopy)));
-
-                // The first ones are the pixels of the image. The others come from the small copy.
+                Assert.AreEqual(default, painter.Result);
+                Assert.AreEqual(count, painter.PagesOfFrame.Count());
                 for (var i = 0; i < count; i++)
                 {
-                    var (part, place, differences) = (GetPart(i), GetPlace(i), 0);
+                    var (part, place) = (GetPart(i), GetPlace(i));
                     for (var j = 0; j < 36; j++)
                     {
                         var (x, y) = (j % 6, j / 6);
                         var expected = ExactImage.Decode(bitmap.Pixels[(int)((part.Top + y) * size.Width + part.Left + x) * 4] / 255.0);
-                        differences += Math.Abs(pixels[(int)((place.Top + y) * Width + place.Left + x)].X - expected) > 2e-3 ? 1 : 0; // More than what a texture unit adds
+                        Assert.AreEqual(expected, pixels[(int)((place.Top + y) * Width + place.Left + x)].X, 2e-3, $"Part {i} of {count}");
                     }
-                    Assert.AreEqual(i < LargeImage.MaxWindows, differences == 0, $"{count}, part {i}");
                 }
             }
         }
@@ -801,7 +1036,6 @@ public sealed class LargeImageRenderingTests
             painter.Draw(static recorder => recorder.FillRect(s_view, Colors.White));
         }
         Assert.IsEmpty(painter.Renderer.ImageCache.Pages);
-        Assert.IsFalse(painter.Renderer.ImageCache.HasLargeImages);
         Assert.AreEqual(0, painter.Renderer.ImageCache.Bytes);
 
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
