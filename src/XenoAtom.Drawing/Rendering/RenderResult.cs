@@ -75,7 +75,7 @@ public enum RenderLimitKinds
     /// <summary>A path or a stroke that has too many lines alone, and is omitted. Or a stroke with so many dashes that it is drawn as a solid line.</summary>
     Paths = 16,
 
-    /// <summary>With a GPU, a layer with <see cref="LayerOptions.IsSeamless"/> in which too much lies on top of each other. It is drawn, but with seams.</summary>
+    /// <summary>With a GPU, too many overlapping shapes or textures in one seamless layer. The layer can have seams.</summary>
     SeamlessLayers = 32,
 
     /// <summary>

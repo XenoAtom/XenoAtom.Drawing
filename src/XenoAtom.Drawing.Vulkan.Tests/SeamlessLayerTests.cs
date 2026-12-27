@@ -457,6 +457,61 @@ public sealed class SeamlessLayerTests
     }
 
     [TestMethod]
+    public void ImagesSharingAnEdgeReportWhenTheTextureLimitSplitsTheirLayer()
+    {
+        using var target = new GpuTarget(32, 16);
+        using var rented = RendererPool.Rent(out var renderer, maxTextures: 1);
+        var images = Enumerable.Range(0, 5).Select(i => Bitmap.Create(new Size32(256, 256), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque,
+            i, static (pixels, _) => pixels.Fill(255))).ToArray();
+        var recorder = new PictureRecorder();
+        var nearest = new ImageOptions { Filter = ImageFilter.Nearest };
+        // Fill the first page. The last two images below must then use different textures.
+        for (var i = 0; i < 4; i++)
+        {
+            recorder.DrawImage(images[i], new RectF64(8 * i, 0, 8 * i + 8, 16), nearest);
+        }
+        var options = new RenderOptions { Background = Colors.Black };
+        target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        recorder.Clear();
+        using (recorder.Layer(s_seamless))
+        {
+            recorder.DrawImage(images[3], new RectF64(0, 0, 15.5, 16), nearest);
+            recorder.DrawImage(images[4], new RectF64(15.5, 0, 32, 16), nearest);
+        }
+        var result = default(RenderResult);
+        var before = target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options));
+        Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.SeamlessLayers }, result);
+        Assert.AreEqual(new Vector4(0.75f, 0.75f, 0.75f, 1), before[15]);
+        renderer.Trim();
+        var after = target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, recorder, options));
+        Assert.AreEqual(default(RenderResult), result);
+        Assert.AreEqual(Vector4.One, after[15]);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ATextureChangeBetweenLayersOrInAnOrdinaryLayerKeepsFullQuality(bool separate)
+    {
+        using var target = new GpuTarget(32, 16);
+        using var rented = RendererPool.Rent(out var renderer, maxTextures: 1);
+        var recorder = new PictureRecorder();
+        using (separate ? default : recorder.Layer(0.9))
+        {
+            for (var i = 0; i < 2; i++)
+            {
+                var image = Bitmap.Create(new Size32(257, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, i, static (pixels, _) => pixels.Fill(255));
+                using var layer = separate ? recorder.Layer(s_seamless) : default;
+                recorder.DrawImage(image, new RectF64(16 * i, 0, 16 * (i + 1), 16));
+            }
+        }
+        var result = default(RenderResult);
+        target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.IsGreaterThan(1, renderer.BatchCount);
+        Assert.AreEqual(default(RenderResult), result);
+    }
+
+    [TestMethod]
     public void ImagesOfSeveralDraws_AreInTheirOrder()
     {
         // With two textures for a draw call, the seamless layer has several ones, each over the one before it.

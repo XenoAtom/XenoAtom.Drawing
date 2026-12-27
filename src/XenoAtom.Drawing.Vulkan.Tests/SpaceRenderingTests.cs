@@ -1271,6 +1271,7 @@ public sealed class SpaceRenderingTests
         var result = default(RenderResult);
         var pixels = target.Draw<Vector4>(c => result = renderer.Render(c, target.Framebuffer, pic, new RenderOptions { Background = Colors.White }));
         Assert.IsTrue(result.IsComplete, $"maxTextures=2 omitted: {result.OmittedBy}");
+        Assert.IsTrue(result.ReducedBy.HasFlag(RenderLimitKinds.SeamlessLayers));
         Assert.AreEqual(0, renderer.MissedPlanes);
 
         // Verify all 4 colors appear in the rendered image.

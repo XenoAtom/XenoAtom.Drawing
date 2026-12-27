@@ -36,6 +36,18 @@ internal sealed partial class FrameBuilder
         foreach (ref var pass in Layers.Passes)
         {
             (pass.FirstBatch, pass.BatchCount) = Images.AddPass(Layers.GetRanges(pass));
+            if (pass.IsSeamless && pass.BatchCount > 1)
+            {
+                // A batch resolves its samples. Only a break within one layer can leave a seam.
+                foreach (ref readonly var batch in Images.Batches.Slice(pass.FirstBatch + 1, pass.BatchCount - 1))
+                {
+                    if (Layers.SplitsLayer(batch.FirstDraw))
+                    {
+                        _reducedBy |= RenderLimitKinds.SeamlessLayers;
+                        break;
+                    }
+                }
+            }
         }
         foreach (ref readonly var use in Images.Uses)
         {

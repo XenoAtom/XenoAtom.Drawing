@@ -813,6 +813,38 @@ internal sealed class LayerPlan
         }
     }
 
+    // A pass can contain independent layers on one page. A batch that starts with the first draw
+    // of a segment loses no samples, even if the layer began with a child in another pass.
+    public bool SplitsLayer(int draw)
+    {
+        var (first, end) = (0, _runs.Count);
+        while (first + 1 < end)
+        {
+            var middle = (first + end) / 2;
+            if (_runs[middle].FirstDraw <= draw)
+            {
+                first = middle;
+            }
+            else
+            {
+                end = middle;
+            }
+        }
+        if (_runs[first].FirstDraw < draw)
+        {
+            return true;
+        }
+        var segment = _runs[first].Segment;
+        for (var i = _segments[segment].FirstRun; i < first; i++)
+        {
+            if (_runs[i].Segment == segment && _runs[i].FirstDraw < _runs[i + 1].FirstDraw)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private DrawRange GetRange(int run, int drawCount) => new(_runs[run].FirstDraw, run + 1 < _runs.Count ? _runs[run + 1].FirstDraw : drawCount);
 
     /// <summary>Draws from one on, until the next run begins.</summary>
