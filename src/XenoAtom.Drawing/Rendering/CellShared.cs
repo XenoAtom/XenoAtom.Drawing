@@ -67,6 +67,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>How often a large part can still be divided because of its blurs, which does not count for <see cref="DivisionsLeft"/>.</summary>
     public int LargeDivisionsLeft;
 
+    /// <summary>Gets whether something in the picture had no place and was divided.</summary>
+    public bool IsDivided => DivisionsLeft < limits.Divisions || LargeDivisionsLeft < MaxLargeDivisions;
+
     /// <summary>
     /// How often a frame can still be built again because its glyphs have no place. All blurred layers in it are drawn again then, and the ones in them,
     /// so a few layers in each other could take forever.

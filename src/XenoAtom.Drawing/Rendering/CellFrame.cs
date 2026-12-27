@@ -297,9 +297,10 @@ internal sealed partial class CellFrame
         var isDrawn = !options.IsLeftOut;
         _keepsGlyphs = _shared.GlyphRestartsLeft > 0;
         _batch.MaxHelpers = _clipBatch.MaxHelpers = Glyphs.MaxHelpers = Math.Min(_shared.MaxHelpers, TileBatch.MostHelpers);
-        if (isDrawn && !CanLackSurfaces && (content.Effects & PictureEffects.HasPlanes) != 0 && !HasPlaceForPictures(content, view))
+        if (isDrawn && !CanLackSurfaces && ((content.Effects & PictureEffects.HasPlanes) != 0 || _shared.IsDivided) && !HasPlaceForPictures(content, view))
         {
-            LacksMemory = true; // Nothing is drawn for it: a page takes longer than all that is found before it
+            // Nothing is drawn for it. A page takes longer than all that is found before it, and a part of a frame that had no place often has none too.
+            LacksMemory = true;
             return false;
         }
         var pixels = GetPixelsToBuild(content, view);

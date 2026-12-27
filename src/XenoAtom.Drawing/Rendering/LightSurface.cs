@@ -70,12 +70,15 @@ internal sealed class LightSurfaces(int maxPixels)
     /// <summary>Gets for how many pixels the surfaces count that are in use.</summary>
     public long UsedPixels => _usedPixels;
 
+    /// <summary>Gets for how many pixels the frame has got surfaces, also the ones that came back.</summary>
+    public long RentedPixels { get; private set; }
+
     /// <summary>Begins a frame. Surfaces that did not come back, because of an exception, are forgotten.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void Begin(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
-        (_usedPixels, _capacity, MaxUsedPixels) = (0, 0, maxPixels);
+        (_usedPixels, _capacity, MaxUsedPixels, RentedPixels) = (0, 0, maxPixels, 0);
         for (var i = _free.Count - 1; i >= 0; i--)
         {
             if (_clock.IsOld(_free[i].LastUse, MaxIdleFrames))
@@ -99,6 +102,7 @@ internal sealed class LightSurfaces(int maxPixels)
             return null;
         }
         _usedPixels += count;
+        RentedPixels += count;
 
         // Only one of the same size. A larger one stays free: a finished blur is small, but it keeps its surface until the frame ends. And it does not
         // matter which one it is, so a frame that is drawn again finds as many as it needs, whatever the frames between have taken and left.

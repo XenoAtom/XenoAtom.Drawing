@@ -52,6 +52,29 @@ public sealed class DividedFrameTests
         CheckEqual(expected, actual, 256);
     }
 
+    /// <summary>
+    /// A pile of blurs needs the same surfaces in each part that has all of it. The first attempt does not know this before the surfaces are used up. After that,
+    /// the blurs of a part are counted before they are drawn.
+    /// </summary>
+    [TestMethod]
+    public void APileOfBlurs_IsNotDrawnAgainForEachDivision()
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            using var layer = _recorder.Layer(new LayerOptions { Blur = 3 });
+            _recorder.FillRect(new(76, 76, 116, 116), Color.FromSrgb((byte)i, 120, 90, 60));
+        }
+        var limits = CellLimits.Default with { SurfacePixels = 1 << 19 };
+        var once = new BitmapRenderer(limits with { Divisions = 0 });
+        Render(once);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
+        var renderer = new BitmapRenderer(limits);
+        Render(renderer);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
+        Assert.IsLessThanOrEqualTo(limits.Divisions - 2, renderer.DivisionsLeft);
+        Assert.IsLessThanOrEqualTo(2 * once.PixelsOfPictures, renderer.PixelsOfPictures);
+    }
+
     /// <summary>The shapes over the whole target are in each part of it. Lines are only in some columns, and small shapes only in some cells.</summary>
     [TestMethod]
     [DataRow("whole", false)]
@@ -146,9 +169,16 @@ public sealed class DividedFrameTests
 
     private byte[] Render(CellLimits limits, out int divisions)
     {
-        var (renderer, pixels) = (new BitmapRenderer(limits), new byte[s_size.Width * s_size.Height * 4]);
-        _result = renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, default);
+        var renderer = new BitmapRenderer(limits);
+        var pixels = Render(renderer);
         divisions = limits.Divisions - renderer.DivisionsLeft;
+        return pixels;
+    }
+
+    private byte[] Render(BitmapRenderer renderer)
+    {
+        var pixels = new byte[s_size.Width * s_size.Height * 4];
+        _result = renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, default);
         return pixels;
     }
 
