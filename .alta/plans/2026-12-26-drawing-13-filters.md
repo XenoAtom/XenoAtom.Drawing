@@ -107,6 +107,9 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 - [x] A drop shadow that draws its content once. Two lengths of a blur.
 - [x] The edges of a blur: none, clamp, mirror, repeat.
 - [x] Regions, offset, flood, merge, blend, composite with `arithmetic`, tables and powers. With these, nearly all filters of real pages work.
+  - The five scenes, which have no filter, need between 0.03 % and 0.75 % less instructions: the check that leaves out what is outside of the window became shorter. No picture of the Gallery changes.
+  - Two regions that share no place leave nothing, also if both touch the same pixel.
+  - What a step shows beside its bounds ends after four pixels, in a full frame and in a part of it.
 - [x] The backdrop as part of a layer: opacity, mask, clip and blend mode apply to the backdrop and the element once. The blur mirrors at the border, which is a choice. A backdrop without a group effect costs what it costs today. Panels share one copy only if nothing that one of them reads was drawn between them. What a rotated layer reads outside of its border can move into it.
   - The five scenes have no such layer. They need between 0.019 % less and 0.011 % more instructions, and no picture of the Gallery changes.
   - With `ContinuesTarget`, the backdrop of a layer at the root sees the old pixels, as `DrawBackdrop` does.
