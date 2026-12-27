@@ -536,6 +536,38 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    public void ThingsBesideTheirClip_AreHiddenOneByOneAndTogether()
+    {
+        // With a matrix that turns, the bounds of a thing and the ones of its clip can have pixels together, although the thing is outside of the clip.
+        var random = new Random(3);
+        for (var page = 0; page < 1000; page++)
+        {
+            // They only have a corner together
+            var (clip, corner) = (new RectF64(0, 0, random.Next(20, 200), random.Next(20, 200)), random.Next(1, 9));
+            var rect = new RectF64(clip.Right - corner, clip.Bottom - corner, clip.Right + random.Next(20, 200), clip.Bottom + random.Next(20, 200));
+            var picture = Record(recorder =>
+            {
+                recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+                using var scope = recorder.Clip(clip);
+                for (var i = 0; i < 3 * WorkBlocks.Length; i++)
+                {
+                    recorder.FillRect(rect, Colors.Red);
+                }
+            });
+            var matrix = Matrix3x2F64.CreateScale(1, 0.2 + random.NextDouble()) * Matrix3x2F64.CreateRotation(page % 3 * random.NextDouble() * 3) * Matrix3x2F64.CreateTranslation(random.Next(-200, 300), random.Next(-200, 300));
+            var limited = Record(recorder => recorder.Draw(picture, matrix));
+            var limit = GetSmallestLimit(limited);
+            for (var frame = 0; frame < 3 && limit > 1; frame++)
+            {
+                GetCount(limited, limit, out var isCut);
+                Assert.IsFalse(isCut, $"Page {page}, frame {frame}");
+                GetCount(limited, limit - 1, out isCut);
+                Assert.IsTrue(isCut, $"Page {page}, frame {frame}");
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(1.0)]
     [DataRow(0.05)]
     public void ALongPage_IsCutAtTheSameCommand_InEachFrame(double scale)

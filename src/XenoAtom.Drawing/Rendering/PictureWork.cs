@@ -291,8 +291,7 @@ internal sealed class WorkBlocks
                 {
                     sum += CommandWork.GetClip(content, content.Clips[clip]);
                 }
-                var place = content.GetBoundsInPixels(command, Matrix3x2F64.Identity);
-                place = command.Clip != 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } visible ? RectF64.Intersect(place, visible) : place;
+                var place = content.GetBoundsInPixels(command, Matrix3x2F64.Identity); // Without its clip: turned, their bounds can meet where neither of them is
                 bounds = RectF64.Union(bounds, place);
                 isWalked |= IsWalked(content, command);
                 hasPlace &= place.IsFinite && HasPlace(content, command);
