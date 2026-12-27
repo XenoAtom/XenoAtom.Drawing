@@ -38,8 +38,9 @@ internal static class CellSamples
     /// <param name="fillRule">What is inside.</param>
     /// <param name="isSmaller">Whether the shape gets smaller by the small part of a pixel, and not larger.</param>
     /// <param name="masks">Gets the samples of all pixels.</param>
+    /// <param name="widen">Whether to widen (or shrink) edges by <see cref="Margin"/>; false evaluates exact canonical edges with zero margin for cut plane pieces.</param>
     [SkipLocalsInit]
-    public static void GetMasks(in PathTile tile, ReadOnlySpan<TileEdge> edges, FillRule fillRule, bool isSmaller, Span<ushort> masks)
+    public static void GetMasks(in PathTile tile, ReadOnlySpan<TileEdge> edges, FillRule fillRule, bool isSmaller, Span<ushort> masks, bool widen = true)
     {
         // How much an edge that is moved to the left changes the winding number of each sample: as in CellCoverage, the ones at its right. An edge that is
         // moved to the right nearly always changes the same ones. Where it does not, the second list has the difference.
@@ -49,9 +50,19 @@ internal static class CellSamples
         var box = tile.Box;
         sums[(box.Top * RowLength)..((box.LastRow + 1) * RowLength)].Clear();
         var differentRows = 0u;
-        foreach (ref readonly var edge in edges)
+        if (widen)
         {
-            differentRows = AddEdge(edge, box, ref firstSum, ref firstDifference, differentRows);
+            foreach (ref readonly var edge in edges)
+            {
+                differentRows = AddEdge(edge, box, ref firstSum, ref firstDifference, differentRows);
+            }
+        }
+        else
+        {
+            foreach (ref readonly var edge in edges)
+            {
+                AddExactEdge(edge, box, ref firstSum);
+            }
         }
 
         // What is inside of one of the two is inside of the larger shape, and what is inside of both is inside of the smaller one.
@@ -141,6 +152,53 @@ internal static class CellSamples
             SampledEdge.AddSome(ref difference, right, (short)sign, first - i, end - i);
         }
         return differentRows;
+    }
+
+    // Exact canonical y0 <= y1 integer cross-product edge evaluation with zero margin so adjacent cut plane pieces
+    // partition all 16 samples cleanly and match ShapeSamples.glsl GetMaskOfExactEdges bit-for-bit on every quantized edge.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddExactEdge(in TileEdge edge, TileBox box, ref short sums)
+    {
+        int x0 = edge.X0, y0 = edge.Y0, x1 = edge.X1, y1 = edge.Y1;
+        short sign = 1;
+        if (y0 > y1)
+        {
+            (x0, y0, x1, y1, sign) = (x1, y1, x0, y0, -1);
+        }
+
+        const int sampleUnits = TileBuilder.UnitsPerPixel / SampleCount; // 128
+        const int half = sampleUnits / 2; // 64
+        var first = Math.Max((int)((uint)(y0 + half - 1) / sampleUnits), box.Top * SampleCount);
+        var end = Math.Min((int)((uint)(y1 + half - 1) / sampleUnits), (box.LastRow + 1) * SampleCount);
+        if (first >= end)
+        {
+            return;
+        }
+
+        // Exact sample X offsets within a pixel in 1/2048-pixel units, matching SampledEdge and ShapeSamples.glsl.
+        ReadOnlySpan<int> places =
+        [
+            13 * sampleUnits + half, 4 * sampleUnits + half, 9 * sampleUnits + half, half,
+            5 * sampleUnits + half, 14 * sampleUnits + half, 10 * sampleUnits + half, 3 * sampleUnits + half,
+            7 * sampleUnits + half, 12 * sampleUnits + half, 1 * sampleUnits + half, 6 * sampleUnits + half,
+            15 * sampleUnits + half, 11 * sampleUnits + half, 2 * sampleUnits + half, 8 * sampleUnits + half,
+        ];
+
+        long dx = x1 - x0;
+        long dy = y1 - y0;
+        long step = (long)TileBuilder.UnitsPerPixel * dy;
+        long stepY = sampleUnits * dx;
+        long baseX = (long)(first * sampleUnits + half - y0) * dx + x0 * dy;
+        ref var placeRef = ref MemoryMarshal.GetReference(places);
+
+        for (var r = first; r < end; r++)
+        {
+            var sample = r & (SampleCount - 1);
+            var rhs = baseX - Unsafe.Add(ref placeRef, sample) * dy;
+            baseX += stepY;
+            var pixel = rhs <= 0 ? 0 : (int)Math.Min((long)TileSize, (rhs + step - 1) / step);
+            Unsafe.Add(ref sums, (r >> 4) * RowLength + pixel * SampleCount + sample) += sign;
+        }
     }
 
     /// <summary>Finds the samples that are inside of a rectangle whose sides are horizontal and vertical, which gets larger.</summary>

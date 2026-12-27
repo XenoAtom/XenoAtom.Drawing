@@ -38,7 +38,7 @@ public readonly struct PlaneOptions
 
 1. What lies behind the viewer is cut away, where $w \le 0$, and what lies outside of the target. This happens before the division by $w$, because close to the viewer nothing has a largest size.
 2. In a space, planes that cross are cut into parts, and all parts are sorted from back to front.
-3. The content is drawn once into a page. Its scale is the largest that the plane has on the screen, within a limit, and never depends on `Area`. While a plane moves, a changing scale would make text tremble. So the caller can set the scale. The renderer does not remember one, because then a picture would look different after `Trim`.
+3. The content is drawn once into a page. Chosen automatically, its scale goes in steps of $2^{1/4}$ above the largest scale on the screen (with 1 % room downwards, within a limit, and never depending on `Area`), so text stays calm while a plane turns and is rasterized again only when a step changes. An explicit `PlaneOptions.Scale` never changes. The renderer does not remember a scale across frames, because then a picture would look different after `Trim`.
 4. The polygon of the plane is an ordinary path. Its paint reads the page with perspective.
 
 So clips, blend modes and smooth edges work as they are. Only the paint is new, and it has a pipeline of its own.
@@ -75,15 +75,53 @@ Machine code instructions (body only, excluding frame saves/restores; ARM64 from
 | 129 pairwise-crossing planes (hits `MaxPieces` = 16,384) | 5.54 ms | 0 B |
 | 256 mutually crossing planes (hits `MaxPieces` = 16,384) | 14.09 ms | 0 B |
 
+Step (1) single-plane rendering (`PlaneStudy`, 1280 × 720, Apple M4 Pro, KosmicKrisp Vulkan):
+
+| Case | GPU wall (ms) | GPU time (ms) | CopyTexture (ms) | Copy % | CPU 1T (ms) | CPU 8T (ms) | CPU B/frame |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 card 800×600 (shapes) | 0.451 | 0.130 | 0.011 | 8.5 % | 1.384 | 0.437 | 0 |
+| 1 card 800×600 (with text) | 0.562 | 0.159 | 0.011 | 6.9 % | 3.633 | 0.728 | 0 |
+| 20 cards 200×200 (shapes) | 2.660 | 1.123 | 0.036 | 3.2 % | 3.410 | 0.752 | 0 |
+| 20 cards 200×200 (with text) | 2.942 | 1.242 | 0.036 | 2.9 % | 4.868 | 0.996 | 0 |
+| Floor to horizon ($k=9$, 870×10377 → 1024×10752) | 4.828 | 1.516 | 0.046 | 3.1 % | 21.882 | 10.806 | 0 |
+
+Step (1) non-plane overhead (`1c41ebfb` vs `248f58f1`, `DOTNET_TieredPGO=0`, `old / new / new / old`, undisturbed 0.4–0.6 cores):
+
+| Scene | GPU `FrameBenchmarks` old → new (µs) | Delta | CPU `PixelStudy` 1T Same old → new (ms) | Delta |
+| :--- | ---: | ---: | ---: | ---: |
+| Dashboard | 29.99 → 29.97 | −0.07 % | 9.06 → 8.99 | −0.77 % |
+| Moving shapes | 435.51 → 436.40 | +0.20 % | 22.21 → 22.92 | +3.20 % |
+| Map | 182.18 → 181.61 | −0.31 % | 25.71 → 26.32 | +2.37 % |
+| Icons | 156.49 → 157.39 | +0.57 % | 13.86 → 13.15 | −5.12 % |
+| Board | 245.46 → 246.19 | +0.30 % | — | — |
+| Editor / List / Page | 20.97→20.84 / 35.25→35.51 / 20.19→20.10 | −0.6 % / +0.7 % / −0.4 % | — | — |
+
+Step (2) `Space()` rendering (`PlaneStudy spaces`, 3072 × 2048, all cards turning, Apple M4 Pro, KosmicKrisp Vulkan, undisturbed: 1.1 cores, 0.1 % GPU):
+
+| Space case (3072 × 2048, all cards turning) | GPU wall (ms) | GPU time (ms) | CPU 1T (ms) | CPU 8T (ms) |
+| :--- | ---: | ---: | ---: | ---: |
+| 10 cards 600×400 crossing | 14.942 | 3.552 | 53.168 | 11.212 |
+| 10 cards 600×400 no contact | 1.571 | 0.637 | 34.189 | 6.654 |
+| 100 cards 200×150 no contact | 9.348 | 7.362 | 42.400 | 16.408 |
+
+GPU breakdown of the 100 cards (with per-page hardware timestamps): page render passes 47 %, `CopyPageWithPadding` 26 %, mipmap levels 24 %, main pass 3 %.
+Batching several pages into one render pass is deferred until desktop Windows numbers are available, as Metal/KosmicKrisp per-pass overhead is much higher than desktop GPUs.
+
+Automatic scale steps ($2^{1/4}$, 1 % room downwards) on 10 turning crossing cards (`PlaneStudy steps`, 3072 × 2048, 40 frames): continuous automatic scale was `11.226 / 14.713 ms` GPU wall (`3.619 / 5.578 ms` GPU time, `3.68M` page px/frame); stepped automatic scale is `2.939 ms` GPU wall / `1.719 ms` GPU time on the 37 unchanged-step frames (`0` new glyph atlas slots, `0` restarts) and `3.223 ms` med / `3.318 ms` max (`1.952 ms` GPU time, `6` new atlas slots) on the 3 step-changed frames (`4.48M` page px/frame, +21.7 %), matching explicit `Scale = 1.5` (`4.067 ms` before / `1.787 ms` after TieredPGO, `5.48M` page px/frame). Thin-shape 20-angle error vs `PlaneReference` improved from `0.00573 / 0.3445` (GPU) to `0.00350 / 0.2846`.
+
+T-junction background-leak measurement (16×16-ray `PlaneReference`, opaque planes over pure green background):
+- 16 random 3–8 opaque plane components (75,127 fully covered pixels): GPU `0` leaked (`0.0000 %`, max leak `0.00000`), CPU `0` leaked (`0.0000 %`, max leak `0.00000`).
+- 32 exposed 3-plane T-junction angles (103,600 fully covered pixels): GPU `0` leaked (`0.0000 %`, max leak `0.00000`), CPU `0` leaked (`0.0000 %`, max leak `0.00000`).
+
 ## Steps
 
 - [x] `Matrix4x4F64`, with the machine code and benchmarks as for the other values.
 - [x] The exact reference: a ray for each of 16 × 16 samples of a pixel against all planes, in `double`.
 - [x] One plane, with a GPU: cut, page, paint. The derivatives come from the formula and not from neighbors, so parts of a frame give the same pixels.
 - [x] The space: cut and sort. Planes in the same place keep their order. Random and degenerate planes never hang.
-- [ ] The same without a GPU.
-- [ ] The same frame drawn first, again, after `Trim` and in parts gives the same pixels.
-- [ ] `Area`, `RedrawHistory`, `Bounds`, LCD text that is off in a plane, a plane inside of a layer and the other way round.
+- [x] The same without a GPU.
+- [x] The same frame drawn first, again, after `Trim` and in parts gives the same pixels.
+- [x] `Area`, `RedrawHistory`, `Bounds`, LCD text that is off in a plane, a plane inside of a layer and the other way round.
 - [ ] A page of the Gallery, and cases of `css/css-transforms` of [web-platform-tests](https://github.com/web-platform-tests/wpt), written as calls.
 
-**Zero allocations:** a card that turns, and a space with ten planes that cross.
+**Zero allocations:** a card that turns, and a space with ten planes that cross (verified 0 B/frame in steady state on both GPU and CPU).

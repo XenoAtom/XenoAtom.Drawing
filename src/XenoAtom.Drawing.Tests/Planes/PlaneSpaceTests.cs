@@ -579,6 +579,41 @@ public sealed class PlaneSpaceTests
         Assert.IsLessThan(1e-6, Vector4D.GetError(image[8, 11], new Vector4D(0, 0, 1, 1)));
     }
 
+    [TestMethod]
+    public void ExactEdgeMask_QuantizedEdgeBoundary_MatchesIntegerCrossProduct()
+    {
+        // Edge (24639, 784) -> (24641, 28783) in 1/2048-pixel tile-edge units.
+        // At pixel (12, 7), sample index 3 is at (24640, 14784):
+        // exact x = 24639 + 28000 / 27999 = 24640 + 1/27999 > 24640, so sample 3 must be EXCLUDED (bit 3 == 0).
+        // Reversed edge (24641, 28783) -> (24639, 784) must produce the exact complement across all 256 pixels.
+        var box = TileBox.All;
+        var fwdTile = new PathTile(0, 0, winding: 0, TileFlags.None, 0, 1, box);
+        var bwdTile = new PathTile(0, 0, winding: 1, TileFlags.None, 0, 1, box);
+        ReadOnlySpan<TileEdge> forward = [new(24639, 784, 24641, 28783)];
+        ReadOnlySpan<TileEdge> backward = [new(24641, 28783, 24639, 784)];
+        Span<ushort> fwdMasks = stackalloc ushort[256];
+        Span<ushort> bwdMasks = stackalloc ushort[256];
+
+        CellSamples.GetMasks(fwdTile, forward, FillRule.NonZero, isSmaller: false, fwdMasks, widen: false);
+        CellSamples.GetMasks(bwdTile, backward, FillRule.NonZero, isSmaller: false, bwdMasks, widen: false);
+
+        // CellSamples stores masks column by column: index = px * 16 + py.
+        var pixelIndex = 12 * 16 + 7;
+        Assert.AreEqual(0, fwdMasks[pixelIndex] & (1 << 3), "Sample 3 at pixel (12, 7) lies 1/27999 units left of the edge and must be excluded.");
+        Assert.AreEqual(1 << 3, bwdMasks[pixelIndex] & (1 << 3), "Reversed edge with winding 1 must include sample 3 at pixel (12, 7).");
+
+        // Verify exact partition across all rows covered by the edge (rows 1..13, y in [784, 28783]).
+        for (var py = 1; py <= 13; py++)
+        {
+            for (var px = 0; px < 16; px++)
+            {
+                var idx = px * 16 + py;
+                Assert.AreEqual(0xFFFF, fwdMasks[idx] | bwdMasks[idx], $"Gap at ({px},{py})");
+                Assert.AreEqual(0, fwdMasks[idx] & bwdMasks[idx], $"Overlap at ({px},{py})");
+            }
+        }
+    }
+
     private static PlaneSpace VerifyAgainstReference(ReferencePlane[] planes, RectF64 target)
     {
         var space = new PlaneSpace();
