@@ -170,7 +170,7 @@ internal sealed class LiveImagesPage : Page
         {
             var recorder = new PictureRecorder();
             recorder.DrawImage(image, new RectF64(0, 0, 12, 8), new ImageOptions { Filter = ImageFilter.LinearMipmap });
-            return recorder.ToBitmap(12, 8);
+            return recorder.ToBitmap(new(12, 8));
         }
     }
 
@@ -237,7 +237,7 @@ internal sealed class LiveImagesPage : Page
             }
             recorder.FillEllipse(new RectF64(122, 218, 262, 228), Colors.Black.WithAlpha(0.35));
             recorder.Draw(_van, Matrix3x2F64.CreateScale(1.65) * Matrix3x2F64.CreateTranslation(192, 183 + 1.1 * Math.Sin(time * 6 * Math.Tau)));
-            return recorder.ToBitmap(Size.Width, Size.Height);
+            return recorder.ToBitmap(Size);
         }
 
         private static GeometryPath CreateHills()

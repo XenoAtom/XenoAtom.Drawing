@@ -73,7 +73,7 @@ public sealed class ContinuedRenderingTests
             {
                 if (isOfLayer)
                 {
-                    var filter = new ColorMatrixFilter(matrix) { Space = BlendSpace.Linear };
+                    var filter = new ColorMatrixFilter(matrix) { BlendSpace = BlendSpace.Linear };
                     recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new(s_view, 0) }).Dispose();
                 }
                 else
@@ -469,10 +469,10 @@ public sealed class ContinuedRenderingTests
         painter.CheckThrows<ArgumentException>(recorder, s_continue with { History = history });
         Assert.ThrowsExactly<ArgumentException>(() => history.Update(recorder, s_continue));
         Assert.ThrowsExactly<ArgumentException>(() => history.Update(Picture.Empty, s_continue));
-        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(1, 1, s_continue));
+        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(new(1, 1), s_continue));
         if (painter.Renderer is { } renderer)
         {
-            Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, 1, 1, s_continue));
+            Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, new(1, 1), s_continue));
             painter.CheckThrows<ArgumentException>(recorder, s_continue with { BlendSpace = BlendSpace.EncodedSrgb });
         }
     }

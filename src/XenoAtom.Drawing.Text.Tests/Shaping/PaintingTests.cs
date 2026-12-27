@@ -843,7 +843,7 @@ public sealed class PaintingTests
 
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(new GlyphRun(source, 40, [Painted], [new(5, 45)]), Colors.Black);
-        var picture = recorder.Finish().ToBitmap(50, 50).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var picture = recorder.Finish().ToBitmap(new(50, 50)).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var actual = picture.GetRow(25).Slice(25 * 4, 4);
         for (var i = 0; i < 4; i++)
         {

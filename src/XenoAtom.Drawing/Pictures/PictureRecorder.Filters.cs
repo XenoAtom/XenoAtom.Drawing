@@ -22,7 +22,7 @@ public sealed partial class PictureRecorder
     /// A change is for a step that no filter of the layer has, or the options have a <see cref="LayerOptions.Filter"/> and a short form of one, or a
     /// <see cref="LayerOptions.BackdropFilter"/> without a <see cref="LayerOptions.BackdropArea"/>.
     /// </exception>
-    public RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes) => Layer(options, Matrix3x2F64.Identity, changes);
+    public RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes) => Layer(options, changes, Matrix3x2F64.Identity);
 
     // Writes the graphs of a layer and their numbers. Returns false if one is not finite: then nothing of the layer is drawn.
     [MethodImpl(MethodImplOptions.NoInlining)]

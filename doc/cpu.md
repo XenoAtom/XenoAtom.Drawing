@@ -10,7 +10,7 @@
 
 ```csharp
 var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
-picture.ToBitmap(1280, 720, twice).Save("picture.png");
+picture.ToBitmap(new(1280, 720), twice).Save("picture.png");
 ```
 
 Without a `Background`, the file is transparent where the picture draws nothing. The [`RenderOptions`](rendering.md#options) are the ones of the other renderer.

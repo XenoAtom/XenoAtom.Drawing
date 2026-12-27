@@ -215,7 +215,7 @@ internal static class ExpensiveStudy
         static Picture Limit(Picture picture, long limit)
         {
             var recorder = new PictureRecorder();
-            recorder.Draw(picture, Matrix3x2F64.Identity, limit);
+            recorder.Draw(picture, limit, Matrix3x2F64.Identity);
             return recorder.Finish();
         }
     }

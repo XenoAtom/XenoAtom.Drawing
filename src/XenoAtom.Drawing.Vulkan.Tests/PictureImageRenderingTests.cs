@@ -83,7 +83,7 @@ public sealed class PictureImageRenderingTests
             var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
             Assert.IsTrue(bitmapRenderer.Render(bitmap, picture, options).IsComplete);
             var expected = bitmap.ToBitmap().Pixels;
-            var actual = renderer.RenderToBitmap(picture, Width, Height, options).Pixels;
+            var actual = renderer.RenderToBitmap(picture, new(Width, Height), options).Pixels;
             for (var i = 0; i < expected.Length; i++)
             {
                 Assert.IsLessThanOrEqualTo(2, Math.Abs(expected[i] - actual[i]), $"Scene {seed}: pixel {i / 4 % Width}, {i / 4 / Width} is {actual[i]} instead of {expected[i]}");

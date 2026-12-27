@@ -5,6 +5,13 @@
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>The place of something in a line that is not text, such as an image. See <see cref="TextLayoutBuilder.AppendInlineBox"/>.</summary>
-/// <param name="Index">The place in the text. The box is one character there, <c>U+FFFC</c>.</param>
-/// <param name="Bounds">The place in the layout.</param>
-public readonly record struct InlineBox(int Index, RectF64 Bounds);
+public readonly record struct InlineBox
+{
+    internal InlineBox(int index, RectF64 bounds) => (Index, Bounds) = (index, bounds);
+
+    /// <summary>Gets the place in the text. The box is one character there, <c>U+FFFC</c>.</summary>
+    public int Index { get; }
+
+    /// <summary>Gets the place in the layout.</summary>
+    public RectF64 Bounds { get; }
+}

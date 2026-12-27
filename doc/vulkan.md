@@ -54,7 +54,7 @@ using var device = manager.GetBestAdapter().CreateDevice();
 using var renderer = new VulkanRenderer(device);
 
 var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
-renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
+renderer.RenderToBitmap(picture, new(1280, 720), twice).Save("picture.png");
 ```
 
 Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames.

@@ -82,7 +82,7 @@ public sealed class WorkLimiterTests
 
         // A renderer says why.
         var recorder = new PictureRecorder();
-        recorder.Draw(Repeat(draw, count), Matrix3x2F64.Identity, low / 10);
+        recorder.Draw(Repeat(draw, count), low / 10, Matrix3x2F64.Identity);
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Work }, new BitmapRenderer().Render(new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), recorder));
     }
 
@@ -119,7 +119,7 @@ public sealed class WorkLimiterTests
     {
         // Nobody has set a limit for all of it, but the search for the small ones in it has to end. A renderer has a limit of its own for the commands.
         var recorder = new PictureRecorder();
-        recorder.Draw(Repeat(static recorder => recorder.FillRect(s_rect, Colors.Red), 100), Matrix3x2F64.Identity, 100_000);
+        recorder.Draw(Repeat(static recorder => recorder.FillRect(s_rect, Colors.Red), 100), 100_000, Matrix3x2F64.Identity);
         var picture = recorder.Finish();
         for (var i = 0; i < 60; i++)
         {
@@ -250,8 +250,8 @@ public sealed class WorkLimiterTests
                 {
                     recorder.DrawImage(image, s_rect);
                 }
-                recorder.Draw(inner, Matrix3x2F64.Identity, limit);
-                recorder.Draw(inner, Matrix3x2F64.Identity, limit * 2);
+                recorder.Draw(inner, limit, Matrix3x2F64.Identity);
+                recorder.Draw(inner, limit * 2, Matrix3x2F64.Identity);
             });
             foreach (var isExact in (bool[])[false, true])
             {
@@ -305,7 +305,7 @@ public sealed class WorkLimiterTests
                 }
             },
             recorder => recorder.Draw(rects, matrix),
-            recorder => recorder.Draw(rects, matrix, 1L << 40),
+            recorder => recorder.Draw(rects, 1L << 40, matrix),
             recorder => DrawInLayer(recorder, new() { Opacity = 0.5 }),
             recorder => DrawInLayer(recorder, new() { BlendMode = BlendMode.Multiply }),
         ];
@@ -344,7 +344,7 @@ public sealed class WorkLimiterTests
         var rect = new RectF64(20, 20, 60, 50);
         var rects = Repeat(recorder => recorder.FillRect(rect, Colors.Red), count);
         var backdrop = Record(recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 1 }));
-        var alone = GetLimit((recorder, limit) => recorder.Draw(backdrop, Matrix3x2F64.Identity, limit));
+        var alone = GetLimit((recorder, limit) => recorder.Draw(backdrop, limit, Matrix3x2F64.Identity));
         Assert.AreEqual(alone, GetSmallestLimit(backdrop));
 
         // It paints them again, wherever they are in the frame
@@ -353,8 +353,8 @@ public sealed class WorkLimiterTests
             DrawBoth,
             (recorder, limit) =>
             {
-                recorder.Draw(Record(recorder => recorder.Draw(rects, Matrix3x2F64.Identity, all)));
-                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+                recorder.Draw(Record(recorder => recorder.Draw(rects, all, Matrix3x2F64.Identity)));
+                recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
             },
             (recorder, limit) => recorder.Draw(Record(recorder => DrawBoth(recorder, limit))),
             (recorder, limit) => DrawInOpenLayer(recorder, new LayerOptions { IsOpenToBackdrops = true }, limit),
@@ -369,7 +369,7 @@ public sealed class WorkLimiterTests
                 using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.1), new PlaneOptions { Scale = 1 });
                 DrawBoth(recorder, limit);
             },
-            (recorder, limit) => recorder.Draw(Record(recorder => DrawBoth(recorder, limit)), Matrix3x2F64.Identity, 4 * all), // Both limits fit in it
+            (recorder, limit) => recorder.Draw(Record(recorder => DrawBoth(recorder, limit)), 4 * all, Matrix3x2F64.Identity), // Both limits fit in it
         ];
         foreach (var (way, draw) in over.Index())
         {
@@ -382,23 +382,23 @@ public sealed class WorkLimiterTests
             (recorder, limit) =>
             {
                 recorder.Draw(rects);
-                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+                recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
             },
             (recorder, limit) =>
             {
-                recorder.Draw(rects, Matrix3x2F64.CreateTranslation(100, 100), all);
-                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+                recorder.Draw(rects, all, Matrix3x2F64.CreateTranslation(100, 100));
+                recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
             },
             (recorder, limit) =>
             {
-                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
-                recorder.Draw(rects, Matrix3x2F64.Identity, all);
+                recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
+                recorder.Draw(rects, all, Matrix3x2F64.Identity);
             },
             (recorder, limit) =>
             {
                 DrawBoth(recorder, all);
                 using var layer = recorder.Layer(new LayerOptions { Opacity = 0.5 });
-                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+                recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
             },
         ];
         foreach (var (way, draw) in beside.Index())
@@ -413,20 +413,20 @@ public sealed class WorkLimiterTests
             {
                 DrawBoth(recorder, all);
             }
-            recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
         }));
 
         void DrawBoth(PictureRecorder recorder, long limit)
         {
-            recorder.Draw(rects, Matrix3x2F64.Identity, all);
-            recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            recorder.Draw(rects, all, Matrix3x2F64.Identity);
+            recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
         }
 
         void DrawInOpenLayer(PictureRecorder recorder, LayerOptions options, long limit)
         {
-            recorder.Draw(rects, Matrix3x2F64.Identity, all);
+            recorder.Draw(rects, all, Matrix3x2F64.Identity);
             using var layer = recorder.Layer(options);
-            recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            recorder.Draw(backdrop, limit, Matrix3x2F64.Identity);
         }
 
         // The smallest limit with which nothing is cut. It is the same if the limiter looks at the commands one by one.
@@ -459,13 +459,13 @@ public sealed class WorkLimiterTests
     {
         // Then a page with a limit below it needs no look at its commands.
         var (page, glass) = (Record(static recorder => recorder.FillRect(s_rect, Colors.Red)), Record(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 1 })));
-        Assert.AreEqual(PictureEffects.HasLimits, GetLimits(recorder => recorder.Draw(page, Matrix3x2F64.Identity, 1000)));
+        Assert.AreEqual(PictureEffects.HasLimits, GetLimits(recorder => recorder.Draw(page, 1000, Matrix3x2F64.Identity)));
         Assert.AreEqual(PictureEffects.HasLimits, GetLimits(recorder =>
         {
-            recorder.Draw(page, Matrix3x2F64.Identity, 1000);
+            recorder.Draw(page, 1000, Matrix3x2F64.Identity);
             recorder.Draw(glass);
         }));
-        Assert.AreEqual(PictureEffects.HasLimits | PictureEffects.HasLimitedBackdrop, GetLimits(recorder => recorder.Draw(glass, Matrix3x2F64.Identity, 1000)));
+        Assert.AreEqual(PictureEffects.HasLimits | PictureEffects.HasLimitedBackdrop, GetLimits(recorder => recorder.Draw(glass, 1000, Matrix3x2F64.Identity)));
 
         static PictureEffects GetLimits(Action<PictureRecorder> draw) => Record(draw).Effects & (PictureEffects.HasLimits | PictureEffects.HasLimitedBackdrop);
     }
@@ -528,7 +528,7 @@ public sealed class WorkLimiterTests
     public void AKeptImage_StillSaysThatItIsCut()
     {
         // The second frame does not draw the picture again, because nothing in it has changed. Its pixels still lack something.
-        var image = new PictureImage(Record(static recorder => recorder.Draw(Repeat(DrawTwo, 10), Matrix3x2F64.Identity, 50_000)), new(0, 0, 100, 100), new(100, 100));
+        var image = new PictureImage(Record(static recorder => recorder.Draw(Repeat(DrawTwo, 10), 50_000, Matrix3x2F64.Identity)), new(0, 0, 100, 100), new(100, 100));
         var (recorder, images, all) = (new PictureRecorder(), new LiveImages(), new Rect32(0, 0, 200, 200));
         recorder.DrawImage(image, s_rect);
         for (var frame = 0; frame < 3; frame++)
@@ -728,7 +728,7 @@ public sealed class WorkLimiterTests
                             DrawFiltered(recorder, rect);
                             break;
                         case 2:
-                            recorder.Draw(small, Matrix3x2F64.CreateTranslation(rect.Left, rect.Top), random.Next(2) == 0 ? 1L << 40 : 20_000);
+                            recorder.Draw(small, random.Next(2) == 0 ? 1L << 40 : 20_000, Matrix3x2F64.CreateTranslation(rect.Left, rect.Top));
                             break;
                         case 3:
                             recorder.DrawBackdrop(rect, new Backdrop { Blur = 2 });
@@ -760,7 +760,7 @@ public sealed class WorkLimiterTests
             (int Commands, int Clips, bool IsCut) GetLook(WorkLimiter limiter, long limit)
             {
                 var recorder = new PictureRecorder();
-                recorder.Draw(picture, matrix, limit);
+                recorder.Draw(picture, limit, matrix);
                 var content = limiter.Limit(recorder.Content, Matrix3x2F64.Identity, s_size, new FrameSlots());
                 var rest = content.Commands.IsEmpty ? default : content.GetPicture(content.Commands[0]).Content;
                 var look = (rest.Commands.Length, rest.Clips.Length, (content.Effects & PictureEffects.IsCut) != 0);
@@ -920,7 +920,7 @@ public sealed class WorkLimiterTests
             {
                 for (var i = 0; i < 20; i++)
                 {
-                    recorder.Draw(inner, Matrix3x2F64.Identity, look + 20_000);
+                    recorder.Draw(inner, look + 20_000, Matrix3x2F64.Identity);
                 }
                 recorder.FillRect(s_rect, Colors.Red);
             });
@@ -1016,7 +1016,7 @@ public sealed class WorkLimiterTests
         long GetLimit(int count)
         {
             var inner = Repeat(recorder => recorder.DrawImage(image, s_rect), count);
-            var shared = Record(recorder => recorder.Draw(inner, Matrix3x2F64.Identity, 1));
+            var shared = Record(recorder => recorder.Draw(inner, 1, Matrix3x2F64.Identity));
             return GetSmallestLimit(Repeat(recorder => recorder.DrawImage(new PictureImage(shared, new(0, 0, 16, 16), new(1, 1)), s_rect), count));
         }
     }
@@ -1118,7 +1118,7 @@ public sealed class WorkLimiterTests
             recorder.Draw(beside);
         });
         var target = new WritableBitmap(new(17, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
-        var result = new BitmapRenderer().Render(target, Record(recorder => recorder.Draw(page, Matrix3x2F64.Identity, 11_000)));
+        var result = new BitmapRenderer().Render(target, Record(recorder => recorder.Draw(page, 11_000, Matrix3x2F64.Identity)));
         Assert.AreEqual(RenderLimitKinds.Work, result.OmittedBy);
     }
 
@@ -1128,15 +1128,15 @@ public sealed class WorkLimiterTests
         // Each copy loses one of its rectangles. What comes after the page has a picture with a limit too, which fits.
         var child = Record(DrawTwo);
         var limit = GetSmallestLimit(child) - 1;
-        var page = Repeat(recorder => recorder.Draw(child, Matrix3x2F64.Identity, limit), 1 << 16);
+        var page = Repeat(recorder => recorder.Draw(child, limit, Matrix3x2F64.Identity), 1 << 16);
         var toolbar = Record(static recorder =>
         {
             recorder.FillRect(s_rect, Colors.Blue);
-            recorder.Draw(Record(DrawTwo), Matrix3x2F64.Identity, 10_000_000);
+            recorder.Draw(Record(DrawTwo), 10_000_000, Matrix3x2F64.Identity);
         });
         var frame = Record(recorder =>
         {
-            recorder.Draw(page, Matrix3x2F64.Identity, 1L << 50);
+            recorder.Draw(page, 1L << 50, Matrix3x2F64.Identity);
             recorder.Draw(toolbar);
         });
         var limiter = new WorkLimiter();
@@ -1170,7 +1170,7 @@ public sealed class WorkLimiterTests
             });
             return GetCount(Record(recorder =>
             {
-                recorder.Draw(inner, Matrix3x2F64.Identity, 1_000_000);
+                recorder.Draw(inner, 1_000_000, Matrix3x2F64.Identity);
                 recorder.FillRect(new(0, 0, 180, 180), Colors.Blue);
             }), 250_000, out var isCut);
         }).ToArray();
@@ -1203,7 +1203,7 @@ public sealed class WorkLimiterTests
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         foreach (var (page, isCut) in ((Picture, bool)[])[(with, true), (without, false)])
         {
-            var frame = Record(recorder => recorder.Draw(page, Matrix3x2F64.Identity, limit));
+            var frame = Record(recorder => recorder.Draw(page, limit, Matrix3x2F64.Identity));
             history.Update(frame, new RenderOptions());
             Assert.IsTrue(history.HasChanges(s_size));
             var result = new BitmapRenderer().Render(target, frame);
@@ -1271,16 +1271,16 @@ public sealed class WorkLimiterTests
         foreach (var limit in (long[])[1, 2, (1 << 21) - 1, 1 << 21, (1L << 42) - 1, 1L << 42, 123_456_789_012_345_678, long.MaxValue - 1, long.MaxValue])
         {
             recorder.Clear();
-            recorder.Draw(picture, Matrix3x2F64.Identity, limit);
+            recorder.Draw(picture, limit, Matrix3x2F64.Identity);
             Assert.AreEqual(limit, recorder.Content.Commands[0].MaxWork);
             Assert.AreEqual(limit, recorder.Finish().Content.Commands[0].MaxWork);
         }
         recorder.Draw(picture);
         Assert.AreEqual(0, recorder.Content.Commands[0].MaxWork);
         Assert.IsTrue((recorder.Content.Effects & PictureEffects.HasLimits) == 0);
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => recorder.Draw(picture, Matrix3x2F64.Identity, 0));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => recorder.Draw(picture, Matrix3x2F64.Identity, -1));
-        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!, Matrix3x2F64.Identity, 1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => recorder.Draw(picture, 0, Matrix3x2F64.Identity));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => recorder.Draw(picture, -1, Matrix3x2F64.Identity));
+        Assert.ThrowsExactly<ArgumentNullException>(() => recorder.Draw(null!, 1, Matrix3x2F64.Identity));
     }
 
     [TestMethod]
@@ -1317,7 +1317,7 @@ public sealed class WorkLimiterTests
     private static int GetCount(Picture picture, long limit, out bool isCut, bool isExact = false)
     {
         var recorder = new PictureRecorder();
-        recorder.Draw(picture, Matrix3x2F64.Identity, limit);
+        recorder.Draw(picture, limit, Matrix3x2F64.Identity);
         var (limiter, slots) = (new WorkLimiter { IsExact = isExact }, new FrameSlots());
         var content = limiter.Limit(recorder.Content, Matrix3x2F64.Identity, s_size, slots);
         isCut = (content.Effects & PictureEffects.IsCut) != 0;

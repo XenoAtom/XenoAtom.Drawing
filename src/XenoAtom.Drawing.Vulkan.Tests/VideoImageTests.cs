@@ -501,16 +501,16 @@ public sealed class VideoImageTests
             var area = history.GetArea(s_size, 1);
             Assert.IsTrue(area.IsEverything || (area.Count == 1 && area[0] == new Rect32(Point32.Zero, s_size)), $"{i}: {area}");
             AssertGray(60 * (i % 4) + (i % 4 == 3 ? 40 : 60), target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options with { History = history, Area = area })));
-            history.EndFrame();
+            history.EndFrame(default);
         }
 
         // Without new planes, nothing changes.
         history.Update(picture, options);
         Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(picture, options);
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
         foreach (var frame in frames)
         {
             frame.Dispose();
@@ -653,7 +653,7 @@ public sealed class VideoImageTests
             }
             history.Update(picture, options);
             renderer.Render(commands, target.Framebuffer, picture, options with { History = history, Area = history.GetArea(s_size, 1) });
-            history.EndFrame();
+            history.EndFrame(default);
         }
     }
 
@@ -724,7 +724,7 @@ public sealed class VideoImageTests
         {
             history.Update(picture, options);
             var area = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             return area;
         }
 

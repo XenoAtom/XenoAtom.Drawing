@@ -77,7 +77,7 @@ public sealed class VisibleImageFinderTests
             Assert.IsTrue(VisibleImageFinder.TryFind(picture.Content, options.Transform, new(0, 0, size.Width, size.Height), visitor, findsAll: false, ref visitsLeft));
             var history = new RedrawHistory();
             history.Update(picture, options);
-            history.EndFrame();
+            history.EndFrame(default);
             var before = Render(picture, options);
             Fill(image, Colors.Red);
             history.Update(picture, options);
@@ -218,10 +218,10 @@ public sealed class VisibleImageFinderTests
         for (var i = 0; i < depth; i++)
         {
             var inner = picture;
-            picture = Record(recorder => recorder.Draw(inner, Matrix3x2F64.Identity, long.MaxValue));
+            picture = Record(recorder => recorder.Draw(inner, long.MaxValue, Matrix3x2F64.Identity));
         }
         var images = new VisibleImages();
-        images.Update(picture, default, new Rect32(0, 0, s_size.Width, s_size.Height));
+        images.Update(picture, new Rect32(0, 0, s_size.Width, s_size.Height));
         Assert.IsFalse(images.IsComplete);
 
         static Bitmap CreateBitmap() => Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(200));

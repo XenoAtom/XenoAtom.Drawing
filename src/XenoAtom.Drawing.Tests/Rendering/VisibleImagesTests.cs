@@ -28,7 +28,7 @@ public sealed class VisibleImagesTests
             var sources = Enumerable.Range(0, 8).Select(static i => CreateSource(i, Colors.Teal)).ToArray();
             var picture = RecordScene(seed, sources);
             var expected = Render(picture, pixels);
-            images.Update(picture, new RenderOptions { Area = new Rect32(0, 0, 1, 1) }, pixels); // This area has no effect
+            images.Update(picture, pixels);
             Assert.IsTrue(images.IsComplete);
             var list = images.Items.ToArray().Select(static item => item.Image).ToArray();
             Assert.AreEqual(list.Length, list.Distinct().Count());
@@ -147,7 +147,7 @@ public sealed class VisibleImagesTests
         foreach (var content in new ImageSource?[] { null, image })
         {
             slot.SetContent(content);
-            var images = Update(Record(recorder => recorder.DrawImage(slot, new(0, 0, 20, 40), new() { Source = new(0, 0, 100, 100) })), default);
+            var images = Update(Record(recorder => recorder.DrawImage(slot, new(0, 0, 20, 40), new() { Source = new(0, 0, 100, 100) })));
             Assert.AreEqual(new VisibleImage(slot, new(40, 40)), images.Items.ToArray().Single());
         }
 
@@ -155,7 +155,7 @@ public sealed class VisibleImagesTests
 
         void Check(SizeF64 expected, Action<PictureRecorder> draw, Matrix3x2F64? transform = null)
         {
-            var item = Update(Record(draw), new RenderOptions { Transform = transform ?? Matrix3x2F64.Identity }).Items.ToArray().Single();
+            var item = Update(Record(draw), transform ?? Matrix3x2F64.Identity).Items.ToArray().Single();
             Assert.AreEqual(image, item.Image);
             Assert.AreEqual(expected.Width, item.Size.Width, 1e-9);
             Assert.AreEqual(expected.Height, item.Size.Height, 1e-9);
@@ -180,7 +180,7 @@ public sealed class VisibleImagesTests
         foreach (var source in new ImageSource[] { image, slot, outer })
         {
             // Only its first pixels are visible.
-            var images = Update(Record(recorder => recorder.DrawImage(source, new(110, 80, 310, 180))), default);
+            var images = Update(Record(recorder => recorder.DrawImage(source, new(110, 80, 310, 180))));
             Assert.IsTrue(images.IsComplete);
             var items = images.Items.ToArray();
             VisibleImage[] expected = [new(first, new(20, 20)), new(second, new(20, 20))];
@@ -207,7 +207,7 @@ public sealed class VisibleImagesTests
             recorder.DrawImage(image, new(0, 0, 10, 10));
         }), new(0, 0, 10, 10), new(10, 10));
         third.SetContent(fourth);
-        var images = Update(Record(recorder => recorder.DrawImage(third, new(0, 0, 10, 10))), default);
+        var images = Update(Record(recorder => recorder.DrawImage(third, new(0, 0, 10, 10))));
         Assert.IsTrue(images.IsComplete);
         CollectionAssert.AreEqual(new ImageSource[] { third, image, first, second }, images.Items.ToArray().Select(static item => item.Image).ToArray());
     }
@@ -274,7 +274,7 @@ public sealed class VisibleImagesTests
         static void Check(Picture picture, Rect32 pixels, params ImageSource[] expected)
         {
             var images = new VisibleImages();
-            images.Update(picture, default, pixels);
+            images.Update(picture, pixels);
             Assert.IsTrue(images.IsComplete);
             CollectionAssert.AreEqual(expected, images.Items.ToArray().Select(static item => item.Image).ToArray(), $"{pixels}");
         }
@@ -297,7 +297,7 @@ public sealed class VisibleImagesTests
                 recorder.DrawImage(image, new(0, 0, 10, 10));
             }
         });
-        Assert.AreEqual(0, Update(picture, default).Items.Length);
+        Assert.AreEqual(0, Update(picture).Items.Length);
     }
 
     [TestMethod]
@@ -314,7 +314,7 @@ public sealed class VisibleImagesTests
         for (var i = 0; i < 2000; i++)
         {
             var matrix = new Matrix3x2F64(Next(), Next(), Next(), Next(), Next(), Next());
-            images.Update(picture, new RenderOptions { Transform = matrix }, s_view);
+            images.Update(picture, s_view, matrix);
             foreach (var item in images.Items)
             {
                 Assert.IsTrue(item.Size.Width >= 0 && item.Size.Height >= 0, $"{matrix}: {item}");
@@ -337,14 +337,14 @@ public sealed class VisibleImagesTests
             recorder.Draw(picture);
         }
         var images = new VisibleImages();
-        images.Update(recorder, default, s_view);
+        images.Update(recorder, s_view);
         Assert.IsFalse(images.IsComplete);
         Assert.AreEqual(image, images.Items.ToArray().Single().Image);
         recorder.Clear();
         recorder.DrawImage(image, new(0, 0, 8, 6));
-        images.Update(recorder, default, s_view);
+        images.Update(recorder, s_view);
         Assert.IsTrue(images.IsComplete);
-        images.Update(Record(static recorder => recorder.FillRect(new(0, 0, 8, 6), Colors.Red)), default, s_view);
+        images.Update(Record(static recorder => recorder.FillRect(new(0, 0, 8, 6), Colors.Red)), s_view);
         Assert.IsTrue(images.IsComplete && images.Items.IsEmpty);
     }
 
@@ -359,8 +359,8 @@ public sealed class VisibleImagesTests
             var recorder = new PictureRecorder();
             _ = recorder.Layer(new LayerOptions { Opacity = 0.5 }, Matrix3x2F64.CreateTranslation(10, 5));
             VisibleImageFinderTests.DrawScene(recorder, new(seed), sources, depth: 0);
-            images.Update(recorder, default, s_view);
-            expected.Update(recorder.Finish(), default, s_view);
+            images.Update(recorder, s_view);
+            expected.Update(recorder.Finish(), s_view);
             CollectionAssert.AreEqual(expected.Items.ToArray(), images.Items.ToArray());
         }
     }
@@ -386,7 +386,7 @@ public sealed class VisibleImagesTests
         {
             foreach (var picture in pictures)
             {
-                images.Update(picture, default, s_view);
+                images.Update(picture, s_view);
                 Assert.IsFalse(images.Items.IsEmpty);
             }
         }
@@ -409,7 +409,7 @@ public sealed class VisibleImagesTests
             var (bitmap, slot) = (CreateBitmap(new(8, 6), Colors.Teal), new ImageSlot(new(8, 6)));
             var image = new PictureImage(Record(recorder => recorder.DrawImage(bitmap, new(0, 0, 8, 6))), new(0, 0, 8, 6), new(8, 6));
             slot.SetContent(image);
-            images.Update(Record(recorder => recorder.DrawImage(slot, new(0, 0, 8, 6))), default, s_view);
+            images.Update(Record(recorder => recorder.DrawImage(slot, new(0, 0, 8, 6))), s_view);
             Assert.AreEqual(2, images.Items.Length);
             return [new(bitmap), new(slot), new(image)];
         }
@@ -419,14 +419,23 @@ public sealed class VisibleImagesTests
     public void WrongArguments_AreRefused()
     {
         var images = new VisibleImages();
-        Assert.ThrowsExactly<ArgumentNullException>(() => images.Update((Picture)null!, default, s_view));
-        Assert.ThrowsExactly<ArgumentNullException>(() => images.Update((PictureRecorder)null!, default, s_view));
+        Assert.ThrowsExactly<ArgumentNullException>(() => images.Update((Picture)null!, s_view));
+        Assert.ThrowsExactly<ArgumentNullException>(() => images.Update((PictureRecorder)null!, s_view));
+        Assert.ThrowsExactly<ArgumentNullException>(() => images.Update((Picture)null!, s_view, Matrix3x2F64.Identity));
+        Assert.ThrowsExactly<ArgumentNullException>(() => images.Update((PictureRecorder)null!, s_view, Matrix3x2F64.Identity));
     }
 
-    private static VisibleImages Update(Picture picture, in RenderOptions options)
+    private static VisibleImages Update(Picture picture)
     {
         var images = new VisibleImages();
-        images.Update(picture, options, s_view);
+        images.Update(picture, s_view);
+        return images;
+    }
+
+    private static VisibleImages Update(Picture picture, in Matrix3x2F64 transform)
+    {
+        var images = new VisibleImages();
+        images.Update(picture, s_view, transform);
         return images;
     }
 

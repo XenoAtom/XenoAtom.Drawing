@@ -503,7 +503,7 @@ public sealed class LayerRenderingTests
             draw(recorder);
             if (kind == PainterKind.Cpu)
             {
-                return [.. MemoryMarshal.Cast<byte, ColorRgba8>(recorder.Finish().ToBitmap(Width, Height, options).Pixels).ToArray().Select(static pixel => pixel.R)];
+                return [.. MemoryMarshal.Cast<byte, ColorRgba8>(recorder.Finish().ToBitmap(new(Width, Height), options).Pixels).ToArray().Select(static pixel => pixel.R)];
             }
             return Array.ConvertAll(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)), pixel => (byte)pixel);
         }

@@ -60,8 +60,8 @@ public sealed class PictureReserveTests
         {
             // Each picture in the page has a limit of its own, and all of them together leave the same room as the page alone.
             var small = Record(static recorder => recorder.FillRect(new(0, 0, 2, 2), s_glass));
-            Repeat(recorder, 5, (recorder, _) => recorder.Draw(small, Matrix3x2F64.Identity, 100_000));
-            recorder.Draw(Record(CreatePages()["paths"]), Matrix3x2F64.Identity, Limit);
+            Repeat(recorder, 5, (recorder, _) => recorder.Draw(small, 100_000, Matrix3x2F64.Identity));
+            recorder.Draw(Record(CreatePages()["paths"]), Limit, Matrix3x2F64.Identity);
         },
         ["the paths of the toolbar"] = static recorder =>
         {
@@ -216,7 +216,7 @@ public sealed class PictureReserveTests
                 if (isWithPage)
                 {
                     using var clip = recorder.Clip(new RectF64(0, 0, 16, 16)); // It hides nothing
-                    recorder.Draw(page, Matrix3x2F64.Identity, Limit);
+                    recorder.Draw(page, Limit, Matrix3x2F64.Identity);
                 }
                 else if (isOverWhite)
                 {
@@ -249,24 +249,24 @@ public sealed class PictureReserveTests
         switch (place)
         {
             case Place.Alone:
-                recorder.Draw(page, Matrix3x2F64.Identity, Limit);
+                recorder.Draw(page, Limit, Matrix3x2F64.Identity);
                 break;
             case Place.AfterAnother:
-                recorder.Draw(page, Matrix3x2F64.Identity, Limit);
-                recorder.Draw(page, Matrix3x2F64.CreateTranslation(1, 0), Limit);
+                recorder.Draw(page, Limit, Matrix3x2F64.Identity);
+                recorder.Draw(page, Limit, Matrix3x2F64.CreateTranslation(1, 0));
                 break;
             case Place.AfterMany:
                 var small = Record(static recorder => recorder.FillRect(new(0, 0, 2, 2), s_glass));
-                Repeat(recorder, 20, (recorder, _) => recorder.Draw(small, Matrix3x2F64.Identity, 100_000));
-                recorder.Draw(page, Matrix3x2F64.Identity, Limit);
+                Repeat(recorder, 20, (recorder, _) => recorder.Draw(small, 100_000, Matrix3x2F64.Identity));
+                recorder.Draw(page, Limit, Matrix3x2F64.Identity);
                 break;
             case Place.InPicture:
-                recorder.Draw(Record(recorder => recorder.Draw(page, Matrix3x2F64.Identity, Limit)));
+                recorder.Draw(Record(recorder => recorder.Draw(page, Limit, Matrix3x2F64.Identity)));
                 break;
             default:
                 using (recorder.Layer(0.5))
                 {
-                    recorder.Draw(page, Matrix3x2F64.Identity, Limit);
+                    recorder.Draw(page, Limit, Matrix3x2F64.Identity);
                     recorder.FillRect(s_page, s_glass);
                 }
                 break;

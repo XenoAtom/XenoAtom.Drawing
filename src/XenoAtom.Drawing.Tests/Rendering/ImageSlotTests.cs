@@ -313,7 +313,7 @@ public sealed class ImageSlotTests
             var options = s_options with { History = history, Area = history.GetArea(target.Size, 1) };
             Assert.AreEqual(s_options with { History = history, Area = options.Area }, options);
             Assert.AreEqual(RenderLimitKinds.Nesting, renderer.Render(target, picture, options).OmittedBy);
-            history.EndFrame();
+            history.EndFrame(default);
             renderer.Trim();
         }
     }
@@ -337,7 +337,7 @@ public sealed class ImageSlotTests
                 slot.SetContent(other);
                 history.Update(picture, s_options);
                 renderer.Render(target, picture, s_options with { History = history });
-                history.EndFrame();
+                history.EndFrame(default);
                 _ = slot.ToString();
             }
         }, TaskCreationOptions.LongRunning)).ToArray();
@@ -380,7 +380,7 @@ public sealed class ImageSlotTests
             slot.SetContent(bitmap, new(0, 0, bitmap.Width, validRows));
             history.Update(picture, s_options);
             var area = history.GetArea(size, 1).Intersect(new(Point32.Zero, size));
-            history.EndFrame();
+            history.EndFrame(default);
             return area;
         }
     }
@@ -402,7 +402,7 @@ public sealed class ImageSlotTests
         slot.SetContent(bitmap, new(0, 0, 512, 256));
         history.Update(picture, s_options);
         history.GetArea(new(256, 256), 1);
-        history.EndFrame();
+        history.EndFrame(default);
         slot.SetContent(bitmap, new(0, 0, 512, 257));
         history.Update(picture, s_options);
         var area = history.GetArea(new(256, 256), 1);
@@ -410,7 +410,7 @@ public sealed class ImageSlotTests
         Assert.IsTrue(area[0].Contains(new Rect32(0, 128, 256, 129)));
         // At half size, an odd source height changes the level unless the filter reads the whole image.
         Assert.AreEqual(!readsBeside, area[0].Contains(new Rect32(0, 0, 256, 256)));
-        history.EndFrame();
+        history.EndFrame(default);
     }
 
     [TestMethod]
@@ -475,7 +475,7 @@ public sealed class ImageSlotTests
         {
             history.Update(picture, s_options);
             var area = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             if (expected.IsEverything)
             {
                 Assert.AreEqual(new PixelArea(new Rect32(Point32.Zero, s_size)), area.Intersect(new(Point32.Zero, s_size)));
@@ -516,7 +516,7 @@ public sealed class ImageSlotTests
         {
             history.Update(picture, s_options);
             var area = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             Assert.IsFalse(area.Intersect(new Rect32(0, 0, 20, 20)).IsEmpty);
             Assert.IsFalse(area.Intersect(new Rect32(100, 100, 120, 120)).IsEmpty);
         }
@@ -645,7 +645,7 @@ public sealed class ImageSlotTests
                 }
                 var area = history.GetArea(s_size, 1);
                 renderer.Render(target, picture, s_options with { Area = area, History = usesHistory ? history : null });
-                history.EndFrame();
+                history.EndFrame(default);
                 AssertSame(expected, target.ToBitmap().Pixels.ToArray(), $"Run {run}, frame {frame}, {area}: {actions}");
                 if (frame > 0)
                 {
@@ -698,19 +698,19 @@ public sealed class ImageSlotTests
         history.Update(recorder, options with { Background = Colors.Black });
         slot.SetContent(second);
         AssertSame(shownFirst, Show(null));
-        history.EndFrame();
+        history.EndFrame(default);
 
         // A bitmap of a picture also shows what the last update has read.
-        var bitmap = picture.ToBitmap(50, 50);
+        var bitmap = picture.ToBitmap(new(50, 50));
         history.Update(picture, options);
         slot.SetContent(first);
-        Assert.IsTrue(bitmap.Pixels.SequenceEqual(picture.ToBitmap(50, 50, options).Pixels));
-        Assert.IsFalse(bitmap.Pixels.SequenceEqual(other.ToBitmap(50, 50, options).Pixels));
-        Assert.IsFalse(bitmap.Pixels.SequenceEqual(recorder.ToBitmap(50, 50, options).Pixels));
+        Assert.IsTrue(bitmap.Pixels.SequenceEqual(picture.ToBitmap(new(50, 50), options).Pixels));
+        Assert.IsFalse(bitmap.Pixels.SequenceEqual(other.ToBitmap(new(50, 50), options).Pixels));
+        Assert.IsFalse(bitmap.Pixels.SequenceEqual(recorder.ToBitmap(new(50, 50), options).Pixels));
         slot.SetContent(second);
         history.Update(recorder, options);
         slot.SetContent(first);
-        Assert.IsTrue(bitmap.Pixels.SequenceEqual(recorder.ToBitmap(50, 50, options).Pixels));
+        Assert.IsTrue(bitmap.Pixels.SequenceEqual(recorder.ToBitmap(new(50, 50), options).Pixels));
 
         // The options are compared with the history, but the picture looks the same with it.
         Assert.AreNotEqual(options, s_options);
@@ -751,7 +751,7 @@ public sealed class ImageSlotTests
                 slot.SetContent(second);
                 history.Update(before, s_options);
                 history.GetArea(s_size, 1);
-                history.EndFrame();
+                history.EndFrame(default);
                 slot.SetContent(first);
                 Render(picture, out var expected);
                 history.Update(picture, s_options);
@@ -760,17 +760,17 @@ public sealed class ImageSlotTests
                 var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
                 _renderer.Render(target, picture, s_options with { History = history });
                 AssertSame(expected, target.ToBitmap().Pixels.ToArray(), name);
-                history.EndFrame();
+                history.EndFrame(default);
 
                 // The next frame draws it, and the one after it has nothing to do.
                 Render(picture, out var next);
                 history.Update(picture, s_options);
                 _renderer.Render(target, picture, s_options with { History = history, Area = history.GetArea(s_size, 1) });
-                history.EndFrame();
+                history.EndFrame(default);
                 AssertSame(next, target.ToBitmap().Pixels.ToArray(), name);
                 history.Update(picture, s_options);
                 Assert.IsTrue(name == "Many levels" || history.GetArea(s_size, 1).IsEmpty, name);
-                history.EndFrame();
+                history.EndFrame(default);
             }
         }
 
@@ -813,7 +813,7 @@ public sealed class ImageSlotTests
             {
                 history.Update(picture, s_options);
                 _renderer.Render(target, picture, s_options with { History = history, Area = history.GetArea(target.Size, 1) });
-                history.EndFrame();
+                history.EndFrame(default);
                 using var reader = target.LockRead();
                 var pixels = MemoryMarshal.Cast<byte, uint>(reader.Pixels);
                 Assert.IsLessThan(0, pixels.IndexOfAnyExcept(pixels[0]), $"Frame {frame}");
@@ -861,7 +861,7 @@ public sealed class ImageSlotTests
         {
             history.Update(picture, s_options);
             _renderer.Render(target, picture, s_options with { History = history, Area = history.GetArea(s_size, 1) });
-            history.EndFrame();
+            history.EndFrame(default);
         }
 
         static void AssertCollected(WeakReference[] references)
@@ -937,7 +937,7 @@ public sealed class ImageSlotTests
                 slot.SetContent(frame, new(0, 0, 60, 1 + i % 40));
                 history.Update(picture, s_options);
                 renderer.Render(target, picture, s_options with { Area = history.GetArea(s_size, 1), History = usesHistory ? history : null });
-                history.EndFrame();
+                history.EndFrame(default);
             }
         }
     }
@@ -996,7 +996,7 @@ public sealed class ImageSlotTests
         if (!isFirst)
         {
             history.Update(picture, s_options);
-            history.EndFrame();
+            history.EndFrame(default);
             Assert.AreEqual(1, film.Readers);
             bitmap.LockWrite().Dispose(); // Without a change, its pixels are not read
         }
@@ -1042,7 +1042,7 @@ public sealed class ImageSlotTests
         Assert.AreEqual(usesHistory ? 1 : 0, film.Readers);
         history.Update(Record(static _ => { }), s_options);
         Assert.AreEqual(0, film.Readers);
-        history.EndFrame();
+        history.EndFrame(default);
 
         void Play(int count, bool isChecked)
         {
@@ -1060,7 +1060,7 @@ public sealed class ImageSlotTests
                 _renderer.Render(target, picture, options);
                 if (usesHistory)
                 {
-                    history.EndFrame();
+                    history.EndFrame(default);
                 }
                 if (isChecked)
                 {
@@ -1080,7 +1080,7 @@ public sealed class ImageSlotTests
             history.Update(picture, s_options);
             var area = history.GetArea(s_size, 1);
             _renderer.Render(target, picture, s_options with { Area = area, History = history });
-            history.EndFrame();
+            history.EndFrame(default);
             Render(picture, out var expected);
             AssertSame(expected, target.ToBitmap().Pixels.ToArray(), $"Change {i}, {area}");
         }

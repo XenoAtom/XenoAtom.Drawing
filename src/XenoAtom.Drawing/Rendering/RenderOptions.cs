@@ -59,7 +59,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// a limit was reached, an area can lack other shapes than the complete frame, because it has fewer of them.
     /// </para>
     /// <para>
-    /// A new bitmap is transparent outside of the area, and needs no <see cref="Background"/> for it. <see cref="Picture.ToBitmap(int, int, in RenderOptions)"/>
+    /// A new bitmap is transparent outside of the area, and needs no <see cref="Background"/> for it. <see cref="Picture.ToBitmap(Size32, in RenderOptions)"/>
     /// creates one.
     /// </para>
     /// <para>

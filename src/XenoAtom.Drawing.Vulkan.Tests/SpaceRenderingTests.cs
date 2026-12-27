@@ -811,7 +811,7 @@ public sealed class SpaceRenderingTests
                 cpuRenderer!.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, cpuCurBuf!, width * 4), picBefore, baseOptions with { Area = area0 });
                 current = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuCurBuf!).ToArray();
             }
-            history.EndFrame();
+            history.EndFrame(default);
 
             history.Update(picAfter, baseOptions);
             var dirty = history.GetArea(size, age: 1);
@@ -827,7 +827,7 @@ public sealed class SpaceRenderingTests
                     current = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuCurBuf!).ToArray();
                 }
             }
-            history.EndFrame();
+            history.EndFrame(default);
 
             uint[] expected;
             if (kind == PainterKind.Gpu)
@@ -1975,11 +1975,11 @@ public sealed class SpaceRenderingTests
             history.Update(before, options);
             var area0 = history.GetArea(size, age: 0);
             _ = target.Draw<uint>(cmd => renderer.Render(cmd, target.Framebuffer, before, options with { Area = area0 }));
-            history.EndFrame();
+            history.EndFrame(default);
             history.Update(after, options);
             var area1 = history.GetArea(size, age: 1);
             incremental = target.DrawOver<uint>(cmd => renderer.Render(cmd, target.Framebuffer, after, options with { Area = area1 }));
-            history.EndFrame();
+            history.EndFrame(default);
             complete = target.Draw<uint>(cmd => renderer.Render(cmd, target.Framebuffer, after, options));
         }
         else
@@ -1992,11 +1992,11 @@ public sealed class SpaceRenderingTests
             history.Update(before, options);
             var area0 = history.GetArea(size, age: 0);
             renderer.Render(spanInc, before, options with { Area = area0 });
-            history.EndFrame();
+            history.EndFrame(default);
             history.Update(after, options);
             var area1 = history.GetArea(size, age: 1);
             renderer.Render(spanInc, after, options with { Area = area1 });
-            history.EndFrame();
+            history.EndFrame(default);
             renderer.Render(spanFull, after, options);
             incremental = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawInc).ToArray();
             complete = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawFull).ToArray();
@@ -2899,7 +2899,7 @@ public sealed class SpaceRenderingTests
         var size = new Size32(width, height);
         history.Update(viaPreMultiplied, options);
         Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(viaPostTransform, options);
         Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty, "RedrawHistory reported a change between Plane(p, opts, move) and Plane(p * move, opts) in Space.");
 

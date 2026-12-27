@@ -27,4 +27,4 @@ using var manager = GraphicsManager.Create();
 using var device = manager.GetBestAdapter().CreateDevice();
 using var renderer = new VulkanRenderer(device);
 var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform = Matrix3x2F64.CreateScale(2) };
-renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
+renderer.RenderToBitmap(recorder, new(1280, 720), options).Save("hello.png");

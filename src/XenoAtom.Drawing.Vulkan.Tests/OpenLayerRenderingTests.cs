@@ -368,7 +368,7 @@ public sealed class OpenLayerRenderingTests
 
     private static void AddPanel(PictureRecorder recorder, RectF64 rect)
     {
-        using var panel = recorder.Layer(new LayerOptions { BackdropFilter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.Linear }, BackdropArea = new(rect, 0) });
+        using var panel = recorder.Layer(new LayerOptions { BackdropFilter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { BlendSpace = BlendSpace.Linear }, BackdropArea = new(rect, 0) });
     }
 
     // Draws an item with or without the open layers. If there are none, the matrix has their moves.

@@ -124,7 +124,7 @@ static void Draw()
             Console.WriteLine(error);
             continue;
         }
-        last = picture.ToBitmap(320, 128);
+        last = picture.ToBitmap(new(320, 128));
         Console.WriteLine("drawn");
     }
 }

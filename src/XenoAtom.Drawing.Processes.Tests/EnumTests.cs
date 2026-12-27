@@ -118,7 +118,7 @@ public sealed class EnumTests
     {
         foreach (var space in Enum.GetValues<BlendSpace>())
         {
-            Assert.AreEqual(space, CopyStep(new BlurFilter(2) { Space = space }).Space);
+            Assert.AreEqual(space, CopyStep(new BlurFilter(2) { BlendSpace = space }).BlendSpace);
         }
         foreach (var mode in Enum.GetValues<BlendMode>())
         {

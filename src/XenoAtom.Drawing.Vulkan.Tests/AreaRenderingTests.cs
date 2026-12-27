@@ -305,7 +305,7 @@ public sealed class AreaRenderingTests
         RenderOptions options = new() { Background = Colors.White };
         var before = Draw(300);
         history.GetArea(new(Width, Height), 0);
-        history.EndFrame();
+        history.EndFrame(default);
         var after = Draw(200);
         var area = history.GetArea(new(Width, Height), 1);
         Check(after, before, after, area, $"The mode now separates two shapes, area {area}");
@@ -404,7 +404,7 @@ public sealed class AreaRenderingTests
         RenderOptions options = new() { Background = Colors.White };
         var before = Draw(false);
         history.GetArea(new(Width, Height), 0);
-        history.EndFrame();
+        history.EndFrame(default);
         var after = Draw(true);
         var area = history.GetArea(new(Width, Height), 1);
         Check(after, before, after, area, $"The layer extends to the left, area {area}");

@@ -28,7 +28,7 @@ public class VisibleImagesBenchmarks
     [Benchmark]
     public int Find()
     {
-        _images.Update(_canvas.Recorder, default, _pixels);
+        _images.Update(_canvas.Recorder, _pixels);
         return _images.Items.Length;
     }
 }

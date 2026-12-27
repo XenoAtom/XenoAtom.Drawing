@@ -540,7 +540,7 @@ public sealed class GainMapRenderingTests
         var history = new RedrawHistory();
         history.Update(pic, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } });
         _ = history.GetArea(size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Same headroom -> no changes!
         history.Update(pic, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } });

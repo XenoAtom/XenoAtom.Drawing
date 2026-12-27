@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// noise of its upper left corner. The noise is in the space of the layer, and moves with it.
 /// </para>
 /// <para>
-/// All four numbers of a color have a noise of their own, also the alpha. They have the meaning that <see cref="LayerFilter.Space"/> gives them. Without a
+/// All four numbers of a color have a noise of their own, also the alpha. They have the meaning that <see cref="LayerFilter.BlendSpace"/> gives them. Without a
 /// <see cref="LayerFilter.Region"/>, the noise fills all that can be seen: the clips around the layer end it.
 /// </para>
 /// </remarks>

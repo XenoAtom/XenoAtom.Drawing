@@ -17,7 +17,7 @@ public sealed class PictureReplayTests
     {
         var fitted = Record(ColorSpace.EncodedSrgb);
         var full = Record(null);
-        Assert.IsFalse(fitted.ToBitmap(32, 16).Pixels.SequenceEqual(full.ToBitmap(32, 16).Pixels));
+        Assert.IsFalse(fitted.ToBitmap(new(32, 16)).Pixels.SequenceEqual(full.ToBitmap(new(32, 16)).Pixels));
         CheckSmall(fitted);
 
         static Picture Record(ColorSpace? gamut)
@@ -86,8 +86,8 @@ public sealed class PictureReplayTests
         {
             // Both examples have a fractional left edge in the first column and no other fractional edge.
             var replay = PictureReplay.Copy(picture);
-            var first = picture.ToBitmap(32, 16);
-            var second = replay.ToBitmap(32, 16);
+            var first = picture.ToBitmap(new(32, 16));
+            var second = replay.ToBitmap(new(32, 16));
             var a = target.Draw(c => renderer.Render(c, target.Framebuffer, picture, default(RenderOptions)));
             var b = target.Draw(c => renderer.Render(c, target.Framebuffer, replay, default(RenderOptions)));
             for (var i = 0; i < a.Length; i++)
@@ -111,7 +111,7 @@ public sealed class PictureReplayTests
         var replay = PictureReplay.Copy(marked);
         Check(marked, new(64, 64), target, renderer, default, nameof(MarksSurviveReplayWithoutChangingTheFrame));
         Assert.IsTrue(Damage(plain, marked, Matrix3x2F64.Identity).IsEmpty);
-        Assert.IsTrue(plain.ToBitmap(64, 64).Pixels.SequenceEqual(marked.ToBitmap(64, 64).Pixels));
+        Assert.IsTrue(plain.ToBitmap(new(64, 64)).Pixels.SequenceEqual(marked.ToBitmap(new(64, 64)).Pixels));
         var first = target.Draw(c => renderer.Render(c, target.Framebuffer, plain, default(RenderOptions)));
         var second = target.Draw(c => renderer.Render(c, target.Framebuffer, marked, default(RenderOptions)));
         Assert.IsTrue(MemoryMarshal.AsBytes(first.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(second.AsSpan())));
@@ -259,7 +259,7 @@ public sealed class PictureReplayTests
         using var target = new GpuTarget(32, 32);
         using var rented = RendererPool.Rent(out var renderer);
         var picture = recorder.Finish();
-        Assert.IsTrue(picture.ToBitmap(32, 32).Pixels.SequenceEqual(PictureReplay.Copy(picture).ToBitmap(32, 32).Pixels));
+        Assert.IsTrue(picture.ToBitmap(new(32, 32)).Pixels.SequenceEqual(PictureReplay.Copy(picture).ToBitmap(new(32, 32)).Pixels));
         Check(picture, new(32, 32), target, renderer, default, nameof(ADiscardedPlaneStillSeparatesTwoFlatRuns));
     }
 
@@ -377,8 +377,8 @@ public sealed class PictureReplayTests
             var projection = Matrix4x4F64.CreateRotationY(random.NextDouble()) * Matrix4x4F64.CreatePerspective(400);
             recorder.FillRect(new(0, 0, 112, 90), Colors.Orange);
             using (recorder.Clip(box))
-            using (recorder.Layer(new LayerOptions { BackdropFilter = shift, BackdropArea = box, Opacity = i % 2 == 0 ? 1 : 0.6 }, move,
-                [new FilterChange(blur, 5 * random.NextDouble()), new FilterChange(shift, new SizeF64(-2, i % 4))]))
+            using (recorder.Layer(new LayerOptions { BackdropFilter = shift, BackdropArea = box, Opacity = i % 2 == 0 ? 1 : 0.6 },
+                [new FilterChange(blur, 5 * random.NextDouble()), new FilterChange(shift, new SizeF64(-2, i % 4))], move))
             {
                 using (recorder.Plane(projection, default, move))
                 using (recorder.SharpEdges(move))
@@ -609,16 +609,16 @@ public sealed class PictureReplayTests
         var loadedAgain = Transfer(loaded);
         var bounds = copy.GetBoundsInPixels(options.Transform).RoundOut();
         var checkOutside = turned && !bounds.Contains(new Rect32(Point32.Zero, size));
-        var replay = copy.ToBitmap(size.Width, size.Height, options);
-        var repeated = again.ToBitmap(size.Width, size.Height, options);
-        var imported = loaded.ToBitmap(size.Width, size.Height, options);
+        var replay = copy.ToBitmap(size, options);
+        var repeated = again.ToBitmap(size, options);
+        var imported = loaded.ToBitmap(size, options);
         Assert.IsTrue(replay.Pixels.SequenceEqual(imported.Pixels), $"{name}, CPU on load");
-        Assert.IsTrue(imported.Pixels.SequenceEqual(loadedAgain.ToBitmap(size.Width, size.Height, options).Pixels), $"{name}, CPU on second load");
+        Assert.IsTrue(imported.Pixels.SequenceEqual(loadedAgain.ToBitmap(size, options).Pixels), $"{name}, CPU on second load");
         Assert.IsTrue(replay.Pixels.SequenceEqual(repeated.Pixels), $"{name}, CPU on second replay");
         // A plane page fits its content bounds. A different box gives a different sampling grid for the same commands.
         if (!gridChanged)
         {
-            var original = picture.ToBitmap(size.Width, size.Height, options);
+            var original = picture.ToBitmap(size, options);
             if (compareEdges)
             {
                 CompareEdges(original.Pixels, replay.Pixels, name);
@@ -630,7 +630,7 @@ public sealed class PictureReplayTests
         }
         if (checkOutside)
         {
-            var empty = Picture.Empty.ToBitmap(size.Width, size.Height, options);
+            var empty = Picture.Empty.ToBitmap(size, options);
             Outside(replay.Pixels, empty.Pixels, 4);
         }
         if (target is null)

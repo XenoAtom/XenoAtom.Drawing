@@ -49,7 +49,7 @@ public sealed class GradientRenderingTests
         Assert.AreEqual(127.5, ((ColorRgba8)Color.FromLinear(pixels[400])).R, 0.5);
         if (kind == PainterKind.Cpu)
         {
-            Assert.AreEqual((byte)128, recorder.ToBitmap(200, 3, options).GetRow(2)[0]);
+            Assert.AreEqual((byte)128, recorder.ToBitmap(new(200, 3), options).GetRow(2)[0]);
         }
     }
 

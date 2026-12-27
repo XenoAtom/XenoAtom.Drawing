@@ -484,13 +484,13 @@ public sealed class PlaneRenderingTests
 
         history.Update(withPlane, default);
         history.GetArea(new Size32(width, height), age: 0);
-        history.EndFrame();
+        history.EndFrame(default);
 
         var frameBefore = DrawPicture(painter, withPlane, new RenderOptions { Background = Colors.White });
 
         history.Update(empty, default);
         var dirtyArea = history.GetArea(new Size32(width, height), age: 1);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Redraw ONLY the dirty area on top of frameBefore: every changed pixel must be cleared back to White!
         var redrawn = painter.Draw(r => r.Draw(empty), new RenderOptions { Background = Colors.White, Area = dirtyArea });

@@ -96,7 +96,7 @@ public enum RenderLimitKinds
     Planes = 256,
 
     /// <summary>
-    /// A picture costs more than the <c>maxWork</c> given to <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. The first command that does not fit
+    /// A picture costs more than the <c>maxWork</c> given to <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>. The first command that does not fit
     /// and all after it in this picture are omitted. What comes after the picture is drawn.
     /// </summary>
     Work = 512,

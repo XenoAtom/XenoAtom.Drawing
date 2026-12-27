@@ -176,7 +176,7 @@ public sealed class RedrawFilterTests
         {
             history.Update(picture, default);
             var changed = history.GetArea(s_size, age);
-            history.EndFrame();
+            history.EndFrame(default);
             return changed;
         }
     }
@@ -220,7 +220,7 @@ public sealed class RedrawFilterTests
         var history = new RedrawHistory();
         history.Update(picture, default);
         history.GetArea(s_size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         using (var write = image.LockWrite(new Rect32(0, 0, 8, 128)))
         {
             for (var y = 0; y < 128; y++)
@@ -724,7 +724,7 @@ public sealed class RedrawFilterTests
             var content = pictures[i % 2].Content;
             history.Update(pictures[i % 2], default);
             BackdropArea.GetAreaToDraw(content, Matrix3x2F64.Identity, history.GetArea(s_size, 1), s_view);
-            history.EndFrame();
+            history.EndFrame(default);
         }
 
         Picture Record(Color color)
@@ -751,7 +751,7 @@ public sealed class RedrawFilterTests
         var history = new RedrawHistory();
         history.Update(before, default);
         history.GetArea(s_size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(after, default);
         return history.GetArea(s_size, 1);
     }

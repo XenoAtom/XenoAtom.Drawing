@@ -278,17 +278,17 @@ public sealed class PictureMarkTests
         Check(second, "Mark(23) Fill Glyphs EndMark(23)");
         Assert.AreEqual(first.Bounds, second.Bounds);
         Assert.AreEqual(first.Content.Commands.Length, second.Content.Commands.Length);
-        Assert.IsTrue(first.ToBitmap(32, 32).Pixels.SequenceEqual(second.ToBitmap(32, 32).Pixels));
+        Assert.IsTrue(first.ToBitmap(new(32, 32)).Pixels.SequenceEqual(second.ToBitmap(new(32, 32)).Pixels));
         var history = new RedrawHistory();
         var size = new Size32(32, 32);
         history.Update(first, default);
         history.GetArea(size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         foreach (var picture in new[] { second, third, first })
         {
             history.Update(picture, default);
             Assert.IsTrue(history.GetArea(size, 1).IsEmpty);
-            history.EndFrame();
+            history.EndFrame(default);
         }
 
         Picture Record(int? id)

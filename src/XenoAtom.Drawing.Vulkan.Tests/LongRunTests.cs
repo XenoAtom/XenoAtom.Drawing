@@ -147,7 +147,7 @@ public sealed partial class LongRunTests
             layout.Draw(recorder, new PointF64(20, 60));
             history.Update(recorder, options);
             Draw(options with { Area = history.GetArea(size, frame == 0 ? 0 : 1) });
-            history.EndFrame();
+            history.EndFrame(default);
             if (frame % 4 == 0)
             {
                 bitmapRenderer.Render(bitmap, recorder, options); // This takes much longer than the other renderer, above all without SIMD

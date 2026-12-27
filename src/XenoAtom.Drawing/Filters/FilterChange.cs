@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// frame, and nothing is allocated. If several changes are for the same numbers of a step, the last one counts.
 /// </para>
 /// <para>
-/// What cannot change this way are the steps themselves, what they read, their <see cref="LayerFilter.Space"/>, curves, and the table of a convolution. This needs another graph.
+/// What cannot change this way are the steps themselves, what they read, their <see cref="LayerFilter.BlendSpace"/>, curves, and the table of a convolution. This needs another graph.
 /// </para>
 /// </remarks>
 /// <example>

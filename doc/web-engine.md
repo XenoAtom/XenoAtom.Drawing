@@ -50,7 +50,7 @@ Use `BlendSpace.EncodedSrgb` for the usual web page. Draw the page ground first 
 
 Apply an element’s effects in [CSS order](https://www.w3.org/TR/css-masking-1/#placement). Filter the painted group, clip the result, apply the mask, then set the opacity of the whole. For example, put a circular `Clip` **around** the blurred layer so that the edge of the circle stays sharp.
 
-Choose `Space` on each [filter step](effects.md#several-steps) because CSS functions work in encoded sRGB while SVG primitives default to linear light.
+Choose `BlendSpace` on each [filter step](effects.md#several-steps) because CSS functions work in encoded sRGB while SVG primitives default to linear light.
 
 Choose [gradient interpolation](paints.md#how-colors-are-mixed) independently of blending. In the absence of an explicit space use `ColorSpace.EncodedSrgb` when all stops use legacy sRGB colors, and `Oklab` otherwise. Set [`Gamut`](paints.md#fitting-the-colors-to-a-screen) for the destination.
 
@@ -196,7 +196,7 @@ var print = new RenderOptions
     Transform = Matrix3x2F64.CreateScale(300.0 / 96),
     BlendSpace = BlendSpace.EncodedSrgb,
 };
-var letter = picture.ToBitmap(2550, 3300, print);
+var letter = picture.ToBitmap(new(2550, 3300), print);
 ```
 
 ## From a specification to a call
@@ -263,7 +263,7 @@ var letter = picture.ToBitmap(2550, 3300, print);
 
 | Feature | Route | How | Tests |
 | --- | --- | --- | --- |
-| `filter`, `color-interpolation-filters` | Few | Chain `Input` from `LayerFilter.Source`, then set `LayerOptions.Filter`. CSS functions use `EncodedSrgb`. SVG primitives default to `Linear`. Set `Space` per step and bound output with `Region`. | [WebFilter](../src/XenoAtom.Drawing.Vulkan.Tests/WebFilterTests.cs), [FilterGraphRendering](../src/XenoAtom.Drawing.Vulkan.Tests/FilterGraphRenderingTests.cs) |
+| `filter`, `color-interpolation-filters` | Few | Chain `Input` from `LayerFilter.Source`, then set `LayerOptions.Filter`. CSS functions use `EncodedSrgb`. SVG primitives default to `Linear`. Set `BlendSpace` per step and bound output with `Region`. | [WebFilter](../src/XenoAtom.Drawing.Vulkan.Tests/WebFilterTests.cs), [FilterGraphRendering](../src/XenoAtom.Drawing.Vulkan.Tests/FilterGraphRenderingTests.cs) |
 | `blur()`, `drop-shadow()`, `feGaussianBlur`, `feDropShadow` | Call | `BlurFilter` or `DropShadowFilter` takes twice the standard deviation. Give both axes for SVG. | [WebFilter](../src/XenoAtom.Drawing.Vulkan.Tests/WebFilterTests.cs), [ShadowKernels](../src/XenoAtom.Drawing.Tests/Rendering/ShadowKernelsTests.cs) |
 | `brightness`, `contrast`, `grayscale`, `hue-rotate`, `invert`, `opacity`, `saturate`, `sepia`, `feColorMatrix` | Call | `ColorMatrixFilter` with the matching `ColorMatrix` factory or 20 coefficients. `CreateHueRotationDegrees` takes degrees. | [WebFilter](../src/XenoAtom.Drawing.Vulkan.Tests/WebFilterTests.cs) |
 | `backdrop-filter` | Few | Set `BackdropFilter` and `BackdropArea`. Use `ImageTile.Mirror` for blur edges. `IsOpenToBackdrops` lets glass see through groups that do not form a backdrop root. | [LayerBackdropRendering](../src/XenoAtom.Drawing.Vulkan.Tests/LayerBackdropRenderingTests.cs), [OpenLayerRendering](../src/XenoAtom.Drawing.Vulkan.Tests/OpenLayerRenderingTests.cs) |

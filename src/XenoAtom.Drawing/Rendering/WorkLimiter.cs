@@ -9,7 +9,7 @@ using XenoAtom.Drawing.Helpers;
 namespace XenoAtom.Drawing;
 
 /// <summary>
-/// Cuts the pictures that cost more than their limit: see <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. It comes before anything else in a
+/// Cuts the pictures that cost more than their limit: see <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>. It comes before anything else in a
 /// frame looks at a picture, and both renderers only see what is left. So they need no limit in their loops, and the same commands are missing in both.
 /// </summary>
 /// <remarks>

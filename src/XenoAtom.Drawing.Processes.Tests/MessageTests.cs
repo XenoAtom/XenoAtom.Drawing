@@ -356,11 +356,11 @@ public sealed class MessageTests
         var loader = new PictureLoader();
         Assert.IsTrue(loader.TryLoad(Write(writer, picture), out var first, out _));
         Assert.IsNotNull(first);
-        var old = first.ToBitmap(16, 16);
+        var old = first.ToBitmap(new(16, 16));
         bitmap.Write(new(0, 0, 1, 1), [255], 1);
         var changed = Write(writer, picture);
         Assert.IsFalse(loader.TryLoad(changed.AsSpan(0, changed.Length - 1), out _, out _));
-        Assert.IsTrue(old.Pixels.SequenceEqual(first.ToBitmap(16, 16).Pixels));
+        Assert.IsTrue(old.Pixels.SequenceEqual(first.ToBitmap(new(16, 16)).Pixels));
     }
 
     [TestMethod]

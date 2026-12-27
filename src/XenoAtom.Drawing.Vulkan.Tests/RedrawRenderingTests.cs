@@ -58,7 +58,7 @@ public sealed class RedrawRenderingTests
                 scene.Record(recorder);
                 history.Update(recorder, options);
                 var (area, areaOfImage) = (history.GetArea(size, 1), history.GetArea(size, frame < images.Length ? 0 : images.Length));
-                history.EndFrame();
+                history.EndFrame(default);
 
                 // In the first frame, all tiles come from their edges, and in the second one from the atlas.
                 renderer.ForgetTiles();
@@ -148,7 +148,7 @@ public sealed class RedrawRenderingTests
 
             history.Update(recorder, options);
             var area = history.GetArea(size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             if (frame > 0)
             {
                 Assert.IsTrue(now != last || area.IsEmpty, $"Frame {frame}: {area}");

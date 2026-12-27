@@ -132,9 +132,9 @@ public sealed class ClipShapeTests
         builder.Clear();
         recorder.FillRect(new(0, 0, Width, Height), Colors.Teal);
         scope.Dispose();
-        var expected = Draw(new(s_star), new(s_triangle)).ToBitmap(Width, Height).Pixels.ToArray();
-        CollectionAssert.AreEqual(expected, recorder.ToBitmap(Width, Height).Pixels.ToArray());
-        CollectionAssert.AreEqual(expected, recorder.Finish().ToBitmap(Width, Height).Pixels.ToArray());
+        var expected = Draw(new(s_star), new(s_triangle)).ToBitmap(new(Width, Height)).Pixels.ToArray();
+        CollectionAssert.AreEqual(expected, recorder.ToBitmap(new(Width, Height)).Pixels.ToArray());
+        CollectionAssert.AreEqual(expected, recorder.Finish().ToBitmap(new(Width, Height)).Pixels.ToArray());
     }
 
     [TestMethod]
@@ -149,12 +149,12 @@ public sealed class ClipShapeTests
             var inner = recorder.Clip([new(new PathBuilder().AddPath(s_triangle)), new(s_star)]);
             recorder.FillRect(new(0, 0, Width, Height), Colors.Teal);
             recorder.FillRect(new(0, 0, 60, Height), Colors.Red);
-            var open = recorder.ToBitmap(Width, Height).Pixels.ToArray();
+            var open = recorder.ToBitmap(new(Width, Height)).Pixels.ToArray();
             inner.Dispose();
             layer.Dispose();
             outer.Dispose();
-            CollectionAssert.AreEqual(open, recorder.ToBitmap(Width, Height).Pixels.ToArray());
-            CollectionAssert.AreEqual(open, recorder.Finish().ToBitmap(Width, Height).Pixels.ToArray());
+            CollectionAssert.AreEqual(open, recorder.ToBitmap(new(Width, Height)).Pixels.ToArray());
+            CollectionAssert.AreEqual(open, recorder.Finish().ToBitmap(new(Width, Height)).Pixels.ToArray());
             Assert.AreEqual(opacity > 0, open.Any(static value => value != 0));
         }
     }
@@ -186,8 +186,8 @@ public sealed class ClipShapeTests
 
         void CheckPixels()
         {
-            var pixels = actual.ToBitmap(Width, Height).Pixels;
-            Assert.IsTrue(expected.ToBitmap(Width, Height).Pixels.SequenceEqual(pixels));
+            var pixels = actual.ToBitmap(new(Width, Height)).Pixels;
+            Assert.IsTrue(expected.ToBitmap(new(Width, Height)).Pixels.SequenceEqual(pixels));
             Assert.IsTrue(pixels.ContainsAnyExcept((byte)0));
         }
 
@@ -288,7 +288,7 @@ public sealed class ClipShapeTests
                 }
                 history.Update(recorder, default);
                 renderer.Render(target, recorder, new RenderOptions { Area = history.GetArea(target.Size, 1), Background = Colors.White });
-                history.EndFrame();
+                history.EndFrame(default);
             }
         }
     });

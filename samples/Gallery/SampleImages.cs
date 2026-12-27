@@ -105,7 +105,7 @@ internal static class SampleImages
         }
     });
 
-    private static Bitmap Draw(Action<PictureRecorder> draw) => Record(draw).ToBitmap((int)s_bounds.Width, (int)s_bounds.Height);
+    private static Bitmap Draw(Action<PictureRecorder> draw) => Record(draw).ToBitmap(new((int)s_bounds.Width, (int)s_bounds.Height));
 
     private static Picture Record(Action<PictureRecorder> draw)
     {

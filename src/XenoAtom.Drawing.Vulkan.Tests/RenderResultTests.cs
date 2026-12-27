@@ -289,10 +289,10 @@ public sealed class RenderResultTests
             recorder.Draw(picture);
             var bitmaps = new Bitmap[4];
             var results = new RenderResult[4];
-            bitmaps[0] = renderer.RenderToBitmap(picture, Width, Height, default, out results[0]);
-            bitmaps[1] = renderer.RenderToBitmap(recorder, Width, Height, default, out results[1]);
-            bitmaps[2] = picture.ToBitmap(Width, Height, default, out results[2]);
-            bitmaps[3] = recorder.ToBitmap(Width, Height, default, out results[3]);
+            bitmaps[0] = renderer.RenderToBitmap(picture, new(Width, Height), default, out results[0]);
+            bitmaps[1] = renderer.RenderToBitmap(recorder, new(Width, Height), default, out results[1]);
+            bitmaps[2] = picture.ToBitmap(new(Width, Height), default, out results[2]);
+            bitmaps[3] = recorder.ToBitmap(new(Width, Height), default, out results[3]);
             recorder.Clear();
             for (var i = 0; i < results.Length; i++)
             {
@@ -354,7 +354,7 @@ public sealed class RenderResultTests
             }
             else
             {
-                history.EndFrame();
+                history.EndFrame(default);
             }
             Assert.IsTrue(pixels.All(pixel => pixel == pixels[0]));
             return (result, pixels[0].X);

@@ -424,7 +424,7 @@ public static class ExpensivePictures
         var (image, all) = (new PictureImage(Record(1, size, static (recorder, _, _) => recorder.FillRect(new(0, 0, 4, 4), s_glass)), new(0, 0, 4, 4), new(4, 4)), new RectF64(0, 0, 4, 4));
         var inner = Record(10_000, size, (recorder, _, _) => recorder.DrawImage(image, all));
         var recorder = new PictureRecorder();
-        recorder.Draw(inner, Matrix3x2F64.Identity, 1);
+        recorder.Draw(inner, 1, Matrix3x2F64.Identity);
         var picture = recorder.Finish();
         return Record(count, size, (recorder, i, size) => recorder.DrawImage(new PictureImage(picture, all, new(1, 1)), GetSmall(i, size, 4)));
     }
@@ -576,8 +576,8 @@ public static class ExpensivePictures
     {
         var maxWork = 1500L * size.Width * size.Height;
         var recorder = new PictureRecorder();
-        recorder.Draw(Record(100_000, s_pile, static (recorder, i, size) => recorder.FillRect(GetAll(size).Inflate(-20), s_glass)), Matrix3x2F64.Identity, maxWork);
-        recorder.Draw(Record(count, s_pile, static (recorder, i, size) => recorder.DrawBackdrop(GetAll(size).Inflate(-30), new Backdrop { Blur = 3 })), Matrix3x2F64.Identity, maxWork);
+        recorder.Draw(Record(100_000, s_pile, static (recorder, i, size) => recorder.FillRect(GetAll(size).Inflate(-20), s_glass)), maxWork, Matrix3x2F64.Identity);
+        recorder.Draw(Record(count, s_pile, static (recorder, i, size) => recorder.DrawBackdrop(GetAll(size).Inflate(-30), new Backdrop { Blur = 3 })), maxWork, Matrix3x2F64.Identity);
         return recorder.Finish();
     }
 

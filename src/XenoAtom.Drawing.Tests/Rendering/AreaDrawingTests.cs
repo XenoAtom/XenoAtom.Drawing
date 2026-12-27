@@ -64,7 +64,7 @@ public sealed class AreaDrawingTests
     {
         LayerDrawingTests.DrawRandomLayers(_recorder, new(3), 40);
         var options = new RenderOptions { Background = Colors.White };
-        var expected = _recorder.Finish().ToBitmap(s_size.Width, s_size.Height, options);
+        var expected = _recorder.Finish().ToBitmap(s_size, options);
         LayerDrawingTests.DrawRandomLayers(_recorder, new(3), 40);
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var (first, second) = (new Rect32(5, 6, 40, 50), new Rect32(250, 170, 299, 181));
@@ -93,7 +93,7 @@ public sealed class AreaDrawingTests
         var picture = _recorder.Finish();
         foreach (var background in (Color?[])[Colors.White, null])
         {
-            var bitmap = picture.ToBitmap(40, 40, new() { Background = background, Area = new Rect32(10, 12, 20, 33) });
+            var bitmap = picture.ToBitmap(new(40, 40), new() { Background = background, Area = new Rect32(10, 12, 20, 33) });
             Assert.AreEqual(BitmapAlpha.Straight, bitmap.Alpha);
             for (var y = 0; y < 40; y++)
             {

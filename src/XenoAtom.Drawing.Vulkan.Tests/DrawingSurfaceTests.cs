@@ -437,7 +437,7 @@ public sealed class DrawingSurfaceTests
         part.FillRect(new(2, 4, 6, 8), Colors.Red);
         surface.Render(part);
         Assert.IsTrue(painter.Draw(page, options).All(pixel => pixel == Vector4.One));
-        history.EndFrame();
+        history.EndFrame(default);
         part.Clear();
         part.FillRect(new(8, 4, 10, 8), Colors.Blue);
         surface.Render(part);
@@ -446,7 +446,7 @@ public sealed class DrawingSurfaceTests
         Assert.IsTrue(RedrawRenderingTests.Contains(area, 2, 5));
         Assert.IsTrue(RedrawRenderingTests.Contains(area, 9, 5));
         Assert.IsFalse(RedrawRenderingTests.Contains(area, 38, 22));
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(page, options);
         Assert.IsTrue(history.GetArea(s_view.Size, 1).IsEmpty);
     }

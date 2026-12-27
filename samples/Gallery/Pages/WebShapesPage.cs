@@ -153,7 +153,7 @@ internal sealed class WebShapesPage : Page
                 recorder.Fill(new PathBuilder().AddPolygon(new(center.X, center.Y - 13), new(center.X + 13, center.Y), new(center.X, center.Y + 13), new(center.X - 13, center.Y)).Build(), Palette.Amber);
             }
         }
-        return recorder.ToBitmap(90, 90);
+        return recorder.ToBitmap(new(90, 90));
     }
 
     private static Bitmap CreateIcon()
@@ -163,7 +163,7 @@ internal sealed class WebShapesPage : Page
         recorder.Fill(bell, Colors.White);
         recorder.Stroke(new PathBuilder().ArcAround(new(32, 53), 7, 0.25, Math.PI - 0.5).Build(), new Stroke(4) { Cap = LineCap.Round }, Colors.White);
         recorder.StrokeLine(new(32, 4), new(32, 8), new Stroke(5) { Cap = LineCap.Round }, Colors.White);
-        return recorder.ToBitmap(128, 128, new RenderOptions { Transform = Matrix3x2F64.CreateScale(2) });
+        return recorder.ToBitmap(new(128, 128), new RenderOptions { Transform = Matrix3x2F64.CreateScale(2) });
     }
 
     /// <summary>Draws a house with 57 × 104 pixels, where windows and walls are one pixel wide.</summary>
@@ -180,7 +180,7 @@ internal sealed class WebShapesPage : Page
                 recorder.FillRect(RectF64.FromSize(x, y, 1, 1), (x * 7 + y * 13) % 11 < 4 ? Palette.Amber : Color.Parse("#6f7fd0"));
             }
         }
-        return recorder.ToBitmap(57, 104);
+        return recorder.ToBitmap(new(57, 104));
     }
 
     private static Bitmap CreateEdges(bool isSharp)
@@ -195,6 +195,6 @@ internal sealed class WebShapesPage : Page
                 recorder.StrokeLine(new(2, 24.3 + i * 4.4), new(22, 24.3 + i * 4.4), new Stroke(1), Palette.Ink);
             }
         }
-        return recorder.ToBitmap(24, 42);
+        return recorder.ToBitmap(new(24, 42));
     }
 }

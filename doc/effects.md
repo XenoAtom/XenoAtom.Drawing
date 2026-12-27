@@ -70,8 +70,8 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 `DrawBackdrop` changes the picture at once. So a dialog that fades in would have its glass from the first frame on, and only what is on it would fade. With a `BackdropFilter`, the glass is the first thing in a layer, and the opacity of this layer is the one of both. In CSS, this is `backdrop-filter: blur(20px) saturate(180%); opacity: 0.5`:
 
 ```csharp
-var blur = new BlurFilter(40) { Space = BlendSpace.EncodedSrgb, Edges = ImageTile.Mirror };
-var glass = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.8)) { Input = blur, Space = BlendSpace.EncodedSrgb };
+var blur = new BlurFilter(40) { BlendSpace = BlendSpace.EncodedSrgb, Edges = ImageTile.Mirror };
+var glass = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.8)) { Input = blur, BlendSpace = BlendSpace.EncodedSrgb };
 using (recorder.Layer(new LayerOptions { BackdropFilter = glass, BackdropArea = card, Opacity = 0.5 }))
 {
     recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
@@ -143,9 +143,9 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 The `Blur`, `ColorMatrix` and `TintColor` of a layer always come in this order. For another order, or more steps, create a filter for each one, and give it the one before as its `Input`. The last one is the `Filter` of the layer. In CSS, this is `filter: grayscale(1) blur(4px) drop-shadow(2px 2px 3px teal)`:
 
 ```csharp
-var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Space = BlendSpace.EncodedSrgb };
-var blur = new BlurFilter(8) { Input = gray, Space = BlendSpace.EncodedSrgb };
-var filter = new DropShadowFilter(new SizeF64(2, 2), 6, Colors.Teal) { Input = blur, Space = BlendSpace.EncodedSrgb };
+var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { BlendSpace = BlendSpace.EncodedSrgb };
+var blur = new BlurFilter(8) { Input = gray, BlendSpace = BlendSpace.EncodedSrgb };
+var filter = new DropShadowFilter(new SizeF64(2, 2), 6, Colors.Teal) { Input = blur, BlendSpace = BlendSpace.EncodedSrgb };
 using (recorder.Layer(new LayerOptions { Filter = filter }))
 {
     recorder.Draw(picture);
@@ -153,7 +153,7 @@ using (recorder.Layer(new LayerOptions { Filter = filter }))
 ```
 
 - **Without an `Input`, a step reads what the layer has drawn.** This is `LayerFilter.Source`. As the filter of a layer, it changes nothing.
-- **`Space` says which numbers a step mixes.** CSS needs `BlendSpace.EncodedSrgb`, and SVG `BlendSpace.Linear`, if the file has no `color-interpolation-filters`. By default, they are the ones of the frame. The steps of a filter can differ, and what is drawn below the layer does not matter.
+- **`BlendSpace` says which numbers a step mixes.** CSS needs `BlendSpace.EncodedSrgb`, and SVG `BlendSpace.Linear`, if the file has no `color-interpolation-filters`. By default, they are the ones of the frame. The steps of a filter can differ, and what is drawn below the layer does not matter.
 - **Keep the filter.** It never changes, so many layers, frames and threads can use the same one, and then nothing is allocated for it.
 - **Steps that only change colors cost little.** The ones that follow each other are drawn together. Each blur needs a few passes of its own.
 - **A step that calculates new colors cuts them to 0 to 1**, as in CSS and SVG: a matrix, a curve, an `ArithmeticFilter`, and a `BlendFilter` with `BlendMode.Plus` or one after it. The other steps keep the colors that they get, so a photo with more colors than sRGB does not become duller below a blur or above a shadow.

@@ -34,9 +34,9 @@ public static class RandomFilters
             BlendSpace? space = (int)(next() * 3) switch { 0 => BlendSpace.Linear, 1 => BlendSpace.EncodedSrgb, _ => null };
             filter = (int)(next() * 5) switch
             {
-                0 when maxBlur > 0 => new BlurFilter(NextBlur()) { Input = filter, Space = space, Edges = (ImageTile)(int)(next() * 4) }, // In a layer, they have no effect
-                0 or 1 or 2 => new ColorMatrixFilter(NextMatrix()) { Input = filter, Space = space },
-                _ => new DropShadowFilter(new(NextOffset(), NextOffset()), NextBlur(), Color.FromEncodedSrgb(next(), next(), next(), 0.3 + 0.7 * next())) { Input = filter, Space = space },
+                0 when maxBlur > 0 => new BlurFilter(NextBlur()) { Input = filter, BlendSpace = space, Edges = (ImageTile)(int)(next() * 4) }, // In a layer, they have no effect
+                0 or 1 or 2 => new ColorMatrixFilter(NextMatrix()) { Input = filter, BlendSpace = space },
+                _ => new DropShadowFilter(new(NextOffset(), NextOffset()), NextBlur(), Color.FromEncodedSrgb(next(), next(), next(), 0.3 + 0.7 * next())) { Input = filter, BlendSpace = space },
             };
         }
         return filter;
@@ -64,16 +64,16 @@ public static class RandomFilters
             RectF64? region = next() < 0.4 ? NextRegion() : null;
             steps.Add((int)(next() * 20) switch
             {
-                0 or 1 when maxBlur > 0 => new BlurFilter(NextBlur(next, maxBlur)) { Input = NextInput(), Space = space, Region = region, Edges = (ImageTile)(int)(next() * 4) },
-                2 when maxBlur > 0 => new DropShadowFilter(NextOffset(), NextBlur(next, maxBlur), NextColor()) { Input = NextInput(), Space = space, Region = region },
-                0 or 1 or 3 => new ColorMatrixFilter(NextMatrix(next)) { Input = NextInput(), Space = space, Region = region },
-                2 or 4 => new ColorCurveFilter { Input = NextInput(), Space = space, Region = region, Red = NextCurve(), Green = NextCurve(), Alpha = next() < 0.5 ? default : NextCurve() },
-                5 or 6 => new OffsetFilter(NextOffset()) { Input = NextInput(), Space = space, Region = region },
-                7 => new FloodFilter(NextColor()) { Space = space, Region = region },
-                8 or 9 => new MergeFilter([.. Enumerable.Range(0, 1 + (int)(next() * 4)).Select(_ => NextInput())]) { Space = space, Region = region },
-                10 or 11 => new BlendFilter(s_modes[(int)(next() * s_modes.Length)], NextInput()) { Input = NextInput(), Space = space, Region = region },
-                12 => new ArithmeticFilter(NextNumber(0, 1), NextNumber(-0.4, 1), NextNumber(-0.4, 1), next() < 0.5 ? 0 : NextNumber(-0.1, 0.1), NextInput()) { Input = NextInput(), Space = space, Region = region },
-                13 => new CropFilter(NextRegion()) { Input = NextInput(), Space = space },
+                0 or 1 when maxBlur > 0 => new BlurFilter(NextBlur(next, maxBlur)) { Input = NextInput(), BlendSpace = space, Region = region, Edges = (ImageTile)(int)(next() * 4) },
+                2 when maxBlur > 0 => new DropShadowFilter(NextOffset(), NextBlur(next, maxBlur), NextColor()) { Input = NextInput(), BlendSpace = space, Region = region },
+                0 or 1 or 3 => new ColorMatrixFilter(NextMatrix(next)) { Input = NextInput(), BlendSpace = space, Region = region },
+                2 or 4 => new ColorCurveFilter { Input = NextInput(), BlendSpace = space, Region = region, Red = NextCurve(), Green = NextCurve(), Alpha = next() < 0.5 ? default : NextCurve() },
+                5 or 6 => new OffsetFilter(NextOffset()) { Input = NextInput(), BlendSpace = space, Region = region },
+                7 => new FloodFilter(NextColor()) { BlendSpace = space, Region = region },
+                8 or 9 => new MergeFilter([.. Enumerable.Range(0, 1 + (int)(next() * 4)).Select(_ => NextInput())]) { BlendSpace = space, Region = region },
+                10 or 11 => new BlendFilter(s_modes[(int)(next() * s_modes.Length)], NextInput()) { Input = NextInput(), BlendSpace = space, Region = region },
+                12 => new ArithmeticFilter(NextNumber(0, 1), NextNumber(-0.4, 1), NextNumber(-0.4, 1), next() < 0.5 ? 0 : NextNumber(-0.1, 0.1), NextInput()) { Input = NextInput(), BlendSpace = space, Region = region },
+                13 => new CropFilter(NextRegion()) { Input = NextInput(), BlendSpace = space },
                 var kind => CreateRare(next, kind < 19 ? (RareStep)(kind - 14) : next() < 0.5 ? RareStep.DiffuseLight : RareStep.SpecularLight, NextInput, NextRegion, space, region, area),
             });
         }
@@ -126,7 +126,7 @@ public static class RandomFilters
     /// <param name="kind">Which one.</param>
     /// <param name="nextInput">Gives the steps that it reads.</param>
     /// <param name="nextRegion">Gives the part that a tile repeats.</param>
-    /// <param name="space">Its <see cref="LayerFilter.Space"/>.</param>
+    /// <param name="space">Its <see cref="LayerFilter.BlendSpace"/>.</param>
     /// <param name="region">Its <see cref="LayerFilter.Region"/>.</param>
     /// <param name="area">Where lamps are.</param>
     public static LayerFilter CreateRare(Func<double> next, RareStep kind, Func<LayerFilter> nextInput, Func<RectF64> nextRegion, BlendSpace? space, RectF64? region, RectF64 area)
@@ -134,7 +134,7 @@ public static class RandomFilters
         switch (kind)
         {
             case RareStep.Morphology:
-                return new MorphologyFilter(new(next() * 4 - 0.5, next() * 4 - 0.5)) { Input = nextInput(), Space = space, Region = region, IsDilation = next() < 0.5 };
+                return new MorphologyFilter(new(next() * 4 - 0.5, next() * 4 - 0.5)) { Input = nextInput(), BlendSpace = space, Region = region, IsDilation = next() < 0.5 };
             case RareStep.Convolution:
                 var (columns, rows) = (1 + (int)(next() * 5), 1 + (int)(next() * 4));
                 var kernel = new double[columns * rows];
@@ -145,22 +145,22 @@ public static class RandomFilters
                 kernel[(int)(next() * kernel.Length)] += 1; // So that the sum of all is not much smaller than the largest one
                 return new ConvolutionFilter(columns, rows, kernel)
                 {
-                    Input = nextInput(), Space = space, Region = region, Edges = (ImageTile)(int)(next() * 4), PreservesAlpha = next() < 0.5, Bias = next() < 0.5 ? 0 : next() * 0.3 - 0.15,
+                    Input = nextInput(), BlendSpace = space, Region = region, Edges = (ImageTile)(int)(next() * 4), PreservesAlpha = next() < 0.5, Bias = next() < 0.5 ? 0 : next() * 0.3 - 0.15,
                     Target = next() < 0.5 ? null : new((int)(next() * columns), (int)(next() * rows)), Divisor = next() < 0.7 ? 0 : 1 + kernel.Length * 0.4,
                 };
             case RareStep.Tile:
-                return new TileFilter { Input = next() < 0.2 ? nextInput() : new CropFilter(nextRegion()) { Input = nextInput() }, Space = space, Region = region };
+                return new TileFilter { Input = next() < 0.2 ? nextInput() : new CropFilter(nextRegion()) { Input = nextInput() }, BlendSpace = space, Region = region };
             case RareStep.Displacement:
-                return new DisplacementFilter(nextInput(), next() < 0.05 ? 0 : next() * 12 - 6) { Input = nextInput(), Space = space, Region = region, ChannelX = NextChannel(), ChannelY = NextChannel() };
+                return new DisplacementFilter(nextInput(), next() < 0.05 ? 0 : next() * 12 - 6) { Input = nextInput(), BlendSpace = space, Region = region, ChannelX = NextChannel(), ChannelY = NextChannel() };
             case RareStep.Noise:
                 return new NoiseFilter(new(NextFrequency(), NextFrequency()))
                 {
-                    Space = space, Region = region, OctaveCount = (int)(next() * 5), Seed = (int)(next() * 2000) - 1000, IsFractal = next() < 0.5, IsStitched = next() < 0.5,
+                    BlendSpace = space, Region = region, OctaveCount = (int)(next() * 5), Seed = (int)(next() * 2000) - 1000, IsFractal = next() < 0.5, IsStitched = next() < 0.5,
                 };
             case RareStep.DiffuseLight:
-                return new DiffuseLightFilter(NextLight()) { Input = nextInput(), Space = space, Region = region, Color = NextColor(next), SurfaceScale = next() * 6 - 2, Strength = 0.5 + next() };
+                return new DiffuseLightFilter(NextLight()) { Input = nextInput(), BlendSpace = space, Region = region, Color = NextColor(next), SurfaceScale = next() * 6 - 2, Strength = 0.5 + next() };
             default:
-                return new SpecularLightFilter(NextLight()) { Input = nextInput(), Space = space, Region = region, Color = NextColor(next), SurfaceScale = next() * 6 - 2, Strength = 0.5 + next(), Exponent = 1 + next() * 9 };
+                return new SpecularLightFilter(NextLight()) { Input = nextInput(), BlendSpace = space, Region = region, Color = NextColor(next), SurfaceScale = next() * 6 - 2, Strength = 0.5 + next(), Exponent = 1 + next() * 9 };
         }
 
         ColorChannel NextChannel() => (ColorChannel)(int)(next() * 4);
@@ -189,7 +189,7 @@ public static class RandomFilters
         var curves = new ColorCurveFilter { Red = ColorCurve.CreateTable(1, 0.4, 0), Blue = ColorCurve.CreatePower(1, 1.5, 0), Alpha = ColorCurve.CreateSteps(0, 0.5, 1) };
         offset = new(new(4, 3)) { Input = new BlurFilter(5) { Input = curves, Edges = ImageTile.Mirror, Region = new(5, 5, 200, 110) } };
         flood = new(Colors.Gold) { Region = new(10, 10, 90, 80) };
-        mix = new(0.2, 0.7, 0.3, 0, below: offset) { Input = new BlendFilter(BlendMode.SourceIn, below: offset) { Input = flood }, Space = BlendSpace.EncodedSrgb };
+        mix = new(0.2, 0.7, 0.3, 0, below: offset) { Input = new BlendFilter(BlendMode.SourceIn, below: offset) { Input = flood }, BlendSpace = BlendSpace.EncodedSrgb };
         var noise = new TileFilter { Input = new NoiseFilter(new(0.05, 0.08)) { OctaveCount = 2, IsStitched = true, Region = new(0, 0, 60, 40) } };
         var waves = new DisplacementFilter(noise, 6) { Input = new MorphologyFilter(new(2, 1)) { IsDilation = true }, ChannelX = ColorChannel.Red, ChannelY = ColorChannel.Green };
         var sharp = new ConvolutionFilter(3, 3, 0, -1, 0, -1, 5, -1, 0, -1, 0) { Input = waves, PreservesAlpha = true };

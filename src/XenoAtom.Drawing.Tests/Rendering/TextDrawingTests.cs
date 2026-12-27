@@ -264,13 +264,13 @@ public sealed class TextDrawingTests
         PointF64[] positions = [new(0, 30), new(5, 30), new(2, 30), new(10, 35), new(20, 30), new(8, 20), new(25, 38)];
         _recorder.FillEllipse(new(0, 0, 40, 40), Colors.Red);
         _recorder.DrawGlyphs(new(_font, size, glyphs, positions), gradient);
-        var actual = _recorder.Finish().ToBitmap(target.Width, target.Height);
+        var actual = _recorder.Finish().ToBitmap(target);
         _recorder.FillEllipse(new(0, 0, 40, 40), Colors.Red);
         for (var i = 0; i < glyphs.Length; i++)
         {
             _recorder.DrawGlyphs(new(_font, size, [glyphs[i]], [positions[i]]), gradient);
         }
-        var expected = _recorder.Finish().ToBitmap(target.Width, target.Height);
+        var expected = _recorder.Finish().ToBitmap(target);
         CollectionAssert.AreEqual(expected.Pixels.ToArray(), actual.Pixels.ToArray());
         Assert.AreEqual(BitmapAlpha.Opaque, actual.Alpha);
         Assert.IsTrue(MemoryMarshal.Cast<byte, ColorRgba8>(actual.Pixels).ToArray().Any(static pixel => pixel is { R: 255, G: 255 }), "The letters after it");

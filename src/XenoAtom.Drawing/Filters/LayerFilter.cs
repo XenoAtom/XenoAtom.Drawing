@@ -25,8 +25,8 @@ namespace XenoAtom.Drawing;
 /// <example>
 /// <c>filter: blur(4px) contrast(1.5)</c> of CSS:
 /// <code>
-/// var blur = new BlurFilter(8) { Space = BlendSpace.EncodedSrgb };
-/// var contrast = new ColorMatrixFilter(ColorMatrix.CreateContrast(1.5)) { Input = blur, Space = BlendSpace.EncodedSrgb };
+/// var blur = new BlurFilter(8) { BlendSpace = BlendSpace.EncodedSrgb };
+/// var contrast = new ColorMatrixFilter(ColorMatrix.CreateContrast(1.5)) { Input = blur, BlendSpace = BlendSpace.EncodedSrgb };
 /// using (recorder.Layer(new LayerOptions { Filter = contrast }))
 /// {
 ///     recorder.FillRect(new RectF64(10, 10, 90, 50), Colors.Orange);
@@ -68,7 +68,19 @@ public abstract class LayerFilter
     /// <see cref="LayerOptions.BackdropFilter"/>, and in the filter of a layer that also has one, a turned region is the smallest straight rectangle around it.
     /// </para>
     /// </remarks>
-    public RectF64? Region { get; init; }
+    /// <exception cref="ArgumentNullException">The value is <see langword="null"/> on a <see cref="CropFilter"/>.</exception>
+    public RectF64? Region
+    {
+        get;
+        init
+        {
+            if (value is null && this is CropFilter)
+            {
+                throw new ArgumentNullException(nameof(Region), "A CropFilter requires a region.");
+            }
+            field = value;
+        }
+    }
 
     /// <summary>
     /// Gets the numbers that the step mixes and calculates with. The default is <see langword="null"/>: the ones that the frame mixes. A value that does not
@@ -80,7 +92,7 @@ public abstract class LayerFilter
     /// Colors outside of sRGB keep their numbers below 0 and above 1 then. A <see cref="CropFilter"/>, an <see cref="OffsetFilter"/>, a <see cref="TileFilter"/>
     /// and a <see cref="FloodFilter"/> give the same colors with both. For a <see cref="DisplacementFilter"/>, it is the space of the map only.
     /// </remarks>
-    public BlendSpace? Space { get; init; }
+    public BlendSpace? BlendSpace { get; init; }
 
     /// <summary>What it does.</summary>
     internal abstract FilterNodeKind Kind { get; }

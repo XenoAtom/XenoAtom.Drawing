@@ -86,7 +86,7 @@ You can zoom into a scan or a map until you see each pixel. If the image is larg
 ```csharp
 var small = new PictureRecorder();
 small.DrawImage(photo, new RectF64(0, 0, 3000, 3000));
-Bitmap preview = small.ToBitmap(3000, 3000);
+Bitmap preview = small.ToBitmap(new(3000, 3000));
 ```
 
 Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. After warm-up, making this 8-bit preview on the same Mac took 54 ms and allocated 204 MB for the opaque image above. With 10 bits in the original it took 157 ms and allocated 373 MB. The first call in a fresh process took 377 ms for the opaque image.
@@ -396,7 +396,7 @@ A page can have hundreds of images. `VisibleImages` says which of them can be se
 var images = new VisibleImages(); // keep it, then it allocates nothing
 
 // The window, and 500 pixels below it, which come into view soon
-images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
+images.Update(recorder, new Rect32(0, 0, size.Width, size.Height + 500), options.Transform);
 foreach (VisibleImage visible in images.Items)
 {
     if (visible.Image is ImageSlot slot && slot.GetContent(out _) is null)

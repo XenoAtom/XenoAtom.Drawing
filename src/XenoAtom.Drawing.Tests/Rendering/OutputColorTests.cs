@@ -324,7 +324,7 @@ public sealed class OutputColorTests
             var history = new RedrawHistory();
             history.Update(picture, new RenderOptions { Background = Colors.White, Output = first });
             _ = history.GetArea(size, 0);
-            history.EndFrame();
+            history.EndFrame(default);
 
             history.Update(picture, new RenderOptions { Background = Colors.White, Output = second });
             Assert.AreEqual(expectedChanges, history.HasChanges(size), $"{first} -> {second}");
@@ -374,8 +374,8 @@ public sealed class OutputColorTests
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(target8, recorder, new() { ContinuesTarget = true, Output = new() { Primaries = ColorPrimaries.DisplayP3 } }));
 
         // ToBitmap refuses non-sRGB Output
-        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(8, 8, new RenderOptions { Output = new() { Primaries = ColorPrimaries.DisplayP3 } }));
-        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(8, 8, new RenderOptions { Output = new() { Curve = OutputCurve.Pq } }));
+        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(new(8, 8), new RenderOptions { Output = new() { Primaries = ColorPrimaries.DisplayP3 } }));
+        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(new(8, 8), new RenderOptions { Output = new() { Curve = OutputCurve.Pq } }));
     }
 
     [TestMethod]

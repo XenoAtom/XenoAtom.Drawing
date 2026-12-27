@@ -89,7 +89,7 @@ public sealed class SharpEdgesTests
             }
             var picture = recorder.Finish();
             Assert.IsTrue(picture.Content.Effects.HasFlag(PictureEffects.HasBackdrop));
-            var bitmap = picture.ToBitmap(Width, Height);
+            var bitmap = picture.ToBitmap(new(Width, Height));
             Assert.AreEqual("00FF00FF", GetPixel(bitmap, 20, 20));
             Assert.AreEqual("FFFF00FF", GetPixel(bitmap, 5, 5));
             var gray = GetPixel(bitmap, 80, 20);
@@ -104,7 +104,7 @@ public sealed class SharpEdgesTests
             {
                 outer.FillRect(new(10, 10, 50, 50), Colors.Cyan);
             }
-            Assert.AreEqual("FFFF00FF", GetPixel(outer.ToBitmap(Width, Height), 20, 20));
+            Assert.AreEqual("FFFF00FF", GetPixel(outer.ToBitmap(new(Width, Height)), 20, 20));
         }
     }
 
@@ -119,9 +119,9 @@ public sealed class SharpEdgesTests
         {
             recorder.FillRect(new(10, 10, 50, 50), Colors.Cyan);
         }
-        var open = recorder.ToBitmap(Width, Height);
+        var open = recorder.ToBitmap(new(Width, Height));
         scope.Dispose();
-        foreach (var bitmap in new[] { open, recorder.ToBitmap(Width, Height), recorder.Finish().ToBitmap(Width, Height) })
+        foreach (var bitmap in new[] { open, recorder.ToBitmap(new(Width, Height)), recorder.Finish().ToBitmap(new(Width, Height)) })
         {
             Assert.AreEqual(("00FFFFFF", "00000000"), (GetPixel(bitmap, 20, 20), GetPixel(bitmap, 5, 5)));
         }
@@ -136,12 +136,12 @@ public sealed class SharpEdgesTests
         recorder.FillEllipse(s_rect, Colors.Red);
         var layer = recorder.Layer(0.5);
         recorder.Stroke(new PathBuilder().AddEllipse(s_rect), new Stroke(3), Colors.Black);
-        var open = recorder.ToBitmap(Width, Height).Pixels.ToArray();
+        var open = recorder.ToBitmap(new(Width, Height)).Pixels.ToArray();
         Assert.IsFalse(recorder.IsEmpty);
         layer.Dispose();
         scope.Dispose();
-        CollectionAssert.AreEqual(open, recorder.ToBitmap(Width, Height).Pixels.ToArray());
-        CollectionAssert.AreEqual(open, recorder.Finish().ToBitmap(Width, Height).Pixels.ToArray());
+        CollectionAssert.AreEqual(open, recorder.ToBitmap(new(Width, Height)).Pixels.ToArray());
+        CollectionAssert.AreEqual(open, recorder.Finish().ToBitmap(new(Width, Height)).Pixels.ToArray());
     }
 
     [TestMethod]
@@ -200,7 +200,7 @@ public sealed class SharpEdgesTests
                 }
                 history.Update(recorder, default);
                 renderer.Render(target, recorder, new RenderOptions { Area = history.GetArea(target.Size, 1), Background = Colors.White });
-                history.EndFrame();
+                history.EndFrame(default);
             }
         }
     });

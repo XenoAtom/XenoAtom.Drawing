@@ -62,7 +62,7 @@ internal sealed partial class SvgPainter
         switch (name)
         {
             case "blur":
-                return value == "" ? input => input : IsLength(value, out number) && number >= 0 ? input => new BlurFilter(2 * number) { Input = input, Space = BlendSpace.EncodedSrgb } : null;
+                return value == "" ? input => input : IsLength(value, out number) && number >= 0 ? input => new BlurFilter(2 * number) { Input = input, BlendSpace = BlendSpace.EncodedSrgb } : null;
             case "opacity" or "brightness" or "contrast" or "grayscale" or "invert" or "saturate" or "sepia":
                 if (!SvgText.TryParseNumber(value == "" ? "1" : value.TrimEnd('%'), style, out number) || number < 0)
                 {
@@ -111,12 +111,12 @@ internal sealed partial class SvgPainter
                         return null;
                     }
                 }
-                return parts.Count < 2 || lengths[2] < 0 ? null : input => new DropShadowFilter(new(lengths[0], lengths[1]), 2 * lengths[2], color) { Input = input, Space = BlendSpace.EncodedSrgb };
+                return parts.Count < 2 || lengths[2] < 0 ? null : input => new DropShadowFilter(new(lengths[0], lengths[1]), 2 * lengths[2], color) { Input = input, BlendSpace = BlendSpace.EncodedSrgb };
             default:
                 return null;
         }
 
-        static Func<LayerFilter, LayerFilter> Change(ColorMatrix matrix) => input => new ColorMatrixFilter(matrix) { Input = input, Space = BlendSpace.EncodedSrgb };
+        static Func<LayerFilter, LayerFilter> Change(ColorMatrix matrix) => input => new ColorMatrixFilter(matrix) { Input = input, BlendSpace = BlendSpace.EncodedSrgb };
     }
 
     /// <summary>Creates the steps of an element <c>filter</c>. The result is the last one.</summary>
@@ -176,31 +176,31 @@ internal sealed partial class SvgPainter
             last = name switch
             {
                 "feFlood" => new FloodFilter(GetFloodColor()) { Region = area },
-                "feMerge" => new MergeFilter(inputs) { Region = area, Space = space },
+                "feMerge" => new MergeFilter(inputs) { Region = area, BlendSpace = space },
                 "feOffset" => new OffsetFilter(GetOffset(0)) { Input = inputs[0], Region = area },
-                "feGaussianBlur" => new BlurFilter(GetBlur(step, units, 0)) { Input = inputs[0], Region = area, Space = space },
-                "feDropShadow" => new DropShadowFilter(GetOffset(2), GetBlur(step, units, 2), GetFloodColor()) { Input = inputs[0], Region = area, Space = space },
-                "feColorMatrix" => new ColorMatrixFilter(ReadMatrix(step)) { Input = inputs[0], Region = area, Space = space },
-                "feComponentTransfer" => new ColorCurveFilter { Input = inputs[0], Region = area, Space = space, Red = ReadCurve("feFuncR"), Green = ReadCurve("feFuncG"), Blue = ReadCurve("feFuncB"), Alpha = ReadCurve("feFuncA") },
-                "feBlend" => new BlendFilter(s_blendModes.GetValueOrDefault((string?)step.Attribute("mode") ?? "") is var mode && mode == BlendMode.Plus ? BlendMode.SourceOver : mode, inputs[1]) { Input = inputs[0], Region = area, Space = space },
-                "feComposite" when (string?)step.Attribute("operator") == "arithmetic" => new ArithmeticFilter(GetNumber("k1", 0), GetNumber("k2", 0), GetNumber("k3", 0), GetNumber("k4", 0), inputs[1]) { Input = inputs[0], Region = area, Space = space },
-                "feComposite" => new BlendFilter(ReadOperator((string?)step.Attribute("operator")), inputs[1]) { Input = inputs[0], Region = area, Space = space },
+                "feGaussianBlur" => new BlurFilter(GetBlur(step, units, 0)) { Input = inputs[0], Region = area, BlendSpace = space },
+                "feDropShadow" => new DropShadowFilter(GetOffset(2), GetBlur(step, units, 2), GetFloodColor()) { Input = inputs[0], Region = area, BlendSpace = space },
+                "feColorMatrix" => new ColorMatrixFilter(ReadMatrix(step)) { Input = inputs[0], Region = area, BlendSpace = space },
+                "feComponentTransfer" => new ColorCurveFilter { Input = inputs[0], Region = area, BlendSpace = space, Red = ReadCurve("feFuncR"), Green = ReadCurve("feFuncG"), Blue = ReadCurve("feFuncB"), Alpha = ReadCurve("feFuncA") },
+                "feBlend" => new BlendFilter(s_blendModes.GetValueOrDefault((string?)step.Attribute("mode") ?? "") is var mode && mode == BlendMode.Plus ? BlendMode.SourceOver : mode, inputs[1]) { Input = inputs[0], Region = area, BlendSpace = space },
+                "feComposite" when (string?)step.Attribute("operator") == "arithmetic" => new ArithmeticFilter(GetNumber("k1", 0), GetNumber("k2", 0), GetNumber("k3", 0), GetNumber("k4", 0), inputs[1]) { Input = inputs[0], Region = area, BlendSpace = space },
+                "feComposite" => new BlendFilter(ReadOperator((string?)step.Attribute("operator")), inputs[1]) { Input = inputs[0], Region = area, BlendSpace = space },
                 "feMorphology" => ReadMorphology(step, units, inputs[0], area, space),
                 "feConvolveMatrix" => ReadConvolution(step, own, inputs[0], area, space),
                 "feTile" => new TileFilter { Input = inputs[0], Region = area },
                 "feDisplacementMap" => new DisplacementFilter(inputs[1], GetNumber("scale", 0) * (units.M11 + units.M22) / 2)
                 {
-                    Input = inputs[0], Region = area, Space = space, ChannelX = ReadChannel((string?)step.Attribute("xChannelSelector")), ChannelY = ReadChannel((string?)step.Attribute("yChannelSelector")),
+                    Input = inputs[0], Region = area, BlendSpace = space, ChannelX = ReadChannel((string?)step.Attribute("xChannelSelector")), ChannelY = ReadChannel((string?)step.Attribute("yChannelSelector")),
                 },
                 "feTurbulence" => ReadNoise(step, own, area, space),
                 "feImage" => new PictureFilter(ReadImage(step, node, area)) { Region = area },
                 "feDiffuseLighting" => ReadLight(step, units) is { } light ? new DiffuseLightFilter(light)
                 {
-                    Input = inputs[0], Region = area, Space = space, Color = GetColor("lighting-color", Colors.White), SurfaceScale = GetNumber("surfaceScale", 1), Strength = Math.Max(GetNumber("diffuseConstant", 1), 0),
+                    Input = inputs[0], Region = area, BlendSpace = space, Color = GetColor("lighting-color", Colors.White), SurfaceScale = GetNumber("surfaceScale", 1), Strength = Math.Max(GetNumber("diffuseConstant", 1), 0),
                 } : new FloodFilter(Colors.Transparent) { Region = area },
                 "feSpecularLighting" => ReadLight(step, units) is { } light ? new SpecularLightFilter(light)
                 {
-                    Input = inputs[0], Region = area, Space = space, Color = GetColor("lighting-color", Colors.White), SurfaceScale = GetNumber("surfaceScale", 1), Strength = Math.Max(GetNumber("specularConstant", 1), 0),
+                    Input = inputs[0], Region = area, BlendSpace = space, Color = GetColor("lighting-color", Colors.White), SurfaceScale = GetNumber("surfaceScale", 1), Strength = Math.Max(GetNumber("specularConstant", 1), 0),
                     Exponent = GetNumber("specularExponent", 1),
                 } : new FloodFilter(Colors.Transparent) { Region = area },
                 _ => throw new SvgNotSupportedException($"the filter '{name}'"),
@@ -264,7 +264,7 @@ internal sealed partial class SvgPainter
     {
         var radius = GetTwoNumbers(step, "radius") ?? default;
         return radius.Width < 0 || radius.Height < 0 ? new CropFilter(area) { Input = input }
-            : new MorphologyFilter(new(radius.Width * units.M11, radius.Height * units.M22)) { Input = input, Region = area, Space = space, IsDilation = (string?)step.Attribute("operator") == "dilate" };
+            : new MorphologyFilter(new(radius.Width * units.M11, radius.Height * units.M22)) { Input = input, Region = area, BlendSpace = space, IsDilation = (string?)step.Attribute("operator") == "dilate" };
     }
 
     // One with a wrong number changes nothing
@@ -279,7 +279,7 @@ internal sealed partial class SvgPainter
         }
         return new ConvolutionFilter(columns, rows, kernel)
         {
-            Input = input, Region = area, Space = space, Target = new(GetTarget("targetX", columns), GetTarget("targetY", rows)), Divisor = GetNumberOf(step, style, "divisor", 0), Bias = GetNumberOf(step, style, "bias", 0),
+            Input = input, Region = area, BlendSpace = space, Target = new(GetTarget("targetX", columns), GetTarget("targetY", rows)), Divisor = GetNumberOf(step, style, "divisor", 0), Bias = GetNumberOf(step, style, "bias", 0),
             Edges = (string?)step.Attribute("edgeMode") switch { "none" => ImageTile.None, "wrap" => ImageTile.Repeat, _ => ImageTile.Clamp }, PreservesAlpha = (string?)step.Attribute("preserveAlpha") == "true",
         };
 
@@ -292,7 +292,7 @@ internal sealed partial class SvgPainter
         var frequency = GetTwoNumbers(step, "baseFrequency") ?? default;
         return new NoiseFilter(frequency.Width < 0 || frequency.Height < 0 ? default : frequency)
         {
-            Region = area, Space = space, OctaveCount = (int)GetNumberOf(step, style, "numOctaves", 1) is >= 0 and var octaves ? octaves : 1, Seed = (int)GetNumberOf(step, style, "seed", 0),
+            Region = area, BlendSpace = space, OctaveCount = (int)GetNumberOf(step, style, "numOctaves", 1) is >= 0 and var octaves ? octaves : 1, Seed = (int)GetNumberOf(step, style, "seed", 0),
             IsFractal = (string?)step.Attribute("type") == "fractalNoise", IsStitched = (string?)step.Attribute("stitchTiles") == "stitch",
         };
     }

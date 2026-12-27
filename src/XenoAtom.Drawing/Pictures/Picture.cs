@@ -171,6 +171,12 @@ public sealed partial class Picture
     /// <summary>Gets whether nothing is drawn.</summary>
     public bool IsEmpty => _commands.Length == 0;
 
+    /// <summary>
+    /// Gets whether the picture kept everything that was recorded into it. It is <see langword="false"/> if a nested picture at or beyond
+    /// <see cref="MaxDepth"/> was omitted during recording.
+    /// </summary>
+    public bool IsComplete => (Effects & PictureEffects.LacksPicture) == 0;
+
     /// <summary>Gets how deep pictures are in each other, from 1 for one without others, or 0 if it is empty.</summary>
     internal int Depth { get; private set; }
 
@@ -184,15 +190,14 @@ public sealed partial class Picture
     internal bool HasLiveImages { get; private set; }
 
     /// <summary>Draws the picture into a new bitmap, without a GPU. A unit of the picture is a pixel.</summary>
-    /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
-    /// <param name="width">The width in pixels, at least 1.</param>
-    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <inheritdoc cref="ToBitmap(Size32, in RenderOptions)" path="/remarks" />
+    /// <param name="size">The size in pixels. Both sides must be at least 1.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not positive in both directions.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height) => ToBitmap(width, height, default);
+    public Bitmap ToBitmap(Size32 size) => ToBitmap(size, default);
 
     /// <summary>Draws the picture into a new bitmap, without a GPU.</summary>
     /// <remarks>
@@ -201,28 +206,26 @@ public sealed partial class Picture
     /// or for many frames, use a <see cref="BitmapRenderer"/>. A new bitmap is transparent outside of the <see cref="RenderOptions.Area"/>, and needs no
     /// <see cref="RenderOptions.Background"/> for it.
     /// </remarks>
-    /// <param name="width">The width in pixels, at least 1.</param>
-    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <param name="size">The size in pixels. Both sides must be at least 1.</param>
     /// <param name="options">How to draw it, such as its scale.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not positive in both directions.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => ToBitmap(width, height, options, out _);
+    public Bitmap ToBitmap(Size32 size, in RenderOptions options) => ToBitmap(size, options, out _);
 
     /// <summary>Draws the picture into a new bitmap, without a GPU, and says whether everything is in it.</summary>
-    /// <inheritdoc cref="ToBitmap(int, int, in RenderOptions)" path="/remarks" />
-    /// <param name="width">The width in pixels, at least 1.</param>
-    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <inheritdoc cref="ToBitmap(Size32, in RenderOptions)" path="/remarks" />
+    /// <param name="size">The size in pixels. Both sides must be at least 1.</param>
     /// <param name="options">How to draw it, such as its scale.</param>
     /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not positive in both directions.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, options.GetSlots(this), out result);
+    public Bitmap ToBitmap(Size32 size, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, size, options, options.GetSlots(this), out result);
 
     internal PictureContent Content
     {

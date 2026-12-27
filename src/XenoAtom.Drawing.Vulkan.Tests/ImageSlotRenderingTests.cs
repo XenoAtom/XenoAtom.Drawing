@@ -283,24 +283,24 @@ public sealed class ImageSlotRenderingTests
         slot.SetContent(second);
         CollectionAssert.AreEqual(shownFirst, Draw(options with { History = history, Area = history.GetArea(s_size, 1) }));
         CollectionAssert.AreEqual(shownSecond, Draw(options));
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(picture, options);
         Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
         CollectionAssert.AreEqual(shownSecond, Draw(options with { History = history, Area = history.GetArea(s_size, 1) }));
-        history.EndFrame();
+        history.EndFrame(default);
 
         // A bitmap also shows what the last update has read.
         var recorder = new PictureRecorder();
         recorder.DrawImage(slot, s_all);
-        var bitmap = renderer.RenderToBitmap(picture, Width, Height);
+        var bitmap = renderer.RenderToBitmap(picture, new(Width, Height));
         history.Update(picture, options);
         slot.SetContent(first);
-        Assert.IsTrue(bitmap.Pixels.SequenceEqual(renderer.RenderToBitmap(picture, Width, Height, options with { Background = null, History = history }).Pixels));
-        Assert.IsFalse(bitmap.Pixels.SequenceEqual(renderer.RenderToBitmap(recorder, Width, Height, options with { Background = null, History = history }).Pixels));
+        Assert.IsTrue(bitmap.Pixels.SequenceEqual(renderer.RenderToBitmap(picture, new(Width, Height), options with { Background = null, History = history }).Pixels));
+        Assert.IsFalse(bitmap.Pixels.SequenceEqual(renderer.RenderToBitmap(recorder, new(Width, Height), options with { Background = null, History = history }).Pixels));
         slot.SetContent(second);
         history.Update(recorder, options);
         slot.SetContent(first);
-        Assert.IsTrue(bitmap.Pixels.SequenceEqual(renderer.RenderToBitmap(recorder, Width, Height, options with { Background = null, History = history }).Pixels));
+        Assert.IsTrue(bitmap.Pixels.SequenceEqual(renderer.RenderToBitmap(recorder, new(Width, Height), options with { Background = null, History = history }).Pixels));
 
         Vector4[] Draw(RenderOptions options) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
     }
@@ -379,7 +379,7 @@ public sealed class ImageSlotRenderingTests
                 commands.Begin(CommandBufferBeginFlags.OneTime);
                 renderer.Render(commands, target.Framebuffer, picture, options with { Area = history.GetArea(s_size, 1), History = usesHistory ? history : null });
                 commands.End();
-                history.EndFrame();
+                history.EndFrame(default);
                 Device.Submit(commands).Wait();
             }
         }
@@ -404,7 +404,7 @@ public sealed class ImageSlotRenderingTests
             slot.SetContent(image, new(0, 0, width, 50));
             history.Update(picture, options);
             renderer.Render(target, picture, options with { Area = history.GetArea(s_size, 1) });
-            history.EndFrame();
+            history.EndFrame(default);
             renderer.Render(expected, picture, options);
             Assert.IsTrue(expected.ToBitmap().Pixels.SequenceEqual(target.ToBitmap().Pixels), $"{width}");
         }
@@ -446,14 +446,14 @@ public sealed class ImageSlotRenderingTests
             history.Update(picture, default);
             Task.Run(() => image.Invalidate(new Rect32(1, 2, 3, 4))).Wait();
             Assert.IsTrue(history.GetArea(new(200, 200), 1).IsEmpty);
-            history.EndFrame();
+            history.EndFrame(default);
             AssertNear(new(11, 22, 13, 24), Update(history));
 
             PixelArea Update(RedrawHistory history)
             {
                 history.Update(picture, default);
                 var area = history.GetArea(new(200, 200), 1);
-                history.EndFrame();
+                history.EndFrame(default);
                 return area;
             }
         }
@@ -465,7 +465,7 @@ public sealed class ImageSlotRenderingTests
         {
             last.Update(always, default);
             var area = last.GetArea(new(200, 200), 1);
-            last.EndFrame();
+            last.EndFrame(default);
             if (i == 0)
             {
                 Assert.IsTrue(area.IsEverything);
@@ -505,7 +505,7 @@ public sealed class ImageSlotRenderingTests
         {
             history.Update(picture, default);
             var area = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             return area;
         }
     }

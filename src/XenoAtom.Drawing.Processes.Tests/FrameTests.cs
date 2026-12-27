@@ -88,7 +88,7 @@ public sealed class FrameTests
         }
         var original = recorder.Finish();
         var copy = Send(original);
-        Assert.IsTrue(original.ToBitmap(12, 12).Pixels.SequenceEqual(copy.ToBitmap(12, 12).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(12, 12)).Pixels.SequenceEqual(copy.ToBitmap(new(12, 12)).Pixels));
     }
 
     [TestMethod]
@@ -99,7 +99,7 @@ public sealed class FrameTests
         recorder.FillRect(new(0, 0, 16, 16), Colors.Red);
         var child = recorder.Finish();
         var move = Matrix3x2F64.CreateTranslation(3, 4);
-        recorder.Draw(child, move, limit);
+        recorder.Draw(child, limit, move);
         recorder.Draw(child, move);
         var original = recorder.Finish();
         var r = Send(original).Read();

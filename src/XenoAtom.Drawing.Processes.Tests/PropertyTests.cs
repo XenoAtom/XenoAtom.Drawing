@@ -30,7 +30,7 @@ public sealed class PropertyTests
             "IsClipOut", "ClipShapeCount", "Picture", "MaxWork", "Glyphs", "GlyphOptions", "Image", "Destination", "ImageOptions", "Shadow", "Backdrop",
             "PlaneTransform", "PlaneOptions", "LayerOptions");
 
-        Check<LayerFilter>("Source", "Space", "Region");
+        Check<LayerFilter>("Source", "BlendSpace", "Region");
         Check<ArithmeticFilter>("K1", "K2", "K3", "K4", "Below", "Input");
         Check<BlendFilter>("Mode", "Below", "Input");
         Check<BlurFilter>("Blur", "Input", "Edges");

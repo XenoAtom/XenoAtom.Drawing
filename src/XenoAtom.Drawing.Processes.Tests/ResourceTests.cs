@@ -55,7 +55,7 @@ public sealed class ResourceTests
         Assert.IsTrue(next.MoveNext());
         Assert.AreSame(loaded.Source, next.Glyphs.Source);
         Assert.AreEqual(GlyphKind.Empty, loaded.Source.GetKind(77));
-        Assert.IsTrue(original.ToBitmap(48, 30).Pixels.SequenceEqual(copy.ToBitmap(48, 30).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(48, 30)).Pixels.SequenceEqual(copy.ToBitmap(new(48, 30)).Pixels));
     }
 
     [TestMethod]
@@ -173,7 +173,7 @@ public sealed class ResourceTests
             count++;
         }
         Assert.AreEqual(2, count);
-        Assert.IsTrue(original.ToBitmap(16, 16).Pixels.SequenceEqual(page.ToBitmap(16, 16).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(16, 16)).Pixels.SequenceEqual(page.ToBitmap(new(16, 16)).Pixels));
     }
 
     [TestMethod]
@@ -243,7 +243,7 @@ public sealed class ResourceTests
             r.Stroke(path, new Stroke(6) { Join = (LineJoin)99 }, Colors.Red);
         }
         var picture = r.Finish();
-        Assert.IsTrue(picture.ToBitmap(16, 16).Pixels.SequenceEqual(Send(picture).ToBitmap(16, 16).Pixels));
+        Assert.IsTrue(picture.ToBitmap(new(16, 16)).Pixels.SequenceEqual(Send(picture).ToBitmap(new(16, 16)).Pixels));
     }
 
     [TestMethod]
@@ -259,7 +259,7 @@ public sealed class ResourceTests
         }
         var original = r.Finish();
         var page = Send(original);
-        Assert.IsTrue(original.ToBitmap(8, 8).Pixels.SequenceEqual(page.ToBitmap(8, 8).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(8, 8)).Pixels.SequenceEqual(page.ToBitmap(new(8, 8)).Pixels));
     }
 
     [TestMethod]

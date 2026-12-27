@@ -39,12 +39,12 @@ public sealed class LostDeviceTests
         using (var target = new GpuTarget(Width, Height, device: device))
         using (var renderer = new VulkanRenderer(device))
         {
-            expected = renderer.RenderToBitmap(picture, Width, Height, s_options);
+            expected = renderer.RenderToBitmap(picture, new(Width, Height), s_options);
             Assert.ThrowsExactly<GraphicsDeviceLostException>(DrawFrame);
 
             // Every later frame says the same
-            Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(picture, Width, Height, s_options));
-            Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(other, Width, Height, s_options));
+            Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(picture, new(Width, Height), s_options));
+            Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(other, new(Width, Height), s_options));
 
             void DrawFrame()
             {
@@ -65,7 +65,7 @@ public sealed class LostDeviceTests
         using (device = CreateDevice())
         using (var renderer = new VulkanRenderer(device))
         {
-            CollectionAssert.AreEqual(expected.Pixels.ToArray(), renderer.RenderToBitmap(picture, Width, Height, s_options).Pixels.ToArray());
+            CollectionAssert.AreEqual(expected.Pixels.ToArray(), renderer.RenderToBitmap(picture, new(Width, Height), s_options).Pixels.ToArray());
         }
         GpuDevice.CheckMessages();
 
@@ -86,7 +86,7 @@ public sealed class LostDeviceTests
         Assert.ThrowsExactly<GraphicsDeviceLostException>(() =>
         {
             using var renderer = new VulkanRenderer(device);
-            renderer.RenderToBitmap(CreatePicture(3), Width, Height, s_options);
+            renderer.RenderToBitmap(CreatePicture(3), new(Width, Height), s_options);
         });
     }
 

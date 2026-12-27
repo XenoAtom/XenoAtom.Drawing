@@ -394,7 +394,7 @@ public sealed class PictureImageTests
         {
             var history = new RedrawHistory();
             history.Update(picture, s_options);
-            history.EndFrame();
+            history.EndFrame(default);
             history.Update(picture, s_options);
             var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
             var result = _renderer.Render(target, picture, s_options with { History = history });
@@ -496,7 +496,7 @@ public sealed class PictureImageTests
                 history.Update(picture, s_options);
                 var area = history.GetArea(s_size, 1);
                 renderer.Render(target, picture, s_options with { Area = area, History = random.Next(2) == 0 ? history : null });
-                history.EndFrame();
+                history.EndFrame(default);
                 Render(picture, out var expected, new BitmapRenderer());
                 AssertSame(expected, target.ToBitmap().Pixels.ToArray(), $"Run {run}, frame {frame}, {area}: {actions}");
                 if (frame > 0)

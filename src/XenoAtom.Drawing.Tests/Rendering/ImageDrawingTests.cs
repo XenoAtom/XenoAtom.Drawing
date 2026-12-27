@@ -434,7 +434,7 @@ public sealed class ImageDrawingTests
             }
             var picture = recorder.Finish();
             var results = new (Bitmap Bitmap, object? Levels)[4];
-            Parallel.For(0, results.Length, index => results[index] = (picture.ToBitmap(s_size.Width, s_size.Height), bitmap.Levels));
+            Parallel.For(0, results.Length, index => results[index] = (picture.ToBitmap(s_size), bitmap.Levels));
             foreach (var result in results)
             {
                 Assert.IsTrue(result.Bitmap.Pixels.SequenceEqual(results[0].Bitmap.Pixels));
@@ -515,7 +515,7 @@ public sealed class ImageDrawingTests
         _recorder.DrawImage(bitmap, new(0, 0, bitmap.Width / 4.0, bitmap.Height / 4.0));
         var picture = _recorder.Finish();
         var results = new Bitmap[4];
-        Parallel.For(0, results.Length, i => results[i] = picture.ToBitmap(200, 5));
+        Parallel.For(0, results.Length, i => results[i] = picture.ToBitmap(new(200, 5)));
         Assert.IsNull(bitmap.Levels.GetLevel(1).Bytes);
         foreach (var result in results)
         {
@@ -592,7 +592,7 @@ public sealed class ImageDrawingTests
             };
             _recorder.Clear();
             _recorder.FillRect(new(0, 0, 8, 8), pattern);
-            return _recorder.ToBitmap(8, 8).Pixels[4 * (turn ? 4 * 8 + 1 : 8 + 4)];
+            return _recorder.ToBitmap(new(8, 8)).Pixels[4 * (turn ? 4 * 8 + 1 : 8 + 4)];
         }
     }
 
@@ -623,7 +623,7 @@ public sealed class ImageDrawingTests
             Transform = Matrix3x2F64.CreateTranslation(-width, 0),
         };
         _recorder.FillRect(new(0, 0, 1, 1), pattern);
-        Assert.AreEqual(255, _recorder.ToBitmap(1, 1).Pixels[0]);
+        Assert.AreEqual(255, _recorder.ToBitmap(new(1, 1)).Pixels[0]);
     }
 
     [TestMethod]

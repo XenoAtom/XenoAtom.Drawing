@@ -15,8 +15,8 @@ internal sealed class FiltersPage : Page
     // Gray, and then from a dark blue to a warm yellow
     private static readonly LayerFilter s_twoColors = new ColorCurveFilter
     {
-        Input = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Space = BlendSpace.EncodedSrgb },
-        Space = BlendSpace.EncodedSrgb,
+        Input = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { BlendSpace = BlendSpace.EncodedSrgb },
+        BlendSpace = BlendSpace.EncodedSrgb,
         Red = ColorCurve.CreateTable(0.12, 0.93, 1),
         Green = ColorCurve.CreateTable(0.07, 0.35, 0.93),
         Blue = ColorCurve.CreateTable(0.35, 0.45, 0.66),
@@ -25,7 +25,7 @@ internal sealed class FiltersPage : Page
     // Water moves a picture more to the side than up and down
     private static readonly LayerFilter s_waves = new DisplacementFilter(new NoiseFilter(new SizeF64(0.012, 0.11)) { OctaveCount = 2, Seed = 3, IsFractal = true }, 26)
     {
-        Input = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.8)) { Space = BlendSpace.EncodedSrgb },
+        Input = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.8)) { BlendSpace = BlendSpace.EncodedSrgb },
         ChannelX = ColorChannel.Red,
     };
 
@@ -36,8 +36,8 @@ internal sealed class FiltersPage : Page
         -1.4, -1.4, -1.4, 0, 1,
         0, 0, 0, 1, 0]))
     {
-        Input = new ConvolutionFilter(3, 3, -1, -1, -1, -1, 8, -1, -1, -1, -1) { PreservesAlpha = true, Space = BlendSpace.EncodedSrgb },
-        Space = BlendSpace.EncodedSrgb,
+        Input = new ConvolutionFilter(3, 3, -1, -1, -1, -1, 8, -1, -1, -1, -1) { PreservesAlpha = true, BlendSpace = BlendSpace.EncodedSrgb },
+        BlendSpace = BlendSpace.EncodedSrgb,
     };
 
     // The picture becomes thicker and white, with a soft edge that a steep curve makes hard again. Below it is a shadow
@@ -81,8 +81,8 @@ internal sealed class FiltersPage : Page
 
     private static readonly LayerFilter s_glass = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.6))
     {
-        Input = new BlurFilter(18) { Space = BlendSpace.EncodedSrgb, Edges = ImageTile.Mirror },
-        Space = BlendSpace.EncodedSrgb,
+        Input = new BlurFilter(18) { BlendSpace = BlendSpace.EncodedSrgb, Edges = ImageTile.Mirror },
+        BlendSpace = BlendSpace.EncodedSrgb,
     };
 
     private readonly Picture[] _cells;

@@ -17,8 +17,8 @@ public sealed partial class PictureWriter
     private void WriteFilter(LayerFilter step)
     {
         _out.Optional(step.Region);
-        _out.Flag(step.Space.HasValue);
-        if (step.Space is { } space)
+        _out.Flag(step.BlendSpace.HasValue);
+        if (step.BlendSpace is { } space)
         {
             _out.Byte((byte)space);
         }
@@ -290,34 +290,34 @@ public sealed partial class PictureLoader
             Step.Source when area is null && space is null => LayerFilter.Source,
             Step.Blur => new BlurFilter(input.Size())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Edges = (ImageTile)input.Tag((int)ImageTile.None),
             },
             Step.DropShadow => new DropShadowFilter(input.Size(), input.Size(), input.Color())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
             Step.Offset => new OffsetFilter(input.Size())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
             Step.Morphology => new MorphologyFilter(input.Size())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 IsDilation = input.Flag(),
             },
             Step.ColorMatrix => new ColorMatrixFilter(input.Matrix())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
             Step.ColorCurve => new ColorCurveFilter()
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Red = ReadCurve(ref input),
                 Green = ReadCurve(ref input),
@@ -326,21 +326,17 @@ public sealed partial class PictureLoader
             },
             Step.Tile => new TileFilter()
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
-            Step.Crop => new CropFilter(area.GetValueOrDefault())
-            {
-                Region = area, Space = space,
-                Input = Read<LayerFilter>(ref input),
-            },
+            Step.Crop => CreateCropFilter(area, space, Read<LayerFilter>(ref input)),
             Step.Flood => new FloodFilter(input.Color())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
             },
             Step.Noise => new NoiseFilter(input.Size())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 OctaveCount = input.Int(),
                 Seed = input.Int(),
                 IsFractal = input.Flag(),
@@ -348,14 +344,14 @@ public sealed partial class PictureLoader
             },
             Step.Displacement => new DisplacementFilter(Read<LayerFilter>(ref input), input.Number())
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 ChannelX = (ColorChannel)input.Tag((int)ColorChannel.Alpha),
                 ChannelY = (ColorChannel)input.Tag((int)ColorChannel.Alpha),
             },
             Step.DiffuseLight => new DiffuseLightFilter(ReadLight(ref input))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Color = input.Color(),
                 SurfaceScale = input.Number(),
@@ -363,7 +359,7 @@ public sealed partial class PictureLoader
             },
             Step.SpecularLight => new SpecularLightFilter(ReadLight(ref input))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Color = input.Color(),
                 SurfaceScale = input.Number(),
@@ -372,25 +368,25 @@ public sealed partial class PictureLoader
             },
             Step.Blend => new BlendFilter((BlendMode)input.Tag((int)BlendMode.Luminosity), Read<LayerFilter>(ref input))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
             Step.Arithmetic => new ArithmeticFilter(input.Number(), input.Number(), input.Number(), input.Number(), Read<LayerFilter>(ref input))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
             },
             Step.Picture => new PictureFilter(Read<Picture>(ref input))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
             },
             Step.Merge => new MergeFilter(ReadInputs(ref input))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
             },
             Step.Convolution => new ConvolutionFilter(input.Int(), input.Int(), ReadNumbers(ref input, ConvolutionFilter.MaxSide * ConvolutionFilter.MaxSide))
             {
-                Region = area, Space = space,
+                Region = area, BlendSpace = space,
                 Input = Read<LayerFilter>(ref input),
                 Divisor = input.Number(),
                 Bias = input.Number(),
@@ -399,6 +395,16 @@ public sealed partial class PictureLoader
                 PreservesAlpha = input.Flag(),
             },
             _ => throw new InvalidDataException("Unknown filter step."),
+        };
+    }
+
+    private static CropFilter CreateCropFilter(RectF64? area, BlendSpace? space, LayerFilter input)
+    {
+        Require(area.HasValue);
+        return new CropFilter(area.GetValueOrDefault())
+        {
+            BlendSpace = space,
+            Input = input,
         };
     }
 

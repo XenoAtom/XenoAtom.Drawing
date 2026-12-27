@@ -166,7 +166,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
             recorder.FillRect(new(80, 0, 96, 16), Colors.Black);
         }
         using (recorder.Clip(new RectF64(96, 0, 112, 16)))
-        using (recorder.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { Space = BlendSpace.EncodedDisplayP3 } }))
+        using (recorder.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { BlendSpace = BlendSpace.EncodedDisplayP3 } }))
         {
             recorder.FillRect(new(96, 0, 112, 16), Colors.Black);
         }
@@ -558,9 +558,9 @@ public sealed class DisplayP3AndFloatSurfaceTests
         rec.FillRect(area, Color.FromDisplayP3(0.08, 0.10, 0.14));
 
         // Top-left: filter chain hopping EncodedDisplayP3 -> EncodedSrgb -> Linear -> EncodedDisplayP3.
-        var step1 = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.7)) { Space = BlendSpace.EncodedSrgb };
-        var step2 = new BlurFilter(2) { Input = step1, Space = BlendSpace.Linear };
-        var step3 = new DropShadowFilter(new(2, 2), 2, p3Cyan) { Input = step2, Space = BlendSpace.EncodedDisplayP3 };
+        var step1 = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.7)) { BlendSpace = BlendSpace.EncodedSrgb };
+        var step2 = new BlurFilter(2) { Input = step1, BlendSpace = BlendSpace.Linear };
+        var step3 = new DropShadowFilter(new(2, 2), 2, p3Cyan) { Input = step2, BlendSpace = BlendSpace.EncodedDisplayP3 };
         using (rec.Layer(new LayerOptions { Filter = step3 }))
         {
             rec.FillRect(new(6, 6, 34, 34), p3Red);
@@ -911,13 +911,13 @@ public sealed class DisplayP3AndFloatSurfaceTests
                         rec.FillRect(new(0, 0, 8, 8), color);
 
                         using (rec.Clip(new RectF64(8, 0, 16, 8)))
-                        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(color) { Space = BlendSpace.EncodedDisplayP3 } }))
+                        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(color) { BlendSpace = BlendSpace.EncodedDisplayP3 } }))
                         {
                             rec.FillRect(new(8, 0, 16, 8), Colors.White);
                         }
 
                         using (rec.Clip(new RectF64(24, 0, 32, 8)))
-                        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(24, 0), 0, color) { Space = BlendSpace.EncodedDisplayP3 } }))
+                        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(24, 0), 0, color) { BlendSpace = BlendSpace.EncodedDisplayP3 } }))
                         {
                             rec.FillRect(new(0, 0, 8, 8), Colors.White);
                         }
@@ -966,7 +966,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
 
         var rec = new PictureRecorder();
         rec.FillRect(area, Colors.Black);
-        using (rec.Layer(new LayerOptions { Filter = new BlurFilter(2) { Space = BlendSpace.Linear } }))
+        using (rec.Layer(new LayerOptions { Filter = new BlurFilter(2) { BlendSpace = BlendSpace.Linear } }))
         {
             rec.FillRect(area, p3Red);
         }
@@ -1012,12 +1012,12 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var rec = new PictureRecorder();
         rec.FillRect(area, Colors.Black);
         using (rec.Clip(new RectF64(0, 0, 8, 8)))
-        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { Space = BlendSpace.Linear } }))
+        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { BlendSpace = BlendSpace.Linear } }))
         {
             rec.FillRect(new(0, 0, 8, 8), Colors.White);
         }
         using (rec.Clip(new RectF64(16, 0, 24, 8)))
-        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(16, 0), 0, p3Red) { Space = BlendSpace.Linear } }))
+        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(16, 0), 0, p3Red) { BlendSpace = BlendSpace.Linear } }))
         {
             rec.FillRect(new(0, 0, 8, 8), Colors.White);
         }
@@ -1046,8 +1046,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var p3Green = Color.FromDisplayP3(0, 1, 0, 0.5);
         using var surface = Create(renderer, area.Size, new SurfaceOptions { BlendSpace = targetSpace, IsFloat16 = false });
 
-        var flood = new FloodFilter(p3Green) { Space = BlendSpace.EncodedDisplayP3 };
-        var merge = new MergeFilter(flood) { Space = BlendSpace.Linear };
+        var flood = new FloodFilter(p3Green) { BlendSpace = BlendSpace.EncodedDisplayP3 };
+        var merge = new MergeFilter(flood) { BlendSpace = BlendSpace.Linear };
 
         var rec = new PictureRecorder();
         rec.FillRect(area, Colors.White);
@@ -1223,8 +1223,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
     {
         var area = new Rect32(0, 0, 8, 8);
         var f16Linear = new SurfaceOptions { BlendSpace = BlendSpace.Linear, IsFloat16 = true };
-        var flood = new FloodFilter(Color.FromLinear(262144, 0, 0, 1.0 / 16384)) { Space = BlendSpace.Linear };
-        var p3Merge = new MergeFilter(flood) { Space = BlendSpace.EncodedDisplayP3 };
+        var flood = new FloodFilter(Color.FromLinear(262144, 0, 0, 1.0 / 16384)) { BlendSpace = BlendSpace.Linear };
+        var p3Merge = new MergeFilter(flood) { BlendSpace = BlendSpace.EncodedDisplayP3 };
 
         var rec = new PictureRecorder();
         using (rec.Clip(area))

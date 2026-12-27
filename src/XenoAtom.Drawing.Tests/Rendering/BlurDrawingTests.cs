@@ -543,7 +543,7 @@ public sealed class BlurDrawingTests
     public void GraphsThatMove_AllocateNothing()
     {
         _renderer.MaxThreads = 1;
-        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { BlendSpace = BlendSpace.EncodedSrgb };
         var blur = new BlurFilter(5) { Input = inversion };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = blur };
         var all = RandomFilters.CreateAllSteps(out var offset, out var flood, out var mix);
@@ -572,7 +572,7 @@ public sealed class BlurDrawingTests
                     _recorder.FillRect(new(150, 40, 250, 100), Colors.Gold);
                 }
                 var turn = frame % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(0.1 + frame * 0.01);
-                using (_recorder.Layer(new LayerOptions { Filter = all }, turn, [new(offset, new(frame, 2.5)), new(flood, new RectF64(10, frame, 90, 80)), new(mix, 0.1, 0.5, frame * 0.02, 0)]))
+                using (_recorder.Layer(new LayerOptions { Filter = all }, [new(offset, new(frame, 2.5)), new(flood, new RectF64(10, frame, 90, 80)), new(mix, 0.1, 0.5, frame * 0.02, 0)], turn))
                 {
                     _recorder.FillEllipse(new(20 + frame, 20, 120 + frame, 90), Colors.Red);
                 }
