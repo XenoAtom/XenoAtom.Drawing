@@ -55,11 +55,11 @@ public sealed class Picture
             AddRuns(ref _objects, runs);
         }
         Effects = content.Effects;
-        HasSlantedShadow = content.HasSlantedShadow(Matrix3x2F64.Identity);
         HasImages = content.HasImages;
         HasLiveImages = content.HasLiveImages;
         Bounds = bounds;
         OuterBounds = outerBounds;
+        ClipReach = content.ClipReach;
         Depth = depth;
     }
 
@@ -137,12 +137,16 @@ public sealed class Picture
 
     /// <summary>
     /// Gets the bounds with room around the glyphs for what a renderer changes: their places, their heights, and the colors of a pixel, which
-    /// lie side by side. A slanted shadow can reach beyond it, depending on the final transform.
+    /// lie side by side.
     /// </summary>
     internal RectF64 OuterBounds { get; }
 
-    /// <summary>Whether an outer shadow can reach beyond the usual two pixels, before another transform.</summary>
-    internal bool HasSlantedShadow { get; }
+    /// <summary>Gets how far outside of <see cref="OuterBounds"/> pixels can change.</summary>
+    internal ClipReach ClipReach { get; }
+
+    /// <summary>Gets a rectangle around all pixels that change.</summary>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    internal RectF64 GetBoundsInPixels(in Matrix3x2F64 matrix) => matrix.TransformBounds(ClipReach.AddTo(OuterBounds, matrix));
 
     /// <summary>Gets whether nothing is drawn.</summary>
     public bool IsEmpty => _commands.Length == 0;
@@ -210,6 +214,7 @@ public sealed class Picture
         Objects = _objects,
         Layers = _layers,
         Effects = Effects,
+        ClipReach = ClipReach,
         HasImages = HasImages,
         HasLiveImages = HasLiveImages,
     };

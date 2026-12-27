@@ -156,6 +156,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private void Update(ImageSource? image)
     {
+        if (image is SurfacePixels pixels)
+        {
+            image = pixels.Image;
+        }
         if (image is WritableBitmap bitmap)
         {
             Update(bitmap);

@@ -22,7 +22,7 @@ internal sealed class UprightBitmapBuilder : IDisposable
     private readonly BitmapOrientation _orientation;
     private readonly int _bytesPerPixel;
     private readonly int _rowLength;
-    private readonly byte[] _pixels;
+    private byte[] _pixels;
     private readonly byte[]? _band;
     private int _y;
 
@@ -62,6 +62,13 @@ internal sealed class UprightBitmapBuilder : IDisposable
         {
             ArrayPool<byte>.Shared.Return(_band);
         }
+    }
+
+    /// <summary>Follows a bitmap that took another array after a snapshot.</summary>
+    public void SetPixels(byte[] pixels)
+    {
+        Debug.Assert(pixels.Length == _pixels.Length);
+        _pixels = pixels;
     }
 
     /// <summary>Gets the number of rows that were written.</summary>

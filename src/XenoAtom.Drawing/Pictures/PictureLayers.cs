@@ -14,15 +14,21 @@ namespace XenoAtom.Drawing;
 /// <param name="commandCount">The number of its commands.</param>
 /// <param name="firstClip">Its first clip, in <see cref="PictureLayers.Clips"/>.</param>
 /// <param name="clipCount">The number of its clips.</param>
+/// <param name="clipReach">How far outside of the bounds its pixels can be.</param>
 /// <param name="style">How it is drawn.</param>
-internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, PictureLayerStyle style)
+internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int commandCount, int firstClip, int clipCount, ClipReach clipReach, PictureLayerStyle style)
 {
     public readonly RectF64 Bounds = bounds;
     public readonly int FirstCommand = firstCommand;
     public readonly int CommandCount = commandCount;
     public readonly int FirstClip = firstClip;
     public readonly int ClipCount = clipCount;
+    public readonly ClipReach ClipReach = clipReach;
     public readonly PictureLayerStyle Style = style;
+
+    /// <summary>Gets a rectangle around all pixels that show something of its content, before its filter.</summary>
+    /// <param name="matrix">Moves the layer to pixels.</param>
+    public RectF64 GetContentInPixels(in Matrix3x2F64 matrix) => matrix.TransformBounds(ClipReach.AddTo(Bounds, matrix));
 }
 
 /// <summary>How a layer is drawn, besides its opacity, which is in its command.</summary>
@@ -102,9 +108,9 @@ internal sealed class PictureLayers
 
     /// <summary>Adds a layer.</summary>
     /// <returns>Its index.</returns>
-    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, PictureLayerStyle style)
+    public int Add(RectF64 bounds, ReadOnlySpan<PictureCommand> commands, ReadOnlySpan<PictureClip> clips, ClipReach clipReach, PictureLayerStyle style)
     {
-        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, style));
+        Layers.Add(new(bounds, Commands.Count, commands.Length, Clips.Count, clips.Length, clipReach, style));
         Append(ref Commands, commands);
         Append(ref Clips, clips);
         return Layers.Count - 1;

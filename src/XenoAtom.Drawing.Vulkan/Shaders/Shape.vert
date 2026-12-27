@@ -30,13 +30,15 @@ void main()
     ivec2 vertex = ivec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
     ivec2 corner = GetCorner(instance, draw);
     vec2 position;
+    vec4 rect = clip.Rect;
     if (kind == KindTurnedShape)
     {
-        // The sides, and all pixels that they touch.
+        // The sides, and all pixels that they touch. Next to a sharp corner, these are more than the ones of the instance.
         Shape shape = Shapes[instance.First];
         mat2 toShape = mat2(shape.Matrix.xy, shape.Matrix.zw);
         vec2 margin = vec2(length(shape.Matrix.xz), length(shape.Matrix.yw)) * 0.75;
         position = vec2(shape.Origin) + inverse(toShape) * ((shape.HalfSize + margin) * vec2(vertex * 2 - 1) - shape.Offset);
+        rect = vec4(max(rect.xy, vec2(corner)), min(rect.zw, vec2(corner + ivec2(instance.Data & 0xFFFFu, instance.Data >> 16))));
     }
     else
     {
@@ -58,7 +60,7 @@ void main()
     OutColor = draw.Color;
     OutTile = GetTile(instance, draw, clip);
     OutCorner = corner;
-    OutClip = clip.Rect;
+    OutClip = rect;
     OutClipShape = clip.Shape;
 
     // The number of the draw is its depth: what comes later is larger, and nearer.

@@ -33,6 +33,7 @@ internal static class PageList
         ("color-mixing", static () => new ColorMixingPage()),
         ("wide-gamut", static () => new WideGamutPage()),
         ("images", static () => new ImagesPage()),
+        ("surfaces", static () => new SurfacesPage()),
         ("patterns", static () => new PatternsPage()),
         ("layers", static () => new LayersPage()),
         ("blend-modes", static () => new BlendModesPage()),

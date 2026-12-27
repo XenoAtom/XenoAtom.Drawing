@@ -2,11 +2,10 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-namespace XenoAtom.Drawing.Vulkan;
+namespace XenoAtom.Drawing;
 
 /// <summary>
-/// Finds the background that a picture draws itself. The clear of a render pass gives all pixels a color without a shader, which takes a tenth of the
-/// time of a rectangle or less.
+/// Finds what replaces all pixels at the start of a picture. A surface can then leave out a copy, and a GPU can clear a pass with the first color.
 /// </summary>
 internal static class PictureBackground
 {
@@ -17,7 +16,7 @@ internal static class PictureBackground
     /// <param name="content">What to draw.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
     /// <param name="view">The pixels of the target.</param>
-    /// <returns>The color, or null if there is none. With it, <see cref="FrameBuilder.Build"/> has to leave out the first shape.</returns>
+    /// <returns>The color, or null if there is none. A renderer that clears with this color leaves out the first shape.</returns>
     public static Color? Find(PictureContent content, Matrix3x2F64 matrix, Rect32 view)
     {
         while (matrix.IsFinite && !content.Commands.IsEmpty)
@@ -38,6 +37,12 @@ internal static class PictureBackground
         }
         return null;
     }
+
+    /// <summary>Whether the first command of a recording on a surface erases every pixel.</summary>
+    public static bool Clears(in PictureContent content, Rect32 view)
+        => content.Commands is [{ Kind: PictureCommandKind.Layer, Opacity: >= 1 } first, ..]
+            && content.GetLayer(first).Style.BlendMode == BlendMode.Clear
+            && IsVisible(content, first.Clip, Matrix3x2F64.Identity, view);
 
     // Whether a clip and all around it show the whole target.
     private static bool IsVisible(in PictureContent content, int index, in Matrix3x2F64 matrix, Rect32 view)

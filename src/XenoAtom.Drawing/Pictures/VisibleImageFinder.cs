@@ -70,7 +70,7 @@ internal static class VisibleImageFinder
     // The filter of a layer brings the colors of what is beside the visible pixels into them.
     private static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
     {
-        var pixels = RectF64.Intersect(visible, transform.TransformBounds(content.GetOuterBounds(layer)).Inflate(1));
+        var pixels = RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1));
         SizeF64 reach = content.GetReach(layer, transform);
         return pixels.IsEmpty ? default : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
     }

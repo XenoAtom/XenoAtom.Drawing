@@ -355,7 +355,7 @@ internal sealed partial class FrameBuilder
         }
         else if (picture.Content.Commands is [var command] && command.CanHaveOpacityOfLayer)
         {
-            if (!RectF64.Intersect(toPixels.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+            if (!RectF64.Intersect(picture.GetBoundsInPixels(toPixels), _clips[clip].Rect).IsEmpty)
             {
                 command = command.MultiplyOpacity(textColor.A);
                 Add(picture.Content with { Commands = new(in command) }, toPixels, clip);
@@ -363,7 +363,7 @@ internal sealed partial class FrameBuilder
         }
         else
         {
-            AddLayer(picture.Content, picture.OuterBounds, textColor.A, isSeamless: false, toPixels, clip);
+            AddLayer(picture.Content, picture.GetBoundsInPixels(toPixels), textColor.A, isSeamless: false, toPixels, clip);
         }
 
         // A texture belongs to the draws that follow its paint in the same pass and the same batch. What was drawn here can be in another one.

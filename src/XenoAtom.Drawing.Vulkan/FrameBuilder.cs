@@ -227,16 +227,17 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // A rectangle around what is neither a plain shape nor a path that is an object.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static RectF64 GetBounds(in PictureContent content, in PictureCommand command)
+    private static RectF64 GetBounds(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                return ((Picture)content.Objects[command.Shape]).OuterBounds;
+                var picture = (Picture)content.Objects[command.Shape];
+                return picture.ClipReach.AddTo(picture.OuterBounds, transform);
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
             case PictureCommandKind.Layer:
-                return GetBoundsOfLayer(content, command);
+                return GetBoundsOfLayer(content, command, transform);
             case PictureCommandKind.PathCopy:
                 return GetBoundsOfCopy(content, command);
             default:
@@ -244,7 +245,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static RectF64 GetBoundsOfLayer(in PictureContent content, in PictureCommand command) => content.GetOuterBounds(content.GetLayer(command));
+        static RectF64 GetBoundsOfLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+        {
+            ref readonly var layer = ref content.GetLayer(command);
+            return layer.ClipReach.AddTo(content.GetOuterBounds(layer), transform);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static RectF64 GetBoundsOfCopy(in PictureContent content, in PictureCommand command)
@@ -266,11 +271,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
+        var bounds = picture.GetBoundsInPixels(transform);
         if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
-            AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
+            AddLayer(picture.Content, bounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
-        else if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        else if (!RectF64.Intersect(bounds, _clips[clip].Rect).IsEmpty)
         {
             Add(picture.Content, transform, clip);
         }
@@ -279,7 +285,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (IsOutside(transform.TransformBounds(GetBounds(content, command)), clip) && !((content.Effects & PictureEffects.ReachesOut) != 0 && ReachesOut(content, command)))
+        if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip) && !((content.Effects & PictureEffects.ReachesOut) != 0 && ReachesOut(content, command)))
         {
             return;
         }
@@ -290,7 +296,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 AddCopiedPath(content, command, transform, clip);
                 break;
             case PictureCommandKind.Picture:
-                Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
+                AddPicture(content, command, transform, clip);
                 break;
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 AddGlyphs(content, command, transform, clip);
@@ -309,6 +315,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
         }
     }
+
+    // Not in the method above, which would clear a whole content for each command.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddPicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+        => Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
 
     // Without the first attribute, here and below, the compiler clears the whole formula for each shape before it is computed.
     [SkipLocalsInit]

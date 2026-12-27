@@ -15,6 +15,7 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 - **[Gradients and patterns](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/paints.md)**: linear, radial and sweep gradients without bands, and images that repeat
 - **[Text](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/text.md)** in any script: paragraphs with styles, emoji in color, variable fonts, carets and selections
 - **[Images](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/images.md)**: PNG, JPEG, WebP, GIF, BMP and icons, with color profiles and animations, other formats with a codec of your own, the frames of a video, and textures of a 3D scene
+- **[Surfaces](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/surfaces.md)** keep pixels between recordings, with a live view and snapshots
 - **[Layers](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/layers.md) and [effects](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/effects.md)**: opacity, blend modes, masks, shadows, blur and frosted glass
 - **Accurate colors**: transparent colors are mixed in linear light, or as a browser does it if you choose so
 - **Made for interfaces**: what stays the same stays on the GPU, a frame can draw only what has changed, and later frames allocate nothing

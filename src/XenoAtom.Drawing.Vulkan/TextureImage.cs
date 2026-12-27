@@ -224,6 +224,9 @@ public sealed class TextureImage : ImageSource
         }
     }
 
+    /// <summary>Gets the recordings that need this version of a surface. Only the renderer creates these images.</summary>
+    internal SurfaceReaders? SurfaceReaders { get; init; }
+
     /// <summary>Gets the number of levels.</summary>
     internal int Levels { get; }
 

@@ -167,6 +167,7 @@ internal sealed partial class CellFrame
     {
         Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
+        SurfacePixels { Image: WritableBitmap bitmap } => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         PictureImage image => (_shared.Images.Get(image), image.PixelSize, image.Colors),
         { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),

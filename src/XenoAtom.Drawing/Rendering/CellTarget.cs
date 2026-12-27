@@ -551,10 +551,12 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     [SkipLocalsInit]
     private void BlendRow(Span<byte> pixels, Span<Vector4> colors, Span<byte> bytes)
     {
+        // A draw on a continued target must give the same numbers with or without a mode beside it.
+        var threshold = ContinuesTarget ? 0 : MinAlpha;
         var (touched, opaque) = (0u, 0u);
         for (var i = 0; i < colors.Length; i++)
         {
-            touched |= (IsVisible(colors[i]) ? 1u : 0) << i;
+            touched |= (IsVisible(colors[i], threshold) ? 1u : 0) << i;
             opaque |= (colors[i].W >= 1 ? 1u : 0) << i;
         }
         if (touched == 0)
@@ -575,7 +577,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
 
         bytes = bytes[..pixels.Length];
-        WritePremultiplied(colors, bytes);
+        WritePremultiplied(colors, bytes, exact: ContinuesTarget);
         if (touched == all)
         {
             bytes.CopyTo(pixels);
@@ -590,7 +592,8 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 
     // Beside a slanted edge, a pixel can have a coverage of nearly nothing. A color without an alpha is one: it only adds light.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsVisible(Vector4 color) => Vector128.GreaterThanAny(Vector128.Abs(color.AsVector128()), Vector128.Create(MinAlpha));
+    private static bool IsVisible(Vector4 color, float threshold = MinAlpha)
+        => Vector128.GreaterThanAny(Vector128.Abs(color.AsVector128()), Vector128.Create(threshold));
 
     // Reads pixels as a cell has them.
     private void ReadPremultiplied(ReadOnlySpan<byte> pixels, Span<Vector4> colors)

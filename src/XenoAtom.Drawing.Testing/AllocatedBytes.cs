@@ -21,9 +21,9 @@ public static class AllocatedBytes
     /// <summary>Runs two actions, and counts what the second one allocates in this thread.</summary>
     /// <remarks>
     /// Two things can allocate by chance. .NET keeps the results of casts in a table, and any cast can make it larger, which happens a few times in a process.
-    /// And another thread can use an array of the pool in the moment in which the action needs it, such as the one that reports the result of the last test. So if the
-    /// second action has allocated exactly as much as such a table or such an array, both run again, and only the last number counts. What the action allocates in
-    /// each run is still found.
+    /// And another thread can use arrays of the pool in the moment in which the action needs them, such as the one that reports the result of the last test. So if
+    /// the second action has allocated exactly as much as such a table, or as one or two such arrays, both run again, and only the last number counts. What the
+    /// action allocates in each run is still found.
     /// </remarks>
     /// <param name="fillPools">
     /// Uses the same arrays as the other action, so that they are in the pools after it. It also prepares what the other action can use only once.
@@ -42,7 +42,7 @@ public static class AllocatedBytes
             // The region begins with a full collection, and the pools hear of it from a finalizer.
             GC.WaitForPendingFinalizers();
             var allocated = RunBoth(fillPools, action);
-            for (var i = 0; i < 2 && (IsTableOfCasts(allocated) || IsArrayOfPool(allocated)); i++)
+            for (var i = 0; i < 2 && (IsTableOfCasts(allocated) || AreArraysOfPool(allocated)); i++)
             {
                 allocated = RunBoth(fillPools, action);
             }
@@ -73,8 +73,10 @@ public static class AllocatedBytes
     // CastCache in .NET: an array that begins with 128 entries of 24 bytes and doubles up to 4096. It has one entry more for itself, and a header of 24 bytes.
     private static bool IsTableOfCasts(long bytes) => bytes is 6_192 or 12_336 or 24_624 or 49_200 or 98_352;
 
-    // An array of bytes with a header of 24 bytes. The lengths in the shared pool are the powers of two from 16 on.
-    private static bool IsArrayOfPool(long bytes) => bytes >= 16 + 24 && BitOperations.IsPow2(bytes - 24);
+    // One or two arrays of bytes, each with a header of 24 bytes. The lengths in the shared pool are the powers of two from 16 on.
+    private static bool AreArraysOfPool(long bytes) => IsSumOfLengths(bytes - 24, 1) || IsSumOfLengths(bytes - 2 * 24, 2);
+
+    private static bool IsSumOfLengths(long bytes, int count) => bytes >= count * 16 && bytes % 16 == 0 && BitOperations.PopCount((ulong)bytes) <= count;
 
     /// <summary>Puts two arrays of each size into the shared pool of bytes.</summary>
     /// <remarks>

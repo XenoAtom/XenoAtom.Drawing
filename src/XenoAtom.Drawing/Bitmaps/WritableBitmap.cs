@@ -25,7 +25,8 @@ public sealed class WritableBitmap : ImageSource
     // How many changes are remembered apart from each other. One of an older revision gets the whole bitmap.
     internal const int HistoryLength = 16;
 
-    private readonly byte[] _pixels;
+    private byte[] _pixels;
+    private bool _isShared;
     private readonly Size32 _size;
     private readonly Lock _lock = new();
 
@@ -123,7 +124,26 @@ public sealed class WritableBitmap : ImageSource
         {
             ThrowOutside(area);
         }
+        return BeginWrite(area, replacesAll: false);
+    }
+
+    // A caller of LockWrite can read the old rows. Only Write promises to replace every byte of its area.
+    private Writer BeginWrite(Rect32 area, bool replacesAll)
+    {
         Enter();
+        if (_isShared)
+        {
+            try
+            {
+                _pixels = replacesAll ? GC.AllocateUninitializedArray<byte>(_pixels.Length) : _pixels.AsSpan().ToArray();
+                _isShared = false;
+            }
+            catch
+            {
+                Exit();
+                throw;
+            }
+        }
         return new(this, area);
     }
 
@@ -143,7 +163,7 @@ public sealed class WritableBitmap : ImageSource
         var rowLength = area.Width * Format.BytesPerPixel;
         BitmapMemory.CheckSource(pixels, stride, area.Size, rowLength, nameof(pixels));
 
-        using var writer = LockWrite(area);
+        using var writer = BeginWrite(area, replacesAll: area.Size == _size);
         for (var y = 0; y < area.Height; y++)
         {
             var row = writer.GetRow(y);
@@ -165,6 +185,17 @@ public sealed class WritableBitmap : ImageSource
     {
         Enter();
         return new(this);
+    }
+
+    /// <summary>Shares the current pixels as a bitmap that never changes. The next writer takes a copy unless a call to <see cref="Write"/> replaces all pixels.</summary>
+    /// <remarks>As with any write, a row of a writer must not be used after the writer is disposed.</remarks>
+    /// <exception cref="InvalidOperationException">This thread already reads or writes the bitmap.</exception>
+    public Bitmap Snapshot()
+    {
+        using var reader = LockRead();
+        var result = Bitmap.FromArray(_pixels, _size, Format, Alpha);
+        _isShared = true;
+        return result;
     }
 
     /// <summary>Copies the pixels as they are now into a bitmap that never changes, for example to save them.</summary>

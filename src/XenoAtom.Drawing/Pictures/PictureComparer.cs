@@ -324,11 +324,6 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
     {
-        // A layer cuts a slanted shadow at its bounds. A change at another place can move that cut.
-        if (before.Bounds != after.Bounds && (pair.Before.GetContent(before).HasSlantedShadow(matrix) || pair.After.GetContent(after).HasSlantedShadow(matrix)))
-        {
-            return false;
-        }
         var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
         return interrupts || after.Style.Filter is { Deviation: > 0 } or { HasGraph: true } || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
             ? TryCompareInLayer(pair, before, after, matrix, visible, interrupts)
@@ -344,11 +339,11 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var (filter, depth) = (after.Style.Filter, pair.Depth + 1);
         if (filter.Deviation > 0 || filter.HasGraph)
         {
-            if (before.Bounds != after.Bounds)
+            if (before.Bounds != after.Bounds || before.ClipReach != after.ClipReach)
             {
                 return false; // The size of a layer decides how it is blurred
             }
-            visible = RectF64.Intersect(visible, transform.TransformBounds(pair.After.GetOuterBounds(after)).Inflate(1));
+            visible = RectF64.Intersect(visible, pair.After.GetBoundsInPixels(after, transform).Inflate(1));
         }
 
         var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform)));
@@ -607,6 +602,14 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var all = new Rect32(Point32.Zero, slot.Size);
         var shown = Slots.Get(slot);
         var state = shown.State;
+        if (slot is SurfaceView && state.Content is SurfacePixels pixels)
+        {
+            // A snapshot can make the surface move to another array or texture. Only the writes changed its image.
+            var written = last.Revision == state.Revision ? Rect32.Empty
+                : last.Revision > 0 && last.Revision + 1 == state.Revision ? pixels.Changes : all;
+            _images[slot.Id] = new() { Revision = state.Revision, Changes = written, IsWhole = true, Visible = all, ValidArea = all, LargestScale = (1, 1) };
+            return written;
+        }
         if (shown.IsCyclic)
         {
             // It draws nothing. Any slot of the cycle can have closed it, and this one looks unchanged then. Such a picture has an error, so nobody looks for it.
