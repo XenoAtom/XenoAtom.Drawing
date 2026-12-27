@@ -17,6 +17,9 @@ internal abstract class Page
     /// <summary>Gets the color below the page, which also fills the rest of a window around it.</summary>
     public virtual Color Background => Palette.Paper;
 
+    /// <summary>Gets the bitmap format used when saving this page as a PNG for the docs.</summary>
+    public virtual BitmapFormat Format => BitmapFormat.Rgba8Srgb;
+
     /// <summary>Records the page.</summary>
     /// <param name="recorder">What takes the shapes.</param>
     /// <param name="seconds">The time since the page was opened, for an animation.</param>

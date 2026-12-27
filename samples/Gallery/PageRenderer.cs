@@ -23,8 +23,9 @@ internal sealed class PageRenderer(GraphicsDevice device) : IDisposable
     /// <param name="seconds">The time of an animation.</param>
     /// <param name="width">The width of the target in pixels.</param>
     /// <param name="height">The height of the target.</param>
+    /// <param name="output">How colors are converted for the display.</param>
     /// <returns>Whether it differs from the last frame. If not, there is nothing to draw.</returns>
-    public bool Update(Page page, double seconds, uint width, uint height)
+    public bool Update(Page page, double seconds, uint width, uint height, OutputColor output = default)
     {
         _recorder.Clear();
         page.Draw(_recorder, seconds);
@@ -34,6 +35,7 @@ internal sealed class PageRenderer(GraphicsDevice device) : IDisposable
         {
             Background = page.Background,
             Transform = Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateTranslation(Math.Round((width - Page.Width * scale) / 2), Math.Round((height - Page.Height * scale) / 2)),
+            Output = output,
         };
         _size = new Size32((int)width, (int)height);
         _history.Update(_recorder, _options);

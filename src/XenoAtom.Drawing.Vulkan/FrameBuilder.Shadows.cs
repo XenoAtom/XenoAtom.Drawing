@@ -15,7 +15,7 @@ internal sealed partial class FrameBuilder
         var (source, deviation) = content.GetShadow(command.Shape);
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
         Unsafe.SkipInit(out ShadowFormula shadow);
-        if (!shadow.TryInitialize(source, deviation, content.GetRect(command.Shape), transform, state.Rect, state.Pixels, GetMatrixInTarget(transform), _way))
+        if (!shadow.TryInitialize(source, deviation, content.GetRect(command.Shape), transform, state.Rect, state.Pixels, GetMatrixOfPaint(transform), _wayOfPaints))
         {
             return;
         }
@@ -33,7 +33,7 @@ internal sealed partial class FrameBuilder
 
         var firstDraw = Draws.Count;
         var (pixels, inner) = (shadow.Pixels, shadow.Inner);
-        var draw = AddDraw(new(paint, _way.Width, _way.Height, -1), pixels.TopLeft, clip);
+        var draw = AddDraw(new(paint, _wayOfPaints.Width, _wayOfPaints.Height, -1), pixels.TopLeft, clip);
         if (inner.Width < MinInnerSize || inner.Height < MinInnerSize)
         {
             AddSolid(new(0, 0, pixels.Width, pixels.Height), pixels.TopLeft, draw, isOpaque: false, clip);

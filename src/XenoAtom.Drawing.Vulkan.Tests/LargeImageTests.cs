@@ -55,8 +55,7 @@ public sealed class LargeImageTests
                 continue;
             }
             Assert.IsLessThanOrEqualTo(maxBytes, GetBytes(image, draw));
-            Assert.IsTrue(image.TryGetWindow(draw, limits, i, out var page, out var window));
-            Assert.IsNull(page);
+            var window = new ImageWindow(image, draw.Level, image.GetArea(draw, limits), isSmallCopy: false);
             Assert.IsTrue(window.Area.Contains(draw.Area));
             Assert.IsTrue(new Rect32(Point32.Zero, image.Size).Contains(window.Area));
 
@@ -75,13 +74,33 @@ public sealed class LargeImageTests
             }
 
             // All that is left out is written before somebody reads it.
-            var page2 = new ImageWindow(image, window.Level, window.Area, isSmallCopy: false);
-            page2.Need(draw.Area, isFirst: true);
-            var written = page2.GetAreaToWrite(default);
+            window.Need(draw.Area, isFirst: true);
+            var written = window.GetAreaToWrite(default);
             Assert.IsTrue(written.Contains(draw.Area));
             Assert.IsTrue(window.Area.Contains(written));
-            Assert.AreEqual(written, page2.GetAreaToWrite(written));
+            Assert.AreEqual(written, window.GetAreaToWrite(written));
         }
+    }
+
+    [TestMethod]
+    public void SmallParts_ShareTheMemoryOfOneLevel()
+    {
+        var image = CreateImage(new(16384, 16384), isFloat: false);
+        var cache = new ImageCache(s_limits.MaxTextureSize);
+        cache.BeginFrame();
+        var random = new Random(12);
+        for (var i = 0; i < 2000; i++)
+        {
+            var (x, y) = (random.Next(image.Size.Width - 31), random.Next(image.Size.Height - 31));
+            var part = new Rect32(x, y, x + 32, y + 32);
+            Assert.IsTrue(LargeImageDraw.TryCreate(image, s_limits, part, Matrix3x2F64.CreateTranslation(x, y),
+                ImageFilter.LinearMipmap, new(0, 0, 32, 32), new(32, 32), default, out var draw));
+            var page = cache.GetWindow(image, draw);
+            Assert.IsTrue(page.Window!.Area.Contains(part));
+            Assert.AreSame(page, cache.GetWindow(image, draw));
+        }
+        var level = (long)image.Size.Width * image.Size.Height * image.BytesPerPixel;
+        Assert.IsLessThanOrEqualTo(level * 11 / 10, cache.Bytes);
     }
 
     [TestMethod]
@@ -89,10 +108,10 @@ public sealed class LargeImageTests
     {
         var image = CreateImage(new(23000, 23000), isFloat: false);
         var view = new Size32(1920, 1080);
-        Assert.IsTrue(image.TryGetWindow(Move(0), s_limits, 1, out _, out var window));
+        var area = image.GetArea(Move(0), s_limits);
         for (var i = 0; i < 100; i++)
         {
-            Assert.IsTrue(window.Area.Contains(Move(i).Area), $"{i}");
+            Assert.IsTrue(area.Contains(Move(i).Area), $"{i}");
         }
 
         LargeImageDraw Move(int i)
@@ -103,7 +122,7 @@ public sealed class LargeImageTests
     }
 
     [TestMethod]
-    public void AnAreaWithUsualImages_SkipsPicturesOutsideIt()
+    public void AnArea_SkipsPicturesOutsideItEvenWithLargeImages()
     {
         var images = new ImageCache(256);
         var builder = new FrameBuilder(new(new()), images: images);
@@ -114,36 +133,19 @@ public sealed class LargeImageTests
         var item = recorder.Finish();
         recorder.Draw(item);
         var page = recorder.Finish();
-        DrawArea(0);
+        DrawArea();
 
-        // Only a cache with a large image needs the window count. Trim clears that cache.
         images.GetImage(new WritableBitmap(new(512, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), false, true);
-        DrawArea(1);
+        DrawArea();
         images.Clear();
-        DrawArea(0);
+        DrawArea();
 
-        void DrawArea(int slots)
+        void DrawArea()
         {
             images.BeginFrame();
             builder.Build(page.Content, Matrix3x2F64.Identity, new(0, 0, 64, 64), hasDepth: false, area: new Rect32(40, 0, 41, 12));
-            Assert.AreEqual(slots, builder.Slots.Count);
+            Assert.AreEqual(0, builder.Slots.Count);
             builder.Slots.Clear();
-        }
-    }
-
-    [TestMethod]
-    public void ManyParts_AreCountedWithoutThePagesOfEarlierFrames()
-    {
-        var image = CreateImage(new(23000, 23000), isFloat: false);
-        for (var build = 0; build < 3; build++)
-        {
-            for (var i = 0; i < LargeImage.MaxWindows + 4; i++)
-            {
-                Assert.IsTrue(TryCreate(image, new(100, 100), 1, out var draw, x: i * 1200));
-                Assert.AreEqual(i < LargeImage.MaxWindows, image.TryGetWindow(draw, s_limits, build, out _, out _), $"{build}, {i}");
-            }
-            Assert.IsTrue(TryCreate(image, new(100, 100), 1, out var again, x: 1210));
-            Assert.IsTrue(image.TryGetWindow(again, s_limits, build, out _, out _), "The second window has it.");
         }
     }
 
@@ -215,8 +217,7 @@ public sealed class LargeImageTests
             Assert.IsTrue(LargeImageDraw.TryCreate(image, s_limits, part, Matrix3x2F64.CreateTranslation(part.Left, 0), ImageFilter.Nearest,
                 new(0, 0, 16, 1), new(16, 1), default, out var draw), $"{width}");
             Assert.AreEqual(part, draw.Area);
-            Assert.IsTrue(image.TryGetWindow(draw, s_limits, 1, out _, out var window));
-            Assert.IsTrue(window.Area.Contains(part));
+            Assert.IsTrue(image.GetArea(draw, s_limits).Contains(part));
             Assert.AreEqual(0, draw.Level);
         }
     }

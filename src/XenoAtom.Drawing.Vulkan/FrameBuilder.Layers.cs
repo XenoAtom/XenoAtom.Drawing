@@ -81,15 +81,15 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (content.TryGetBackdropOfLayer(layer, out _))
+        var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
+        if (hasBackdrop)
         {
             _below = GetBelow(transform);
-            DrawLayer(content, command, layer, transform, clip);
-            ContinueSeamless(); // The backdrop can have interrupted what is around the layer
         }
-        else
+        DrawLayer(content, command, layer, transform, clip);
+        if (hasBackdrop || layer.Style.IsOpen)
         {
-            DrawLayer(content, command, layer, transform, clip);
+            ContinueSeamless(); // Its backdrop or the ones in it can have interrupted what is around the layer
         }
     }
 
@@ -165,7 +165,13 @@ internal sealed partial class FrameBuilder
         // The clip only cuts the finished layer. In it, all of its pixels count, but the page only has a place for the ones that are drawn.
         var way = new Size32(place.X - drawn.Left, place.Y - drawn.Top);
         var clipOfLayer = AddClipOfLayer(pixels.Offset(way), drawn.Offset(way));
+        var openCount = _openLayers.Count;
+        if ((content.Effects & PictureEffects.IsOpen) != 0)
+        {
+            _openLayers.Add(new() { Level = Layers.Level, Way = _way + way, Pixels = drawn, Clip = clip, WayBelow = _way, ViewBelow = _view, DrawnBelow = _cut });
+        }
         AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
+        _openLayers.UnsafeSetCount(openCount);
 
         var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && HasPlaceForLayer()
@@ -213,7 +219,7 @@ internal sealed partial class FrameBuilder
     // With some bounds, the content is a seamless layer in this one. Whole means all pixels that the page has, and not only the ones of the area.
     private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, in Matrix3x2F64 transform, Size32 way, Size32 view, int clip)
     {
-        var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _view);
+        var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _wayOfPaints, _view);
         var (firstOfArea, areaCount) = (_firstOfArea, _area.Count);
         if (isWhole)
         {
@@ -222,7 +228,7 @@ internal sealed partial class FrameBuilder
         }
         (_hasDepth, _isSeamless, _textLook) = (!isSeamless, isSeamless, _textLook with { Order = SubpixelOrder.None });
         Paints.Target &= ~GpuPaintTarget.Dithered;
-        (_cut, _way, _view) = (_clips[clip].Drawn, way, view);
+        (_cut, _way, _wayOfPaints, _view) = (_clips[clip].Drawn, way, GetWayOfPaints(way, _clips[clip].Rect), view);
         if (seamlessBounds is { } bounds)
         {
             AddLayer(content, bounds, 1, isSeamless: true, transform, clip);
@@ -231,7 +237,7 @@ internal sealed partial class FrameBuilder
         {
             Add(content, transform, clip);
         }
-        (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _view) = outer;
+        (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _wayOfPaints, _view) = outer;
         _firstOfArea = firstOfArea;
         _area.UnsafeSetCount(areaCount);
     }

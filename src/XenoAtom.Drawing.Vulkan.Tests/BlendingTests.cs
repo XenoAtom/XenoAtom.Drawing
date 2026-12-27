@@ -22,6 +22,7 @@ public sealed class BlendingTests
     [DataRow(PixelFormat.B8_G8_R8_A8_UNorm)]
     [DataRow(PixelFormat.B8_G8_R8_A8_UNorm_SRgb)]
     [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(PixelFormat.B10_G10_R10_A2_UNorm)]
     [DataRow(PixelFormat.R16_G16_B16_A16_UNorm)]
     [DataRow(PixelFormat.R16_G16_B16_A16_Float)]
     [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
@@ -384,6 +385,8 @@ public sealed class BlendingTests
                 return [.. target.Draw<ColorRgba8>(record).Select(pixel => new Vector3(pixel.B, pixel.G, pixel.R) / 255)];
             case PixelFormat.R10_G10_B10_A2_UNorm:
                 return [.. target.Draw<uint>(record).Select(pixel => new Vector3(pixel & 1023, (pixel >> 10) & 1023, (pixel >> 20) & 1023) / 1023)];
+            case PixelFormat.B10_G10_R10_A2_UNorm:
+                return [.. target.Draw<uint>(record).Select(pixel => new Vector3((pixel >> 20) & 1023, (pixel >> 10) & 1023, pixel & 1023) / 1023)];
             case PixelFormat.R16_G16_B16_A16_UNorm:
                 return [.. target.Draw<ulong>(record).Select(pixel => new Vector3(pixel & 65535, (pixel >> 16) & 65535, (pixel >> 32) & 65535) / 65535)];
             case PixelFormat.R5_G6_B5_UNorm:

@@ -316,6 +316,10 @@ internal sealed class RandomScene
         {
             group.Options = group.Options with { BackdropFilter = RandomFilters.CreateAny(_random.NextDouble, 3, 30, 15, NextRect(center, 120), new(1, 1)), BackdropArea = new(NextRect(center, 80), Next(0, 20)) };
         }
+        else if (Has(RandomSceneParts.LayerBackdrops))
+        {
+            group.Options = group.Options with { IsOpenToBackdrops = true, Opacity = 1 };
+        }
         if (group.Kind == GroupKind.Layer)
         {
             Use(RandomSceneParts.LayerBackdrops, group.Options.BackdropFilter is not null);

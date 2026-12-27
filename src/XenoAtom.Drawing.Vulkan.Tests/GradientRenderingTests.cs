@@ -299,8 +299,13 @@ public sealed class GradientRenderingTests
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(PixelFormat.B10_G10_R10_A2_UNorm)]
     public void TargetsWithFewBits_HaveAPatternAgainstBands(PixelFormat format)
     {
+        if (!GpuTarget.Device.GetPixelFormatSupport(format, TextureKind.Texture2D, TextureUsage.RenderTarget | TextureUsage.Sampled))
+        {
+            Assert.Inconclusive($"The device does not have {format}.");
+        }
         using var target = new GpuTarget(Width, Height, format: format);
         using var rented = RendererPool.Rent(out var renderer);
 
@@ -313,7 +318,19 @@ public sealed class GradientRenderingTests
             PixelFormat.R8_G8_B8_A8_UNorm_SRgb => (1.5f, 0.4f, 255),
             _ => (1.5f, 0.4f, 1023),
         };
-        CheckPattern(pixelLimit, blockLimit, max, (recorder, blendSpace) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })));
+        CheckPattern(pixelLimit, blockLimit, max, (recorder, blendSpace) =>
+        {
+            var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+            if (format == PixelFormat.B10_G10_R10_A2_UNorm)
+            {
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    var p = pixels[i];
+                    pixels[i] = (p & 0xC00FFC00u) | ((p >> 20) & 0x3FFu) | ((p & 0x3FFu) << 20);
+                }
+            }
+            return pixels;
+        });
     }
 
     [TestMethod]

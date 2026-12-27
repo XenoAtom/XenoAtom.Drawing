@@ -65,6 +65,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <summary>Gets whether the target gets the numbers of sRGB, and not linear light.</summary>
     public bool IsEncoded { get; private set; }
 
+    /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
+    public bool IsClipped => _isClipped;
+
     /// <summary>The paints of the draws that are not one color.</summary>
     public readonly PaintTable Paints = new(maxBufferSize, new());
 
@@ -86,7 +89,6 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     {
         KeepLastFrame();
         _frame++;
-        _images.BeginBuild();
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
@@ -98,13 +100,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _steps.Clear(); // A glyph or an image in a filter can have thrown before the layer ended.
         _passes.Clear();
         ClearPlanes();
+        _openLayers.Clear();
         (_planCount, _openPlanSize, _graphListSize) = (0, 0, 0);
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isBlended) = (hasDepth, isEncoded, isClipped, false, false);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
-        (_lastColor, _lastValues, _way, _view) = (default, default, default, view.Size);
+        (_lastColor, _lastValues, _way, _wayOfPaints, _view) = (default, default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);
         Images.Begin();
         HasVideos = false;
@@ -696,7 +699,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 AddPaint(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int glyphsLeft = 0)
     {
-        var matrix = GetMatrixInTarget(transform);
+        var matrix = GetMatrixOfPaint(transform);
         var index = command.IsImage ? AddImage(content, command, matrix)
             : content.GetSource(command) is ImagePattern pattern ? AddPattern(pattern, matrix)
             : Paints.Add(content.GetSource(command), matrix);
@@ -707,9 +710,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             if (index < 0)
             {
                 AddLimit(RenderLimitKinds.Shapes);
+                return default; // Nothing: its colors have no place
             }
         }
-        return index < 0 ? default : new(index, _way.Width, _way.Height, -command.Opacity);
+        return new(index, _wayOfPaints.Width, _wayOfPaints.Height, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.

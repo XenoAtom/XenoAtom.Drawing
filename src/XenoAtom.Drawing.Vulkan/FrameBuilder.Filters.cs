@@ -24,6 +24,9 @@ internal sealed partial class FrameBuilder
     // pixels of the target, so that it does not matter where the layer around them has its place.
     private Size32 _way;
 
+    // The same for the paints. It is another one only if a filter moves its content so far that a float has no place for the pixels of the target.
+    private Size32 _wayOfPaints;
+
     // How many pixels can be visible in what is drawn now, whatever clip there is.
     private Size32 _view;
 
@@ -258,7 +261,7 @@ internal sealed partial class FrameBuilder
         {
             target &= ~GpuPaintTarget.Dithered;
         }
-        var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, way: default);
+        var result = CreateFilter(before, placeBefore.Way, before.HalvingsX, before.HalvingsY, _way - _wayOfPaints);
         result.Step = new(before.HalvingsX > 0 ? 1 : 0, before.HalvingsY > 0 ? 1 : 0);
         result.Flags = GpuPaint.CreateFlags(GpuPaintKind.FilteredLayer, GradientSpread.Pad, target);
         var index = Paints.AddLastStep(result, filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.IsLuminanceMask, filter.Color is { } color ? GetValues(color) : null);
@@ -267,7 +270,7 @@ internal sealed partial class FrameBuilder
             _commandsLeft = 0; // This was the last one that has a place
         }
         AddPage(Draws.Count, placeBefore.Page, index);
-        AddFinishedLayer(use, GetVisible(use.Pixels), new(index, _way.Width, _way.Height, -use.Opacity), isEffect: true, clip);
+        AddFinishedLayer(use, GetVisible(use.Pixels), new(index, _wayOfPaints.Width, _wayOfPaints.Height, -use.Opacity), isEffect: true, clip);
     }
 
     // Says which page a draw reads.

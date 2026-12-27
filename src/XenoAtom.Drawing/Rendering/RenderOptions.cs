@@ -83,8 +83,8 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <summary>Gets whether blend modes and backdrops in the picture see the old target pixels. By default, they do not.</summary>
     /// <remarks>
     /// Each recording adds to what is there. A layer still starts transparent. Give an existing target, no <see cref="Background"/>
-    /// or <see cref="History"/>, and leave <see cref="Area"/> at <see cref="PixelArea.Everything"/>. A <see cref="RedrawHistory"/>
-    /// compares whole frames and cannot be used with this option. With Vulkan the target must also be readable and mix in the given
+    /// or <see cref="History"/>, leave <see cref="Area"/> at <see cref="PixelArea.Everything"/>, and leave <see cref="Output"/> at <c>default</c>.
+    /// A <see cref="RedrawHistory"/> compares whole frames and cannot be used with this option. With Vulkan the target must also be readable and mix in the given
     /// <see cref="BlendSpace"/> without a conversion. Text has gray edges whatever the <see cref="SubpixelOrder"/>.
     /// On an opaque target, each draw outside a layer leaves its result over black, with an alpha of one.
     /// </remarks>
@@ -92,6 +92,12 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
 
     /// <summary>Gets what is mixed where a color is transparent. By default, it is linear light.</summary>
     public BlendSpace BlendSpace { get; init; }
+
+    /// <summary>
+    /// Gets how colors are converted for the display in the last step: primaries, transfer curve, normal white level and display headroom.
+    /// By default, the target format decides, with no extra pass.
+    /// </summary>
+    public OutputColor Output { get; init; }
 
     /// <summary>
     /// Gets how much the weight of glyphs is corrected where linear light is mixed, from 0 for not at all to 1, the default. Without it, dark text
@@ -152,7 +158,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     public bool IsPrecise { get; init; }
 
     /// <inheritdoc />
-    public bool Equals(RenderOptions other) => Transform.Equals(other.Transform) && Area == other.Area && History == other.History && HasSameColors(other);
+    public bool Equals(RenderOptions other) => Transform.Equals(other.Transform) && Area == other.Area && History == other.History && HasSameColors(other) && Output.Equals(other.Output);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is RenderOptions other && Equals(other);
@@ -166,6 +172,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         hash.Add(Area);
         hash.Add(History);
         hash.Add((int)BlendSpace);
+        hash.Add(Output);
         hash.Add(TextWeightCorrection);
         hash.Add(_isSmallTextExact);
         hash.Add((int)SubpixelOrder);
@@ -190,7 +197,7 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// Gets whether a picture looks the same with other options. The area and the history do not count: a pixel looks the same with them. A matrix with
     /// <c>NaN</c> never looks the same, not even as itself.
     /// </summary>
-    internal bool HasSameLook(in RenderOptions other) => Transform == other.Transform && HasSameColors(other);
+    internal bool HasSameLook(in RenderOptions other) => Transform == other.Transform && HasSameColors(other) && Output.HasSameLook(other.Output);
 
     /// <summary>Gets what the slots of a picture show if the <see cref="History"/> has read them, or null.</summary>
     /// <param name="source">The picture or the recorder that is drawn.</param>
@@ -206,9 +213,14 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <summary>Checks the options for a renderer that has an existing target.</summary>
     internal void CheckTarget()
     {
-        if (ContinuesTarget && (Background is not null || !Area.IsEverything || History is not null))
+        Output.Validate("options");
+        if (Output.Curve is OutputCurve.Pq or OutputCurve.Hlg && Background is null)
         {
-            throw new ArgumentException("ContinuesTarget needs a whole target without a background or history.", "options");
+            throw new ArgumentException("PQ and HLG output require RenderOptions.Background.", "options");
+        }
+        if (ContinuesTarget && (Background is not null || !Area.IsEverything || History is not null || !Output.IsDefault))
+        {
+            throw new ArgumentException("ContinuesTarget needs a whole target without a background, history, or output conversion.", "options");
         }
         if (!Area.IsEverything && Background is null)
         {
@@ -219,9 +231,20 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <summary>Checks the options for a whole frame or a new bitmap.</summary>
     internal void CheckFrame()
     {
+        Output.Validate("options");
         if (ContinuesTarget)
         {
             throw new ArgumentException("ContinuesTarget needs an existing target and cannot be used with a redraw history.", "options");
+        }
+    }
+
+    /// <summary>Checks the options for drawing into a new sRGB bitmap.</summary>
+    internal void CheckNewSrgbBitmap()
+    {
+        CheckFrame();
+        if (!Output.IsDefault && (Output.Primaries is not (ColorPrimaries.Automatic or ColorPrimaries.Srgb) || Output.Curve is not (OutputCurve.Automatic or OutputCurve.Srgb)))
+        {
+            throw new ArgumentException("A new bitmap has Rgba8Srgb pixels and only accepts sRGB output.", "options");
         }
     }
 

@@ -36,9 +36,6 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="maxLength">The most bytes that are written together.</param>
 internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWriter.DefaultMaxLength) : IDisposable
 {
-    // Of a bitmap whose pixels change. More are only there as long as recordings need them.
-    private const int MaxTextures = 3;
-
     private readonly GraphicsDevice _device = device;
     private readonly ImageWriter _writer = new(device, maxLength);
     private VideoWriter? _videoWriter; // Most programs have no video
@@ -133,7 +130,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
                 continue;
             }
             var next = FindTexture(page, frame, recording) ?? GetFreeTexture(page);
-            DisposeFreeTextures(page, next);
+            page.DisposeFreeTextures(next);
 
             // No usual video is larger than a texture, so there is no smaller copy for one.
             if (cache.IsLargerThanTexture(page.Size) || (next is null && !TryCreateTexture(page, out next)) || !TryPrepareVideo(frame, next, page.NeededLevels, cache.FrameNumber))
@@ -189,7 +186,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             return page.Texture is not null || TryCreateTexture(page) ? page.Texture : null;
         }
         var next = GetFreeTexture(page);
-        DisposeFreeTextures(page, next);
+        page.DisposeFreeTextures(next);
         return next is not null || TryCreateTexture(page, out next) ? next : null;
     }
 
@@ -406,7 +403,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         var isNew = page.Texture?.Revision != bitmap.Revision;
         var next = isNew ? null : page.Texture;
         next ??= GetFreeTexture(page);
-        DisposeFreeTextures(page, next);
+        page.DisposeFreeTextures(next);
         if (!isNew)
         {
             return;
@@ -448,17 +445,22 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         var live = (WritableBitmap)source;
         var whole = image.WholeIndex < 0 ? null : cache[image.WholeIndex].Page;
         var revision = live.Revision;
-        if (HasAllPixels(cache, image, revision) && (whole is null || whole.Texture?.Revision == revision))
+        var needsWhole = whole is not null && whole.Texture?.Revision != revision;
+        if (whole is not null && !needsWhole)
+        {
+            whole.DisposeFreeTextures(whole.Texture);
+        }
+        if (HasAllPixels(cache, image, revision) && !needsWhole)
         {
             return; // Nobody waits for a thread that writes the next ones
         }
 
         // Make room for the pattern before locking the bitmap. The windows and the pattern must read the same revision.
         ImageTexture? next = null;
-        if (whole is not null && whole.Texture?.Revision != revision)
+        if (whole is not null && needsWhole)
         {
             next = GetFreeTexture(whole);
-            DisposeFreeTextures(whole, next);
+            whole.DisposeFreeTextures(next);
             if (next is null && !TryCreateLargeTexture(cache, whole, out next))
             {
                 whole = null;
@@ -484,7 +486,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         {
             if (cache.IsInFrame(page))
             {
-                DisposeFreeTextures(page, page.Texture);
+                page.DisposeFreeTextures(page.Texture);
                 result &= page.Texture is { } texture && texture.Revision == revision && page.Window!.GetAreaToWrite(texture.WrittenArea) == texture.WrittenArea;
             }
         }
@@ -504,7 +506,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             if (image.IsLive && texture?.Revision != reader.Revision)
             {
                 texture = GetFreeTexture(page);
-                DisposeFreeTextures(page, texture);
+                page.DisposeFreeTextures(texture);
             }
             if (texture is null)
             {
@@ -673,20 +675,6 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
         }
         return result;
-    }
-
-    // Also when a video has stopped, the recordings that needed so many textures are over at some time. The ones that are too old to have all levels leave too.
-    private static void DisposeFreeTextures(ImagePage page, ImageTexture? next)
-    {
-        for (var i = page.Textures.Count - 1; i >= 0; i--)
-        {
-            var texture = page.Textures[i];
-            if ((page.Textures.Count > MaxTextures || texture.Levels < page.Levels) && texture != next && !texture.Readers.HasAny())
-            {
-                texture.Dispose();
-                page.Textures.RemoveAt(i);
-            }
-        }
     }
 
     // The old pages were kept for copies. Let them go if the new texture needs the memory.

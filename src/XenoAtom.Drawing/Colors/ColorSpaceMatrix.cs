@@ -33,6 +33,15 @@ internal readonly record struct ColorSpaceMatrix(ColorVector Column0, ColorVecto
     /// <summary>The matrix from red, green and blue of Display P3 to those of sRGB, in linear light. <c>Image.glsl</c> has the same numbers.</summary>
     public static readonly ColorSpaceMatrix DisplayP3ToSrgb = ToSrgb((0.3127, 0.3290), (0.680, 0.320), (0.265, 0.690), (0.150, 0.060));
 
+    /// <summary>The matrix from red, green and blue of Rec. 2020 to those of sRGB, in linear light.</summary>
+    public static readonly ColorSpaceMatrix Rec2020ToSrgb = ToSrgb((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046));
+
+    /// <summary>The matrix from red, green and blue of sRGB to those of Display P3, in linear light.</summary>
+    public static readonly ColorSpaceMatrix SrgbToDisplayP3 = DisplayP3ToSrgb.Invert();
+
+    /// <summary>The matrix from red, green and blue of sRGB to those of Rec. 2020, in linear light.</summary>
+    public static readonly ColorSpaceMatrix SrgbToRec2020 = Rec2020ToSrgb.Invert();
+
     /// <summary>Gets the matrix from red, green and blue with some primaries to those of sRGB, all in linear light.</summary>
     /// <param name="white">The chromaticity of white. It becomes the white of sRGB.</param>
     /// <param name="red">The chromaticity of red.</param>

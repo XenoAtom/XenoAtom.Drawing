@@ -61,7 +61,7 @@ internal sealed class CellRenderer
     /// <param name="options">How to draw it.</param>
     /// <param name="view">The area, as it was there.</param>
     /// <param name="target">What gets the cells. It leaves out the pixels of them that are not needed.</param>
-    /// <param name="previous">The old target pixels for blurred backdrops, if they see them.</param>
+    /// <param name="previous">The old target pixels for the backdrops, if they see them.</param>
     public void DrawHalves(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget target, in CellTarget previous = default)
     {
         _parts.Clear();
@@ -122,7 +122,7 @@ internal sealed class CellRenderer
     /// <param name="content">What to draw.</param>
     /// <param name="options">How to draw it.</param>
     /// <param name="view">The area: whole cells, except at the right and the lower side of <see cref="CellFrameOptions.Visible"/>.</param>
-    /// <param name="previous">The old target pixels for blurred backdrops, if they see them.</param>
+    /// <param name="previous">The old target pixels for the backdrops, if they see them.</param>
     /// <returns>Whether <see cref="DrawRows"/> can draw it. Otherwise, it has to be divided.</returns>
     public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget previous = default)
     {

@@ -21,6 +21,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 | `Blur`, `ColorMatrix`, `IsLuminanceMask`, `TintColor` | Change its pixels, in this order | [Effects](effects.md), [Masks](#masks) |
 | `Filter` | Changes its pixels with steps in any order, instead of `Blur`, `ColorMatrix` and `TintColor` | [Several steps](effects.md#several-steps) |
 | `BackdropFilter`, `BackdropArea` | Put a changed copy of what is below the layer into it, as its first thing | [Glass in a layer](effects.md#glass-in-a-layer) |
+| `IsOpenToBackdrops` | Lets a backdrop in the layer also see what is below the layer | [Glass in an open layer](effects.md#glass-in-an-open-layer) |
 | `IsCutOnce` | Lets a clip around the layer cut it as one | [below](#one-cut-for-a-group) |
 | `IsSeamless` | Leaves no seams between its shapes | [Shapes that share an edge](#shapes-that-share-an-edge) |
 

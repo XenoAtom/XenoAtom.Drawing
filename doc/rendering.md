@@ -23,6 +23,7 @@ The size is the one of the target in pixels. A new bitmap is transparent where n
 | `Background` | The color that replaces what is in the target. `default(Color)` makes it transparent | None: the picture is drawn over what is there |
 | `Transform` | The matrix from the picture to the pixels, such as the scale of the screen | A unit is a pixel |
 | `BlendSpace` | How [transparent colors are mixed](#colors) | `Linear` |
+| `Output` | How colors are converted for [wide-gamut and HDR displays](#wide-gamut-and-hdr) | `default`: the target format decides |
 | `SubpixelOrder` | [Text for LCD screens](#text-for-lcd-screens). Ignored with `ContinuesTarget` | Gray text |
 | `IsSmallTextFitted` | Whether [small text](#small-text) gets sharp edges | `true` |
 | `TextWeightCorrection` | How much the [weight of text](#the-weight-of-text) is corrected, from 0 to 1 | 1 |
@@ -71,6 +72,39 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 ### Many transparent layers
 
 On the GPU, drawing directly into an 8-bit target rounds after each draw. With many almost transparent layers this can show. For example, 32 black layers with an opacity of 1/255 over white leave 255 or 254, where 241 is right. For an 8-bit target, `IsPrecise = true` mixes in 16-bit floats and rounds once at the end of each recording. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
+
+### Wide gamut and HDR
+
+By default, `RenderOptions.Output` is `default`: the target format decides, with sRGB primaries and no extra pass. Set `Output` to an `OutputColor` to convert the finished frame to another gamut or transfer curve for the display:
+
+```csharp
+var p3 = new RenderOptions
+{
+    Background = Colors.White,
+    Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3 },
+};
+
+var hdr = new RenderOptions
+{
+    Background = Colors.Black,
+    Output = new OutputColor { Curve = OutputCurve.ScRgb, WhiteLevel = 203, Headroom = 4 },
+};
+```
+
+| `OutputColor` | Meaning | Default |
+| :--- | :--- | :--- |
+| `Primaries` | Output gamut: `Automatic`, `Srgb`, `DisplayP3`, or `Rec2020` | `Automatic`: `Srgb` (or `DisplayP3` for `Rgba8DisplayP3`) |
+| `Curve` | Output transfer curve: `Automatic`, `Srgb`, `Linear`, `ScRgb`, `Pq`, or `Hlg` | `Automatic`: `Linear` for floats, `Srgb` otherwise |
+| `WhiteLevel` | Luminance of normal white (1, 1, 1) in cd/m². Must be finite and positive. Used by `ScRgb` (`WhiteLevel / 80`) and `Pq` (`WhiteLevel / 10000`) | 203 |
+| `Headroom` | Peak white divided by normal white, when known (`>= 1`). Bounds extended `Linear` and `ScRgb` light inside Rec. 2020 and bounds `Pq` and `Hlg` | None: no headroom cap |
+
+- **Format rule:** `Srgb` goes with every format except `R11_G11_B10_Float` (which holds linear light only). `Linear` and `ScRgb` need floats, and `ScRgb` uses `Srgb` primaries. `Pq` and `Hlg` need 10 bits or more without an `_SRgb` format.
+- **`Pq` and `Hlg` need a `Background`.** The target must not be transparent: what is below cannot be mixed with the numbers of these curves.
+- **Colors outside the output range:** `Srgb`, `Pq` and `Hlg` convert to the output primaries and clip each channel to `[0, 1]` (or `[0, Headroom]` before encoding). Extended `Linear` and `ScRgb` keep wide-gamut colors outside `[0, 1]`. When `Headroom` is set, they bound the color inside `[0, Headroom]` in Rec. 2020 and convert back.
+- **Dithering:** 8-bit and 10-bit targets with `OutputCurve.Srgb` keep dithering active, including Display P3 and Rec. 2020, without clipping out-of-sRGB colors. `Pq`, `Hlg` and float curves do not dither.
+- **Bitmaps and continued targets:** `ToBitmap`, `RenderToBitmap` and `ContinuesTarget` refuse non-sRGB `Output` values. Without a GPU, `Rgba8DisplayP3` with `default` and `Rgba8Srgb` with `ColorPrimaries.DisplayP3` produce the same bytes.
+- **`RedrawHistory` and moving headroom:** only a value that changes pixels invalidates a `RedrawHistory`. A new `WhiteLevel` changes nothing for `Srgb`, `Linear` and `Hlg`, and a new `Headroom` changes nothing for `Srgb`. On macOS, the display headroom moves for about a second when the brightness changes; each frame with a new `Headroom` redraws the full window, with zero managed allocations.
+- For swapchain setup, GPU timing, working-target memory, and where each platform reports `WhiteLevel` and `Headroom`, see [Wide gamut and HDR in Vulkan](vulkan.md#wide-gamut-and-hdr).
 
 ## Text
 
@@ -139,7 +173,7 @@ if (!result.IsComplete)
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
-| `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp |
+| `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp, or a slot has no valid pixel in the smaller copy and is left out |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and a very large one is less sharp |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).

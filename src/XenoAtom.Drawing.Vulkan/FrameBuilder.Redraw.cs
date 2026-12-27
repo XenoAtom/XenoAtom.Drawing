@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing.Vulkan;
 
 // A frame that only draws an area of the target. Everything in it is built as in a complete frame, or a pixel could get another color: the same
 // tiles, formulas and layers in the same order. But what touches no rectangle of the area is left out, and the clips on the GPU end at the area.
-internal sealed partial class FrameBuilder : IVisibleImageVisitor
+internal sealed partial class FrameBuilder
 {
     // The rectangles of the area, in the pixels that _way moves to the ones of a page. In a layer that needs more than the area, there is another one
     // from _firstOfArea on: all pixels that its page has.
@@ -65,84 +65,7 @@ internal sealed partial class FrameBuilder : IVisibleImageVisitor
                 return true;
             }
         }
-        // Most programs never need to count windows. An image outside the area is known from the earlier frame,
-        // unless this is the first draw, the cache was cleared, or the image had no memory.
-        if (_images.HasLargeImages && !bounds.IsEmpty && content.HasImages)
-        {
-            if (command.Kind == PictureCommandKind.Image)
-            {
-                CountWindow(content, command, matrix, _clips[clip].Rect);
-            }
-            else if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane)
-            {
-                _outsideClip = _clips[clip].Rect;
-                var inner = command.Kind == PictureCommandKind.Picture
-                    ? ((Picture)content.Objects[command.Shape]).Content
-                    : command.Kind == PictureCommandKind.Layer
-                        ? content.GetContent(content.GetLayer(command))
-                        : content with { Commands = new(in command) };
-                var innerMatrix = command.Kind == PictureCommandKind.Plane ? matrix : content.GetTransform(command.Transform) * matrix;
-                var fullView = new RectF64(0, 0, _view.Width, _view.Height);
-                if (!VisibleImageFinder.TryFind(inner, innerMatrix, _outsideClip, fullView, this, findsAll: true, ref _commandsLeft))
-                {
-                    _commandsLeft = 0;
-                    AddLimit(RenderLimitKinds.Shapes);
-                }
-            }
-        }
         return false;
-    }
-
-    // An inner picture or layer outside the area can still use windows of a large image.
-    private RectF64 _outsideClip;
-
-    void IVisibleImageVisitor.Visit(ImageSource image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix)
-    {
-        if (command.Kind == PictureCommandKind.Image)
-        {
-            CountWindow(content, command, matrix, content.GetVisible(command, matrix, _outsideClip));
-        }
-    }
-
-    // Count the window without giving it a texture or uploading its pixels.
-    private void CountWindow(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 clip)
-    {
-        var source = content.GetImage(command);
-        var shown = source.IsSlot ? Slots.Get(source) : default;
-        var drawn = source.IsSlot ? shown.Image : source;
-        if (drawn is null || (drawn is not (Bitmap or WritableBitmap) && drawn.FallbackBitmap is null))
-        {
-            return;
-        }
-        var bitmap = GetDrawable(drawn);
-        var isFloat = bitmap is Bitmap fixedImage ? fixedImage.Format.NeedsFloat : bitmap is WritableBitmap live && live.Format.NeedsFloat;
-        if (bitmap is not (Bitmap or WritableBitmap) || !_images.IsLarge(bitmap.Size, isFloat, bitmap is WritableBitmap))
-        {
-            return;
-        }
-        var image = _images[GetImage(bitmap)].Large!;
-        var transform = GetMatrixInTarget(content.GetTransform(command.Transform) * matrix);
-        var visible = clip.Offset(new(-_way.Width, -_way.Height));
-        if (!source.IsSlot)
-        {
-            if (TryGetDraw(image, content, command, transform, default, visible, out var draw))
-            {
-                _images.CountWindow(image, draw);
-            }
-            return;
-        }
-        Span<double> numbers = stackalloc double[8];
-        if (!shown.TryCreateCommand(content, command, source.Size, numbers, out var inner))
-        {
-            return;
-        }
-        object original = drawn;
-        var innerContent = content with { Numbers = numbers, Objects = new(in original) };
-        var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, drawn.Size, image.Size, image.Size);
-        if (!valid.IsEmpty && TryGetDraw(image, innerContent, inner, transform, shown.IsWhole ? default : valid, visible, out var part))
-        {
-            _images.CountWindow(image, part);
-        }
     }
 
     // A rectangle around the pixels of the area that are in another one.
@@ -182,12 +105,30 @@ internal sealed partial class FrameBuilder : IVisibleImageVisitor
         }
     }
 
-    // From the space of a picture to the target, or to the smaller copy of it that a filter reads. A paint does not know where its layer has a place in a
-    // page: the digits that this can change are rounded.
-    private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix)
+    // From the space of a picture to the target, or to the smaller copy of it that a filter reads.
+    private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix) => MoveBack(matrix, _way);
+
+    // From the space of a picture to the pixels of its paints.
+    private Matrix3x2F64 GetMatrixOfPaint(in Matrix3x2F64 matrix) => MoveBack(matrix, _wayOfPaints);
+
+    // The way of the paints in a page: the one from the target, or from a pixel near the page if this is far away. All pixels that a whole frame needs there
+    // choose it, so a part of the frame has the same one.
+    private static Size32 GetWayOfPaints(Size32 way, RectF64 pixels)
+    {
+        return new(way.Width + GetOrigin(pixels.Left - way.Width), way.Height + GetOrigin(pixels.Top - way.Height));
+
+        static int GetOrigin(double first)
+        {
+            const double farAway = 1 << 14;
+            return Math.Abs(first) < farAway ? 0 : (int)(Math.Floor(first / farAway) * farAway);
+        }
+    }
+
+    // A paint does not know where its layer has a place in a page: the digits that this can change are rounded.
+    private static Matrix3x2F64 MoveBack(in Matrix3x2F64 matrix, Size32 way)
     {
         const double unitsPerPixel = 1 << 20;
         return new(matrix.M11, matrix.M12, matrix.M21, matrix.M22,
-            Math.Round((matrix.M31 - _way.Width) * unitsPerPixel) / unitsPerPixel, Math.Round((matrix.M32 - _way.Height) * unitsPerPixel) / unitsPerPixel);
+            Math.Round((matrix.M31 - way.Width) * unitsPerPixel) / unitsPerPixel, Math.Round((matrix.M32 - way.Height) * unitsPerPixel) / unitsPerPixel);
     }
 }
