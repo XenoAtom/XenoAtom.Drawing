@@ -34,6 +34,9 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- windows          two windows with one renderer: what the next frame of a quiet one takes after a video in the other one. Names of
 //                                           scenes can follow
 // dotnet run -c Release -- motion           content that moves, turns or grows, as a picture and as a PictureImage. Names of scenes can follow
+// dotnet run -c Release -- expensive [gpu] [cpu] [cpu1]   pictures that are made to be slow, each in a process of its own: how long a frame takes, and which
+//                                           limit stops it. cpu1 has one thread. Names of pictures can follow, or --part 1/4 for
+//                                           a quarter of them. With --full before the renderers, a picture does not grow, but has all it can have at once
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
 //
 // On a computer with several GPUs, the variable XENOATOM_DRAWING_GPU chooses one for all of them, with its number or a part of its name.
@@ -133,6 +136,12 @@ if (args is ["windows", .. var windowArguments])
 if (args is ["motion", .. var motionArguments])
 {
     MotionStudy.Run(motionArguments);
+    return 0;
+}
+
+if (args is ["expensive", .. var expensiveArguments])
+{
+    ExpensiveStudy.Run(expensiveArguments);
     return 0;
 }
 
