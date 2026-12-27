@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.InteropServices;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -44,4 +45,42 @@ internal readonly struct GpuImageBlock(uint job, uint place)
 {
     public readonly uint Job = job;
     public readonly uint Place = place;
+}
+
+/// <summary>Flags for <see cref="GpuGainMapJob"/>. <c>GainMap.comp</c> has the same bits.</summary>
+[Flags]
+internal enum GpuGainMapFlags : uint
+{
+    None = 0,
+    BaseEncoded = 1u,
+    IsGrayMap = 2u,
+    IsOpaque = 4u,
+    HasBaseToGain = 8u,
+    HasGainToSrgb = 16u,
+}
+
+/// <summary>Parameters for one dispatch of <c>GainMap.comp</c>. Layout matches std430 in <c>GainMap.comp</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuGainMapJob
+{
+    public Vector4 BaseToGain0;
+    public Vector4 BaseToGain1;
+    public Vector4 BaseToGain2;
+    public Vector4 GainToSrgb0;
+    public Vector4 GainToSrgb1;
+    public Vector4 GainToSrgb2;
+    public Vector4 GainMin;
+    public Vector4 GainMax;
+    public Vector4 InvGamma;
+    public Vector4 BaseOffset;
+    public Vector4 AlternateOffset;
+    public Vector4 MapCoords;
+    public uint TargetOrigin;
+    public uint AreaSize;
+    public uint BaseLocalOrigin;
+    public GpuGainMapFlags Flags;
+    public int MapOriginX;
+    public int MapOriginY;
+    public int MapFullWidth;
+    public int MapFullHeight;
 }

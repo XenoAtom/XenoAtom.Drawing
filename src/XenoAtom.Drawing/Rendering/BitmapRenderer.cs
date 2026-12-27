@@ -230,6 +230,7 @@ public sealed partial class BitmapRenderer
         var all = new Rect32(Point32.Zero, target.Size);
         var area = GetArea(all, options);
         var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
+        var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
         if (area.IsEmpty)
         {
             return default;
@@ -237,18 +238,18 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
-            DrawPictureImages(options);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots, headroom);
+            DrawPictureImages(options, headroom);
             var pixels = GetBounds(area);
             if (area.Count > 1 || ReadsBackdrop(content, options))
             {
                 using var writer = target.LockWrite(pixels);
-                Draw(content, all, area, writer.Target, options, output);
+                Draw(content, all, area, writer.Target, options, output, headroom);
                 return _renderer.Result.Add(content.Effects);
             }
 
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
-            var frameOptions = GetFrameOptions(all, target.Format, options, output);
+            var frameOptions = GetFrameOptions(all, target.Format, options, output, headroom);
             var view = CellFrame.GetCells(pixels, all);
             if (!_renderer.TryBuild(content, frameOptions, view))
             {
@@ -279,6 +280,7 @@ public sealed partial class BitmapRenderer
         var all = new Rect32(Point32.Zero, target.Size);
         var area = GetArea(all, options);
         var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
+        var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
         if (area.IsEmpty)
         {
             return default;
@@ -286,9 +288,9 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
-            DrawPictureImages(options);
-            Draw(content, all, area, target, options, output);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots, headroom);
+            DrawPictureImages(options, headroom);
+            Draw(content, all, area, target, options, output, headroom);
             return _renderer.Result.Add(content.Effects);
         }
         finally
@@ -298,7 +300,7 @@ public sealed partial class BitmapRenderer
     }
 
     // The pictures that the frame shows as images are complete before the frame begins.
-    private void DrawPictureImages(in RenderOptions options)
+    private void DrawPictureImages(in RenderOptions options, double? headroom = null)
     {
         var images = _shared.Images;
         foreach (ref readonly var step in images.Steps)
@@ -307,7 +309,7 @@ public sealed partial class BitmapRenderer
             var picture = step.Picture.Content;
             var target = images.GetTarget(image);
             var pictureOptions = PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size));
-            Draw(picture, all, all, target, pictureOptions, output: null);
+            Draw(picture, all, all, target, pictureOptions, output: null, headroom);
             images.SetDrawn(image, _renderer.Result.Add(picture.Effects));
             _renderer.Frame.Clear();
             _renderer.Result = default;
@@ -344,9 +346,9 @@ public sealed partial class BitmapRenderer
         return bounds;
     }
 
-    private void Draw(in PictureContent content, Rect32 all, in PixelArea area, BitmapSpan target, in RenderOptions options, OutputPlan? output)
+    private void Draw(in PictureContent content, Rect32 all, in PixelArea area, BitmapSpan target, in RenderOptions options, OutputPlan? output, double? headroom)
     {
-        var frameOptions = GetFrameOptions(all, target.Format, options, output);
+        var frameOptions = GetFrameOptions(all, target.Format, options, output, headroom);
         if (ReadsBackdrop(content, options))
         {
             // The picture of a backdrop has the old pixels, and is made before any row writes. A later part can also read what an earlier one has replaced.
@@ -374,12 +376,12 @@ public sealed partial class BitmapRenderer
     private static bool ReadsBackdrop(in PictureContent content, in RenderOptions options)
         => options.ContinuesTarget && (content.Effects & PictureEffects.HasBackdrop) != 0;
 
-    private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options, OutputPlan? output = null)
+    private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options, OutputPlan? output = null, double? headroom = null)
     {
         var text = new TextOptions(options.TextWeightCorrection, new(options.TextOrder, options.IsSmallTextFitted));
         var isClipped = output?.IsClipped ?? OutputPlan.IsDefaultClipped(format);
         var ditheredBits = output?.GetDitheredBits(format) ?? OutputPlan.GetDefaultDitheredBits(format);
-        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped, ditheredBits, text);
+        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped, ditheredBits, text, headroom);
     }
 
     private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options, OutputPlan? output = null)

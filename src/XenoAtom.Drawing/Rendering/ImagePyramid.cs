@@ -17,10 +17,16 @@ internal sealed class ImagePyramid
 
     private readonly Lock _lock = new();
     private readonly ImagePixels[] _levels;
+    private readonly ImagePixels[]? _floatBaseLevels;
+    private readonly GainMapImage? _gainMap;
     private readonly int _smallLevel;
 
     // A zoom can ask for the levels in any order. Publish a bit only after all the pixels are there.
     private volatile uint _ready = 1;
+    private uint _floatBaseReady;
+
+    // For a gain map image, the signed weight for which _ready levels were computed.
+    private double _gainMapWeight;
 
     /// <summary>Creates a pyramid that only has the image itself.</summary>
     /// <param name="pixels">The image.</param>
@@ -29,6 +35,7 @@ internal sealed class ImagePyramid
     public ImagePyramid(ImagePixels pixels, bool isLive, bool isBitmap = true)
     {
         var size = pixels.Size;
+        ImageSize = size;
         _smallLevel = isBitmap ? ImageLevels.GetSmallLevel(size, pixels.Format.NeedsFloat, isLive) : 0;
         var area = new Rect32(Point32.Zero, size);
         Size = size;
@@ -42,6 +49,40 @@ internal sealed class ImagePyramid
         _levels[0] = pixels;
     }
 
+    /// <summary>Creates a lazy per-level applied pyramid for a <see cref="GainMapImage"/>. Only requested levels are allocated and computed.</summary>
+    public ImagePyramid(GainMapImage gainMap, double weight)
+    {
+        var baseLevels = gainMap.Base.Levels;
+        _gainMap = gainMap;
+        _gainMapWeight = weight;
+        _ready = 0;
+
+        var baseSmall = baseLevels._smallLevel;
+        var reduction = baseLevels.Reduction;
+        var size = baseLevels.Size;
+        var area = new Rect32(Point32.Zero, baseLevels.ImageSize);
+        // Applied RgbaF16Linear needs 8 bytes/pixel and must fit in a single byte[]; CellFrame reports ImageSize if a draw enlarges it.
+        while (reduction < baseLevels.Reduction + baseLevels.LevelCount - 1 && (long)size.Width * size.Height * 8 > Array.MaxLength)
+        {
+            reduction++;
+            size = reduction <= baseSmall ? ImageReducer.GetPixels(area, reduction).Size : ImageLevels.GetNextSize(size);
+        }
+        Reduction = reduction;
+        _smallLevel = Math.Max(baseSmall, reduction);
+        Size = size;
+        ImageSize = baseLevels.ImageSize;
+        LevelCount = baseLevels.Reduction + baseLevels.LevelCount - reduction;
+        _levels = new ImagePixels[Reduction + LevelCount];
+
+        // Translucent 8-bit bases halve in 16-bit float before gain so they never round to 8 bits, matching the GPU.
+        if (!gainMap.Base.IsOpaque && !gainMap.Base.Format.NeedsFloat)
+        {
+            _floatBaseLevels = new ImagePixels[Reduction + LevelCount];
+            _floatBaseLevels[0] = baseLevels._levels[0];
+            _floatBaseReady = 1u;
+        }
+    }
+
     /// <summary>Gets how many levels are too large for a paint.</summary>
     public int Reduction { get; }
 
@@ -52,7 +93,7 @@ internal sealed class ImagePyramid
     public Size32 Size { get; }
 
     /// <summary>Gets the size of the image. It is larger than <see cref="Size"/> if a paint has no numbers for so many pixels.</summary>
-    public Size32 ImageSize => _levels[0].Size;
+    public Size32 ImageSize { get; }
 
     /// <summary>Gets the number of levels that can be drawn.</summary>
     public int LevelCount { get; }
@@ -60,6 +101,16 @@ internal sealed class ImagePyramid
     /// <summary>Gets a level that is there.</summary>
     /// <param name="level">The level, from 0 for the one with <see cref="Size"/>.</param>
     public ref readonly ImagePixels GetLevel(int level) => ref _levels[Reduction + level];
+
+    /// <summary>Updates the weight of a gain-map pyramid, keeping existing level buffers for reuse without allocation.</summary>
+    public void SetGainMapWeight(double weight)
+    {
+        if (_gainMapWeight != weight)
+        {
+            _gainMapWeight = weight;
+            _ready = 0;
+        }
+    }
 
     /// <summary>Makes the levels that a paint reads. A preview skips the large levels before them.</summary>
     public void Prepare(int level, bool withNext, ImageReducer reducer)
@@ -73,6 +124,18 @@ internal sealed class ImagePyramid
         lock (_lock)
         {
             var last = level + (withNext ? 1 : 0);
+            if (_gainMap is not null)
+            {
+                for (var i = level; i <= last; i++)
+                {
+                    if (!Ready(i))
+                    {
+                        PrepareGainMapLevel(i, reducer);
+                    }
+                }
+                return;
+            }
+
             // Levels past the small copy are ordinary halves of it.
             var end = Math.Min(last, _smallLevel);
             for (var i = Math.Min(level, end); i <= end; i++)
@@ -120,6 +183,83 @@ internal sealed class ImagePyramid
             }
             return _levels[i].Bytes;
         }
+    }
+
+    private void PrepareGainMapLevel(int actual, ImageReducer reducer)
+    {
+        var gainMap = _gainMap!;
+        var baseLevels = gainMap.Base.Levels;
+        var baseSmall = baseLevels._smallLevel;
+        ref readonly var baseLevel = ref GetGainMapBaseLevel(actual, baseLevels, baseSmall, reducer);
+
+        var baseSize = gainMap.Base.Size;
+        var mapSize = gainMap.GainMap.Size;
+        GainMapMapping mapping;
+        if (actual <= baseSmall)
+        {
+            // Levels 0..baseSmall are exact 2^actual squares from the original image.
+            mapping = GainMapMapping.ForWindow(baseSize, mapSize, actual, Point32.Zero, gainMap.MapLevelOffset);
+        }
+        else
+        {
+            var smallSize = ImageReducer.GetPixels(new(Point32.Zero, baseSize), baseSmall).Size;
+            mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, baseSmall, actual - baseSmall, smallSize, baseLevel.Size, gainMap.MapLevelOffset);
+        }
+
+        var rawMap = gainMap.RawGainMapLevels;
+        rawMap.Prepare(mapping.MapLevel);
+        ref readonly var mapLevel = ref rawMap.GetLevel(mapping.MapLevel);
+
+        var length = checked(baseLevel.Size.Width * baseLevel.Size.Height * 8);
+        var existing = _levels[actual].Bytes;
+        var bytes = existing is not null && existing.Length >= length ? existing : GC.AllocateUninitializedArray<byte>(length);
+        GainMapKernels.ApplyLevel(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
+        var alpha = gainMap.Base.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
+        _levels[actual] = new(bytes, baseLevel.Size, BitmapFormat.RgbaF16Linear, alpha);
+        _ready |= 1u << actual;
+    }
+
+    private ref readonly ImagePixels GetGainMapBaseLevel(int actual, ImagePyramid baseLevels, int baseSmall, ImageReducer reducer)
+    {
+        if (_floatBaseLevels is null || actual == 0)
+        {
+            if (actual > 0)
+            {
+                baseLevels.Prepare(actual - baseLevels.Reduction, withNext: false, reducer);
+            }
+            return ref baseLevels._levels[actual];
+        }
+
+        if ((_floatBaseReady & (1u << actual)) == 0)
+        {
+            ref readonly var level0 = ref _floatBaseLevels[0];
+            if (actual <= baseSmall)
+            {
+                var area = new Rect32(Point32.Zero, level0.Size);
+                var size = ImageReducer.GetPixels(area, actual).Size;
+                var bytes = GC.AllocateUninitializedArray<byte>(checked(size.Width * size.Height * 8));
+                reducer.Reduce(level0.Bytes, level0.Size, level0.Format, level0.Alpha, area, actual, 1, baseSmall + 1, bytes, isFloat: true);
+                _floatBaseLevels[actual] = new(bytes, size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+                _floatBaseReady |= 1u << actual;
+            }
+            else
+            {
+                if ((_floatBaseReady & (1u << baseSmall)) == 0)
+                {
+                    _ = GetGainMapBaseLevel(baseSmall, baseLevels, baseSmall, reducer);
+                }
+                for (var i = baseSmall + 1; i <= actual; i++)
+                {
+                    if ((_floatBaseReady & (1u << i)) == 0)
+                    {
+                        ref readonly var prev = ref _floatBaseLevels[i - 1];
+                        _floatBaseLevels[i] = ImageShrinker.Halve(prev.Bytes, prev.Size, prev.Format, prev.Alpha, isFloat: true);
+                        _floatBaseReady |= 1u << i;
+                    }
+                }
+            }
+        }
+        return ref _floatBaseLevels[actual];
     }
 
     /// <summary>Forgets the smaller levels, because the image has changed. They keep their memory. No other thread may use them.</summary>

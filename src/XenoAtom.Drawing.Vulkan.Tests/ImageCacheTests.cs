@@ -380,5 +380,82 @@ public sealed class ImageCacheTests
         }
     }
 
+    [TestMethod]
+    public void SubframeEndFrame_KeepsPagesUsedInPreviousFrameUntilLastPart()
+    {
+        var cache = new ImageCache(MaxTextureSize, maxBytes: 1536 << 10);
+        var mainBitmap = CreateBitmap(new(512, 512)); // 1 MiB
+        var staleBitmap = CreateBitmap(new(512, 512)); // 1 MiB
+        var subBitmap = CreateBitmap(new(512, 512)); // 1 MiB
+
+        // Frame 1: staleBitmap used.
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(staleBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+
+        // Frame 2: mainBitmap used (staleBitmap is no longer used -> evicted at last part).
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(mainBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+        var mainPage = cache.Find(mainBitmap).Page!;
+        Assert.Contains(mainPage, cache.Pages);
+
+        // Frame 3, part 1 (e.g. PictureImage sub-pass): uses subBitmap -> exceeds 1.5 MiB budget, but must keep mainBitmap from Frame 2.
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(subBitmap, false, false);
+        cache.EndFrame(isLastPart: false);
+        Assert.Contains(mainPage, cache.Pages);
+
+        // Frame 3, part 2 (main pass): uses mainBitmap -> stays.
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(mainBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+        Assert.Contains(mainPage, cache.Pages);
+
+        // Frame 4: only subBitmap is used -> mainBitmap IS evicted at last part.
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(subBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+        Assert.DoesNotContain(mainPage, cache.Pages);
+    }
+
+    [TestMethod]
+    public void FailedSmallCopyAndWholeImage_DoesNotDuplicateFreeIndex()
+    {
+        // Regression for Astra Finding 1: when both small-copy and whole-image uploads fail on a LargeImage,
+        // removing the parent removes WholeImageKey; BeginFrame must not push wholeIndex onto _freeIndices a second time.
+        var cache = new ImageCache(MaxTextureSize, maxBytes: 2L << 20);
+        var largeBitmap = CreateBitmap(new(1024, 1024));
+        cache.BeginFrame();
+        var parentIndex = cache.GetImage(largeBitmap, isFloat: false, isLive: false);
+        var large = cache[parentIndex].Large;
+        Assert.IsNotNull(large, "Expected LargeImage under 2 MiB budget.");
+        cache.Use(large);
+        var smallIndex = cache.GetSmallCopy(large);
+        var wholeIndex = cache.GetWholeImage(large);
+        var smallPage = cache[smallIndex].Page!;
+        var wholePage = cache[wholeIndex].Page!;
+        cache.EndFrame();
+
+        // Both uploads fail in the same frame, queueing smallIndex, parentIndex, and wholeIndex in _failedImages.
+        cache.Fail(smallPage);
+        cache.Fail(wholePage);
+
+        // Next frame removes all failed entries; two newly added images must receive distinct cache indices.
+        cache.BeginFrame();
+        var a = CreateBitmap(new(64, 64));
+        var b = CreateBitmap(new(64, 64));
+        var indexA = cache.GetImage(a, isFloat: false, isLive: false);
+        var indexB = cache.GetImage(b, isFloat: false, isLive: false);
+        Assert.AreNotEqual(indexA, indexB, "Duplicate free index caused two images to share a cache slot.");
+        Assert.AreEqual(a.Id, cache[indexA].Id);
+        Assert.AreEqual(b.Id, cache[indexB].Id);
+        cache.EndFrame();
+    }
+
     private static Bitmap CreateBitmap(Size32 size) => Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (_, _) => { });
 }

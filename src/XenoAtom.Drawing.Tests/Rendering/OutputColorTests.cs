@@ -296,9 +296,11 @@ public sealed class OutputColorTests
         var picture = recorder.Finish();
         var size = new Size32(64, 64);
 
-        // Srgb: neither WhiteLevel nor Headroom changes pixels.
+        // Srgb: WhiteLevel and values >= 1 change nothing, but null vs non-null activates gain maps and roll-off.
         CheckSame(new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb, WhiteLevel = 203, Headroom = 1 },
             new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb, WhiteLevel = 100, Headroom = 4 }, expectedChanges: false);
+        CheckSame(new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb },
+            new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb, Headroom = 1 }, expectedChanges: true);
 
         // Linear: WhiteLevel changes nothing; Headroom changes pixels.
         CheckSame(new OutputColor { Curve = OutputCurve.Linear, WhiteLevel = 203, Headroom = 2 },
@@ -311,11 +313,11 @@ public sealed class OutputColorTests
             new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, WhiteLevel = 100, Headroom = 2 }, expectedChanges: false);
         CheckSame(new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 2 },
             new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 3 }, expectedChanges: true);
-        // Above HLG's peak (3.7743), different headroom values produce identical pixels.
+        // Above HLG's peak (3.7743), different non-null headroom values produce identical pixels, while null vs non-null changes gain maps.
         CheckSame(new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 4 },
             new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 5 }, expectedChanges: false);
         CheckSame(new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 4 },
-            new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg }, expectedChanges: false);
+            new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg }, expectedChanges: true);
 
         // ScRgb and Pq: both WhiteLevel and Headroom change pixels.
         CheckSame(new OutputColor { Curve = OutputCurve.ScRgb, WhiteLevel = 203, Headroom = 2 },

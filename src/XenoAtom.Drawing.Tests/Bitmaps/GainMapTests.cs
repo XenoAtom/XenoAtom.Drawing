@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using XenoAtom.Drawing.Codecs.Jpeg;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Tests.Codecs;
 using XenoAtom.Drawing.Tests.Colors;
 
@@ -506,8 +507,9 @@ public sealed class GainMapTests
         var png = CreateSolidRgba8(4, 4, 255, 0, 0, 255).Encode(PngEncodeOptions.Default);
         Assert.AreEqual(BitmapDecodeError.Unsupported, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(png)).Error);
 
-        // 8. In-memory Decode enforces MaxMemory on file length, matching Load(Stream)
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(validFile, new BitmapDecodeOptions { MaxMemory = 128 })).Error);
+        // 8. Stream Load enforces MaxMemory on file length via FileContent (Decode only checks decoded pixels, like Bitmap.Decode)
+        using var limitedStream = new MemoryStream(validFile);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Load(limitedStream, new BitmapDecodeOptions { MaxMemory = 128 })).Error);
 
         // 9. Mid-scan damaged 3-channel gain map with AllowIncomplete=true throws BitmapDecodeException (never ArgumentException)
         var rgbMap32 = EncodeSolidJpeg(32, 32, 200, 100, 50);
@@ -1228,6 +1230,120 @@ public sealed class GainMapTests
         var pixels = new byte[width * height];
         pixels.AsSpan().Fill(v);
         return new Bitmap(new Size32(width, height), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, pixels);
+    }
+
+    [TestMethod]
+    [DataRow(100, 100, 200, 200)] // map larger than base (2x)
+    [DataRow(100, 100, 150, 150)] // map larger than base (1.5x)
+    [DataRow(512, 512, 1025, 512)] // odd map larger than base
+    [DataRow(2049, 1024, 1536, 768)] // odd base where small-copy start differs between CPU and Vulkan
+    [DataRow(29, 16, 21, 8)] // exact 1.5 ratio at level 1
+    [DataRow(28, 16, 21, 8)] // exact 1.5 ratio boundary
+    [DataRow(100, 100, 100, 100)] // same size
+    [DataRow(4080, 3072, 2040, 1536)] // 1/2 map
+    [DataRow(4080, 3072, 1020, 768)] // 1/4 map
+    [DataRow(120, 90, 40, 30)] // 1/3 map
+    [DataRow(99, 77, 33, 25)] // 1/3 odd map
+    [DataRow(13, 7, 5, 3)] // small odd base and odd map
+    [DataRow(13, 7, 29, 17)] // odd map larger than odd base
+    [DataRow(100, 10, 50, 50)] // asymmetric aspect ratio
+    public void GainMapMapping_SelectsMinimalLevelWithin1_5RatioAndMatchesWindow(int baseW, int baseH, int mapW, int mapH)
+    {
+        var baseSize = new Size32(baseW, baseH);
+        var mapSize = new Size32(mapW, mapH);
+        var maxMapLevel = GainMapMapping.GetMaxPartialLevel(mapSize);
+        var k = GainMapMapping.GetLevelOffset(baseSize, mapSize);
+
+        // At level 0, whole and window mappings must always agree completely (even for odd larger maps like 1025x512).
+        var whole0 = GainMapMapping.ForWholeLevel(baseSize, mapSize, 0, baseSize);
+        var win0 = GainMapMapping.ForWindow(baseSize, mapSize, 0, Point32.Zero);
+        Assert.AreEqual(whole0.MapLevel, win0.MapLevel);
+        Assert.AreEqual(whole0.MapLevelSize, win0.MapLevelSize);
+        Assert.AreEqual(whole0.ScaleX, win0.ScaleX);
+        Assert.AreEqual(whole0.ScaleY, win0.ScaleY);
+
+        var (bw, bh) = (baseW, baseH);
+        var baseLevel = 0;
+        var smallLevel = 1;
+        var smallCopySize = ImageReducer.GetPixels(new(Point32.Zero, baseSize), smallLevel).Size;
+        while (true)
+        {
+            var levelSize = new Size32(bw, bh);
+            var m = GainMapMapping.ForWholeLevel(baseSize, mapSize, baseLevel, levelSize);
+            var w = GainMapMapping.ForWindow(baseSize, mapSize, baseLevel, Point32.Zero);
+            var expectedLevel = Math.Clamp(baseLevel + k, 0, maxMapLevel);
+            Assert.AreEqual(expectedLevel, m.MapLevel, $"Whole map level mismatch at L{baseLevel}");
+            Assert.AreEqual(expectedLevel, w.MapLevel, $"Window map level mismatch at L{baseLevel}");
+            if (baseLevel >= smallLevel)
+            {
+                var mipIndex = baseLevel - smallLevel;
+                var mipSize = new Size32(Math.Max(1, smallCopySize.Width >> mipIndex), Math.Max(1, smallCopySize.Height >> mipIndex));
+                var sc = GainMapMapping.ForSmallCopy(baseSize, mapSize, smallLevel, mipIndex, smallCopySize, mipSize);
+                Assert.AreEqual(expectedLevel, sc.MapLevel, $"Small-copy map level mismatch at L{baseLevel}");
+            }
+
+            // Exact nominal ratio check: 2^baseLevel * mapSize / (baseSize * 2^L) <= 1.5, and L is minimal.
+            var mapW2 = (Int128)mapW << (baseLevel + 1);
+            var mapH2 = (Int128)mapH << (baseLevel + 1);
+            var baseW3 = (Int128)baseW * 3;
+            var baseH3 = (Int128)baseH * 3;
+            if (m.MapLevel < maxMapLevel)
+            {
+                Assert.IsTrue(mapW2 <= (baseW3 << m.MapLevel), $"rx/2^L > 1.5 at L{baseLevel}");
+                Assert.IsTrue(mapH2 <= (baseH3 << m.MapLevel), $"ry/2^L > 1.5 at L{baseLevel}");
+            }
+            if (m.MapLevel > 0)
+            {
+                var prev = m.MapLevel - 1;
+                Assert.IsTrue(mapW2 > (baseW3 << prev) || mapH2 > (baseH3 << prev), $"Over-shrank map at L{baseLevel}");
+            }
+
+            var bounds = m.GetMapBounds(levelSize);
+            Assert.IsFalse(bounds.IsEmpty);
+            Assert.IsTrue(new Rect32(Point32.Zero, m.MapLevelSize).Contains(bounds));
+
+            if (bw == 1 && bh == 1)
+            {
+                break;
+            }
+            bw = Math.Max(1, bw / 2);
+            bh = Math.Max(1, bh / 2);
+            baseLevel++;
+        }
+    }
+
+    [TestMethod]
+    public void GainMapMapping_Exact1_5Ratio_29x16With21x8_SelectsLevel0AtBaseLevel1()
+    {
+        Assert.AreEqual(-1, GainMapMapping.GetLevelOffset(new(29, 16), new(21, 8)));
+        Assert.AreEqual(0, GainMapMapping.ForWholeLevel(new(29, 16), new(21, 8), 1, new(14, 8)).MapLevel);
+        Assert.AreEqual(0, GainMapMapping.ForWindow(new(29, 16), new(21, 8), 1, Point32.Zero).MapLevel);
+        Assert.AreEqual(0, GainMapMapping.ForWholeLevel(new(28, 16), new(21, 8), 1, new(14, 8)).MapLevel);
+    }
+
+    [TestMethod]
+    [DataRow(-1_000_000_000.0)]
+    [DataRow(-1e300)]
+    public void GainMapKernels_ExtremeNegativeMinWithPositiveMax_PreservesMaxGain(double minGain)
+    {
+        var baseBmp = new Bitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
+        var mapBmp = new Bitmap(new(2, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 4).ToArray());
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(minGain, 2, 1, 0, 0),
+            Green = new(minGain, 2, 1, 0, 0),
+            Blue = new(minGain, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+        var dst = new byte[2 * 2 * 8];
+        var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
+        GainMapKernels.ApplyLevel(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dst);
+        var outBmp = new Bitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dst);
+        var px = OutputColorReference.ReadRaw(outBmp, 0, 0);
+        Assert.AreEqual(4.0, px.R, 0.01);
+        Assert.AreEqual(4.0, px.G, 0.01);
+        Assert.AreEqual(4.0, px.B, 0.01);
     }
 
     private sealed class ChunkedStream(byte[] data, int chunkSize) : Stream

@@ -106,6 +106,7 @@ public sealed class ShaderStructureTests
         {
             Check<GpuVideoJob>(video[0]);
         }
+        Check<GpuGainMapJob>(ReadBuffers(CompiledShaders.Shaders.GainMap_comp)[0]);
     }
 
     [TestMethod]

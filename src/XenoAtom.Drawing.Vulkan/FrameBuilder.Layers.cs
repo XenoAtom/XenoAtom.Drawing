@@ -171,7 +171,7 @@ internal sealed partial class FrameBuilder
         var openCount = _openLayers.Count;
         if ((content.Effects & PictureEffects.IsOpen) != 0)
         {
-            _openLayers.Add(new() { Level = Layers.Level, Way = _way + way, Pixels = drawn, Clip = clip, WayBelow = _way, ViewBelow = _view, DrawnBelow = _cut });
+            _openLayers.Add(new() { Level = Layers.Level, Way = _way + way, Pixels = drawn, Clip = clip, WayBelow = _way, DrawnBelow = _cut });
         }
         AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
         _openLayers.UnsafeSetCount(openCount);
