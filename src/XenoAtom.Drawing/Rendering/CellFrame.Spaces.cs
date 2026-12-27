@@ -7,253 +7,7 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
 
-internal readonly struct CellSpaceKey(PictureLayers? ownerLayers, int spaceIndex, in Matrix3x2F64 matrix, RectF64 fullTarget, bool isPlaneMirrored) : IEquatable<CellSpaceKey>
-{
-    public readonly PictureLayers? OwnerLayers = ownerLayers;
-    public readonly int SpaceIndex = spaceIndex;
-    public readonly Matrix3x2F64 Matrix = matrix;
-    public readonly RectF64 FullTarget = fullTarget;
-    public readonly bool IsPlaneMirrored = isPlaneMirrored;
-
-    public bool Equals(CellSpaceKey other)
-        => ReferenceEquals(OwnerLayers, other.OwnerLayers)
-        && SpaceIndex == other.SpaceIndex
-        && Matrix == other.Matrix
-        && FullTarget == other.FullTarget
-        && IsPlaneMirrored == other.IsPlaneMirrored;
-
-    public override bool Equals(object? obj) => obj is CellSpaceKey other && Equals(other);
-
-    public override int GetHashCode()
-        => HashCode.Combine(RuntimeHelpers.GetHashCode(OwnerLayers), SpaceIndex, Matrix, FullTarget, IsPlaneMirrored);
-}
-
-internal struct CachedSpaceChild
-{
-    public bool HasPieces;
-    public bool IsConstantW;
-    public bool IsInSplitGroup;
-    public Matrix3x2F64 Flat2D;
-    public Rect32 PageBox;
-    public PlanePagePlan Plan;
-    public RectF64 PolyBounds;
-    public int Clip;
-    public PictureEffects Effects;
-}
-
-internal readonly record struct CachedSpaceGroup(
-    int FirstPiece,
-    int PieceCount,
-    bool IsSplitGroup,
-    Rect32 ComponentPixels,
-    PictureEffects Effects);
-
-internal readonly record struct CachedSpace(
-    int FirstChild,
-    int ChildCount,
-    int FirstGroup,
-    int GroupCount,
-    bool WasSplitLimited);
-
-/// <summary>
-/// Per-frame cache of <see cref="PlaneSpace.Build"/> results shared across multi-band divisions and glyph restarts in
-/// <see cref="BitmapRenderer"/> so each space is built at most once per frame with zero steady-state allocations.
-/// </summary>
-internal sealed class CellSpaceCache
-{
-    private readonly PlaneSpace _planeSpace = new();
-    private UnsafeDictionary<CellSpaceKey, CachedSpace> _spaces = new();
-
-    public UnsafeList<CachedSpaceChild> Children = new();
-    public UnsafeList<CachedSpaceGroup> Groups = new();
-    public UnsafeList<PlanePiece> Pieces = new();
-    public UnsafeList<PlaneVertex> Vertices = new();
-
-    public void Clear()
-    {
-        _spaces.Clear();
-        Children.Clear();
-        Groups.Clear();
-        Pieces.Clear();
-        Vertices.Clear();
-    }
-
-    public CachedSpace GetOrBuild(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 fullTarget, bool isPlaneMirrored)
-    {
-        var key = new CellSpaceKey(content.Layers, command.Shape, transform, fullTarget, isPlaneMirrored);
-        if (_spaces.TryGetValue(key, out var cached))
-        {
-            return cached;
-        }
-
-        ref readonly var space = ref content.GetSpace(command);
-        ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
-        var spaceContent = content.GetContent(spaceLayer);
-        var children = content.GetSpaceChildren(space);
-
-        var firstChild = Children.Count;
-        Children.UnsafeSetCount(firstChild + children.Length);
-        Children.AsSpan().Slice(firstChild, children.Length).Clear();
-
-        var fullTargetInflated = fullTarget.RoundOut().Inflate(1);
-        Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
-        _planeSpace.Clear();
-
-        for (var i = 0; i < children.Length; i++)
-        {
-            ref readonly var child = ref children[i];
-            if (child.IsExplicitPlane)
-            {
-                ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
-                ref readonly var plane = ref spaceContent.GetPlane(childCmd);
-                ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
-                var combined = plane.Transform * (Matrix4x4F64)transform;
-                if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
-                {
-                    if (plane.Options.IsBackHidden && (isBackFacing ^ isPlaneMirrored))
-                    {
-                        continue;
-                    }
-                    if (!flat2D.TryInvert(out var invFlat2D))
-                    {
-                        continue;
-                    }
-                    var rawBox = planeLayer.GetContentInPixels(flat2D).RoundOut();
-                    if (rawBox.IsEmpty)
-                    {
-                        continue;
-                    }
-                    var polyBox = Rect32.Intersect(rawBox.Inflate(1), fullTargetInflated);
-                    if (polyBox.IsEmpty)
-                    {
-                        continue;
-                    }
-                    var pageBox = new Rect32(Math.Max(fullTargetInflated.Left, polyBox.Left & -16), Math.Max(fullTargetInflated.Top, polyBox.Top & -16), polyBox.Right, polyBox.Bottom);
-                    var spaceMatrix = (Matrix4x4F64)invFlat2D * combined;
-                    _planeSpace.Add(i, (RectF64)polyBox, spaceMatrix, isBackHidden: false);
-                    Children[firstChild + i] = new CachedSpaceChild
-                    {
-                        IsConstantW = true,
-                        Flat2D = flat2D,
-                        PageBox = pageBox,
-                        Clip = childCmd.Clip,
-                        Effects = planeLayer.Style.Effects,
-                    };
-                }
-                else
-                {
-                    var planOptions = isPlaneMirrored && plane.Options.IsBackHidden
-                        ? plane.Options with { IsBackHidden = false }
-                        : plane.Options;
-                    if (!PlaneMath.TryPlanPage(
-                        planeLayer.Bounds, planeLayer.ClipReach, combined, planOptions, fullTarget,
-                        PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out _, out var pagePlan))
-                    {
-                        continue;
-                    }
-                    if (plane.Options.IsBackHidden && (pagePlan.IsBackFacing ^ isPlaneMirrored))
-                    {
-                        continue;
-                    }
-                    _planeSpace.Add(i, pagePlan.ContentBounds, combined, isBackHidden: false);
-                    Children[firstChild + i] = new CachedSpaceChild
-                    {
-                        IsConstantW = false,
-                        Plan = pagePlan,
-                        Clip = childCmd.Clip,
-                        Effects = planeLayer.Style.Effects,
-                    };
-                }
-            }
-            else
-            {
-                var contentPixels = child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform));
-                var rawBox = contentPixels.RoundOut();
-                if (rawBox.IsEmpty)
-                {
-                    continue;
-                }
-                var polyBox = Rect32.Intersect(rawBox.Inflate(1), fullTargetInflated);
-                if (polyBox.IsEmpty)
-                {
-                    continue;
-                }
-                var pageBox = new Rect32(Math.Max(fullTargetInflated.Left, polyBox.Left & -16), Math.Max(fullTargetInflated.Top, polyBox.Top & -16), polyBox.Right, polyBox.Bottom);
-                _planeSpace.Add(i, (RectF64)polyBox, Matrix4x4F64.Identity, isBackHidden: false);
-                Children[firstChild + i] = new CachedSpaceChild
-                {
-                    IsConstantW = true,
-                    Flat2D = transform,
-                    PageBox = pageBox,
-                    Clip = 0,
-                    Effects = child.Effects,
-                };
-            }
-        }
-
-        _planeSpace.Build(fullTarget);
-        var wasSplitLimited = _planeSpace.WasSplitLimited;
-        var builtPieces = _planeSpace.Pieces;
-        var builtVerts = _planeSpace.Vertices;
-
-        var vertexOffset = Vertices.Count;
-        if (!builtVerts.IsEmpty)
-        {
-            Vertices.UnsafeSetCount(vertexOffset + builtVerts.Length);
-            builtVerts.CopyTo(Vertices.AsSpan()[vertexOffset..]);
-        }
-
-        var firstGroup = Groups.Count;
-        var fullTargetPixels = fullTarget.RoundOut();
-
-        var p = 0;
-        while (p < builtPieces.Length)
-        {
-            var groupId = builtPieces[p].GroupId;
-            var isSplitGroup = builtPieces[p].IsSplitGroup;
-            var groupPieceStart = Pieces.Count;
-            var groupBounds = default(RectF64);
-            var groupEffects = PictureEffects.None;
-
-            while (p < builtPieces.Length && builtPieces[p].GroupId == groupId)
-            {
-                var piece = builtPieces[p++];
-                Pieces.Add(piece with { VertexStart = piece.VertexStart + vertexOffset });
-
-                ref var childState = ref Children.UnsafeGetRefAt(firstChild + piece.PlaneId);
-                childState.HasPieces = true;
-                childState.IsInSplitGroup |= isSplitGroup;
-                childState.PolyBounds = childState.PolyBounds.IsEmpty ? piece.Bounds : RectF64.Union(childState.PolyBounds, piece.Bounds);
-                groupBounds = groupBounds.IsEmpty ? piece.Bounds : RectF64.Union(groupBounds, piece.Bounds);
-                groupEffects |= childState.Effects;
-            }
-
-            var componentPixels = Rect32.Intersect(groupBounds.RoundOut(), fullTargetPixels);
-            Groups.Add(new CachedSpaceGroup(
-                groupPieceStart,
-                Pieces.Count - groupPieceStart,
-                isSplitGroup,
-                componentPixels,
-                groupEffects));
-        }
-
-        // Precompute constant-w 1:1 plans for split-group children so rendering never mutates cache entries.
-        for (var i = 0; i < children.Length; i++)
-        {
-            ref var childState = ref Children.UnsafeGetRefAt(firstChild + i);
-            if (childState.HasPieces && childState.IsConstantW && childState.IsInSplitGroup)
-            {
-                childState.Plan = PlaneMath.CreateConstantWPagePlan(childState.PageBox, childState.Flat2D, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels);
-            }
-        }
-
-        cached = new CachedSpace(firstChild, children.Length, firstGroup, Groups.Count - firstGroup, wasSplitLimited);
-        _spaces[key] = cached;
-        return cached;
-    }
-}
-
-// 3D spaces with depth sorting and cuts on CPU. Reuses CellSpaceCache on CellShared (one PlaneSpace.Build per frame)
+// 3D spaces with depth sorting and cuts on CPU. Reuses SpacePlans on CellShared (one PlaneSpace.Build per frame)
 // and wraps split components in a seamless CellLayer whose pieces disable edge widening (HasNoWidening = true).
 internal sealed partial class CellFrame
 {
@@ -270,7 +24,8 @@ internal sealed partial class CellFrame
             AddLimitOf(content, command, transform, clip);
             return;
         }
-        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || _layerCount + _spaceDepth >= _options.MaxLayers)
+        // Only bound recursive space nesting here; unsplit spaces need no layer, and AddSplitSpaceGroup/AddLayer check _options.MaxLayers.
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || _spaceDepth >= MaxLayers)
         {
             AddLimit(RenderLimitKinds.Nesting);
             return;
@@ -286,7 +41,7 @@ internal sealed partial class CellFrame
         }
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
-        var cached = _shared.Spaces.GetOrBuild(content, command, transform, fullTarget, _options.IsPlaneMirrored);
+        var cached = _shared.Spaces.GetOrAdd(content, command, transform, fullTarget, PlaneMath.DefaultMaxSide, _options.IsPlaneMirrored);
         if (cached.GroupCount == 0)
         {
             if (cached.WasSplitLimited)
@@ -341,8 +96,8 @@ internal sealed partial class CellFrame
         in PictureSpace space,
         in PictureContent spaceContent,
         ReadOnlySpan<PictureSpaceChild> children,
-        in CachedSpace cached,
-        in CachedSpaceGroup group,
+        in SpacePlan cached,
+        in SpaceGroupPlan group,
         in Matrix3x2F64 transform,
         int firstSpaceClip,
         int outerClip)
@@ -393,7 +148,7 @@ internal sealed partial class CellFrame
                     {
                         if (!RectF64.Intersect(runBounds, Clips[outerClip].Rect).IsEmpty)
                         {
-                            AddSpaceRunCommands(runContent, transform, firstSpaceClip, outerClip);
+                            AddCommands(runContent, transform, firstSpaceClip, outerClip);
                         }
                     }
                     else
@@ -438,88 +193,13 @@ internal sealed partial class CellFrame
         }
     }
 
-    private void AddSpaceRunCommands(in PictureContent runContent, in Matrix3x2F64 matrix, int firstSpaceClip, int outerClip)
-    {
-        var canHaveSlots = runContent.HasLiveImages;
-        foreach (ref readonly var command in runContent.Commands)
-        {
-            if (_commandsLeft == 0)
-            {
-                AddLimit(RenderLimitKinds.Shapes);
-                break;
-            }
-            _commandsLeft--;
-            var clip = GetClip(command.Clip, firstSpaceClip, outerClip);
-            if (clip == Nothing)
-            {
-                continue;
-            }
-            if (canHaveSlots && command.HasSource && TryAddSlot(runContent, command, matrix, clip))
-            {
-                continue;
-            }
-            var transform = command.Transform == 0 ? matrix : runContent.GetTransform(command.Transform) * matrix;
-            if (command.Kind <= PictureCommandKind.PathCopy || command.IsImage)
-            {
-                if ((command is { Kind: PictureCommandKind.Rect, Stroke: 0 } || command.IsImage) && transform.IsAxisAligned)
-                {
-                    AddRect(transform.TransformBounds(runContent.GetRect(command.Shape)), runContent, command, transform, clip);
-                }
-                else if (!IsFull)
-                {
-                    AddShapeOrPath(runContent, command, transform, clip);
-                }
-                else
-                {
-                    AddLimitOf(runContent, command, matrix, clip);
-                }
-            }
-            else if (command.Kind == PictureCommandKind.Picture)
-            {
-                var picture = (Picture)runContent.Objects[command.Shape];
-                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
-                {
-                    Add(picture.Content, transform, clip);
-                }
-            }
-            else if (command.HasGlyphs)
-            {
-                AddGlyphs(runContent, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Layer)
-            {
-                AddLayer(runContent, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Plane)
-            {
-                AddPlane(runContent, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Space)
-            {
-                AddSpace(runContent, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Backdrop)
-            {
-                AddBackdrop(runContent, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.BackdropOfLayer)
-            {
-                AddBackdropOfLayer(runContent, command, transform, clip);
-            }
-            else
-            {
-                AddShadow(runContent, command, transform, clip);
-            }
-        }
-    }
-
     private void AddSplitSpaceGroup(
         in PictureContent content,
         in PictureSpace space,
         in PictureContent spaceContent,
         ReadOnlySpan<PictureSpaceChild> children,
-        in CachedSpace cached,
-        in CachedSpaceGroup group,
+        in SpacePlan cached,
+        in SpaceGroupPlan group,
         in Matrix3x2F64 transform,
         int outerClip)
     {
@@ -667,7 +347,7 @@ internal sealed partial class CellFrame
         in PictureContent spaceContent,
         ReadOnlySpan<PictureSpaceChild> children,
         in PlanePiece piece,
-        in CachedSpaceChild childState,
+        in SpaceChildPlan childState,
         in Matrix3x2F64 transform,
         int planeIndex,
         int builtMaxLevel,
@@ -689,11 +369,7 @@ internal sealed partial class CellFrame
 
         var polyBounds = piece.Bounds;
         var polyPixels = polyBounds.RoundOut();
-        if (RectF64.Intersect(polyBounds, Clips[pieceClip].Rect).IsEmpty)
-        {
-            return;
-        }
-        if (!IsVisible(polyPixels, pieceClip))
+        if (RectF64.Intersect(polyBounds, Clips[pieceClip].Rect).IsEmpty || !IsVisible(polyPixels, pieceClip))
         {
             return;
         }
@@ -724,18 +400,6 @@ internal sealed partial class CellFrame
             }
         }
 
-        var pageRect = new Rect32(0, 0, childState.Plan.PageWidth, childState.Plan.PageHeight);
-        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageRect.Size, _paints.Target, (uint)planeIndex));
-        var path = PlaneMath.AddPolygonPath(ref _planePaths, _spacePieceVerts.AsSpan(), polyBounds);
-        var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(pieceClip));
-        AddItem(new CellItem
-        {
-            Color = new(0, 0, 0, 1),
-            Paint = paintIndex + 1,
-            FillRule = FillRule.NonZero,
-            IsOpaque = false,
-            HasBackdrop = !isInSplitGroup && _isSeamless,
-            HasNoWidening = isInSplitGroup,
-        }, CellItemKind.Tiles, tileResult, polyPixels, pieceClip);
+        EmitPlanePolygon(_spacePieceVerts.AsSpan(), polyBounds, polyPixels, homography, new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight), planeIndex, builtMaxLevel, pieceClip, isInSplitGroup);
     }
 }

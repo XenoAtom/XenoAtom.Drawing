@@ -438,7 +438,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                     || planeBefore.Options != planeAfter.Options
                     || planeLayerBefore.Bounds != planeLayerAfter.Bounds
                     || planeLayerBefore.ClipReach != planeLayerAfter.ClipReach
-                    || (planeLayerBefore.Style.Effects & (PictureEffects.LeavesBounds | PictureEffects.HasSlowChanges)) != (planeLayerAfter.Style.Effects & (PictureEffects.LeavesBounds | PictureEffects.HasSlowChanges)))
+                    || planeLayerBefore.Style.Effects != planeLayerAfter.Style.Effects)
                 {
                     return false;
                 }
@@ -447,7 +447,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 if (childBefore.Bounds != childAfter.Bounds
                     || childBefore.ClipReach != childAfter.ClipReach
-                    || (childBefore.Effects & (PictureEffects.LeavesBounds | PictureEffects.HasSlowChanges)) != (childAfter.Effects & (PictureEffects.LeavesBounds | PictureEffects.HasSlowChanges)))
+                    || childBefore.Effects != childAfter.Effects)
                 {
                     return false;
                 }

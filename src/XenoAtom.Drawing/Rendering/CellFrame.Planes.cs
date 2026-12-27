@@ -138,10 +138,22 @@ internal sealed partial class CellFrame
             return;
         }
 
-        var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
-        // Add the convex polygon into the reusable path buffer and emit a tiled item with GpuPlanePaint.
-        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageRect.Size, _paints.Target, (uint)planeIndex));
-        var path = PlaneMath.AddPolygonPath(ref _planePaths, targetVerts[..vertCount], polyBounds);
+        EmitPlanePolygon(targetVerts[..vertCount], polyBounds, polyPixels, homography, new Size32(pagePlan.PageWidth, pagePlan.PageHeight), planeIndex, builtMaxLevel, clip, isInSplitGroup: false);
+    }
+
+    private void EmitPlanePolygon(
+        ReadOnlySpan<PointF64> vertices,
+        RectF64 polyBounds,
+        Rect32 polyPixels,
+        in PlaneHomography homography,
+        Size32 pageSize,
+        int planeIndex,
+        int builtMaxLevel,
+        int clip,
+        bool isInSplitGroup)
+    {
+        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageSize, _paints.Target, (uint)planeIndex));
+        var path = PlaneMath.AddPolygonPath(ref _planePaths, vertices, polyBounds);
         var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(clip));
         AddItem(new CellItem
         {
@@ -149,7 +161,8 @@ internal sealed partial class CellFrame
             Paint = paintIndex + 1,
             FillRule = FillRule.NonZero,
             IsOpaque = false,
-            HasBackdrop = _isSeamless,
+            HasBackdrop = !isInSplitGroup && _isSeamless,
+            HasNoWidening = isInSplitGroup,
         }, CellItemKind.Tiles, tileResult, polyPixels, clip);
     }
 
@@ -188,12 +201,9 @@ internal sealed partial class CellFrame
 
         if (!needsDraw)
         {
-            // Keep nested plane/blur pixel accounting identical between full and partial frames without renting surfaces.
-            if ((planeContent.Effects & PictureEffects.HasPlanes) != 0)
-            {
-                DrawContent(planeContent, pageOptions, surface: null, default);
-                (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
-            }
+            // Count commands, clips, nested blurs, filters, and planes identically between full and partial frames without renting surfaces.
+            DrawContent(planeContent, pageOptions, surface: null, default);
+            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
             return false;
         }
 

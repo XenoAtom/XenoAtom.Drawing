@@ -569,18 +569,40 @@ public sealed class SpaceRenderingTests
         }, new RenderOptions { Background = Colors.White });
         AssertNoMissedPlanes(painter);
 
-        // Outside outerClip -> pure White.
+        // Compare pixel-for-pixel against the equivalent scene where each child carries its own explicit clip stack.
+        var perChildClipped = painter.Draw(r =>
+        {
+            using (r.Space())
+            {
+                using (r.Clip(outerClip))
+                {
+                    r.FillRect(new RectF64(0, 0, width, height), Color.FromSrgb(220, 230, 240));
+                }
+                using (r.Clip(outerClip))
+                using (r.Clip(innerClip))
+                using (r.Plane(mA))
+                {
+                    r.FillRect(new RectF64(-40, -34, 40, 34), Colors.Crimson);
+                }
+                using (r.Clip(outerClip))
+                using (r.Clip(innerClip))
+                using (r.Plane(mB))
+                {
+                    r.FillRect(new RectF64(-40, -34, 40, 34), Colors.RoyalBlue);
+                }
+                using (r.Clip(outerClip))
+                {
+                    r.FillRect(new RectF64(0, 0, 26, height), Colors.Gold);
+                }
+            }
+        }, new RenderOptions { Background = Colors.White });
+        AssertNoMissedPlanes(painter);
+        AssertPixelsExact(perChildClipped, pixels, $"{kind}: ClipAroundShapesAndPlane vs explicit per-child clips");
+
+        // Sanity checks on distinct regions so both images cannot be trivially blank.
         Assert.AreEqual(Colors.White.ToLinear(), pixels[4 * width + 4], "Outside outer clip must stay White.");
-        // Inside outerClip, left strip (x = 14) -> Gold (second implicit run over first, clipped by outerClip).
-        var goldPx = pixels[48 * width + 14];
-        Assert.IsGreaterThan(0.9f, goldPx.X);
-        Assert.IsGreaterThan(0.6f, goldPx.Y);
-        Assert.IsLessThan(0.1f, goldPx.Z);
-        // Inside outerClip but outside innerClip on right (x = 96, y = 48) -> light blue-gray from first implicit run, NOT Crimson/RoyalBlue.
-        var bgPx = pixels[48 * width + 96];
-        Assert.IsGreaterThan(0.65f, bgPx.X);
-        Assert.IsGreaterThan(0.75f, bgPx.Y);
-        // Inside innerClip -> crossing cards present (Crimson on one side, RoyalBlue on the other).
+        Assert.IsGreaterThan(0.9f, pixels[48 * width + 14].X);
+        Assert.IsGreaterThan(0.65f, pixels[48 * width + 96].Y);
         var leftCard = pixels[48 * width + 42];
         var rightCard = pixels[48 * width + 70];
         Assert.IsTrue((leftCard.X > 0.6f && rightCard.Z > 0.4f) || (rightCard.X > 0.6f && leftCard.Z > 0.4f),
@@ -643,132 +665,221 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void RedrawHistory_200RandomSpacePairs_MatchCompleteFrame(PainterKind kind)
     {
-        // Point 5: 200 random pairs of spaces (move/turn, add, remove, resize, reorder, color-only, transitive chain A-B-C)
-        // redrawn with RedrawHistory vs complete frame must match bit-for-bit in both renderers.
+        // Point 5 + Review §4.2: 200 random pairs of spaces on an 8-bit sRGB target (perspective cards, constant-w cards,
+        // half-transparent cards, flat runs between planes with shapes changing and blend modes appearing/disappearing,
+        // transitive A-B-C chains, moves/resizes/reorders/clips) redrawn with RedrawHistory must match complete frames bit-for-bit.
         const int width = 96, height = 96;
-        using var painter = new TestPainter(kind, width, height);
         var rng = new Random(18020005);
         var size = new Size32(width, height);
         var bg = Colors.White;
+        var baseOptions = new RenderOptions { Background = bg };
 
-        Color[] palette = [Colors.Crimson, Colors.RoyalBlue, Colors.SeaGreen, Colors.Gold, Colors.MediumPurple, Colors.Coral];
+        Color[] palette =
+        [
+            Colors.Crimson,
+            Colors.RoyalBlue,
+            Colors.SeaGreen,
+            Colors.Gold,
+            Colors.MediumPurple.WithAlpha(0.55),
+            Colors.Coral.WithAlpha(0.65),
+        ];
 
-        var beforeCards = new List<(RectF64 Rect, Matrix4x4F64 Matrix, Color Color, bool HasClip)>();
-        var afterCards = new List<(RectF64 Rect, Matrix4x4F64 Matrix, Color Color, bool HasClip)>();
+        VulkanRenderer? gpuRenderer = null;
+        using var gpuTarget = kind == PainterKind.Gpu ? new GpuTarget(width, height, hasDepth: true, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb) : null;
+        RendererPool.Rented rented = default;
+        if (kind == PainterKind.Gpu)
+        {
+            rented = RendererPool.Rent(out gpuRenderer);
+        }
+        try
+        {
+        var cpuRenderer = kind == PainterKind.Cpu ? new BitmapRenderer() : null;
+        var cpuCurBuf = kind == PainterKind.Cpu ? new byte[width * height * 4] : null;
+        var cpuExpBuf = kind == PainterKind.Cpu ? new byte[width * height * 4] : null;
+
+        var beforeItems = new List<RandomSpaceItem>();
+        var afterItems = new List<RandomSpaceItem>();
 
         for (var pairIdx = 0; pairIdx < 200; pairIdx++)
         {
-            beforeCards.Clear();
-            afterCards.Clear();
+            beforeItems.Clear();
+            afterItems.Clear();
 
-            var count = 2 + rng.Next(4); // 2..5 cards
+            var count = 2 + rng.Next(4); // 2..5 items
             if (pairIdx % 5 == 0)
             {
-                // Explicit transitive chain: Card A (left) touches Card B (middle), Card B touches Card C (right); A does not touch C directly.
-                beforeCards.Add((new RectF64(-18, -20, 18, 20), MakeMatrix(28, 48, 0.5, 0.1, 0), palette[0], false));
-                beforeCards.Add((new RectF64(-24, -20, 24, 20), MakeMatrix(48, 48, -0.5, 0.0, 0), palette[1], false));
-                beforeCards.Add((new RectF64(-18, -20, 18, 20), MakeMatrix(68, 48, 0.5, -0.1, 0), palette[2], false));
+                // Explicit transitive chain: A touches B, B touches C, plus a flat run between them.
+                beforeItems.Add(new(IsFlatRun: false, new RectF64(-18, -20, 18, 20), MakeMatrix(28, 48, 0.5, 0.1, 0), palette[0], false, false));
+                beforeItems.Add(new(IsFlatRun: true, new RectF64(18, 20, 78, 76), Matrix4x4F64.Identity, palette[4], false, rng.Next(3) == 0));
+                beforeItems.Add(new(IsFlatRun: false, new RectF64(-24, -20, 24, 20), MakeMatrix(48, 48, -0.5, 0.0, 0), palette[1], false, false));
+                beforeItems.Add(new(IsFlatRun: false, new RectF64(-18, -20, 18, 20), MakeMatrix(68, 48, 0.5, -0.1, 0), palette[2], false, false));
             }
             else
             {
                 for (var i = 0; i < count; i++)
                 {
-                    beforeCards.Add(MakeRandomCard(rng, palette[i % palette.Length]));
+                    beforeItems.Add(MakeRandomItem(rng, palette[i % palette.Length]));
                 }
             }
 
-            afterCards.AddRange(beforeCards);
-            switch (pairIdx % 7)
+            afterItems.AddRange(beforeItems);
+            switch (pairIdx % 9)
             {
-                case 0: // Turn / move one card
+                case 0: // Turn / move one item
                 {
-                    var idx = rng.Next(afterCards.Count);
-                    var c = afterCards[idx];
-                    afterCards[idx] = (c.Rect, MakeMatrix(48 + (rng.NextDouble() - 0.5) * 40, 48 + (rng.NextDouble() - 0.5) * 30, (rng.NextDouble() - 0.5) * 1.4, (rng.NextDouble() - 0.5) * 0.8, (rng.NextDouble() - 0.5) * 16), c.Color, c.HasClip);
+                    var idx = rng.Next(afterItems.Count);
+                    var c = afterItems[idx];
+                    afterItems[idx] = c.IsFlatRun
+                        ? c with { Rect = new RectF64(10 + rng.Next(20), 10 + rng.Next(20), 60 + rng.Next(30), 60 + rng.Next(30)) }
+                        : c with { Matrix = MakeMatrix(48 + (rng.NextDouble() - 0.5) * 40, 48 + (rng.NextDouble() - 0.5) * 30, (rng.NextDouble() - 0.5) * 1.4, (rng.NextDouble() - 0.5) * 0.8, (rng.NextDouble() - 0.5) * 16) };
                     break;
                 }
-                case 1: // Add a card
-                    afterCards.Add(MakeRandomCard(rng, palette[afterCards.Count % palette.Length]));
+                case 1: // Add an item
+                    afterItems.Add(MakeRandomItem(rng, palette[afterItems.Count % palette.Length]));
                     break;
-                case 2: // Remove a card
-                    afterCards.RemoveAt(rng.Next(afterCards.Count));
+                case 2: // Remove an item
+                    afterItems.RemoveAt(rng.Next(afterItems.Count));
                     break;
-                case 3: // Resize a card
+                case 3: // Resize an item
                 {
-                    var idx = rng.Next(afterCards.Count);
-                    var c = afterCards[idx];
-                    afterCards[idx] = (new RectF64(-28, -24, 28, 24), c.Matrix, c.Color, c.HasClip);
+                    var idx = rng.Next(afterItems.Count);
+                    var c = afterItems[idx];
+                    afterItems[idx] = c.IsFlatRun
+                        ? c with { Rect = new RectF64(12, 12, 84, 84) }
+                        : c with { Rect = new RectF64(-28, -24, 28, 24) };
                     break;
                 }
-                case 4: // Reorder two cards
-                    if (afterCards.Count >= 2)
+                case 4: // Reorder two items
+                    if (afterItems.Count >= 2)
                     {
-                        (afterCards[0], afterCards[1]) = (afterCards[1], afterCards[0]);
+                        (afterItems[0], afterItems[1]) = (afterItems[1], afterItems[0]);
                     }
                     break;
-                case 5: // Color-only change (structure identical -> only changed plane dirtied!)
+                case 5: // Color-only change (structure identical -> only changed item dirtied!)
                 {
-                    var idx = rng.Next(afterCards.Count);
-                    var c = afterCards[idx];
-                    afterCards[idx] = (c.Rect, c.Matrix, palette[(pairIdx + 3) % palette.Length], c.HasClip);
+                    var idx = rng.Next(afterItems.Count);
+                    var c = afterItems[idx];
+                    afterItems[idx] = c with { Color = palette[(pairIdx + 3) % palette.Length] };
                     break;
                 }
-                default: // Toggle clip on one card
+                case 6: // Toggle clip on one item
                 {
-                    var idx = rng.Next(afterCards.Count);
-                    var c = afterCards[idx];
-                    afterCards[idx] = (c.Rect, c.Matrix, c.Color, !c.HasClip);
+                    var idx = rng.Next(afterItems.Count);
+                    var c = afterItems[idx];
+                    afterItems[idx] = c with { HasClip = !c.HasClip };
+                    break;
+                }
+                case 7: // Toggle Multiply blend mode inside a flat run (must dirty whole space when effects change!)
+                {
+                    var runIdx = afterItems.FindIndex(static it => it.IsFlatRun);
+                    if (runIdx < 0)
+                    {
+                        beforeItems.Add(new(IsFlatRun: true, new RectF64(16, 16, 80, 80), Matrix4x4F64.Identity, palette[3], false, HasBlendMode: false));
+                        afterItems.Add(new(IsFlatRun: true, new RectF64(16, 16, 80, 80), Matrix4x4F64.Identity, palette[3], false, HasBlendMode: true));
+                    }
+                    else
+                    {
+                        afterItems[runIdx] = afterItems[runIdx] with { HasBlendMode = !afterItems[runIdx].HasBlendMode };
+                    }
+                    break;
+                }
+                default: // Toggle constant-w vs perspective on a plane
+                {
+                    var planeIdx = afterItems.FindIndex(static it => !it.IsFlatRun);
+                    if (planeIdx >= 0)
+                    {
+                        var c = afterItems[planeIdx];
+                        afterItems[planeIdx] = c with { Matrix = Matrix4x4F64.CreateRotationZ(0.25) * Matrix4x4F64.CreateTranslation(48, 48, 0) };
+                    }
                     break;
                 }
             }
 
-            var picBefore = RecordSpace(beforeCards);
-            var picAfter = RecordSpace(afterCards);
-
+            var picBefore = RecordSpace(beforeItems);
+            var picAfter = RecordSpace(afterItems);
             var history = new RedrawHistory();
-            var baseOptions = new RenderOptions { Background = bg };
 
-            // Frame 1: draw picBefore completely onto the target.
             history.Update(picBefore, baseOptions);
-            var frame1Area = history.GetArea(size, age: 0);
-            var current = DrawPicture(painter, picBefore, baseOptions with { Area = frame1Area });
+            var area0 = history.GetArea(size, age: 0);
+            uint[] current;
+            if (kind == PainterKind.Gpu)
+            {
+                current = gpuTarget!.Draw<uint>(cmd => gpuRenderer!.Render(cmd, gpuTarget.Framebuffer, picBefore, baseOptions with { Area = area0 }));
+            }
+            else
+            {
+                cpuRenderer!.Render(new BitmapSpan(cpuCurBuf!, size, width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picBefore, baseOptions with { Area = area0 });
+                current = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuCurBuf!).ToArray();
+            }
             history.EndFrame();
 
-            // Frame 2: redraw ONLY history.GetArea(size, age: 1) over current pixels.
             history.Update(picAfter, baseOptions);
             var dirty = history.GetArea(size, age: 1);
             if (!dirty.IsEmpty)
             {
-                var updated = DrawPicture(painter, picAfter, baseOptions with { Area = dirty });
-                for (var rIdx = 0; rIdx < dirty.Count; rIdx++)
+                if (kind == PainterKind.Gpu)
                 {
-                    var rect = dirty[rIdx];
-                    for (var y = rect.Top; y < rect.Bottom; y++)
-                    {
-                        for (var x = rect.Left; x < rect.Right; x++)
-                        {
-                            current[y * width + x] = updated[y * width + x];
-                        }
-                    }
+                    current = gpuTarget!.DrawOver<uint>(cmd => gpuRenderer!.Render(cmd, gpuTarget.Framebuffer, picAfter, baseOptions with { Area = dirty }));
+                }
+                else
+                {
+                    cpuRenderer!.Render(new BitmapSpan(cpuCurBuf!, size, width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picAfter, baseOptions with { Area = dirty });
+                    current = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuCurBuf!).ToArray();
                 }
             }
             history.EndFrame();
 
-            // Reference: draw picAfter in a single complete frame.
-            var expected = DrawPicture(painter, picAfter, baseOptions);
-            AssertPixelsExact(expected, current, $"{kind}: RedrawHistory pair #{pairIdx} (op={pairIdx % 7})");
+            uint[] expected;
+            if (kind == PainterKind.Gpu)
+            {
+                expected = gpuTarget!.Draw<uint>(cmd => gpuRenderer!.Render(cmd, gpuTarget.Framebuffer, picAfter, baseOptions));
+            }
+            else
+            {
+                cpuRenderer!.Render(new BitmapSpan(cpuExpBuf!, size, width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picAfter, baseOptions);
+                expected = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuExpBuf!).ToArray();
+            }
+
+            for (var px = 0; px < expected.Length; px++)
+            {
+                Assert.AreEqual(expected[px], current[px], $"{kind}: RedrawHistory 8-bit sRGB pair #{pairIdx} (op={pairIdx % 9}) differed at pixel {px}");
+            }
+        }
+        }
+        finally
+        {
+            if (kind == PainterKind.Gpu)
+            {
+                rented.Dispose();
+            }
         }
 
-        static (RectF64, Matrix4x4F64, Color, bool) MakeRandomCard(Random rng, Color color)
+        static RandomSpaceItem MakeRandomItem(Random rng, Color color)
         {
+            var pick = rng.Next(4);
+            if (pick == 0)
+            {
+                // Implicit flat run at z = 0
+                var x0 = 8 + rng.Next(24);
+                var y0 = 8 + rng.Next(24);
+                return new(IsFlatRun: true, new RectF64(x0, y0, x0 + 36 + rng.Next(28), y0 + 36 + rng.Next(28)), Matrix4x4F64.Identity, color, rng.Next(4) == 0, rng.Next(5) == 0);
+            }
             var hw = 14 + rng.NextDouble() * 14;
             var hh = 14 + rng.NextDouble() * 14;
             var cx = 24 + rng.NextDouble() * 48;
             var cy = 24 + rng.NextDouble() * 48;
+            if (pick == 1)
+            {
+                // Constant-w explicit plane (orthographic rotated in Z + translated)
+                var rz = (rng.NextDouble() - 0.5) * 0.6;
+                var dz = (rng.NextDouble() - 0.5) * 10;
+                var m = Matrix4x4F64.CreateRotationZ(rz) * Matrix4x4F64.CreateTranslation(cx, cy, dz);
+                return new(IsFlatRun: false, new RectF64(-hw, -hh, hw, hh), m, color, rng.Next(4) == 0, false);
+            }
             var ry = (rng.NextDouble() - 0.5) * 1.3;
             var rx = (rng.NextDouble() - 0.5) * 0.9;
-            var dz = (rng.NextDouble() - 0.5) * 14;
-            return (new RectF64(-hw, -hh, hw, hh), MakeMatrix(cx, cy, ry, rx, dz), color, rng.Next(4) == 0);
+            var z = (rng.NextDouble() - 0.5) * 14;
+            return new(IsFlatRun: false, new RectF64(-hw, -hh, hw, hh), MakeMatrix(cx, cy, ry, rx, z), color, rng.Next(4) == 0, false);
         }
 
         static Matrix4x4F64 MakeMatrix(double cx, double cy, double ry, double rx, double dz)
@@ -778,33 +889,61 @@ public sealed class SpaceRenderingTests
                 * Matrix4x4F64.CreatePerspective(240)
                 * Matrix4x4F64.CreateTranslation(cx, cy, 0);
 
-        static Picture RecordSpace(List<(RectF64 Rect, Matrix4x4F64 Matrix, Color Color, bool HasClip)> cards)
+        static Picture RecordSpace(List<RandomSpaceItem> items)
         {
             var rec = new PictureRecorder();
             using (rec.Space())
             {
-                foreach (var (rect, matrix, color, hasClip) in cards)
+                foreach (var it in items)
                 {
-                    if (hasClip)
+                    if (it.IsFlatRun)
+                    {
+                        if (it.HasClip)
+                        {
+                            using (rec.Clip(new RectF64(16, 16, 80, 80)))
+                            {
+                                DrawFlatRun(rec, it);
+                            }
+                        }
+                        else
+                        {
+                            DrawFlatRun(rec, it);
+                        }
+                    }
+                    else if (it.HasClip)
                     {
                         using (rec.Clip(new RectF64(16, 16, 80, 80)))
-                        using (rec.Plane(matrix))
+                        using (rec.Plane(it.Matrix))
                         {
-                            rec.FillRect(rect, color);
+                            rec.FillRect(it.Rect, it.Color);
                         }
                     }
                     else
                     {
-                        using (rec.Plane(matrix))
+                        using (rec.Plane(it.Matrix))
                         {
-                            rec.FillRect(rect, color);
+                            rec.FillRect(it.Rect, it.Color);
                         }
                     }
                 }
             }
             return rec.Finish();
+
+            static void DrawFlatRun(PictureRecorder rec, RandomSpaceItem it)
+            {
+                rec.FillRoundedRect(new RoundedRectF64(it.Rect, 6), it.Color);
+                if (it.HasBlendMode)
+                {
+                    using (rec.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+                    {
+                        rec.FillRect(new RectF64(it.Rect.Left + 6, it.Rect.Top + 6, it.Rect.Right - 6, it.Rect.Bottom - 6), Colors.SteelBlue.WithAlpha(0.7));
+                    }
+                }
+            }
         }
     }
+
+    private readonly record struct RandomSpaceItem(bool IsFlatRun, RectF64 Rect, Matrix4x4F64 Matrix, Color Color, bool HasClip, bool HasBlendMode);
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
@@ -855,49 +994,173 @@ public sealed class SpaceRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Gpu)]
-    [DataRow(PainterKind.Cpu)]
-    public void Space_WithContinuesTarget_AndEncodedSrgb_MatchesBetweenRenderers(PainterKind kind)
+    public void Space_WithContinuesTarget_AndEncodedSrgb_MatchesReferenceAndBetweenRenderers()
     {
+        // Review §4.1: compare EncodedSrgb crossing planes (and with a flat run below) against PlaneReference
+        // blended in encoded sRGB, and verify GPU and CPU agree on both EncodedSrgb and ContinuesTarget.
         const int width = 96, height = 96;
         var rect = new RectF64(-28, -22, 28, 22);
+        var flatRect = new RectF64(14, 14, 82, 82);
         var mA = Matrix4x4F64.CreateRotationY(0.7) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(48, 48, 0);
         var mB = Matrix4x4F64.CreateRotationY(-0.7) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(48, 48, 0);
+        var cA = Colors.Crimson.WithAlpha(0.5);
+        var cB = Colors.RoyalBlue.WithAlpha(0.5);
+        var cFlat = Colors.Gold.WithAlpha(0.5);
+        var bg = Colors.White;
 
-        var pic = CreateRecorder(r =>
+        var picTwo = CreateRecorder(r =>
         {
             using (r.Space())
             {
-                using (r.Plane(mA)) r.FillRect(rect, Colors.Crimson.WithAlpha(0.6));
-                using (r.Plane(mB)) r.FillRect(rect, Colors.RoyalBlue.WithAlpha(0.6));
+                using (r.Plane(mA)) r.FillRect(rect, cA);
+                using (r.Plane(mB)) r.FillRect(rect, cB);
             }
         }).Finish();
 
-        // EncodedSrgb frame
-        using var painter = new TestPainter(kind, width, height);
-        var encoded = DrawPicture(painter, pic, new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace.EncodedSrgb });
-        AssertNoMissedPlanes(painter);
-
-        // ContinuesTarget over an existing green background
-        var combined = painter.Draw(r =>
+        var picWithFlat = CreateRecorder(r =>
         {
-            r.FillRect(new RectF64(0, 0, width, height), Colors.SeaGreen);
-            r.Draw(pic);
-        }, new RenderOptions { Background = Colors.Black });
+            using (r.Space())
+            {
+                r.FillRect(flatRect, cFlat);
+                using (r.Plane(mA)) r.FillRect(rect, cA);
+                using (r.Plane(mB)) r.FillRect(rect, cB);
+            }
+        }).Finish();
 
-        var continued = painter.Draw(
-            CreateRecorder(r => r.Draw(pic)),
-            new RenderOptions { ContinuesTarget = true },
-            ground: Colors.SeaGreen.ToLinear());
-        AssertPixelsNear(combined, continued, 1e-3f, $"{kind}: Space with ContinuesTarget");
-        Assert.IsGreaterThan(0.3f, encoded[48 * width + 48].X + encoded[48 * width + 48].Z);
+        using var gpu = new TestPainter(PainterKind.Gpu, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+
+        // 1. Two half-transparent crossing cards in EncodedSrgb: GPU vs CPU and both vs encoded-sRGB PlaneReference.
+        var encodedOpts = new RenderOptions { Background = bg, BlendSpace = BlendSpace.EncodedSrgb };
+        var gpuTwo = DrawPicture(gpu, picTwo, encodedOpts);
+        var cpuTwo = DrawPicture(cpu, picTwo, encodedOpts);
+        AssertNoMissedPlanes(gpu);
+        AssertPixelsNear(gpuTwo, cpuTwo, 1f / 16f + 0.015f, "EncodedSrgb two crossing planes GPU vs CPU");
+        VerifyAgainstEncodedSrgbReference(
+            [new(rect, mA), new(rect, mB)],
+            [cA, cB],
+            bg, width, height, gpuTwo, "GPU EncodedSrgb two crossing planes");
+        VerifyAgainstEncodedSrgbReference(
+            [new(rect, mA), new(rect, mB)],
+            [cA, cB],
+            bg, width, height, cpuTwo, "CPU EncodedSrgb two crossing planes");
+
+        // 2. Same two crossing cards with a half-transparent flat run at z = 0: GPU vs CPU and both vs encoded-sRGB reference.
+        var gpuFlat = DrawPicture(gpu, picWithFlat, encodedOpts);
+        var cpuFlat = DrawPicture(cpu, picWithFlat, encodedOpts);
+        AssertNoMissedPlanes(gpu);
+        AssertPixelsNear(gpuFlat, cpuFlat, 1f / 16f + 0.015f, "EncodedSrgb crossing planes + flat run GPU vs CPU");
+        VerifyAgainstEncodedSrgbReference(
+            [new(flatRect, Matrix4x4F64.Identity), new(rect, mA), new(rect, mB)],
+            [cFlat, cA, cB],
+            bg, width, height, gpuFlat, "GPU EncodedSrgb crossing planes + flat run");
+        VerifyAgainstEncodedSrgbReference(
+            [new(flatRect, Matrix4x4F64.Identity), new(rect, mA), new(rect, mB)],
+            [cFlat, cA, cB],
+            bg, width, height, cpuFlat, "CPU EncodedSrgb crossing planes + flat run");
+
+        // 3. ContinuesTarget over existing SeaGreen background in both renderers.
+        foreach (var (painter, label) in new[] { (gpu, "Gpu"), (cpu, "Cpu") })
+        {
+            var combined = painter.Draw(r =>
+            {
+                r.FillRect(new RectF64(0, 0, width, height), Colors.SeaGreen);
+                r.Draw(picTwo);
+            }, new RenderOptions { Background = Colors.Black });
+
+            var continued = painter.Draw(
+                CreateRecorder(r => r.Draw(picTwo)),
+                new RenderOptions { ContinuesTarget = true },
+                ground: Colors.SeaGreen.ToLinear());
+            AssertPixelsNear(combined, continued, 1e-3f, $"{label}: Space with ContinuesTarget");
+        }
+
+        static void VerifyAgainstEncodedSrgbReference(
+            ReferencePlane[] planes, Color[] colors, Color background, int w, int h, Vector4[] actual, string label)
+        {
+            // Render exact 16x16 ray-cast reference composited in EncodedSrgb, then compare interior pixels in linear light.
+            var encodedColors = new Vector4D[colors.Length];
+            for (var i = 0; i < colors.Length; i++)
+            {
+                var (sr, sg, sb) = colors[i].ToSrgbF32();
+                var a = (double)colors[i].A;
+                encodedColors[i] = new Vector4D(sr * a, sg * a, sb * a, a);
+            }
+            var (br, bgc, bb) = background.ToSrgbF32();
+            var encodedBg = new Vector4D(br, bgc, bb, 1.0);
+
+            var hits = new List<ReferencePlaneHit>(planes.Length);
+            var refPixels = new Vector4D[h, w];
+            const double step = 1.0 / PlaneReference.SamplesPerAxis;
+            const double invSamples = 1.0 / (PlaneReference.SamplesPerAxis * PlaneReference.SamplesPerAxis);
+
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var sum = default(Vector4D);
+                    for (var sy = 0; sy < PlaneReference.SamplesPerAxis; sy++)
+                    {
+                        var py = y + (sy + 0.5) * step;
+                        for (var sx = 0; sx < PlaneReference.SamplesPerAxis; sx++)
+                        {
+                            var px = x + (sx + 0.5) * step;
+                            PlaneReference.GetHitsAtSample(planes, px, py, hits);
+                            var c = encodedBg;
+                            for (var k = 0; k < hits.Count; k++)
+                            {
+                                var src = encodedColors[hits[k].PlaneIndex];
+                                var invA = 1.0 - src.W;
+                                c = new Vector4D(src.X + c.X * invA, src.Y + c.Y * invA, src.Z + c.Z * invA, src.W + c.W * invA);
+                            }
+                            sum += c;
+                        }
+                    }
+                    var enc = sum * invSamples;
+                    var lin = Color.FromSrgbF32((float)enc.X, (float)enc.Y, (float)enc.Z, (float)enc.W).ToLinear();
+                    refPixels[y, x] = new Vector4D(lin.X, lin.Y, lin.Z, lin.W);
+                }
+            }
+
+            // Verify interior pixels (3x3 uniform in reference) closely match encoded-sRGB blending (linear blending would differ by > 0.08!).
+            var interiorCount = 0;
+            var maxInterior = 0.0;
+            for (var y = 1; y < h - 1; y++)
+            {
+                for (var x = 1; x < w - 1; x++)
+                {
+                    var center = refPixels[y, x];
+                    var uniform = true;
+                    for (var dy = -1; dy <= 1 && uniform; dy++)
+                    {
+                        for (var dx = -1; dx <= 1 && uniform; dx++)
+                        {
+                            if (Vector4D.GetError(refPixels[y + dy, x + dx], center) > 1e-5)
+                            {
+                                uniform = false;
+                            }
+                        }
+                    }
+                    if (uniform)
+                    {
+                        interiorCount++;
+                        var err = Vector4D.GetError(center, actual[y * w + x]);
+                        maxInterior = Math.Max(maxInterior, err);
+                    }
+                }
+            }
+            Assert.IsGreaterThan(200, interiorCount, $"{label}: too few interior pixels");
+            Assert.IsLessThanOrEqualTo(0.015, maxInterior, $"{label}: max interior error {maxInterior:F5} (linear-vs-encoded mixup?)");
+        }
     }
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
-    public void Space_InTurnedFilteredLayerWithRegion_RendersBothCrossingCards(PainterKind kind)
+    public void Space_InTurnedFilteredLayerWithRegion_MatchesTurnedLayerWithoutFilter(PainterKind kind)
     {
+        // Review §4.3: OffsetFilter(default) is identity inside region, so pixels >= 2 px inside the turned region
+        // must match the exact same Space rendered in a turned Layer without a filter.
         const int width = 112, height = 112;
         using var painter = new TestPainter(kind, width, height);
 
@@ -907,28 +1170,76 @@ public sealed class SpaceRenderingTests
         var region = new RectF64(24, 24, 88, 88);
         var graph = new OffsetFilter(default) { Region = region };
         var turn = Matrix3x2F64.CreateRotation(0.35, new PointF64(56, 56));
+        Assert.IsTrue(turn.TryInvert(out var invTurn));
 
-        var pixels = painter.Draw(r =>
+        void DrawContent(PictureRecorder r)
+        {
+            using (r.Space())
+            {
+                r.FillRect(new RectF64(32, 32, 80, 80), Color.FromSrgb(230, 235, 245));
+                using (r.Plane(mA)) r.FillRect(rect, Colors.Crimson);
+                using (r.Plane(mB)) r.FillRect(rect, Colors.RoyalBlue);
+            }
+        }
+
+        var filtered = painter.Draw(r =>
         {
             using (r.Layer(new LayerOptions { Filter = graph }, turn))
             {
-                using (r.Space())
-                {
-                    r.FillRect(new RectF64(32, 32, 80, 80), Color.FromSrgb(230, 235, 245));
-                    using (r.Plane(mA)) r.FillRect(rect, Colors.Crimson);
-                    using (r.Plane(mB)) r.FillRect(rect, Colors.RoyalBlue);
-                }
+                DrawContent(r);
             }
         }, new RenderOptions { Background = Colors.White });
         AssertNoMissedPlanes(painter);
 
+        var plainTurned = painter.Draw(r =>
+        {
+            using (r.Layer(new LayerOptions { IsCutOnce = true }, turn))
+            {
+                DrawContent(r);
+            }
+        }, new RenderOptions { Background = Colors.White });
+        AssertNoMissedPlanes(painter);
+
+        // Check every pixel at least 2 px inside the turned region against plainTurned (away from the 1-px cut seam).
+        var innerRegion = region.Inflate(-2.5);
+        var checkedPixels = 0;
         var redCount = 0;
         var blueCount = 0;
-        for (var i = 0; i < pixels.Length; i++)
+        for (var y = 0; y < height; y++)
         {
-            if (pixels[i].X > 0.6f && pixels[i].Y < 0.1f && pixels[i].Z < 0.2f) redCount++;
-            if (pixels[i].Z > 0.45f && pixels[i].X < 0.2f) blueCount++;
+            for (var x = 0; x < width; x++)
+            {
+                var local = invTurn.Transform(new PointF64(x + 0.5, y + 0.5));
+                if (!innerRegion.Contains(local))
+                {
+                    continue;
+                }
+                checkedPixels++;
+                var fPx = filtered[y * width + x];
+                var pPx = plainTurned[y * width + x];
+                if (fPx.X > 0.6f && fPx.Y < 0.1f && fPx.Z < 0.2f) redCount++;
+                if (fPx.Z > 0.45f && fPx.X < 0.2f) blueCount++;
+
+                // Compare where plainTurned is locally uniform in a 3x3 neighborhood (avoiding 1-px resampling shift on the turned cut edge).
+                var uniform = x > 0 && y > 0 && x + 1 < width && y + 1 < height;
+                for (var dy = -1; dy <= 1 && uniform; dy++)
+                {
+                    for (var dx = -1; dx <= 1 && uniform; dx++)
+                    {
+                        if (Vector4D.GetError(plainTurned[(y + dy) * width + (x + dx)], pPx) > 0.02)
+                        {
+                            uniform = false;
+                        }
+                    }
+                }
+                if (uniform)
+                {
+                    var err = Vector4D.GetError(pPx, fPx);
+                    Assert.IsLessThanOrEqualTo(0.02, err, $"{kind}: filtered region diverged from plain turned layer at ({x},{y}): plain={pPx}, filtered={fPx}");
+                }
+            }
         }
+        Assert.IsGreaterThan(2000, checkedPixels);
         Assert.IsGreaterThan(80, redCount, $"{kind}: Crimson card missing inside turned filtered region");
         Assert.IsGreaterThan(80, blueCount, $"{kind}: RoyalBlue card missing inside turned filtered region");
     }
@@ -1803,5 +2114,169 @@ public sealed class SpaceRenderingTests
 
         // Both renderers use exact integer cross-product sample classification, so pixel (12, 7) and all cut pixels agree within Half rounding.
         AssertPixelsNear(gpuPixels, cpuPixels, 1e-3f, "ExactEdgeCut Astra counterexample GPU vs CPU");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PlaneSkippedByPartialArea_WithBlurredLayerInside_ConsumesSameBudgetAsFullFrame(PainterKind kind)
+    {
+        // A perspective plane outside the redrawn Area contains a blurred layer.
+        // Its page + internal blur must consume the exact same LayerPixels budget whether drawn or skipped,
+        // so a blurred layer drawn later inside the redrawn Area gets the same omit/draw decision as in a full frame.
+        const int w = 256;
+        const int h = 128;
+        var p = Matrix4x4F64.CreatePerspective(300);
+
+        var rec = new PictureRecorder();
+        // Plane on the left half (x ~ 14..114, y ~ 14..114), outside rightArea (x = 128..256).
+        // Inside the plane is a blurred layer (~100x100 = 10,000+ pixels) in addition to the plane page (~128x128 = 16,384 px).
+        using (rec.Plane(Matrix4x4F64.CreateRotationY(0.35) * p * Matrix4x4F64.CreateTranslation(64, 64, 0)))
+        {
+            using (rec.Layer(new LayerOptions { Blur = 1.5 }))
+            {
+                rec.FillRect(new RectF64(-48, -48, 48, 48), Colors.Crimson);
+            }
+        }
+        // Blurred layer on the right half (x = 144..240, y = 16..112), inside rightArea (~11,664 pixels).
+        using (rec.Layer(new LayerOptions { Blur = 1.5 }))
+        {
+            rec.FillRect(new RectF64(144, 16, 240, 112), Colors.LimeGreen);
+        }
+        var pic = rec.Finish();
+
+        var rightArea = new Rect32(128, 0, w, h);
+        if (kind == PainterKind.Gpu)
+        {
+            // GPU: plane page (~16,384 px) + internal blur (2 LayerPages = ~131,072 px) = ~147,456 px.
+            // With budget = 175,000: full frame leaves ~27,544 < 131,072 (omits right blur);
+            // skipping internal blur accounting leaves ~158,616 >= 131,072 (wrongly draws right blur).
+            using var target = new GpuTarget(w, h, hasDepth: true);
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            renderer.MaxLayerPixels = 175_000;
+            var fullResult = default(RenderResult);
+            var full = target.Draw(cmd => fullResult = renderer.Render(cmd, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black }));
+            var partialResult = default(RenderResult);
+            var partial = target.Draw(cmd => partialResult = renderer.Render(cmd, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black, Area = rightArea }));
+
+            Assert.IsTrue((fullResult.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"Full frame should hit LayerPixels, got {fullResult}");
+            Assert.IsTrue((partialResult.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"Partial frame should also hit LayerPixels, got {partialResult}");
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = rightArea.Left; x < rightArea.Right; x++)
+                {
+                    Assert.AreEqual(full[y * w + x], partial[y * w + x], $"GPU partial area diverged at ({x},{y})");
+                }
+            }
+        }
+        else
+        {
+            // CPU: page (~16,384) + internal blur (~14,400) = ~30,784; right blur needs ~14,400 -> total ~45,184.
+            // With MaxBlurredPixels = 36,000:
+            //   Full frame: 36,000 - ~16,384 - ~14,400 = ~5,216 < 14,400 -> right blur OMITTED (LayerPixels).
+            //   Partial frame (buggy): 36,000 - ~16,384 = ~19,616 >= 14,400 -> right blur DRAWN (mismatch!).
+            var fullRect = new Rect32(0, 0, w, h);
+            var baseOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, fullRect, isEncoded: false, isClipped: true, ditheredBits: 8, default);
+            baseOpts.MaxBlurredPixels = 31_000;
+
+            var fullBytes = new byte[w * h * 4];
+            var partialBytes = new byte[w * h * 4];
+            var fullTarget = new BitmapSpan(fullBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            var partialTarget = new BitmapSpan(partialBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+
+            var fullRenderer = new CellRenderer(CellLimits.Default);
+            fullRenderer.Draw(pic.Content, baseOpts, fullRect, new(fullTarget, fullRect, false, null));
+            var partialRenderer = new CellRenderer(CellLimits.Default);
+            partialRenderer.Draw(pic.Content, baseOpts, rightArea, new(partialTarget, rightArea, false, null));
+
+            Assert.IsTrue((fullRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU full frame should hit LayerPixels, got {fullRenderer.Result}");
+            Assert.IsTrue((partialRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU partial frame should also hit LayerPixels, got {partialRenderer.Result}");
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = rightArea.Left; x < rightArea.Right; x++)
+                {
+                    var off = (y * w + x) * 4;
+                    Assert.AreEqual(fullBytes[off], partialBytes[off], $"CPU R diverged at ({x},{y})");
+                    Assert.AreEqual(fullBytes[off + 1], partialBytes[off + 1], $"CPU G diverged at ({x},{y})");
+                    Assert.AreEqual(fullBytes[off + 2], partialBytes[off + 2], $"CPU B diverged at ({x},{y})");
+                    Assert.AreEqual(fullBytes[off + 3], partialBytes[off + 3], $"CPU A diverged at ({x},{y})");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void FlatPlaneOverAllFourEdgesInSplitComponent_MatchesOrdinaryLayerBitForBit(PainterKind kind)
+    {
+        // Review §3.2: a flat child whose bounds extend past all four target edges (Left < 0, Top < 0, Right > w, Bottom > h)
+        // must align its constant-w page origin to a multiple of 16 (-16, not -1) so every cell matches an ordinary layer bit-for-bit.
+        const int width = 96, height = 96;
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Overflow Card", 14);
+        var textTransform = Matrix3x2F64.CreateTranslation(6, 48);
+        var overflowRect = new RectF64(-12, -10, width + 12, height + 10);
+        var cutter = Matrix4x4F64.CreateRotationY(0.85) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(74, 48, 0);
+
+        void DrawCard(PictureRecorder r)
+        {
+            r.FillRoundedRect(new RoundedRectF64(overflowRect, 14), Color.FromSrgb(232, 238, 248));
+            r.StrokeRoundedRect(new RoundedRectF64(new RectF64(-6, -4, width + 6, height + 4), 10), new Stroke(2.5), Colors.SteelBlue);
+            r.FillEllipse(new RectF64(-8, 12, 34, 54), Colors.SeaGreen.WithAlpha(0.75));
+            r.DrawGlyphs(run, Colors.Black, textTransform);
+        }
+
+        var alonePic = CreateRecorder(r =>
+        {
+            using (r.Layer(new LayerOptions { IsCutOnce = true }))
+            {
+                DrawCard(r);
+            }
+        }).Finish();
+
+        var cutPic = CreateRecorder(r =>
+        {
+            using (r.Space())
+            {
+                DrawCard(r);
+                using (r.Plane(cutter))
+                {
+                    r.FillRect(new RectF64(-18, -36, 18, 36), Colors.Crimson);
+                }
+            }
+        }).Finish();
+
+        var options = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
+        uint[] srgbAlone, srgbCut;
+        if (kind == PainterKind.Gpu)
+        {
+            using var srgbTarget = new GpuTarget(width, height, hasDepth: true, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+            using var gpu = new VulkanRenderer(GpuTarget.Device);
+            srgbAlone = srgbTarget.Draw<uint>(c => gpu.Render(c, srgbTarget.Framebuffer, alonePic, options));
+            srgbCut = srgbTarget.Draw<uint>(c => gpu.Render(c, srgbTarget.Framebuffer, cutPic, options));
+        }
+        else
+        {
+            var rawAlone = new byte[width * height * 4];
+            var rawCut = new byte[width * height * 4];
+            var cpu = new BitmapRenderer();
+            cpu.Render(new BitmapSpan(rawAlone, new(width, height), width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), alonePic, options);
+            cpu.Render(new BitmapSpan(rawCut, new(width, height), width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), cutPic, options);
+            srgbAlone = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawAlone).ToArray();
+            srgbCut = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawCut).ToArray();
+        }
+
+        // Every pixel on the left half (x = 0..48, all rows including y = 0 and y = height - 1) is > 4 px away from the cutter at x ~ 74.
+        var checkedPixels = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x <= 48; x++)
+            {
+                var idx = y * width + x;
+                Assert.AreEqual(srgbAlone[idx], srgbCut[idx], $"{kind} overflow flat plane mismatch at ({x},{y})");
+                checkedPixels++;
+            }
+        }
+        Assert.IsGreaterThan(4500, checkedPixels);
     }
 }

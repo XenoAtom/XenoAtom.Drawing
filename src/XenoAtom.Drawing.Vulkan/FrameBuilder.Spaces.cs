@@ -8,168 +8,9 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-/// <summary>One child plane state inside a <see cref="PreparedSpace"/>.</summary>
-internal struct PreparedSpaceChild
-{
-    public bool HasPieces;
-    public bool IsConstantW;
-    public bool IsInSplitGroup;
-    public bool WasNeeded;
-    public int GroupIndex;
-    public Matrix3x2F64 Flat2D;
-    public Rect32 PageBox;
-    public PlanePagePlan Plan;
-    public PlaneTexturePage? Page;
-    public RenderResult Result;
-    public long ChargedPixels;
-    public RectF64 PolyBounds;
-    public int Clip;
-    public PictureEffects Effects;
-}
-
-/// <summary>One connected component inside a <see cref="PreparedSpace"/> (pieces are contiguous in back-to-front order).</summary>
-internal readonly record struct PreparedSpaceGroup(
-    int FirstPiece,
-    int PieceCount,
-    bool IsSplitGroup,
-    Rect32 ComponentPixels,
-    PictureEffects Effects,
-    bool IsOmittedByBudget);
-
-/// <summary>A 3D space prepared once per frame by <see cref="VulkanRenderer"/> (pieces, vertices, groups, and rasterized child pages).</summary>
-internal readonly record struct PreparedSpace(
-    int FirstChild,
-    int ChildCount,
-    int FirstGroup,
-    int GroupCount,
-    bool WasSplitLimited,
-    RectF64 FullTarget,
-    RectF64 Visible,
-    long ChargedPixels,
-    bool IsSkippedByArea);
-
-internal sealed partial class PreparedPlaneTable
-{
-    private UnsafeList<PreparedSpace> _spaces = new();
-    private UnsafeList<PreparedPlaneEntry> _spaceEntries = new();
-    private UnsafeDictionary<PreparedPlaneKey, int> _exactSpaces = new();
-    private UnsafeDictionary<PreparedPlaneBucketKey, int> _spacesByBucket = new();
-
-    /// <summary>Flat storage for all child plane states of prepared spaces in this frame.</summary>
-    public UnsafeList<PreparedSpaceChild> SpaceChildren = new();
-
-    /// <summary>Flat storage for all connected-component descriptors of prepared spaces in this frame.</summary>
-    public UnsafeList<PreparedSpaceGroup> SpaceGroups = new();
-
-    /// <summary>Flat storage for all BSP-ordered polygon pieces of prepared spaces in this frame.</summary>
-    public UnsafeList<PlanePiece> SpacePieces = new();
-
-    /// <summary>Flat storage for all piece vertices of prepared spaces in this frame (in root target coordinates).</summary>
-    public UnsafeList<PlaneVertex> SpaceVertices = new();
-
-    private void ClearSpaces()
-    {
-        _spaces.Clear();
-        _spaceEntries.Clear();
-        _exactSpaces.Clear();
-        _spacesByBucket.Clear();
-        SpaceChildren.Clear();
-        SpaceGroups.Clear();
-        SpacePieces.Clear();
-        SpaceVertices.Clear();
-    }
-
-    public bool TryFindExactSpace(int targetId, PictureLayers? layers, int spaceIndex, in Matrix3x2F64 frameMatrix, out int index, out PreparedSpace prepared)
-    {
-        if (_exactSpaces.TryGetValue(new PreparedPlaneKey(targetId, layers, spaceIndex, frameMatrix), out index))
-        {
-            prepared = _spaces[index];
-            return true;
-        }
-        prepared = default;
-        return false;
-    }
-
-    public void UpdateSpace(int index, in PreparedSpace prepared) => _spaces[index] = prepared;
-
-    public void AddSpace(int targetId, PictureLayers? layers, int spaceIndex, in Matrix3x2F64 frameMatrix, in PreparedSpace prepared)
-    {
-        var exactKey = new PreparedPlaneKey(targetId, layers, spaceIndex, frameMatrix);
-        if (_exactSpaces.TryGetValue(exactKey, out var existingIndex))
-        {
-            _spaces[existingIndex] = prepared;
-            return;
-        }
-
-        var index = _spaces.Count;
-        _spaces.Add(prepared);
-        var bucketKey = new PreparedPlaneBucketKey(targetId, layers, spaceIndex, ToCell(frameMatrix.M31), ToCell(frameMatrix.M32));
-        var next = _spacesByBucket.TryGetValue(bucketKey, out var head) ? head : -1;
-        _spaceEntries.Add(new PreparedPlaneEntry(frameMatrix, next));
-        _spacesByBucket[bucketKey] = index;
-        _exactSpaces[exactKey] = index;
-    }
-
-    public bool TryFindSpace(int targetId, PictureLayers? layers, int spaceIndex, in Matrix3x2F64 frameMatrix, out PreparedSpace prepared)
-    {
-        if (_exactSpaces.TryGetValue(new PreparedPlaneKey(targetId, layers, spaceIndex, frameMatrix), out var exactIndex))
-        {
-            prepared = _spaces[exactIndex];
-            return true;
-        }
-
-        var minCellX = ToCell(frameMatrix.M31 - MaxMoveTolerance);
-        var maxCellX = ToCell(frameMatrix.M31 + MaxMoveTolerance);
-        var minCellY = ToCell(frameMatrix.M32 - MaxMoveTolerance);
-        var maxCellY = ToCell(frameMatrix.M32 + MaxMoveTolerance);
-        var bestIndex = -1;
-        var bestDistance = double.PositiveInfinity;
-
-        for (var cy = minCellY; cy <= maxCellY; cy++)
-        {
-            for (var cx = minCellX; cx <= maxCellX; cx++)
-            {
-                if (!_spacesByBucket.TryGetValue(new PreparedPlaneBucketKey(targetId, layers, spaceIndex, cx, cy), out var index))
-                {
-                    continue;
-                }
-                while (index >= 0)
-                {
-                    ref readonly var entry = ref _spaceEntries.UnsafeGetRefAt(index);
-                    if (NearLinear(entry.Matrix.M11, frameMatrix.M11) && NearLinear(entry.Matrix.M12, frameMatrix.M12)
-                        && NearLinear(entry.Matrix.M21, frameMatrix.M21) && NearLinear(entry.Matrix.M22, frameMatrix.M22))
-                    {
-                        var dx = Math.Abs(entry.Matrix.M31 - frameMatrix.M31);
-                        var dy = Math.Abs(entry.Matrix.M32 - frameMatrix.M32);
-                        if (dx <= MaxMoveTolerance && dy <= MaxMoveTolerance)
-                        {
-                            var dist = dx + dy;
-                            if (dist < bestDistance)
-                            {
-                                bestDistance = dist;
-                                bestIndex = index;
-                            }
-                        }
-                    }
-                    index = entry.Next;
-                }
-            }
-        }
-
-        if (bestIndex >= 0)
-        {
-            prepared = _spaces[bestIndex];
-            return true;
-        }
-
-        prepared = default;
-        return false;
-    }
-}
-
-// 3D spaces with depth sorting and cuts. PlaneSpace.Build ran once during VulkanRenderer.PreparePlanes; FrameBuilder consumes
-// the cached groups/pieces/vertices, drawing unsplit components identically to Step (1) and wrapping split components in a
-// seamless plane LayerPage with exact canonical edges.
+// 3D spaces with depth sorting and cuts. SpacePlans built each space once during VulkanRenderer.PreparePlanes;
+// FrameBuilder consumes the cached groups/pieces/vertices, drawing unsplit components identically to Step (1)
+// and wrapping split components in a seamless plane LayerPage with exact canonical edges.
 internal sealed partial class FrameBuilder
 {
     private UnsafeList<PointF64> _spacePieceVerts = new(16);
@@ -201,7 +42,7 @@ internal sealed partial class FrameBuilder
         var passMatrix = GetMatrixInTarget(transform);
         var lookupMatrix = _hasPlaneToTarget ? passMatrix * _planeToTarget : passMatrix;
 
-        if (!PreparedPlanes.TryFindSpace(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
+        if (!PreparedPlanes.Spaces.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
             if (PreparedPlanes.OmittedBy == RenderLimitKinds.None)
             {
@@ -215,31 +56,31 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        if (prepared.WasSplitLimited)
+        var plan = prepared.Plan;
+        if (plan.WasSplitLimited)
         {
             _reducedBy |= RenderLimitKinds.Planes;
         }
 
         // Propagate limits reported while rasterizing this space's child pages.
-        for (var i = 0; i < prepared.ChildCount; i++)
+        for (var i = 0; i < plan.ChildCount; i++)
         {
-            ref readonly var childResult = ref PreparedPlanes.SpaceChildren.UnsafeGetRefAt(prepared.FirstChild + i).Result;
+            ref readonly var childResult = ref PreparedPlanes.SpaceChildData.UnsafeGetRefAt(plan.FirstChild + i).Result;
             AddLimit(childResult.OmittedBy);
             _reducedBy |= childResult.ReducedBy;
         }
 
-        if (prepared.GroupCount == 0)
+        if (plan.GroupCount == 0)
         {
             return;
         }
 
-        var hasInvPlaneToTarget = false;
         var invPlaneToTarget = Matrix3x2F64.Identity;
         if (_hasPlaneToTarget && !_planeToTarget.TryInvert(out invPlaneToTarget))
         {
             return;
         }
-        hasInvPlaneToTarget = _hasPlaneToTarget;
+        var hasInvPlaneToTarget = _hasPlaneToTarget;
 
         // Text inside a space always uses grayscale antialiasing so it does not change look while cards turn.
         var outerTextLook = _textLook;
@@ -260,16 +101,17 @@ internal sealed partial class FrameBuilder
         }
         _spaceDepth++;
 
-        for (var g = 0; g < prepared.GroupCount; g++)
+        for (var g = 0; g < plan.GroupCount; g++)
         {
-            var group = PreparedPlanes.SpaceGroups[prepared.FirstGroup + g];
+            var groupIndex = plan.FirstGroup + g;
+            var group = PreparedPlanes.SpacePlans.Groups[groupIndex];
             if (!group.IsSplitGroup)
             {
-                AddUnsplitSpaceGroup(content, space, spaceContent, children, prepared, group, transform, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, firstSpaceClip, clip);
+                AddUnsplitSpaceGroup(content, space, spaceContent, children, plan, group, transform, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, firstSpaceClip, clip);
             }
             else
             {
-                AddSplitSpaceGroup(spaceContent, children, prepared, group, transform, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, clip);
+                AddSplitSpaceGroup(spaceContent, children, plan, group, PreparedPlanes.SpaceGroupOmittedByBudget[groupIndex], transform, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, clip);
             }
         }
 
@@ -287,8 +129,8 @@ internal sealed partial class FrameBuilder
         in PictureSpace space,
         in PictureContent spaceContent,
         ReadOnlySpan<PictureSpaceChild> children,
-        in PreparedSpace prepared,
-        in PreparedSpaceGroup group,
+        in SpacePlan plan,
+        in SpaceGroupPlan group,
         in Matrix3x2F64 transform,
         in Matrix3x2F64 passMatrix,
         bool hasInvPlaneToTarget,
@@ -296,10 +138,12 @@ internal sealed partial class FrameBuilder
         int firstSpaceClip,
         int outerClip)
     {
+        var plans = PreparedPlanes!.SpacePlans;
         for (var p = 0; p < group.PieceCount; p++)
         {
-            var piece = PreparedPlanes!.SpacePieces[group.FirstPiece + p];
-            var childState = PreparedPlanes.SpaceChildren[prepared.FirstChild + piece.PlaneId];
+            var piece = plans.Pieces[group.FirstPiece + p];
+            var childIndex = plan.FirstChild + piece.PlaneId;
+            var childState = plans.Children[childIndex];
             ref readonly var childDesc = ref children[piece.PlaneId];
 
             if (childState.IsConstantW)
@@ -334,7 +178,7 @@ internal sealed partial class FrameBuilder
                     var runContent = content.GetSpaceChildContent(space, childDesc);
                     if ((childDesc.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
                     {
-                        AddSpaceRunCommands(runContent, transform, firstSpaceClip, outerClip);
+                        AddCommands(runContent, transform, firstSpaceClip, outerClip);
                     }
                     else
                     {
@@ -345,7 +189,8 @@ internal sealed partial class FrameBuilder
             }
             else
             {
-                if (childState.Page is null)
+                var page = PreparedPlanes.SpaceChildData[childIndex].Page;
+                if (page is null)
                 {
                     continue;
                 }
@@ -354,60 +199,7 @@ internal sealed partial class FrameBuilder
                 {
                     continue;
                 }
-                EmitSpacePlanePiece(spaceContent, children, piece, childState, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: false);
-            }
-        }
-    }
-
-    // Draws the commands of an unsplit implicit flat run directly using the space's already-loaded clip table.
-    private void AddSpaceRunCommands(in PictureContent runContent, in Matrix3x2F64 matrix, int firstSpaceClip, int outerClip)
-    {
-        var checksImages = runContent.HasLiveImages || _images.HasFailedImages;
-        var isPartial = _area.Count - _firstOfArea > 1 || _area[_firstOfArea] != new Rect32(Point32.Zero, _view);
-        foreach (ref readonly var cmd in runContent.Commands)
-        {
-            if (_commandsLeft == 0)
-            {
-                AddLimit(RenderLimitKinds.Shapes);
-                break;
-            }
-            _commandsLeft--;
-            var clip = GetClip(cmd.Clip, firstSpaceClip, outerClip);
-            if (_clips[clip].Drawn.IsEmpty)
-            {
-                continue;
-            }
-            if (isPartial && !TouchesArea(runContent, cmd, matrix, clip))
-            {
-                continue;
-            }
-            if (!TryReserveInnerDraw(clip))
-            {
-                AddLimit(RenderLimitKinds.Shapes);
-                break;
-            }
-            if (Shapes.Count >= _maxShapes || Math.Max(Instances.Count, Solids.Count) > _maxInstances - MaxInstancesPerFormula)
-            {
-                AddLimit(RenderLimitKinds.Shapes);
-                break;
-            }
-            if (checksImages && cmd.HasSource && TryAddSlot(runContent, cmd, matrix, clip))
-            {
-                continue;
-            }
-
-            var transform = cmd.Transform == 0 ? matrix : runContent.GetTransform(cmd.Transform) * matrix;
-            if (cmd.Kind < PictureCommandKind.Path)
-            {
-                AddShape(runContent, cmd, transform, clip);
-            }
-            else if (cmd.Kind == PictureCommandKind.Path)
-            {
-                AddPath(runContent, cmd, transform, clip);
-            }
-            else
-            {
-                AddObject(runContent, cmd, transform, clip);
+                EmitSpacePlanePiece(spaceContent, children, piece, childState, page, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: false);
             }
         }
     }
@@ -415,15 +207,16 @@ internal sealed partial class FrameBuilder
     private void AddSplitSpaceGroup(
         in PictureContent spaceContent,
         ReadOnlySpan<PictureSpaceChild> children,
-        in PreparedSpace prepared,
-        in PreparedSpaceGroup group,
+        in SpacePlan plan,
+        in SpaceGroupPlan group,
+        bool isOmittedByBudget,
         in Matrix3x2F64 transform,
         in Matrix3x2F64 passMatrix,
         bool hasInvPlaneToTarget,
         in Matrix3x2F64 invPlaneToTarget,
         int outerClip)
     {
-        if (group.IsOmittedByBudget)
+        if (isOmittedByBudget)
         {
             AddLimit(RenderLimitKinds.LayerPixels);
             return;
@@ -454,12 +247,12 @@ internal sealed partial class FrameBuilder
         Paints.Target &= ~GpuPaintTarget.Dithered;
         (_cut, _way, _wayOfPaints) = (_clips[clipOfGroup].Drawn, _way + way, GetWayOfPaints(_way + way, _clips[clipOfGroup].Rect));
 
-        // Load space clips shifted into the group's LayerPage only if at least one piece in this group uses a clip.
+        var plans = PreparedPlanes!.SpacePlans;
         var groupHasClips = false;
         for (var p = 0; p < group.PieceCount; p++)
         {
-            var piece = PreparedPlanes!.SpacePieces[group.FirstPiece + p];
-            if (PreparedPlanes.SpaceChildren[prepared.FirstChild + piece.PlaneId].Clip != 0)
+            var piece = plans.Pieces[group.FirstPiece + p];
+            if (plans.Children[plan.FirstChild + piece.PlaneId].Clip != 0)
             {
                 groupHasClips = true;
                 break;
@@ -484,18 +277,20 @@ internal sealed partial class FrameBuilder
 
         for (var p = 0; p < group.PieceCount; p++)
         {
-            var piece = PreparedPlanes!.SpacePieces[group.FirstPiece + p];
-            var childState = PreparedPlanes.SpaceChildren[prepared.FirstChild + piece.PlaneId];
-            if (childState.Page is null)
+            var piece = plans.Pieces[group.FirstPiece + p];
+            var childIndex = plan.FirstChild + piece.PlaneId;
+            var childPage = PreparedPlanes.SpaceChildData[childIndex].Page;
+            if (childPage is null)
             {
                 continue;
             }
+            var childState = plans.Children[childIndex];
             var pieceClip = childState.Clip == 0 ? clipOfGroup : groupFirstClip >= 0 ? GetClip(childState.Clip, groupFirstClip, clipOfGroup) : -1;
             if (pieceClip < 0 || _clips[pieceClip].Drawn.IsEmpty)
             {
                 continue;
             }
-            EmitSpacePlanePiece(spaceContent, children, piece, childState, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: true);
+            EmitSpacePlanePiece(spaceContent, children, piece, childState, childPage, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: true);
         }
 
         if (groupFirstClip >= 0)
@@ -532,7 +327,8 @@ internal sealed partial class FrameBuilder
         in PictureContent spaceContent,
         ReadOnlySpan<PictureSpaceChild> children,
         in PlanePiece piece,
-        in PreparedSpaceChild childState,
+        in SpaceChildPlan childState,
+        PlaneTexturePage page,
         in Matrix3x2F64 passMatrix,
         bool hasInvPlaneToTarget,
         in Matrix3x2F64 invPlaneToTarget,
@@ -545,7 +341,7 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        var srcVerts = PreparedPlanes!.SpaceVertices.AsSpan().Slice(piece.VertexStart, piece.VertexCount);
+        var srcVerts = PreparedPlanes!.SpacePlans.Vertices.AsSpan().Slice(piece.VertexStart, piece.VertexCount);
         _spacePieceVerts.Clear();
         var minX = double.PositiveInfinity;
         var minY = double.PositiveInfinity;
@@ -579,13 +375,9 @@ internal sealed partial class FrameBuilder
         }
 
         PlaneHomography homography;
-        int maxLevel;
-        Size32 pageSize;
         if (childState.IsConstantW)
         {
             homography = CreateConstantWHomography(childState.PageBox, childState.Plan, hasInvPlaneToTarget);
-            maxLevel = childState.Plan.MaxLevel;
-            pageSize = new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight);
         }
         else
         {
@@ -601,68 +393,9 @@ internal sealed partial class FrameBuilder
             {
                 return;
             }
-            maxLevel = childState.Plan.MaxLevel;
-            pageSize = new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight);
         }
 
-        // Outside of a plane seamless pass, interrupt any enclosing normal seamless layer.
-        if (!isInPlaneSeamless && _isSeamless && !Layers.TryInterrupt(Layers.Level, Draws.Count))
-        {
-            AddLimit(RenderLimitKinds.Blending);
-            return;
-        }
-
-        var paintIndex = Paints.Add(GpuPlanePaint.Create(homography, maxLevel, pageSize, Paints.Target));
-        if (Paints.IsFull)
-        {
-            _commandsLeft = 0;
-        }
-
-        var firstDraw = Draws.Count;
-        var path = PlaneMath.AddPolygonPath(ref _planePaths, _spacePieceVerts.AsSpan(), polyBounds);
-        var placement = new TilePlacement(polyBounds, null, Matrix3x2F64.Identity, _clips[pieceClip].Pixels);
-        if (placement.Visible.IsEmpty)
-        {
-            if (!isInPlaneSeamless && _isSeamless)
-            {
-                Layers.ContinueSeamless(Draws.Count);
-            }
-            return;
-        }
-
-        var tilesIndex = _cache.GetTilesOfCopy(path, FillRule.NonZero, null, placement);
-        ref readonly var cached = ref _cache[tilesIndex];
-        var isReady = cached.Job < 0;
-        var place = new Size32(placement.X, placement.Y);
-        var draw = AddDraw(new(paintIndex, _way.Width, _way.Height, -1f), isReady ? cached.Origin + place : default, pieceClip);
-        Images.Add(draw, childState.Page!, paintIndex, 1);
-
-        var waiting = new WaitingTiles { Index = tilesIndex, Place = place, IsOpaque = false, Clip = pieceClip, Draw = draw, InstanceCount = Instances.Count };
-        if (isReady)
-        {
-            AddTiles(waiting);
-        }
-        else
-        {
-            _waiting.Add(waiting);
-        }
-
-        // Always record BlendWay.Plane: in a seamless plane pass this is unused when lists fit, and automatically
-        // drives back-to-front ordinary-edge rendering if seamless lists overflow maxBufferSize (RenderLimitKinds.SeamlessLayers).
-        Layers.AddUse(new BlendUse
-        {
-            Mode = BlendMode.SourceOver,
-            Way = BlendWay.Plane,
-            FirstDraw = firstDraw,
-            EndDraw = Draws.Count,
-            Pixels = Rect32.Intersect(polyPixels, _cut),
-            Group = Layers.AddGroup(),
-        });
-
-        if (!isInPlaneSeamless && _isSeamless)
-        {
-            Layers.ContinueSeamless(Draws.Count);
-        }
+        EmitPlanePolygon(_spacePieceVerts.AsSpan(), polyBounds, polyPixels, homography, page, new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight), childState.Plan.MaxLevel, pieceClip, isInPlaneSeamless);
     }
 
     // Builds the exact homography for a constant-w plane's target-pixel page (1:1 identity in normal passes,
@@ -680,7 +413,6 @@ internal sealed partial class FrameBuilder
                 OriginX: pageBox.Left, OriginY: pageBox.Top);
         }
 
-        // Map pass coords (x, y) -> root coords via _planeToTarget -> page coords (x_root - pageBox.Left) * scaleX.
         var toPage = _planeToTarget
             * Matrix3x2F64.CreateTranslation(-pageBox.Left, -pageBox.Top)
             * Matrix3x2F64.CreateScale(scaleX, scaleY);

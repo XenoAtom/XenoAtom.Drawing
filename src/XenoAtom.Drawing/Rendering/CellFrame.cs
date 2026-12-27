@@ -452,6 +452,14 @@ internal sealed partial class CellFrame
         }
         var previousMatrix = _clipMatrix;
         _clipMatrix = matrix;
+        AddCommands(content, matrix, firstClip, outerClip);
+        _clipMatrix = previousMatrix;
+        _clipIndices.UnsafeSetCount(firstClip);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddCommands(in PictureContent content, in Matrix3x2F64 matrix, int firstClip, int outerClip)
+    {
         var canHaveSlots = content.HasLiveImages;
         foreach (ref readonly var command in content.Commands)
         {
@@ -526,8 +534,6 @@ internal sealed partial class CellFrame
                 AddShadow(content, command, transform, clip);
             }
         }
-        _clipMatrix = previousMatrix;
-        _clipIndices.UnsafeSetCount(firstClip);
     }
 
     // The clips use the matrix of the picture, before the move of an individual shape.

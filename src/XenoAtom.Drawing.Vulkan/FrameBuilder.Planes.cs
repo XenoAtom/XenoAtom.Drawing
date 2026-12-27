@@ -17,13 +17,13 @@ internal readonly record struct PreparedPlane(
     long ChargedPixels,
     bool IsSkippedByArea);
 
-internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLayers, int planeIndex, in Matrix3x2F64 matrix) : IEquatable<PreparedPlaneKey>
+internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLayers, int index, in Matrix3x2F64 matrix) : IEquatable<PreparedPlaneKey>
 {
     private const double MoveQuantization = 1 << 20;
 
     public readonly int TargetId = targetId;
     public readonly PictureLayers? OwnerLayers = ownerLayers;
-    public readonly int PlaneIndex = planeIndex;
+    public readonly int Index = index;
     public readonly double M11 = Canonical(matrix.M11);
     public readonly double M12 = Canonical(matrix.M12);
     public readonly double M21 = Canonical(matrix.M21);
@@ -45,7 +45,7 @@ internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLaye
     public bool Equals(PreparedPlaneKey other)
         => TargetId == other.TargetId
         && ReferenceEquals(OwnerLayers, other.OwnerLayers)
-        && PlaneIndex == other.PlaneIndex
+        && Index == other.Index
         && M11.Equals(other.M11) && M12.Equals(other.M12)
         && M21.Equals(other.M21) && M22.Equals(other.M22)
         && M31.Equals(other.M31) && M32.Equals(other.M32);
@@ -57,7 +57,7 @@ internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLaye
         var hash = new HashCode();
         hash.Add(TargetId);
         hash.Add(RuntimeHelpers.GetHashCode(OwnerLayers));
-        hash.Add(PlaneIndex);
+        hash.Add(Index);
         hash.Add(M11);
         hash.Add(M12);
         hash.Add(M21);
@@ -68,51 +68,45 @@ internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLaye
     }
 }
 
-internal readonly struct PreparedPlaneBucketKey(int targetId, PictureLayers? ownerLayers, int planeIndex, long cellX, long cellY) : IEquatable<PreparedPlaneBucketKey>
+internal readonly struct PreparedPlaneBucketKey(int targetId, PictureLayers? ownerLayers, int index, long cellX, long cellY) : IEquatable<PreparedPlaneBucketKey>
 {
     public readonly int TargetId = targetId;
     public readonly PictureLayers? OwnerLayers = ownerLayers;
-    public readonly int PlaneIndex = planeIndex;
+    public readonly int Index = index;
     public readonly long CellX = cellX;
     public readonly long CellY = cellY;
 
     public bool Equals(PreparedPlaneBucketKey other)
         => TargetId == other.TargetId
         && ReferenceEquals(OwnerLayers, other.OwnerLayers)
-        && PlaneIndex == other.PlaneIndex
+        && Index == other.Index
         && CellX == other.CellX
         && CellY == other.CellY;
 
     public override bool Equals(object? obj) => obj is PreparedPlaneBucketKey other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(TargetId, RuntimeHelpers.GetHashCode(OwnerLayers), PlaneIndex, CellX, CellY);
+    public override int GetHashCode() => HashCode.Combine(TargetId, RuntimeHelpers.GetHashCode(OwnerLayers), Index, CellX, CellY);
 }
 
 internal readonly record struct PreparedPlaneEntry(Matrix3x2F64 Matrix, int Next);
 
 /// <summary>
-/// Lookup table of plane pages prepared for the current frame, indexed by <see cref="PreparedPlaneKey"/> with a 1-pixel spatial bucket
-/// for tiny floating-point drift inside halved or turned filter passes. Never falls back to a different plane draw or target.
+/// Generic lookup table of prepared planes or spaces for the current frame, indexed by <see cref="PreparedPlaneKey"/>
+/// with a 1-pixel spatial bucket for tiny floating-point drift inside halved or turned filter passes.
 /// </summary>
-internal sealed partial class PreparedPlaneTable
+internal sealed class PreparedTable<T>
 {
     // Tolerances when reconstructing the pre-filter matrix via _planeToTarget inside halved/turned filter passes.
     private const double MaxMoveTolerance = 1e-3;
     private const double MaxLinearTolerance = 1e-5;
     private const double MaxBucketCoord = 1L << 50;
 
-    private UnsafeList<PreparedPlane> _items = new();
+    private UnsafeList<T> _items = new();
     private UnsafeList<PreparedPlaneEntry> _entries = new();
     private UnsafeDictionary<PreparedPlaneKey, int> _exact = new();
     private UnsafeDictionary<PreparedPlaneBucketKey, int> _byBucket = new();
 
-    /// <summary>Limits encountered during plane preparation (depth, stack, or visit budget).</summary>
-    public RenderLimitKinds OmittedBy;
-
-    /// <summary>How many visible planes failed exact lookup in <see cref="FrameBuilder"/> (must stay 0; nonzero indicates a bug).</summary>
-    public int MissedPlanes;
-
-    public int Count => _items.Count + _spaces.Count;
+    public int Count => _items.Count;
 
     public void Clear()
     {
@@ -120,32 +114,24 @@ internal sealed partial class PreparedPlaneTable
         _entries.Clear();
         _exact.Clear();
         _byBucket.Clear();
-        ClearSpaces();
-        OmittedBy = RenderLimitKinds.None;
-        MissedPlanes = 0;
     }
 
-    public bool TryFindExact(int targetId, PictureLayers? layers, int planeIndex, in Matrix3x2F64 frameMatrix, out int index, out PreparedPlane prepared)
+    public bool TryFindExact(int targetId, PictureLayers? layers, int itemIndex, in Matrix3x2F64 frameMatrix, out int index, out T prepared)
     {
-        if (_exact.TryGetValue(new PreparedPlaneKey(targetId, layers, planeIndex, frameMatrix), out index))
+        if (_exact.TryGetValue(new PreparedPlaneKey(targetId, layers, itemIndex, frameMatrix), out index))
         {
             prepared = _items[index];
             return true;
         }
-        prepared = default;
+        prepared = default!;
         return false;
     }
 
-    public void Update(int index, in PreparedPlane prepared) => _items[index] = prepared;
+    public void Update(int index, in T prepared) => _items[index] = prepared;
 
-    public void Add(
-        int targetId,
-        PictureLayers? layers,
-        int planeIndex,
-        in Matrix3x2F64 frameMatrix,
-        in PreparedPlane prepared)
+    public void Add(int targetId, PictureLayers? layers, int itemIndex, in Matrix3x2F64 frameMatrix, in T prepared)
     {
-        var exactKey = new PreparedPlaneKey(targetId, layers, planeIndex, frameMatrix);
+        var exactKey = new PreparedPlaneKey(targetId, layers, itemIndex, frameMatrix);
         if (_exact.TryGetValue(exactKey, out var existingIndex))
         {
             _items[existingIndex] = prepared;
@@ -154,16 +140,16 @@ internal sealed partial class PreparedPlaneTable
 
         var index = _items.Count;
         _items.Add(prepared);
-        var bucketKey = new PreparedPlaneBucketKey(targetId, layers, planeIndex, ToCell(frameMatrix.M31), ToCell(frameMatrix.M32));
+        var bucketKey = new PreparedPlaneBucketKey(targetId, layers, itemIndex, ToCell(frameMatrix.M31), ToCell(frameMatrix.M32));
         var next = _byBucket.TryGetValue(bucketKey, out var head) ? head : -1;
         _entries.Add(new PreparedPlaneEntry(frameMatrix, next));
         _byBucket[bucketKey] = index;
         _exact[exactKey] = index;
     }
 
-    public bool TryFind(int targetId, PictureLayers? layers, int planeIndex, in Matrix3x2F64 frameMatrix, out PreparedPlane prepared)
+    public bool TryFind(int targetId, PictureLayers? layers, int itemIndex, in Matrix3x2F64 frameMatrix, out T prepared)
     {
-        if (_exact.TryGetValue(new PreparedPlaneKey(targetId, layers, planeIndex, frameMatrix), out var exactIndex))
+        if (_exact.TryGetValue(new PreparedPlaneKey(targetId, layers, itemIndex, frameMatrix), out var exactIndex))
         {
             prepared = _items[exactIndex];
             return true;
@@ -182,7 +168,7 @@ internal sealed partial class PreparedPlaneTable
         {
             for (var cx = minCellX; cx <= maxCellX; cx++)
             {
-                if (!_byBucket.TryGetValue(new PreparedPlaneBucketKey(targetId, layers, planeIndex, cx, cy), out var index))
+                if (!_byBucket.TryGetValue(new PreparedPlaneBucketKey(targetId, layers, itemIndex, cx, cy), out var index))
                 {
                     continue;
                 }
@@ -215,7 +201,7 @@ internal sealed partial class PreparedPlaneTable
             return true;
         }
 
-        prepared = default;
+        prepared = default!;
         return false;
     }
 
@@ -224,6 +210,58 @@ internal sealed partial class PreparedPlaneTable
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static bool NearLinear(double a, double b) => Math.Abs(a - b) <= MaxLinearTolerance * (1.0 + Math.Max(Math.Abs(a), Math.Abs(b)));
+}
+
+/// <summary>GPU-only per-child page state parallel to <see cref="SpacePlans.Children"/>.</summary>
+internal struct PreparedSpaceChildData
+{
+    public PlaneTexturePage? Page;
+    public RenderResult Result;
+    public long ChargedPixels;
+    public bool WasNeeded;
+}
+
+/// <summary>A 3D space prepared once per frame by <see cref="VulkanRenderer"/>, referencing a <see cref="SpacePlan"/>.</summary>
+internal readonly record struct PreparedSpace(
+    SpacePlan Plan,
+    RectF64 FullTarget,
+    RectF64 Visible,
+    long ChargedPixels,
+    bool IsSkippedByArea);
+
+/// <summary>
+/// Per-frame prepared plane pages and 3D spaces shared between <see cref="VulkanRenderer"/> and <see cref="FrameBuilder"/>.
+/// </summary>
+internal sealed class PreparedPlaneTable
+{
+    public readonly PreparedTable<PreparedPlane> Planes = new();
+    public readonly PreparedTable<PreparedSpace> Spaces = new();
+    public readonly SpacePlans SpacePlans = new();
+
+    /// <summary>GPU page state indexed identically to <see cref="SpacePlans.Children"/>.</summary>
+    public UnsafeList<PreparedSpaceChildData> SpaceChildData = new();
+
+    /// <summary>Per-group budget omission flag indexed identically to <see cref="SpacePlans.Groups"/>.</summary>
+    public UnsafeList<bool> SpaceGroupOmittedByBudget = new();
+
+    /// <summary>Limits encountered during plane preparation (depth, stack, or visit budget).</summary>
+    public RenderLimitKinds OmittedBy;
+
+    /// <summary>How many visible planes failed exact lookup in <see cref="FrameBuilder"/> (must stay 0; nonzero indicates a bug).</summary>
+    public int MissedPlanes;
+
+    public int Count => Planes.Count + Spaces.Count;
+
+    public void Clear()
+    {
+        Planes.Clear();
+        Spaces.Clear();
+        SpacePlans.Clear();
+        SpaceChildData.Clear();
+        SpaceGroupOmittedByBudget.Clear();
+        OmittedBy = RenderLimitKinds.None;
+        MissedPlanes = 0;
+    }
 }
 
 // Planes with perspective. Each plane's page was rasterized before the pass; FrameBuilder tiles its clipped convex polygon
@@ -291,7 +329,7 @@ internal sealed partial class FrameBuilder
         var passMatrix = GetMatrixInTarget(transform);
         var lookupMatrix = _hasPlaneToTarget ? passMatrix * _planeToTarget : passMatrix;
 
-        if (!PreparedPlanes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
+        if (!PreparedPlanes.Planes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
             // Only treat a missing lookup as a fault if the plane is actually visible and not omitted by preparation limits.
             if (PreparedPlanes.OmittedBy == RenderLimitKinds.None
@@ -327,6 +365,11 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
+        var polyPixels = Rect32.Intersect(polyBounds.RoundOut(), _clips[clip].Pixels);
+        if (polyPixels.IsEmpty)
+        {
+            return;
+        }
 
         // Compute the rebased 3x3 inverse homography in pass coordinates without _way (Plane.glsl subtracts _way from gl_FragCoord.xy).
         var combinedTarget = plane.Transform * (Matrix4x4F64)passMatrix;
@@ -339,31 +382,40 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        var polyPixels = Rect32.Intersect(polyBounds.RoundOut(), _clips[clip].Pixels);
-        if (polyPixels.IsEmpty)
-        {
-            return;
-        }
+        EmitPlanePolygon(targetVerts[..vertCount], polyBounds, polyPixels, homography, prepared.Page, new Size32(pagePlan.PageWidth, pagePlan.PageHeight), pagePlan.MaxLevel, clip, isInPlaneSeamless: false);
+    }
 
-        // If inside a seamless layer, interrupt the seamless pass around the plane draw.
-        if (_isSeamless && !Layers.TryInterrupt(Layers.Level, Draws.Count))
+    // Shared polygon emission for standalone Plane() and Space() pieces: handles seamless interruption,
+    // GpuPlanePaint, tile creation, image binding, and BlendWay.Plane (including SeamlessLayers overflow fallback).
+    private void EmitPlanePolygon(
+        ReadOnlySpan<PointF64> vertices,
+        RectF64 polyBounds,
+        Rect32 polyPixels,
+        in PlaneHomography homography,
+        PlaneTexturePage page,
+        Size32 pageSize,
+        int maxLevel,
+        int clip,
+        bool isInPlaneSeamless)
+    {
+        if (!isInPlaneSeamless && _isSeamless && !Layers.TryInterrupt(Layers.Level, Draws.Count))
         {
             AddLimit(RenderLimitKinds.Blending);
             return;
         }
 
-        var paintIndex = Paints.Add(GpuPlanePaint.Create(homography, pagePlan.MaxLevel, new Size32(pagePlan.PageWidth, pagePlan.PageHeight), Paints.Target));
+        var paintIndex = Paints.Add(GpuPlanePaint.Create(homography, maxLevel, pageSize, Paints.Target));
         if (Paints.IsFull)
         {
             _commandsLeft = 0;
         }
 
         var firstDraw = Draws.Count;
-        var path = PlaneMath.AddPolygonPath(ref _planePaths, targetVerts[..vertCount], polyBounds);
+        var path = PlaneMath.AddPolygonPath(ref _planePaths, vertices, polyBounds);
         var placement = new TilePlacement(polyBounds, null, Matrix3x2F64.Identity, _clips[clip].Pixels);
         if (placement.Visible.IsEmpty)
         {
-            if (_isSeamless)
+            if (!isInPlaneSeamless && _isSeamless)
             {
                 Layers.ContinueSeamless(Draws.Count);
             }
@@ -375,7 +427,7 @@ internal sealed partial class FrameBuilder
         var isReady = cached.Job < 0;
         var place = new Size32(placement.X, placement.Y);
         var draw = AddDraw(new(paintIndex, _way.Width, _way.Height, -1f), isReady ? cached.Origin + place : default, clip);
-        Images.Add(draw, prepared.Page, paintIndex, 1);
+        Images.Add(draw, page, paintIndex, 1);
 
         var waiting = new WaitingTiles { Index = tilesIndex, Place = place, IsOpaque = false, Clip = clip, Draw = draw, InstanceCount = Instances.Count };
         if (isReady)
@@ -387,6 +439,8 @@ internal sealed partial class FrameBuilder
             _waiting.Add(waiting);
         }
 
+        // Always record BlendWay.Plane: in a seamless plane pass this is unused when lists fit, and automatically
+        // drives back-to-front ordinary-edge rendering if seamless lists overflow maxBufferSize (RenderLimitKinds.SeamlessLayers).
         Layers.AddUse(new BlendUse
         {
             Mode = BlendMode.SourceOver,
@@ -397,7 +451,7 @@ internal sealed partial class FrameBuilder
             Group = Layers.AddGroup(),
         });
 
-        if (_isSeamless)
+        if (!isInPlaneSeamless && _isSeamless)
         {
             Layers.ContinueSeamless(Draws.Count);
         }
