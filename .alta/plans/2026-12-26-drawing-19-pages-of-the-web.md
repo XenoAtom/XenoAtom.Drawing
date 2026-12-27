@@ -15,9 +15,9 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 
 - [x] **Six scenes, made by hand** after typical pages, without content of others: an article, a shop with many images, a dashboard with tables, a social feed with a blurred bar over it, a page with animations, and a canvas with a game. They are `Web article` to `Web game` in the benchmarks. A test finds each allocation in their frames, with both renderers.
 - [ ] Each one is measured for the first frame, a still frame, a frame that scrolls by whole pixels and by parts of a pixel, and a frame that moves, with a GPU and without, next to Skia. The time, the instructions, the memory and the allocated bytes.
-- [ ] **Scrolling in two ways:** all visible pictures drawn again, and pixels that an engine keeps in tiles (first with `ToBitmap` or a texture, later with the surfaces of plan 17). This says when an engine needs such tiles at all, for the guide.
+- [x] **Scrolling in two ways:** all visible pictures drawn again, and rows of pixels that an engine keeps. [The result](#when-to-keep-pixels-of-a-page) says when an engine needs them at all, and is in the guide.
 - [x] **One rare thing among 10,000 common shapes:** a clip by a path, a tiled image, a cubic filter. The common ones do not get slower. The scenes are `Mixed shapes`, without a rare thing, and three more with some: `Mixed, repeated ground`, `Mixed, clip by a path` and `Mixed, often a rare thing`.
-- [ ] What is slow in them becomes work of the plan that it belongs to. Known today: small text without a GPU is drawn again for each cell of 16 × 16 pixels that it touches, and takes 4.5 ms for a page on one thread, and 2.2 ms with SkiaSharp.
+- [x] What is slow in them became work of the plan that it belongs to. Each glyph is drawn once now, and not for each cell of 16 × 16 pixels: a page of small text without a GPU takes 3.8 ms on one thread instead of 4.5, and 2.0 ms with SkiaSharp. What is still slower than with Skia is [below](#the-pages-next-to-skia), with the plan that it belongs to.
 
 - [x] **Browser trial.** A local tool read boxes, text runs, images, computed styles and paint order from headless Edge 159 on macOS. It replayed ten feature pages, an article and a dashboard at 640 × 360 with `BlendSpace.EncodedSrgb`. All pages, images and fonts were local. The tool stays outside the repository. Reconstructing CSS from layout would duplicate part of a web engine.
   - Nine blends agreed byte for byte. Away from edges the largest differences on the filter and shadow pages were 2 and 4 steps of 8 bits. A pixel counted as away from an edge if neither picture changed by more than 12 in any channel two pixels to either side or above or below it.
@@ -26,6 +26,85 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
   - Apple M4 Pro, Release .NET 11, tiered compilation off. Medians for a new two-stop gradient and its pieces in encoded sRGB, before, with the default and with `Gamut` set. A legacy sRGB mix took 132.6, 132.0 and 134.8 ns. Oklab inside sRGB took 2076, 2077 and 2075 ns. The Oklch strip took 37.89, 37.69 and 323.66 µs. A gradient that stays reuses its pieces.
   - Instructions of `FrameBenchmarks.Build` on the same Mac, `8fa00730` against `68c00505`, two rounds without PGO in opposite orders. Dashboard +0.0427% and +0.0478%, Moving shapes +0.0031% and +0.0058%, Map +0.0073% both times, Board −0.1597% and −0.1393%, Icons +0.0076% and +0.0063%.
   - With the test font Inter at 24 pixels, a stem covered 2.35 pixels in Edge, 2.11 with `-webkit-font-smoothing: antialiased` and 2.11 here.
+
+### The pages next to Skia
+
+3072 × 2048 pixels on an Apple M4 Pro with commit `c1ede483`, in ms for a frame, while nothing else ran. Ours mixes linear light. For a page that scrolls, 95 % of the frames stay below the time in brackets.
+
+**With a GPU**, the time of the processor and of the GPU, from the [report of all scenes](../../doc/benchmarks/apple-m4-pro.md). The fastest Skia is the mode with the smallest sum, mostly Ganesh.
+
+| Page | Renderer | First | Still | Scrolls by whole pixels | By parts of a pixel | Moves |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `Web article` | XenoAtom | 0.28 + 0.34 | 0.04 + 0.25 | 0.04 + 0.22 (0.06 + 0.24) | 0.07 + 0.23 (0.09 + 0.25) | 0.04 + 0.32 |
+| `Web article` | Fastest Skia | 0.16 + 0.25 | 0.10 + 0.24 | 0.11 + 0.23 (0.12 + 0.25) | 0.17 + 0.24 (0.26 + 0.26) | 0.12 + 0.26 |
+| `Web shop` | XenoAtom | 0.70 + 0.93 | 0.10 + 0.68 | 0.17 + 0.58 (0.27 + 0.67) | 0.23 + 0.92 (0.29 + 1.09) | 0.13 + 0.70 |
+| `Web shop` | Fastest Skia | 0.35 + 0.37 | 0.26 + 0.36 | 0.36 + 0.37 (0.42 + 0.39) | 0.63 + 0.39 (0.85 + 0.42) | 0.34 + 0.36 |
+| `Web tables` | XenoAtom | 0.23 + 0.38 | 0.08 + 0.34 | 0.09 + 0.35 (0.15 + 0.38) | 0.16 + 0.40 (0.19 + 0.42) | 0.14 + 0.39 |
+| `Web tables` | Fastest Skia | 0.85 + 0.42 | 0.66 + 0.42 | 0.71 + 0.42 (0.74 + 0.44) | 0.87 + 0.46 (0.92 + 0.48) | 0.67 + 0.41 |
+| `Web feed` | XenoAtom | 0.34 + 0.74 | 0.12 + 0.64 | 0.12 + 0.64 (0.17 + 0.65) | 0.13 + 0.65 (0.17 + 0.68) | 0.14 + 0.66 |
+| `Web feed` | Fastest Skia | 0.30 + 0.32 | 0.24 + 0.31 | 0.21 + 0.30 (0.24 + 0.33) | 0.25 + 0.30 (0.30 + 0.32) | 0.28 + 0.33 |
+| `Web animations` | XenoAtom | 0.20 + 1.39 | 0.13 + 1.34 | 0.14 + 1.24 (0.22 + 1.35) | 0.23 + 1.74 (0.28 + 1.96) | 0.39 + 1.47 |
+| `Web animations` | Fastest Skia | 0.29 + 0.66 | 0.25 + 0.66 | 0.27 + 0.68 (0.48 + 0.71) | 0.35 + 0.69 (0.75 + 0.72) | 1.98 + 0.63 |
+| `Web game` | XenoAtom | 0.39 + 1.00 | 0.13 + 0.88 | 0.15 + 0.73 (0.20 + 0.89) | 0.21 + 0.79 (0.28 + 0.95) | 0.15 + 0.88 |
+| `Web game` | Fastest Skia | 0.57 + 0.70 | 0.40 + 0.47 | 0.45 + 0.47 (0.67 + 0.50) | 0.47 + 0.66 (1.44 + 0.75) | 0.51 + 0.49 |
+
+- **Still, scrolling and moving pages** take 0.27 to 1.97 ms. The processor needs less time than with Skia in all of them, and the GPU often more.
+- **`Web tables` and `Web article` are faster than with Skia.** The other four have images, shadows, blurs or gradients that take our GPU up to 2.5 times as long. This belongs to the comparison on Windows in [plan 10](2026-12-25-drawing-10-ready.md), because a Mac translates our Vulkan to Metal.
+- **The first frame** takes longer than with Skia, except for `Web tables`. Skia has all images on the GPU before it begins, and ours brings them there in this frame.
+
+**Without a GPU**, medians of two rounds in turns, each renderer in a process of its own:
+
+| Page | Renderer | First | Still | Scrolls by whole pixels | By parts of a pixel | Moves |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| `Web article` | XenoAtom, 1 thread | 2.47 | 2.36 | 2.03 (2.56) | 1.96 (6.69) | 3.03 |
+| `Web article` | XenoAtom, 8 threads | 0.47 | 0.39 | 0.36 (0.40) | 0.38 (0.89) | 0.46 |
+| `Web article` | SkiaSharp, 1 thread | 2.08 | 1.89 | 1.36 (1.90) | 1.34 (6.43) | 2.36 |
+| `Web shop` | XenoAtom, 1 thread | 27.1 | 27.1 | 25.9 (26.9) | 32.5 (33.5) | 27.4 |
+| `Web shop` | XenoAtom, 8 threads | 3.69 | 3.66 | 3.57 (3.81) | 3.97 (5.34) | 3.79 |
+| `Web shop` | SkiaSharp, 1 thread | 29.8 | 29.5 | 28.3 (29.7) | 52.5 (53.0) | 29.4 |
+| `Web tables` | XenoAtom, 1 thread | 9.05 | 8.61 | 9.18 (9.43) | 9.25 (9.52) | 8.81 |
+| `Web tables` | XenoAtom, 8 threads | 1.59 | 1.49 | 1.56 (1.70) | 1.58 (1.70) | 1.51 |
+| `Web tables` | SkiaSharp, 1 thread | 7.55 | 7.12 | 7.10 (7.27) | 7.38 (7.59) | 7.41 |
+| `Web feed` | XenoAtom, 1 thread | 13.2 | 12.8 | 12.9 (13.5) | 13.1 (13.6) | 14.1 |
+| `Web feed` | XenoAtom, 8 threads | 3.80 | 2.09 | 2.20 (2.40) | 2.23 (2.47) | 2.25 |
+| `Web feed` | SkiaSharp, 1 thread | 28.4 | 27.9 | 28.0 (29.0) | 28.1 (29.1) | 28.5 |
+| `Web animations` | XenoAtom, 1 thread | 53.7 | 52.7 | 50.7 (51.3) | 58.5 (59.0) | 47.9 |
+| `Web animations` | XenoAtom, 8 threads | 7.76 | 7.53 | 6.50 (7.06) | 7.25 (7.64) | 8.09 |
+| `Web animations` | SkiaSharp, 1 thread | 186.1 | 185.0 | 184.3 (185.0) | 204.8 (206.2) | 178.5 |
+| `Web game` | XenoAtom, 1 thread | 24.2 | 22.9 | 22.3 (23.7) | 25.1 (26.0) | 23.2 |
+| `Web game` | XenoAtom, 8 threads | 3.22 | 3.15 | 1.70 (3.40) | 2.60 (3.75) | 3.28 |
+| `Web game` | SkiaSharp, 1 thread | 16.7 | 16.3 | 15.7 (16.5) | 18.1 (19.4) | 16.7 |
+
+- **With one thread**, `Web feed` and `Web animations` take less than half of the time of SkiaSharp, and `Web shop` about the same. `Web article`, `Web tables` and `Web game` take 1.2 to 1.5 times as long, for the reasons in [plan 9](2026-12-25-drawing-09-cpu.md#speed-next-to-skiasharp): more exact edges, and the work for each cell.
+- **With 8 threads**, every page is at least 3.5 times as fast as SkiaSharp, which draws a bitmap with one.
+
+**Millions of instructions of the processor**, still / whole pixels / parts of a pixel / moves:
+
+| Page | Without a GPU | SkiaSharp | With a GPU | Skia Ganesh | Skia Graphite, exact edges |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| `Web article` | 59.2 / 45.0 / 70.0 / 70.5 | 38.5 / 26.1 / 54.6 / 48.5 | 0.9 / 0.7 / 1.0 / 0.7 | 1.4 / 1.5 / 2.9 / 1.6 | 3.8 / 4.1 / 5.4 / 4.0 |
+| `Web shop` | 854.8 / 703.0 / 851.1 / 770.9 | 672.3 / 640.0 / 1223.1 / 673.3 | 2.9 / 2.6 / 3.2 / 2.1 | 4.1 / 5.2 / 7.9 / 4.5 | 7.3 / 8.0 / 10.5 / 7.8 |
+| `Web tables` | 232.8 / 217.3 / 217.4 / 211.2 | 110.5 / 110.8 / 114.6 / 114.7 | 1.9 / 1.7 / 2.6 / 2.7 | 13.4 / 13.7 / 16.8 / 15.2 | 18.5 / 18.7 / 22.0 / 19.1 |
+| `Web feed` | 351.1 / 326.7 / 323.0 / 341.5 | 351.5 / 363.1 / 360.6 / 361.4 | 2.9 / 1.9 / 2.1 / 2.1 | 3.6 / 3.1 / 4.6 / 3.9 | 6.3 / 5.9 / 7.4 / 6.5 |
+| `Web animations` | 1801.5 / 1410.1 / 1667.7 / 1448.6 | 1890.6 / 1936.9 / 2454.3 / 1871.8 | 3.2 / 2.0 / 4.1 / 12.1 | 3.9 / 3.8 / 5.5 / 23.7 | 8.0 / 8.2 / 9.8 / 22.8 |
+| `Web game` | 700.9 / 617.8 / 686.9 / 628.6 | 290.8 / 274.8 / 339.1 / 293.9 | 4.3 / 2.9 / 3.9 / 3.0 | 7.0 / 5.6 / 9.5 / 7.6 | 8.7 / 8.1 / 10.1 / 13.6 |
+
+### When to keep pixels of a page
+
+Two ways to scroll, by 7 pixels in each frame: all visible pictures are drawn again, or an engine keeps rows of finished pixels and moves them. The kept rows need 30 MiB. Median and 95 % in ms:
+
+| Page | Way | With a GPU: the processor | With a GPU: the GPU | Without a GPU, 1 thread | Without a GPU, 8 threads |
+| :--- | :--- | ---: | ---: | ---: | ---: |
+| `Web article` | Drawn again | 0.18 / 0.24 | 0.36 / 0.60 | 2.01 / 2.49 | 0.37 / 0.50 |
+| `Web article` | Kept rows | 0.05 / 0.06 | 0.34 / 0.36 | 5.16 / 5.52 | 0.88 / 0.93 |
+| `Web shop` | Drawn again | 0.23 / 0.31 | 0.58 / 0.63 | 25.2 / 27.5 | 3.52 / 3.78 |
+| `Web shop` | Kept rows | 0.02 / 0.03 | 0.33 / 0.35 | 3.71 / 3.91 | 0.65 / 0.73 |
+| `Web feed` | Drawn again | 0.19 / 0.25 | 0.57 / 0.59 | 12.4 / 15.0 | 2.05 / 2.41 |
+| `Web feed` | Kept rows | 0.09 / 0.14 | 0.62 / 0.68 | 13.8 / 14.0 | 2.31 / 2.42 |
+
+- **With a GPU, no page needs kept pixels.** They save half a millisecond at most.
+- **Without a GPU, they only help a page with many scaled images.** `Web shop` is then almost seven times as fast. `Web article` takes more than twice as long, probably because it is mostly empty paper, which costs less to draw than to copy. `Web feed` gains nothing, because its glass bar is drawn again either way.
+- Both ways give the same pixels, to one step of 8 bits.
 
 ## 2. Pages that want to harm
 
@@ -145,7 +224,7 @@ The package uses only public API, as the sample does. That proves that the reade
 
 ## 4. The guide
 
-- [x] [Drawing a web page](../../doc/web-engine.md) covers the division of work, pictures and redraws, threads, untrusted input and the calls for CSS, SVG and HTML canvas. The times for scrolling are preliminary until the measurements of section 1.
+- [x] [Drawing a web page](../../doc/web-engine.md) covers the division of work, pictures and redraws, threads, untrusted input and the calls for CSS, SVG and HTML canvas.
   - One Apple M4 Pro thread at 1600 × 1000 in encoded sRGB, medians of 15 warm draws in ms. A shared table grid 2.61, 10,000 cell borders 7.86 solid and 17.78 dashed. Fifty waves 9.56. Fifty lines of gradient text 4.30 with glyph paint and 15.60 with outline clips. Fifty border strips 3.53 with patterns and 5.71 with separate tiles. Fifty flat or isolated rows 0.30, with a multiply in each 4.13.
   - In ten rounds of 50 frames with outline clips, only the second allocated, 184 B. The last 400 frames allocated 0 B.
 - [x] [The Skia table](../../doc/skia.md) covers surfaces and snapshots, perspective, the picture reader, shaping and sharp edges.

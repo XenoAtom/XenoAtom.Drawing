@@ -39,8 +39,12 @@ Skip the frame if `HasChanges` is false. For a retained target use a `Background
 
 Drawing visible pictures again is a good starting point because whole-pixel moves reuse prepared paths. For a costly section that stays at one scale, try a [`PictureImage`](images.md#a-picture-as-an-image). Its fixed resolution can soften text as it moves. Keep glass and blends that depend on the page behind them outside the image because the image starts on transparent pixels.
 
-<!-- Replace these preliminary times with the final page measurements of plan 19, section 1. -->
-**Preliminary measurements on an Apple M4 Pro.** Drawing the pages again took 0.35 to 1.1 ms on the GPU. Keeping rows took 30 MiB and saved less than 0.3 ms. On one CPU thread in linear light, scrolling the article took 1.9 ms and scrolling the shop with its many scaled photos took 25.5 ms. The shop is the first place to try keeping pixels.
+**Three pages that scroll**, with 3072 × 2048 pixels on an Apple M4 Pro:
+
+- **With a GPU,** drawing all visible pictures again took 0.5 to 0.8 ms for the processor and the GPU together. Rows of kept pixels needed 30 MiB and saved half a millisecond at most.
+- **Without a GPU,** drawing again took 0.4 to 3.5 ms with 8 threads, and 2 to 25 ms with one. Kept rows made a shop with many scaled photos almost seven times as fast. They made an article take more than twice as long, and gained nothing for a feed under a glass bar.
+
+So keep pixels only without a GPU, and only for parts with many scaled images.
 
 ## Colors and ordering
 
