@@ -22,7 +22,8 @@ public sealed class FailedCreationTests
         Layers,
         Modes,
         Seamless,
-        PictureImages,
+        SmallPictureImages,
+        LargePictureImage,
     }
 
     private static readonly RenderOptions s_options = new() { Background = Colors.White };
@@ -50,8 +51,10 @@ public sealed class FailedCreationTests
     [DataRow(Content.Layers, false)]
     [DataRow(Content.Modes, true)]
     [DataRow(Content.Seamless, false)]
-    [DataRow(Content.PictureImages, false)]
-    [DataRow(Content.PictureImages, true)]
+    [DataRow(Content.SmallPictureImages, false)]
+    [DataRow(Content.SmallPictureImages, true)]
+    [DataRow(Content.LargePictureImage, false)]
+    [DataRow(Content.LargePictureImage, true)]
     public void AFrameThatFails_LeavesNothing_AndTheNextOneIsRight(Content content, bool isLost)
     {
         using var device = new TrackedDevice(isLost);
@@ -134,13 +137,15 @@ public sealed class FailedCreationTests
             case Content.Seamless:
                 AddLayer(new LayerOptions { IsSeamless = true });
                 break;
-            default:
-                // Two small ones, a large one, and one that is drawn with the commands of the frame
-                var (path, size) = (CreatePicture(Content.Path, null), new Size32(300, 200));
+            case Content.SmallPictureImages:
+                // Two of the same picture, and one that is drawn with the commands of the frame
+                var path = CreatePicture(Content.Path, null);
                 recorder.DrawImage(new PictureImage(path, new(0, 0, Width, Height), new(40, 30)), new RectF64(0, 0, 30, 20));
                 recorder.DrawImage(new PictureImage(path, new(0, 0, Width, Height), new(50, 40)), new RectF64(30, 0, 60, 20));
-                recorder.DrawImage(new PictureImage(CreatePicture(Content.Modes, null), new(0, 0, Width, Height), size), new RectF64(0, 20, 30, 40));
                 recorder.DrawImage(new PictureImage(CreatePicture(Content.Images, texture), new(0, 0, Width, Height), new(50, 40)), new RectF64(30, 20, 60, 40));
+                break;
+            default:
+                recorder.DrawImage(new PictureImage(CreatePicture(Content.Modes, null), new(0, 0, Width, Height), new(300, 200)), new RectF64(0, 20, 30, 40));
                 break;
         }
         return recorder.Finish();
