@@ -67,6 +67,14 @@ Machine code instructions (body only, excluding frame saves/restores; ARM64 from
 | `IsFinite4x4` | 24 (0 stack, 0 calls) | 29 (0 stack, 0 calls) | 28 (0 stack, 0 calls) | 29 (0 stack, 0 calls) |
 | `Equality4x4` | 29 (0 stack, 0 calls) | 27 (0 stack, 0 calls) | 28 (0 stack, 0 calls) | 35 (0 stack, 0 calls) |
 
+`PlaneSpace.Build`, Apple M4 Pro (ARM64, .NET 11.0.100, undisturbed: 0.3 other cores, 0.2 % GPU):
+
+| Case | Mean | Allocated |
+| :--- | ---: | ---: |
+| 10 crossing planes in perspective | 25.7 µs | 0 B |
+| 129 pairwise-crossing planes (hits `MaxPieces` = 16,384) | 5.54 ms | 0 B |
+| 256 mutually crossing planes (hits `MaxPieces` = 16,384) | 14.09 ms | 0 B |
+
 ## Steps
 
 - [x] `Matrix4x4F64`, with the machine code and benchmarks as for the other values.

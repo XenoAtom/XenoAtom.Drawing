@@ -5,7 +5,7 @@
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
 
-namespace XenoAtom.Drawing.Planes;
+namespace XenoAtom.Drawing;
 
 /// <summary>One vertex of a clipped or split plane polygon in target coordinates.</summary>
 /// <param name="X">The x coordinate in target space.</param>
@@ -253,7 +253,7 @@ internal sealed class PlaneSpace
                 continue;
             }
 
-            if (frame.Depth >= MaxSplitPlanes)
+            if (frame.Depth >= MaxSplitPlanes || WasSplitLimited)
             {
                 WasSplitLimited = true;
                 EmitSortedByCentroid(frame.Start, frame.Count, fromPool: true);
@@ -452,24 +452,10 @@ internal sealed class PlaneSpace
         frontPolyIndex = -1;
 
         var poly = _polygons[polyIndex];
-        var plane = _planes[poly.PlaneIndex];
-        var count = poly.VertexCount;
-        var vertices = _vertices.AsSpan().Slice(poly.VertexStart, count);
-
-        // Compute all vertex distances with a single common scale factor and one polygon-wide tolerance.
-        ComputeDistances(vertices, plane, splitter, out var polyEps, out var minDist, out var maxDist);
-
-        if (maxDist <= polyEps && minDist >= -polyEps)
+        var classification = ClassifyPolygon(poly, splitter);
+        if (classification != SplitResult.Split)
         {
-            return SplitResult.Coplanar;
-        }
-        if (maxDist <= polyEps)
-        {
-            return SplitResult.Back;
-        }
-        if (minDist >= -polyEps)
-        {
-            return SplitResult.Front;
+            return classification;
         }
 
         if (!canSplit)
@@ -477,8 +463,10 @@ internal sealed class PlaneSpace
             return SplitResult.BudgetExceeded;
         }
 
-        // Once the polygon is confirmed to cross the splitter beyond tolerance, split along the exact d(x, y) = 0 line using exact sign
+        // Reuse the distances computed into _splitDistances by ClassifyPolygon, and split along the exact d(x, y) = 0 line
         // so the two halves partition the polygon cleanly with zero overlap and identical shared cut endpoints.
+        var count = poly.VertexCount;
+        var vertices = _vertices.AsSpan().Slice(poly.VertexStart, count);
         _splitSides.Clear();
         var distances = _splitDistances.AsSpan();
         for (var i = 0; i < count; i++)
@@ -554,7 +542,6 @@ internal sealed class PlaneSpace
         out double minDist,
         out double maxDist)
     {
-        var scaleFactor = 1.0;
         var maxScale = Math.Max(polyPlane.CErrorScale, splitter.CErrorScale);
         var needRescale = false;
 
@@ -576,13 +563,14 @@ internal sealed class PlaneSpace
 
         if (needRescale)
         {
-            // Apply a single common scale factor to all vertices so split interpolation stays geometrically exact.
-            scaleFactor = 0.25;
-            maxScale = Math.Max(polyPlane.CErrorScale, splitter.CErrorScale) * scaleFactor;
+            // When z1 - z2 overflows double.MaxValue, scale both planes by 1/8 across all vertices so every term sum stays finite
+            // and the distances share one scale for exact split interpolation.
+            const double overflowScale = 0.125;
+            maxScale = Math.Max(polyPlane.CErrorScale, splitter.CErrorScale) * overflowScale;
             _splitDistances.Clear();
             for (var i = 0; i < vertices.Length; i++)
             {
-                var vScale = EvaluateDepthDifference(vertices[i].X, vertices[i].Y, polyPlane, splitter, scaleFactor, out var d);
+                var vScale = EvaluateDepthDifference(vertices[i].X, vertices[i].Y, polyPlane, splitter, overflowScale, out var d);
                 if (!double.IsFinite(d))
                 {
                     var infSide = ClassifyInfinite(vertices[i].X, vertices[i].Y, polyPlane, splitter);
@@ -1123,7 +1111,8 @@ internal sealed class PlaneSpace
             _sortScratch.Add(new SortEntry(0, order, polyIndex));
         }
 
-        _sortScratch.AsSpan().Sort(new SortEntryComparer());
+        var comparer = new SortEntryComparer();
+        _sortScratch.SortByRef(in comparer);
         var entries = _sortScratch.AsSpan();
         for (var i = 0; i < entries.Length; i++)
         {
@@ -1148,7 +1137,8 @@ internal sealed class PlaneSpace
             _sortScratch.Add(new SortEntry(cz, plane.Order, polyIndex));
         }
 
-        _sortScratch.AsSpan().Sort(new SortEntryComparer());
+        var comparer = new SortEntryComparer();
+        _sortScratch.SortByRef(in comparer);
         var entries = _sortScratch.AsSpan();
         for (var i = 0; i < entries.Length; i++)
         {
@@ -1273,13 +1263,20 @@ internal sealed class PlaneSpace
 
     private readonly record struct SortEntry(double Depth, int Order, int PolygonIndex);
 
-    private readonly struct SortEntryComparer : IComparer<SortEntry>
+    private readonly struct SortEntryComparer : IComparerByRef<SortEntry>
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int Compare(SortEntry left, SortEntry right)
+        public bool LessThan(in SortEntry left, in SortEntry right)
         {
-            var cmp = left.Depth.CompareTo(right.Depth);
-            return cmp != 0 ? cmp : left.Order.CompareTo(right.Order);
+            if (left.Depth != right.Depth)
+            {
+                return left.Depth < right.Depth;
+            }
+            if (left.Order != right.Order)
+            {
+                return left.Order < right.Order;
+            }
+            return left.PolygonIndex < right.PolygonIndex;
         }
     }
 }
