@@ -66,7 +66,7 @@ internal static class EdgeStudy
     private static byte[] DrawOurs(Content content)
     {
         var picture = (Picture)new RecorderCanvas().CreatePicture(content.Draw);
-        return picture.ToBitmap(Scene.Width, Scene.Height, new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }).Pixels.ToArray();
+        return picture.ToBitmap(new(Scene.Width, Scene.Height), new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb }).Pixels.ToArray();
     }
 
     private static byte[] DrawSkia(Content content)

@@ -11,4 +11,4 @@ using (recorder.Layer(0.8))
 }
 var original = recorder.Finish();
 var copy = PictureReplay.Copy(original);
-copy.ToBitmap(320, 160).Save("copy.png");
+copy.ToBitmap(new(320, 160)).Save("copy.png");

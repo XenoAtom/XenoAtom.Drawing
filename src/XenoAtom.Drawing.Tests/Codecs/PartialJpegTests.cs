@@ -56,7 +56,7 @@ public sealed class PartialJpegTests
         {
             // The mark of the end tells that the file is complete, also if the caller does not. So does the last row.
             var message = $"{name}, {length} of {file.Length} bytes";
-            var status = decoder.Update(file.AsSpan(length - 1, 1), isComplete: false);
+            var status = decoder.Update(file.AsSpan(length - 1, 1), isFinalBlock: false);
             var isComplete = rowCount == whole.Height || length == file.Length;
             Assert.AreEqual(length < header ? BitmapDecodeStatus.NeedsHeader : isComplete ? BitmapDecodeStatus.Complete : BitmapDecodeStatus.NeedsData, status, message);
             if (length < header)
@@ -116,7 +116,7 @@ public sealed class PartialJpegTests
     private static void CheckEnd(ReadOnlySpan<byte> file, Bitmap whole, int rowCount, string message)
     {
         using var decoder = BitmapCodecs.Jpeg.CreateDecoder(s_incomplete);
-        decoder.Update(file, isComplete: true);
+        decoder.Update(file, isFinalBlock: true);
         var target = decoder.CreateTarget();
         var result = decoder.Decode(0, target);
         Assert.AreEqual(rowCount, result.Available.Height, message);
@@ -156,7 +156,7 @@ public sealed class PartialJpegTests
         for (var length = 1; length <= file.Length; length++)
         {
             var message = $"{name}, {length} of {file.Length} bytes";
-            var status = decoder.Update(file.AsSpan(length - 1, 1), isComplete: false);
+            var status = decoder.Update(file.AsSpan(length - 1, 1), isFinalBlock: false);
             Assert.AreEqual(length < header ? BitmapDecodeStatus.NeedsHeader : length < file.Length ? BitmapDecodeStatus.NeedsData : BitmapDecodeStatus.Complete, status, message);
             if (length < header)
             {
@@ -184,7 +184,7 @@ public sealed class PartialJpegTests
 
             // The file as far as it goes, also with half of the next scan
             using var other = BitmapCodecs.Jpeg.CreateDecoder(s_incomplete);
-            other.Update(file.AsSpan(0, Math.Min(file.Length, length + 100)), isComplete: true);
+            other.Update(file.AsSpan(0, Math.Min(file.Length, length + 100)), isFinalBlock: true);
             var last = other.CreateTarget();
             Assert.AreEqual(new() { Available = all, Changed = all, IsFinal = true }, other.Decode(0, last), message);
         }
@@ -231,7 +231,7 @@ public sealed class PartialJpegTests
                 {
                     var part = file.AsSpan(length, Math.Min(file.Length - length, random.Next(1, 500)));
                     length += part.Length;
-                    if (decoder.Update(part, isComplete: length == file.Length) != BitmapDecodeStatus.NeedsHeader)
+                    if (decoder.Update(part, isFinalBlock: length == file.Length) != BitmapDecodeStatus.NeedsHeader)
                     {
                         target ??= decoder.CreateTarget();
                         result = decoder.Decode(0, target);
@@ -251,14 +251,14 @@ public sealed class PartialJpegTests
         var file = TestFiles.Read("Jpeg", name);
         var whole = Bitmap.Decode(file);
         using var decoder = BitmapCodecs.Jpeg.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(file.AsSpan(0, file.Length * 3 / 5), isComplete: false);
+        decoder.Update(file.AsSpan(0, file.Length * 3 / 5), isFinalBlock: false);
         var (first, second) = (decoder.CreateTarget(), decoder.CreateTarget());
         var area = decoder.Decode(0, first).Available;
         Assert.IsFalse(area.IsEmpty);
         Assert.AreEqual(new() { Available = area, Changed = new(Point32.Zero, whole.Size) }, decoder.Decode(0, second));
         TestImages.AssertEqual(first.ToBitmap(), second.ToBitmap());
 
-        decoder.Update(file.AsSpan(file.Length * 3 / 5), isComplete: true);
+        decoder.Update(file.AsSpan(file.Length * 3 / 5), isFinalBlock: true);
         foreach (var target in (WritableBitmap[])[first, second, first, second])
         {
             using (var writer = target.LockWrite())
@@ -280,7 +280,7 @@ public sealed class PartialJpegTests
         for (var i = 0; i < 100; i++)
         {
             using var decoder = BitmapCodecs.Jpeg.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(file, isComplete: true);
+            decoder.Update(file, isFinalBlock: true);
             var target = decoder.CreateTarget();
             using var stop = new CancellationTokenSource();
             var other = Task.Run(() =>
@@ -318,7 +318,7 @@ public sealed class PartialJpegTests
 
         // The damage is known as soon as it arrives, and the target keeps the rows before it
         using var decoder = BitmapCodecs.Jpeg.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(damaged.AsSpan(0, damaged.Length - 10), isComplete: false);
+        decoder.Update(damaged.AsSpan(0, damaged.Length - 10), isFinalBlock: false);
         var target = decoder.CreateTarget();
         for (var i = 0; i < 2; i++)
         {
@@ -354,7 +354,7 @@ public sealed class PartialJpegTests
         {
             decoder?.Dispose();
             decoder = BitmapCodecs.Jpeg.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(file.AsSpan(0, length * 20), isComplete: false);
+            decoder.Update(file.AsSpan(0, length * 20), isFinalBlock: false);
             target = decoder.CreateTarget();
             height = decoder.Decode(0, target).Available.Height;
             AllocatedBytes.FillPool(2 * file.Length); // The copy of the file grows into memory that somebody else has used
@@ -364,7 +364,7 @@ public sealed class PartialJpegTests
         {
             for (var i = 20; i < 100; i++)
             {
-                decoder!.Update(file.AsSpan(length * i, length), isComplete: false);
+                decoder!.Update(file.AsSpan(length * i, length), isFinalBlock: false);
                 height = decoder.Decode(0, target!).Available.Height;
             }
         }

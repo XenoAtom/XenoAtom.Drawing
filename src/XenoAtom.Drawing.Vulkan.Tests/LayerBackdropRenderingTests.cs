@@ -842,7 +842,7 @@ public sealed class LayerBackdropRenderingTests
             recorder.FillRect(new(0, 0, 90, 80), Colors.White);
             for (var j = 0; j < 4; j++)
             {
-                LayerFilter filter = new BlurFilter(new SizeF64(NextLength(), NextLength())) { Edges = (ImageTile)random.NextInt(4), Space = (BlendSpace)random.NextInt(2) };
+                LayerFilter filter = new BlurFilter(new SizeF64(NextLength(), NextLength())) { Edges = (ImageTile)random.NextInt(4), BlendSpace = (BlendSpace)random.NextInt(2) };
                 filter = random.NextInt(3) switch
                 {
                     0 => new ColorMatrixFilter(new(CreateRow(), CreateRow(), CreateRow(), CreateRow(), CreateRow())) { Input = filter },

@@ -496,7 +496,7 @@ public sealed class BlendModeRenderingTests
                 var recorder = new PictureRecorder();
                 AddPairs(recorder, mode, colors);
                 var pixels = new byte[size.Width * size.Height * 4];
-                bitmapRenderer.Render(new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear), recorder, default);
+                bitmapRenderer.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels, size.Width * 4), recorder, default);
                 return pixels;
             }
         }
@@ -750,7 +750,7 @@ public sealed class BlendModeRenderingTests
         {
             // 0.75 as light is more than 0.5 as a number of sRGB, so the sum is limited to 1 before it is multiplied.
             var pixels = target.Draw<ulong>(commands => painter.Renderer!.Render(commands, target.Framebuffer, recorder, options));
-            var half = Color.FromLinear(0.5f, 0.5f, 0.5f).ToSrgbF32().Red;
+            var half = Color.FromLinear(0.5, 0.5, 0.5).ToEncodedSrgb().Red;
             Assert.AreEqual(half * largest, (pixels[15 * Width + 15] & 0xFFFF) / 65535f, 0.001f);
         }
     }
@@ -960,7 +960,7 @@ public sealed class BlendModeRenderingTests
 
     private static Vector4D GetEncoded(Color color)
     {
-        var (red, green, blue) = color.ToSrgbF32();
+        var (red, green, blue) = color.ToEncodedSrgb();
         return new Vector4D(red, green, blue, 1) * color.A;
     }
 

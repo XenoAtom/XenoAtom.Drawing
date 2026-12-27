@@ -10,7 +10,7 @@ recorder.FillRoundedRect(new RoundedRectF64(new RectF64(left: 20, top: 20, right
 recorder.StrokeLine(new(40, 70), new(200, 70), new Stroke(4) { Cap = LineCap.Round }, Colors.White);
 recorder.FillEllipse(new RectF64(150, 50, 190, 90), Colors.Gold);
 
-recorder.ToBitmap(240, 140, new RenderOptions { Background = Colors.White }).Save("card.png");
+recorder.ToBitmap(new(240, 140), new RenderOptions { Background = Colors.White }).Save("card.png");
 ```
 
 ![A blue card with round corners, a white line, and a golden circle on it](img/card.png)

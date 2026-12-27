@@ -34,8 +34,8 @@ internal static class JpegEncoder
         var isGray = bitmap.Format == BitmapFormat.Gray8Srgb;
         var (horizontal, vertical) = isGray ? (1, 1) : options.Subsampling switch
         {
-            JpegSubsampling.Chroma420 => (2, 2),
-            JpegSubsampling.Chroma422 => (2, 1),
+            ChromaSubsampling.Chroma420 => (2, 2),
+            ChromaSubsampling.Chroma422 => (2, 1),
             _ => (1, 1),
         };
         ReadOnlySpan<JpegStandardTables> tables = isGray ? [JpegStandardTables.Luminance] : [JpegStandardTables.Luminance, JpegStandardTables.Chrominance];

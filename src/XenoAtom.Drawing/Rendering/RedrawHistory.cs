@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// always 1.
 /// </para>
 /// <para>
-/// <b>Frames that are not shown</b> are no problem: do not call <see cref="EndFrame()"/> for them, and their changes come again with the next one.
+/// <b>Frames that are not shown</b> are no problem: do not call <see cref="EndFrame(RenderResult)"/> for them, and their changes come again with the next one.
 /// </para>
 /// <para>
 /// One thread at a time can use a history. It keeps the picture of the last <c>Update</c> alive, or the recorder with the objects that were in it, and what
@@ -130,13 +130,13 @@ public sealed class RedrawHistory
     /// <summary>Gets whether the next frame differs from the last one. If not, the window already shows it, and there is nothing to draw.</summary>
     /// <remarks>
     /// <para>
-    /// <b>No change is lost by this question.</b> Only <see cref="EndFrame()"/> says that the window has the changes. So a second call gives the same
+    /// <b>No change is lost by this question.</b> Only <see cref="EndFrame(RenderResult)"/> says that the window has the changes. So a second call gives the same
     /// result, and what a hidden window does not draw comes with its next frame. <see cref="GetArea"/> directly after it gives the same area as
     /// without it.
     /// </para>
     /// <para>
     /// A program that always draws whole frames, without <see cref="GetArea"/>, calls this before it draws, and not between drawing and
-    /// <see cref="EndFrame()"/>.
+    /// <see cref="EndFrame(RenderResult)"/>.
     /// </para>
     /// </remarks>
     /// <param name="size">The size of the window in pixels. If it is another one than that of the last frame, everything has changed.</param>
@@ -158,7 +158,7 @@ public sealed class RedrawHistory
 
     /// <summary>Gets the pixels that have to be drawn again in an image, so that it has the next frame.</summary>
     /// <remarks>
-    /// Draw what it gives, also after a second call for the same frame: <see cref="EndFrame()"/> counts the changes until the last call as shown.
+    /// Draw what it gives, also after a second call for the same frame: <see cref="EndFrame(RenderResult)"/> counts the changes until the last call as shown.
     /// </remarks>
     /// <param name="size">The size of the image. If it is another one than in the last call, everything has to be drawn.</param>
     /// <param name="age">
@@ -189,40 +189,30 @@ public sealed class RedrawHistory
     }
 
     /// <summary>
-    /// Says that the frame is shown, or that the target has it. Call it once for each frame, after the renderer has drawn the area of
-    /// <see cref="GetArea"/>, and never for a frame that was not presented.
+    /// Says that the frame is shown, or that the target has it, and whether something is missing in it. Call it once for each frame, after the renderer has
+    /// drawn the area of <see cref="GetArea"/>, and never for a frame that was not presented.
     /// </summary>
     /// <remarks>
-    /// This is for a frame that has everything. If something can be missing, use <see cref="EndFrame(RenderResult)"/>. Otherwise it stays away until
-    /// something changes at its place.
+    /// Pass <c>default</c> for a frame that has everything. What is missing can come back without a change at its place. So after a frame without
+    /// <see cref="RenderResult.IsComplete"/>, the next change draws everything again: something else can have left room for it. If
+    /// <see cref="RenderResult.OmittedBy"/> has <see cref="RenderLimitKinds.Memory"/>, the next frame draws everything also without a change, as after
+    /// <see cref="Invalidate"/>. If only <see cref="RenderResult.ReducedBy"/> has it, the next change draws everything, because a part of an image could look
+    /// different from the rest. With <see cref="RenderLimitKinds.Work"/>, what is left out can be anywhere in the window. So if the frame has only drawn an area,
+    /// the next one draws everything once, also without a change. After such a frame, also a change that nobody sees draws everything: with another price,
+    /// something else can fit.
     /// </remarks>
-    public void EndFrame()
+    /// <param name="result">What the renderer returned for the frame, or <c>default</c> if nothing is missing.</param>
+    public void EndFrame(RenderResult result)
     {
-        (_lacksSomething, _isCut) = (_lacksSomething && !_changes.IsEverything, _isCut && !_changes.IsEverything);
+        var isCut = (result.OmittedBy & RenderLimitKinds.Work) != 0;
+        var isOldAround = isCut && !_changes.IsEverything;
+        _lacksSomething = (_lacksSomething && !_changes.IsEverything) || !result.IsComplete || (result.ReducedBy & RenderLimitKinds.Memory) != 0;
         _frames[_nextFrame] = _changes.Union(_laterChanges);
         _nextFrame = (_nextFrame + 1) % _frames.Length;
         _frameCount = Math.Min(_frameCount + 1, _frames.Length);
         (_changes, _laterChanges) = (_laterChanges, PixelArea.Empty);
         _hasGivenArea = false;
-    }
-
-    /// <summary>Says that the frame is shown, as <see cref="EndFrame()"/>, and whether something is missing in it.</summary>
-    /// <remarks>
-    /// What is missing can come back without a change at its place. So after a frame without <see cref="RenderResult.IsComplete"/>, the next change draws
-    /// everything again: something else can have left room for it. If <see cref="RenderResult.OmittedBy"/> has <see cref="RenderLimitKinds.Memory"/>, the next
-    /// frame draws everything also without a change, as after <see cref="Invalidate"/>. If only <see cref="RenderResult.ReducedBy"/> has it, the next change
-    /// draws everything, because a part of an image could look different from the rest. With <see cref="RenderLimitKinds.Work"/>, what is left out can be anywhere
-    /// in the window. So if the frame has only drawn an area, the next one draws everything once, also without a change. After such a frame, also a change that
-    /// nobody sees draws everything: with another price, something else can fit.
-    /// </remarks>
-    /// <param name="result">What the renderer returned for the frame.</param>
-    public void EndFrame(RenderResult result)
-    {
-        var isCut = (result.OmittedBy & RenderLimitKinds.Work) != 0;
-        var isOldAround = isCut && !_changes.IsEverything;
-        EndFrame();
         _isCut = isCut;
-        _lacksSomething |= !result.IsComplete || (result.ReducedBy & RenderLimitKinds.Memory) != 0;
         if (isOldAround || (result.OmittedBy & RenderLimitKinds.Memory) != 0)
         {
             Invalidate();

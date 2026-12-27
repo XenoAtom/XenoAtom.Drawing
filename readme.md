@@ -84,10 +84,10 @@ using var manager = GraphicsManager.Create();
 using var device = manager.GetBestAdapter().CreateDevice();
 using var renderer = new VulkanRenderer(device);
 var options = new RenderOptions { Background = Color.Parse("#eef2f8"), Transform = Matrix3x2F64.CreateScale(2) };
-renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
+renderer.RenderToBitmap(recorder, new(1280, 720), options).Save("hello.png");
 ```
 
-**Without a GPU**, leave out the last two `using` directives, the manager, the device and the renderer, and end with `recorder.ToBitmap(1280, 720, options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
+**Without a GPU**, leave out the last two `using` directives, the manager, the device and the renderer, and end with `recorder.ToBitmap(new(1280, 720), options).Save("hello.png")`. **For a window**, see [Drawing with the GPU](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#into-a-window).
 
 ## 📖 Documentation
 

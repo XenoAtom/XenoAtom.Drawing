@@ -62,7 +62,7 @@ public sealed class FontValueTests
         Assert.AreEqual((FontWeight.Bold, FontSlant.Oblique, -90.0, 75.0), Get(FontStyle.CreateOblique(FontWeight.Bold, -90, 75)));
         Assert.AreEqual((FontWeight.Bold, FontSlant.Italic, 0.0, 100.0), Get(new FontStyle(FontWeight.Bold, FontSlant.Italic)));
 
-        static (FontWeight Weight, FontSlant Slant, double Degrees, double Width) Get(FontStyle style) => (style.Weight, style.Slant, style.ObliqueDegrees, style.Width);
+        static (FontWeight Weight, FontSlant Slant, double Degrees, double Width) Get(FontStyle style) => (style.Weight, style.Slant, style.ObliqueDegrees, style.WidthPercent);
     }
 
     [TestMethod]
@@ -70,7 +70,7 @@ public sealed class FontValueTests
     {
         Assert.AreEqual(new FontStyle(FontWeight.Regular, FontSlant.Upright, 100), default);
         Assert.AreEqual(FontWeight.Regular, default(FontStyle).Weight);
-        Assert.AreEqual(100, default(FontStyle).Width);
+        Assert.AreEqual(100, default(FontStyle).WidthPercent);
         Assert.AreNotEqual(new FontStyle(FontWeight.Bold), default);
     }
 
@@ -79,7 +79,7 @@ public sealed class FontValueTests
     {
         foreach (var width in new[] { double.Epsilon, 12.3, 100 })
         {
-            Assert.AreEqual(width, new FontStyle(FontWeight.Regular, FontSlant.Upright, width).Width);
+            Assert.AreEqual(width, new FontStyle(FontWeight.Regular, FontSlant.Upright, width).WidthPercent);
         }
     }
 

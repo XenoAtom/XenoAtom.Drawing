@@ -23,8 +23,8 @@ internal sealed class LineEngine
     public LineEngine(FontCollection collection, TextShaper shaper, string text, Font[] fonts, TextDirection direction, string? language)
     {
         (_collection, _shaper, _text, _fonts, _language) = (collection, shaper, text, fonts, language);
-        _direction = direction == TextDirection.Auto ? TextAnalysis.GetDirection(text) : direction;
-        _direction = _direction == TextDirection.Auto ? TextDirection.LeftToRight : _direction;
+        _direction = direction == TextDirection.Automatic ? TextAnalysis.GetDirection(text) : direction;
+        _direction = _direction == TextDirection.Automatic ? TextDirection.LeftToRight : _direction;
 
         // What the text is
         _levels = new byte[text.Length];

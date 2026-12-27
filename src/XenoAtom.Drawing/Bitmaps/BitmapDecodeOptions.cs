@@ -105,7 +105,7 @@ public sealed class BitmapDecodeOptions
     /// </summary>
     /// <value>The default is 512 MiB, enough for a photo of 100 megapixels.</value>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
-    public long MaxMemory
+    public long MaxBytes
     {
         get;
         init
@@ -179,7 +179,7 @@ public sealed class BitmapDecodeOptions
         ArgumentNullException.ThrowIfNull(info);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
-        ThrowIfTooLarge(size, RowWriter.GetMemory(size, Format));
+        ThrowIfTooLarge(size, size, 0);
         var rowLength = size.Width * layout.Channels;
         BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels), strideName);
 
@@ -202,7 +202,7 @@ public sealed class BitmapDecodeOptions
         IgnoreUnsupportedProfile = IgnoreUnsupportedProfile,
         MaxWidth = MaxWidth,
         MaxHeight = MaxHeight,
-        MaxMemory = MaxMemory,
+        MaxBytes = MaxBytes,
         MaxAnimationPixels = MaxAnimationPixels,
     };
 
@@ -219,32 +219,50 @@ public sealed class BitmapDecodeOptions
             $"The colors of the image cannot be converted. Its profile is \"{profile.Name}\". Set {nameof(BitmapDecodeOptions)}.{nameof(IgnoreUnsupportedProfile)} to take its numbers for sRGB.");
     }
 
-    /// <summary>Refuses an image that is too large, also for a single bitmap.</summary>
+    /// <summary>Refuses an image that is too large, including its final bitmap, row buffers, and working memory. A codec calls it before allocating.</summary>
     /// <param name="storedSize">The size of the image in the file.</param>
-    /// <param name="decodedSize">The size of the bitmap.</param>
-    /// <param name="memory">The number of bytes that the codec keeps while it decodes, beside the bitmap and the rows in work.</param>
-    /// <exception cref="BitmapDecodeException">The size or the memory is over a limit.</exception>
-    internal void CheckImage(Size32 storedSize, Size32 decodedSize, long memory)
+    /// <param name="decodedSize">The size of the decoded bitmap.</param>
+    /// <param name="workingBytes">The number of bytes that the codec keeps while it decodes, beside the bitmap and the rows in work.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="storedSize"/> or <paramref name="decodedSize"/> has a negative side, or <paramref name="workingBytes"/> is negative.</exception>
+    /// <exception cref="BitmapDecodeException">The size or the memory is over a limit, or one bitmap cannot have so many pixels.</exception>
+    public void ThrowIfTooLarge(Size32 storedSize, Size32 decodedSize, long workingBytes)
     {
-        ThrowIfTooLarge(storedSize, RowWriter.GetMemory(decodedSize, Format) + memory);
+        ArgumentOutOfRangeException.ThrowIfNegative(storedSize.Width, nameof(storedSize));
+        ArgumentOutOfRangeException.ThrowIfNegative(storedSize.Height, nameof(storedSize));
+        ArgumentOutOfRangeException.ThrowIfNegative(decodedSize.Width, nameof(decodedSize));
+        ArgumentOutOfRangeException.ThrowIfNegative(decodedSize.Height, nameof(decodedSize));
+        ArgumentOutOfRangeException.ThrowIfNegative(workingBytes, nameof(workingBytes));
+        ThrowIfTooLarge(storedSize, 0);
+        var needed = (decimal)decodedSize.Width * decodedSize.Height * Format.BytesPerPixel
+            + (decimal)decodedSize.Width * RowWriter.BytesPerColumn
+            + workingBytes;
+        if (needed > MaxBytes)
+        {
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded,
+                string.Create(CultureInfo.InvariantCulture, $"The image needs {needed:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(MaxBytes)} allows {MaxBytes:N0}."));
+        }
         UprightBitmapBuilder.CheckSize(decodedSize, Format);
     }
 
     /// <summary>Refuses an image that is too large. A codec calls it before it allocates memory.</summary>
     /// <param name="storedSize">The size of the image in the file.</param>
-    /// <param name="memory">The number of bytes that decoding needs.</param>
+    /// <param name="totalBytes">The total number of bytes that decoding needs.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="storedSize"/> has a negative side, or <paramref name="totalBytes"/> is negative.</exception>
     /// <exception cref="BitmapDecodeException">The size or the memory is over a limit.</exception>
-    public void ThrowIfTooLarge(Size32 storedSize, long memory)
+    public void ThrowIfTooLarge(Size32 storedSize, long totalBytes)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(storedSize.Width, nameof(storedSize));
+        ArgumentOutOfRangeException.ThrowIfNegative(storedSize.Height, nameof(storedSize));
+        ArgumentOutOfRangeException.ThrowIfNegative(totalBytes, nameof(totalBytes));
         var maxWidth = Math.Min(MaxWidth, RowWriter.MaxWidth);
         if (storedSize.Width > maxWidth || storedSize.Height > MaxHeight)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, $"The image has {storedSize.Width} × {storedSize.Height} pixels. {nameof(BitmapDecodeOptions)} allows {maxWidth} × {MaxHeight}.");
         }
 
-        if (memory > MaxMemory)
+        if (totalBytes > MaxBytes)
         {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The image needs {memory:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(MaxMemory)} allows {MaxMemory:N0}."));
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The image needs {totalBytes:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(MaxBytes)} allows {MaxBytes:N0}."));
         }
     }
 }

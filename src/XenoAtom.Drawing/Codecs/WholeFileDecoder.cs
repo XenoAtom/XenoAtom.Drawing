@@ -20,7 +20,7 @@ internal sealed class WholeFileDecoder(IBitmapCodec codec, BitmapDecodeOptions o
         {
             return null;
         }
-        Options.CheckImage(info.StoredSize, info.StoredSize, 0);
+        Options.ThrowIfTooLarge(info.StoredSize, info.StoredSize, 0);
         return info;
     }
 

@@ -21,7 +21,7 @@ internal sealed class GifFileDecoder(BitmapDecodeOptions options) : FileDecoder(
         {
             return null;
         }
-        Options.CheckImage(header.Size, header.Size, Animation.GetMemory(header.Size));
+        Options.ThrowIfTooLarge(header.Size, header.Size, Animation.GetMemory(header.Size));
         _animation = new(header, Options);
         return GifCodec.CreateInfo(header);
     }

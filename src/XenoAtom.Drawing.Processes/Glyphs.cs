@@ -27,8 +27,8 @@ public sealed partial class PictureWriter
 
     private void WriteSource(GlyphSource source)
     {
-        _out.Number(source.XHeight);
-        _out.Number(source.CapHeight);
+        _out.Number(source.XHeightEm);
+        _out.Number(source.CapHeightEm);
         Current.Value = new SentGlyphs();
     }
 
@@ -182,9 +182,9 @@ internal sealed class LoadedSource(double xHeight, double capHeight) : GlyphSour
 
     private UnsafeDictionary<uint, Glyph> _glyphs = new();
 
-    public override double XHeight => xHeight;
+    public override double XHeightEm => xHeight;
 
-    public override double CapHeight => capHeight;
+    public override double CapHeightEm => capHeight;
 
     internal bool Has(uint number) => Find(number) is not null;
 

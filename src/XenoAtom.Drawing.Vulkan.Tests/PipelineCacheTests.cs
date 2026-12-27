@@ -37,7 +37,7 @@ public sealed class PipelineCacheTests
             byte[] pixels;
             using (var renderer = new VulkanRenderer(device))
             {
-                pixels = renderer.RenderToBitmap(picture, Width, Height, new RenderOptions { Background = Colors.White }).Pixels.ToArray();
+                pixels = renderer.RenderToBitmap(picture, new(Width, Height), new RenderOptions { Background = Colors.White }).Pixels.ToArray();
             }
             return (pixels, device.GetPipelineCacheData());
         }

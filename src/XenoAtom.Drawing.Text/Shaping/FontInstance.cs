@@ -98,10 +98,10 @@ internal sealed unsafe class FontInstance : GlyphSource
     public FontInstance Unbolded => Key.Bold == 0 ? this : _unbolded ??= Face.GetInstance(Key.WithoutBold());
 
     /// <inheritdoc />
-    public override double XHeight => Heights.X;
+    public override double XHeightEm => Heights.X;
 
     /// <inheritdoc />
-    public override double CapHeight => Heights.H;
+    public override double CapHeightEm => Heights.H;
 
     // Those of the letters. The numbers in the tables of a font can be other ones.
     private LetterHeights Heights => _letterHeights ??= new(GetHeight('x'), GetHeight('H'));

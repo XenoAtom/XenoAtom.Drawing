@@ -83,7 +83,7 @@ public sealed class PictureImageRenderingTests
             var bitmap = new WritableBitmap(new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
             Assert.IsTrue(bitmapRenderer.Render(bitmap, picture, options).IsComplete);
             var expected = bitmap.ToBitmap().Pixels;
-            var actual = renderer.RenderToBitmap(picture, Width, Height, options).Pixels;
+            var actual = renderer.RenderToBitmap(picture, new(Width, Height), options).Pixels;
             for (var i = 0; i < expected.Length; i++)
             {
                 Assert.IsLessThanOrEqualTo(2, Math.Abs(expected[i] - actual[i]), $"Scene {seed}: pixel {i / 4 % Width}, {i / 4 / Width} is {actual[i]} instead of {expected[i]}");
@@ -157,7 +157,7 @@ public sealed class PictureImageRenderingTests
         // The images of the second level show the ones of the first level, so there are two passes. Then all pixels are there.
         using var target = new GpuTarget(Width, Height);
         using var rented = RendererPool.Rent(out var renderer);
-        var pictures = Enumerable.Range(0, 100).Select(i => CreateEllipse(Color.FromSrgbF32(i % 10 / 9f, i / 99f, 0.5f, 1 - i % 3 * 0.3f))).ToArray();
+        var pictures = Enumerable.Range(0, 100).Select(i => CreateEllipse(Color.FromEncodedSrgb(i % 10 / 9.0, i / 99.0, 0.5, 1 - i % 3 * 0.3))).ToArray();
         var (area, size) = (new RectF64(0, 0, 10, 10), new Size32(41, 37));
         var images = pictures.Select(picture => (ImageSource)new PictureImage(picture, area, size)).ToArray();
         var bitmaps = pictures.Select(picture => DrawBitmap(renderer, picture, area, size, default)).ToArray();
@@ -575,7 +575,7 @@ public sealed class PictureImageRenderingTests
             target.Commands.Begin();
             Assert.ThrowsExactly<T>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
             target.Commands.Reset();
-            var failed = slot.Content;
+            var failed = slot.GetContent(out _);
             slot.SetContent(content);
             CollectionAssert.AreEqual(expected, Draw(), typeof(T).Name);
             slot.SetContent(failed);

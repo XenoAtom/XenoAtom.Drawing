@@ -74,7 +74,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     /// of their own stay as they are. A bold font is always better.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not between 0 and 1.</exception>
-    public double SyntheticBold
+    public double SyntheticBoldEm
     {
         get => _changes?.Bold ?? 0;
         init
@@ -93,7 +93,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     /// which a matrix for the whole line does.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not between -90 and 90.</exception>
-    public double SyntheticSlant
+    public double SyntheticSlantDegrees
     {
         get => _changes?.Slant ?? 0;
         init
@@ -108,7 +108,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     /// font that stands in for another one, so that the lines stay where they are when the other one is there.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
-    public double? AscentOverride
+    public double? AscentOverrideEm
     {
         get => _changes?.Ascent;
         init => _changes = Changes.Create((_changes ?? Changes.None) with { Ascent = CheckMetric(value) });
@@ -116,7 +116,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
 
     /// <summary>Gets what <see cref="FontMetrics.Descent"/> is instead of the number of the font, as a part of the size, or <see langword="null"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
-    public double? DescentOverride
+    public double? DescentOverrideEm
     {
         get => _changes?.Descent;
         init => _changes = Changes.Create((_changes ?? Changes.None) with { Descent = CheckMetric(value) });
@@ -124,7 +124,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
 
     /// <summary>Gets what <see cref="FontMetrics.LineGap"/> is instead of the number of the font, as a part of the size, or <see langword="null"/>.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is negative or not finite.</exception>
-    public double? LineGapOverride
+    public double? LineGapOverrideEm
     {
         get => _changes?.LineGap;
         init => _changes = Changes.Create((_changes ?? Changes.None) with { LineGap = CheckMetric(value) });
@@ -142,11 +142,11 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     internal FontOptions ForOtherFace(FontFace face, FontStyle style)
     {
         var options = new FontOptions { Variations = face.GetVariations(style), Features = Features };
-        if (SyntheticBold != 0 || SyntheticSlant != 0)
+        if (SyntheticBoldEm != 0 || SyntheticSlantDegrees != 0)
         {
             // Only what the other face does not have by itself.
-            face.StyleRange.GetSynthesis(style, out var bold, out var slant);
-            options = options with { SyntheticBold = bold != 0 ? SyntheticBold : 0, SyntheticSlant = slant != 0 ? SyntheticSlant : 0 };
+            var (boldEm, slantDegrees) = face.StyleRange.GetSynthesis(style);
+            options = options with { SyntheticBoldEm = boldEm != 0 ? SyntheticBoldEm : 0, SyntheticSlantDegrees = slantDegrees != 0 ? SyntheticSlantDegrees : 0 };
         }
         return options;
     }
@@ -157,7 +157,7 @@ public readonly struct FontOptions : IEquatable<FontOptions>
     /// <summary>Changes the metrics of a font for a size of 1.</summary>
     internal FontMetrics Change(in FontMetrics metrics) => !HasMetrics ? metrics : metrics with
     {
-        Ascent = AscentOverride ?? metrics.Ascent, Descent = DescentOverride ?? metrics.Descent, LineGap = LineGapOverride ?? metrics.LineGap,
+        Ascent = AscentOverrideEm ?? metrics.Ascent, Descent = DescentOverrideEm ?? metrics.Descent, LineGap = LineGapOverrideEm ?? metrics.LineGap,
     };
 
     /// <inheritdoc />

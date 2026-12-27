@@ -40,7 +40,7 @@ public sealed class LargeImageRenderingTests
         recorder.DrawImage(bitmap, s_view, new ImageOptions { Source = new(512, 384, 512 + Width, 384 + Height), Filter = ImageFilter.Nearest });
         using var gpu = new Painter<Vector4>();
         using var cpu = new TestPainter(PainterKind.Cpu, Width, Height);
-        var expected = Color.FromSrgbF32(0.5f, 0.25f, 0.125f, 128f / 255).ToPremultiplied();
+        var expected = Color.FromEncodedSrgb(0.5, 0.25, 0.125, 128.0 / 255).ToPremultiplied();
         foreach (var pixels in new[] { cpu.Draw(recorder), gpu.Draw(recorder) })
         {
             foreach (var pixel in pixels)

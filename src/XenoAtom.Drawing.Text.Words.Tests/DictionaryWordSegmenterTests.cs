@@ -74,6 +74,29 @@ public sealed class DictionaryWordSegmenterTests
         Assert.AreEqual("isWordStart", exception.ParamName);
     }
 
+    [TestMethod]
+    public void DirtyBuffer_IsCleared_AndTailStays()
+    {
+        const string first = "แมวกินปลา";
+        const string second = "แมว";
+        var buffer = new bool[first.Length + 3];
+        buffer.AsSpan().Fill(true);
+        buffer[^2] = false;
+
+        var expectedFirst = new bool[first.Length];
+        Assert.IsTrue(DictionaryWordSegmenter.Shared.TryFindWords(first, UnicodeScript.Thai, null, expectedFirst));
+        Assert.IsTrue(DictionaryWordSegmenter.Shared.TryFindWords(first, UnicodeScript.Thai, null, buffer));
+        CollectionAssert.AreEqual(expectedFirst, buffer[..first.Length]);
+        CollectionAssert.AreEqual(new[] { true, false, true }, buffer[first.Length..]);
+
+        var expectedSecond = new bool[second.Length];
+        Assert.IsTrue(DictionaryWordSegmenter.Shared.TryFindWords(second, UnicodeScript.Thai, null, expectedSecond));
+        var tailBefore = buffer[second.Length..].ToArray();
+        Assert.IsTrue(DictionaryWordSegmenter.Shared.TryFindWords(second, UnicodeScript.Thai, null, buffer));
+        CollectionAssert.AreEqual(expectedSecond, buffer[..second.Length]);
+        CollectionAssert.AreEqual(tailBefore, buffer[second.Length..]);
+    }
+
     /// <summary>The library goes through a graph. Here are sets of words.</summary>
     [TestMethod]
     public void RandomTexts_AreDividedAsBySets()

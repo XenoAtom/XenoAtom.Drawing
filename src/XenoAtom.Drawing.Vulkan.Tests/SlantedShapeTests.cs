@@ -30,7 +30,7 @@ public sealed class SlantedShapeTests
                 0 or 4 => default,
                 1 or 5 => new LayerOptions { Opacity = 0.75f },
                 2 => new LayerOptions { Filter = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(2.5, 1)) { Region = new(-9, -6, 12, 5) }) },
-                6 => new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) { Input = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.5)) { Space = BlendSpace.EncodedSrgb } } },
+                6 => new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) { Input = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.5)) { BlendSpace = BlendSpace.EncodedSrgb } } },
                 _ => new LayerOptions { BlendMode = BlendMode.Multiply },
             };
             var matrix = slant switch { 0 => Matrix3x2F64.Identity, 1 => new(1, 0, Math.Tan(random.Next(0, 1.1)), 1, 0, 0), _ => new(1, 0, random.Next(5, 35), 1, 0, 0) };
@@ -551,7 +551,7 @@ public sealed class SlantedShapeTests
         var history = new RedrawHistory();
         history.Update(before, default);
         history.GetArea(new(Width, Height), 0);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(after, default);
         return history.GetArea(new(Width, Height), 1);
     }

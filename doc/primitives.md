@@ -69,10 +69,10 @@ var (x, y, z, w) = cardTransform.Transform(new PointF64(300, 200));
 ## Colors
 
 - **`Colors.Teal`, `Color.Parse("#336699")` and `Color.FromSrgb(0x33, 0x66, 0x99)`** take the usual numbers of a color.
-- **`Color.FromLinear` takes linear light**, and `R`, `G` and `B` of a `Color` are linear light too: 0.5 is half of the light, which is `#bcbcbc` and not `#808080`. `Color.FromSrgbF32` takes the usual numbers from 0 to 1.
+- **`Color.FromLinear` takes linear light**, and `R`, `G` and `B` of a `Color` are linear light too: 0.5 is half of the light, which is `#bcbcbc` and not `#808080`. `Color.FromEncodedSrgb` takes the usual numbers from 0 to 1.
 - **`WithAlpha(0.5)`** makes a color transparent. A `Color` is not multiplied by its alpha. `ToPremultiplied` and `FromPremultiplied` convert.
 - `Color.Lerp` mixes in linear light. With `ColorSpace.EncodedSrgb`, it mixes as CSS does with `#rrggbb` colors, and with `ColorSpace.Oklab` in steps that look equal. In a space with a hue, such as `ColorSpace.Hsl`, a `HueDirection` says which way it goes around the circle of colors.
-- **`ColorComponents`** has the numbers of a color in any `ColorSpace`, as CSS writes them. Each of them can be missing, as `none`. `ConvertTo` and `Lerp` have the rules of CSS for this, and the docs of `ColorSpace` list the numbers with their ranges.
+- **`ColorComponents`** has the numbers of a color in any `ColorSpace`, as CSS writes them. Each of them can be missing, as `none`. `ConvertTo` and `Lerp` have the rules of CSS for this, and the docs of `ColorSpace` list the numbers with their ranges. In `Hsl` and `Hwb`, `First` is the hue in degrees; in `Lch` and `Oklch`, `Third` is the hue in degrees.
 - `FromHsl`, `FromOklab`, `FromOklch`, `FromDisplayP3` and `FromRec2020` take the numbers of other color spaces. They compute powers or roots, so make such a color once, and not for every pixel.
 - A color that sRGB does not have, such as a strong one of Display P3, has numbers below 0 or above 1. They stay until the cast to `ColorRgba8`, which clips them. `FitTo(ColorSpace.EncodedSrgb)` finds the strongest color with this hue and lightness that sRGB has, as CSS Color 4 describes it.
 - Each `ColorRgba8` survives the way to `Color` and back.

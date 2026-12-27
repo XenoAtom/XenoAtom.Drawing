@@ -67,7 +67,7 @@ internal static class RedrawStudy
                 var start = Stopwatch.GetTimestamp();
                 history.Update(canvas.Recorder, options);
                 var area = history.GetArea(size, 1);
-                history.EndFrame();
+                history.EndFrame(default);
                 var compared = Stopwatch.GetTimestamp();
                 options = options with { Area = s_kinds[kind].Changes.Length == 0 ? PixelArea.Everything : area };
                 if (isMeasured && i >= count)

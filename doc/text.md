@@ -13,7 +13,7 @@ var hello = TextLayout.Create("Hello", style);
 
 var recorder = new PictureRecorder();
 hello.Draw(recorder, new PointF64(20, 40)); // the top left corner of the text, and not its baseline
-recorder.ToBitmap(200, 120, new RenderOptions { Background = Colors.White }).Save("hello.png");
+recorder.ToBitmap(new(200, 120), new RenderOptions { Background = Colors.White }).Save("hello.png");
 ```
 
 [Fonts](fonts.md) says how to get a font: from the system, a file or a folder. Its size has the unit of the picture.

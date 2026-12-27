@@ -23,7 +23,7 @@ public sealed class FontLoadOptions
     /// memory for a short time. A font that is not packed has no limit.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>
-    public int MaxUnpackedBytes
+    public long MaxUnpackedBytes
     {
         get;
         init
@@ -31,5 +31,5 @@ public sealed class FontLoadOptions
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
             field = value;
         }
-    } = 128 << 20;
+    } = 128L << 20;
 }

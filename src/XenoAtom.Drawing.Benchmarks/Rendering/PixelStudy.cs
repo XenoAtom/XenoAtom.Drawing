@@ -100,7 +100,7 @@ internal static class PixelStudy
         private readonly RecorderCanvas _canvas = new();
         private readonly BitmapRenderer _renderer = new() { MaxThreads = threadCount };
 
-        private BitmapSpan Target => new(pixels, new(Scene.Width, Scene.Height), s_info.RowBytes, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        private BitmapSpan Target => new(new(Scene.Width, Scene.Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels, s_info.RowBytes);
 
         public SceneCanvas Canvas => _canvas;
 

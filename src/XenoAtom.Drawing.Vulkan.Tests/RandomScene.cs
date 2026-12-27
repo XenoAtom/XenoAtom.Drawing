@@ -156,7 +156,7 @@ internal sealed class RandomScene
             case 4 or 5 when Has(RandomSceneParts.Slots) && _random.Next(3) != 0:
                 // Another image or none, another part of the same one, or a slot, sometimes itself
                 var slot = _slots[_random.Next(_slots.Length)];
-                var content = _random.Next(6) == 0 ? null : _random.Next(3) == 0 ? slot.Content : _images[_random.Next(_images.Length)];
+                var content = _random.Next(6) == 0 ? null : _random.Next(3) == 0 ? slot.GetContent(out _) : _images[_random.Next(_images.Length)];
                 var size = content?.Size ?? default;
                 var valid = _random.Next(2) == 0 ? new(Point32.Zero, size) : new Rect32(0, 0, size.Width, _random.Next(size.Height + 1));
                 slot.SetContent(content, valid);

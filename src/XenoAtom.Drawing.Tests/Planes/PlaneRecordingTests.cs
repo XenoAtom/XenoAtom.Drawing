@@ -166,8 +166,8 @@ public sealed class PlaneRecordingTests
         var size = new Size32(16, 16);
         history.Update(picture, default);
         history.GetArea(size, 0);
-        history.EndFrame();
-        var before = picture.ToBitmap(size.Width, size.Height);
+        history.EndFrame(default);
+        var before = picture.ToBitmap(size);
 
         // The first texel of mip level 6 includes the changed columns, outside the source rectangle.
         using (var write = image.LockWrite(new Rect32(0, 0, 8, 128)))
@@ -177,13 +177,13 @@ public sealed class PlaneRecordingTests
                 write.GetRow(y).Fill(255);
             }
         }
-        var after = picture.ToBitmap(size.Width, size.Height);
+        var after = picture.ToBitmap(size);
         Assert.AreNotEqual(before.Pixels[3], after.Pixels[3], "First pixel of the plane");
         history.Update(picture, default);
         var damage = history.GetArea(size, 1);
         Assert.IsTrue(damage.Count > 0 && damage[0].Contains(new Rect32(0, 0, 2, 2)), $"Damage {damage}");
         Assert.IsFalse(damage.IsEverything);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(picture, default);
         Assert.IsTrue(history.GetArea(size, 1).IsEmpty);
     }
@@ -197,11 +197,11 @@ public sealed class PlaneRecordingTests
         var before = Record(Drawing.Colors.Red);
         var after = Record(Drawing.Colors.Blue);
         var size = new Size32(16, 16);
-        Assert.IsFalse(before.ToBitmap(16, 16).Pixels.SequenceEqual(after.ToBitmap(16, 16).Pixels));
+        Assert.IsFalse(before.ToBitmap(new(16, 16)).Pixels.SequenceEqual(after.ToBitmap(new(16, 16)).Pixels));
         var history = new RedrawHistory();
         history.Update(before, default);
         history.GetArea(size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(after, default);
         var damage = history.GetArea(size, 1);
         Assert.IsTrue(damage.Count > 0 && damage[0].Contains(new Rect32(0, 0, 8, 8)), $"Damage {damage}");
@@ -229,7 +229,7 @@ public sealed class PlaneRecordingTests
         var history = new RedrawHistory();
         history.Update(Record(Drawing.Colors.Red), default);
         history.GetArea(size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(Record(Drawing.Colors.Blue), default);
         var changed = history.GetArea(size, 1);
         Assert.AreEqual(1, changed.Count);
@@ -276,7 +276,7 @@ public sealed class PlaneRecordingTests
         var size = new Size32(32, 32);
         history.Update(picture, default);
         history.GetArea(size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(picture, default);
         Assert.IsTrue(history.GetArea(size, 1).IsEmpty);
     }
@@ -296,19 +296,19 @@ public sealed class PlaneRecordingTests
 
         history.Update(pic1, default);
         Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Identical plane -> empty dirty area.
         history.Update(pic1Same, default);
         Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Changed content inside plane -> dirties the plane's projected bounds (not the whole view).
         history.Update(pic1ChangedColor, default);
         var colorArea = history.GetArea(size, age: 1);
         Assert.IsFalse(colorArea.IsEmpty);
         Assert.IsFalse(colorArea.IsEverything);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Moved plane -> dirties both old (around 60,60) and new (around 140,140) projected bounds.
         history.Update(pic2Moved, default);
@@ -317,7 +317,7 @@ public sealed class PlaneRecordingTests
         for (var i = 0; i < movedArea.Count; i++) bounds = Rect32.Union(bounds, movedArea[i]);
         Assert.IsTrue(bounds.Contains(new Point32(60, 60)));
         Assert.IsTrue(bounds.Contains(new Point32(140, 140)));
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Change far from local origin (> 2^29 units away) must still dirty the target.
         var farHistory = new RedrawHistory();
@@ -326,11 +326,11 @@ public sealed class PlaneRecordingTests
         var farAfter = RecordFar(farMatrix, Drawing.Colors.Blue);
         farHistory.Update(farBefore, default);
         farHistory.GetArea(size, age: 0);
-        farHistory.EndFrame();
+        farHistory.EndFrame(default);
         farHistory.Update(farAfter, default);
         var farDirty = farHistory.GetArea(size, age: 1);
         Assert.IsFalse(farDirty.IsEmpty, "Changes far from plane local origin must not be missed.");
-        farHistory.EndFrame();
+        farHistory.EndFrame(default);
 
         // Explicit Scale = 0.05 with a turned clip (via a slanted layer inside the plane): 1 page pixel is 20 local units,
         // so removing the plane dirties the full expanded bounds (well past a fixed 2-unit inflation).
@@ -346,7 +346,7 @@ public sealed class PlaneRecordingTests
         var emptyPic = rec.Finish();
         lowScaleHistory.Update(lowScalePic, default);
         lowScaleHistory.GetArea(size, age: 0);
-        lowScaleHistory.EndFrame();
+        lowScaleHistory.EndFrame(default);
         lowScaleHistory.Update(emptyPic, default);
         var removedArea = lowScaleHistory.GetArea(size, age: 1);
         var removedBounds = Rect32.Empty;
@@ -354,7 +354,7 @@ public sealed class PlaneRecordingTests
         // Layer bounds are [-25..25] -> [75..125]; with Scale = 0.05 and slanted ClipReach, bounds expand by > 30 units on each side.
         Assert.IsLessThan(50, removedBounds.Left);
         Assert.IsGreaterThan(150, removedBounds.Right);
-        lowScaleHistory.EndFrame();
+        lowScaleHistory.EndFrame(default);
 
         static Picture RecordPlane(in Matrix4x4F64 m, Color color)
         {
@@ -401,9 +401,9 @@ public sealed class PlaneRecordingTests
         var clippedPic = clippedRec.Finish();
 
         var visUnclipped = new VisibleImages();
-        visUnclipped.Update(unclippedPic, default, new Rect32(0, 0, 200, 200));
+        visUnclipped.Update(unclippedPic, new Rect32(0, 0, 200, 200));
         var visClipped = new VisibleImages();
-        visClipped.Update(clippedPic, default, new Rect32(0, 0, 200, 200));
+        visClipped.Update(clippedPic, new Rect32(0, 0, 200, 200));
 
         Assert.AreEqual(1, visUnclipped.Items.Length);
         Assert.AreEqual(1, visClipped.Items.Length);
@@ -516,12 +516,12 @@ public sealed class PlaneRecordingTests
 
         history.Update(pic1, default);
         Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Identical space -> empty dirty area.
         history.Update(pic1Same, default);
         Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty, "Identical space must produce empty dirty area.");
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Same structure, only left card color changed -> dirties only the left card, not the distant right card.
         history.Update(pic1ColorChange, default);
@@ -529,14 +529,14 @@ public sealed class PlaneRecordingTests
         Assert.IsFalse(colorArea.IsEmpty);
         Assert.IsTrue(AreaContains(colorArea, new Point32(60, 100)), "Left card must be dirtied.");
         Assert.IsFalse(AreaContains(colorArea, new Point32(230, 100)), "Unchanged right card must not be dirtied when structure matches.");
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Right card turned -> structural/geometric change dirties the WHOLE space (including left card, because cuts/order can connect all cards).
         history.Update(pic2MovedRight, default);
         var movedArea = history.GetArea(size, age: 1);
         Assert.IsTrue(AreaContains(movedArea, new Point32(60, 100)), "Whole space (including left card) must be dirtied when a card turns.");
         Assert.IsTrue(AreaContains(movedArea, new Point32(230, 100)), "Moved right card must be dirtied.");
-        history.EndFrame();
+        history.EndFrame(default);
 
         static Picture RecordTwoCards(in Matrix4x4F64 mA, Color cA, in Matrix4x4F64 mB, Color cB)
         {
@@ -608,9 +608,9 @@ public sealed class PlaneRecordingTests
         var mapBmp = new Bitmap(new Size32(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
         var gainMap = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -701,19 +701,19 @@ public sealed class PlaneRecordingTests
 
         history.Update(p1, default);
         Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
-        history.EndFrame();
+        history.EndFrame(default);
 
         history.Update(p1Same, default);
         Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty, "Identical nested Space inside Plane must produce empty redraw area.");
-        history.EndFrame();
+        history.EndFrame(default);
 
         history.Update(p2FlatChanged, default);
         Assert.IsFalse(history.GetArea(size, age: 1).IsEmpty, "Flat run change inside nested Space inside Plane must dirty the plane.");
-        history.EndFrame();
+        history.EndFrame(default);
 
         history.Update(p3PlaneChanged, default);
         Assert.IsFalse(history.GetArea(size, age: 1).IsEmpty, "Inner plane change inside nested Space inside Plane must dirty the plane.");
-        history.EndFrame();
+        history.EndFrame(default);
     }
 
     private sealed class VisibleVisitor(Action<ImageSource> onVisit) : IVisibleImageVisitor

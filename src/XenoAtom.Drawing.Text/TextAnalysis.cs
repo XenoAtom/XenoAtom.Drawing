@@ -28,7 +28,7 @@ public static class TextAnalysis
 
     /// <summary>Gets the direction of the first letter of a paragraph, without the text in directional isolates.</summary>
     /// <param name="paragraph">The paragraph. What follows a paragraph separator is ignored.</param>
-    /// <returns>The direction, or <see cref="TextDirection.Auto"/> if there is no letter that has one.</returns>
+    /// <returns>The direction, or <see cref="TextDirection.Automatic"/> if there is no letter that has one.</returns>
     public static TextDirection GetDirection(ReadOnlySpan<char> paragraph)
     {
         using var propertiesBuffer = new PooledBuffer<CharacterProperties>(paragraph.Length);
@@ -43,7 +43,7 @@ public static class TextAnalysis
 
     /// <summary>Finds the direction of each character, with the rules of UAX #9.</summary>
     /// <param name="text">The text, which can have several paragraphs. Each one is on its own.</param>
-    /// <param name="direction">The direction of the paragraphs. With <see cref="TextDirection.Auto"/>, each one has that of its first letter.</param>
+    /// <param name="direction">The direction of the paragraphs. With <see cref="TextDirection.Automatic"/>, each one has that of its first letter.</param>
     /// <param name="levels">
     /// Receives the level of each unit: even from left to right, odd from right to left. A higher level is text inside of text with the other direction.
     /// </param>
@@ -54,7 +54,7 @@ public static class TextAnalysis
         CheckLength(text.Length, levels.Length, nameof(levels));
         byte? level = direction switch
         {
-            TextDirection.Auto => null,
+            TextDirection.Automatic => null,
             TextDirection.LeftToRight => 0,
             TextDirection.RightToLeft => 1,
             _ => throw new ArgumentOutOfRangeException(nameof(direction)),
@@ -82,10 +82,10 @@ public static class TextAnalysis
     /// spaces here. A line without all of them at its end does not need this.
     /// </summary>
     /// <param name="line">The text of the line.</param>
-    /// <param name="direction">The direction of the paragraph, which is not <see cref="TextDirection.Auto"/>.</param>
+    /// <param name="direction">The direction of the paragraph, which is not <see cref="TextDirection.Automatic"/>.</param>
     /// <param name="levels">The levels of the line, from <see cref="GetLevels"/>.</param>
     /// <exception cref="ArgumentException"><paramref name="levels"/> is shorter than the line.</exception>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is <see cref="TextDirection.Auto"/> or not a valid value.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is <see cref="TextDirection.Automatic"/> or not a valid value.</exception>
     public static void ApplyLineRules(ReadOnlySpan<char> line, TextDirection direction, Span<byte> levels)
     {
         CheckLength(line.Length, levels.Length, nameof(levels));

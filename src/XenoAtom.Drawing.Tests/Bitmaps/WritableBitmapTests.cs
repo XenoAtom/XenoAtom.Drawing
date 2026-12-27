@@ -348,4 +348,36 @@ public sealed class WritableBitmapTests
         Task.WaitAll(readers);
         Assert.AreEqual((byte)(6000 % 256), bitmap.ToBitmap().Pixels[0]);
     }
+
+    [TestMethod]
+    public void PeakLuminance_IsCopiedValidatedAndKept()
+    {
+        var pixels = new byte[2 * 2 * 8];
+        var hdr = new Bitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, pixels) { PeakLuminance = 1000 };
+        var updated = hdr.WithPeakLuminance(4000);
+        Assert.AreEqual(4000, updated.PeakLuminance);
+        Assert.IsTrue(hdr.Pixels.SequenceEqual(updated.Pixels));
+        Assert.AreSame(hdr, hdr.WithPeakLuminance(1000));
+        Assert.IsNull(hdr.WithPeakLuminance(null).PeakLuminance);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => hdr.WithPeakLuminance(0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => hdr.WithPeakLuminance(double.NaN));
+
+        var sdr = new Bitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[2 * 2 * 4]);
+        Assert.AreSame(sdr, sdr.WithPeakLuminance(null));
+        Assert.ThrowsExactly<ArgumentException>(() => sdr.WithPeakLuminance(1000));
+
+        var writable = new WritableBitmap(hdr);
+        Assert.AreEqual(1000, writable.PeakLuminance);
+        Assert.AreEqual(1000, writable.Snapshot().PeakLuminance);
+        Assert.AreEqual(1000, writable.ToBitmap().PeakLuminance);
+
+        var explicitWritable = new WritableBitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque) { PeakLuminance = 2000 };
+        Assert.AreEqual(2000, explicitWritable.PeakLuminance);
+        Assert.AreEqual(2000, explicitWritable.Snapshot().PeakLuminance);
+        Assert.AreEqual(2000, explicitWritable.ToBitmap().PeakLuminance);
+
+        Assert.ThrowsExactly<ArgumentException>(() => new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque) { PeakLuminance = 1000 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new WritableBitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque) { PeakLuminance = -1 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new WritableBitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque) { PeakLuminance = double.PositiveInfinity });
+    }
 }

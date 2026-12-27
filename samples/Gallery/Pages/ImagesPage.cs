@@ -79,7 +79,7 @@ internal sealed class ImagesPage : Page
         var shape = new RoundedRectF64(new RectF64(3, 3, 61, 51), 18);
         recorder.Fill(new PathBuilder().AddRoundedRect(shape).AddPolygon(new(12, 40), new(26, 50), new(8, 62)).Build(), Palette.Indigo);
         recorder.FillRoundedRect(shape.Deflate(4), Color.Parse("#eceafe"));
-        return recorder.ToBitmap(64, 64);
+        return recorder.ToBitmap(new(64, 64));
     }
 
     /// <summary>Computes each pixel of a Julia set.</summary>

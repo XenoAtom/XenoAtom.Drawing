@@ -40,29 +40,29 @@ public readonly struct FontStyle : IEquatable<FontStyle>
     /// <summary>Creates a style.</summary>
     /// <param name="weight">The weight, from 1 to 1000.</param>
     /// <param name="slant">Whether the letters lean. <see cref="FontSlant.Oblique"/> stands for 14 degrees. For another angle, call <see cref="CreateOblique(FontWeight, double, double)"/>.</param>
-    /// <param name="width">The width of the letters in percent of the normal one: 75 is condensed, 125 is expanded.</param>
+    /// <param name="widthPercent">The width of the letters in percent of the normal one: 75 is condensed, 125 is expanded.</param>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="weight"/> is not from 1 to 1000, <paramref name="slant"/> is not a value of its type, or <paramref name="width"/> is
+    /// <paramref name="weight"/> is not from 1 to 1000, <paramref name="slant"/> is not a value of its type, or <paramref name="widthPercent"/> is
     /// not a finite number above 0.
     /// </exception>
-    public FontStyle(FontWeight weight, FontSlant slant, double width)
-        : this(weight, slant, width, slant == FontSlant.Oblique ? DefaultObliqueDegrees : 0)
+    public FontStyle(FontWeight weight, FontSlant slant, double widthPercent)
+        : this(weight, slant, widthPercent, slant == FontSlant.Oblique ? DefaultObliqueDegrees : 0)
     {
     }
 
-    private FontStyle(FontWeight weight, FontSlant slant, double width, double obliqueDegrees)
+    private FontStyle(FontWeight weight, FontSlant slant, double widthPercent, double obliqueDegrees)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan((int)weight, 1, nameof(weight));
         ArgumentOutOfRangeException.ThrowIfGreaterThan((int)weight, 1000, nameof(weight));
         ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)slant, (uint)FontSlant.Oblique, nameof(slant));
-        if (!(width > 0 && double.IsFinite(width)))
+        if (!(widthPercent > 0 && double.IsFinite(widthPercent)))
         {
-            throw new ArgumentOutOfRangeException(nameof(width), width, "The width must be a finite number above 0.");
+            throw new ArgumentOutOfRangeException(nameof(widthPercent), widthPercent, "The width must be a finite number above 0.");
         }
 
         _weight = (int)weight - DefaultWeight;
         Slant = slant;
-        _width = width == DefaultWidth ? 0 : width;
+        _width = widthPercent == DefaultWidth ? 0 : widthPercent;
         ObliqueDegrees = obliqueDegrees;
     }
 
@@ -78,19 +78,19 @@ public readonly struct FontStyle : IEquatable<FontStyle>
     /// <summary>Creates a style whose letters lean by an angle.</summary>
     /// <param name="weight">The weight, from 1 to 1000.</param>
     /// <param name="degrees">The angle in degrees, from -90 to 90. Above 0, the letters lean to the right, as nearly all do.</param>
-    /// <param name="width">The width of the letters in percent of the normal one: 75 is condensed, 125 is expanded.</param>
+    /// <param name="widthPercent">The width of the letters in percent of the normal one: 75 is condensed, 125 is expanded.</param>
     /// <returns>A style with <see cref="FontSlant.Oblique"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
-    /// <paramref name="weight"/> is not from 1 to 1000, <paramref name="degrees"/> is not from -90 to 90, or <paramref name="width"/> is not a
+    /// <paramref name="weight"/> is not from 1 to 1000, <paramref name="degrees"/> is not from -90 to 90, or <paramref name="widthPercent"/> is not a
     /// finite number above 0.
     /// </exception>
-    public static FontStyle CreateOblique(FontWeight weight, double degrees, double width)
+    public static FontStyle CreateOblique(FontWeight weight, double degrees, double widthPercent)
     {
         if (!(degrees is >= -90 and <= 90))
         {
             throw new ArgumentOutOfRangeException(nameof(degrees), degrees, "The angle must be from -90 to 90 degrees.");
         }
-        return new(weight, FontSlant.Oblique, width, degrees);
+        return new(weight, FontSlant.Oblique, widthPercent, degrees);
     }
 
     /// <summary>Gets the weight, from 1 to 1000.</summary>
@@ -107,7 +107,7 @@ public readonly struct FontStyle : IEquatable<FontStyle>
     public double ObliqueDegrees { get; }
 
     /// <summary>Gets the width of the letters in percent of the normal one.</summary>
-    public double Width => _width == 0 ? DefaultWidth : _width;
+    public double WidthPercent => _width == 0 ? DefaultWidth : _width;
 
     /// <inheritdoc />
     public bool Equals(FontStyle other) => _weight == other._weight && Slant == other.Slant && _width.Equals(other._width) && ObliqueDegrees.Equals(other.ObliqueDegrees);
@@ -126,6 +126,6 @@ public readonly struct FontStyle : IEquatable<FontStyle>
 
     /// <summary>Returns a text such as <c>700 Italic 100%</c> or <c>400 Oblique 14° 100%</c>.</summary>
     public override string ToString() => Slant == FontSlant.Oblique
-        ? string.Create(CultureInfo.InvariantCulture, $"{(int)Weight} {Slant} {ObliqueDegrees}° {Width}%")
-        : string.Create(CultureInfo.InvariantCulture, $"{(int)Weight} {Slant} {Width}%");
+        ? string.Create(CultureInfo.InvariantCulture, $"{(int)Weight} {Slant} {ObliqueDegrees}° {WidthPercent}%")
+        : string.Create(CultureInfo.InvariantCulture, $"{(int)Weight} {Slant} {WidthPercent}%");
 }

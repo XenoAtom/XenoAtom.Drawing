@@ -64,7 +64,7 @@ public sealed class AreaDrawingTests
     {
         LayerDrawingTests.DrawRandomLayers(_recorder, new(3), 40);
         var options = new RenderOptions { Background = Colors.White };
-        var expected = _recorder.Finish().ToBitmap(s_size.Width, s_size.Height, options);
+        var expected = _recorder.Finish().ToBitmap(s_size, options);
         LayerDrawingTests.DrawRandomLayers(_recorder, new(3), 40);
         var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var (first, second) = (new Rect32(5, 6, 40, 50), new Rect32(250, 170, 299, 181));
@@ -93,7 +93,7 @@ public sealed class AreaDrawingTests
         var picture = _recorder.Finish();
         foreach (var background in (Color?[])[Colors.White, null])
         {
-            var bitmap = picture.ToBitmap(40, 40, new() { Background = background, Area = new Rect32(10, 12, 20, 33) });
+            var bitmap = picture.ToBitmap(new(40, 40), new() { Background = background, Area = new Rect32(10, 12, 20, 33) });
             Assert.AreEqual(BitmapAlpha.Straight, bitmap.Alpha);
             for (var y = 0; y < 40; y++)
             {
@@ -117,7 +117,7 @@ public sealed class AreaDrawingTests
             _renderer.Render(target, _recorder, options);
             Assert.AreEqual(revision, target.Revision, $"{area}");
             var pixels = new byte[40000];
-            _renderer.Render(new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, options);
+            _renderer.Render(new BitmapSpan(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels, 400), _recorder, options);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), $"{area}");
         }
     }
@@ -133,7 +133,7 @@ public sealed class AreaDrawingTests
             var pixels = new byte[40000];
             Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(target, _recorder, options)).ParamName);
             Assert.AreEqual("options", Assert.ThrowsExactly<ArgumentException>(
-                () => _renderer.Render(new BitmapSpan(pixels, new(100, 100), 400, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, options)).ParamName);
+                () => _renderer.Render(new BitmapSpan(new(100, 100), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels, 400), _recorder, options)).ParamName);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), $"{area}");
         }
         Assert.IsFalse(target.ToBitmap().Pixels.ContainsAnyExcept((byte)0));
@@ -198,8 +198,8 @@ public sealed class AreaDrawingTests
         var before = new byte[stride * size.Height];
         new Random(1).NextBytes(before);
         var (expected, actual) = (before.ToArray(), before.ToArray());
-        _renderer.Render(new BitmapSpan(expected, size, stride, format, alpha), _recorder, options);
-        renderer.Render(new BitmapSpan(actual, size, stride, format, alpha), _recorder, options with { Area = area });
+        _renderer.Render(new BitmapSpan(size, format, alpha, expected, stride), _recorder, options);
+        renderer.Render(new BitmapSpan(size, format, alpha, actual, stride), _recorder, options with { Area = area });
         for (var y = 0; y < size.Height; y++)
         {
             for (var x = 0; x < size.Width; x++)

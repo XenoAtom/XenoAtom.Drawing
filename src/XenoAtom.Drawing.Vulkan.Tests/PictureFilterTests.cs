@@ -209,7 +209,7 @@ public sealed class PictureFilterTests
                     recorder.Layer(isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = s_region } : new LayerOptions { Filter = filter }).Dispose();
                     history.Update(recorder, options);
                     var area = history.GetArea(s_size, 1);
-                    history.EndFrame();
+                    history.EndFrame(default);
                     var message = $"{filter}, {isBackdrop}, frame {frame}, {area}";
                     var expected = painter.Draw(recorder, options);
                     Check(expected, window.DrawOver(recorder, options with { Area = area }), message);

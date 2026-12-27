@@ -32,22 +32,23 @@ internal static class IccReader
             return CreateTooLong();
         }
 
+        var hash = ColorProfile.IccHash.Compute(data);
         // The mark at 36 is in each profile.
         if (data.Length < 132 || !data.Slice(36, 4).SequenceEqual("acsp"u8))
         {
-            return ColorProfile.CreateUnsupported("ICC profile that is damaged");
+            return ColorProfile.CreateUnsupported("ICC profile that is damaged", hash);
         }
 
         var name = ReadName(data) ?? $"ICC profile for {GetText(data.Slice(16, 4))}";
         if (data.Slice(16, 4).SequenceEqual("GRAY"u8))
         {
-            return ReadCurve(FindTag(data, "kTRC"u8)) is { } curve ? ColorProfile.Create(name, [curve], null) : ColorProfile.CreateUnsupported(name);
+            return ReadCurve(FindTag(data, "kTRC"u8)) is { } curve ? ColorProfile.Create(name, [curve], null, hash) : ColorProfile.CreateUnsupported(name, hash);
         }
 
         // Tables are more exact than a matrix, so they win where a profile has both.
         if (ReadTables(data) is { } tables)
         {
-            return ColorProfile.Create(name, tables);
+            return ColorProfile.Create(name, tables, hash);
         }
 
         // A matrix goes to XYZ. A profile whose tables go to Lab can have all other tags of a matrix.
@@ -55,9 +56,9 @@ internal static class IccReader
             || ReadCurve(FindTag(data, "rTRC"u8)) is not { } red || ReadCurve(FindTag(data, "gTRC"u8)) is not { } green || ReadCurve(FindTag(data, "bTRC"u8)) is not { } blue
             || ReadColor(FindTag(data, "rXYZ"u8)) is not { } redColor || ReadColor(FindTag(data, "gXYZ"u8)) is not { } greenColor || ReadColor(FindTag(data, "bXYZ"u8)) is not { } blueColor)
         {
-            return ColorProfile.CreateUnsupported(name);
+            return ColorProfile.CreateUnsupported(name, hash);
         }
-        return ColorProfile.Create(name, [red, green, blue], ColorSpaceMatrix.ToSrgb(redColor, greenColor, blueColor));
+        return ColorProfile.Create(name, [red, green, blue], ColorSpaceMatrix.ToSrgb(redColor, greenColor, blueColor), hash);
     }
 
     // The tables for photos, and if there are none, those that keep the colors as they are measured

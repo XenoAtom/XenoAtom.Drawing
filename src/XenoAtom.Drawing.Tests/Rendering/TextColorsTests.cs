@@ -15,7 +15,7 @@ public class TextColorsTests
     [DataRow(false)]
     public void TheColorsOfAProgramText_KeepTheirTables(bool hasSubpixels)
     {
-        var target = new CellTarget(new BitmapSpan(new byte[4], new(1, 1), 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new(0, 0, 1, 1), BlendSpace.Linear, null);
+        var target = new CellTarget(new BitmapSpan(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[4], 4), new(0, 0, 1, 1), BlendSpace.Linear, null);
         var random = new Random(12);
         for (var i = 0; i < 1000; i++)
         {

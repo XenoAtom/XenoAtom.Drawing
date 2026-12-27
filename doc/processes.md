@@ -19,7 +19,7 @@ if (!loader.TryLoad(bytes.WrittenSpan, out var picture, out var error))
 {
     throw new InvalidDataException(error);
 }
-picture.ToBitmap(64, 64).Save("circle.png");
+picture.ToBitmap(new(64, 64)).Save("circle.png");
 ```
 
 The [TwoProcesses sample](../samples/TwoProcesses/Program.cs) starts a second process and sends frames through a pipe. Run `dotnet run --project samples/TwoProcesses -c Release` from the repository root. The child writes the last frame to `train.png`.
@@ -46,4 +46,6 @@ Check the length before allocating a receive buffer. Copy shared memory first if
 
 On refusal, `TryLoad` returns `false`, a null picture and a reason. The loader releases its tables and repeats that reason on every later call. Discard both endpoints and any pending messages. Do the same after a lost message, a failed write or a broken pipe. Start a fresh pair with a complete frame.
 
-The package alone provides no security boundary. A small message can describe a picture that takes a long time to draw, for example one that draws the same child twice at every level. When you draw a picture from an untrusted process, use `Draw(picture, matrix, maxWork)` to [limit the work it can take](rendering.md#pictures-of-strangers).
+A picture whose `IsComplete` is `false` is written as it is. Check `IsComplete` first if left out pictures matter.
+
+The package alone provides no security boundary. A small message can describe a picture that takes a long time to draw, for example one that draws the same child twice at every level. When you draw a picture from an untrusted process, use `Draw(picture, maxWork, matrix)` to [limit the work it can take](rendering.md#pictures-of-strangers).

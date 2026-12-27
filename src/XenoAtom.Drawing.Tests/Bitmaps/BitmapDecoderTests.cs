@@ -26,9 +26,9 @@ public sealed class BitmapDecoderTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => decoder.GetFrame(0));
         Assert.ThrowsExactly<InvalidOperationException>(() => decoder.CreateTarget());
 
-        Assert.AreEqual(BitmapDecodeStatus.NeedsHeader, decoder.Update(s_file.AsSpan(0, 5), isComplete: false));
+        Assert.AreEqual(BitmapDecodeStatus.NeedsHeader, decoder.Update(s_file.AsSpan(0, 5), isFinalBlock: false));
         Assert.IsNull(decoder.Info);
-        Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(s_file.AsSpan(5, 2), isComplete: false));
+        Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(s_file.AsSpan(5, 2), isFinalBlock: false));
         Assert.AreEqual(new Size32(3, 2), decoder.Info!.Size);
         Assert.AreEqual(new Size32(3, 2), decoder.DecodedSize);
         Assert.AreEqual(1, decoder.FrameCount);
@@ -42,9 +42,9 @@ public sealed class BitmapDecoderTests
 
         // The decoder does not need the memory of the caller any more
         var rest = s_file[7..];
-        Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(rest, isComplete: false));
+        Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(rest, isFinalBlock: false));
         rest.AsSpan().Fill(99);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update([], isComplete: true));
+        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update([], isFinalBlock: true));
         Assert.AreEqual(new BitmapFrameInfo { IsComplete = true }, decoder.GetFrame(0));
         var area = new Rect32(0, 0, 3, 2);
         Assert.AreEqual(new() { Available = area, Changed = area, IsFinal = true }, decoder.Decode(0, target));
@@ -56,7 +56,7 @@ public sealed class BitmapDecoderTests
     {
         // The options ask for less than all pixels, which this codec cannot do
         using var decoder = Create(new() { MinSize = new(1, 1) });
-        decoder.Update(s_file, isComplete: true);
+        decoder.Update(s_file, isFinalBlock: true);
         var expected = new Bitmap(new(3, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, s_pixels);
         foreach (var (format, alpha) in new[]
         {
@@ -94,7 +94,7 @@ public sealed class BitmapDecoderTests
 
         var codec = new TestCodec();
         using var decoder = ((IBitmapCodec)codec).CreateDecoder(options);
-        decoder.Update(s_file, isComplete: true);
+        decoder.Update(s_file, isFinalBlock: true);
         decoder.Decode(0, new WritableBitmap(new(3, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight));
         Assert.IsNotNull(codec.Options);
         foreach (var property in properties)
@@ -114,7 +114,7 @@ public sealed class BitmapDecoderTests
     public void WrongTargets_AreRefused()
     {
         using var decoder = Create(BitmapDecodeOptions.Default);
-        decoder.Update(s_file, isComplete: true);
+        decoder.Update(s_file, isFinalBlock: true);
         Assert.ThrowsExactly<ArgumentNullException>(() => decoder.Decode(0, null!));
         Assert.ThrowsExactly<ArgumentException>(() => decoder.Decode(0, new WritableBitmap(new(2, 3), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)));
         Assert.ThrowsExactly<ArgumentException>(() => decoder.Decode(0, new WritableBitmap(new(3, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)));
@@ -128,11 +128,11 @@ public sealed class BitmapDecoderTests
     {
         Assert.ThrowsExactly<ArgumentNullException>(() => Create(null!));
         var decoder = Create(BitmapDecodeOptions.Default);
-        decoder.Update(s_file, isComplete: true);
-        Assert.ThrowsExactly<InvalidOperationException>(() => decoder.Update([], isComplete: true));
+        decoder.Update(s_file, isFinalBlock: true);
+        Assert.ThrowsExactly<InvalidOperationException>(() => decoder.Update([], isFinalBlock: true));
         decoder.Dispose();
         decoder.Dispose();
-        Assert.ThrowsExactly<ObjectDisposedException>(() => decoder.Update(s_file, isComplete: true));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => decoder.Update(s_file, isFinalBlock: true));
         Assert.ThrowsExactly<ObjectDisposedException>(() => decoder.Decode(0, new WritableBitmap(new(3, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight)));
     }
 
@@ -141,16 +141,34 @@ public sealed class BitmapDecoderTests
     {
         using var small = Create(new() { MaxWidth = 2 });
         using var cut = Create(BitmapDecodeOptions.Default);
-        using var large = Create(new() { MaxMemory = 200 });
-        large.Update(s_file, isComplete: false);
+        using var large = Create(new() { MaxBytes = 200 });
+        large.Update(s_file, isFinalBlock: false);
         foreach (var isFirst in (bool[])[true, false])
         {
-            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => small.Update(s_file, isComplete: false)).Error);
-            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => cut.Update(isFirst ? s_file.AsSpan(0, 5) : [], isComplete: true)).Error);
-            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => large.Update(new byte[171], isComplete: false)).Error);
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => small.Update(s_file, isFinalBlock: false)).Error);
+            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => cut.Update(isFirst ? s_file.AsSpan(0, 5) : [], isFinalBlock: true)).Error);
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => large.Update(new byte[171], isFinalBlock: false)).Error);
             Assert.IsNull(small.Info);
             Assert.IsNull(cut.Info);
         }
+    }
+
+    [TestMethod]
+    public void CreateTarget_CopiesPeakLuminanceForLinearTargets()
+    {
+        var plain = new Bitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[2 * 2 * 4]).Encode(PngEncodeOptions.Default);
+        // cLLI with MaxCLL = 4000 cd/m² (40_000_000 = 0x02625A00 in 0.0001 cd/m² units).
+        var hdrPng = Codecs.PngTests.InsertChunk(plain, "cLLI"u8, [0x02, 0x62, 0x5A, 0x00, 0x00, 0x00, 0x00, 0x00]);
+
+        using var linearDecoder = BitmapCodecs.Png.CreateDecoder(new BitmapDecodeOptions { Format = BitmapFormat.RgbaF16Linear });
+        linearDecoder.Update(hdrPng, isFinalBlock: true);
+        var linearTarget = linearDecoder.CreateTarget();
+        Assert.AreEqual(4_000, linearTarget.PeakLuminance);
+
+        using var srgbDecoder = BitmapCodecs.Png.CreateDecoder(new BitmapDecodeOptions { Format = BitmapFormat.Rgba8Srgb });
+        srgbDecoder.Update(hdrPng, isFinalBlock: true);
+        var srgbTarget = srgbDecoder.CreateTarget();
+        Assert.IsNull(srgbTarget.PeakLuminance);
     }
 
     private static BitmapDecoder Create(BitmapDecodeOptions options) => ((IBitmapCodec)new TestCodec()).CreateDecoder(options);

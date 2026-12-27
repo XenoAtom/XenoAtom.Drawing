@@ -281,7 +281,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         return sink.End(FillRule.NonZero, result, Cancellation);
     }
 
-    private const double Tolerance = PathFlattener.DefaultTolerance * TileBuilder.UnitsPerPixel;
+    private const double Tolerance = PathFlattener.DefaultToleranceValue * TileBuilder.UnitsPerPixel;
 
     // GeometryPath.IsConvex ignores what is smaller than 1e-12 of the path. Up to this many pixels, this is far less than a unit. In a larger path, it could be a
     // contour that overlaps itself in the view.

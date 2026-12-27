@@ -35,7 +35,7 @@ Use the properties in the row for the current `Kind`. The table writes `m` for `
 | `StrokeLine` | `StrokeLine(From, To, Stroke, Paint, m)` |
 | `Fill` | `Fill(Path, FillRule, Paint, m)` |
 | `Stroke` | `Stroke(Path, Stroke, Paint, m)` |
-| `Picture` | `Draw(Picture, m)`, or `Draw(Picture, m, MaxWork)` if it has a limit |
+| `Picture` | `Draw(Picture, m)`, or `Draw(Picture, MaxWork, m)` if it has a limit |
 | `Glyphs` | `DrawGlyphs(Glyphs, Paint, GlyphOptions, m)` |
 | `Image` | `DrawImage(Image, Destination, ImageOptions, m)` |
 | `Shadow` | `DrawShadow(RoundedRect, Shadow, m)` |
@@ -44,7 +44,7 @@ Use the properties in the row for the current `Kind`. The table writes `m` for `
 | `ClipRoundedRect` | `Clip(RoundedRect, m)` |
 | `ClipPath` | `Clip(Path, FillRule, m)` |
 | `ClipUnion` | `Clip(shapes)` with the paths from `GetClipShape(i)` |
-| `Layer` | `Layer(LayerOptions, m, changes)` with the changes below |
+| `Layer` | `Layer(LayerOptions, changes, m)` with the changes below |
 | `SharpEdges` | `SharpEdges(m)` |
 | `Plane` | `Plane(PlaneTransform, PlaneOptions, m)` |
 | `Space` | `Space(m)` |
@@ -91,7 +91,7 @@ The recorder keeps what it needs to draw. It can turn a path into a rectangle or
 - An unblurred shadow gives a fill, with a cutout for an inner shadow. A blurred outer shadow gives the rectangle after spread and offset. A blurred inner shadow gives the original shape and the whole `Shadow`.
 - A short backdrop gives `Backdrop`. A backdrop with a graph belongs to the options of a layer. If the recorder folded that layer, an empty layer draws the backdrop and the other draws follow it.
 - Automatic clips of backdrops and blurred inner shadows and transparent rectangles for filters belong to their call. The reader gives no separate items for them.
-- Draws left out during recording, even at the [nesting limit](drawing.md#pictures), are absent. A reader cannot recover them.
+- Draws left out during recording, even at the [nesting limit](drawing.md#pictures), are absent. A reader cannot recover them. Check `picture.IsComplete` before sending or replaying a picture if omitted nested pictures matter.
 
 ## The numbers of filters
 
@@ -100,10 +100,8 @@ The recorder keeps what it needs to draw. It can turn a path into a rectangle or
 ```csharp
 static SizeF64 ReadBlur(PictureReader layer, BlurFilter blur)
 {
-    var changes = layer.ReadFilterChanges();
-    while (changes.MoveNext())
+    foreach (var change in layer.ReadFilterChanges())
     {
-        var change = changes.Current;
         if (change.Step == blur && !change.IsRegion)
         {
             return change.GetBlur();

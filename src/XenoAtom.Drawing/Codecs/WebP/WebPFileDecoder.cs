@@ -17,7 +17,7 @@ internal sealed class WebPFileDecoder(BitmapDecodeOptions options) : ImageFileDe
         {
             return null;
         }
-        Options.CheckImage(_header.Size, _header.Size, WebPSource.GetMemory(_header));
+        Options.ThrowIfTooLarge(_header.Size, _header.Size, WebPSource.GetMemory(_header));
         if (_header.FrameStart > 0)
         {
             Animation = new WebPAnimation(_header, Options);

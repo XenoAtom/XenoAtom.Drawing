@@ -228,7 +228,7 @@ public sealed class LayerBackdropRecordingTests
                 {
                     recorder.FillRect(s_rect, Colors.Red);
                 }
-                using var layer = recorder.Layer(new LayerOptions { BackdropFilter = s_blur, BackdropArea = s_area }, Matrix3x2F64.CreateTranslation(i, 0), [new(s_blur, i)]);
+                using var layer = recorder.Layer(new LayerOptions { BackdropFilter = s_blur, BackdropArea = s_area }, [new(s_blur, i)], Matrix3x2F64.CreateTranslation(i, 0));
                 recorder.FillRect(s_rect, Colors.Red);
             }
         }

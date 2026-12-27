@@ -77,7 +77,7 @@ public sealed class PartialPngTests
             if (length % 12 == 0 || length > file.Length - 20)
             {
                 using var fresh = BitmapCodecs.Png.CreateDecoder(s_incomplete);
-                fresh.Update(file.AsSpan(0, length), isComplete: length % 2 == 0);
+                fresh.Update(file.AsSpan(0, length), isFinalBlock: length % 2 == 0);
                 var other = fresh.CreateTarget();
                 Assert.AreEqual(area, fresh.Decode(0, other).Available, message);
                 TestImages.AssertEqual(expected, other.ToBitmap(), message);
@@ -251,7 +251,7 @@ public sealed class PartialPngTests
         var file = TestFiles.Read("PngSuite", name);
         var whole = Bitmap.Decode(file);
         using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(file.AsSpan(0, file.Length * 3 / 5), isComplete: false);
+        decoder.Update(file.AsSpan(0, file.Length * 3 / 5), isFinalBlock: false);
         var first = decoder.CreateTarget();
         var area = decoder.Decode(0, first).Available;
         Assert.IsFalse(area.IsEmpty);
@@ -268,7 +268,7 @@ public sealed class PartialPngTests
         TestImages.AssertEqual(first.ToBitmap(), second.ToBitmap());
 
         // In turns, also after the end
-        decoder.Update(file.AsSpan(file.Length * 3 / 5), isComplete: true);
+        decoder.Update(file.AsSpan(file.Length * 3 / 5), isFinalBlock: true);
         foreach (var target in (WritableBitmap[])[first, second, first, second])
         {
             Fill(target);
@@ -293,7 +293,7 @@ public sealed class PartialPngTests
         {
             var file = TestFiles.Read("PngSuite", name);
             using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(file, isComplete: true);
+            decoder.Update(file, isFinalBlock: true);
             foreach (var format in Enum.GetValues<BitmapFormat>())
             {
                 var whole = Bitmap.Decode(file, new() { Format = format });
@@ -358,10 +358,10 @@ public sealed class PartialPngTests
 
         // A decoder that does not allow it says so again and again, and the target keeps the rows before the damage
         using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(file.AsSpan(0, middle), isComplete: false);
+        decoder.Update(file.AsSpan(0, middle), isFinalBlock: false);
         var target = decoder.CreateTarget();
         Assert.AreEqual(area, decoder.Decode(0, target).Available);
-        decoder.Update(damaged.AsSpan(middle), isComplete: false);
+        decoder.Update(damaged.AsSpan(middle), isFinalBlock: false);
         for (var i = 0; i < 2; i++)
         {
             Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Decode(0, target)).Error);
@@ -387,14 +387,14 @@ public sealed class PartialPngTests
             byte[] rest = [.. ToBytes(0x80000000), .. file.AsSpan(start, 4), .. file.AsSpan(start + 4 + split)];
 
             using var decoder = BitmapCodecs.Png.CreateDecoder(s_incomplete);
-            decoder.Update(first, isComplete: false);
+            decoder.Update(first, isFinalBlock: false);
             var target = decoder.CreateTarget();
             decoder.Decode(0, target);
-            decoder.Update(rest, isComplete: true);
+            decoder.Update(rest, isFinalBlock: true);
             var expected = decoder.Decode(0, target);
 
             using var other = BitmapCodecs.Png.CreateDecoder(s_incomplete);
-            other.Update([.. first, .. rest], isComplete: true);
+            other.Update([.. first, .. rest], isFinalBlock: true);
             Assert.AreEqual(expected.Available, other.Decode(0, other.CreateTarget()).Available, $"{split} of {length} bytes");
             rowCounts.Add(expected.Available.Height);
         }
@@ -454,7 +454,7 @@ public sealed class PartialPngTests
         {
             decoder?.Dispose();
             decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(file.AsSpan(0, length * 20), isComplete: false);
+            decoder.Update(file.AsSpan(0, length * 20), isFinalBlock: false);
             target = decoder.CreateTarget();
             height = decoder.Decode(0, target).Available.Height;
             AllocatedBytes.FillPool(2 * file.Length); // The copy of the file grows into memory that somebody else has used
@@ -464,7 +464,7 @@ public sealed class PartialPngTests
         {
             for (var i = 20; i < 100; i++)
             {
-                decoder!.Update(file.AsSpan(length * i, length), isComplete: false);
+                decoder!.Update(file.AsSpan(length * i, length), isFinalBlock: false);
                 height = decoder.Decode(0, target!).Available.Height;
             }
         }

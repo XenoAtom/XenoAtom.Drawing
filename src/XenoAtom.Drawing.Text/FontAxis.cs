@@ -8,6 +8,10 @@ using System.Globalization;
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>An axis of a variable font: what can change without steps, such as the weight.</summary>
+/// <remarks>
+/// The values are in the units of OpenType. For the axis <c>slnt</c>, <see cref="Minimum"/>, <see cref="Default"/> and <see cref="Maximum"/> are in
+/// degrees with the opposite sign from CSS and <see cref="FontStyle.ObliqueDegrees"/>: negative numbers lean to the right.
+/// </remarks>
 /// <seealso cref="FontFace.Axes"/>
 [DebuggerDisplay("{ToString(),nq}")]
 public sealed class FontAxis

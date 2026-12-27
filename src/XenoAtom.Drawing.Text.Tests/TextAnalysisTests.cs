@@ -13,16 +13,16 @@ public sealed class TextAnalysisTests
     [DataRow("abc אבג", TextDirection.LeftToRight)]
     [DataRow("12 אבג abc", TextDirection.RightToLeft)]
     [DataRow("\u2067אבג\u2069 abc", TextDirection.LeftToRight)] // Not in an isolate
-    [DataRow("12, \u2067אבג\u2069", TextDirection.Auto)]
-    [DataRow("12\nאבג", TextDirection.Auto)] // Another paragraph
-    [DataRow("", TextDirection.Auto)]
+    [DataRow("12, \u2067אבג\u2069", TextDirection.Automatic)]
+    [DataRow("12\nאבג", TextDirection.Automatic)] // Another paragraph
+    [DataRow("", TextDirection.Automatic)]
     public void GetDirection_IsTheOneOfTheFirstLetter(string text, TextDirection expected) => Assert.AreEqual(expected, TextAnalysis.GetDirection(text));
 
     [TestMethod]
-    [DataRow("abc אבג 12\nאבג abc", TextDirection.Auto, "0000 1112 22|1111 1222")]
+    [DataRow("abc אבג 12\nאבג abc", TextDirection.Automatic, "0000 1112 22|1111 1222")]
     [DataRow("abc אבג", TextDirection.RightToLeft, "2221111")]
     [DataRow("אבג", TextDirection.LeftToRight, "111")]
-    [DataRow("", TextDirection.Auto, "")]
+    [DataRow("", TextDirection.Automatic, "")]
     public void GetLevels_TakesEachParagraphOnItsOwn(string text, TextDirection direction, string expected)
     {
         var levels = new byte[text.Length];
@@ -282,11 +282,11 @@ public sealed class TextAnalysisTests
     [TestMethod]
     public void WrongArguments_AreRefused()
     {
-        Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.GetLevels("abc", TextDirection.Auto, new byte[2]));
+        Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.GetLevels("abc", TextDirection.Automatic, new byte[2]));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TextAnalysis.GetLevels("abc", (TextDirection)3, new byte[3]));
         Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.GetScripts("abc", new UnicodeScript[2]));
         Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.GetVisualOrder([0, 1], new int[1]));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TextAnalysis.ApplyLineRules("abc", TextDirection.Auto, new byte[3]));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => TextAnalysis.ApplyLineRules("abc", TextDirection.Automatic, new byte[3]));
         Assert.ThrowsExactly<ArgumentException>(() => TextAnalysis.ApplyLineRules("abc", TextDirection.LeftToRight, new byte[2]));
 
         // The place at the end is easy to forget.
@@ -377,7 +377,7 @@ public sealed class TextAnalysisTests
         void Analyze()
         {
             TextAnalysis.GetDirection(text);
-            TextAnalysis.GetLevels(text, TextDirection.Auto, levels);
+            TextAnalysis.GetLevels(text, TextDirection.Automatic, levels);
             TextAnalysis.ApplyLineRules(text.AsSpan(0, 100), TextDirection.RightToLeft, levels);
             TextAnalysis.GetVisualOrder(levels, order);
             TextAnalysis.GetScripts(text, scripts);
@@ -420,18 +420,22 @@ public sealed class TextAnalysisTests
 
         public bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart)
         {
-            Assert.IsFalse(isWordStart.Contains(true));
             Assert.AreEqual(text.Length, isWordStart.Length);
             if (Texts.Count < 100)
             {
                 Texts.Add(text.ToString());
                 Languages.Add(language);
             }
+            if (script != UnicodeScript.Thai)
+            {
+                return false;
+            }
+            isWordStart[..text.Length].Clear();
             for (var i = 0; i < text.Length; i += 2)
             {
                 isWordStart[i] = true;
             }
-            return script == UnicodeScript.Thai;
+            return true;
         }
     }
 

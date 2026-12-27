@@ -49,10 +49,10 @@ byte[] math = face.ReadTable(new OpenTypeTag("MATH")); // empty if the font has 
 ```
 
 - **Load a file once and share the face.** Two faces of the same file are different ones, and each has its own caches. A face and a `Font` never change, several threads can use them, and there is nothing to dispose.
-- **The file, or the memory that you give to `Load`, is used without a copy.** It must not change while the font is in use.
+- **The file, or the memory that you give to `Load`, is used without a copy.** It must not change or be returned to a pool while the font is in use (unlike `Load(Stream)`, which copies).
 - The formats are TrueType and OpenType, and [WOFF and WOFF2](#fonts-of-web-pages). For a file with several fonts, `Load(path, index)` takes one of its `FaceCount` fonts.
 - `Metrics` has the numbers that [place lines of text](#measures-of-a-line).
-- Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored. If a font makes more than 64 glyphs of one character, the text counts as [missing](text-lines.md#a-paragraph) in it. Do not put such a font into a `FontCollection`: the search for a fallback only asks which characters a font has, and finds it again.
+- Data that is not a font gives an `InvalidDataException`. `FontFace.TryLoad` returns `false` instead when the data is not a supported font or exceeds `MaxUnpackedBytes`. The broken parts of a damaged font are ignored. If a font makes more than 64 glyphs of one character, the text counts as [missing](text-lines.md#a-paragraph) in it. Do not put such a font into a `FontCollection`: the search for a fallback only asks which characters a font has, and finds it again.
 
 ## The font of a glyph
 
@@ -106,7 +106,7 @@ static FontFace? LoadFromPage(byte[] file)
 
 ![The heights of a font, letters from thin to black, from narrow to wide and from upright to leaning, and digits, arrows and pairs with a feature and without it](img/gallery/fonts.png)
 
-- **A `FontVariation` is a place on an axis**, such as `wght` 650. `FontFace.Axes` lists the axes with their ranges. A value outside becomes the nearest one inside, and an axis that the face does not have is ignored. A collection sets the axes for the weight, the width and the slant itself.
+- **A `FontVariation` is a place on an axis**, such as `wght` 650. `FontFace.Axes` lists the axes with their ranges. A value outside becomes the nearest one inside, and an axis that the face does not have is ignored. Values use the native units of OpenType: for `slnt`, degrees with the opposite sign from CSS (negative leans to the right). A collection sets the axes for the weight, the width and the slant itself.
 - The axis `opsz` is for forms that are made for a size. It follows the size of the font, unless you set it.
 - **A `FontFeature` turns on a feature of OpenType**, such as `tnum` for digits of the same width.
 - If an axis or a feature is there twice, the last one counts.
@@ -118,14 +118,14 @@ A page often has only the regular font of a family, and still a word in bold or 
 ```csharp
 static Font CreateLikeABrowser(FontFace face, double size, FontStyle style)
 {
-    face.StyleRange.GetSynthesis(style, out double bold, out double slant); // 0 for what the font has itself
-    return new Font(face, size, new FontOptions { Variations = face.GetVariations(style), SyntheticBold = bold, SyntheticSlant = slant });
+    var (boldEm, slantDegrees) = face.StyleRange.GetSynthesis(style); // 0 for what the font has itself
+    return new Font(face, size, new FontOptions { Variations = face.GetVariations(style), SyntheticBoldEm = boldEm, SyntheticSlantDegrees = slantDegrees });
 }
 ```
 
 - **Nothing does this by itself.** A real bold or italic font always looks better, and a collection gives what it has.
-- **Letters keep their width**, as in CSS, so a bold text has the same lines. `SyntheticBold` is what the strokes get, as a part of the size.
-- `SyntheticSlant` is an angle in degrees, to the right above 0. Emoji are slanted too, and never bolder.
+- **Letters keep their width**, as in CSS, so a bold text has the same lines. `SyntheticBoldEm` is what the strokes get, as a part of the size.
+- `SyntheticSlantDegrees` is an angle in degrees, to the right above 0. Emoji are slanted too, and never bolder.
 - A font that helps out in a `TextLayout` is changed in the same way, but only if it lacks the style too.
 
 ## Measures of a line
@@ -136,7 +136,7 @@ double next = metrics.LineHeight; // from one baseline to the next one
 Font small = font.WithSize(metrics.SuperscriptSize); // for a superscript, whose baseline is SuperscriptPosition above the other one
 
 // A font of the system that stands in for one that is not loaded yet, with the line of that one
-var standIn = new Font(font.Face, 16, new FontOptions { AscentOverride = 0.93, DescentOverride = 0.24, LineGapOverride = 0 });
+var standIn = new Font(font.Face, 16, new FontOptions { AscentOverrideEm = 0.93, DescentOverrideEm = 0.24, LineGapOverrideEm = 0 });
 
 // A small text beside a large one, both on the lower edge of the Chinese characters: how far the baseline of the small one is below the other
 double down = small.GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Han) - font.GetBaseline(FontBaseline.IdeographicBottom, UnicodeScript.Han);

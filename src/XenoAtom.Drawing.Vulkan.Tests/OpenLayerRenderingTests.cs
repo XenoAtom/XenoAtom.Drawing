@@ -101,7 +101,7 @@ public sealed class OpenLayerRenderingTests
                     recorder.Draw(content, matrix);
                     break;
                 case 1:
-                    recorder.DrawBackdrop(rect, new Backdrop { Blur = blur < 5 ? 0 : blur, ColorMatrix = ColorMatrix.CreateHueRotation(blur * 10) }, matrix);
+                    recorder.DrawBackdrop(rect, new Backdrop { Blur = blur < 5 ? 0 : blur, ColorMatrix = ColorMatrix.CreateHueRotationDegrees(blur * 10) }, matrix);
                     break;
                 default:
                     using (recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = rect, IsCutOnce = blur < 10 }, matrix))
@@ -368,7 +368,7 @@ public sealed class OpenLayerRenderingTests
 
     private static void AddPanel(PictureRecorder recorder, RectF64 rect)
     {
-        using var panel = recorder.Layer(new LayerOptions { BackdropFilter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.Linear }, BackdropArea = new(rect, 0) });
+        using var panel = recorder.Layer(new LayerOptions { BackdropFilter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { BlendSpace = BlendSpace.Linear }, BackdropArea = new(rect, 0) });
     }
 
     // Draws an item with or without the open layers. If there are none, the matrix has their moves.

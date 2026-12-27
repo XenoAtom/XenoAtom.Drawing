@@ -83,7 +83,7 @@ public sealed class RedrawHistoryTests
                 {
                     Check(image.Pixels, $"Run {run}, frame {frame}, age {age}, area {area}");
                 }
-                history.EndFrame();
+                history.EndFrame(default);
                 shown++;
                 (image.Size, image.LastFrame, front) = (size, shown, index);
             }
@@ -140,7 +140,7 @@ public sealed class RedrawHistoryTests
     {
         var history = new RedrawHistory();
         Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
-        history.EndFrame();
+        history.EndFrame(default);
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
         foreach (var age in (int[])[0, -1, int.MinValue, 3, RedrawHistory.MaxAge + 1, int.MaxValue])
         {
@@ -151,15 +151,15 @@ public sealed class RedrawHistoryTests
         Assert.IsTrue(history.GetArea(s_size, 2).IsEverything);
         for (var i = 0; i < 20; i++)
         {
-            history.EndFrame();
+            history.EndFrame(default);
         }
         Assert.IsTrue(history.GetArea(s_size, RedrawHistory.MaxAge).IsEmpty);
         Assert.IsTrue(history.GetArea(s_size, RedrawHistory.MaxAge + 1).IsEverything);
         Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEverything);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Add(new Rect32(-5, -5, 5000, 5000));
         Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEverything, "All pixels of the target are everything.");
-        history.EndFrame();
+        history.EndFrame(default);
         history.Add(new Rect32(2000, 0, 5000, 5000));
         Assert.IsTrue(history.GetArea(new(2000, 1001), 1).IsEmpty, "This is outside.");
     }
@@ -191,8 +191,8 @@ public sealed class RedrawHistoryTests
             {
                 AddChanges(); // They are too late for this frame
             }
-            asked.EndFrame();
-            other.EndFrame();
+            asked.EndFrame(default);
+            other.EndFrame(default);
         }
 
         void AddChanges()
@@ -211,7 +211,7 @@ public sealed class RedrawHistoryTests
     {
         var history = new RedrawHistory();
         Assert.IsTrue(history.HasChanges(s_size));
-        history.EndFrame();
+        history.EndFrame(default);
         Assert.IsFalse(history.HasChanges(s_size));
         Assert.IsFalse(history.HasChanges(s_size));
 
@@ -224,7 +224,7 @@ public sealed class RedrawHistoryTests
         }
         Assert.IsTrue(history.HasChanges(s_size), "This frame changes nothing, but the window lacks the others.");
         Assert.IsTrue(Contains(history.GetArea(s_size, 1), new(0, 0, 10, 10)) && Contains(history.GetArea(s_size, 1), new(100, 0, 110, 10)) && Contains(history.GetArea(s_size, 1), new(200, 0, 210, 10)));
-        history.EndFrame();
+        history.EndFrame(default);
         Assert.IsFalse(history.HasChanges(s_size));
     }
 
@@ -249,7 +249,7 @@ public sealed class RedrawHistoryTests
                 var history = new RedrawHistory();
                 UpdateTo(history, 0);
                 Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
-                history.EndFrame();
+                history.EndFrame(default);
 
                 UpdateTo(history, 100);
                 Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
@@ -259,13 +259,13 @@ public sealed class RedrawHistoryTests
                     Assert.IsTrue(history.HasChanges(nextSize));
                     Assert.IsTrue(history.HasChanges(nextSize));
                 }
-                history.EndFrame();
+                history.EndFrame(default);
                 if (asksForChanges)
                 {
                     Assert.IsTrue(history.HasChanges(nextSize));
                 }
                 var area = history.GetArea(nextSize, 1);
-                history.EndFrame();
+                history.EndFrame(default);
                 Assert.IsFalse(history.HasChanges(nextSize));
                 return area;
             }
@@ -284,13 +284,13 @@ public sealed class RedrawHistoryTests
     {
         var history = new RedrawHistory();
         history.GetArea(s_size, 1);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Add(new Rect32(0, 0, 10, 10));
         Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
 
         // This frame is dropped. The window has another size now, and the program draws all of it, without an area.
         Assert.IsTrue(history.HasChanges(new(s_size.Width - 1, s_size.Height)));
-        history.EndFrame();
+        history.EndFrame(default);
 
         Assert.IsTrue(history.HasChanges(s_size));
         Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
@@ -326,7 +326,7 @@ public sealed class RedrawHistoryTests
             }
             if (isShown)
             {
-                history.EndFrame();
+                history.EndFrame(default);
             }
             return true;
         }
@@ -343,23 +343,23 @@ public sealed class RedrawHistoryTests
         {
             history.Update(picture, default);
             history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
         }
         Check(1, 0);
 
         history.Invalidate();
         Check(0, 3);
         Check(0, 3); // The frame was not shown, so nothing has it yet
-        history.EndFrame();
+        history.EndFrame(default);
 
         // The last image has it, and the other two get it with their next turn
         Check(1, 2);
-        history.EndFrame();
+        history.EndFrame(default);
         Check(2, 1);
 
         // What comes after the area was asked for is for the next frame
         history.Invalidate();
-        history.EndFrame();
+        history.EndFrame(default);
         Check(0, 3);
 
         void Check(int emptyCount, int everythingCount)
@@ -495,7 +495,7 @@ public sealed class RedrawHistoryTests
         history.Update(recorder, default);
         recorder.Clear();
         history.GetArea(s_size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         Record();
         history.Update(recorder.Finish(), default);
         Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
@@ -535,7 +535,7 @@ public sealed class RedrawHistoryTests
                 history.Update(recorder, default);
                 var area = history.GetArea(s_size, 1);
                 Assert.IsTrue(i == 0 ? area.IsEverything : area.IsEmpty, $"Frame {i}: {area}");
-                history.EndFrame();
+                history.EndFrame(default);
             }
             recorder.Clear();
         }
@@ -626,7 +626,7 @@ public sealed class RedrawHistoryTests
             var history = new RedrawHistory();
             Update(CreateZigzag(count, -1), (kinds & 1) != 0);
             history.GetArea(s_size, 0);
-            history.EndFrame();
+            history.EndFrame(default);
             Update(CreateZigzag(count, movedPoint), (kinds & 2) != 0);
             return history.GetArea(s_size, 1);
 
@@ -919,7 +919,7 @@ public sealed class RedrawHistoryTests
             recorder.FillRect(new(10, 10, 20, 20), Colors.Red);
             history.Update(recorder, default);
             Assert.AreEqual(frame > 0, history.GetArea(s_size, 1).IsEmpty);
-            history.EndFrame();
+            history.EndFrame(default);
         }
     }
 
@@ -994,7 +994,7 @@ public sealed class RedrawHistoryTests
             var history = new RedrawHistory();
             history.Update(picture, options);
             Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
-            history.EndFrame();
+            history.EndFrame(default);
             using (bitmap.LockWrite())
             {
             }
@@ -1026,7 +1026,7 @@ public sealed class RedrawHistoryTests
         {
             history.Update(picture, options);
             Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
-            history.EndFrame();
+            history.EndFrame(default);
             history.Update(picture, options);
             Assert.IsTrue(history.GetArea(s_size, 1).IsEmpty);
         }
@@ -1036,7 +1036,7 @@ public sealed class RedrawHistoryTests
         }
         history.Update(picture, default);
         var area = history.GetArea(s_size, 1);
-        history.EndFrame();
+        history.EndFrame(default);
         Assert.IsTrue(Contains(area, new(300, 400, 340, 408)), $"{area}");
         Assert.IsTrue(Contains(area, new(1012, 12, 1016, 14)), $"{area}");
         Assert.IsTrue(Contains(area, new(1500, 500, 1600, 600)), $"{area}");
@@ -1079,7 +1079,7 @@ public sealed class RedrawHistoryTests
             history.Update(recorder, default);
             recorder.Clear();
             var area = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             Assert.IsTrue(area.IsEverything == (i == 0) && Contains(area, new(102, 102, 104, 104)), $"Frame {i}: {area}");
         }
     }
@@ -1095,7 +1095,7 @@ public sealed class RedrawHistoryTests
         history.Update(picture, default);
         history.Update(picture, default);
         history.GetArea(s_size, 1);
-        history.EndFrame();
+        history.EndFrame(default);
         for (var i = 0; i < 40; i++)
         {
             using (bitmap.LockWrite(new(0, 0, 1, 1)))
@@ -1193,7 +1193,7 @@ public sealed class RedrawHistoryTests
                 recorder.FillEllipse(new(j, j, j + 500, j + 500), Colors.Red, Move(j, 0));
             }
             var area = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             if (i > 0)
             {
                 Assert.AreEqual(1, area.Count, $"{area}");
@@ -1252,7 +1252,7 @@ public sealed class RedrawHistoryTests
                 history.Update(pictures[i % 2], default);
             }
             history.GetArea(s_size, 1 + i % 3);
-            history.EndFrame();
+            history.EndFrame(default);
         }
 
         PictureRecorder Record(int state)
@@ -1334,7 +1334,7 @@ public sealed class RedrawHistoryTests
         var history = new RedrawHistory();
         history.Update(before, options);
         history.GetArea(s_size, 0);
-        history.EndFrame();
+        history.EndFrame(default);
         history.Update(after, optionsAfter);
         return history.GetArea(s_size, 1);
     }

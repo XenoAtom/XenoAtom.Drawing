@@ -285,8 +285,8 @@ public sealed class OutputColorRenderingTests
         }
 
         Assert.ThrowsExactly<ArgumentException>(() => renderer.Render(srgbTarget.Commands, srgbTarget.Framebuffer, recorder, new RenderOptions { ContinuesTarget = true, Output = new() { Primaries = ColorPrimaries.DisplayP3 } }));
-        Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, 8, 8, new RenderOptions { Output = new() { Primaries = ColorPrimaries.DisplayP3 } }));
-        Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, 8, 8, new RenderOptions { Output = new() { Curve = OutputCurve.Pq } }));
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, new(8, 8), new RenderOptions { Output = new() { Primaries = ColorPrimaries.DisplayP3 } }));
+        Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, new(8, 8), new RenderOptions { Output = new() { Curve = OutputCurve.Pq } }));
     }
 
     [TestMethod]

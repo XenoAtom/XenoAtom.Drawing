@@ -125,7 +125,7 @@ public sealed class FeaturePairTests
             scene.Record(recorder);
             history.Update(recorder, options);
             var changed = history.GetArea(s_size, frame);
-            history.EndFrame();
+            history.EndFrame(default);
 
             // First all tiles come from their edges, and then from the atlas.
             var result = default(RenderResult);
@@ -148,6 +148,6 @@ public sealed class FeaturePairTests
         }
 
         RenderResult Draw(BitmapRenderer renderer, byte[] pixels, PixelArea area)
-            => renderer.Render(new BitmapSpan(pixels, s_size, stride, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), recorder, options with { Area = area });
+            => renderer.Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels, stride), recorder, options with { Area = area });
     }
 }

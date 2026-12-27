@@ -17,8 +17,8 @@ public sealed class DamagedFileTests
     private static readonly int s_seed = int.TryParse(Environment.GetEnvironmentVariable("XENOATOM_DRAWING_SEED"), CultureInfo.InvariantCulture, out var seed) ? seed * 100 : 0;
 
     // A changed size must not ask for much memory. Everything else is as usual.
-    private static readonly BitmapDecodeOptions s_options = new() { MaxMemory = 4 << 20 };
-    private static readonly BitmapDecodeOptions s_incomplete = new() { MaxMemory = 4 << 20, AllowIncomplete = true };
+    private static readonly BitmapDecodeOptions s_options = new() { MaxBytes = 4 << 20 };
+    private static readonly BitmapDecodeOptions s_incomplete = new() { MaxBytes = 4 << 20, AllowIncomplete = true };
 
     [TestMethod]
     public void Jpeg_WithRandomChanges() => Check(ReadFiles("Jpeg", "*.jpg"), 60, static data => data);
@@ -232,7 +232,7 @@ public sealed class DamagedFileTests
             {
                 var part = data.AsSpan(length, isInParts ? Math.Min(data.Length - length, random.Next(1, data.Length)) : data.Length);
                 length += part.Length;
-                if (decoder.Update(part, isComplete: length == data.Length) != BitmapDecodeStatus.NeedsHeader && decoder.FrameCount > 0)
+                if (decoder.Update(part, isFinalBlock: length == data.Length) != BitmapDecodeStatus.NeedsHeader && decoder.FrameCount > 0)
                 {
                     target ??= new(decoder.DecodedSize, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
                     Decode(random.Next(decoder.FrameCount));
@@ -300,7 +300,7 @@ public sealed class DamagedFileTests
             {
                 var part = data.AsSpan(length, Math.Min(data.Length - length, random.Next(1, data.Length)));
                 length += part.Length;
-                if (decoder.Update(part, isComplete: length == data.Length) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
+                if (decoder.Update(part, isFinalBlock: length == data.Length) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
                 {
                     continue;
                 }

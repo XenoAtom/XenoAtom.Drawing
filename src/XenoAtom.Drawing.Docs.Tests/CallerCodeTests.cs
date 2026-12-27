@@ -32,8 +32,20 @@ public sealed class CallerCodeTests
         recorder.Stroke(leaf, new(2), Colors.Red);
 
         var source = layout.Runs[0].Glyphs!.Source;
+        var run = new GlyphRun(source, 12, [1, 2], [default, new(5, 0)]);
+        var span = new GlyphSpan(source, 12, [1, 2], [default, new(5, 0)]);
         recorder.DrawGlyphs(new(source, 12, [1, 2], [default, new(5, 0)]), Colors.Red);
         recorder.DrawGlyphs(new(source, 12, [1, 2], [default, new(5, 0)], [default, new(1)]), Colors.Red);
+        recorder.DrawGlyphs(run, Colors.Red, default);
+        recorder.DrawGlyphs(run, Colors.Red, matrix);
+        recorder.DrawGlyphs(run, Colors.Red, new() { IsGray = true });
+        recorder.DrawGlyphs(run, Colors.Red, new GlyphOptions { IsExact = true }, matrix);
+        recorder.DrawGlyphs(span, Colors.Red, default);
+        recorder.DrawGlyphs(span, Colors.Red, matrix);
+        recorder.DrawGlyphs(span, Colors.Red, new() { IsGray = true });
+        recorder.DrawGlyphs(span, Colors.Red, new GlyphOptions { IsExact = true }, matrix);
+        recorder.Draw(picture, 100_000);
+        recorder.Draw(picture, 100_000, matrix);
         layout.Draw(recorder, center);
         layout.Draw(recorder, matrix);
         layout.Draw(recorder, center, Colors.Red);
@@ -44,7 +56,7 @@ public sealed class CallerCodeTests
 
         // The result of a frame is new, and nobody has to look at it.
         Action[] actions = [() => renderer.Render(commands, sceneFramebuffer, picture, options), () => new BitmapRenderer().Render(plot, picture, default)];
-        Bitmap[] images = [picture.ToBitmap(10, 10), picture.ToBitmap(10, 10, new() { Background = Colors.White }), picture.ToBitmap(10, 10, options, out var result)];
+        Bitmap[] images = [picture.ToBitmap(new(10, 10)), picture.ToBitmap(new(10, 10), new() { Background = Colors.White }), picture.ToBitmap(new(10, 10), options, out var result)];
         """));
 
     [TestMethod]

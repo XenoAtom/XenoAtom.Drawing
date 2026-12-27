@@ -9,12 +9,19 @@ using System.Globalization;
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>A place on an axis of a variable font, such as 650 on the axis <c>wght</c>.</summary>
+/// <remarks>
+/// The value is in the units of OpenType. For the axis <c>slnt</c>, it is in degrees with the opposite sign from CSS and
+/// <see cref="FontStyle.ObliqueDegrees"/>: negative numbers lean to the right.
+/// </remarks>
 [DebuggerDisplay("{ToString(),nq}")]
 public readonly struct FontVariation : IEquatable<FontVariation>
 {
     /// <summary>Creates a place on an axis.</summary>
     /// <param name="tag">The tag of the axis, such as <c>wght</c>.</param>
-    /// <param name="value">The place. A font moves it to the nearest one that its axis has.</param>
+    /// <param name="value">
+    /// The place in the units of OpenType. A font moves it to the nearest one that its axis has. For <c>slnt</c>, it is in degrees with the opposite sign
+    /// from CSS: negative numbers lean to the right.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="tag"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="tag"/> is not a tag of OpenType.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is NaN or infinite.</exception>
@@ -25,7 +32,10 @@ public readonly struct FontVariation : IEquatable<FontVariation>
 
     /// <summary>Creates a place on an axis.</summary>
     /// <param name="tag">The tag of the axis, such as <c>wght</c>.</param>
-    /// <param name="value">The place. A font moves it to the nearest one that its axis has.</param>
+    /// <param name="value">
+    /// The place in the units of OpenType. A font moves it to the nearest one that its axis has. For <c>slnt</c>, it is in degrees with the opposite sign
+    /// from CSS: negative numbers lean to the right.
+    /// </param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is NaN or infinite.</exception>
     public FontVariation(OpenTypeTag tag, double value)
     {

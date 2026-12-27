@@ -35,7 +35,7 @@ public readonly struct FontStyleRange : IEquatable<FontStyleRange>
     /// <param name="to">The other end.</param>
     public FontStyleRange(FontStyle from, FontStyle to)
         : this(
-            from.Weight, to.Weight, from.Width, to.Width,
+            from.Weight, to.Weight, from.WidthPercent, to.WidthPercent,
             from.Slant == FontSlant.Italic ? to.ObliqueDegrees : from.ObliqueDegrees,
             to.Slant == FontSlant.Italic ? from.ObliqueDegrees : to.ObliqueDegrees,
             hasAngles: from.Slant != FontSlant.Italic || to.Slant != FontSlant.Italic,
@@ -84,8 +84,8 @@ public readonly struct FontStyleRange : IEquatable<FontStyleRange>
     /// </para>
     /// <code>
     /// var style = new FontStyle(FontWeight.Bold, FontSlant.Italic);
-    /// face.StyleRange.GetSynthesis(style, out var bold, out var slant);
-    /// var font = new Font(face, 16, new FontOptions { Variations = face.GetVariations(style), SyntheticBold = bold, SyntheticSlant = slant });
+    /// var (boldEm, slantDegrees) = face.StyleRange.GetSynthesis(style);
+    /// var font = new Font(face, 16, new FontOptions { Variations = face.GetVariations(style), SyntheticBoldEm = boldEm, SyntheticSlantDegrees = slantDegrees });
     /// </code>
     /// <para>
     /// Browsers make the strokes thicker by 1/24 of the size in small text and by 1/32 in large text. The value here is between them. An engine that wants
@@ -93,13 +93,15 @@ public readonly struct FontStyleRange : IEquatable<FontStyleRange>
     /// </para>
     /// </remarks>
     /// <param name="wanted">The style that the text should have.</param>
-    /// <param name="bold">The value for <see cref="FontOptions.SyntheticBold"/>, or 0.</param>
-    /// <param name="slant">The value for <see cref="FontOptions.SyntheticSlant"/>, or 0.</param>
-    public void GetSynthesis(FontStyle wanted, out double bold, out double slant)
+    /// <returns>
+    /// The values for <see cref="FontOptions.SyntheticBoldEm"/> and <see cref="FontOptions.SyntheticSlantDegrees"/>, or 0 for what the font has itself.
+    /// </returns>
+    public (double BoldEm, double SlantDegrees) GetSynthesis(FontStyle wanted)
     {
-        bold = wanted.Weight >= FontWeight.SemiBold && To.Weight < FontWeight.SemiBold ? 1.0 / 26 : 0;
+        var boldEm = wanted.Weight >= FontWeight.SemiBold && To.Weight < FontWeight.SemiBold ? 1.0 / 26 : 0;
         var canLean = HasItalic || From.ObliqueDegrees != 0 || To.ObliqueDegrees != 0;
-        slant = canLean ? 0 : wanted.Slant == FontSlant.Italic ? new FontStyle(FontWeight.Regular, FontSlant.Oblique).ObliqueDegrees : wanted.ObliqueDegrees;
+        var slantDegrees = canLean ? 0 : wanted.Slant == FontSlant.Italic ? new FontStyle(FontWeight.Regular, FontSlant.Oblique).ObliqueDegrees : wanted.ObliqueDegrees;
+        return (boldEm, slantDegrees);
     }
 
     /// <inheritdoc />

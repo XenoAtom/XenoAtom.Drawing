@@ -299,7 +299,7 @@ public sealed class FrameCancellationTests
         };
         var pixels = new byte[all.Width * all.Height * 4];
         var error = Assert.ThrowsExactly<OperationCanceledException>(() =>
-            renderer.DrawRows(new(new BitmapSpan(pixels, all.Size, all.Width * 4, Format, BitmapAlpha.Straight), all, BlendSpace.Linear, null)));
+            renderer.DrawRows(new(new BitmapSpan(all.Size, Format, BitmapAlpha.Straight, pixels), all, BlendSpace.Linear, null)));
         Assert.AreEqual(source.Token, error.CancellationToken);
     }
 
@@ -391,7 +391,7 @@ public sealed class FrameCancellationTests
         static Picture CreatePage(long limit)
         {
             var recorder = new PictureRecorder();
-            recorder.Draw(CreateCommands(), Matrix3x2F64.Identity, limit);
+            recorder.Draw(CreateCommands(), limit);
             return recorder.Finish();
         }
 
@@ -479,7 +479,7 @@ public sealed class FrameCancellationTests
         }
     }
 
-    private static BitmapSpan Span(byte[] pixels) => new(pixels, s_size, Stride, Format, BitmapAlpha.Straight);
+    private static BitmapSpan Span(byte[] pixels) => new(s_size, Format, BitmapAlpha.Straight, pixels);
 
     private static Picture CreatePicture()
     {
@@ -505,7 +505,7 @@ public sealed class FrameCancellationTests
             var count = name == "small rectangles" ? 4100 : 1;
             recorder.Draw(ExpensivePictures.Find(name)!.Create(count, s_size));
         }
-        recorder.Draw(ExpensivePictures.Find("small rectangles")!.Create(200, s_size), Matrix3x2F64.Identity, maxWork: 1_000_000);
+        recorder.Draw(ExpensivePictures.Find("small rectangles")!.Create(200, s_size), maxWork: 1_000_000);
         return recorder.Finish();
     }
 }

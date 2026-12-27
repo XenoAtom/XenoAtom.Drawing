@@ -149,7 +149,7 @@ public sealed class PictureBackgroundTests
         [
             .. from value in Enumerable.Range(0, 256) select Color.FromSrgb((byte)value, (byte)(255 - value), (byte)(value * 7)),
             .. from _ in Enumerable.Range(0, 256) select Color.FromLinear(random.NextSingle(), random.NextSingle(), random.NextSingle()),
-            .. from _ in Enumerable.Range(0, 512) select Color.FromSrgbF32(random.NextSingle(), random.NextSingle(), random.NextSingle()),
+            .. from _ in Enumerable.Range(0, 512) select Color.FromEncodedSrgb(random.NextSingle(), random.NextSingle(), random.NextSingle()),
             Color.FromLinear(-0.5f, 4, 1.5f), Color.FromLinear(2, 0.25f, 16), Color.FromLinear(1.7f, -0.3f, 0.4f),
             Color.FromDisplayP3(1, 0, 0), Color.FromDisplayP3(0, 1, 0), Color.FromDisplayP3(1, 0.5, 0),
         ];

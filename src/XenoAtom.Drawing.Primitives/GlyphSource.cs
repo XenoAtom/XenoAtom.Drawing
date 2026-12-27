@@ -33,10 +33,10 @@ public abstract class GlyphSource
     /// Gets the height of the letter x as a part of the size, such as 0.5. With it, a renderer can make small text sharp: it moves the tops of the
     /// small letters to whole pixels. The default is 0, which means that the source does not know it. Then, nothing is moved.
     /// </summary>
-    public virtual double XHeight => 0;
+    public virtual double XHeightEm => 0;
 
     /// <summary>Gets the height of the letter H as a part of the size, such as 0.7, or 0 if the source does not know it.</summary>
-    public virtual double CapHeight => 0;
+    public virtual double CapHeightEm => 0;
 
     /// <summary>Returns what there is for a glyph.</summary>
     /// <param name="glyph">The number of the glyph in the font.</param>

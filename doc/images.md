@@ -86,7 +86,7 @@ You can zoom into a scan or a map until you see each pixel. If the image is larg
 ```csharp
 var small = new PictureRecorder();
 small.DrawImage(photo, new RectF64(0, 0, 3000, 3000));
-Bitmap preview = small.ToBitmap(3000, 3000);
+Bitmap preview = small.ToBitmap(new(3000, 3000));
 ```
 
 Draw `preview` until the picture needs more than 3000 pixels across, then draw `photo`. After warm-up, making this 8-bit preview on the same Mac took 54 ms and allocated 204 MB for the opaque image above. With 10 bits in the original it took 157 ms and allocated 373 MB. The first call in a fresh process took 377 ms for the opaque image.
@@ -171,7 +171,7 @@ recorder.DrawImage(hdrPhoto, new RectF64(420, 0, 820, 300), new ImageOptions { M
 - **Effective headroom and `MaxHeadroom`.** A `GainMapImage` uses `min(Output.Headroom ?? BaseHeadroom, MaxHeadroom ?? ∞)` (an `OutputCurve.Srgb` target caps `Output.Headroom` at 1). Without `Output.Headroom`, `Base` is drawn directly at no extra cost unless `MaxHeadroom` lowers an HDR base below `BaseHeadroom`. `MaxHeadroom` only lowers from what is shown without it; it changes nothing for images without a gain map or a known peak luminance, and nothing inside a `PictureImage`, whose draws have their own.
 - **Non-color map data.** Gain map bytes hold encoded logarithms, not colors. They bypass sRGB decoding and color profiles, and their smaller copies average the raw map values directly.
 - **Smaller copies.** A smaller copy is made of the base and of the map, each for itself, so a light of one pixel can become darker than the same photo that was made smaller after the gain.
-- **HDR bitmaps and videos.** A `Bitmap` with `PeakLuminance` (from PNG `cLLI`/`mDCV` or set at construction to a positive finite number of cd/m² on a `RgbaF16Linear` bitmap) and an HDR `VideoImage` (PQ or HLG, with optional `VideoFormat.PeakLuminance`) roll off highlights smoothly in Rec. 2020 linear light when `Output.Headroom` or `MaxHeadroom` is below their peak. At `Headroom = 1`, PQ white (1.0) maps to 0.875 so highlights above white stay distinct. Without `Headroom` (and without `MaxHeadroom`), pixels draw unchanged.
+- **HDR bitmaps and videos.** A `Bitmap` with `PeakLuminance` (from PNG `cLLI`/`mDCV`, set at construction on a `RgbaF16Linear` bitmap, or changed without copying pixels via `Bitmap.WithPeakLuminance`) and an HDR `VideoImage` (PQ or HLG, with optional `VideoFormat.PeakLuminance`) roll off highlights smoothly in Rec. 2020 linear light when `Output.Headroom` or `MaxHeadroom` is below their peak. At `Headroom = 1`, PQ white (1.0) maps to 0.875 so highlights above white stay distinct. Without `Headroom` (and without `MaxHeadroom`), pixels draw unchanged. A `WritableBitmap` keeps `PeakLuminance` for `Snapshot` and `ToBitmap`, but is not rolled off when drawn directly: draw the `Bitmap` from `ToBitmap()` if roll-off is needed.
 
 ### What draws nothing
 
@@ -284,7 +284,7 @@ video.SetPlanes(new VideoPlanes(planeY, 1920, planeUV, 1920));
 ```
 
 - **Any thread can call `SetPlanes`.** It copies the planes and never waits for the GPU. A frame of a renderer shows the last ones.
-- **Planes that are already on the GPU** are not copied: give them as `VideoTextures`. For these textures, the rules are those of a [`TextureImage`](vulkan.md#textures-of-the-application).
+- **Planes that are already on the GPU** are not copied: give them with `SetTextures(VideoTextures)`. For these textures, the rules are those of a [`TextureImage`](vulkan.md#textures-of-the-application).
 - **A small view of a large video does not flicker.** The renderer makes the smaller copies that this view needs, and none for a video at its own size.
 - **`HasAlpha`** is for a video with an alpha. Without it, the video hides what is below it.
 
@@ -396,10 +396,10 @@ A page can have hundreds of images. `VisibleImages` says which of them can be se
 var images = new VisibleImages(); // keep it, then it allocates nothing
 
 // The window, and 500 pixels below it, which come into view soon
-images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
+images.Update(recorder, new Rect32(0, 0, size.Width, size.Height + 500), options.Transform);
 foreach (VisibleImage visible in images.Items)
 {
-    if (visible.Image is ImageSlot { Content: null } slot)
+    if (visible.Image is ImageSlot slot && slot.GetContent(out _) is null)
     {
         LoadLater(slot, visible.Size);
     }

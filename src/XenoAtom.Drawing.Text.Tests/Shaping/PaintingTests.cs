@@ -677,7 +677,7 @@ public sealed class PaintingTests
     public void ASlantedPainting_IsThePaintingWithAMatrix(string name)
     {
         var face = ShapingCase.GetFace(name);
-        var (upright, slanted) = (new Font(face, 10).GlyphSource, new Font(face, 10, new FontOptions { SyntheticSlant = 14 }).GlyphSource);
+        var (upright, slanted) = (new Font(face, 10).GlyphSource, new Font(face, 10, new FontOptions { SyntheticSlantDegrees = 14 }).GlyphSource);
         var slant = new Matrix3x2F64(1, 0, -Math.Tan(14 * Math.PI / 180), 1, 0, 0);
         foreach (var text in (string[])["😀", "👨‍👩‍👧", "1️⃣"])
         {
@@ -715,7 +715,7 @@ public sealed class PaintingTests
         foreach (var box in new Rect32?[] { s_box, null })
         {
             var face = CreateFace(ColorTables.CreateGraphs(box, ((int)Painted, paint)), ColorTables.CreatePalettes(s_palette));
-            var (upright, slanted) = (new Font(face, 10).GlyphSource, new Font(face, 10, new FontOptions { SyntheticSlant = -20 }).GlyphSource);
+            var (upright, slanted) = (new Font(face, 10).GlyphSource, new Font(face, 10, new FontOptions { SyntheticSlantDegrees = -20 }).GlyphSource);
             Assert.AreEqual(upright.GetKind(Painted), slanted.GetKind(Painted));
             if (upright.GetKind(Painted) != GlyphKind.Painting)
             {
@@ -745,7 +745,7 @@ public sealed class PaintingTests
     public void ABoldFont_LeavesPaintingsAlone()
     {
         var face = ShapingCase.GetFace(TestFonts.EmojiLayers);
-        var (font, bold) = (new Font(face, 10), new Font(face, 10, new FontOptions { SyntheticBold = 0.1 }));
+        var (font, bold) = (new Font(face, 10), new Font(face, 10, new FontOptions { SyntheticBoldEm = 0.1 }));
         var glyph = GetGlyph(TestFonts.EmojiLayers, "😀");
         Assert.AreEqual(font.GlyphSource.GetBounds(glyph), bold.GlyphSource.GetBounds(glyph));
         var (painter, other) = (new Recorder(), new Recorder());
@@ -843,7 +843,7 @@ public sealed class PaintingTests
 
         var recorder = new PictureRecorder();
         recorder.DrawGlyphs(new GlyphRun(source, 40, [Painted], [new(5, 45)]), Colors.Black);
-        var picture = recorder.Finish().ToBitmap(50, 50).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var picture = recorder.Finish().ToBitmap(new(50, 50)).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var actual = picture.GetRow(25).Slice(25 * 4, 4);
         for (var i = 0; i < 4; i++)
         {
@@ -950,7 +950,7 @@ public sealed class PaintingTests
             {
                 continue;
             }
-            var source = new Font(face, 10, round % 2 == 0 ? default : new FontOptions { SyntheticSlant = 20, SyntheticBold = 0.1, PaletteColors = [new(1, Colors.Red)] }).Instance;
+            var source = new Font(face, 10, round % 2 == 0 ? default : new FontOptions { SyntheticSlantDegrees = 20, SyntheticBoldEm = 0.1, PaletteColors = [new(1, Colors.Red)] }).Instance;
             for (var glyph = 0u; glyph < face.GlyphCount; glyph++)
             {
                 paintings += CheckPainting(source, glyph) ? 1 : 0;
@@ -1021,7 +1021,7 @@ public sealed class PaintingTests
             {
                 pixels[i] = i % 4 == 3 ? pixels[i] : (byte)(pixels[i] * pixels[i | 3] / 255);
             }
-            painter.DrawBitmap(GlyphBitmap.FromPixels(pixels, file.Size, bitmap.Bounds));
+            painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded(pixels, file.Size, bitmap.Bounds));
         }
     }
 

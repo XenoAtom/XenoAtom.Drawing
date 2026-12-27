@@ -727,7 +727,7 @@ public sealed class TextLayoutTests
     public void OtherMeasures_ChangeTheLine_AndNotTheGlyphs()
     {
         var plain = s_latin.Font;
-        var changed = new Font(plain.Face, plain.Size, new FontOptions { AscentOverride = 0.5, DescentOverride = 0.1, LineGapOverride = 0 });
+        var changed = new Font(plain.Face, plain.Size, new FontOptions { AscentOverrideEm = 0.5, DescentOverrideEm = 0.1, LineGapOverrideEm = 0 });
         using var builder = new TextLayoutBuilder(s_fonts);
 
         // A ligature and a pair of letters that stand closer go over the border.
@@ -1296,6 +1296,7 @@ public sealed class TextLayoutTests
         public bool TryFindWords(ReadOnlySpan<char> text, UnicodeScript script, string? language, Span<bool> isWordStart)
         {
             Texts.Add($"{text} {language}");
+            isWordStart[..text.Length].Clear();
             for (var i = 0; i < text.Length; i += 3)
             {
                 isWordStart[i] = true;
@@ -1390,6 +1391,32 @@ public sealed class TextLayoutTests
         var carets = Convert.FromHexString($"0001000000000000000C000000060001000C00010001010000020006000A0001{first:X4}0001{second:X4}");
         var data = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
         return new TextStyle(new Font(FontFace.Load(FontBuilder.WithTable(data, "GDEF", carets)), 1000));
+    }
+
+    [TestMethod]
+    public void LinesAndRuns_HaveValueEquality()
+    {
+        var layout = Build("hello\nworld", s_latin);
+        var line0 = layout.Lines[0];
+        var line1 = layout.Lines[1];
+        Assert.IsTrue(line0 == layout.Lines[0]);
+        Assert.IsFalse(line0 != layout.Lines[0]);
+        Assert.AreEqual(line0.GetHashCode(), layout.Lines[0].GetHashCode());
+        Assert.IsTrue(line0 != line1);
+        Assert.IsTrue(line0 != default);
+
+        var run0 = layout.Runs[0];
+        var run1 = layout.Runs[1];
+        Assert.IsTrue(run0 == layout.Runs[0]);
+        Assert.IsFalse(run0 != layout.Runs[0]);
+        Assert.AreEqual(run0.GetHashCode(), layout.Runs[0].GetHashCode());
+        Assert.IsTrue(run0 != run1);
+        Assert.IsTrue(run0 != default);
+
+        var withSpaces = Build("ab  \r\ncd", s_latin);
+        Assert.AreEqual(2, withSpaces.Lines[0].ContentEnd);
+        Assert.AreEqual(4, withSpaces.Lines[0].ShownEnd);
+        Assert.AreEqual(6, withSpaces.Lines[0].Range.End);
     }
 
     private static void AssertTexts(string[] expected, string[] actual) =>

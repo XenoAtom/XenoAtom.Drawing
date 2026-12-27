@@ -86,17 +86,17 @@ public sealed partial class PictureRecorder
     /// uses grayscale antialiasing and nested planes flatten into the parent plane's page. With a matrix that is not finite, nothing of the plane is drawn.
     /// </para>
     /// </remarks>
-    /// <param name="transform">The 4×4 matrix from the space of the plane to the one of the picture.</param>
+    /// <param name="planeTransform">The 4×4 matrix from the space of the plane to the one of the picture.</param>
     /// <returns>What ends the plane when it is disposed.</returns>
-    public RecordingScope Plane(in Matrix4x4F64 transform) => Plane(transform, default);
+    public RecordingScope Plane(in Matrix4x4F64 planeTransform) => Plane(planeTransform, default);
 
     /// <summary>Starts a plane with options: what is drawn next is a flat picture shown with perspective.</summary>
     /// <inheritdoc cref="Plane(in Matrix4x4F64)" path="/remarks" />
-    /// <param name="transform">The 4×4 matrix from the space of the plane to the one of the picture.</param>
+    /// <param name="planeTransform">The 4×4 matrix from the space of the plane to the one of the picture.</param>
     /// <param name="options">How the plane is drawn, such as hiding its back face or setting a fixed scale.</param>
     /// <returns>What ends the plane when it is disposed.</returns>
-    public RecordingScope Plane(in Matrix4x4F64 transform, in PlaneOptions options)
-        => Plane(transform, options, Matrix3x2F64.Identity);
+    public RecordingScope Plane(in Matrix4x4F64 planeTransform, in PlaneOptions options)
+        => Plane(planeTransform, options, Matrix3x2F64.Identity);
 
     /// <summary>Starts a plane with a matrix that moves the projected result.</summary>
     /// <inheritdoc cref="Plane(in Matrix4x4F64)" path="/remarks" />

@@ -28,7 +28,7 @@ internal static class BmpDecoder
 
     /// <summary>Refuses an image that is too large for the options.</summary>
     /// <exception cref="BitmapDecodeException">The image is over a limit.</exception>
-    public static void CheckLimits(BmpHeader header, BitmapDecodeOptions options) => options.CheckImage(header.Size, header.Size, 0);
+    public static void CheckLimits(BmpHeader header, BitmapDecodeOptions options) => options.ThrowIfTooLarge(header.Size, header.Size, 0);
 
     /// <summary>Gets how the rows of the file have to be turned. Usually, they start with the last one of the image.</summary>
     public static BitmapOrientation GetOrientation(BmpHeader header) => header.IsBottomUp ? BitmapOrientation.MirrorVertical : BitmapOrientation.Normal;

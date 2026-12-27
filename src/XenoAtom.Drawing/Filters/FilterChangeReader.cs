@@ -30,6 +30,9 @@ public ref struct FilterChangeReader
         }
     }
 
+    /// <summary>Returns this reader so it can be used with <c>foreach</c>.</summary>
+    public readonly FilterChangeReader GetEnumerator() => this;
+
     /// <summary>Gets the change at the current position.</summary>
     /// <exception cref="InvalidOperationException">The reader is before the first change or after the last.</exception>
     public readonly FilterChange Current => _current.Step is not null ? _current : throw new InvalidOperationException("There is no current filter change.");

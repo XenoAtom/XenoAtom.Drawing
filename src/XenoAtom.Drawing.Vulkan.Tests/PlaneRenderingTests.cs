@@ -484,13 +484,13 @@ public sealed class PlaneRenderingTests
 
         history.Update(withPlane, default);
         history.GetArea(new Size32(width, height), age: 0);
-        history.EndFrame();
+        history.EndFrame(default);
 
         var frameBefore = DrawPicture(painter, withPlane, new RenderOptions { Background = Colors.White });
 
         history.Update(empty, default);
         var dirtyArea = history.GetArea(new Size32(width, height), age: 1);
-        history.EndFrame();
+        history.EndFrame(default);
 
         // Redraw ONLY the dirty area on top of frameBefore: every changed pixel must be cleared back to White!
         var redrawn = painter.Draw(r => r.Draw(empty), new RenderOptions { Background = Colors.White, Area = dirtyArea });
@@ -2094,7 +2094,7 @@ public sealed class PlaneRenderingTests
             var view = new Rect32(0, 0, w, h);
             var frameOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, isClipped: true, ditheredBits: 8, default);
             var buf = new byte[w * h * 4];
-            var targetSpan = new BitmapSpan(buf, view.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            var targetSpan = new BitmapSpan(view.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, buf, w * 4);
             var shared = new CellShared(CellLimits.Default);
             var renderer = new CellRenderer(CellLimits.Default, shared);
 
@@ -2181,7 +2181,7 @@ public sealed class PlaneRenderingTests
 
             void RunRound()
             {
-                var span = new BitmapSpan(buf, new(w, h), w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+                var span = new BitmapSpan(new(w, h), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, buf, w * 4);
                 for (var i = 0; i < pictures.Length; i++)
                 {
                     renderer.Render(span, pictures[i], opts);

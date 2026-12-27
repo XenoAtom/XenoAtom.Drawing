@@ -105,7 +105,7 @@ public sealed class GradientKernelsTests
         masks.AsSpan().Fill(BitConverter.UInt32BitsToSingle(~0u));
         var target = (bits == 8 ? GpuPaintTarget.Dithered8 : GpuPaintTarget.Dithered10) | (isEncoded ? GpuPaintTarget.Encoded : 0);
         var p3Red = Color.FromDisplayP3(1, 0, 0);
-        var color = isEncoded ? new Vector4(p3Red.ToSrgbF32().Red, p3Red.ToSrgbF32().Green, p3Red.ToSrgbF32().Blue, 1) : p3Red.ToLinear();
+        var color = isEncoded ? new Vector4(p3Red.ToEncodedSrgb().Red, p3Red.ToEncodedSrgb().Green, p3Red.ToEncodedSrgb().Blue, 1) : p3Red.ToLinear();
         for (var col = 0; col < TileSize; col++)
         {
             for (var row = 0; row < TileSize; row++)

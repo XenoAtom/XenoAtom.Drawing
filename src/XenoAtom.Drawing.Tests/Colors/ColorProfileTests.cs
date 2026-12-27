@@ -15,7 +15,7 @@ public sealed class ColorProfileTests
     [TestMethod]
     public void Cicp_SameAsTheColorsOfThePrimitives()
     {
-        AssertSame(ColorProfile.FromCicp(1, 13), (red, green, blue) => Color.FromSrgbF32((float)red, (float)green, (float)blue), 2e-6);
+        AssertSame(ColorProfile.FromCicp(1, 13), (red, green, blue) => Color.FromEncodedSrgb(red, green, blue), 2e-6);
         AssertSame(ColorProfile.DisplayP3, Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(12, 13), Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(9, 14), Color.FromRec2020, 2e-6);
@@ -409,6 +409,46 @@ public sealed class ColorProfileTests
             Assert.AreEqual("ICC profile that is damaged", BitmapInfo.Read(file).Profile.Name);
             AssertUnsupported(file, expected);
         }
+    }
+
+    [TestMethod]
+    public void Profiles_HaveValueEqualityAndKnownCicpInstances()
+    {
+        Assert.AreSame(ColorProfile.Srgb, ColorProfile.FromCicp(1, 13));
+        Assert.AreSame(ColorProfile.DisplayP3, ColorProfile.FromCicp(12, 13));
+
+        var pq1 = ColorProfile.FromCicp(9, 16);
+        var pq2 = ColorProfile.FromCicp(9, 16);
+        var hlg = ColorProfile.FromCicp(9, 18);
+        Assert.AreEqual(pq1, pq2);
+        Assert.IsTrue(pq1 == pq2);
+        Assert.IsFalse(pq1 != pq2);
+        Assert.AreEqual(pq1.GetHashCode(), pq2.GetHashCode());
+        Assert.AreNotEqual(pq1, hlg);
+        Assert.IsTrue(pq1 != hlg);
+
+        var bytesA = IccBuilder.CreateRgb("Adobe", IccBuilder.AdobeColors, IccBuilder.Curve(0x0233));
+        var bytesB = bytesA.ToArray();
+        var bytesC = IccBuilder.CreateRgb("Other", IccBuilder.AdobeColors, IccBuilder.Curve(0x0233));
+        var icc1 = ColorProfile.FromIcc(bytesA);
+        var icc2 = ColorProfile.FromIcc(bytesB);
+        var icc3 = ColorProfile.FromIcc(bytesC);
+        Assert.AreEqual(icc1, icc2);
+        Assert.IsTrue(icc1 == icc2);
+        Assert.AreEqual(icc1.GetHashCode(), icc2.GetHashCode());
+        Assert.AreNotEqual(icc1, icc3);
+        Assert.AreNotEqual(icc1, pq1);
+        Assert.IsFalse(icc1.Equals(null));
+
+        var gammaPng = PngTests.InsertChunk(CreatePng(BitmapFormat.Rgba8Srgb), "gAMA"u8, [0, 0, 0xC3, 0x50]);
+        var gamma1 = BitmapInfo.Read(gammaPng).Profile;
+        var gamma2 = BitmapInfo.Read(gammaPng).Profile;
+        var gammaOther = BitmapInfo.Read(PngTests.InsertChunk(CreatePng(BitmapFormat.Rgba8Srgb), "gAMA"u8, [0, 0, 0x9C, 0x40])).Profile;
+        Assert.AreEqual(gamma1, gamma2);
+        Assert.IsTrue(gamma1 == gamma2);
+        Assert.AreEqual(gamma1.GetHashCode(), gamma2.GetHashCode());
+        Assert.AreEqual(new VideoFormat { Profile = gamma1 }, new VideoFormat { Profile = gamma2 });
+        Assert.AreNotEqual(gamma1, gammaOther);
     }
 
     [TestMethod]

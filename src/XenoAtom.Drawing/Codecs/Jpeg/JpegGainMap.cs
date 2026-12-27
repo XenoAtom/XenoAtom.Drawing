@@ -700,7 +700,7 @@ internal static class JpegGainMap
                 var gamma = ReadUInt32Be(payload, ref pos) / (double)commonDen;
                 var baseOffset = ReadInt32Be(payload, ref pos) / (double)commonDen;
                 var alternateOffset = ReadInt32Be(payload, ref pos) / (double)commonDen;
-                channels[c] = new GainMapChannel(min, max, gamma, baseOffset, alternateOffset);
+                channels[c] = new GainMapChannel { MinStops = min, MaxStops = max, Gamma = gamma, BaseOffset = baseOffset, AlternateOffset = alternateOffset };
             }
         }
         else
@@ -720,7 +720,7 @@ internal static class JpegGainMap
                 var gamma = ReadUnsignedRational(payload, ref pos);
                 var baseOffset = ReadSignedRational(payload, ref pos);
                 var alternateOffset = ReadSignedRational(payload, ref pos);
-                channels[c] = new GainMapChannel(min, max, gamma, baseOffset, alternateOffset);
+                channels[c] = new GainMapChannel { MinStops = min, MaxStops = max, Gamma = gamma, BaseOffset = baseOffset, AlternateOffset = alternateOffset };
             }
         }
 
@@ -921,9 +921,9 @@ internal static class JpegGainMap
 
         metadata = new GainMapMetadata
         {
-            Red = new GainMapChannel(minArr[0], maxArr[0], gammaArr[0], baseOffsets[0], alternateOffsets[0]),
-            Green = new GainMapChannel(minArr[1], maxArr[1], gammaArr[1], baseOffsets[1], alternateOffsets[1]),
-            Blue = new GainMapChannel(minArr[2], maxArr[2], gammaArr[2], baseOffsets[2], alternateOffsets[2]),
+            Red = new GainMapChannel { MinStops = minArr[0], MaxStops = maxArr[0], Gamma = gammaArr[0], BaseOffset = baseOffsets[0], AlternateOffset = alternateOffsets[0] },
+            Green = new GainMapChannel { MinStops = minArr[1], MaxStops = maxArr[1], Gamma = gammaArr[1], BaseOffset = baseOffsets[1], AlternateOffset = alternateOffsets[1] },
+            Blue = new GainMapChannel { MinStops = minArr[2], MaxStops = maxArr[2], Gamma = gammaArr[2], BaseOffset = baseOffsets[2], AlternateOffset = alternateOffsets[2] },
             BaseHeadroom = baseHeadroom,
             AlternateHeadroom = alternateHeadroom,
             Primaries = ResolvePrimariesFromProfile(baseRawProfile),

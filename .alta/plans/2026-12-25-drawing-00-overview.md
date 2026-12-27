@@ -108,17 +108,20 @@ The two foundations and the CPU renderer share the namespace `XenoAtom.Drawing`,
 
 The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Point32` for `double`, `float` and `int`, and the same for `Size` and `Rect`. Two names must not come back, because they collide for every user: `Path` with `System.IO.Path`, so it is `GeometryPath`, and `Drawing` with the namespace, so what a recorder gives is a `Picture`.
 
+Cancellable methods take `CancellationToken cancellationToken = default` as their last parameter, rather than pairs of overloads that differ only in the token. `IBitmapCodec` keeps its tokens without a default because only the library calls it.
+
 ### Numbers
 
 - What a caller gives is `double`: layout, matrices, points of a path, and also alphas, opacities and amounts, so that `0.5` compiles everywhere. The renderer converts coordinates once to `float`, in a batch, after the matrix.
 - `float` is what a `Color` and a `ColorMatrix` store and give back, what a `Vector4` has, and what has `F32` in its name.
 - `Color` is four `float` in linear light with the primaries of sRGB, not premultiplied. Values outside of 0 to 1 are the colors of wider gamuts. Other color spaces are converted when a color is made, so there is no color space to carry around. A target with 16-bit floats keeps values outside of 0 to 1, negative ones too, until the last conversion. A normalized target cannot: there, each color is clipped to sRGB before it is blended.
 - Left and top edges belong to a rectangle, right and bottom edges do not.
+- Angles are in radians. One in degrees has `Degrees` in the name that the caller sees (the member name or the parameter name).
 
 ### Structs
 
 - Zero bits have a documented meaning, and each property has its documented default there. So `default`, `new T()` and `new T { … }` agree. A constructor sets only what it takes.
-- What is set reads back exactly. So a default that is not 0 is stored as "not set", such as a number that can be `null`, and never as a difference: `1 - (1 - 0.1)` is not 0.1.
+- What is set reads back exactly, except that a color or an enum value that does not exist may be replaced by what it counts as. So a default that is not 0 is stored as "not set", such as a number that can be `null`, and never as a difference: `1 - (1 - 0.1)` is not 0.1.
 - `Equals` and `GetHashCode` work for each value, also with `NaN`, and allocate nothing where a GUI compares the struct for each change.
 
 `PublicStructTests` checks this for the public structs of the drawing stack.

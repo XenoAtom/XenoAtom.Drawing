@@ -36,7 +36,7 @@ public sealed class StyleMatcherTests
     public void Find_TakesTheNearestWidth(double width, string expected)
     {
         var fonts = new[] { 9, 1, 5, 3, 7 }.Select(widthClass => Create(400, widthClass)).ToList();
-        Assert.AreEqual(expected, string.Join(' ', TakeAll(fonts, new FontStyle(FontWeight.Regular, FontSlant.Upright, width)).Select(font => (int)font.Style.Width)));
+        Assert.AreEqual(expected, string.Join(' ', TakeAll(fonts, new FontStyle(FontWeight.Regular, FontSlant.Upright, width)).Select(font => (int)font.Style.WidthPercent)));
     }
 
     [TestMethod]
@@ -251,7 +251,7 @@ public sealed class StyleMatcherTests
         // Numbers that no style has
         var damaged = Create(400, axes: [("wght", -5, 400, 5000), ("wdth", -100, 0, 0), ("slnt", -500, 0, 500)]).StyleRange;
         Assert.AreEqual((1, 1000), ((int)damaged.From.Weight, (int)damaged.To.Weight));
-        Assert.IsGreaterThan(0, damaged.From.Width);
+        Assert.IsGreaterThan(0, damaged.From.WidthPercent);
         Assert.AreEqual((-90.0, 90.0), (damaged.From.ObliqueDegrees, damaged.To.ObliqueDegrees));
     }
 

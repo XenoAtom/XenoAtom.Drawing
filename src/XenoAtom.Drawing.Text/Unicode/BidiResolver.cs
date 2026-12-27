@@ -216,7 +216,7 @@ internal sealed class BidiResolver
         }
     }
 
-    /// <summary>Gets the direction of the first strong character of a paragraph that is not in an isolate (P2), or <see cref="TextDirection.Auto"/>.</summary>
+    /// <summary>Gets the direction of the first strong character of a paragraph that is not in an isolate (P2), or <see cref="TextDirection.Automatic"/>.</summary>
     public static TextDirection GetDirection(ReadOnlySpan<CharacterProperties> properties)
     {
         // After an isolate that nothing closes, there is only text inside of it.
@@ -236,10 +236,10 @@ internal sealed class BidiResolver
                     isolates--;
                     break;
                 case B:
-                    return TextDirection.Auto;
+                    return TextDirection.Automatic;
             }
         }
-        return TextDirection.Auto;
+        return TextDirection.Automatic;
     }
 
     // P2 and P3, for a paragraph or for what is after an FSI. A character is read at most twice, because the isolates inside are skipped.

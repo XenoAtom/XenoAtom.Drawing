@@ -332,7 +332,7 @@ public sealed class MessageTests
         var reader = first.Read();
         Assert.IsTrue(reader.MoveNext());
         var loaded = (ImageSlot)reader.Image;
-        var old = loaded.Content;
+        var old = loaded.GetContent(out _);
         Assert.IsNotNull(old);
 
         // Insert an unreachable picture definition before the valid root id.
@@ -342,7 +342,7 @@ public sealed class MessageTests
         var extra = third.AsSpan(24, third.Length - 29);
         byte[] bad = [.. second.AsSpan(0, second.Length - 5), .. extra, .. second.AsSpan(second.Length - 5)];
         Assert.IsFalse(loader.TryLoad(bad, out _, out _));
-        Assert.AreSame(old, loaded.Content);
+        Assert.AreSame(old, loaded.GetContent(out _));
     }
 
     [TestMethod]
@@ -356,11 +356,11 @@ public sealed class MessageTests
         var loader = new PictureLoader();
         Assert.IsTrue(loader.TryLoad(Write(writer, picture), out var first, out _));
         Assert.IsNotNull(first);
-        var old = first.ToBitmap(16, 16);
+        var old = first.ToBitmap(new(16, 16));
         bitmap.Write(new(0, 0, 1, 1), [255], 1);
         var changed = Write(writer, picture);
         Assert.IsFalse(loader.TryLoad(changed.AsSpan(0, changed.Length - 1), out _, out _));
-        Assert.IsTrue(old.Pixels.SequenceEqual(first.ToBitmap(16, 16).Pixels));
+        Assert.IsTrue(old.Pixels.SequenceEqual(first.ToBitmap(new(16, 16)).Pixels));
     }
 
     [TestMethod]

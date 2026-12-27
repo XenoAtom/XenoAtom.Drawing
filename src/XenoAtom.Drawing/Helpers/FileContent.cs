@@ -16,7 +16,7 @@ internal sealed class FileContent
 
     public FileContent(Stream stream, BitmapDecodeOptions options)
     {
-        _maxLength = (int)Math.Min(options.MaxMemory, Array.MaxLength - 1);
+        _maxLength = (int)Math.Min(options.MaxBytes, Array.MaxLength - 1);
 
         // The length is only a hint. One byte more finds the end without a larger array.
         var length = stream.CanSeek ? stream.Length - stream.Position : 0;
@@ -57,5 +57,5 @@ internal sealed class FileContent
     }
 
     private BitmapDecodeException TooLong()
-        => new(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {_maxLength:N0} bytes, the most that {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows."));
+        => new(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {_maxLength:N0} bytes, the most that {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxBytes)} allows."));
 }

@@ -416,7 +416,7 @@ public sealed class FallbackTests
     {
         // Fonts for emoji have digits, as parts of the keycaps.
         var collection = FontCollection.FromFaces(GetFace(TestFonts.EmojiLayers), GetFace(TestFonts.NotoSans));
-        Assert.IsTrue(collection.TryGetFallback("1", 16, default, null, EmojiLook.Auto, out var text, out _));
+        Assert.IsTrue(collection.TryGetFallback("1", 16, default, null, EmojiLook.Automatic, out var text, out _));
         Assert.AreSame(GetFace(TestFonts.NotoSans), text.Face);
         if (GetFace(TestFonts.EmojiLayers).HasCharacter('1'))
         {

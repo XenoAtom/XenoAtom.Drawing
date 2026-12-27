@@ -19,10 +19,10 @@ internal static class WebFont
     /// <param name="limit">The largest number of bytes of the result.</param>
     /// <returns>A font or a collection of the format OpenType.</returns>
     /// <exception cref="InvalidDataException">The file is damaged, or its font is larger than the limit.</exception>
-    public static byte[] Unpack(ReadOnlySpan<byte> data, int limit)
+    public static byte[] Unpack(ReadOnlySpan<byte> data, long limit)
     {
-        limit = Math.Min(limit, Array.MaxLength); // So that no sum of a length and a few bytes more is too large for a number
-        return data[3] == (byte)'2' ? Woff2Reader.Unpack(data, limit) : WoffReader.Unpack(data, limit);
+        var maxBytes = (int)Math.Min(limit, Array.MaxLength); // So that no sum of a length and a few bytes more is too large for a number
+        return data[3] == (byte)'2' ? Woff2Reader.Unpack(data, maxBytes) : WoffReader.Unpack(data, maxBytes);
     }
 
     /// <summary>Checks what follows the font in its file: a description and data of the maker. There must be nothing else.</summary>

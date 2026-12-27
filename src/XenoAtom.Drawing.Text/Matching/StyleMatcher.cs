@@ -37,7 +37,7 @@ internal static class StyleMatcher
     /// <summary>Gets how far a font is from a style. The first number that differs decides.</summary>
     public static (int WidthStep, double Width, int SlantStep, double Slant, double Weight) GetDistance(in FontStyleRange font, FontStyle style)
     {
-        var width = GetWidthDistance(font.From.Width, font.To.Width, style.Width);
+        var width = GetWidthDistance(font.From.WidthPercent, font.To.WidthPercent, style.WidthPercent);
         var slant = FindSlant(font, style);
         return (
             width.Step,

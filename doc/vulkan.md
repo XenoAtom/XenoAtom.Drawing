@@ -54,7 +54,7 @@ using var device = manager.GetBestAdapter().CreateDevice();
 using var renderer = new VulkanRenderer(device);
 
 var twice = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
-renderer.RenderToBitmap(picture, 1280, 720, twice).Save("picture.png");
+renderer.RenderToBitmap(picture, new(1280, 720), twice).Save("picture.png");
 ```
 
 Each call creates a texture and waits for the GPU, so this is for files and tests, and not for frames.
@@ -178,7 +178,7 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 ```
 
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
-- **When it changes:** a [`RedrawHistory`](redraw.md) draws it again in each frame, because nobody knows when the application writes to it. For a texture that changes less often, such as a 3D view that can be paused, set `HasExplicitChanges`, and call `Invalidate` for each new frame.
+- **When it changes:** a [`RedrawHistory`](redraw.md) draws it again in each frame, because nobody knows when the application writes to it. For a texture that changes less often, such as a 3D view that can be paused, set `UsesExplicitInvalidation`, and call `Invalidate` for each new frame.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
 - **The alpha** is `Opaque`, `PremultipliedLinear` or `PremultipliedEncoded`. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a transparent texture whose format has sRGB or floats. The third is for another program that has [multiplied the colors after they were encoded](images.md#pixels-of-other-libraries), such as a page with WebGL. It uses sRGB numbers even in a format without sRGB, except for floats, which hold linear light. To exchange a color channel and alpha for encoded products, use a view without sRGB.
 - **The [smaller copies](images.md#smaller-copies)** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For opaque pixels or products in linear light, use `TextureUsage.GenerateMipmaps` and `CommandBuffer.GenerateMipmaps` if the format supports it.

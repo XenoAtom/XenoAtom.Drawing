@@ -724,7 +724,7 @@ internal static unsafe class PaintingReader
             }
             if (format.Value == HB_PAINT_IMAGE_FORMAT_BGRA && width - 1 < 1 << 14 && height - 1 < 1 << 14 && file.Length == width * height * 4)
             {
-                sink.Painter.DrawBitmap(GlyphBitmap.FromPixels(file, new Size32((int)width, (int)height), bounds));
+                sink.Painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded(file, new Size32((int)width, (int)height), bounds));
                 return true;
             }
         }

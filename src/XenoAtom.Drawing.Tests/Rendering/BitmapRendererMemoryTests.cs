@@ -168,7 +168,7 @@ public sealed class BitmapRendererMemoryTests
         page.DrawImage(new WritableBitmap(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new(4, 4, 68, 68));
         page.DrawBackdrop(new RectF64(0, 0, 150, 100), new Backdrop { Blur = 8 });
         var canvas = new WritableBitmap(new(16, 16), window.Format, window.Alpha);
-        var pixels = new BitmapSpan(new byte[16 * 16 * 4], canvas.Size, 16 * 4, canvas.Format, canvas.Alpha);
+        var pixels = new BitmapSpan(canvas.Size, canvas.Format, canvas.Alpha, new byte[16 * 16 * 4], 16 * 4);
         var part = new PictureRecorder();
         part.ClearRect(new(0, 0, 16, 16));
         var options = new RenderOptions { ContinuesTarget = true };
@@ -349,7 +349,7 @@ public sealed class BitmapRendererMemoryTests
     private static byte[] Render(BitmapRenderer renderer, Picture picture, Size32 size)
     {
         var pixels = new byte[size.Width * size.Height * 4];
-        renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), picture);
+        renderer.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels, size.Width * 4), picture);
         return pixels;
     }
 }

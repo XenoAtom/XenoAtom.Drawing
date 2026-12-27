@@ -263,7 +263,7 @@ internal static class PlaneStudy
     private static (double MedianMs, long BytesPerFrame) MeasureCpu(Picture picture, int threads)
     {
         var pixels = GC.AllocateArray<byte>(Width * Height * 4, pinned: true);
-        var target = new BitmapSpan(pixels, new(Width, Height), Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var target = new BitmapSpan(new(Width, Height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels);
         var renderer = new BitmapRenderer { MaxThreads = threads };
         var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
 
@@ -475,7 +475,7 @@ internal static class PlaneStudy
     private static (double MedianMs, long BytesPerFrame) MeasureTurningSpaceCpu(Action<PictureRecorder, double> record, int threads)
     {
         var pixels = GC.AllocateArray<byte>(SpaceWidth * SpaceHeight * 4, pinned: true);
-        var target = new BitmapSpan(pixels, new(SpaceWidth, SpaceHeight), SpaceWidth * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var target = new BitmapSpan(new(SpaceWidth, SpaceHeight), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels);
         var renderer = new BitmapRenderer { MaxThreads = threads };
         var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
         var rec = new PictureRecorder();
@@ -744,7 +744,7 @@ internal static class PlaneStudy
     private static (double MedMs, double MaxMs) MeasureTurningSpaceCpuMedMax(Action<PictureRecorder, double> record, int threads)
     {
         var pixels = GC.AllocateArray<byte>(SpaceWidth * SpaceHeight * 4, pinned: true);
-        var target = new BitmapSpan(pixels, new(SpaceWidth, SpaceHeight), SpaceWidth * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var target = new BitmapSpan(new(SpaceWidth, SpaceHeight), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels);
         var renderer = new BitmapRenderer { MaxThreads = threads };
         var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
         var rec = new PictureRecorder();

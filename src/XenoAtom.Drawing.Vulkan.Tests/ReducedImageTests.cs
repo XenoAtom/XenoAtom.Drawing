@@ -319,7 +319,7 @@ public sealed class ReducedImageTests
                 recorder.StrokeLine(new(x, top + random.Next(3, 8)), new(x + 4, top + random.Next(3, 8)), new Stroke(0.9), Colors.Black);
             }
         }
-        return recorder.ToBitmap(Width, Height);
+        return recorder.ToBitmap(new(Width, Height));
     }
 
     // Soft light with some edges and a little noise, as a photo has them.

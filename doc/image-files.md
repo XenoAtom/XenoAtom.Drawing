@@ -15,7 +15,7 @@ Console.WriteLine($"{info.Codec.Name}, {info.Size}, {info.Profile}");
 Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = new Size32(320, 0) });
 ```
 
-`Load` and `Decode` work on the thread that calls them. On an Apple M4 Pro, a photo with 2048 × 1365 pixels takes about 5 ms as JPEG, and 16 ms as PNG. `LoadAsync` reads the file without blocking a thread, and decodes on the thread pool.
+`Load` and `Decode` work on the thread that calls them. On an Apple M4 Pro, a photo with 2048 × 1365 pixels takes about 5 ms as JPEG, and 16 ms as PNG. `LoadAsync` reads the file without blocking a thread, and decodes on the thread pool. `BitmapInfo.TryRead` and `Bitmap.TryDecode` return `false` for what the file does wrong, with the reason in `error` for `TryDecode`, and still throw for caller errors.
 
 - **Orientation.** A photo that was taken with a turned camera is turned upright. `BitmapInfo.StoredSize` is the size before that, and `IgnoreOrientation` leaves the pixels as they are stored.
 - **Alpha.** A decoded bitmap is `Opaque` if every pixel has the full alpha, and otherwise `Straight`.
@@ -33,7 +33,7 @@ Bitmap thumbnail = Bitmap.Load("photo.jpg", new BitmapDecodeOptions { MinSize = 
 
 ```csharp
 using BitmapDecoder decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-decoder.Update(File.ReadAllBytes("wave.gif"), isComplete: true);
+decoder.Update(File.ReadAllBytes("wave.gif"), isFinalBlock: true);
 WritableBitmap image = decoder.CreateTarget();
 for (var i = 0; i < decoder.FrameCount; i++)
 {
@@ -71,7 +71,7 @@ int count;
 do
 {
     count = await upload.ReadAsync(buffer, cancellationToken);
-    if (decoder.Update(buffer.AsSpan(0, count), isComplete: count == 0) != BitmapDecodeStatus.NeedsHeader)
+    if (decoder.Update(buffer.AsSpan(0, count), isFinalBlock: count == 0) != BitmapDecodeStatus.NeedsHeader && decoder.FrameCount > 0)
     {
         target ??= decoder.CreateTarget();
         BitmapDecodeResult result = decoder.Decode(0, target, cancellationToken);
@@ -104,11 +104,11 @@ A file that is damaged or ends too early gives a `BitmapDecodeException`, and ne
 A small file can ask for a huge image. By default, an image has at most 32,768 × 32,768 pixels and needs at most 512 MiB, for its pixels and for the work of the codec together. Both are checked before memory is allocated. For files from strangers, choose what your program needs:
 
 ```csharp
-var limits = new BitmapDecodeOptions { MaxWidth = 8192, MaxHeight = 8192, MaxMemory = 128L << 20 };
+var limits = new BitmapDecodeOptions { MaxWidth = 8192, MaxHeight = 8192, MaxBytes = 128L << 20 };
 Bitmap avatar = await Bitmap.LoadAsync(upload, limits, cancellationToken);
 ```
 
-The limits also bound the time. A JPEG can go over all its pixels up to 256 times: a file of 400 KB that is made for this takes about 5 seconds with the default limits, on an Apple M4 Pro. A smaller `MaxMemory` makes this shorter, and the `CancellationToken` stops it at any time.
+The limits also bound the time. A JPEG can go over all its pixels up to 256 times: a file of 400 KB that is made for this takes about 5 seconds with the default limits, on an Apple M4 Pro. A smaller `MaxBytes` makes this shorter, and the `CancellationToken` stops it at any time.
 
 An animation has one more limit, `MaxAnimationPixels`, for the pixels of all its frames together. A frame can need all frames before it, so a small file with very many of them could keep `Decode` busy for minutes. The default is enough for more than 8,000 whole frames in full HD.
 
@@ -139,7 +139,7 @@ What counts in a PNG is the first of these that can be converted: `cICP`, `iCCP`
 
 In PQ, white has 203 candelas per square meter. In HLG, it is at 75 % of the signal, as in CSS. Brighter colors have numbers above 1. For PNG files with `cLLI` or `mDCV` chunks, `BitmapInfo.PeakLuminance` and `Bitmap.PeakLuminance` record the content peak in cd/m² (`cLLI` wins when positive) for [HDR roll-off](images.md#gain-maps-and-hdr-roll-off).
 
-**Gain-map JPEGs (ISO/IEC 21496-1 and Ultra HDR XMP).** `BitmapInfo.HasGainMap` detects a gain map from the primary JPEG headers without decoding pixels. `Bitmap.Load` still returns the base image alone; use `GainMapImage.Load`, `LoadAsync`, or `Decode` to load the base, the raw gain map, and `GainMapMetadata` together. Both share `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and the combined `MaxMemory` limit.
+**Gain-map JPEGs (ISO/IEC 21496-1 and Ultra HDR XMP).** `BitmapInfo.HasGainMap` detects a gain map from the primary JPEG headers without decoding pixels. `Bitmap.Load` still returns the base image alone; use `GainMapImage.Load`, `LoadAsync`, or `Decode` to load the base, the raw gain map, and `GainMapMetadata` together, or `GainMapImage.TryDecode` to get `false` with the reason in `error` when the file is wrong. Both share `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and the combined `MaxBytes` limit.
 
 **Inks without a profile** are only estimated: each ink takes its part of the light away, and black takes it from all colors. With a profile, the image has the colors of the print. Paper without ink is white. A profile can have several tables: the one for photos is used (`A2B0`), or else the one that keeps the measured colors (`A2B1`).
 
@@ -162,7 +162,8 @@ public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, Cance
     {
         throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The file ends too early.");
     }
-    options.ThrowIfTooLarge(info.StoredSize, 4L * info.StoredSize.Width * info.StoredSize.Height);
+    options.ThrowIfTooLarge(info.StoredSize, 0);                // first: the product below can be too large for a long
+    options.ThrowIfTooLarge(info.StoredSize, info.StoredSize, 4L * info.StoredSize.Width * info.StoredSize.Height);
     byte[] pixels = DecodePixels(data, cancellationToken);      // red, green, blue, alpha
     return options.CreateBitmap(info, info.StoredSize, pixels, stride: info.StoredSize.Width * 4);
 }

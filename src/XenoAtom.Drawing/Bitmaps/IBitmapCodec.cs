@@ -44,7 +44,7 @@ public interface IBitmapCodec
     /// <summary>Decodes the pixels.</summary>
     /// <param name="data">The whole file.</param>
     /// <param name="options">
-    /// What the caller wants, and its limits. Call <see cref="BitmapDecodeOptions.ThrowIfTooLarge"/> before memory is allocated.
+    /// What the caller wants, and its limits. Call <see cref="BitmapDecodeOptions.ThrowIfTooLarge(Size32, Size32, long)"/> before memory is allocated.
     /// </param>
     /// <param name="cancellationToken">Stops the work. Look at it every few rows.</param>
     /// <returns>The bitmap, as the options want it. <see cref="BitmapDecodeOptions.CreateBitmap(BitmapInfo, Size32, ReadOnlySpan{byte}, int)"/> makes it of plain pixels.</returns>

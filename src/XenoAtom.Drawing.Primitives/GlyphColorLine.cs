@@ -29,7 +29,7 @@ public readonly ref struct GlyphColorLine
 }
 
 /// <summary>A color at a place of a gradient in a painting of a glyph.</summary>
-public readonly struct GlyphColorStop
+public readonly record struct GlyphColorStop
 {
     /// <summary>Creates a stop.</summary>
     /// <param name="offset">Where the color is.</param>

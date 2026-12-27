@@ -417,7 +417,7 @@ public sealed class BitmapRendererTests
         var (lowest, highest) = hasEdges && options.BlendSpace == BlendSpace.Linear ? (Round(-MaxCoverageError), Round(MaxCoverageError)) : (expected, expected);
 
         var size = new Size32((int)target.Framebuffer.Width, (int)target.Framebuffer.Height);
-        var bitmap = picture.ToBitmap(size.Width, size.Height, options);
+        var bitmap = picture.ToBitmap(size, options);
         Assert.AreEqual(BitmapAlpha.Opaque, bitmap.Alpha);
         if (format != bitmap.Format)
         {

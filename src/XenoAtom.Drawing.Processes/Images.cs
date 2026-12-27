@@ -35,6 +35,7 @@ public sealed partial class PictureWriter
             case WritableBitmap writable:
                 _out.Byte((byte)writable.Format);
                 _out.Byte((byte)writable.Alpha);
+                _out.Optional(writable.PeakLuminance);
                 using (var read = writable.LockRead())
                 {
                     Charge(read.Pixels.Length);
@@ -77,8 +78,8 @@ public sealed partial class PictureWriter
 
     private void WriteChannel(GainMapChannel channel)
     {
-        _out.Number(channel.Min);
-        _out.Number(channel.Max);
+        _out.Number(channel.MinStops);
+        _out.Number(channel.MaxStops);
         _out.Number(channel.Gamma);
         _out.Number(channel.BaseOffset);
         _out.Number(channel.AlternateOffset);
@@ -163,7 +164,7 @@ public sealed partial class PictureLoader
             case Record.Writable:
                 var format = (BitmapFormat)input.Tag((int)BitmapFormat.Rgba8DisplayP3);
                 var alpha = (BitmapAlpha)input.Tag((int)BitmapAlpha.PremultipliedEncoded);
-                var peak = kind == Record.Bitmap ? input.OptionalNumber() : null;
+                var peak = input.OptionalNumber();
                 var count = (long)size.Width * size.Height;
                 Require((format.HasAlpha || alpha == BitmapAlpha.Opaque) && count <= input.Left.Length / format.BytesPerPixel);
                 var pixels = input.Take((int)count * format.BytesPerPixel);
@@ -172,7 +173,7 @@ public sealed partial class PictureLoader
                 {
                     return new Bitmap(size, format, alpha, pixels) { PeakLuminance = peak };
                 }
-                var bitmap = new WritableBitmap(size, format, alpha);
+                var bitmap = new WritableBitmap(size, format, alpha) { PeakLuminance = peak };
                 bitmap.Write(new Rect32(Point32.Zero, size), pixels, bitmap.Stride);
                 return bitmap;
             case Record.Slot:
@@ -202,8 +203,14 @@ public sealed partial class PictureLoader
         }
     }
 
-    private static GainMapChannel ReadChannel(ref Input input)
-        => new(input.Number(), input.Number(), input.Number(), input.Number(), input.Number());
+    private static GainMapChannel ReadChannel(ref Input input) => new()
+    {
+        MinStops = input.Number(),
+        MaxStops = input.Number(),
+        Gamma = input.Number(),
+        BaseOffset = input.Number(),
+        AlternateOffset = input.Number(),
+    };
 
     private void ReadChange(ref Input input, Record kind)
     {
@@ -241,7 +248,7 @@ public sealed partial class PictureLoader
         }
         foreach (var item in _resources.Live)
         {
-            if (item.Kind != Record.External || item.Value is not ImageSlot { Content: null } slot || GetImage is null)
+            if (item.Kind != Record.External || item.Value is not ImageSlot slot || slot.GetContent(out _) is not null || GetImage is null)
             {
                 continue;
             }

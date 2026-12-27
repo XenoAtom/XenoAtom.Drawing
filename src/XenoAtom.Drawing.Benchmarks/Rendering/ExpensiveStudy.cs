@@ -104,7 +104,7 @@ internal static class ExpensiveStudy
     private static void RunLimited(string[] renderers, string[] names)
     {
         var limit = LimitPerPixel * s_size.Width * s_size.Height;
-        Console.WriteLine($"Pictures that are made to be slow, {s_size.Width} x {s_size.Height}, each drawn with {nameof(PictureRecorder)}.{nameof(PictureRecorder.Draw)}(picture, transform, maxWork: {LimitPerPixel} x the pixels = {limit / 1e9:F1} G units).");
+        Console.WriteLine($"Pictures that are made to be slow, {s_size.Width} x {s_size.Height}, each drawn with {nameof(PictureRecorder)}.{nameof(PictureRecorder.Draw)}(picture, maxWork: {LimitPerPixel} x the pixels = {limit / 1e9:F1} G units).");
         Console.WriteLine($"{RuntimeInformation.OSDescription}, {RuntimeInformation.ProcessArchitecture}, {Environment.ProcessorCount} threads, {RuntimeInformation.FrameworkDescription}. gpu: Vulkan, cpu: no GPU and all threads, cpu1: no GPU and one thread.");
         Console.WriteLine();
         Console.WriteLine("| Picture | Things | Renderer | First frame in ms | of it on the GPU | Second frame | ms for 1 G units | Managed MB | Process MB | Left out because of | Less quality because of |");
@@ -215,7 +215,7 @@ internal static class ExpensiveStudy
         static Picture Limit(Picture picture, long limit)
         {
             var recorder = new PictureRecorder();
-            recorder.Draw(picture, Matrix3x2F64.Identity, limit);
+            recorder.Draw(picture, limit, Matrix3x2F64.Identity);
             return recorder.Finish();
         }
     }

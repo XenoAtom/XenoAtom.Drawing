@@ -97,7 +97,7 @@ public sealed class ThreadedDrawingTests
     private static byte[] Render(BitmapRenderer renderer, Picture picture, RenderOptions options)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), picture, options);
+        renderer.Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels, s_size.Width * 4), picture, options);
         return pixels;
     }
 }

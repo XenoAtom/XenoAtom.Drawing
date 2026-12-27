@@ -5,7 +5,7 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>
-/// What a picture with a limit leaves of everything that a frame has, for <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. So what comes after it
+/// What a picture with a limit leaves of everything that a frame has, for <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>. So what comes after it
 /// is drawn as always, also if the picture uses up all commands, layers or edges that a frame can have.
 /// </summary>
 /// <remarks>
