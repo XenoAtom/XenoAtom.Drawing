@@ -30,6 +30,7 @@ public sealed class RedrawRenderingTests
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Layers, 8, false)]
     [DataRow(RandomSceneParts.All | RandomSceneParts.FilterGraphs, 6, false)]
     [DataRow(RandomSceneParts.LayerBackdrops | RandomSceneParts.Layers, 10, true)]
+    [DataRow(RandomSceneParts.LayerBackdrops | RandomSceneParts.Backdrops | RandomSceneParts.Layers | RandomSceneParts.Seamless, 10, true)]
     [DataRow(RandomSceneParts.All | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops, 6, false)]
     [DataRow(RandomSceneParts.All, 6, false)]
     [DataRow(RandomSceneParts.All, 6, true)]

@@ -62,6 +62,12 @@ internal struct CellBackdrop
     public bool IsInSeamlessLayer;
 
     /// <summary>
+    /// The innermost layer with <see cref="LayerOptions.IsOpenToBackdrops"/> that it also sees over that: the index in <see cref="CellFrame.LayersOpenToBackdrops"/>
+    /// and 1, or 0 for none.
+    /// </summary>
+    public int OpenLayer;
+
+    /// <summary>
     /// The index in <see cref="CellFrame.RowsBelow"/> for the first row of cells of <see cref="Source"/>, or -1 if there was no place for its rows.
     /// </summary>
     public int FirstRowBelow;
@@ -85,6 +91,10 @@ internal sealed partial class CellFrame
     // What is below the layer that comes next, if this one has a backdrop.
     private CellBackdrop? _below;
 
+    // The innermost open layer around the next item, as CellBackdrop.OpenLayer, and what is below the outermost one.
+    private int _openLayer;
+    private (Rect32 Cut, int LayerCount, bool IsSeamless) _belowOpenLayers;
+
     // All backdrops of the frame that need a picture, in their order. Only the ones that this part of it needs still have pixels.
     private UnsafeList<CellBackdrop> _allBackdrops = new();
     private BackdropWalk _backdropWalk;
@@ -95,6 +105,9 @@ internal sealed partial class CellFrame
 
     /// <summary>The backdrops of the items that need a picture.</summary>
     public UnsafeList<CellBackdrop> Backdrops = new();
+
+    /// <summary>The layers whose backdrops also see what is below: the item that ends each one, and the one around it as <see cref="CellBackdrop.OpenLayer"/>.</summary>
+    public UnsafeList<(int End, int Outer)> LayersOpenToBackdrops = new();
 
     /// <summary>For each row of cells that a backdrop reads, the topmost item below it in <see cref="RowItems"/>, or -1.</summary>
     public UnsafeList<int> RowsBelow = new();
@@ -127,15 +140,15 @@ internal sealed partial class CellFrame
             AddBackdropWithGraph(content, command, GetBelow(transform), pixels, clip);
             return;
         }
-        var isBlurred = filter.Deviation > 0;
+        var (isBlurred, hasPicture) = (filter.Deviation > 0, filter.Deviation > 0 || _openLayer > 0); // Without one, it changes the pixels of its layer
         var backdrop = GetBelow(transform);
         (backdrop.Pixels, backdrop.Ellipse) = (pixels, BlurEllipse.Create(filter.Deviation, transform));
-        if ((isBlurred && !TryGetNeededPixels(ref backdrop, content)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
+        if ((hasPicture && !TryGetNeededPixels(ref backdrop, content)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;
         }
         var colors = CreateFilter(content, filter);
-        AddBackdropItem(BlendMode.Source, isBlurred && HasPattern(BlendMode.Source), isOfLayer: false, isBlurred ? AddPicture(backdrop, content, colors) : colors, pixels, isBlurred ? backdrop.Pixels : pixels, clip);
+        AddBackdropItem(BlendMode.Source, isBlurred && HasPattern(BlendMode.Source), isOfLayer: false, hasPicture ? AddPicture(backdrop, content, colors) : colors, pixels, hasPicture ? backdrop.Pixels : pixels, clip);
     }
 
     // The first thing in a layer with a backdrop.
@@ -190,11 +203,26 @@ internal sealed partial class CellFrame
     }
 
     // What something can read that is drawn next.
-    private CellBackdrop GetBelow(in Matrix3x2F64 transform) => new()
+    private CellBackdrop GetBelow(in Matrix3x2F64 transform)
     {
-        Cut = _cut, LayerCount = _layerCount, IsInSeamlessLayer = _isSeamless, WaitingLayer = -1, FirstRowBelow = -1,
-        Matrix = transform * Matrix3x2F64.CreateTranslation(-_options.Way.Width, -_options.Way.Height),
-    };
+        var (cut, layerCount, isSeamless) = _openLayer > 0 ? _belowOpenLayers : (_cut, _layerCount, _isSeamless);
+        return new()
+        {
+            Cut = cut, LayerCount = layerCount, IsInSeamlessLayer = isSeamless, OpenLayer = _openLayer, WaitingLayer = -1, FirstRowBelow = -1,
+            Matrix = transform * Matrix3x2F64.CreateTranslation(-_options.Way.Width, -_options.Way.Height),
+        };
+    }
+
+    // Draws what is in an open layer. Its end is not known yet.
+    private void AddContentOfOpenLayer(in PictureContent content, bool isSeamless, bool isLeftOut, in Matrix3x2F64 transform, int clip, Rect32 pixels)
+    {
+        var outer = (_openLayer, _belowOpenLayers);
+        _belowOpenLayers = _openLayer > 0 ? _belowOpenLayers : (_cut, _layerCount, _isSeamless);
+        LayersOpenToBackdrops.Add((-1, _openLayer));
+        _openLayer = LayersOpenToBackdrops.Count;
+        AddContent(content, isSeamless, isLeftOut, transform, clip, pixels);
+        (_openLayer, _belowOpenLayers) = outer;
+    }
 
     private static void SetGraph(ref CellBackdrop backdrop, in PictureContent content, in PictureCommand command, Rect32 pixels)
     {
@@ -437,6 +465,7 @@ internal sealed partial class CellFrame
     private void ClearBackdrops()
     {
         Backdrops.Clear();
+        LayersOpenToBackdrops.Clear();
         RowsBelow.Clear();
         _waitingLayers.Clear();
     }

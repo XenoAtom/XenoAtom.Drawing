@@ -73,10 +73,6 @@ internal sealed partial class FrameBuilder
         _passes.UnsafeSetCount(firstPass);
     }
 
-    // What is drawn next can be a layer with a backdrop. This remembers what lies below it.
-    private LayerBelow GetBelow(in Matrix3x2F64 transform)
-        => new() { Level = Layers.Level, Way = _way, View = _view, Drawn = _cut, Matrix = GetMatrixInTarget(transform) };
-
     // Draws the graph for what lies below a layer, and shows it in this layer, or over what it has read if there is no layer.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddBackdropWithGraph(in PictureContent content, in PictureCommand command, in LayerBelow below, Rect32 pixels, int clip)
@@ -87,7 +83,7 @@ internal sealed partial class FrameBuilder
         visible = new(visible.Left << halvingsX, visible.Top << halvingsY, visible.Right << halvingsX, visible.Bottom << halvingsY);
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
-        if (plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
+        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
             && TryFinishBelow(plan, graph, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
@@ -97,7 +93,7 @@ internal sealed partial class FrameBuilder
                 _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
             }
             var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
-            if ((!needsCopy || TryCopyBelow(plan, firstPass, use.Group)) && TryDrawPasses(plan, firstPass, use.Group))
+            if ((!needsCopy || TryCopyBelow(plan.Passes[0].Step, below, plan.Passes.Length, use.Group, out _passes.UnsafeGetRefAt(firstPass))) && TryDrawPasses(plan, firstPass, use.Group))
             {
                 ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
                 var step = plan.LastStep;
@@ -110,24 +106,6 @@ internal sealed partial class FrameBuilder
         _planCount--;
     }
 
-    // Whether the pixels at a level must be copied before something reads between them: the frame can have a format without linear filtering.
-    private bool NeedsCopy(int level) => level == 0 && Layers.FramePage.Target is { } target && target.Texture.Format != LayerTargets.Format;
-
-    // Makes a copy of what lies below a layer the first pass. It reads whole pixels.
-    private bool TryCopyBelow(FilterPlan plan, int firstPass, int group)
-    {
-        ref var pass = ref _passes.UnsafeGetRefAt(firstPass);
-        var (below, step) = (pass, plan.Passes[0].Step);
-        if (!HasPlaceForSteps(1) || !TryBeginPass(plan, 0, firstPass))
-        {
-            return false;
-        }
-        ReadPass(below);
-        AddStep(step with { Kind = FilterStepKind.Copy }, pass.Place, step, below.Place, group);
-        pass.Result = Layers.EndResult(Draws.Count);
-        return true;
-    }
-
     // Finishes what lies below a layer, if its graph reads it. Returns false if nothing can be seen, or if there is no room.
     private bool TryFinishBelow(FilterPlan plan, FilterGraph graph, in LayerBelow below, out bool needsCopy)
     {
@@ -136,8 +114,7 @@ internal sealed partial class FrameBuilder
         {
             return true;
         }
-        var isFinished = TryFinishBelow(plan.Passes[0].Step.Pixels.Offset(below.Way), below.Level, out var isEmpty);
-        needsCopy = !isEmpty && NeedsCopy(below.Level);
+        var isFinished = TryFinishBelow(plan.Passes[0].Step.Pixels, below, readsBetween: true, out var isEmpty, out needsCopy);
         return isEmpty ? plan.TryLeaveOutContent(graph, _maxLength) : isFinished;
     }
 
@@ -289,25 +266,5 @@ internal sealed partial class FrameBuilder
 
         /// <summary>The result, or the complement of a level if this is what lies below a layer.</summary>
         public int Result;
-    }
-
-    /// <summary>What lies below a layer: the target, or the layer around it.</summary>
-    private struct LayerBelow
-    {
-        /// <summary>How many layers are around what is below.</summary>
-        public int Level;
-
-        /// <summary>How far its pixels are moved in its page, and how many of them can be visible.</summary>
-        public Size32 Way;
-        public Size32 View;
-
-        /// <summary>The pixels in its page that belong to it.</summary>
-        public Rect32 Drawn;
-
-        /// <summary>Moves the layer to these pixels, without the way in the page.</summary>
-        public Matrix3x2F64 Matrix;
-
-        /// <summary>How often the columns and the rows of the layer are halved.</summary>
-        public (int X, int Y) Halvings;
     }
 }

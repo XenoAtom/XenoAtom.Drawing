@@ -365,6 +365,67 @@ public sealed class FilterGraphRenderingTests
         }
     }
 
+    /// <summary>A filter can bring back what is so far away that a <see cref="float"/> has no place for the parts of a pixel there. It looks like a near one.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AContentThatIsFarAway_KeepsItsPaints(PainterKind kind)
+    {
+        const int far = 1 << 25;
+        using var painter = new TestPainter(kind, Width, Height);
+        var stripes = new byte[128 * 4 * 4];
+        for (var i = 0; i < stripes.Length; i += 4)
+        {
+            var column = i / 4 % 128;
+            (stripes[i], stripes[i + 1], stripes[i + 2], stripes[i + 3]) = (column % 2 == 0 ? (byte)255 : (byte)0, (byte)(2 * column), 60, 255);
+        }
+        var image = new Bitmap(new(128, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, stripes);
+        var area = new RectF64(10, 8, 74, 70);
+        (string Name, Action<PictureRecorder, SizeF64> Draw)[] contents =
+        [
+            ("Image", (recorder, way) => recorder.DrawImage(image, area.Offset(way), new ImageOptions { Source = new(32, 0, 96, 4), Filter = ImageFilter.Nearest })),
+            ("Linear gradient", (recorder, way) => recorder.FillRect(area.Offset(way), new LinearGradient(new PointF64(10.25, 8) + way, new PointF64(70, 50) + way, Colors.Red, Colors.Blue))),
+            ("Radial gradient", (recorder, way) => recorder.FillRect(area.Offset(way), new RadialGradient(new PointF64(40.5, 30) + way, 25, Colors.White, Colors.Green))),
+            ("Pattern", (recorder, way) => recorder.FillRect(area.Offset(way), new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Mirror, Filter = ImageFilter.Nearest })),
+            ("Moved pattern", (recorder, way) => recorder.FillRect(area.Offset(way), new ImagePattern(image)
+            {
+                Transform = Matrix3x2F64.CreateScale(1.5) * Matrix3x2F64.CreateTranslation(20.25 + way.Width, 10 + way.Height), TileX = ImageTile.Repeat, TileY = ImageTile.Repeat,
+            })),
+            ("Shadow", (recorder, way) => recorder.DrawShadow(new RoundedRectF64(area.Offset(way), 9), new Shadow { Color = Colors.Orange, Blur = 9 })),
+            ("Blur", (recorder, way) => DrawInLayer(recorder, new BlurFilter(3), way)),
+            ("Graph", (recorder, way) => DrawInLayer(recorder, new DropShadowFilter(new(5, 6.5), 2, Colors.Black) { Input = new OffsetFilter(new(0.5, 0)) }, way)),
+        ];
+        foreach (var part in (SizeF64[])[default, new(0.25, 0.5)])
+        {
+            foreach (var (name, draw) in contents)
+            {
+                var expected = Draw(draw, default, part);
+                Assert.IsGreaterThan(2000, expected.Count(static color => color.W > 0.5f), name);
+                foreach (var way in (SizeF64[])[new(far, 0), new(0, -far), new(-far, far)])
+                {
+                    var actual = Draw(draw, way, part);
+                    for (var i = 0; i < expected.Length; i++)
+                    {
+                        Assert.IsLessThan(0.002f, Vector4.Distance(expected[i], actual[i]), $"{name}, moved by {way} and {part}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+                    }
+                }
+            }
+        }
+
+        void DrawInLayer(PictureRecorder recorder, LayerFilter filter, SizeF64 way)
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+            recorder.FillRect(area.Offset(way), Colors.Teal);
+        }
+
+        Vector4[] Draw(Action<PictureRecorder, SizeF64> draw, SizeF64 way, SizeF64 part) => painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = new OffsetFilter(new(part.Width - way.Width, part.Height - way.Height)) });
+            draw(recorder, way);
+        });
+    }
+
     /// <summary>A region is a rectangle of the layer, and not of the target. So a turned layer shows its upright result, which is turned as a picture.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]

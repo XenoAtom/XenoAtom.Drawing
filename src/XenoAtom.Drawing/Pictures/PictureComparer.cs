@@ -378,7 +378,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     }
 
     // A backdrop shows what is below it, also in other pixels. So the changes until now are changes of the ones above them, in the order in which they are
-    // drawn. Of the ones in a layer, only its own backdrop shows something of that, and the ones above it there show what it does.
+    // drawn. Of the ones in a layer, only its own backdrop shows something of that, and the ones above it there show what it does. In an open layer, all do.
     private bool TryAddBackdrops(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, int depth)
     {
         if ((content.Effects & PictureEffects.HasBackdrop) == 0 || _area.IsEmpty)
@@ -396,16 +396,17 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return false;
             }
             var backdrop = default(PictureCommand);
-            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop)
+            var isOpen = command.Kind == PictureCommandKind.Layer && content.GetLayer(command).Style.IsOpen;
+            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop) && !isOpen
                 && !(command.Kind == PictureCommandKind.Layer && content.TryGetBackdropOfLayer(content.GetLayer(command), out backdrop)))
             {
                 continue;
             }
             var transform = content.GetTransform(command.Transform) * matrix;
             var inner = content.GetVisible(command, matrix, visible);
-            if (command.Kind == PictureCommandKind.Picture)
+            if (command.Kind == PictureCommandKind.Picture || isOpen)
             {
-                if (!TryAddBackdrops(((Picture)content.Objects[command.Shape]).Content, transform, inner, depth + 1))
+                if (!TryAddBackdrops(isOpen ? content.GetContent(content.GetLayer(command)) : ((Picture)content.Objects[command.Shape]).Content, transform, inner, depth + 1))
                 {
                     return false;
                 }

@@ -90,8 +90,8 @@ internal struct CellItem
     public bool HasPattern;
 
     /// <summary>
-    /// For the end of a layer, or the picture of one with steps, whether the layer has a backdrop. This has read one color for each pixel below it, so the pixels of
-    /// a seamless layer around it have no samples any more.
+    /// For the end of a layer, or the picture of one with steps, whether a backdrop has read what is below the layer: its own one, or one in it if it is open. This
+    /// was one color for each pixel, so the pixels of a seamless layer around it have no samples any more.
     /// </summary>
     public bool HasBackdrop;
 }
@@ -327,7 +327,7 @@ internal sealed partial class CellFrame
     private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)
     {
         Clear();
-        (_view, _viewRect, _cut, _below, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, false);
+        (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
         (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, 0, 0, false);
         _firstRow = view.Top >> TileShift;

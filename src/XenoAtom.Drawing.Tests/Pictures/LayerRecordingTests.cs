@@ -394,7 +394,7 @@ public sealed class LayerRecordingTests
         Assert.AreEqual("Layer, Rect, Layer", GetKinds(content));
         Assert.AreEqual(PictureEffects.None, content.Effects);
         ref readonly var layer = ref content.GetLayer(content.Commands[0]);
-        Assert.AreEqual(PictureEffects.Blends, layer.Style.Effects);
+        Assert.AreEqual(PictureEffects.Blends | PictureEffects.HasModes, layer.Style.Effects);
         Assert.AreEqual("Rect, Layer", GetKinds(content.GetContent(layer)));
     }
 

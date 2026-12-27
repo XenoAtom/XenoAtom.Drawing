@@ -43,6 +43,17 @@ internal enum PictureEffects : ushort
     /// </summary>
     LeavesBounds = 128,
 
+    /// <summary>
+    /// Something in it does not only lie over the pixels below: a layer with another mode than <see cref="BlendMode.SourceOver"/>, or a <c>DrawBackdrop</c>, which
+    /// replaces them. Then it also has <see cref="Blends"/>.
+    /// </summary>
+    HasModes = 256,
+
+    /// <summary>
+    /// It is a layer with <see cref="LayerOptions.IsOpenToBackdrops"/>, and has a backdrop that sees what is below the layer. No picture has this.
+    /// </summary>
+    IsOpen = 512,
+
     /// <summary>What a layer does not keep to itself.</summary>
     AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds,
 }
@@ -81,5 +92,5 @@ internal static class BlendModeExtensions
 
     /// <summary>Gets what a layer with a mode does with the pixels below it.</summary>
     public static PictureEffects GetEffects(this BlendMode mode)
-        => mode == BlendMode.SourceOver ? PictureEffects.None : mode.ReachesOut() ? PictureEffects.Blends | PictureEffects.ReachesOut : PictureEffects.Blends;
+        => mode == BlendMode.SourceOver ? PictureEffects.None : PictureEffects.Blends | PictureEffects.HasModes | (mode.ReachesOut() ? PictureEffects.ReachesOut : PictureEffects.None);
 }
