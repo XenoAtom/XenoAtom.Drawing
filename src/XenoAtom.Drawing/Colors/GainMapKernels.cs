@@ -147,7 +147,7 @@ internal readonly struct GainMapApplyContext
 
         GainMin = Vector128.Create(ClampFloat(metadata.Red.Min), ClampFloat(metadata.Green.Min), ClampFloat(metadata.Blue.Min), 0f);
         GainMax = Vector128.Create(ClampFloat(metadata.Red.Max), ClampFloat(metadata.Green.Max), ClampFloat(metadata.Blue.Max), 0f);
-        InvGamma = Vector128.Create((float)(1.0 / metadata.Red.Gamma), (float)(1.0 / metadata.Green.Gamma), (float)(1.0 / metadata.Blue.Gamma), 1f);
+        InvGamma = Vector128.Create(ClampInvGamma(metadata.Red.Gamma), ClampInvGamma(metadata.Green.Gamma), ClampInvGamma(metadata.Blue.Gamma), 1f);
         BaseOffset = Vector128.Create((float)metadata.Red.BaseOffset, (float)metadata.Green.BaseOffset, (float)metadata.Blue.BaseOffset, 0f);
         AltOffset = Vector128.Create((float)metadata.Red.AlternateOffset, (float)metadata.Green.AlternateOffset, (float)metadata.Blue.AlternateOffset, 0f);
         Weight = (float)weight;
@@ -155,6 +155,7 @@ internal readonly struct GainMapApplyContext
         IsAllUnitGamma = metadata.Red.Gamma == 1.0 && metadata.Green.Gamma == 1.0 && metadata.Blue.Gamma == 1.0;
 
         static float ClampFloat(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
+        static float ClampInvGamma(double gamma) => (float)Math.Min(1.0 / gamma, 1e30);
         static Vector128<float> ToVector128(ColorVector v) => Vector128.Create((float)v.X, (float)v.Y, (float)v.Z, 0f);
     }
 

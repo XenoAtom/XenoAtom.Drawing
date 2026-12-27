@@ -154,7 +154,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         HasVideos |= source is VideoFrame;
         HasHdrVideos |= source is VideoFrame { Video.Format.EffectivePeakLuminance: not null };
         HasGainMaps |= source is GainMapImage;
-        HasRollOffBitmaps |= source is Bitmap { PeakLuminance: not null };
+        HasRollOffBitmaps |= source is Bitmap { PeakLuminance: not null } || source?.FallbackBitmap is { PeakLuminance: not null };
         if (source is PictureImage image)
         {
             // Without a space of its own, it has the one of the frame, also in another image.

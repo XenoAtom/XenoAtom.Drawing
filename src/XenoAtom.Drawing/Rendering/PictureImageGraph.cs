@@ -163,7 +163,7 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
             {
                 _nodes.UnsafeGetRefAt(_current).HasTexture = true;
             }
-            if (shown.DependsOnHeadroom)
+            if (shown.DependsOnHeadroom || shown.FallbackBitmap is { DependsOnHeadroom: true })
             {
                 _nodes.UnsafeGetRefAt(_current).DependsOnHeadroom = true;
             }

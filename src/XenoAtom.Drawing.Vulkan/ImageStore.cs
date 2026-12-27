@@ -337,7 +337,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
         try
         {
             _videoWriter ??= new(_device, _writer, VideoPipelines);
-            _videoWriter.Prepare(frame.Video.Format, frameNumber);
+            _videoWriter.Prepare(frame.Video.Format, frameNumber, frame.HasTextures, texture.IsFloat, hasRollOff: rollOffHeadroom > 0);
             var rollOffBits = BitConverter.DoubleToInt64Bits(rollOffHeadroom);
             var writtenLevels = texture.Revision == frame.Revision && texture.RollOffHeadroomBits == rollOffBits ? texture.WrittenLevels : 0;
             if (!frame.HasTextures && writtenLevels < levels)

@@ -1348,6 +1348,34 @@ public sealed class GainMapTests
         Assert.AreEqual(4.0, px.B, 0.01);
     }
 
+    [TestMethod]
+    public void GainMapKernels_TinyValidGamma_PreservesMaxGainEndpoint()
+    {
+        var baseBmp = new Bitmap(new(4, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
+        var mapBmp = new Bitmap(new(4, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [255, 254, 0, 255]);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1e-40, 0, 0),
+            Green = new(0, 2, 1e-40, 0, 0),
+            Blue = new(0, 2, 1e-40, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+        var dstSimd = new byte[4 * 8];
+        var dstScalar = new byte[4 * 8];
+        var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
+        GainMapKernels.ApplyLevel(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstSimd);
+        GainMapKernels.ApplyLevelScalar(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstScalar);
+
+        var simdBmp = new Bitmap(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dstSimd);
+        var scalarBmp = new Bitmap(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dstScalar);
+        Assert.AreEqual(4.0, OutputColorReference.ReadRaw(simdBmp, 0, 0).R, 0.01, "SIMD map=255 at tiny gamma must yield 4.0");
+        Assert.AreEqual(1.0, OutputColorReference.ReadRaw(simdBmp, 1, 0).R, 0.01, "SIMD map=254 at tiny gamma must yield 1.0");
+        Assert.AreEqual(1.0, OutputColorReference.ReadRaw(simdBmp, 2, 0).R, 0.01, "SIMD map=0 at tiny gamma must yield 1.0");
+        Assert.AreEqual(4.0, OutputColorReference.ReadRaw(simdBmp, 3, 0).R, 0.01, "SIMD second map=255 must yield 4.0");
+        Assert.AreEqual(4.0, OutputColorReference.ReadRaw(scalarBmp, 0, 0).R, 0.01, "Scalar map=255 at tiny gamma must yield 4.0");
+    }
+
     private sealed class ChunkedStream(byte[] data, int chunkSize) : Stream
     {
         private int _pos;

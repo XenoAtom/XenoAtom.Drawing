@@ -201,6 +201,7 @@ internal sealed partial class CellFrame
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
     private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source, bool skipGainMap = false, double? maxHeadroom = null) => source switch
     {
+        Bitmap { Format: not BitmapFormat.RgbaF16Linear } bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         Bitmap bitmap => GetBitmapLevels(bitmap, skipGainMap, maxHeadroom),
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         SurfacePixels { Image: WritableBitmap bitmap } => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),

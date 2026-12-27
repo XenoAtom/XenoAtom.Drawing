@@ -168,7 +168,7 @@ recorder.DrawImage(hdrPhoto, new RectF64(0, 0, 400, 300));
 recorder.DrawImage(hdrPhoto, new RectF64(420, 0, 820, 300), new ImageOptions { MaxHeadroom = 2 });
 ```
 
-- **Without `Output.Headroom`,** `GainMapImage` draws its `Base` directly at no extra cost. When `Output.Headroom` is set, the gain is applied up to `min(Output.Headroom, MaxHeadroom)` (an `OutputCurve.Srgb` target caps at 1). `MaxHeadroom` only lowers the headroom and never raises it above `Output.Headroom`.
+- **Without `Output.Headroom` or `MaxHeadroom`,** `GainMapImage` draws its `Base` directly at no extra cost. When `Output.Headroom` is set (or an HDR base has a lower `MaxHeadroom`), the gain is applied up to `min(Output.Headroom ?? 1, MaxHeadroom)` (an `OutputCurve.Srgb` target caps at 1). `MaxHeadroom` only lowers the headroom and never raises it above `Output.Headroom`.
 - **Non-color map data.** Gain map bytes hold encoded logarithms, not colors. They bypass sRGB decoding and color profiles, and their smaller copies average the raw map values directly.
 - **Smaller copies.** A smaller copy is made of the base and of the map, each for itself, so a light of one pixel can become darker than the same photo that was made smaller after the gain.
 - **HDR bitmaps and videos.** A `Bitmap` with `PeakLuminance` (from PNG `cLLI`/`mDCV` or passed at construction) and an HDR `VideoImage` (PQ or HLG, with optional `VideoFormat.PeakLuminance`) roll off highlights smoothly in Rec. 2020 linear light when `Output.Headroom` or `MaxHeadroom` is below their peak. At `Headroom = 1`, PQ white (1.0) maps to 0.875 so highlights above white stay distinct. Without `Headroom` (and without `MaxHeadroom`), pixels draw unchanged.

@@ -207,7 +207,7 @@ internal sealed class GainMapWriter : IDisposable
             GainToSrgb2 = ToVector(gainToSrgb.Column2),
             GainMin = new(ClampFloat(meta.Red.Min), ClampFloat(meta.Green.Min), ClampFloat(meta.Blue.Min), (float)weight),
             GainMax = new(ClampFloat(meta.Red.Max), ClampFloat(meta.Green.Max), ClampFloat(meta.Blue.Max), 0),
-            InvGamma = new((float)(1.0 / meta.Red.Gamma), (float)(1.0 / meta.Green.Gamma), (float)(1.0 / meta.Blue.Gamma), 0),
+            InvGamma = new(ClampInvGamma(meta.Red.Gamma), ClampInvGamma(meta.Green.Gamma), ClampInvGamma(meta.Blue.Gamma), 0),
             BaseOffset = new((float)meta.Red.BaseOffset, (float)meta.Green.BaseOffset, (float)meta.Blue.BaseOffset, 0),
             AlternateOffset = new((float)meta.Red.AlternateOffset, (float)meta.Green.AlternateOffset, (float)meta.Blue.AlternateOffset, 0),
             Flags = flags,
@@ -215,6 +215,7 @@ internal sealed class GainMapWriter : IDisposable
 
         static Vector4 ToVector(ColorVector v) => new((float)v.X, (float)v.Y, (float)v.Z, 0);
         static float ClampFloat(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
+        static float ClampInvGamma(double gamma) => (float)Math.Min(1.0 / gamma, 1e30);
     }
 
     public void Dispose() => _objects.Dispose();

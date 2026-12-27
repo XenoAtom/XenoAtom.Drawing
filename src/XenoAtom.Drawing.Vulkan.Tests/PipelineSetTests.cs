@@ -705,6 +705,13 @@ public class PipelineSetTests
         };
         target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, pic, options));
         Assert.AreEqual("", created);
+
+        // An SDR video or foreign texture with an HDR bitmap fallback also prepares GainMapPipelines[1].
+        using var fallbackRenderer = new VulkanRenderer(pipelines.Device);
+        var fallbackVideo = new VideoImage(new(8, 8), new VideoFormat()) { Fallback = hdrBmp };
+        var fallbackPic = Record(recorder => recorder.DrawImage(fallbackVideo, new(0, 0, 8, 8)));
+        Assert.IsTrue(fallbackRenderer.PrepareAsync(fallbackPic, target.Framebuffer.OutputDescription, options).Wait(s_timeout));
+        Assert.IsTrue(fallbackRenderer.ImageStore.GainMapPipelines.Has(1), "HDR FallbackBitmap must prepare RollOff pipeline.");
         GpuDevice.CheckMessages();
     }
 

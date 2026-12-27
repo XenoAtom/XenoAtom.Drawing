@@ -120,7 +120,7 @@ internal sealed partial class ImageStore
             }
             var window = page.Window!;
             var texture = page.Texture;
-            if (texture is not null && texture.Revision == weightBits && texture.WrittenArea.Contains(window.NeededArea))
+            if (texture is not null && texture.Revision == weightBits && window.GetAreaToWrite(texture.WrittenArea) == texture.WrittenArea)
             {
                 page.DisposeFreeTextures(texture);
                 continue;
@@ -367,7 +367,7 @@ internal sealed partial class ImageStore
             }
             var window = page.Window!;
             var texture = page.Texture;
-            if (texture is not null && texture.Revision == headroomBits && texture.WrittenArea.Contains(window.NeededArea))
+            if (texture is not null && texture.Revision == headroomBits && window.GetAreaToWrite(texture.WrittenArea) == texture.WrittenArea)
             {
                 page.DisposeFreeTextures(texture);
                 continue;

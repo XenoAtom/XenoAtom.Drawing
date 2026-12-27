@@ -14,7 +14,8 @@ namespace XenoAtom.Drawing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// When drawn without a display headroom (the default <see cref="OutputColor"/>), <see cref="Base"/> is shown directly with no extra work.
+/// When drawn without a display headroom or <see cref="ImageOptions.MaxHeadroom"/> (and <see cref="ImagePattern.MaxHeadroom"/>), <see cref="Base"/> is shown directly with no extra work.
+/// An HDR base with a lower <c>MaxHeadroom</c> still applies the gain map to roll down even when <see cref="OutputColor.Headroom"/> is unset.
 /// </para>
 /// <para>
 /// <see cref="GainMap"/> stores logarithmic gain values encoded with <see cref="GainMapChannel.Gamma"/>, not colors: its bytes are never decoded
