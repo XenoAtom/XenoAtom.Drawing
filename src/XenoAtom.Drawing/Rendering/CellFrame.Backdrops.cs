@@ -40,6 +40,9 @@ internal struct CellBackdrop
     /// <inheritdoc cref="Halvings"/>
     public Size32 Reach;
 
+    /// <summary>What can be visible of what shows the result, in the pixels in which the graph begins. For such a layer, this is its content.</summary>
+    public FilterView View;
+
     /// <summary>For such a layer, its index in the list of layers that wait for their backdrops, or -1.</summary>
     public int WaitingLayer;
 
@@ -212,7 +215,7 @@ internal sealed partial class CellFrame
         return new()
         {
             Cut = cut, LayerCount = layerCount, IsInSeamlessLayer = isSeamless, OpenLayer = _openLayer, WaitingLayer = -1, FirstRowBelow = -1,
-            Matrix = transform * Matrix3x2F64.CreateTranslation(-_options.Way.Width, -_options.Way.Height),
+            Matrix = transform * Matrix3x2F64.CreateTranslation(-_options.Way.Width, -_options.Way.Height), View = _options.Blurs.View,
         };
     }
 
@@ -278,9 +281,10 @@ internal sealed partial class CellFrame
         var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
         var graph = owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out var numbers);
         var (visible, reach) = (backdrop.Pixels.Offset(back), backdrop.Reach);
-        visible = new(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height);
+        visible = Rect32.Intersect(new(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height), backdrop.View.Pixels);
         _plan ??= new();
-        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+        var limits = _options.Blurs with { View = backdrop.View };
+        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, limits, _options.IsEncoded, _options.IsClipped);
         source = isVisible && _plan.ReadsContent ? _plan.Passes[0].Step.Pixels.Offset(way) : default;
         return isVisible;
     }

@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -124,7 +125,7 @@ internal sealed class SharpTileBuilder : ILineSink
 
         var insideMask = fillRule == FillRule.EvenOdd ? 1 : -1;
         var crossings = _crossings.AsSpan();
-        MemoryExtensions.Sort(crossings);
+        crossings.SortNumbers();
         var tileRow = 0;
         for (var i = 0; i < crossings.Length;)
         {

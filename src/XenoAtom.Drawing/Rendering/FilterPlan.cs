@@ -416,7 +416,10 @@ internal sealed class FilterPlan
     // without an end it is thousands of times as large as the target. Filters in the content would then have larger pixels than they need.
     private void SetContentView(in GraphReach reach)
     {
-        ContentView = new(new(GetLength(reach.ContentView.Width), GetLength(reach.ContentView.Height)), RoundOut(reach.ContentPixels));
+        // The target reads some more of a halved result than what is visible.
+        var (pixels, more) = (reach.ContentPixels, Halvings == 0 ? default : GetView(default, Halvings));
+        pixels = pixels.IsEmpty ? pixels : pixels.Inflate(new InsetsF64(more.Width / 2, more.Height / 2));
+        ContentView = new(new(GetLength(reach.ContentView.Width), GetLength(reach.ContentView.Height)), RoundOut(pixels));
 
         static int GetLength(double length) => (int)Math.Min(Math.Ceiling(length), MaxPlace);
     }
@@ -465,7 +468,7 @@ internal sealed class FilterPlan
     /// <param name="visible">The pixels of the target that are needed.</param>
     /// <param name="halvings">How often the columns and the rows of what shows the result are halved. The result then has no smaller pixels.</param>
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
-    /// <param name="limits">How large the pictures can be.</param>
+    /// <param name="limits">How large the pictures can be. The view is the one of what shows the result, in pixels of the target: all that is ever visible is in it.</param>
     /// <param name="isEncoded">Whether the frame mixes the numbers of sRGB, and not linear light.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <returns>Whether something can be seen.</returns>

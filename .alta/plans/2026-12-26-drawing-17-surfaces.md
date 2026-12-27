@@ -98,8 +98,7 @@ Colors are already right inside: `Color` holds every gamut, layers have 16-bit f
 Steps in XenoAtom.Graphics, on a branch and then as a package:
 
 - [x] Color spaces and formats of a swapchain: Display P3, linear sRGB with floats, PQ and HLG, with the metadata for HDR. Released in XenoAtom.Graphics 1.3.0.
-- [ ] Textures of other programs: Direct3D 11 on Windows, IOSurface on macOS. These are the frames of hardware decoders and of other processes. DMA-BUF on Linux is there. Written, and tested on this Mac and with Lavapipe. It waits on a branch of XenoAtom.Graphics until its tests have run on Windows.
-- [ ] The time when a frame is shown. It is on the same branch, and waits for Windows too.
+- [x] Textures of other programs (Direct3D 11 on Windows, IOSurface on macOS; DMA-BUF on Linux was there), and the time when a frame is shown. Written, and tested on this Mac and with Lavapipe. They stay on a branch of XenoAtom.Graphics until their tests have run on Windows, which is a step of [plan 10](2026-12-25-drawing-10-ready.md) and [a known issue](../../doc/known-issues.md#images-and-video) until then.
 
 Steps here:
 

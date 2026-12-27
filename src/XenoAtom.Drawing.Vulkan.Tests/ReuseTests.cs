@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Testing.Filters;
 using XenoAtom.Drawing.Tests;
+using XenoAtom.Drawing.Tests.Colors;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -128,7 +129,7 @@ public sealed class ReuseTests
             renderer.Render(commands, target.Framebuffer, recorder, default);
         }
 
-        // Each photo has one color.
+        // Each photo has one gray. The texture unit of Lavapipe decodes it with an error of up to a third of a step.
         void CheckPhotos(Vector4[] pixels, int top)
         {
             for (var i = 0; i < photos.Length; i++)
@@ -136,10 +137,10 @@ public sealed class ReuseTests
                 var y = 25 + i * 40 - top;
                 if (y is >= 0 and < Height)
                 {
+                    var pixel = pixels[y * Width + 50];
                     var gray = photos[i].Pixels[0];
-                    var color = Color.FromSrgb(gray, gray, gray).ToLinear();
-                    var difference = Vector4.Abs(pixels[y * Width + 50] - color);
-                    Assert.IsLessThan(0.002, difference.X + difference.Y + difference.Z + difference.W, $"Photo {i} at {top}: {pixels[y * Width + 50]} instead of {color}");
+                    var numbers = (Math.Round(ColorReference.Encode(pixel.X) * 255), Math.Round(ColorReference.Encode(pixel.Y) * 255), Math.Round(ColorReference.Encode(pixel.Z) * 255), pixel.W);
+                    Assert.AreEqual(((double)gray, (double)gray, (double)gray, 1f), numbers, $"Photo {i} at {top}: {pixel}");
                 }
             }
         }
@@ -475,11 +476,12 @@ public sealed class ReuseTests
         var wave = new PathBuilder();
         var commands = target.Commands;
 
-        // After some frames, the lists have their sizes, also when all tiles are new in each frame. How much of the work this thread does
-        // depends on the thread pool. It does everything while the pool is busy, so its lists are never larger than after that.
+        // After some frames, the lists have their sizes, also when all tiles are new in each frame. The one with all edges is the last: it grows until the old
+        // ones are worth to leave out, after more than 300 frames. How much of the work this thread does depends on the thread pool. It does everything while
+        // the pool is busy, so its lists are never larger than after that.
         using (new BusyThreadPool())
         {
-            DrawFrames(200);
+            DrawFrames(400);
         }
         DrawFrames(100);
         Assert.AreEqual(0, DrawFrames(100));
@@ -524,6 +526,15 @@ public sealed class ReuseTests
                 {
                     recorder.FillRect(new(0, 0, 100, 100), Colors.Blue);
                     recorder.Fill(s_paths[1], Colors.Teal, matrix);
+                }
+                using (recorder.Clip([new(s_paths[0]) { Transform = matrix }, new(s_paths[1]), new(wave)]))
+                {
+                    recorder.FillRect(new(0, 0, 100, 100), Colors.Blue);
+                }
+                using (recorder.SharpEdges())
+                {
+                    recorder.Fill(s_paths[2], Colors.Teal, matrix);
+                    recorder.Stroke(wave, new Stroke(2), Colors.Black, matrix);
                 }
                 using (recorder.Layer(0.5f))
                 {
