@@ -108,6 +108,8 @@ This has nothing to do with the [blending](rendering.md#colors) of the finished 
 
 A target with 8 bits has 256 steps for each number. In a gradient that changes slowly, each step would be a band that the eye sees. So gradients, [shadows](effects.md) and blurs get a fine pattern there: 8 × 8 pixels that differ by at most one step, with the right color as their mean. A target with 10 bits gets it with its smaller steps, and one with 16 bits or floats needs none. Where there is only one color, there is no pattern.
 
+An [encoded canvas](surfaces.md) leaves out the pattern to keep the rounded colors for the next draw, so a slow gradient there can have bands.
+
 ## Special cases
 
 - A gradient without a length is its last color everywhere: its start is its end, both angles are equal, or its matrix has no inverse.

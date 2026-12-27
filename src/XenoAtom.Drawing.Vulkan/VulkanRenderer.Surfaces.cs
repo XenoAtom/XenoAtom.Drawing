@@ -24,7 +24,7 @@ public sealed partial class VulkanRenderer
     /// <param name="options">How to store and mix the colors.</param>
     /// <returns>A surface that draws with this renderer.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A dimension is not positive or exceeds the limit of the device.</exception>
-    /// <exception cref="NotSupportedException">The blend space is not <see cref="BlendSpace.Linear"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The blend space does not exist.</exception>
     /// <exception cref="ObjectDisposedException">The renderer or device is disposed.</exception>
     /// <exception cref="GraphicsException">The device fails or cannot create the surface.</exception>
     public DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options)
@@ -47,7 +47,7 @@ public sealed partial class VulkanRenderer
             }
             _renderer = renderer;
             _store = renderer._surfaces ??= renderer._objects.Add(new SurfaceStore(renderer._device));
-            var pixels = _store.Create(size, IsOpaque);
+            var pixels = CreatePixels();
             var commands = _store.Commands;
             try
             {
@@ -69,7 +69,7 @@ public sealed partial class VulkanRenderer
             }
         }
 
-        protected override SurfacePixels CreatePixels() => _store.Create(Size, IsOpaque);
+        protected override SurfaceTexture CreatePixels() => _store.Create(Size, Options);
 
         protected override RenderResult Render(SurfacePixels previous, SurfacePixels target, in PictureContent content)
         {
@@ -92,7 +92,7 @@ public sealed partial class VulkanRenderer
                         CopyRect(commands, ((SurfaceTexture)previous).Target.Texture, next.Texture, target.Missing);
                     }
                 }
-                var result = _renderer.Render(commands, next.Framebuffer, content, RenderOptions, slots: null, isOpaque: IsOpaque);
+                var result = _renderer.Render(commands, next.Framebuffer, content, RenderOptions, slots: null, surface: Options);
                 if (result.IsComplete)
                 {
                     commands.End();
@@ -115,12 +115,16 @@ public sealed partial class VulkanRenderer
 
         public CommandBuffer Commands { get; } = device.CreateCommandBuffer();
 
-        public SurfaceTexture Create(Size32 size, bool isOpaque)
+        public SurfaceTexture Create(Size32 size, SurfaceOptions options)
         {
-            var target = new WorkingTarget(device, (uint)size.Width, (uint)size.Height, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, hasDepth: false);
+            var encoded = options.BlendSpace == BlendSpace.EncodedSrgb;
+            var format = encoded ? PixelFormat.R8_G8_B8_A8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm_SRgb;
+            var target = new WorkingTarget(device, (uint)size.Width, (uint)size.Height, format, hasDepth: false);
             try
             {
-                var pixels = new SurfaceTexture(this, target, isOpaque, new());
+                // Even with full alpha, a UNorm texture needs the sampler to decode the numbers of sRGB.
+                var alpha = encoded ? BitmapAlpha.PremultipliedEncoded : BitmapAlpha.PremultipliedLinear;
+                var pixels = new SurfaceTexture(this, target, options.IsOpaque, alpha, new());
                 lock (_lock)
                 {
                     _targets.Add(target);
@@ -165,8 +169,8 @@ public sealed partial class VulkanRenderer
         }
     }
 
-    internal sealed class SurfaceTexture(SurfaceStore store, WorkingTarget target, bool isOpaque, SurfaceReaders readers)
-        : SurfacePixels(new TextureImage(target.Texture, BitmapAlpha.PremultipliedLinear) { SurfaceReaders = readers })
+    internal sealed class SurfaceTexture(SurfaceStore store, WorkingTarget target, bool isOpaque, BitmapAlpha alpha, SurfaceReaders readers)
+        : SurfacePixels(new TextureImage(target.Texture, alpha) { SurfaceReaders = readers })
     {
         public WorkingTarget Target { get; } = target;
         internal override bool IsOpaque => isOpaque;

@@ -174,15 +174,22 @@ public sealed class ContinuedRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Cpu, false)]
-    [DataRow(PainterKind.Cpu, true)]
-    [DataRow(PainterKind.Gpu, false)]
-    [DataRow(PainterKind.Gpu, true)]
-    [DataRow(PainterKind.GpuWithDepth, false)]
-    [DataRow(PainterKind.GpuWithDepth, true)]
-    public void OneRecordingOrTen_RandomDivisionsKeepTheSamePixels(PainterKind kind, bool opaque)
+    [DataRow(PainterKind.Cpu, false, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, true, BlendSpace.Linear)]
+    [DataRow(PainterKind.Gpu, false, BlendSpace.Linear)]
+    [DataRow(PainterKind.Gpu, true, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, false, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, true, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, false, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, true, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Gpu, false, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Gpu, true, BlendSpace.EncodedSrgb)]
+    public void OneRecordingOrTen_RandomDivisionsKeepTheSamePixels(PainterKind kind, bool opaque, BlendSpace space)
     {
         using var painter = new TestPainter(kind, Width, Height, renderer => renderer.HasSecondColor = kind == PainterKind.GpuWithDepth) { IsOpaque = opaque };
+        // Keep the floating point targets for linear light. An encoded surface rounds each recording to bytes.
+        var settings = new SurfaceOptions { BlendSpace = space, IsOpaque = opaque };
+        using var canvas = space == BlendSpace.Linear ? null : painter.Renderer?.CreateSurface(s_view.Size, settings) ?? new BitmapRenderer().CreateSurface(s_view.Size, settings);
         var text = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Aa", 13);
         var options = s_continue with { SubpixelOrder = SubpixelOrder.Rgb };
         var random = new Random(765);
@@ -191,10 +198,16 @@ public sealed class ContinuedRenderingTests
         var part = new PictureRecorder();
         var call = new PictureRecorder();
         var ground = new Vector4(0.25f, 0.125f, 0.5f, opaque ? 1 : 0.5f);
+        var background = new byte[Width * Height * 4];
+        for (var i = 0; i < background.Length; i++)
+        {
+            background[i] = (byte)Math.Round(ground[i % 4] * 255);
+        }
         for (var trial = 0; trial < 12; trial++)
         {
             whole.Clear();
-            var actual = painter.Draw(part, options, ground);
+            canvas?.Write(s_view, background, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+            var actual = canvas is null ? painter.Draw(part, options, ground) : [];
             for (var i = 0; i < 20; i++)
             {
                 var x = random.Next(17);
@@ -246,28 +259,63 @@ public sealed class ContinuedRenderingTests
                         }
                         break;
                 }
+                if (i % 7 == 3)
+                {
+                    call.FillRect(rect, new LinearGradient(rect.TopLeft, rect.BottomRight, color, color.WithAlpha(0)));
+                }
                 var picture = call.Finish();
                 whole.Draw(picture);
                 part.Draw(picture);
                 if (i == 19 || random.Next(2) == 0)
                 {
-                    actual = painter.DrawOver(part, options);
-                    Assert.AreEqual(default(RenderResult), painter.Result);
+                    if (canvas is null)
+                    {
+                        actual = painter.DrawOver(part, options);
+                        Assert.AreEqual(default(RenderResult), painter.Result);
+                    }
+                    else
+                    {
+                        Assert.AreEqual(default(RenderResult), canvas.Render(part));
+                    }
                     part.Clear();
                 }
             }
-            var expected = painter.Draw(whole, s_continue, ground);
-            Assert.AreEqual(default(RenderResult), painter.Result);
+            Vector4[] expected;
+            if (canvas is null)
+            {
+                expected = painter.Draw(whole, s_continue, ground);
+                Assert.AreEqual(default(RenderResult), painter.Result);
+            }
+            else
+            {
+                actual = ReadProducts(canvas);
+                canvas.Write(s_view, background, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+                Assert.AreEqual(default(RenderResult), canvas.Render(whole));
+                expected = ReadProducts(canvas);
+            }
             for (var i = 0; i < actual.Length; i++)
             {
                 var message = $"Trial {trial}, pixel {i % Width}, {i / Width}, {actual[i]} instead of {expected[i]}";
-                Assert.IsLessThanOrEqualTo(0.004f, Vector4.Distance(expected[i], actual[i]), message);
+                Assert.IsLessThanOrEqualTo(canvas is null ? 0.004f : 5f / 255, Vector4.Distance(expected[i], actual[i]), message);
                 if (opaque)
                 {
                     Assert.AreEqual(1f, actual[i].W, message);
                 }
             }
         }
+    }
+
+    private static Vector4[] ReadProducts(DrawingSurface canvas)
+    {
+        using var read = canvas.BeginRead(s_view, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+        var bytes = new byte[Width * Height * 4];
+        read.CopyTo(bytes);
+        var products = new Vector4[Width * Height];
+        for (var i = 0; i < products.Length; i++)
+        {
+            products[i] = new Vector4(bytes[i * 4], bytes[i * 4 + 1], bytes[i * 4 + 2], bytes[i * 4 + 3]) / 255;
+        }
+        return products;
     }
 
     [TestMethod]
