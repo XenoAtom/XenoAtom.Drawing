@@ -35,7 +35,7 @@ public sealed class PathSizeTests
             var actual = PathData.GetVisibleLength(path.Verbs, path.Points, matrix, visible);
 
             const int count = 4000;
-            var (pixels, length) = (0.0, 0.0);
+            var (pixels, length, pieces, isInside) = (0.0, 0.0, 0, false);
             for (var i = 0; i < path.Points.Length; i++)
             {
                 var (from, to) = (path.Points[i], path.Points[(i + 1) % path.Points.Length]);
@@ -47,11 +47,18 @@ public sealed class PathSizeTests
                     {
                         pixels += GetDistance(first, second) / count;
                         length += GetDistance(from, to) / count;
+                        pieces += isInside ? 0 : 1;
+                        isInside = true;
+                    }
+                    else
+                    {
+                        isInside = false;
                     }
                 }
             }
             Assert.AreEqual(pixels, actual.Visible, 1, $"Run {run}");
             Assert.AreEqual(length, actual.Length, 1, $"Run {run}");
+            Assert.IsInRange(pieces, pieces + 1, actual.Pieces, $"Run {run}"); // One can be shorter than a part
         }
 
         PointF64 Next() => new(random.NextDouble() * 120 - 30, random.NextDouble() * 120 - 30);
@@ -65,12 +72,14 @@ public sealed class PathSizeTests
         var all = PathData.GetVisibleLength(path.Verbs, path.Points, Matrix3x2F64.CreateScale(2), new(-1000, -1000, 1000, 1000));
         Assert.AreEqual(2 * size.Length, all.Visible, 1e-9);
         Assert.AreEqual(size.Length, all.Length, 1e-9);
-        Assert.AreEqual((0.0, 0.0), PathData.GetVisibleLength(path.Verbs, path.Points, Matrix3x2F64.CreateTranslation(0, 500), new(0, 0, 100, 100)));
+        Assert.AreEqual(1, all.Pieces);
+        Assert.AreEqual((0.0, 0.0, 0), PathData.GetVisibleLength(path.Verbs, path.Points, Matrix3x2F64.CreateTranslation(0, 500), new(0, 0, 100, 100)));
 
         // Of a huge one, only as much as two times around what can be seen. The line that closes it is beside it.
         var part = PathData.GetVisibleLength(path.Verbs, path.Points, Matrix3x2F64.CreateScale(1000), new(0, 10, 20, 40));
         Assert.AreEqual(4 * 50, part.Visible, 1e-9);
         Assert.AreEqual(4 * 50 / 1000.0, part.Length, 1e-9);
+        Assert.IsGreaterThanOrEqualTo(2, part.Pieces); // It comes in and goes out twice
     }
 
     [TestMethod]

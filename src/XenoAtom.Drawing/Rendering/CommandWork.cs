@@ -30,6 +30,41 @@ internal static class CommandWork
     public static Work Get(in PictureContent content, in PictureCommand command, int clipShapes, out double pixel)
         => IsShape(command) ? GetShape(content, command, clipShapes, out pixel) : GetOther(content, command, clipShapes, out pixel);
 
+    /// <summary>Gets what a command costs in the space of its content. A picture keeps this price, and a frame begins with the same one.</summary>
+    /// <param name="content">What has the command.</param>
+    /// <param name="command">The command.</param>
+    /// <param name="work">The price in the space of the command.</param>
+    /// <param name="pixel">The price of a pixel of it, or 0 if the clip does not matter.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Work MoveToContent(in PictureContent content, in PictureCommand command, Work work, double pixel)
+    {
+        if (command.Transform != 0)
+        {
+            work = work.Transform(content.Transforms[command.Transform - 1]);
+        }
+
+        // Each glyph can fill the whole clip, and a backdrop also reads what is around it
+        if (command.Clip != 0 && pixel > 0 && command.Kind is not (PictureCommandKind.Glyphs or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer)
+            && content.GetClip(command.Clip).Bounds is { IsFinite: true } clip)
+        {
+            work = work with { Areas = Math.Min(work.Areas, clip.Width * clip.Height * pixel) };
+        }
+        return work;
+    }
+
+    /// <summary>
+    /// Gets what it costs to see how much of a command is visible: a look at each of its edges or glyphs. It is a part of its price, and a frame pays it before the look.
+    /// </summary>
+    /// <param name="content">What has the command.</param>
+    /// <param name="command">The command.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double GetLook(in PictureContent content, in PictureCommand command) => command.Kind switch
+    {
+        PictureCommandKind.Path => Unsafe.As<GeometryPath>(content.Objects[command.Shape]).GetSize().EdgeCount * WorkPrices.Edge,
+        PictureCommandKind.Glyphs => Unsafe.As<GlyphRun>(content.Objects[command.Shape]).Count * WorkPrices.HiddenGlyph,
+        _ => 0,
+    };
+
     /// <summary>The same for a command that <see cref="IsShape"/>.</summary>
     /// <param name="content">What has the command.</param>
     /// <param name="command">The command.</param>
@@ -85,7 +120,7 @@ internal static class CommandWork
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Work GetDashes(PathSize size, in Stroke stroke, double pixel)
-        => stroke.Dashes.Length > MaxFreeDashes ? Work.Endless : WorkPrices.GetStroke(size, stroke, pixel, WorkPrices.GetDashCount(size, stroke));
+        => stroke.Dashes.Length > MaxFreeDashes ? Work.Endless : WorkPrices.GetStroke(size, stroke, pixel, WorkPrices.GetDashCount(stroke, size.Length, size.ContourCount, size.ContourCount));
 
     // What a source costs once, and for each pixel.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -131,7 +166,8 @@ internal static class CommandWork
     {
         var filter = content.GetBackdrop(command.Shape);
         pixel += WorkPrices.GetFilterPixel(content, filter);
-        var work = WorkPrices.GetArea(content.GetRect(command.Shape), pixel);
+        var reach = content.GetReachOfBackdrop(command, Matrix3x2F64.Identity);
+        var work = WorkPrices.GetArea(content.GetRect(command.Shape).Inflate(new InsetsF64(reach.Width, reach.Height)), pixel);
         return work with { Things = work.Things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, filter) };
     }
 
@@ -146,6 +182,10 @@ internal static class CommandWork
             return new(WorkPrices.Command, 0, 0);
         }
         ref readonly var layer = ref content.GetLayer(command);
+        if (layer.Style.BlendMode.ReachesOut())
+        {
+            return Work.Endless; // It changes all pixels in the clip around it, and only a frame knows how many these are
+        }
         var work = WorkPrices.GetArea(RectF64.Union(layer.Bounds, content.GetOuterBounds(layer)), WorkPrices.GetLayerPixel(content, layer.Style));
         return work with { Things = work.Things + GetLayerAlone(content, layer.Style) };
     }

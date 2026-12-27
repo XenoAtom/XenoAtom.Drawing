@@ -192,8 +192,7 @@ public sealed class WorkLimiterTests
         Assert.IsTrue(isCut);
 
         // With another limit for the headroom, a photo with a gain map has other colors.
-        var channel = new GainMapChannel(0, 1, 1, 0.01, 0.01);
-        var photo = new GainMapImage(images[0], images[1], new() { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 });
+        var photo = CreatePhoto(images[0]);
         limit = (long)(2 * WorkPrices.GetImage(photo));
         foreach (var isPattern in (bool[])[false, true])
         {
@@ -385,6 +384,228 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    public void WhatAPictureKeeps_IsNeverLessThanItsCommandsOneByOne()
+    {
+        var turned = Matrix3x2F64.CreateRotation(0.6);
+        var run = new GlyphRun(new InventedFont().Add(1, CreateStar(9)), 80, Enumerable.Repeat(1u, 40).ToArray(), Enumerable.Repeat(new PointF64(10, 90), 40).ToArray());
+        var photo = CreatePhoto(CreateImage(100));
+        var pictures = new Dictionary<string, Action<PictureRecorder>>
+        {
+            // A clip does not cut what a backdrop reads around it, and each glyph can fill all of it.
+            ["Backdrop in a clip"] = static recorder => DrawInClip(recorder, new(0, 0, 40, 50), static recorder => recorder.DrawBackdrop(new RectF64(0, 0, 180, 180), new Backdrop { Blur = 40 })),
+            ["Small backdrop"] = static recorder => recorder.DrawBackdrop(new RectF64(90, 90, 100, 100), new Backdrop { Blur = 40 }),
+            ["Glyphs in a clip"] = recorder => DrawInClip(recorder, new(0, 0, 40, 50), recorder => recorder.DrawGlyphs(run, Colors.Red)),
+            ["Turned rect in a clip"] = recorder => DrawInClip(recorder, new(0, 0, 40, 50), recorder => recorder.FillRect(new(-100, -100, 200, 200), Colors.Red, turned)),
+            ["Rect in a turned clip"] = recorder =>
+            {
+                using var clip = recorder.Clip(new RectF64(60, -20, 160, -10), turned);
+                recorder.FillRect(new(-100, -100, 200, 200), Colors.Red);
+            },
+            ["Stroke in a narrow clip"] = recorder => DrawInClip(recorder, new(20, 0, 20.5, 90), static recorder => recorder.Stroke(CreateStar(), new Stroke(30), Colors.Red)),
+
+            // The same photo with other colors
+            ["Two headrooms"] = recorder =>
+            {
+                recorder.DrawImage(photo, s_rect, new ImageOptions { MaxHeadroom = 2 });
+                recorder.DrawImage(photo, s_rect);
+            },
+        };
+        foreach (var (name, draw) in pictures)
+        {
+            foreach (var matrix in (Matrix3x2F64[])[Matrix3x2F64.Identity, turned, Matrix3x2F64.CreateScale(1.7, 0.4)])
+            {
+                var picture = Record(recorder =>
+                {
+                    recorder.Draw(Record(draw), matrix);
+                    recorder.FillRect(new(0, 0, 9, 9), Colors.Blue);
+                });
+                var (exact, kept) = (GetSmallestLimit(picture), PictureWork.Get(picture).Total.Total);
+                Assert.IsLessThanOrEqualTo(kept + 1, exact, name);
+                foreach (var part in (double[])[0.1, 0.5, 0.9, 0.999, 1, 1.001, 2])
+                {
+                    var limit = (long)(exact * part);
+                    Assert.AreEqual(GetCount(picture, limit, out var isCutByOne, isExact: true), GetCount(picture, limit, out var isCut), $"{name}, {part}");
+                    Assert.AreEqual(isCutByOne, isCut, $"{name}, {part}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Dashes_PayForEachDash()
+    {
+        // The length of the pattern says nothing about the dashes in it: all of them are in its first 63 units.
+        var limit = GetSmallestLimit(Record(static recorder => recorder.StrokeLine(new(0, 10), new(64, 10), new Stroke(1) { Dashes = [.. Enumerable.Repeat(1.0, 63), 1e9] }, Colors.Red)));
+        Assert.IsGreaterThan(32 * WorkPrices.Dash, limit);
+        limit = GetSmallestLimit(Record(static recorder => recorder.StrokeLine(new(0, 10), new(64, 10), new Stroke(1) { Dashes = [.. Enumerable.Repeat(1.0, 62), 1e9] }, Colors.Red)));
+        Assert.IsGreaterThan(31 * WorkPrices.Dash, limit);
+    }
+
+    [TestMethod]
+    [DataRow(BlendMode.DestinationIn)]
+    [DataRow(BlendMode.SourceIn)]
+    [DataRow(BlendMode.Clear)]
+    [DataRow(BlendMode.Source)]
+    public void AModeThatReachesOut_PaysForAllThatItChanges(BlendMode mode)
+    {
+        // One pixel in the layer decides about each pixel of the clip around it.
+        var all = GetSmallestLimit(Record(recorder => DrawPixel(recorder)));
+        var small = GetSmallestLimit(Record(recorder => DrawInClip(recorder, new(0, 0, 20, 20), DrawPixel)));
+        Assert.IsGreaterThan(200 * 200 * 4, all);
+        Assert.IsGreaterThan(small + 150 * 200 * 4, all);
+
+        void DrawPixel(PictureRecorder recorder)
+        {
+            using var layer = recorder.Layer(new LayerOptions { BlendMode = mode });
+            recorder.FillRect(new(5, 5, 6, 6), Colors.Red);
+        }
+    }
+
+    [TestMethod]
+    public void ASlot_PaysForThePixelsOfItsImage()
+    {
+        // The parts of a large image are read one by one, but a renderer without a GPU copies all pixels that can change.
+        var (slot, size) = (new ImageSlot(new(10, 10)), new Size32(8193, 8192));
+        var all = WorkPrices.GetPixelCount(size) * WorkPrices.ImagePixel;
+        var picture = Record(recorder => recorder.DrawImage(slot, s_rect, new ImageOptions { Source = new RectF64(0, 0, 5, 5) }));
+        slot.SetContent(new WritableBitmap(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque));
+        Assert.IsGreaterThan(all, GetSmallestLimit(picture));
+        slot.SetContent(Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (_, _) => { }));
+        var part = GetSmallestLimit(picture);
+        Assert.IsGreaterThan(all / 4, part);
+        Assert.IsLessThan(all / 3, part);
+    }
+
+    [TestMethod]
+    public void EachPatternWithASource_PaysForItsPixels()
+    {
+        // A renderer can need a copy of the pixels that a pattern repeats.
+        var image = CreateImage(256);
+        var patterns = Enumerable.Range(0, 16).Select(i => new ImagePattern(image) { Source = new RectF64(1 + i, 1, 251 + i, 251), Transform = Matrix3x2F64.CreateScale(0.25) }).ToArray();
+        var once = GetSmallestLimit(Record(recorder => Draw(recorder, static _ => 0)));
+        var each = GetSmallestLimit(Record(recorder => Draw(recorder, static i => i)));
+        Assert.IsGreaterThan(256 * 256 * WorkPrices.ImagePixel, once);
+        Assert.IsGreaterThan(once + 14 * 250 * 250 * WorkPrices.ImagePixel, each);
+
+        void Draw(PictureRecorder recorder, Func<int, int> getIndex)
+        {
+            for (var i = 0; i < 16; i++)
+            {
+                recorder.FillRect(RectF64.FromSize(0, i * 10, 9, 9), patterns[getIndex(i)]);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void APictureThatDoesNotFit_PaysForTheLookAtIt()
+    {
+        // Each inner picture has a limit that is enough to look at all its glyphs or edges, but not to draw them. The outer one pays for these looks.
+        const int count = 1000;
+        var run = new GlyphRun(CreateFont(4), 20, Enumerable.Repeat(1u, count).ToArray(), Enumerable.Range(0, count).Select(static i => new PointF64(i * 2, 50)).ToArray());
+        var path = new PathBuilder().AddPolygon([.. Enumerable.Range(0, count).Select(static i => new PointF64(i * 971 % 5000 - 100, i * 577 % 5000 - 100))]).Build();
+        foreach (var isPath in (bool[])[false, true])
+        {
+            var inner = Record(recorder =>
+            {
+                if (isPath)
+                {
+                    recorder.Fill(path, Colors.Red);
+                }
+                else
+                {
+                    recorder.DrawGlyphs(run, Colors.Red);
+                }
+            });
+            var look = (long)(count * (isPath ? WorkPrices.Edge : WorkPrices.HiddenGlyph));
+            var outer = Record(recorder =>
+            {
+                for (var i = 0; i < 20; i++)
+                {
+                    recorder.Draw(inner, Matrix3x2F64.Identity, look + 20_000);
+                }
+                recorder.FillRect(s_rect, Colors.Red);
+            });
+            Assert.AreEqual(1, GetCount(outer, long.MaxValue, out _));
+            var limit = GetSmallestLimitOf(1);
+            Assert.IsGreaterThan(20 * look, limit, $"{isPath}");
+
+            long GetSmallestLimitOf(int left)
+            {
+                var low = 1L;
+                for (var high = 1L << 40; low < high;)
+                {
+                    var middle = low + (high - low) / 2;
+                    (low, high) = GetCount(outer, middle, out _) >= left ? (low, middle) : (middle + 1, high);
+                }
+                return low;
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AFont_IsOnlyReadAsFarAsSomebodyPays()
+    {
+        // Each glyph has an outline of its own, with 5,000 edges. Nobody has to look at all of them to see that they do not fit.
+        const int count = 2000;
+        var font = new InventedFont();
+        for (var i = 0; i < count; i++)
+        {
+            font.Add((uint)(i + 1), CreateStar(5000));
+        }
+        var run = new GlyphRun(font, 20, Enumerable.Range(1, count).Select(static i => (uint)i).ToArray(), Enumerable.Range(0, count).Select(static i => new PointF64(i % 20 * 10, i / 200 * 10)).ToArray());
+        var picture = Record(recorder =>
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            recorder.DrawGlyphs(run, Colors.Red);
+        });
+        var before = font.OutlineCount; // The run needs the bounds of its glyphs
+        Assert.AreEqual(1, GetCount(picture, 100_000_000, out var isCut));
+        Assert.IsTrue(isCut);
+        Assert.IsLessThan(before + count / 4, font.OutlineCount);
+
+        // Whoever pays for all of them gets them. It does not matter what is already known.
+        var all = GetSmallestLimit(picture);
+        Assert.IsGreaterThan(count * 5000 * WorkPrices.Edge, all);
+        Assert.AreEqual(2, GetCount(picture, all, out _));
+        Assert.AreEqual(1, GetCount(picture, all - 1, out _));
+        Assert.AreEqual(1, GetCount(picture, 100_000_000, out _));
+    }
+
+    [TestMethod]
+    public void ABitmapInAFont_PaysBeforeItIsDecoded()
+    {
+        // The file says how many pixels it has, but they are damaged. So a glyph whose price is known was not decoded.
+        var file = CreateImage(300).Encode(new PngEncodeOptions());
+        file.AsSpan(60, 20).Fill(0xAA);
+        Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file));
+        var painter = new GlyphPainter { ReadsPixels = false };
+        Assert.IsTrue(painter.TryRecord(new FontWithFile(file), 1, Colors.Black, out var picture));
+        Assert.AreEqual(300 * 300, painter.PixelsOfBitmaps);
+        Assert.HasCount(1, picture.Content.Commands.ToArray());
+        Assert.IsFalse(new GlyphPainter().TryRecord(new FontWithFile(file), 1, Colors.Black, out _));
+
+        var limit = GetSmallestLimit(Record(recorder => recorder.DrawGlyphs(new GlyphRun(new FontWithFile(file), 20, [1], [new(10, 50)]), Colors.Red)));
+        Assert.IsGreaterThan(300 * 300 * WorkPrices.FontPixel, limit);
+    }
+
+    private sealed class FontWithFile(byte[] file) : GlyphSource
+    {
+        private static readonly RectF64 s_bounds = new(0, -1, 1, 0);
+
+        public override GlyphKind GetKind(uint glyph) => GlyphKind.Painting;
+
+        public override RectF64 GetBounds(uint glyph) => s_bounds;
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder) => false;
+
+        public override bool TryPaint(uint glyph, IGlyphPainter painter)
+        {
+            painter.DrawBitmap(GlyphBitmap.FromFile(file, s_bounds));
+            return true;
+        }
+    }
+
+    [TestMethod]
     public void AVeryDeepChain_IsNoException()
     {
         // Each picture shows the one before it as an image, much deeper than a stack has room for.
@@ -507,10 +728,24 @@ public sealed class WorkLimiterTests
         DrawTwo(recorder);
     }
 
+    private static void DrawInClip(PictureRecorder recorder, RectF64 rect, Action<PictureRecorder> draw)
+    {
+        using var clip = recorder.Clip(rect);
+        draw(recorder);
+    }
+
+    // A path in the units of a font
+    private static GeometryPath CreateStar(int count) => new PathBuilder().AddPolygon([.. Enumerable.Range(0, count).Select(static i => new PointF64(i * 137 % 700, i * 251 % 700))]).Build();
+
     private static GeometryPath CreateStar() => new PathBuilder().AddPolygon([new(0, 0), new(100, 40), new(0, 80), new(60, 0), new(60, 80)]).Build();
 
-    private static InventedFont CreateFont(int count)
-        => new InventedFont().Add(1, new PathBuilder().AddPolygon([.. Enumerable.Range(0, count).Select(static i => new PointF64(i * 137 % 700, i * 251 % 700))]).Build());
+    private static InventedFont CreateFont(int count) => new InventedFont().Add(1, CreateStar(count));
+
+    private static GainMapImage CreatePhoto(Bitmap image)
+    {
+        var channel = new GainMapChannel(0, 1, 1, 0.01, 0.01);
+        return new(image, CreateImage(100), new() { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 });
+    }
 
     private static Bitmap CreateImage(int size = 16) => Bitmap.Create(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(200));
 }

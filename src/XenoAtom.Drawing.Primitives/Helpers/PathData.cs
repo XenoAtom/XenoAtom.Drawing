@@ -151,18 +151,21 @@ internal static class PathData
     /// <param name="visible">The rectangle, which is finite.</param>
     /// <returns>
     /// The length in the space of the rectangle, and the one of the same parts in the space of the path. A curve near the rectangle counts as if all of it was there,
-    /// but not more than twice around the rectangle.
+    /// but not more than twice around the rectangle. The last number says in how many pieces the path is there, at most.
     /// </returns>
-    public static (double Visible, double Length) GetVisibleLength(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix, RectF64 visible)
+    public static (double Visible, double Length, int Pieces) GetVisibleLength(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 matrix, RectF64 visible)
     {
+        const int piecesOfCurve = 6; // A cubic curve crosses each side up to three times
         var (sum, length, index, around) = (0.0, 0.0, 0, 4 * (visible.Width + visible.Height));
+        var (pieces, isInside) = (0, false); // Whether the end of the last line is in the rectangle
         var (start, last) = (default(PointF64), default(PointF64));
         foreach (var verb in verbs)
         {
             if (verb == PathVerb.Move)
             {
                 AddLine(last, start, matrix);
-                start = last = points[index++];
+                (start, isInside) = (points[index++], false);
+                last = start;
             }
             else if (verb == PathVerb.Line)
             {
@@ -186,26 +189,43 @@ internal static class PathData
                     var part = sumOfCurve > around ? around / sumOfCurve : 1;
                     sum += Math.Min(sumOfCurve, around);
                     length += lengthOfCurve * part;
+                    var isComplete = min[0] >= visible.Left && min[1] >= visible.Top && max[0] <= visible.Right && max[1] <= visible.Bottom;
+                    pieces += !isComplete ? piecesOfCurve : isInside ? 0 : 1;
+                    isInside = isComplete;
+                }
+                else
+                {
+                    isInside = false;
                 }
             }
         }
         AddLine(last, start, matrix);
-        return (sum, length);
+        return (sum, length, pieces);
 
         void AddLine(PointF64 from, PointF64 to, in Matrix3x2F64 matrix)
         {
-            var (first, second) = (matrix.Transform(from), matrix.Transform(to));
-            var part = GetVisiblePart(first, second, visible);
-            if (part > 0)
+            if (from == to)
             {
-                sum += part * GetDistance(first, second);
-                length += part * GetDistance(from, to);
+                return; // Such as before the first contour. It is where the last line has ended.
+            }
+            var (first, second) = (matrix.Transform(from), matrix.Transform(to));
+            var (begin, end) = GetVisiblePart(first, second, visible);
+            if (end > begin)
+            {
+                sum += (end - begin) * GetDistance(first, second);
+                length += (end - begin) * GetDistance(from, to);
+                pieces += isInside && begin == 0 ? 0 : 1;
+                isInside = end == 1;
+            }
+            else
+            {
+                isInside = false;
             }
         }
     }
 
-    // The part of a line in a rectangle, from 0 to 1. Each side cuts one of its ends.
-    private static double GetVisiblePart(PointF64 from, PointF64 to, RectF64 visible)
+    // The part of a line in a rectangle, from 0 to 1. Each side cuts one of its ends. There is none if it does not begin before it ends.
+    private static (double Begin, double End) GetVisiblePart(PointF64 from, PointF64 to, RectF64 visible)
     {
         var (x, y) = (to.X - from.X, to.Y - from.Y);
         var (first, last) = (0.0, 1.0);
@@ -213,7 +233,7 @@ internal static class PathData
         Cut(x, visible.Right - from.X, ref first, ref last);
         Cut(-y, from.Y - visible.Top, ref first, ref last);
         Cut(y, visible.Bottom - from.Y, ref first, ref last);
-        return Math.Max(last - first, 0);
+        return (first, last);
 
         static void Cut(double direction, double distance, ref double first, ref double last)
         {

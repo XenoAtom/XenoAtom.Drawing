@@ -52,7 +52,7 @@ partial class WorkLimiter
         while (paid < count)
         {
             ref readonly var clip = ref content.Clips[paid];
-            if (!TryPay(GetPriceOfClip(content, clip, space)))
+            if (!TryPayClip(content, clip, space))
             {
                 return false;
             }
@@ -61,32 +61,42 @@ partial class WorkLimiter
         return true;
     }
 
-    private double GetPriceOfClip(in PictureContent content, in PictureClip clip, in Space space)
+    // Everything pays before anybody looks at it: first its paths, and then their edges.
+    private bool TryPayClip(in PictureContent content, in PictureClip clip, in Space space)
     {
         var bounds = clip.Bounds.IsFinite ? space.Matrix.TransformBounds(clip.Bounds).Inflate(Room) : space.Visible;
-        var seen = RectF64.Intersect(bounds, space.Visible);
-        if (seen.IsEmpty)
+        if (RectF64.Intersect(bounds, space.Visible).IsEmpty)
         {
-            return WorkPrices.HiddenCommand;
+            return TryPay(WorkPrices.HiddenCommand);
         }
-        var price = CommandWork.GetClip(content, clip).Transform(space.Matrix).Total;
-        if (price <= _small || (clip.ShapeKind != PictureCommandKind.Path && clip.ShapeKind != PictureCommandKind.Paths))
+        var (isPath, count) = (clip.ShapeKind is PictureCommandKind.Path or PictureCommandKind.Paths, clip.ShapeKind == PictureCommandKind.Paths ? content.GetPathCount(clip) : 1);
+        var paths = count * WorkPrices.Command;
+        if (!TryPay(paths))
         {
-            return price;
+            return false;
+        }
+        var work = CommandWork.GetClip(content, clip).Transform(space.Matrix);
+        if (!TryPay(work.Things - paths))
+        {
+            return false;
+        }
+        var rest = work.Lengths + work.Areas;
+        if (!isPath || rest <= _small)
+        {
+            return TryPay(rest);
         }
 
         // The bounds have been cut by the clips around it, but not its path
-        var (sum, count) = (0.0, content.GetPathCount(clip));
+        var sum = 0.0;
         for (var i = 0; i < count; i++)
         {
             var (path, _, transform) = clip.ShapeKind == PictureCommandKind.Paths
                 ? content.GetPath(clip.Shape, i)
                 : (content.GetPath(clip.ShapeKind, clip.Shape), clip.FillRule, content.GetTransform(clip.Transform));
-            var size = path.Object!.GetSize();
             var matrix = transform * space.Matrix;
-            sum += WorkPrices.Command + size.EdgeCount * WorkPrices.Edge + GetVisibleLength(path.Object, size, matrix, Work.GetScale(matrix), space.Visible).Pixels * WorkPrices.EdgePixel;
+            sum += GetVisibleLength(path.Object!, path.Object!.GetSize(), matrix, Work.GetScale(matrix), space.Visible).Pixels * WorkPrices.EdgePixel;
         }
-        return GetSmaller(price, sum);
+        return TryPay(GetSmaller(rest, sum));
     }
 
     // A command that has nothing in it that could be cut.
@@ -101,24 +111,34 @@ partial class WorkLimiter
         {
             return TryPay(WorkPrices.HiddenCommand);
         }
-        return TryPay(GetPrice(content, command, matrix, clipShapes, seen, isComplete)) && (!command.HasSource || TryPayImage(content, command));
+        return TryPayCommand(content, command, matrix, clipShapes, space, seen, isComplete) && (!command.HasSource || TryPayImage(content, command));
     }
 
-    // Gets what a command costs without other pictures in it and without the pixels of an image.
+    // What a command costs without other pictures in it and without the pixels of an image. It pays for the look at its edges or glyphs first, so also if the rest
+    // does not fit: a picture around this one then pays for the look too.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private double GetPrice(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clipShapes, RectF64 seen, bool isComplete)
+    private bool TryPayCommand(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clipShapes, in Space space, RectF64 seen, bool isComplete)
     {
         if (command.Stroke != 0 && content.GetStroke(command.Stroke).Dashes.Length is > CommandWork.MaxFreeDashes and var length && !TryPay(length * WorkPrices.DashLength))
         {
-            return double.PositiveInfinity;
+            return false;
         }
-        var work = CommandWork.Get(content, command, clipShapes, out var pixel).Transform(matrix);
-        var price = work.Total;
-        return price <= _small || (isComplete && double.IsFinite(price)) ? price : GetSmaller(price, GetVisiblePrice(content, command, matrix, seen, pixel));
+        var look = CommandWork.GetLook(content, command);
+        if (look > 0 && (!TryPay(look) || (command.Kind == PictureCommandKind.Glyphs && !GlyphWork.TryRead(Unsafe.As<GlyphRun>(content.Objects[command.Shape]), matrix, _left))))
+        {
+            return false;
+        }
+        var work = CommandWork.Get(content, command, clipShapes, out var pixel);
+        var price = CommandWork.MoveToContent(content, command, work, pixel).Transform(space.Matrix).Total;
+        if (price > _small && !(isComplete && double.IsFinite(price)))
+        {
+            price = GetSmaller(price, GetVisiblePrice(content, command, matrix, space.Target, seen, pixel));
+        }
+        return TryPay(price - look);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private double GetVisiblePrice(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 seen, double pixel)
+    private double GetVisiblePrice(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 target, RectF64 seen, double pixel)
     {
         var things = WorkPrices.Command + (command.HasSource && !command.IsImage ? WorkPrices.GetPaint(content.GetSource(command)) : 0);
         var area = seen.Width * seen.Height * pixel;
@@ -130,9 +150,9 @@ partial class WorkLimiter
                 var path = (GeometryPath)content.Objects[command.Shape];
                 return things + GetPriceOfOutline(content, command, path, path.GetSize(), matrix, seen, pixel);
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
-                var reach = (SizeF64)content.GetReachOfBackdrop(command, matrix);
-                var filter = content.GetBackdrop(command.Shape);
-                return things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, filter) + (seen.Width + 2 * reach.Width) * (seen.Height + 2 * reach.Height) * pixel;
+                var reach = content.GetReachOfBackdrop(command, matrix);
+                var read = RectF64.Intersect(seen.Inflate(new InsetsF64(reach.Width, reach.Height)), target);
+                return things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, content.GetBackdrop(command.Shape)) + read.Width * read.Height * pixel;
             case PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow:
             case PictureCommandKind.Rect when command.Stroke == 0:
                 return things + area;
@@ -151,7 +171,7 @@ partial class WorkLimiter
         {
             window = window.Inflate(content.GetStroke(command.Stroke).GetReach(hasCorners: true) * scale);
         }
-        (double Pixels, double Length) visible;
+        (double Pixels, double Length, double Pieces) visible;
         if (path is not null)
         {
             visible = GetVisibleLength(path, size, matrix, scale, window);
@@ -160,24 +180,20 @@ partial class WorkLimiter
         {
             // Nothing in a rectangle is longer than its sides, if it has no dent. In the other space, it can be longer by the smallest scale.
             var aroundWindow = 2 * (window.Width + window.Height);
-            visible = (Math.Min(size.Length * scale, aroundWindow), Math.Min(size.Length, aroundWindow * scale / Math.Abs(matrix.Determinant)));
+            visible = (Math.Min(size.Length * scale, aroundWindow), Math.Min(size.Length, aroundWindow * scale / Math.Abs(matrix.Determinant)), size.EdgeCount);
         }
         return command.Stroke == 0
             ? pixel + size.EdgeCount * WorkPrices.Edge + visible.Pixels * WorkPrices.EdgePixel + (around + seen.Width * seen.Height) * pixel
             : WorkPrices.GetVisibleStroke(size, content.GetStroke(command.Stroke), scale, visible, seen, pixel);
     }
 
-    // The lines of a path that can be seen. For many short ones, the edges cost more than the pixels, so they need no second look. If there are too many, nobody looks.
-    private (double Pixels, double Length) GetVisibleLength(GeometryPath path, in PathSize size, in Matrix3x2F64 matrix, double scale, RectF64 window)
+    // The lines of a path that can be seen, whose edges somebody has paid for. For many short ones, the edges cost more than the pixels, so they need no second look.
+    private (double Pixels, double Length, double Pieces) GetVisibleLength(GeometryPath path, in PathSize size, in Matrix3x2F64 matrix, double scale, RectF64 window)
     {
         const double shortEdge = 4;
-        if (size.EdgeCount * WorkPrices.Edge > _left)
-        {
-            return (double.PositiveInfinity, double.PositiveInfinity);
-        }
         var length = size.Length * scale;
         return length <= size.EdgeCount * shortEdge || length * WorkPrices.EdgePixel <= _small || !window.IsFinite
-            ? (length, size.Length)
+            ? (length, size.Length, size.ContourCount)
             : PathData.GetVisibleLength(path.Verbs, path.Points, matrix, window);
     }
 
@@ -237,13 +253,21 @@ partial class WorkLimiter
         {
             return true; // A gradient, or a slot that shows nothing
         }
+        var pattern = command.IsImage ? null : (ImagePattern)content.GetSource(command);
+        if (pattern is not null && WorkPrices.GetPart(pattern) is > 0 and var priceOfPart && _patterns.Add((pattern, _payer)) && !TryPay(priceOfPart))
+        {
+            _patterns.Remove((pattern, _payer));
+            return false;
+        }
         var (pixels, pixel) = (WorkPrices.GetPixelCount(image.Size), WorkPrices.GetPixelOf(image));
         var price = pixels * pixel;
-        if (image is not PictureImage && pixels > WorkPrices.MaxPixelsOfWholeImage)
+        if (pixels > WorkPrices.MaxPixelsOfWholeImage && image is not (PictureImage or WritableBitmap))
         {
-            var size = image.Size;
-            var part = command.Kind == PictureCommandKind.Image ? content.GetImageRects(command.Shape).Source : new(0, 0, size.Width, size.Height);
-            return TryPay(Math.Min(price, WorkPrices.GetArea(part, pixel).Total));
+            // The part is in the space of the slot, which can have another size
+            var all = new RectF64(PointF64.Zero, source.Size);
+            var part = pattern?.Part ?? (command.Kind == PictureCommandKind.Image ? content.GetImageRects(command.Shape).Source : all);
+            var (scaleX, scaleY) = ((double)image.Size.Width / source.Size.Width, (double)image.Size.Height / source.Size.Height);
+            return TryPay(Math.Min(price, WorkPrices.GetArea(part.Width * scaleX, part.Height * scaleY, pixel).Total));
         }
         var key = (image.Id, WorkPrices.GetHeadroom(content, command, image), _payer);
         if (!_images.Add(key))

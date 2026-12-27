@@ -95,7 +95,7 @@ internal sealed class PictureWork
             sum += Find(content, command, command.Clip == 0 ? 0 : shapes[command.Clip - 1], layers);
             if (command.HasSource && (command.Source != last || command.HasMaxHeadroom))
             {
-                last = command.Source;
+                last = command.HasMaxHeadroom ? -1 : command.Source;
                 sum += GetImage(content, command, ref images);
             }
         }
@@ -104,7 +104,14 @@ internal sealed class PictureWork
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static Work GetImage(in PictureContent content, in PictureCommand command, ref UnsafeHashSet<(long Image, double Headroom)> images)
-        => FrameSlots.GetImage(content, command) is { } image && images.Add((image.Id, WorkPrices.GetHeadroom(content, command, image))) ? new(GetImage(image), 0, 0) : default;
+    {
+        if (FrameSlots.GetImage(content, command) is not { } image)
+        {
+            return default;
+        }
+        var price = images.Add((image.Id, WorkPrices.GetHeadroom(content, command, image))) ? GetImage(image) : 0;
+        return new(command.IsImage ? price : price + WorkPrices.GetPart((ImagePattern)content.GetSource(command)), 0, 0);
+    }
 
     // The loops above are only as fast as this one: a picture that is recorded in each frame goes through it each time.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -124,15 +131,7 @@ internal sealed class PictureWork
         {
             work = FindOther(content, command, clipShapes, layers, out pixel);
         }
-        if (command.Transform != 0)
-        {
-            work = work.Transform(content.Transforms[command.Transform - 1]);
-        }
-        if (command.Clip != 0 && pixel > 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } clip)
-        {
-            work = work with { Areas = Math.Min(work.Areas, clip.Width * clip.Height * pixel) };
-        }
-        return work;
+        return CommandWork.MoveToContent(content, command, work, pixel);
     }
 
     // What has others in it has no price for a pixel: a clip hides pixels of the command, but not of the pictures that its filter draws.

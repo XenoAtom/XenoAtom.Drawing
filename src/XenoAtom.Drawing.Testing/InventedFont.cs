@@ -34,6 +34,9 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     /// <summary>Gets how many paintings were asked for so far.</summary>
     public int PaintingCount { get; private set; }
 
+    /// <summary>Gets how many outlines were asked for so far.</summary>
+    public int OutlineCount { get; private set; }
+
     /// <summary>Adds a glyph with an outline in the units of the font.</summary>
     public InventedFont Add(uint glyph, GeometryPath outline)
     {
@@ -72,6 +75,7 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     /// <inheritdoc />
     public override bool TryGetOutline(uint glyph, PathBuilder builder)
     {
+        OutlineCount++;
         if (!_outlines.TryGetValue(glyph, out var outline))
         {
             return false;

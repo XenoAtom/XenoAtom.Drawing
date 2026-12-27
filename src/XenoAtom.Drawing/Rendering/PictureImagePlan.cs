@@ -156,7 +156,7 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor,
         var (before, size) = (_highestLevel, _pixels.GetSize(image));
         _highestLevel = 0;
         var imageRect = new RectF64(0, 0, size.Width, size.Height);
-        var picture = _limiter.Limit(image, size, _slots);
+        var picture = _limiter.Limit(image, _slots);
         Search(picture.Content, image.GetMatrix(size), imageRect, imageRect);
         var level = _highestLevel + 1;
         _highestLevel = before;

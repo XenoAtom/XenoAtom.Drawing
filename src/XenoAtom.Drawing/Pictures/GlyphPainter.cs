@@ -18,6 +18,9 @@ internal sealed class GlyphPainter : IGlyphPainter
     // The bitmaps of fonts are small. A larger one is an attack.
     private static readonly BitmapDecodeOptions s_options = new() { MaxWidth = 2048, MaxHeight = 2048, MaxMemory = 64 << 20, IgnoreUnsupportedProfile = true };
 
+    // Shown in the place of a bitmap whose pixels are not read
+    private static readonly Bitmap s_empty = new(new(1, 1), BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded, [0, 0, 0, 0]);
+
     private readonly PictureRecorder _recorder = new();
     private UnsafeList<Matrix3x2F64> _transforms = new();
     private UnsafeList<PaintingClip> _clips = new();
@@ -30,6 +33,15 @@ internal sealed class GlyphPainter : IGlyphPainter
     // The last clip with an outline in the current group, or -1. It is no clip of the recorder: a fill draws the outline. Only when it cuts
     // another outline or a group, it becomes one.
     private int _outline;
+
+    /// <summary>
+    /// Gets whether the pictures have the pixels of the bitmaps in the font. Without them, a picture only says what its glyph costs, together with
+    /// <see cref="PixelsOfBitmaps"/>, and no file is decoded for it.
+    /// </summary>
+    public bool ReadsPixels { get; init; } = true;
+
+    /// <summary>Gets how many pixels the bitmaps of the last glyph have together.</summary>
+    public double PixelsOfBitmaps { get; private set; }
 
     /// <summary>Gets whether something in the last glyph has the color of the text.</summary>
     public bool HasTextColor { get; private set; }
@@ -54,7 +66,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         _groups.Clear();
         _stops.Clear();
         _transforms.Add(Matrix3x2F64.Identity);
-        (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, 256);
+        (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size, PixelsOfBitmaps) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, 256, 0);
         picture = source.TryPaint(glyph, this) && _isComplete ? _recorder.Finish() : null;
         return picture is not null;
     }
@@ -166,7 +178,21 @@ internal sealed class GlyphPainter : IGlyphPainter
     public void DrawBitmap(in GlyphBitmap bitmap)
     {
         Bitmap image;
-        if (bitmap.Format == GlyphBitmapFormat.File)
+        if (!ReadsPixels)
+        {
+            var size = bitmap.Size;
+            if (bitmap.Format == GlyphBitmapFormat.File)
+            {
+                size = BitmapCodecs.Find(bitmap.Data) is { } codec && codec.TryReadInfo(bitmap.Data, out var info) ? info.StoredSize : default;
+            }
+            if (size.Width > s_options.MaxWidth || size.Height > s_options.MaxHeight)
+            {
+                return; // Nobody decodes it
+            }
+            PixelsOfBitmaps += WorkPrices.GetPixelCount(size);
+            image = s_empty;
+        }
+        else if (bitmap.Format == GlyphBitmapFormat.File)
         {
             try
             {

@@ -56,6 +56,7 @@ internal sealed partial class WorkLimiter
 
     // Each picture with a limit pays once for an image, whether one around it does or not. So its cut does not depend on what is around it.
     private UnsafeHashSet<(long Image, double Headroom, int Payer)> _images = new();
+    private UnsafeHashSet<(ImagePattern Pattern, int Payer)> _patterns = new();
     private int _payer;
     private int _payerCount;
 
@@ -88,11 +89,12 @@ internal sealed partial class WorkLimiter
         return PictureCut.Apply(content, null, overlay, first, rest.CommandCount, rest.ClipCount) with { Effects = content.Effects | _effects };
     }
 
-    /// <summary>The same for a picture that is drawn as an image.</summary>
+    /// <summary>
+    /// The same for a picture that is drawn as an image. A renderer can have fewer pixels for it, but the price is always the one of the pixels that the image has.
+    /// </summary>
     /// <param name="image">The image.</param>
-    /// <param name="size">How many pixels it has in this renderer.</param>
     /// <param name="slots">What the slots show in this frame.</param>
-    public Picture Limit(PictureImage image, Size32 size, FrameSlots slots)
+    public Picture Limit(PictureImage image, FrameSlots slots)
     {
         var picture = image.Picture;
         if ((picture.Effects & PictureEffects.HasLimits) == 0)
@@ -101,7 +103,7 @@ internal sealed partial class WorkLimiter
         }
         PictureLayers? overlay = null;
         var content = picture.Content;
-        var rest = Find(content, image.GetMatrix(size), size, slots, ref overlay);
+        var rest = Find(content, image.GetMatrix(image.PixelSize), image.PixelSize, slots, ref overlay);
         if (!rest.IsChanged && _effects == PictureEffects.None)
         {
             return picture;
@@ -121,6 +123,7 @@ internal sealed partial class WorkLimiter
         {
             _layers[_layersCount - 1].EndCut();
         }
+        _patterns.Clear(); // Or it would keep them alive
         _slots = null;
     }
 
@@ -129,6 +132,7 @@ internal sealed partial class WorkLimiter
         _changes.Clear();
         _clipShapes.Clear();
         _images.Clear();
+        _patterns.Clear();
         (_slots, _effects, _isLimited, _isEstimate, _left, _small, _visitsLeft) = (slots, PictureEffects.None, false, false, double.PositiveInfinity, double.PositiveInfinity, MaxVisits);
         (_payer, _payerCount) = (0, 0);
         var all = new RectF64(0, 0, size.Width, size.Height);
@@ -165,14 +169,14 @@ internal sealed partial class WorkLimiter
             {
                 continue;
             }
-            if (isPaid)
+            var isStopped = isPaid && command.Clip > clipsPaid && !TryPayClips(content, command.Clip, space, ref clipsPaid);
+            if (isPaid && !isStopped)
             {
                 for (var clip = _clipShapes.Count - firstShape; clip < command.Clip; clip++)
                 {
                     _clipShapes.Add(CommandWork.GetClipShapes(content, clip, _clipShapes.AsSpan()[firstShape..]));
                 }
             }
-            var isStopped = isPaid && command.Clip > clipsPaid && !TryPayClips(content, command.Clip, space, ref clipsPaid);
             if (isPaid && !isStopped && CommandWork.IsShape(command))
             {
                 // Most commands need no more than this
@@ -275,7 +279,7 @@ internal sealed partial class WorkLimiter
         if (isPaid)
         {
             var shapes = command.Clip == 0 ? 0 : _clipShapes[firstShape + command.Clip - 1];
-            if (!TryPay(GetPrice(content, command, inner.Matrix, shapes, seen, visible.Contains(bounds))) || (command.HasSource && !TryPayImage(content, command)))
+            if (!TryPayCommand(content, command, inner.Matrix, shapes, space, seen, visible.Contains(bounds)) || (command.HasSource && !TryPayImage(content, command)))
             {
                 return Step.Stop;
             }
@@ -399,7 +403,9 @@ internal sealed partial class WorkLimiter
         if (isPaid)
         {
             var isMoved = content.IsOnlyMoved(command);
-            var seen = RectF64.Intersect(around.Visible, content.GetBoundsInPixels(layer, inner.Matrix).Inflate(Room + Math.Max(reach.Width, reach.Height)));
+            var seen = style.BlendMode.ReachesOut()
+                ? inner.Visible // It changes all of them, whatever is in the layer
+                : RectF64.Intersect(around.Visible, content.GetBoundsInPixels(layer, inner.Matrix).Inflate(Room + Math.Max(reach.Width, reach.Height)));
             var price = CommandWork.GetLayer(content, command).Transform(inner.Matrix).Total;
             price = isMoved ? price : GetSmaller(price, CommandWork.GetLayerAlone(content, style) + seen.Width * seen.Height * WorkPrices.GetLayerPixel(content, style));
             if (!TryPay(price))

@@ -293,6 +293,24 @@ public sealed class PictureLimitTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void AnImageLargerThanATexture_PaysForAllItsPixels(PainterKind kind)
+    {
+        // A GPU has fewer pixels for it, but the same things are missing.
+        using var painter = new TestPainter(kind, Width, Height);
+        var bounds = new RectF64(0, 0, 32768, 16);
+        var picture = Record(recorder => recorder.FillRect(bounds, Colors.White));
+        foreach (var limit in (long[])[250_000, 1_000_000])
+        {
+            var image = new PictureImage(Record(recorder => recorder.Draw(picture, Matrix3x2F64.Identity, limit)), bounds, new(32768, 16));
+            var pixels = painter.Draw(recorder => recorder.DrawImage(image, new RectF64(0, 0, Width, 16)));
+            Assert.AreEqual(limit == 250_000 ? RenderLimitKinds.Work : RenderLimitKinds.None, painter.Result.OmittedBy);
+            Assert.AreEqual(limit == 250_000 ? 0f : 1f, pixels[8 * Width + Width / 2].X);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void APageThatScrolls_OnlyPaysForWhatItShows(PainterKind kind)
     {
         // The limit has room for two of 50 screens. Whatever the place, nothing is missing on the target.
@@ -482,7 +500,7 @@ public sealed class PictureLimitTests
         var (random, slots, slot, image) = (new Random(11), new FrameSlots(), new ImageSlot(new(8, 8)), new WritableBitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
         slot.SetContent(image);
         var (recorder, limiter, walked) = (new PictureRecorder(), new WorkLimiter(), 0);
-        for (var seed = 0; seed < 400; seed++)
+        for (var seed = 0; seed < 500; seed++)
         {
             var scene = new RandomScene(seed, s_size, seed % 5 == 0 ? 200 : 20, seed % 2 == 0 ? RandomSceneParts.All : RandomSceneParts.All | RandomSceneParts.PictureImages | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops);
             var matrix = Matrix3x2F64.CreateScale(Math.Exp(random.NextDouble() * 4 - 2), Math.Exp(random.NextDouble() * 2 - 1)) * Matrix3x2F64.CreateRotation(seed % 3 * random.NextDouble())
@@ -490,7 +508,7 @@ public sealed class PictureLimitTests
             var limit = PictureWork.Get(Record(image)).Total.Transform(matrix).Total;
             if (limit > long.MaxValue / 2)
             {
-                continue; // A filter that fills everything without a clip. About half of the scenes have one.
+                continue; // A filter that fills everything without a clip, or a mode that changes everything. More than half of the scenes have one.
             }
             var picture = Record(slot);
             Assert.AreEqual(double.PositiveInfinity, PictureWork.Get(picture).Total.Total);

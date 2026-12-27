@@ -72,6 +72,9 @@ internal static class WorkPrices
     /// <summary>A pixel of an image whose colors depend on the headroom of the screen, whether this screen changes them or not.</summary>
     public const double GainMapPixel = 64;
 
+    /// <summary>A pixel of a bitmap in a font. The first time, a renderer decodes it.</summary>
+    public const double FontPixel = 64;
+
     /// <summary>A pixel in one shape of a clip that is not a simple rectangle.</summary>
     public const double ClipPixel = 4;
 
@@ -82,7 +85,7 @@ internal static class WorkPrices
     public const double ShownPlanePixel = 32;
 
     /// <summary>A piece of a plane that the others of its space have cut. To find it takes longer than to draw it.</summary>
-    public const double PlanePiece = 32768;
+    public const double PlanePiece = 49152;
 
     /// <summary>A pixel of a blur.</summary>
     public const double BlurPixel = 64;
@@ -214,6 +217,11 @@ internal static class WorkPrices
     /// <param name="image">An image that is not a slot.</param>
     public static double GetImage(ImageSource image) => GetPixelCount(image.Size) * GetPixelOf(image);
 
+    /// <summary>Gets what a pattern costs once besides its image: a renderer can need a copy of the pixels that repeat.</summary>
+    /// <param name="pattern">The pattern.</param>
+    public static double GetPart(ImagePattern pattern)
+        => pattern is { Source: not null, Image: Bitmap } && pattern.Part is var part ? GetArea(part, ImagePixel).Total : 0;
+
     /// <summary>Gets how many pixels an image has.</summary>
     /// <param name="size">The size of the image.</param>
     public static double GetPixelCount(Size32 size) => (double)size.Width * size.Height;
@@ -260,14 +268,14 @@ internal static class WorkPrices
     /// <param name="size">How much there is of the path. All its edges count.</param>
     /// <param name="stroke">The stroke.</param>
     /// <param name="scale">How much longer the matrix makes a line, at most.</param>
-    /// <param name="visible">How much of the path can be seen: its length in pixels, and in the space of the path.</param>
+    /// <param name="visible">How much of the path can be seen: its length in pixels and in the space of the path, and in how many pieces it is.</param>
     /// <param name="seen">The pixels in which it can be seen.</param>
     /// <param name="pixel">The price of a pixel.</param>
-    public static double GetVisibleStroke(in PathSize size, in Stroke stroke, double scale, (double Pixels, double Length) visible, RectF64 seen, double pixel)
+    public static double GetVisibleStroke(in PathSize size, in Stroke stroke, double scale, (double Pixels, double Length, double Pieces) visible, RectF64 seen, double pixel)
     {
         var width = stroke.Width * scale;
         var corners = size.EdgeCount * Math.Min(width * GetCornerLength(stroke), 2 * (seen.Width + seen.Height));
-        return pixel + size.EdgeCount * (EdgesOfStroke * Edge) + GetDashCount(size with { Length = visible.Length }, stroke) * Dash
+        return pixel + size.EdgeCount * (EdgesOfStroke * Edge) + GetDashCount(stroke, visible.Length, visible.Pieces, size.ContourCount) * Dash
             + visible.Pixels * 2 * (EdgePixel + pixel) + corners * EdgePixel
             + Math.Min((visible.Pixels + corners) * width, seen.Width * seen.Height) * pixel;
     }
@@ -277,9 +285,11 @@ internal static class WorkPrices
     private static double GetCornerLength(in Stroke stroke) => stroke.Join == LineJoin.Miter ? Math.Max(2, stroke.MiterLimit) : 2;
 
     /// <summary>Gets how many dashes a stroke has on a path, at most.</summary>
-    /// <param name="size">How much there is of the path.</param>
     /// <param name="stroke">The stroke.</param>
-    public static double GetDashCount(in PathSize size, in Stroke stroke)
+    /// <param name="length">The length of the path, or of what can be seen of it.</param>
+    /// <param name="pieces">In how many pieces this length is.</param>
+    /// <param name="contourCount">How many contours the path has.</param>
+    public static double GetDashCount(in Stroke stroke, double length, double pieces, double contourCount)
     {
         var dashes = stroke.Dashes;
         var sum = 0.0;
@@ -287,7 +297,10 @@ internal static class WorkPrices
         {
             sum += dash;
         }
-        // A renderer draws a line without dashes if a contour would have more of them. A dash is a length and the gap after it.
-        return dashes.IsEmpty ? 0 : Math.Min(sum > 0 ? size.Length / sum * dashes.Length * 0.5 + size.ContourCount : 0, (double)size.ContourCount * DashWalker.MaxDashesPerContour);
+
+        // A dash is a length and the gap after it, and an odd number of lengths is used twice. All dashes can be at the start of the pattern. So a piece that is shorter
+        // than the pattern can have all of them, and one that has begun before it. A renderer draws a line without dashes if the pattern or a contour would have too many.
+        var inPattern = (dashes.Length & 1) == 0 ? dashes.Length / 2 : dashes.Length;
+        return !(sum > 0) || inPattern > DashWalker.MaxDashesPerContour / 2 ? 0 : Math.Min(length / sum * dashes.Length * 0.5 + pieces * (inPattern + 1), contourCount * DashWalker.MaxDashesPerContour);
     }
 }
