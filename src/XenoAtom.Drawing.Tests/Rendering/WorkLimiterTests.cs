@@ -1029,6 +1029,31 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    public void ManyCutPictures_LeaveTheNextPictureAlone()
+    {
+        // Each copy loses one of its rectangles. What comes after the page has a picture with a limit too, which fits.
+        var child = Record(DrawTwo);
+        var limit = GetSmallestLimit(child) - 1;
+        var page = Repeat(recorder => recorder.Draw(child, Matrix3x2F64.Identity, limit), 1 << 16);
+        var toolbar = Record(static recorder =>
+        {
+            recorder.FillRect(s_rect, Colors.Blue);
+            recorder.Draw(Record(DrawTwo), Matrix3x2F64.Identity, 10_000_000);
+        });
+        var frame = Record(recorder =>
+        {
+            recorder.Draw(page, Matrix3x2F64.Identity, 1L << 50);
+            recorder.Draw(toolbar);
+        });
+        var limiter = new WorkLimiter();
+        var content = limiter.Limit(frame.Content, Matrix3x2F64.Identity, s_size, new FrameSlots());
+        Assert.AreNotEqual(PictureEffects.None, content.Effects & PictureEffects.IsCut);
+        Assert.HasCount(2, content.Commands.ToArray());
+        Assert.HasCount(2, content.GetPicture(content.Commands[1]).Content.Commands.ToArray());
+        limiter.Clear();
+    }
+
+    [TestMethod]
     public void AVeryDeepChain_IsNoException()
     {
         // Each picture shows the one before it as an image, much deeper than a stack has room for.

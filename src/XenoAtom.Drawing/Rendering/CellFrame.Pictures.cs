@@ -28,9 +28,9 @@ partial class CellFrame
             return;
         }
         var (commands, clips, blurredPixels) = (PictureReserve.Take(ref _commandsLeft), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
-        var (maxItems, maxClips, number, paints) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture());
+        var (maxItems, maxClips, number, paints, glyphs) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture(), Glyphs.BeginPicture());
         (_maxItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxClips, Clips.Count));
-        _batch.Picture = _clipBatch.Picture = ++_pictureCount;
+        _batch.Picture = _clipBatch.Picture = number == 0 ? ++_pictureCount : number;
         Add(picture.Content, transform, clip);
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(_commandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
         (_maxClips, _batch.Picture, _clipBatch.Picture) = (maxClips, number, number);
@@ -40,6 +40,7 @@ partial class CellFrame
         {
             _maxItems = maxItems;
             _paints.EndPicture(paints);
+            Glyphs.EndPicture(glyphs, keepsFull: _keepsGlyphs); // Then the frame is built again, without the glyphs of others
         }
     }
 }

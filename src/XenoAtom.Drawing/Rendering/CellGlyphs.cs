@@ -100,8 +100,10 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     private UnsafeList<CellGlyph> _glyphs = new();
     private UnsafeList<byte> _bytes = new();
     private UnsafeList<WaitingImage> _waiting = new();
+    private readonly int _maxSizeOfFrame = maxSize;
+    private int _maxSize = maxSize;
 
-    /// <summary>Gets whether something has found no place. Only <see cref="Clear"/> changes this.</summary>
+    /// <summary>Gets whether something has found no place. Only <see cref="Clear"/> and <see cref="EndPicture"/> change this.</summary>
     public bool IsFull { get; private set; }
 
     /// <summary>
@@ -140,6 +142,23 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
 
     /// <summary>Says that the images are used for another frame, or for another part of one.</summary>
     public void BeginFrame() => HasTooManyLines = false;
+
+    /// <summary>Gives all bytes to a frame, also if an exception has ended the last one in a picture with a limit.</summary>
+    public void ResetMaxSize() => _maxSize = _maxSizeOfFrame;
+
+    /// <summary>Leaves a part of the bytes for what comes after a picture with a limit: see <see cref="PictureReserve"/>.</summary>
+    /// <returns>What <see cref="EndPicture"/> needs.</returns>
+    public (int MaxSize, bool IsFull) BeginPicture()
+    {
+        var before = (_maxSize, IsFull);
+        _maxSize = PictureReserve.GetMax(_maxSize, (int)Size);
+        return before;
+    }
+
+    /// <summary>Gives the rest of the bytes to what comes now.</summary>
+    /// <param name="before">What <see cref="BeginPicture"/> returned.</param>
+    /// <param name="keepsFull">Whether <see cref="IsFull"/> stays, because the caller looks at it later.</param>
+    public void EndPicture((int MaxSize, bool IsFull) before, bool keepsFull) => (_maxSize, IsFull) = (before.MaxSize, IsFull && (keepsFull || before.IsFull));
 
     /// <summary>Gets the number for the glyphs of a source with a size, until <see cref="Clear"/>.</summary>
     /// <param name="source">What gives their outlines.</param>
@@ -194,7 +213,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
 
     private bool HasPlace(int size)
     {
-        IsFull |= Size + size > maxSize;
+        IsFull |= Size + size > _maxSize;
         return !IsFull;
     }
 

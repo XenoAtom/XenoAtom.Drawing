@@ -75,7 +75,8 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
 
     /// <summary>Gives the rest of the table to what comes now.</summary>
     /// <param name="before">What <see cref="BeginPicture"/> returned.</param>
-    public void EndPicture((int MaxCount, int MaxStops, bool HasNoPlace) before) => (_maxCount, _maxStops, _hasNoPlace) = before;
+    public void EndPicture((int MaxCount, int MaxStops, bool HasNoPlace) before)
+        => (_maxCount, _maxStops, _hasNoPlace) = (before.MaxCount, before.MaxStops, _hasNoPlace && before.HasNoPlace);
 
     /// <summary>Starts with an empty table.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
@@ -83,14 +84,20 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     public void Begin(bool isEncoded, bool isClipped, int bits)
     {
+        Clear();
+        (_maxCount, _maxStops) = (_maxCountOfFrame, _maxStopsOfFrame);
+        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
+            | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
+    }
+
+    /// <summary>Forgets all paints, because nobody sees them. What a picture with a limit leaves for others stays.</summary>
+    public void Clear()
+    {
         _paints.Clear();
         Stops.Clear();
         _firstStops.Clear();
-        (_maxCount, _maxStops, _hasNoPlace) = (_maxCountOfFrame, _maxStopsOfFrame, false);
-        (HasGradients, HasRarePaints) = (false, false);
         _firstTaps.Clear();
-        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
-            | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
+        (_hasNoPlace, HasGradients, HasRarePaints) = (false, false, false);
     }
 
     /// <summary>Gets the colors of a gradient as the numbers of the <see cref="Target"/>.</summary>

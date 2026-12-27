@@ -42,7 +42,7 @@ internal sealed partial class FrameBuilder
         var (layers, paints) = (Layers.BeginPicture(), Paints.BeginPicture());
         _maxInstances = PictureReserve.GetMax(maxInstances, Math.Max(Instances.Count, Solids.Count));
         (_maxClips, _maxShapes) = (PictureReserve.GetMax(maxClips, _clips.Count), PictureReserve.GetMax(maxShapes, Shapes.Count));
-        _cache.Picture = ++_pictureCount;
+        _cache.Picture = number == 0 ? ++_pictureCount : number;
         try
         {
             Add(picture.Content, transform, clip, skipsFirst);

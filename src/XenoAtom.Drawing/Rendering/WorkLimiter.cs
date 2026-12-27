@@ -643,7 +643,7 @@ internal sealed partial class WorkLimiter
         {
             _pictures.Add(Picture.CreateCut());
         }
-        _visitsLeft -= VisitsOfCut;
+        _visitsLeft -= _isLimited ? 0 : VisitsOfCut; // In a picture with a limit, WorkPrices.LimitedPicture has paid for it
         var picture = _pictures[_pictureCount++];
         picture.SetCut(source, overlay, first, rest.CommandCount, rest.ClipCount, effects);
         return picture;

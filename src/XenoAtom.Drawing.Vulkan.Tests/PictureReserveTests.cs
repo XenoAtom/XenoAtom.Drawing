@@ -22,6 +22,11 @@ public sealed class PictureReserveTests
     private static readonly PlaneOptions s_large = new() { Scale = 6 }; // Few planes have as many pixels as a frame can have
     private static readonly Color s_glass = Color.FromSrgb(200, 40, 40, 20);
 
+    // One page draws them too, 64 pixels higher. A renderer then has them once for both.
+    private static readonly GeometryPath s_star = CreateStar(GetButton(2), 7, 0);
+    private static readonly GeometryPath s_starOfClip = CreateStar(GetButton(6), 5, 1);
+    private static readonly GlyphRun s_text = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ok", 12);
+
     public TestContext TestContext { get; set; } = null!;
 
     public static IEnumerable<object[]> Pages => CreatePages().Keys.Select(static name => new object[] { name });
@@ -51,6 +56,20 @@ public sealed class PictureReserveTests
         ["stops"] = static recorder => Repeat(recorder, 300, static (recorder, i) => recorder.FillRect(GetPlace(i), CreateGradient(100, i))),
         ["shadows"] = static recorder => Repeat(recorder, 20_000, static (recorder, i) => recorder.DrawShadow(new RoundedRectF64(GetPlace(i), 1), new Shadow { Blur = 2, Color = s_glass })),
         ["paths"] = static recorder => Repeat(recorder, 3000, static (recorder, i) => recorder.Fill(CreateStar(GetPlace(i), 20, i), s_glass)),
+        ["paths in pictures"] = static recorder =>
+        {
+            // Each picture in the page has a limit of its own, and all of them together leave the same room as the page alone.
+            var small = Record(static recorder => recorder.FillRect(new(0, 0, 2, 2), s_glass));
+            Repeat(recorder, 5, (recorder, _) => recorder.Draw(small, Matrix3x2F64.Identity, 100_000));
+            recorder.Draw(Record(CreatePages()["paths"]), Matrix3x2F64.Identity, Limit);
+        },
+        ["the paths of the toolbar"] = static recorder =>
+        {
+            Repeat(recorder, 3000, static (recorder, i) => recorder.Fill(CreateStar(GetPlace(i), 20, i), s_glass));
+            recorder.Fill(s_star, s_glass, Matrix3x2F64.CreateTranslation(0, -64));
+            recorder.Clip(s_starOfClip, Matrix3x2F64.CreateTranslation(0, -64)).Dispose();
+            recorder.DrawGlyphs(s_text, s_glass, Matrix3x2F64.CreateTranslation(4, 24));
+        },
         ["long path"] = static recorder => recorder.Fill(CreateStar(new(10, 5, 60, 55), 40_000, 1), FillRule.EvenOdd, s_glass),
         ["clips"] = static recorder => Repeat(recorder, 20_000, static (recorder, i) =>
         {
@@ -134,6 +153,64 @@ public sealed class PictureReserveTests
         }
     }
 
+    [TestMethod]
+    [DataRow("edges", false)]
+    [DataRow("edges", true)]
+    [DataRow("stops", false)]
+    [DataRow("stops", true)]
+    [DataRow("glyphs", false)]
+    [DataRow("glyphs", true)]
+    public void WhatComesAfterAPictureInTheSameCell_HasRoom(string name, bool isOverWhite)
+    {
+        // White hides all that is below it, so a renderer without a GPU forgets that. It still knows what the picture has to leave.
+        var triangle = new PathBuilder().AddPolygon([new(1, 1), new(1, 7), new(7, 7)]).Build();
+        var limits = name switch
+        {
+            "edges" => CellLimits.Default with { Edges = 128 },
+            "stops" => CellLimits.Default with { Items = 64 },
+            _ => CellLimits.Default with { GlyphBytes = 1024 },
+        };
+        var page = Record(recorder =>
+        {
+            recorder.FillRect(new(0, 0, isOverWhite ? 16 : 8, 16), isOverWhite ? Colors.White : s_glass);
+            Repeat(recorder, 200, (recorder, i) =>
+            {
+                switch (name)
+                {
+                    case "edges":
+                        recorder.Fill(triangle, s_glass);
+                        break;
+                    case "stops":
+                        recorder.FillRect(new(2, 2, 6, 6), CreateGradient(i < 50 ? 20 : 2, i)); // The short ones take the last places
+                        break;
+                    default:
+                        recorder.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "a", 8 + i * 0.01), s_glass, Matrix3x2F64.CreateTranslation(1, 8));
+                        break;
+                }
+            });
+        });
+        var expected = Draw(isWithPage: false, out _);
+        var actual = Draw(isWithPage: true, out var result);
+        TestContext.WriteLine($"{result}");
+        CollectionAssert.AreEqual(expected, actual);
+
+        byte[] Draw(bool isWithPage, out RenderResult result)
+        {
+            var target = new WritableBitmap(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            result = new BitmapRenderer(limits).Render(target, Record(recorder =>
+            {
+                if (isWithPage)
+                {
+                    using var clip = recorder.Clip(new RectF64(0, 0, 16, 16)); // It hides nothing
+                    recorder.Draw(page, Matrix3x2F64.Identity, Limit);
+                }
+                recorder.Fill(new PathBuilder().AddPolygon([new(8, 16), new(16, 8), new(16, 16)]).Build(), Colors.Blue);
+                recorder.FillRect(new(9, 1, 15, 7), CreateGradient(20, 1000));
+            }), new RenderOptions { Background = Colors.White });
+            return [.. Enumerable.Range(0, 16).SelectMany(y => target.ToBitmap().Pixels.Slice(y * 64 + 36, 28).ToArray())]; // Right of the page
+        }
+    }
+
     private enum Place
     {
         Alone,
@@ -170,9 +247,9 @@ public sealed class PictureReserveTests
     private static void DrawToolbar(PictureRecorder recorder)
     {
         recorder.FillRect(new(0, TopOfToolbar, Width, Height), Colors.White);
-        recorder.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Ok", 12), Colors.Black, Matrix3x2F64.CreateTranslation(4, 88));
+        recorder.DrawGlyphs(s_text, Colors.Black, Matrix3x2F64.CreateTranslation(4, 88));
         recorder.FillRoundedRect(new RoundedRectF64(GetButton(1), 4), CreateGradient(3, 1000));
-        recorder.Fill(CreateStar(GetButton(2), 7, 0), Colors.Green);
+        recorder.Fill(s_star, Colors.Green);
         recorder.DrawShadow(new RoundedRectF64(GetButton(3).Inflate(-4), 2), new Shadow { Blur = 3, Color = Colors.Black });
         using (recorder.Layer(0.5))
         {
@@ -183,7 +260,7 @@ public sealed class PictureReserveTests
         {
             recorder.FillRect(GetButton(5).Inflate(-5), Colors.Blue);
         }
-        using (recorder.Clip(CreateStar(GetButton(6), 5, 1)))
+        using (recorder.Clip(s_starOfClip))
         {
             recorder.FillRect(GetButton(6), Colors.Purple);
         }

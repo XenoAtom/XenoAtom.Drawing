@@ -360,6 +360,8 @@ internal sealed partial class CellFrame
         }
         var size = ListSize;
         ClearItems();
+        _paints.Begin(_options.IsEncoded, _options.IsClipped, _options.DitheredBits);
+        Glyphs.ResetMaxSize();
         ClearClips();
         _shared.AddListSize(size + _batch.TakeListSize() + _clipBatch.TakeListSize());
         RowItems.Clear();
@@ -396,7 +398,7 @@ internal sealed partial class CellFrame
         {
             Glyphs.Clear();
         }
-        _paints.Begin(_options.IsEncoded, _options.IsClipped, _options.DitheredBits);
+        _paints.Clear();
     }
 
     // Whether there is a place for something that can be seen. A part of a frame that is not limited is divided when it is full, and not drawn.

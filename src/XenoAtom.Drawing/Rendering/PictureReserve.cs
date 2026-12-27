@@ -10,7 +10,8 @@ namespace XenoAtom.Drawing;
 /// </summary>
 /// <remarks>
 /// A picture gets all but an eighth of what is left where it begins. Of two of them after each other, or in each other, the second one gets all but an eighth of what
-/// the first one has left. Other pictures share all that there is, and do not ask.
+/// the first one has left. Other pictures share all that there is, and do not ask. Only edges are counted when all pictures are known, and there, all pictures in one
+/// with a limit share its part.
 /// </remarks>
 internal static class PictureReserve
 {
@@ -40,6 +41,6 @@ internal static class PictureReserve
 
     /// <summary>Gets how much all pictures with a limit can have together, if nobody knows yet how much each needs.</summary>
     /// <param name="max">How much there is for the frame.</param>
-    /// <param name="number">The number of the picture, starting with 1, or 0 for what is in none.</param>
+    /// <param name="number">The number of the outermost picture with a limit, starting with 1, or 0 for what is in none.</param>
     public static long GetMaxOf(long max, int number) => number == 0 ? max : max - (max >> Math.Min(number * Shift, 62));
 }
