@@ -303,33 +303,6 @@ internal sealed partial class FrameBuilder
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combinedPass = plane.Transform * (Matrix4x4F64)transform;
 
-        // A filter can turn mirrored pixels back at its end. In these, the front of a plane looks like its back.
-        var isMirrored = _planeToTarget.Determinant < 0;
-
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform),
-        // unless flipped with nested planes inside (where a page keeps the outer flip from reversing inner IsBackHidden).
-        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2D, out var isFlatBackFacing))
-        {
-            var isTargetBackFacing = isFlatBackFacing != isMirrored;
-            if (plane.Options.IsBackHidden && isTargetBackFacing)
-            {
-                return;
-            }
-            var flatContent = content.GetContent(layer);
-            if (!isTargetBackFacing || (flatContent.Effects & PictureEffects.HasPlanes) == 0)
-            {
-                if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
-                {
-                    Add(flatContent, flat2D, clip);
-                }
-                else
-                {
-                    AddLayer(flatContent, layer.GetContentInPixels(flat2D), 1f, isSeamless: false, flat2D, clip);
-                }
-                return;
-            }
-        }
-
         if (PreparedPlanes is null)
         {
             return;
@@ -349,8 +322,7 @@ internal sealed partial class FrameBuilder
             // Only a plane that reaches into what is visible is a fault, if no limit left it out. A page with turned or larger pixels than the target also has some
             // beside that, and planes in them have no page. So only the pictures of the tests can show a fault there.
             if (PreparedPlanes.OmittedBy == RenderLimitKinds.None && _planeToTarget.IsIdentity
-                && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, _clips[clip].Rect.Inflate(-1), targetVerts, out _, out var checkBack)
-                && !(plane.Options.IsBackHidden && checkBack))
+                && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, _clips[clip].Rect.Inflate(-1), targetVerts, out _))
             {
                 PreparedPlanes.MissedPlanes++;
                 Debug.Fail("Prepared plane lookup failed for a visible plane.");
@@ -366,11 +338,7 @@ internal sealed partial class FrameBuilder
         }
 
         var pagePlan = prepared.Plan;
-        if (!PlaneMath.TryClipPolygon(pagePlan.ContentBounds, combinedPass, passTarget, targetVerts, out var vertCount, out var isBackFacing))
-        {
-            return;
-        }
-        if (plane.Options.IsBackHidden && isBackFacing != isMirrored)
+        if (!PlaneMath.TryClipPolygon(pagePlan.ContentBounds, combinedPass, passTarget, targetVerts, out var vertCount))
         {
             return;
         }

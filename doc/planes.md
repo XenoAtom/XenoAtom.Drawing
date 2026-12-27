@@ -27,7 +27,7 @@ using (recorder.Plane(turned))
 
 | `PlaneOptions` | What it does |
 | :--- | :--- |
-| `IsBackHidden` | Draws nothing when the back face of the plane faces the viewer |
+| `IsBackHidden` | Draws nothing when the back face of the plane faces the viewer. Decided by the matrix of the plane alone, as in CSS: a mirrored picture shows the same sides |
 | `Scale` | Fixes the resolution of the plane's page in pixels per local unit, instead of choosing it automatically |
 
 ## A space with crossing planes

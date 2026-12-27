@@ -158,7 +158,7 @@ internal sealed partial class FrameBuilder
                     ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                     ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
                     var combinedPass = plane.Transform * (Matrix4x4F64)transform;
-                    if (!PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2DPass, out _))
+                    if (!PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2DPass))
                     {
                         continue;
                     }

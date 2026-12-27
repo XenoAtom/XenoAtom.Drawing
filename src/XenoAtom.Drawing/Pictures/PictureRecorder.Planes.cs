@@ -111,12 +111,15 @@ public sealed partial class PictureRecorder
         {
             FlushSpaceRun(ref _openSpaces.UnsafeGetRefAt(-_openLayers[_openLayers.Count - 1].Plane - 1));
         }
-        else if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(GetProjection(planeTransform, transform), out var flatMatrix, out var isBackFacing) && !isBackFacing)
+        else if (options.Scale is null && PlaneMath.TryGetFlatMatrix(planeTransform, out var flatMatrix))
         {
-            // Outside of a space, a front-facing non-perspective plane without an explicit Scale and without IsBackHidden stays a
-            // sharp layer with no intermediate page. When IsBackHidden is true, or when the plane is flipped (negative determinant),
-            // keep it as a Plane so facing is checked with any enclosing transform and nested planes keep their own flattening boundary.
-            return flatMatrix.IsFinite ? Layer(default, flatMatrix) : Layer(0);
+            // Outside of a space, every plane without perspective and without an explicit Scale stays a sharp layer
+            // with no intermediate page. A hidden back-facing plane is discarded.
+            if (options.IsBackHidden && PlaneMath.IsBackFacing(planeTransform))
+            {
+                return Layer(0);
+            }
+            return flatMatrix.IsFinite ? Layer(default, transform.IsIdentity ? flatMatrix : flatMatrix * transform) : Layer(0);
         }
 
         var data = GetDataCounts();
@@ -164,7 +167,8 @@ public sealed partial class PictureRecorder
         var projectedBounds = PlaneMath.GetProjectedBounds(localBounds, projection, s_farthest);
         var projectedOuter = PlaneMath.GetProjectedBounds(content, projection, s_farthest);
         var isInSpace = _openLayers.Count > 0 && _openLayers[_openLayers.Count - 1].Plane < 0;
-        var hasContent = commands.Length > 0 && !content.IsEmpty && projection.IsFinite && TryAddGlyphBounds(projectedBounds, projectedOuter);
+        var isHidden = openPlane.Options.IsBackHidden && PlaneMath.IsBackFacing(openPlane.Transform);
+        var hasContent = !isHidden && commands.Length > 0 && !content.IsEmpty && projection.IsFinite && TryAddGlyphBounds(projectedBounds, projectedOuter);
         if (hasContent)
         {
             // Blend modes and backdrops end at the plane boundary (CSS stacking context and backdrop root).

@@ -58,35 +58,185 @@ public sealed class WebTransformTests
     [DataRow(PainterKind.Cpu)]
     public void BackfaceVisibility_LookAsInABrowser(PainterKind kind) => Check(kind, CreateBackfaceCases());
 
-    /// <summary>
-    /// Documents the intentional divergence on <c>transform3d-backface-visibility-007</c> (<c>scaleZ(-1)</c>).
-    /// CSS Transforms Level 2 §10 currently specifies <c>m33 &lt; 0</c> with an inline spec issue
-    /// ("Backface-visibility cannot be tested by only looking at m33. See #917", w3c/csswg-drafts#917),
-    /// because <c>m33</c> gives wrong answers under perspective. This library, like Chromium, WebKit, Skia
-    /// and GPU face culling, tests projected screen-space orientation: <c>scaleZ(-1)</c> leaves a <c>z = 0</c>
-    /// plane unchanged on screen, so its front still faces the viewer and <see cref="PlaneOptions.IsBackHidden"/>
-    /// keeps it visible.
-    /// </summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
-    public void BackfaceVisibility_ScaleZNegativeOne_KeepsFrontVisible(PainterKind kind)
+    public void BackfaceVisibility_BrowserTable_MatchesBrowsers(PainterKind kind)
     {
-        var box = Rect(0, 0, 100, 100);
-        Check(kind,
+        // All 12 cases measured in Edge 159 and WebKit (backface-visibility: hidden on an 80×80 element),
+        // tested alone and inside a Space, with Scale = null and Scale = 1.
+        const int size = 200;
+        var box = Rect(0, 0, 80, 80);
+        var shift = Translate(60, 60, 0);
+        var mirror2D = Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(size, 0);
+
+        (string Name, Action<PictureRecorder, PlaneOptions, bool> Draw, bool ExpectShown)[] rows =
         [
-            new("transform3d-backface-visibility-007 (projected orientation: stays visible)",
-                recorder =>
+            ("scaleX(-1)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, Matrix4x4F64.CreateScale(-1, 1, 1)) * shift, o, box), true),
+            ("scaleZ(-1)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, Matrix4x4F64.CreateScale(1, 1, -1)) * shift, o, box), false),
+            ("scale3d(1, -1, -1)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, Matrix4x4F64.CreateScale(1, -1, -1)) * shift, o, box), false),
+            ("rotateY(180deg)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, RotY(180)) * shift, o, box), false),
+            ("scaleX(-1) rotateY(180deg)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, RotY(180) * Matrix4x4F64.CreateScale(-1, 1, 1)) * shift, o, box), false),
+            ("scaleZ(0) rotateY(180deg)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, RotY(180) * Matrix4x4F64.CreateScale(1, 1, 0)) * shift, o, box), false),
+            ("perspective(300px) rotateY(20deg) scaleX(-1)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, Matrix4x4F64.CreateScale(-1, 1, 1) * RotY(20) * Matrix4x4F64.CreatePerspective(300)) * shift, o, box), true),
+            ("perspective(300px) rotateY(160deg) scaleX(-1)", (r, o, inSpace) => DrawInOptionalSpace(r, inSpace, Around(40, 40, Matrix4x4F64.CreateScale(-1, 1, 1) * RotY(160) * Matrix4x4F64.CreatePerspective(300)) * shift, o, box), false),
+            ("no transform in flat parent with scaleX(-1)", (r, o, inSpace) =>
+            {
+                using (r.Layer(default, mirror2D))
                 {
-                    recorder.FillRect(box, Colors.Lime);
-                    using (recorder.Plane(Matrix4x4F64.CreateScale(1, 1, -1), s_backHidden))
+                    DrawInOptionalSpace(r, inSpace, shift, o, box);
+                }
+            }, true),
+            ("no transform in preserve-3d parent with scaleX(-1)", (r, o, inSpace) =>
+            {
+                if (inSpace)
+                {
+                    using (r.Space(mirror2D))
                     {
-                        recorder.FillRect(box, Colors.Red);
+                        DrawPlane(r, shift, o, inner => inner.FillRect(box, Colors.Blue));
                     }
-                },
-                recorder => recorder.FillRect(box, Colors.Red)),
-        ]);
+                }
+                else
+                {
+                    DrawPlane(r, shift, o, mirror2D, inner => inner.FillRect(box, Colors.Blue));
+                }
+            }, true),
+            ("no transform in flat parent with rotateY(180deg)", (r, o, inSpace) =>
+            {
+                DrawPlane(r, Around(40, 40, RotY(180)) * shift, inner => DrawInOptionalSpace(inner, inSpace, Matrix4x4F64.Identity, o, box));
+            }, true),
+            ("no transform in preserve-3d parent with rotateY(180deg)", (r, o, inSpace) =>
+            {
+                DrawInOptionalSpace(r, inSpace, Around(40, 40, RotY(180)) * shift, o, box);
+            }, false),
+            ("rotateY(20deg) in parent with scaleX(-1) and filter", (r, o, inSpace) =>
+            {
+                using (r.Layer(new() { Filter = new BlurFilter(2) }, mirror2D))
+                {
+                    DrawInOptionalSpace(r, inSpace, Around(40, 40, RotY(20)) * shift, o, box);
+                }
+            }, true),
+        ];
+
+        using var painter = new TestPainter(kind, size, size);
+        var problems = new List<string>();
+        foreach (var (name, draw, expectShown) in rows)
+        {
+            foreach (var inSpace in (bool[])[false, true])
+            {
+                foreach (var scale in (double?[])[null, 1.0])
+                {
+                    var options = new PlaneOptions { IsBackHidden = true, Scale = scale };
+                    var pixels = painter.Draw(r =>
+                    {
+                        r.FillRect(Rect(0, 0, size, size), Colors.White);
+                        draw(r, options, inSpace);
+                    }, s_page);
+                    Assert.IsTrue(painter.Result.IsComplete, $"{name} (inSpace={inSpace}, scale={scale})");
+                    var hasBlue = HasAnyBluePixel(pixels);
+                    if (hasBlue != expectShown)
+                    {
+                        problems.Add($"{name} (inSpace={inSpace}, scale={(scale is null ? "auto" : "1")}): shown={hasBlue}, expected={expectShown}");
+                    }
+                }
+            }
+        }
+        Assert.AreEqual("", string.Join(Environment.NewLine, problems));
+
+        static void DrawInOptionalSpace(PictureRecorder recorder, bool inSpace, in Matrix4x4F64 matrix, in PlaneOptions options, RectF64 rect)
+        {
+            if (inSpace)
+            {
+                using (recorder.Space())
+                {
+                    DrawPlane(recorder, matrix, options, r => r.FillRect(rect, Colors.Blue));
+                }
+            }
+            else
+            {
+                DrawPlane(recorder, matrix, options, r => r.FillRect(rect, Colors.Blue));
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void BackfaceVisibility_MirroredTransforms_ShowSameFaces(PainterKind kind)
+    {
+        const int size = 160;
+        var box = Rect(-30, -30, 60, 60);
+        var mirror = Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(size, 0);
+        var random = new Random(18007);
+        using var painter = new TestPainter(kind, size, size);
+
+        var shownCount = 0;
+        var hiddenCount = 0;
+        for (var i = 0; i < 32; i++)
+        {
+            var sx = random.Next(2) == 0 ? 1.0 : -1.0;
+            var sy = random.Next(2) == 0 ? 1.0 : -1.0;
+            var sz = random.Next(3) switch { 0 => 1.0, 1 => -1.0, _ => 0.0 };
+            var rx = (random.NextDouble() * 360.0) - 180.0;
+            var ry = (random.NextDouble() * 360.0) - 180.0;
+            var rz = (random.NextDouble() * 360.0) - 180.0;
+            var persp = random.Next(2) == 0 ? Matrix4x4F64.Identity : Matrix4x4F64.CreatePerspective(350);
+            var matrix = Matrix4x4F64.CreateScale(sx, sy, sz) * RotX(rx) * RotY(ry) * RotZ(rz) * persp * Translate(size * 0.5, size * 0.5, 0);
+            var options = new PlaneOptions { IsBackHidden = true, Scale = (i & 1) == 0 ? null : 1.0 };
+
+            // Avoid grazing edge-on planes where rasterization coverage is subpixel.
+            var testRec = new PictureRecorder();
+            DrawPlane(testRec, matrix, r => r.FillRect(box, Colors.Blue));
+            var unculled = painter.Draw(r =>
+            {
+                r.FillRect(Rect(0, 0, size, size), Colors.White);
+                r.Draw(testRec.Finish());
+            }, s_page);
+            if (!HasSolidBlueCenter(unculled, size))
+            {
+                continue;
+            }
+
+            var planePicRec = new PictureRecorder();
+            DrawPlane(planePicRec, matrix, options, r => r.FillRect(box, Colors.Blue));
+            var planePic = planePicRec.Finish();
+
+            var direct = HasAnyBluePixel(painter.Draw(r =>
+            {
+                r.FillRect(Rect(0, 0, size, size), Colors.White);
+                r.Draw(planePic);
+            }, s_page));
+
+            var mirroredRender = HasAnyBluePixel(painter.Draw(r =>
+            {
+                r.FillRect(Rect(0, 0, size, size), Colors.White);
+                r.Draw(planePic);
+            }, new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb, Transform = mirror }));
+
+            var mirroredDraw = HasAnyBluePixel(painter.Draw(r =>
+            {
+                r.FillRect(Rect(0, 0, size, size), Colors.White);
+                r.Draw(planePic, mirror);
+            }, s_page));
+
+            var mirroredSpace = HasAnyBluePixel(painter.Draw(r =>
+            {
+                r.FillRect(Rect(0, 0, size, size), Colors.White);
+                using (r.Space(mirror))
+                {
+                    DrawPlane(r, matrix, options, inner => inner.FillRect(box, Colors.Blue));
+                }
+            }, s_page));
+
+            Assert.AreEqual(direct, mirroredRender, $"case {i}: RenderOptions.Transform mirror changed facing ({kind})");
+            Assert.AreEqual(direct, mirroredDraw, $"case {i}: Draw(picture, mirror) changed facing ({kind})");
+            Assert.AreEqual(direct, mirroredSpace, $"case {i}: Space(mirror) changed facing ({kind})");
+            if (direct) shownCount++; else hiddenCount++;
+        }
+        Assert.IsGreaterThan(0, shownCount);
+        Assert.IsGreaterThan(0, hiddenCount);
     }
 
     private static List<Case> CreateSortingCases()
@@ -560,6 +710,14 @@ public sealed class WebTransformTests
                 },
                 recorder => recorder.FillRect(box, Colors.Lime)),
 
+            new("transform3d-backface-visibility-007",
+                recorder =>
+                {
+                    recorder.FillRect(box, Colors.Lime);
+                    DrawPlane(recorder, Matrix4x4F64.CreateScale(1, 1, -1), s_backHidden, r => r.FillRect(box, Colors.Red));
+                },
+                recorder => recorder.FillRect(box, Colors.Lime)),
+
             new("transform3d-backface-visibility-008",
                 recorder =>
                 {
@@ -655,6 +813,33 @@ public sealed class WebTransformTests
         {
             content(recorder);
         }
+    }
+
+    private static void DrawPlane(PictureRecorder recorder, in Matrix4x4F64 transform, in PlaneOptions options, in Matrix3x2F64 postTransform, Action<PictureRecorder> content)
+    {
+        using (recorder.Plane(transform, options, postTransform))
+        {
+            content(recorder);
+        }
+    }
+
+    private static bool HasAnyBluePixel(Vector4[] pixels)
+    {
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var c = GetColor(pixels[i]);
+            if (c.B > 180 && c.R < 100 && c.G < 100)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasSolidBlueCenter(Vector4[] pixels, int size)
+    {
+        var c = GetColor(pixels[(size / 2) * size + (size / 2)]);
+        return c.B > 200 && c.R < 50 && c.G < 50;
     }
 
     // Asymmetric pattern mimicking "XXpp" in Ahem so a 180° X-flip is visibly distinct from identity.

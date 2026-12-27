@@ -26,7 +26,7 @@ public RecordingScope Space();
 
 public readonly struct PlaneOptions
 {
-    public bool IsBackHidden { get; init; } // draws nothing if the back is in front
+    public bool IsBackHidden { get; init; } // draws nothing if the back is in front (decided by the matrix of the plane alone, as in CSS)
 }
 ```
 

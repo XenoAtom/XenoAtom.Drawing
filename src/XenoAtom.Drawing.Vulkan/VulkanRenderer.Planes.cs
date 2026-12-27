@@ -206,26 +206,6 @@ public sealed partial class VulkanRenderer
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
 
-        // Non-perspective planes without Scale draw directly as isolated sharp layers (no page rasterized),
-        // unless flipped with nested planes inside (a page keeps the outer flip from reversing inner IsBackHidden).
-        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
-        {
-            if (plane.Options.IsBackHidden && isBackFacing)
-            {
-                return;
-            }
-            var flatContent = content.GetContent(layer);
-            if (!isBackFacing || (flatContent.Effects & PictureEffects.HasPlanes) == 0)
-            {
-                if ((flatContent.Effects & PictureEffects.HasPlanes) != 0)
-                {
-                    var flatVisible = RectF64.Intersect(visible, layer.GetContentInPixels(flat2D).Inflate(1));
-                    PreparePlanesInContent(context, flatContent, flat2D, flatVisible, fullTarget, reachAround, areaToDraw, depth + 1, isSharp, needsAllLevels, ref visitsLeft, ref pixelsLeft);
-                }
-                return;
-            }
-        }
-
         var hasExisting = _preparedPlanes.Planes.TryFindExact(context.TargetId, content.Layers, command.Shape, transform, out var existingIndex, out var existing);
         var planTarget = hasExisting ? RectF64.Union(existing.FullTarget, fullTarget) : fullTarget;
         var effectiveAllLevels = needsAllLevels || (hasExisting && existing.HasAllLevels);
@@ -236,7 +216,7 @@ public sealed partial class VulkanRenderer
 
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(
-            layer.Bounds, layer.ClipReach, combined, plane.Options, planTarget,
+            layer.Bounds, layer.ClipReach, combined, plane.Options.Scale, planTarget,
             context.MaxSide, PlaneMath.MaxPagePixels,
             targetVerts, out var vertCount, out var pagePlan))
         {

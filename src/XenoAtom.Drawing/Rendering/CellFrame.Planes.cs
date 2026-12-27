@@ -61,48 +61,13 @@ internal sealed partial class CellFrame
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn),
-        // unless flipped with nested planes inside (where a page keeps the outer flip from reversing inner IsBackHidden).
-        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
-        {
-            var isTargetBackFacing = isBackFacing != _options.IsMirrored;
-            if (plane.Options.IsBackHidden && isTargetBackFacing)
-            {
-                return;
-            }
-            var flatContent = content.GetContent(layer);
-            if (!isTargetBackFacing || (flatContent.Effects & PictureEffects.HasPlanes) == 0)
-            {
-                var flatBounds = layer.GetContentInPixels(flat2D);
-                if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
-                {
-                    if (!RectF64.Intersect(flatBounds, Clips[clip].Rect).IsEmpty)
-                    {
-                        Add(flatContent, flat2D, clip);
-                    }
-                }
-                else
-                {
-                    AddLayer(flatContent, flatBounds, new CellLayer
-                    {
-                        Opacity = 1f,
-                        BlendMode = BlendMode.SourceOver,
-                        InnerBounds = layer.Bounds,
-                        ClipReach = layer.ClipReach,
-                    }, flat2D, clip);
-                }
-                return;
-            }
-        }
-
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
 
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(
-            layer.Bounds, layer.ClipReach, combined, plane.Options with { IsBackHidden = false }, fullTarget,
+            layer.Bounds, layer.ClipReach, combined, plane.Options.Scale, fullTarget,
             PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
-            targetVerts, out var vertCount, out var pagePlan)
-            || (plane.Options.IsBackHidden && pagePlan.IsBackFacing != _options.IsMirrored))
+            targetVerts, out var vertCount, out var pagePlan))
         {
             return;
         }
@@ -184,7 +149,6 @@ internal sealed partial class CellFrame
             HasSharpEdges = _isSharp,
             Visible = contentRect,
             PlaneTarget = contentRect,
-            IsMirrored = false,
             Cut = contentRect,
             Way = default,
             IsClipped = isClipped,

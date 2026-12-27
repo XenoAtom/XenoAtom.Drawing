@@ -399,7 +399,7 @@ public sealed class PictureFilterTests
     }
 
     /// <summary>
-    /// The steps of a filter with a region are drawn upright, and a mirrored layer is only mirrored at their end. Which side of a plane is seen depends on both together.
+    /// Which side of a plane faces the viewer depends only on the plane's own matrix, so mirroring a layer or its filter leaves the same sides visible.
     /// </summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
@@ -412,7 +412,7 @@ public sealed class PictureFilterTests
         for (var i = 0; i < 6; i++)
         {
             var matrix = i % 3 == 2 ? Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(200) : Matrix4x4F64.Identity;
-            matrix = (i < 3 ? Matrix4x4F64.Identity : Matrix4x4F64.CreateScale(-1, 1, 1)) * matrix * Matrix4x4F64.CreateTranslation(GetPlace(i).X, GetPlace(i).Y, 0);
+            matrix = (i < 3 ? Matrix4x4F64.Identity : Matrix4x4F64.CreateRotationY(Math.PI)) * matrix * Matrix4x4F64.CreateTranslation(GetPlace(i).X, GetPlace(i).Y, 0);
             using var plane = recorder.Plane(matrix, new PlaneOptions { IsBackHidden = true, Scale = i % 3 == 1 ? 1 : null });
             recorder.FillRect(new(-7, -7, 7, 7), Colors.Red);
         }
@@ -442,7 +442,7 @@ public sealed class PictureFilterTests
                 {
                     var center = transform.Transform(GetPlace(i));
                     var pixel = pixels[(int)center.Y * Width + (int)center.X];
-                    Assert.AreEqual(i < 3 != isMirrored, pixel.X > 0.5f, $"{(isMirrored ? "Mirrored" : "Turned")}, place {place}, plane {i}: {pixel}");
+                    Assert.AreEqual(i < 3, pixel.X > 0.5f, $"{(isMirrored ? "Mirrored" : "Turned")}, place {place}, plane {i}: {pixel}");
                 }
             }
         }

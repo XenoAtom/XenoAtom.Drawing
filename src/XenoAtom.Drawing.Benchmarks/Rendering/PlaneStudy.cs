@@ -93,7 +93,7 @@ internal static class PlaneStudy
             * Matrix4x4F64.CreateTranslation(Width * 0.5, Height * 0.5, 0);
 
         Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
-        if (PlaneMath.TryPlanPage(floorBounds, default, m, new PlaneOptions { Scale = 1.0 },
+        if (PlaneMath.TryPlanPage(floorBounds, default, m, 1.0,
             new RectF64(0, 0, Width, Height), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
             verts, out _, out var plan))
         {
@@ -630,7 +630,7 @@ internal static class PlaneStudy
             {
                 ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[children[i].FirstCommand]);
                 ref readonly var layer = ref spaceContent.GetPlaneLayer(plane);
-                if (PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, plane.Transform, plane.Options, fullTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out _, out var plan))
+                if (PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, plane.Transform, plane.Options.Scale, fullTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out _, out var plan))
                 {
                     if (f >= warmupFrames)
                     {
