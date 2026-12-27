@@ -2,7 +2,7 @@
 title: "Drawing 19: whole pages of the web"
 status: in-progress
 created: 2026-12-26
-summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read, sent to another process and printed as PDF, and a guide.
+summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read and sent to another process, and a guide.
 ---
 
 # Drawing 19: whole pages of the web
@@ -71,9 +71,8 @@ public ref struct PictureReader // from Picture.Read()
   - A separate table keeps the boundaries. A layer that folds records how its commands and clips move. `Finish` applies the moves in opening order, once per layer and boundary. Neither renderer nor redraw history sees the marks.
   - The allocation test records and reads 2,048 marks per frame for 100 frames with 0 B allocated after warmup. The replay sample keeps marks in their scopes, including inside planes and sharp edges.
 - [ ] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
-- [ ] **`XenoAtom.Drawing.Pdf`**: paths, text that can be searched, images, gradients, groups and blend modes as they are. Blurs and other effects become pixels with a chosen density. Subsets of fonts come from HarfBuzz, whose binding gets these functions in XenoAtom.Interop. Files are checked with veraPDF, and compared as pictures with a PDF renderer.
 
-Both packages use only public API. That proves that the reader is complete.
+The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../doc/known-issues.md#what-can-be-added).
 
 ## 4. The guide
 
