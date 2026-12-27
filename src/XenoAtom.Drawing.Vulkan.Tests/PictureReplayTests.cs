@@ -126,6 +126,148 @@ public sealed class PictureReplayTests
     }
 
     [TestMethod]
+    [DataRow("picture")]
+    [DataRow("filter")]
+    [DataRow("plane")]
+    [DataRow("space")]
+    public void CrossingPlanesAndFlatRuns(string parent)
+    {
+        var recorder = new PictureRecorder();
+        var card = new RectF64(-30, -22, 30, 22);
+        var center = Matrix3x2F64.CreateTranslation(48, 48);
+        var move = Matrix3x2F64.CreateTranslation(2, 1);
+        var blur = new BlurFilter(0);
+        using (recorder.Mark(1))
+        using (parent switch
+        {
+            "filter" => recorder.Layer(new LayerOptions { Filter = blur }, [new FilterChange(blur, 2)]),
+            "plane" => recorder.Plane(Matrix4x4F64.CreateRotationX(0.2) * Matrix4x4F64.CreatePerspective(400)),
+            "space" => recorder.Space(),
+            _ => default,
+        })
+        using (recorder.Mark(2))
+        using (recorder.Space(center))
+        using (recorder.Clip(new RoundedRectF64(card.Inflate(5), 6)))
+        using (recorder.Mark(3))
+        {
+            recorder.FillRect(card, Colors.Teal);
+            DrawCard(0.75, Colors.Crimson, 4);
+            using (recorder.ClipOut(new RectF64(-6, -6, 6, 6)))
+            {
+                recorder.FillEllipse(card, Colors.Gold);
+                using (recorder.Mark(5))
+                using (recorder.SharpEdges())
+                {
+                    recorder.FillRect(new(-10, -20, 10, 20), Colors.Blue);
+                }
+                recorder.FillRect(new(-30, -15, 30, -10), Colors.White);
+            }
+            DrawCard(-0.75, Colors.SteelBlue, 6);
+            recorder.StrokeRect(card, new Stroke(2), Colors.Black);
+        }
+        var picture = recorder.Finish();
+        var copy = PictureReplay.Copy(picture);
+        Assert.IsTrue(Damage(picture, copy, Matrix3x2F64.Identity).IsEmpty, parent);
+        foreach (var item in new[] { picture, copy })
+        {
+            var reader = item.Read();
+            var marks = new List<int>();
+            while (reader.MoveNext())
+            {
+                if (reader.CanSkip)
+                {
+                    marks.Add(reader.Kind == PictureItemKind.Mark ? reader.MarkId : -reader.MarkId);
+                }
+            }
+            CollectionAssert.AreEqual(new[] { 1, 2, 3, 4, 14, -14, -4, 5, -5, 6, 16, -16, -6, -3, -2, -1 }, marks);
+        }
+        using var target = new GpuTarget(96, 96);
+        using var rented = RendererPool.Rent(out var renderer);
+        Check(picture, new(96, 96), target, renderer, default, parent);
+
+        void DrawCard(double angle, Color color, int id)
+        {
+            var projection = Matrix4x4F64.CreateRotationY(angle) * Matrix4x4F64.CreatePerspective(240);
+            using (recorder.Mark(id))
+            using (recorder.Clip(card))
+            using (recorder.Plane(projection, default, move))
+            using (recorder.Clip(new RoundedRectF64(card, 4)))
+            using (recorder.Mark(id + 10))
+            {
+                recorder.FillRect(card, color);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void APlaneFromAFoldedLayerStaysInItsFlatRun()
+    {
+        var recorder = new PictureRecorder();
+        var tilt = Matrix4x4F64.CreateRotationX(0.6) * Matrix4x4F64.CreatePerspective(200);
+        using (recorder.Space(Matrix3x2F64.CreateTranslation(32, 32)))
+        {
+            using (recorder.Layer(1))
+            using (recorder.Plane(tilt))
+            {
+                recorder.FillRect(new(-20, -20, 20, 20), Colors.Red);
+            }
+            using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.4)))
+            {
+                recorder.FillRect(new(-20, -20, 20, 20), Colors.Green);
+            }
+        }
+        using var target = new GpuTarget(64, 64);
+        using var rented = RendererPool.Rent(out var renderer);
+        Check(recorder.Finish(), new(64, 64), target, renderer, default, nameof(APlaneFromAFoldedLayerStaysInItsFlatRun));
+    }
+
+    [TestMethod]
+    public void ADiscardedPlaneStillSeparatesTwoFlatRuns()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Space())
+        {
+            recorder.FillRect(new(0, 0, 30, 30), Colors.Red);
+            recorder.Plane(Matrix4x4F64.Identity).Dispose();
+            recorder.ClearRect(new(0, 0, 16, 16));
+            recorder.FillRect(new(20, 20, 30, 30), Colors.Blue);
+        }
+        using var target = new GpuTarget(32, 32);
+        using var rented = RendererPool.Rent(out var renderer);
+        var picture = recorder.Finish();
+        Assert.IsTrue(picture.ToBitmap(32, 32).Pixels.SequenceEqual(PictureReplay.Copy(picture).ToBitmap(32, 32).Pixels));
+        Check(picture, new(32, 32), target, renderer, default, nameof(ADiscardedPlaneStillSeparatesTwoFlatRuns));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AFoldedClipCanMoveTheGridOfAPlane(bool inSpace)
+    {
+        var recorder = new PictureRecorder();
+        using (inSpace ? recorder.Space() : default)
+        using (recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 }))
+        {
+            recorder.FillRect(new(10, 10, 20, 20), Colors.Red);
+            using (recorder.Layer(default, new Matrix3x2F64(1, 1, -1, 1, 32, 28)))
+            using (recorder.Clip(new RectF64(0, 0, 4, 4)))
+            {
+                recorder.FillRect(new(0, 0, 4, 4), Colors.Blue);
+            }
+        }
+        var picture = recorder.Finish();
+        var copy = PictureReplay.Copy(picture);
+        Assert.IsTrue(PlaneBounds(picture).Contains(PlaneBounds(copy)));
+        Assert.AreNotEqual(PlaneBounds(picture), PlaneBounds(copy));
+        using var target = new GpuTarget(48, 48);
+        using var rented = RendererPool.Rent(out var renderer);
+        Check(picture, new(48, 48), target, renderer, default, nameof(AFoldedClipCanMoveTheGridOfAPlane));
+
+        static RectF64 PlaneBounds(Picture picture)
+            => picture.Content.GetPlaneLayer(picture.Content.Layers!.Planes!.Planes[0]).Bounds;
+    }
+
+    [TestMethod]
     public void GalleryPages()
     {
         var size = new Size32((int)Page.Width, (int)Page.Height);
@@ -282,20 +424,25 @@ public sealed class PictureReplayTests
 
     internal static void Check(Picture picture, Size32 size, GpuTarget? target, VulkanRenderer renderer, RenderOptions options, string name)
     {
-        var (copy, again, reduced, turned) = CheckRecordings(picture, options.Transform, name);
+        var (copy, again, reduced, turned, gridChanged) = CheckRecordings(picture, options.Transform, name);
+        var compareEdges = reduced && picture.Content.Layers?.Planes is null;
         var bounds = copy.GetBoundsInPixels(options.Transform).RoundOut();
         var checkOutside = turned && !bounds.Contains(new Rect32(Point32.Zero, size));
-        var original = picture.ToBitmap(size.Width, size.Height, options);
         var replay = copy.ToBitmap(size.Width, size.Height, options);
         var repeated = again.ToBitmap(size.Width, size.Height, options);
         Assert.IsTrue(replay.Pixels.SequenceEqual(repeated.Pixels), $"{name}, CPU on second replay");
-        if (reduced)
+        // A plane page fits its content bounds. A different box gives a different sampling grid for the same commands.
+        if (!gridChanged)
         {
-            CompareEdges(original.Pixels, replay.Pixels, name);
-        }
-        else
-        {
-            Assert.IsTrue(original.Pixels.SequenceEqual(replay.Pixels), $"{name}, CPU");
+            var original = picture.ToBitmap(size.Width, size.Height, options);
+            if (compareEdges)
+            {
+                CompareEdges(original.Pixels, replay.Pixels, name);
+            }
+            else
+            {
+                Assert.IsTrue(original.Pixels.SequenceEqual(replay.Pixels), $"{name}, CPU");
+            }
         }
         if (checkOutside)
         {
@@ -307,17 +454,20 @@ public sealed class PictureReplayTests
             return;
         }
 
-        var before = Render(picture);
         var after = Render(copy);
         var last = Render(again);
         Assert.IsTrue(MemoryMarshal.AsBytes(after.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(last.AsSpan())), $"{name}, Vulkan on second replay");
-        if (reduced)
+        if (!gridChanged)
         {
-            CompareEdges(Srgb(before), Srgb(after), name);
-        }
-        else
-        {
-            Assert.IsTrue(MemoryMarshal.AsBytes(before.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(after.AsSpan())), $"{name}, Vulkan");
+            var before = Render(picture);
+            if (compareEdges)
+            {
+                CompareEdges(Srgb(before), Srgb(after), name);
+            }
+            else
+            {
+                Assert.IsTrue(MemoryMarshal.AsBytes(before.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(after.AsSpan())), $"{name}, Vulkan");
+            }
         }
         if (checkOutside)
         {
@@ -386,7 +536,7 @@ public sealed class PictureReplayTests
         Assert.IsLessThanOrEqualTo(FeaturePairTests.MaxDifference, largest, name);
     }
 
-    private static (Picture Copy, Picture Again, bool Reduced, bool Turned) CheckRecordings(Picture original, Matrix3x2F64 transform, string name)
+    private static (Picture Copy, Picture Again, bool Reduced, bool Turned, bool GridChanged) CheckRecordings(Picture original, Matrix3x2F64 transform, string name)
     {
         var copy = PictureReplay.Copy(original);
         var again = PictureReplay.Copy(copy);
@@ -400,7 +550,12 @@ public sealed class PictureReplayTests
         var after = Counts(copy);
         Assert.IsTrue(after.Layers <= before.Layers && after.Clips <= before.Clips && after.Draws <= before.Draws, name);
         var reduced = after != before;
-        var changedBox = CheckCommands(original.Content, copy.Content, turned, name);
+        var gridChanged = false;
+        var changedBox = CheckCommands(original.Content, copy.Content, turned, name, ref gridChanged);
+        if (gridChanged)
+        {
+            CheckScopes(original, copy, name);
+        }
         var self = Damage(original, original, transform);
         var change = Damage(original, copy, transform);
         var copySelf = Damage(copy, copy, transform);
@@ -415,9 +570,55 @@ public sealed class PictureReplayTests
         Assert.AreEqual(copy.OuterBounds, again.OuterBounds, name);
         Assert.AreEqual(copy.ClipReach, again.ClipReach, name);
         Assert.AreEqual(copy.Effects, again.Effects, name);
-        Assert.IsFalse(CheckCommands(copy.Content, again.Content, false, name), name);
+        var changedAgain = false;
+        Assert.IsFalse(CheckCommands(copy.Content, again.Content, false, name, ref changedAgain), name);
         Assert.AreEqual(after, Counts(again), name);
-        return (copy, again, reduced, turned);
+        return (copy, again, reduced, turned, gridChanged);
+    }
+
+    // CheckCommands compares the draws. When a plane uses another grid, also check the public scopes,
+    // including the clip matrices, which are outside the commands.
+    private static void CheckScopes(Picture original, Picture copy, string name)
+    {
+        var a = original.Read();
+        var b = copy.Read();
+        while (a.MoveNext())
+        {
+            Assert.IsTrue(b.MoveNext(), name);
+            Assert.AreEqual(a.Kind, b.Kind, name);
+            switch (a.Kind)
+            {
+                case PictureItemKind.Mark or PictureItemKind.EndMark:
+                    Assert.AreEqual(a.MarkId, b.MarkId, name);
+                    continue;
+                case PictureItemKind.EndClip or PictureItemKind.EndLayer or PictureItemKind.EndPlane or PictureItemKind.EndSharpEdges or PictureItemKind.EndSpace:
+                    continue;
+                case PictureItemKind.ClipRect:
+                    Assert.AreEqual((a.IsClipOut, a.Rect), (b.IsClipOut, b.Rect), name);
+                    break;
+                case PictureItemKind.ClipRoundedRect:
+                    Assert.AreEqual((a.IsClipOut, a.RoundedRect), (b.IsClipOut, b.RoundedRect), name);
+                    break;
+                case PictureItemKind.ClipPath:
+                    Assert.AreEqual((a.IsClipOut, a.Path, a.FillRule), (b.IsClipOut, b.Path, b.FillRule), name);
+                    break;
+                case PictureItemKind.ClipUnion:
+                    Assert.AreEqual(a.ClipShapeCount, b.ClipShapeCount, name);
+                    for (var i = 0; i < a.ClipShapeCount; i++)
+                    {
+                        Assert.AreEqual(a.GetClipShape(i), b.GetClipShape(i), name);
+                    }
+                    break;
+                case PictureItemKind.Layer:
+                    Assert.AreEqual(a.LayerOptions, b.LayerOptions, name);
+                    break;
+                case PictureItemKind.Plane:
+                    Assert.AreEqual((a.PlaneTransform, a.PlaneOptions), (b.PlaneTransform, b.PlaneOptions), name);
+                    break;
+            }
+            Assert.AreEqual(a.Transform, b.Transform, name);
+        }
+        Assert.IsFalse(b.MoveNext(), name);
     }
 
     private static bool HasTurn(PictureContent content)
@@ -497,6 +698,9 @@ public sealed class PictureReplayTests
                 Assert.AreEqual(p.Transform, q.Transform, name);
                 Assert.AreEqual(p.Options, q.Options, name);
                 break;
+            case PictureCommandKind.Space:
+                Assert.AreEqual(first.GetSpace(a).ChildCount, second.GetSpace(b).ChildCount, name);
+                break;
             case PictureCommandKind.Picture or PictureCommandKind.Glyphs or PictureCommandKind.Path:
                 Assert.AreSame(first.Objects[a.Shape], second.Objects[b.Shape], name);
                 break;
@@ -537,7 +741,7 @@ public sealed class PictureReplayTests
         }
     }
 
-    private static bool CheckCommands(PictureContent first, PictureContent second, bool turned, string name)
+    private static bool CheckCommands(PictureContent first, PictureContent second, bool turned, string name, ref bool gridChanged)
     {
         Assert.AreEqual(first.ClipReach, ClipReach.Union(first.ClipReach, second.ClipReach), name);
         var changed = first.ClipReach != second.ClipReach;
@@ -572,6 +776,20 @@ public sealed class PictureReplayTests
             }
             ref readonly var other = ref second.Commands[index++];
             CheckOperands(first, command, second, other, name);
+            if (command.Kind == PictureCommandKind.Space)
+            {
+                var left = first.GetSpace(command);
+                var right = second.GetSpace(other);
+                var a = first.GetSpaceChildren(left);
+                var b = second.GetSpaceChildren(right);
+                for (var i = 0; i < a.Length; i++)
+                {
+                    Assert.AreEqual(a[i].IsExplicitPlane, b[i].IsExplicitPlane, name);
+                    changed |= a[i].Bounds != b[i].Bounds;
+                    gridChanged |= !a[i].IsExplicitPlane && a[i].Bounds != b[i].Bounds;
+                    changed |= CheckCommands(Child(first, left, a[i]), Child(second, right, b[i]), turned, name, ref gridChanged);
+                }
+            }
             if (command.Kind is PictureCommandKind.Layer or PictureCommandKind.Plane)
             {
                 var a = command.Kind == PictureCommandKind.Layer ? first.GetLayer(command) : first.GetPlaneLayer(first.GetPlane(command));
@@ -581,11 +799,22 @@ public sealed class PictureReplayTests
                     CheckBounds(a.Bounds, b.Bounds, name);
                 }
                 changed |= a.Bounds != b.Bounds;
-                changed |= CheckCommands(first.GetContent(a), second.GetContent(b), turned, name);
+                gridChanged |= command.Kind == PictureCommandKind.Plane && a.Bounds != b.Bounds;
+                changed |= CheckCommands(first.GetContent(a), second.GetContent(b), turned, name, ref gridChanged);
             }
         }
         Assert.AreEqual(second.Commands.Length, index, name);
         return changed;
+
+        static PictureContent Child(PictureContent content, PictureSpace space, PictureSpaceChild child)
+        {
+            if (!child.IsExplicitPlane)
+            {
+                return content.GetSpaceChildContent(space, child);
+            }
+            var layer = content.GetContent(content.GetSpaceLayer(space));
+            return layer with { Commands = layer.Commands.Slice(child.FirstCommand, 1) };
+        }
 
         static bool Hidden(PictureContent content, PictureCommand command)
             => command.Clip != 0 && !content.GetClip(command.Clip).Bounds.IntersectsWith(content.GetBoundsInPixels(command, Matrix3x2F64.Identity));

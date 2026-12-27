@@ -13,7 +13,9 @@ public ref partial struct PictureReader
     public readonly Matrix3x2F64 Transform => _kind switch
     {
         PictureItemKind.None or PictureItemKind.Mark or PictureItemKind.EndMark or PictureItemKind.EndClip
-            or PictureItemKind.EndLayer or PictureItemKind.EndSharpEdges or PictureItemKind.EndPlane => throw InvalidItem(),
+            or PictureItemKind.EndLayer or PictureItemKind.EndSharpEdges or PictureItemKind.EndPlane or PictureItemKind.EndSpace => throw InvalidItem(),
+        PictureItemKind.Layer when Command.Kind == PictureCommandKind.Plane => Matrix3x2F64.Identity,
+        PictureItemKind.Plane when _separator => Matrix3x2F64.Identity,
         _ => _content.GetTransform(IsClip ? Clip.Transform : Command.Transform),
     };
 
@@ -196,11 +198,13 @@ public ref partial struct PictureReader
 
     /// <summary>Gets the projection from the plane, applied before <see cref="Transform"/>.</summary>
     /// <exception cref="InvalidOperationException">The item does not start a plane.</exception>
-    public readonly Matrix4x4F64 PlaneTransform => _kind == PictureItemKind.Plane ? _content.GetPlane(Command).Transform : throw InvalidItem();
+    public readonly Matrix4x4F64 PlaneTransform => _kind != PictureItemKind.Plane ? throw InvalidItem()
+        : _separator ? Matrix4x4F64.Identity : _content.GetPlane(Command).Transform;
 
     /// <summary>Gets how to draw the plane.</summary>
     /// <exception cref="InvalidOperationException">The item does not start a plane.</exception>
-    public readonly PlaneOptions PlaneOptions => _kind == PictureItemKind.Plane ? _content.GetPlane(Command).Options : throw InvalidItem();
+    public readonly PlaneOptions PlaneOptions => _kind != PictureItemKind.Plane ? throw InvalidItem()
+        : _separator ? default : _content.GetPlane(Command).Options;
 
     /// <summary>Gets the options of the layer, including the original filters. Apply <see cref="ReadFilterChanges"/> to them.</summary>
     /// <exception cref="InvalidOperationException">The item does not start a layer.</exception>
@@ -209,7 +213,7 @@ public ref partial struct PictureReader
         get
         {
             var (filter, backdrop, area) = GetFilters();
-            var folded = Command.Kind == PictureCommandKind.Backdrop;
+            var folded = Command.Kind is PictureCommandKind.Backdrop or PictureCommandKind.Plane;
             var style = folded ? default : _content.GetLayer(Command).Style;
             return new()
             {
@@ -247,6 +251,10 @@ public ref partial struct PictureReader
         if (Command.Kind == PictureCommandKind.Backdrop)
         {
             return (default, _content.GetBackdrop(Command.Shape), GetArea(_content, Command));
+        }
+        if (Command.Kind == PictureCommandKind.Plane)
+        {
+            return default;
         }
         ref readonly var layer = ref _content.GetLayer(Command);
         return _content.TryGetBackdropOfLayer(layer, out var backdrop)
