@@ -57,7 +57,7 @@ internal sealed partial class ImageStore
 
         try
         {
-            var writer = _gainMapWriter ??= new(_device);
+            var writer = _gainMapWriter ??= new(_device, GainMapPipelines);
             var template = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
             var baseSize = gainMap.Base.Size;
             var mapSize = gainMap.GainMap.Size;
@@ -161,7 +161,7 @@ internal sealed partial class ImageStore
 
         try
         {
-            var writer = _gainMapWriter ??= new(_device);
+            var writer = _gainMapWriter ??= new(_device, GainMapPipelines);
             var template = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
             var baseSize = gainMap.Base.Size;
             var mapSize = gainMap.GainMap.Size;
@@ -270,9 +270,212 @@ internal sealed partial class ImageStore
         return true;
     }
 
-    private static GainMapPageSources GetOrCreateSources(ImagePage page, long frame)
+    private void UpdateRollOff(ImageCache cache, int index)
     {
-        var sources = page.GainMapSources ??= new(page.Levels);
+        var entry = cache[index];
+        if (entry.Page is not { } page || !entry.Source.TryGetTarget(out var source) || source is not Bitmap bitmap)
+        {
+            return;
+        }
+
+        var headroom = entry.GainMapWeight;
+        var headroomBits = BitConverter.DoubleToInt64Bits(headroom);
+        if (page.Texture is { } current && current.Revision == headroomBits)
+        {
+            page.DisposeFreeTextures(current);
+            return;
+        }
+        foreach (var existing in page.Textures)
+        {
+            if (existing.Revision == headroomBits)
+            {
+                page.Texture = existing;
+                page.DisposeFreeTextures(existing);
+                return;
+            }
+        }
+
+        var next = GetFreeTexture(page);
+        page.DisposeFreeTextures(next);
+        if (next is null && !TryCreateTexture(page, out next))
+        {
+            cache.Fail(page);
+            return;
+        }
+
+        var sources = GetOrCreateSources(page, cache.TopFrame, mapSlots: 0);
+        if (!TryEnsureWholeBaseTexture(sources, bitmap, page.Levels, out var baseTex))
+        {
+            cache.Fail(page);
+            return;
+        }
+
+        try
+        {
+            var writer = _gainMapWriter ??= new(_device, GainMapPipelines);
+            var rollOff = GainMapFormula.GetRollOffParameters(headroom, bitmap.PeakLuminance!.Value);
+            var flags = bitmap.IsOpaque ? 1u : 0u;
+            var batch = writer.BeginRollOff(next);
+            try
+            {
+                for (var level = 0; level < page.Levels; level++)
+                {
+                    var levelSize = GetMipSize(bitmap.Size, level);
+                    var job = new GpuRollOffJob
+                    {
+                        RollOff = rollOff,
+                        TargetOrigin = 0,
+                        AreaSize = GpuImage.Pack(levelSize.Width, levelSize.Height),
+                        BaseLocalOrigin = 0,
+                        Flags = flags,
+                    };
+                    batch.DispatchRollOff(job, level, baseTex, level, levelSize);
+                }
+                batch.Submit();
+            }
+            finally
+            {
+                batch.Dispose();
+            }
+        }
+        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+        {
+            cache.Fail(page);
+            return;
+        }
+
+        next.Revision = headroomBits;
+        page.Texture = next;
+    }
+
+    private void UpdateLargeRollOff(ImageCache cache, LargeImage image, Bitmap bitmap)
+    {
+        if (image.WholeIndex >= 0)
+        {
+            cache[image.WholeIndex].GainMapWeight = image.GainMapWeight;
+            UpdateRollOff(cache, image.WholeIndex);
+        }
+
+        var headroom = image.GainMapWeight;
+        var headroomBits = BitConverter.DoubleToInt64Bits(headroom);
+        for (var i = image.Pages.Count - 1; i >= 0; i--)
+        {
+            var page = image.Pages[i];
+            if (!cache.IsInFrame(page))
+            {
+                continue;
+            }
+            var window = page.Window!;
+            var texture = page.Texture;
+            if (texture is not null && texture.Revision == headroomBits && texture.WrittenArea.Contains(window.NeededArea))
+            {
+                page.DisposeFreeTextures(texture);
+                continue;
+            }
+            if (texture is null || texture.Revision != headroomBits)
+            {
+                texture = GetFreeTexture(page);
+                page.DisposeFreeTextures(texture);
+                if (texture is null && !TryCreateLargeTexture(cache, page, out texture))
+                {
+                    continue;
+                }
+            }
+
+            var old = texture.Revision == headroomBits ? texture.WrittenArea : default;
+            var area = window.GetAreaToWrite(old);
+            if (!TryWriteRollOffWindow(cache, page, bitmap, headroom, texture, window, area, old))
+            {
+                cache.Fail(page);
+                continue;
+            }
+            texture.Revision = headroomBits;
+            texture.WrittenArea = area;
+            page.Texture = texture;
+        }
+    }
+
+    private bool TryWriteRollOffWindow(ImageCache cache, ImagePage page, Bitmap bitmap, double headroom, ImageTexture target, ImageWindow window, Rect32 area, Rect32 old)
+    {
+        var sources = GetOrCreateSources(page, cache.TopFrame, mapSlots: 0);
+        if (!TryEnsureWindowBaseTexture(sources, bitmap, target, window, area, out var baseTex))
+        {
+            return false;
+        }
+
+        try
+        {
+            var writer = _gainMapWriter ??= new(_device, GainMapPipelines);
+            var rollOff = GainMapFormula.GetRollOffParameters(headroom, bitmap.PeakLuminance!.Value);
+            var flags = bitmap.IsOpaque ? 1u : 0u;
+            var batch = writer.BeginRollOff(target);
+            try
+            {
+                if (window.IsSmallCopy)
+                {
+                    for (var i = 0; i < target.Levels; i++)
+                    {
+                        var mipSize = GetMipSize(target.Size, i);
+                        var job = new GpuRollOffJob { RollOff = rollOff, AreaSize = GpuImage.Pack(mipSize.Width, mipSize.Height), Flags = flags };
+                        batch.DispatchRollOff(job, i, baseTex, i, mipSize);
+                    }
+                }
+                else if (window.IsCrop)
+                {
+                    var job = new GpuRollOffJob { RollOff = rollOff, AreaSize = GpuImage.Pack(target.Size.Width, target.Size.Height), Flags = flags };
+                    batch.DispatchRollOff(job, 0, baseTex, 0, target.Size);
+                }
+                else if (old.IsEmpty)
+                {
+                    DispatchRollOffStrip(window, baseTex, rollOff, flags, target.Levels, area, ref batch);
+                }
+                else if (area != old)
+                {
+                    DispatchRollOffStrip(window, baseTex, rollOff, flags, target.Levels, new(area.Left, area.Top, area.Right, old.Top), ref batch);
+                    DispatchRollOffStrip(window, baseTex, rollOff, flags, target.Levels, new(area.Left, old.Top, old.Left, old.Bottom), ref batch);
+                    DispatchRollOffStrip(window, baseTex, rollOff, flags, target.Levels, new(old.Right, old.Top, area.Right, old.Bottom), ref batch);
+                    DispatchRollOffStrip(window, baseTex, rollOff, flags, target.Levels, new(area.Left, old.Bottom, area.Right, area.Bottom), ref batch);
+                }
+                batch.Submit();
+                return true;
+            }
+            finally
+            {
+                batch.Dispose();
+            }
+        }
+        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+        {
+            return false;
+        }
+    }
+
+    private static void DispatchRollOffStrip(ImageWindow window, ImageTexture baseTex, Vector4 rollOff, uint flags, int levels, Rect32 strip, ref GainMapWriter.Batch batch)
+    {
+        if (strip.IsEmpty)
+        {
+            return;
+        }
+        for (var i = 0; i < levels; i++)
+        {
+            var imgLevel = window.Level + i;
+            var stripSize = ImageReducer.GetPixels(strip, imgLevel).Size;
+            var localOrigin = GpuImage.Pack((strip.Left - window.Area.Left) >> imgLevel, (strip.Top - window.Area.Top) >> imgLevel);
+            var job = new GpuRollOffJob
+            {
+                RollOff = rollOff,
+                TargetOrigin = localOrigin,
+                AreaSize = GpuImage.Pack(stripSize.Width, stripSize.Height),
+                BaseLocalOrigin = localOrigin,
+                Flags = flags,
+            };
+            batch.DispatchRollOff(job, i, baseTex, i, stripSize);
+        }
+    }
+
+    private static GainMapPageSources GetOrCreateSources(ImagePage page, long frame, int mapSlots = -1)
+    {
+        var sources = page.GainMapSources ??= new(mapSlots < 0 ? page.Levels : mapSlots);
         sources.LastWeightChangeFrame = frame;
         return sources;
     }

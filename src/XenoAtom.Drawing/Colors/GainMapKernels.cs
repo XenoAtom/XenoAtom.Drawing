@@ -670,6 +670,63 @@ internal static class GainMapKernels
            + c1 * Vector128.Shuffle(v, Vector128.Create(1, 1, 1, 1))
            + c2 * Vector128.Shuffle(v, Vector128.Create(2, 2, 2, 2));
 
+    /// <summary>Applies hue-preserving C1 rational highlight roll-off in linear Rec. 2020 to one level on the calling thread.</summary>
+    public static void ApplyRollOffLevel(in ImagePixels baseLevel, double headroom, double peakLuminance, Span<byte> destination)
+    {
+        var (bw, bh) = (baseLevel.Size.Width, baseLevel.Size.Height);
+        var p = GainMapFormula.GetRollOffParameters(headroom, peakLuminance);
+        using var baseRowBuffer = new PooledBuffer<Vector4>(bw);
+        ApplyRollOffRows(baseLevel, p, baseRowBuffer.Span[..bw], 0, bh, destination);
+    }
+
+    /// <summary>Applies hue-preserving C1 rational highlight roll-off in linear Rec. 2020 to a range of rows.</summary>
+    public static void ApplyRollOffRows(
+        in ImagePixels baseLevel,
+        Vector4 rollOffParams,
+        Span<Vector4> baseRow,
+        int yStart,
+        int yEnd,
+        Span<byte> destinationRows)
+    {
+        var bw = baseLevel.Size.Width;
+        var dstStride = bw * 8;
+        var isOpaque = baseLevel.Alpha == BitmapAlpha.Opaque;
+        var knee = rollOffParams.X;
+        var peak = rollOffParams.Y;
+        var d = rollOffParams.Z;
+        var oneMinusDoverL = rollOffParams.W;
+        var m = ColorSpaceMatrix.SrgbToRec2020;
+        var c0 = Vector128.Create((float)m.Column0.X, (float)m.Column0.Y, (float)m.Column0.Z, 0f);
+        var c1 = Vector128.Create((float)m.Column1.X, (float)m.Column1.Y, (float)m.Column1.Z, 0f);
+        var c2 = Vector128.Create((float)m.Column2.X, (float)m.Column2.Y, (float)m.Column2.Z, 0f);
+        var vMinHalf = Vector128.Create(-MaxHalf);
+        var vMaxHalf = Vector128.Create(MaxHalf);
+        ref var baseRowRef = ref MemoryMarshal.GetReference(baseRow);
+
+        for (var y = yStart; y < yEnd; y++)
+        {
+            ImageShrinker.ReadRow(baseLevel.GetRow(y), baseLevel.Format, baseLevel.Alpha, baseRow);
+            for (var x = 0; x < bw; x++)
+            {
+                ref var px = ref Unsafe.Add(ref baseRowRef, x);
+                var c = px.AsVector128();
+                var alpha = isOpaque ? 1f : Math.Clamp(c.GetElement(3), 0f, 1f);
+                var rec2020 = Transform3x3(c0, c1, c2, c);
+                var maxC = MathF.Max(rec2020.GetElement(0), MathF.Max(rec2020.GetElement(1), rec2020.GetElement(2)));
+                var straightMax = !isOpaque && alpha > 0f ? maxC / alpha : maxC;
+                if (straightMax > knee)
+                {
+                    var u = MathF.Min(straightMax, peak) - knee;
+                    var mapped = knee + (d * u) / (d + u * oneMinusDoverL);
+                    var scale = mapped / straightMax;
+                    c = Vector128.MinNative(Vector128.MaxNative(c * scale, vMinHalf), vMaxHalf);
+                }
+                px = c.WithElement(3, alpha).AsVector4();
+            }
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(baseRow), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight, destinationRows.Slice((y - yStart) * dstStride, dstStride));
+        }
+    }
+
     /// <summary>Scalar reference kernel for comparing against the SIMD implementation in unit tests.</summary>
     internal static void ApplyLevelScalar(
         in ImagePixels baseLevel,

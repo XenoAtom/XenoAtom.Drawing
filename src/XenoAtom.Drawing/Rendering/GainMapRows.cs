@@ -21,6 +21,9 @@ internal sealed unsafe class GainMapRows(int costPerHelper = SharedWork.DefaultC
     private float[] _fxs = [];
 
     private GainMapApplyContext _context;
+    private ImagePixels _rollOffBase;
+    private Vector4 _rollOffParams;
+    private bool _isRollOff;
     private byte* _destination;
     private int _destinationLength;
 
@@ -56,6 +59,7 @@ internal sealed unsafe class GainMapRows(int costPerHelper = SharedWork.DefaultC
         fixed (byte* dst = destination)
         {
             _context = context;
+            _isRollOff = false;
             _destination = dst;
             _destinationLength = destination.Length;
             try
@@ -71,16 +75,64 @@ internal sealed unsafe class GainMapRows(int costPerHelper = SharedWork.DefaultC
         }
     }
 
+    /// <summary>Applies HDR highlight roll-off to one level of an HDR bitmap, and returns when all rows are written.</summary>
+    public void ApplyRollOff(in ImagePixels baseLevel, double headroom, double peakLuminance, Span<byte> destination)
+    {
+        var (bw, bh) = (baseLevel.Size.Width, baseLevel.Size.Height);
+        var chunkCount = (bh + RowsPerChunk - 1) / RowsPerChunk;
+        var helperCount = GetHelperCount(chunkCount, (long)bw * bh * 4L / 10);
+        while (_workers.Length <= helperCount)
+        {
+            ObjectArray.Add(ref _workers, new());
+        }
+        foreach (var worker in _workers)
+        {
+            worker.Prepare(bw);
+        }
+
+        fixed (byte* dst = destination)
+        {
+            _rollOffBase = baseLevel;
+            _rollOffParams = GainMapFormula.GetRollOffParameters(headroom, peakLuminance);
+            _isRollOff = true;
+            _destination = dst;
+            _destinationLength = destination.Length;
+            try
+            {
+                DoAll(chunkCount, helperCount);
+            }
+            finally
+            {
+                _rollOffBase = default;
+                _isRollOff = false;
+                _destination = null;
+                _destinationLength = 0;
+            }
+        }
+    }
+
     protected override void Work(int chunk, int worker)
     {
-        var bw = _context.BaseLevel.Size.Width;
-        var bh = _context.BaseLevel.Size.Height;
+        var baseLevel = _isRollOff ? _rollOffBase : _context.BaseLevel;
+        var bw = baseLevel.Size.Width;
+        var bh = baseLevel.Size.Height;
         var yStart = chunk * RowsPerChunk;
         var yEnd = Math.Min(yStart + RowsPerChunk, bh);
         var dstStride = bw * 8;
         var offset = (nint)yStart * dstStride;
         var length = (yEnd - yStart) * dstStride;
         var dstRows = new Span<byte>(_destination + offset, Math.Min(length, (int)Math.Min(int.MaxValue, _destinationLength - offset)));
+        if (_isRollOff)
+        {
+            GainMapKernels.ApplyRollOffRows(
+                _rollOffBase,
+                _rollOffParams,
+                _workers[worker].BaseRow.AsSpan(0, bw),
+                yStart,
+                yEnd,
+                dstRows);
+            return;
+        }
         GainMapKernels.ApplyRows(
             _context,
             _x0s.AsSpan(0, bw),

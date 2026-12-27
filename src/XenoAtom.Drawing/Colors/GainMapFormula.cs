@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
@@ -67,21 +68,21 @@ internal readonly struct GainMapMapping
     }
 
     /// <summary>Creates a mapping for whole mip level <paramref name="baseLevel"/> of size <paramref name="baseLevelSize"/>.</summary>
-    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, int baseLevel, Size32 baseLevelSize, int? levelOffset = null)
-        => Create(baseSize, mapSize, baseLevel, levelOffset ?? GetLevelOffset(baseSize, mapSize), (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
+    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, int baseLevel, Size32 baseLevelSize, int levelOffset)
+        => Create(baseSize, mapSize, baseLevel, levelOffset, (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
 
     /// <summary>Creates a mapping for a window or crop strip at <paramref name="baseLevel"/> beginning at level-0 pixel <paramref name="stripOrigin"/>.</summary>
-    public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin, int? levelOffset = null)
+    public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin, int levelOffset)
     {
         var s = (double)(1L << baseLevel);
-        return Create(baseSize, mapSize, baseLevel, levelOffset ?? GetLevelOffset(baseSize, mapSize), s, s, stripOrigin.X / s, stripOrigin.Y / s);
+        return Create(baseSize, mapSize, baseLevel, levelOffset, s, s, stripOrigin.X / s, stripOrigin.Y / s);
     }
 
     /// <summary>Creates a mapping for mip <paramref name="mipIndex"/> of size <paramref name="mipSize"/> inside a small copy built at <paramref name="smallLevel"/>.</summary>
-    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, int mipIndex, Size32 smallCopySize, Size32 mipSize, int? levelOffset = null)
+    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, int mipIndex, Size32 smallCopySize, Size32 mipSize, int levelOffset)
     {
         var s = (double)(1L << smallLevel);
-        return Create(baseSize, mapSize, smallLevel + mipIndex, levelOffset ?? GetLevelOffset(baseSize, mapSize), s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
+        return Create(baseSize, mapSize, smallLevel + mipIndex, levelOffset, s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
     }
 
     /// <summary>
@@ -147,6 +148,38 @@ internal static class GainMapFormula
     /// </summary>
     public static double GetEffectiveRollOffHeadroom(double? outputHeadroom, double? maxHeadroom)
         => Math.Min(outputHeadroom ?? double.PositiveInfinity, maxHeadroom ?? double.PositiveInfinity);
+
+    /// <summary>
+    /// Determines whether PQ/HLG highlight roll-off is active for a content peak luminance and display/draw headroom,
+    /// returning the effective headroom in <paramref name="headroom"/>.
+    /// </summary>
+    public static bool TryGetRollOffHeadroom(double? outputHeadroom, double? maxHeadroom, double? peakLuminance, out double headroom)
+    {
+        if (peakLuminance is { } peak)
+        {
+            var h = GetEffectiveRollOffHeadroom(outputHeadroom, maxHeadroom);
+            if (double.IsFinite(h) && peak / ToneCurve.DefaultWhiteLevel > h)
+            {
+                headroom = h;
+                return true;
+            }
+        }
+        headroom = 0.0;
+        return false;
+    }
+
+    /// <summary>
+    /// Computes the four GPU/SIMD parameters <c>(Knee, Peak, D, 1 - D / L)</c> for the rational highlight roll-off curve.
+    /// Caller must ensure <paramref name="peakLuminance"/> / 203 &gt; <paramref name="headroom"/> &gt;= 1.
+    /// </summary>
+    public static Vector4 GetRollOffParameters(double headroom, double peakLuminance)
+    {
+        var peak = peakLuminance / ToneCurve.DefaultWhiteLevel;
+        var knee = Math.Min(1.0, 0.75 + 0.25 * (headroom - 1.0));
+        var l = peak - knee;
+        var d = headroom - knee;
+        return new((float)knee, (float)peak, (float)d, (float)(1.0 - d / l));
+    }
 
     /// <summary>
     /// Computes the signed gain map weight in [-1, 1] for a target display headroom, per ISO/IEC 21496-1 Clause 6.4.

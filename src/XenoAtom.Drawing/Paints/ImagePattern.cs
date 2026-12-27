@@ -89,6 +89,25 @@ public sealed class ImagePattern : PaintSource
         init => field = value is > ImageFilter.LinearMipmap and <= ImageFilter.Pixelated ? value : ImageFilter.LinearMipmap;
     }
 
+    /// <summary>
+    /// Gets the largest headroom allowed for this pattern (as CSS <c>dynamic-range-limit</c>), or <c>null</c> to use the headroom of <see cref="OutputColor.Headroom"/>.
+    /// This only lowers the effective headroom: for a <see cref="GainMapImage"/> it uses <c>min(Headroom ?? 1, MaxHeadroom ?? ∞)</c>, and for PQ/HLG roll-off it uses
+    /// <c>min(Headroom ?? ∞, MaxHeadroom ?? ∞)</c>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or less than 1.</exception>
+    public double? MaxHeadroom
+    {
+        get;
+        init
+        {
+            if (value is { } headroom && !(headroom >= 1 && double.IsFinite(headroom)))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The maximum headroom must be a finite number of at least 1.");
+            }
+            field = value;
+        }
+    }
+
     /// <inheritdoc />
     internal override bool IsVisible => Transform.IsFinite && !Part.IsEmpty;
 

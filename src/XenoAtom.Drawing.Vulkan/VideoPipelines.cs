@@ -14,16 +14,21 @@ internal sealed class VideoPipelines : IDisposable
 
     /// <summary>Creates the pipelines.</summary>
     /// <param name="device">The device.</param>
-    public VideoPipelines(GraphicsDevice device)
+    /// <param name="hasRollOff">Whether to create the lazy highlight roll-off pipelines instead of the standard ones.</param>
+    public VideoPipelines(GraphicsDevice device, bool hasRollOff = false)
     {
         try
         {
             var (planes, textures) = (CreateLayout(ResourceKind.StructuredBufferReadOnly), CreateLayout(ResourceKind.TextureReadOnly));
-            _pipelines =
-            [
-                CreatePipeline(CompiledShaders.Shaders.VideoPlanes8_comp, planes), CreatePipeline(CompiledShaders.Shaders.VideoPlanes16_comp, planes),
-                CreatePipeline(CompiledShaders.Shaders.VideoTextures8_comp, textures), CreatePipeline(CompiledShaders.Shaders.VideoTextures16_comp, textures),
-            ];
+            _pipelines = hasRollOff
+                ? [
+                    CreatePipeline(CompiledShaders.Shaders.VideoPlanes16RollOff_comp, planes),
+                    CreatePipeline(CompiledShaders.Shaders.VideoTextures16RollOff_comp, textures),
+                ]
+                : [
+                    CreatePipeline(CompiledShaders.Shaders.VideoPlanes8_comp, planes), CreatePipeline(CompiledShaders.Shaders.VideoPlanes16_comp, planes),
+                    CreatePipeline(CompiledShaders.Shaders.VideoTextures8_comp, textures), CreatePipeline(CompiledShaders.Shaders.VideoTextures16_comp, textures),
+                ];
         }
         catch
         {
@@ -50,7 +55,8 @@ internal sealed class VideoPipelines : IDisposable
     /// <summary>Gets the one for a frame.</summary>
     /// <param name="hasTextures">Whether its planes are textures, and not in memory.</param>
     /// <param name="isFloat">Whether the result has 16 bits for each number.</param>
-    public Pipeline Get(bool hasTextures, bool isFloat) => _pipelines[(hasTextures ? 2 : 0) + (isFloat ? 1 : 0)];
+    public Pipeline Get(bool hasTextures, bool isFloat)
+        => _pipelines.Length == 2 ? _pipelines[hasTextures ? 1 : 0] : _pipelines[(hasTextures ? 2 : 0) + (isFloat ? 1 : 0)];
 
     /// <inheritdoc />
     public void Dispose() => _objects.Dispose();

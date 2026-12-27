@@ -53,7 +53,7 @@ internal sealed partial class CellFrame
             AddImageShape(innerContent, part, transform, clip);
             return true;
         }
-        var (levels, size, _) = GetLevels(shown.Image!, skipGainMap: command.HasTint);
+        var (levels, size, _) = GetLevels(shown.Image!, skipGainMap: command.HasTint, maxHeadroom: content.GetMaxHeadroom(command));
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, size);
         if (levels.Reduction > 0)
         {
@@ -128,7 +128,7 @@ internal sealed partial class CellFrame
             return _paints.Add(source, transform);
         }
         var patternImage = ImagePaints.GetImage(pattern, transform);
-        var image = GetPlace(patternImage, out var index, isPattern: true);
+        var image = GetPlace(patternImage, out var index, isPattern: true, maxHeadroom: pattern.MaxHeadroom);
         return AddImagePaints([ImagePaints.Create(pattern, patternImage, transform, image, _paints.Target)], index);
     }
 
@@ -140,7 +140,7 @@ internal sealed partial class CellFrame
         {
             return -1;
         }
-        var image = GetPlace(content.GetImage(command), out var index, skipGainMap: tint >= 0);
+        var image = GetPlace(content.GetImage(command), out var index, skipGainMap: tint >= 0, maxHeadroom: content.GetMaxHeadroom(command));
         Span<GpuPaint> paints = stackalloc GpuPaint[command.Kind == PictureCommandKind.Image ? 1 : PaintTable.PaintsOfParts];
         if (paints.Length == 1)
         {
@@ -185,9 +185,9 @@ internal sealed partial class CellFrame
     }
 
     // Finds the pixels of an image, and puts it into the list of the frame.
-    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false, bool skipGainMap = false)
+    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false, bool skipGainMap = false, double? maxHeadroom = null)
     {
-        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source, skipGainMap);
+        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source, skipGainMap, maxHeadroom);
         index = _images.Count - 1;
         if (index < 0 || _images[index] != levels)
         {
@@ -199,21 +199,32 @@ internal sealed partial class CellFrame
     }
 
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
-    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source, bool skipGainMap = false) => source switch
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source, bool skipGainMap = false, double? maxHeadroom = null) => source switch
     {
-        Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
+        Bitmap bitmap => GetBitmapLevels(bitmap, skipGainMap, maxHeadroom),
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         SurfacePixels { Image: WritableBitmap bitmap } => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         PictureImage image => (_shared.Images.Get(image), image.PixelSize, image.Colors),
-        GainMapImage gainMap => skipGainMap ? (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors) : GetGainMapLevels(gainMap),
-        { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
+        GainMapImage gainMap => skipGainMap ? (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors) : GetGainMapLevels(gainMap, maxHeadroom),
+        { FallbackBitmap: { } bitmap } => GetBitmapLevels(bitmap, skipGainMap, maxHeadroom),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
 
-    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetGainMapLevels(GainMapImage gainMap)
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetBitmapLevels(Bitmap bitmap, bool skipGainMap, double? maxHeadroom)
     {
-        if (_options.Headroom is { } headroom)
+        if (!skipGainMap && bitmap.Format == BitmapFormat.RgbaF16Linear
+            && GainMapFormula.TryGetRollOffHeadroom(_options.Headroom, maxHeadroom, bitmap.PeakLuminance, out var headroom))
         {
+            return (_shared.Images.GetRollOff(bitmap, headroom), bitmap.Size, bitmap.Colors);
+        }
+        return (bitmap.Levels, bitmap.Size, bitmap.Colors);
+    }
+
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetGainMapLevels(GainMapImage gainMap, double? maxHeadroom)
+    {
+        if (_options.Headroom is not null || maxHeadroom is not null)
+        {
+            var headroom = GainMapFormula.GetEffectiveGainMapHeadroom(_options.Headroom, maxHeadroom);
             var weight = GainMapFormula.GetWeight(headroom, gainMap.Metadata.BaseHeadroom, gainMap.Metadata.AlternateHeadroom);
             if (weight != 0.0)
             {

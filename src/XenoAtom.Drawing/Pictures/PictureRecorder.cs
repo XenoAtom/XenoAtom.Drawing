@@ -502,10 +502,14 @@ public sealed partial class PictureRecorder : ITextTarget
             var values = tint.ToLinear();
             AddNumbers([values.X, values.Y, values.Z, Math.Min(values.W, 1)]);
         }
+        if (options.MaxHeadroom is { } maxHeadroom)
+        {
+            AddNumbers([maxHeadroom]);
+        }
         _depth = Math.Max(_depth, 1);
         _hasImages = true;
         _hasLiveImages |= image.IsLive;
-        _commands.Add(new(kind, options.Filter, options.TintColor is not null, options.ReadsBesideSource, shape, AddTransform(transform), _clip, AddObject(image), opacity));
+        _commands.Add(new(kind, options.Filter, options.TintColor is not null, options.ReadsBesideSource, shape, AddTransform(transform), _clip, AddObject(image), opacity, options.MaxHeadroom is not null));
     }
 
     void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);

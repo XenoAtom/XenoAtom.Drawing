@@ -41,8 +41,11 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     private VideoWriter? _videoWriter; // Most programs have no video
     private GainMapWriter? _gainMapWriter; // Most programs have no gain map
 
-    /// <summary>Gets the only item with the pipelines for videos. The first frame with a video creates it, or another thread before that.</summary>
-    internal PipelineSet<VideoPipelines> VideoPipelines { get; } = new(_ => new(device), 1);
+    /// <summary>Gets the pipelines for videos: slot 0 for standard videos, slot 1 lazily for HDR highlight roll-off.</summary>
+    internal PipelineSet<VideoPipelines> VideoPipelines { get; } = new(i => new(device, hasRollOff: i != 0), 2, isChain: false);
+
+    /// <summary>Gets the compute pipelines for gain maps (slot 0) and HDR bitmap highlight roll-off (slot 1).</summary>
+    internal PipelineSet<GainMapPipelines> GainMapPipelines { get; } = new(i => new(device, isRollOff: i != 0), 2, isChain: false);
 
     /// <summary>
     /// Gets or sets what is called with each new texture before an image is written. A test fills it with numbers that no draw may read.
@@ -118,6 +121,10 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             {
                 UpdateGainMap(cache, index);
             }
+            else if (cache[index] is { State: null, Large: null, Page: { IsRollOff: true } rollOffPage } && cache.IsFirstUpdate(rollOffPage))
+            {
+                UpdateRollOff(cache, index);
+            }
             else if (cache[index] is { State: null, Large: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
             {
                 Update(cache, index);
@@ -141,11 +148,13 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             {
                 continue;
             }
-            var next = FindTexture(page, frame, recording) ?? GetFreeTexture(page);
+            var rollOffHeadroom = cache[index].GainMapWeight;
+            var rollOffBits = BitConverter.DoubleToInt64Bits(rollOffHeadroom);
+            var next = FindTexture(page, frame, recording, rollOffBits) ?? GetFreeTexture(page);
             page.DisposeFreeTextures(next);
 
             // No usual video is larger than a texture, so there is no smaller copy for one.
-            if (cache.IsLargerThanTexture(page.Size) || (next is null && !TryCreateTexture(page, out next)) || !TryPrepareVideo(frame, next, page.NeededLevels, cache.FrameNumber))
+            if (cache.IsLargerThanTexture(page.Size) || (next is null && !TryCreateTexture(page, out next)) || !TryPrepareVideo(frame, next, page.NeededLevels, cache.FrameNumber, rollOffHeadroom))
             {
                 cache.Fail(page);
                 continue;
@@ -166,12 +175,17 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             {
                 continue;
             }
+            var rollOffHeadroom = cache[index].GainMapWeight;
+            var rollOffBits = BitConverter.DoubleToInt64Bits(rollOffHeadroom);
             var texture = page.Texture!;
-            var writtenLevels = texture.WriterFrame == cache.FrameNumber ? texture.WrittenLevels : 0;
+            var writtenLevels = texture.WriterFrame == cache.FrameNumber && texture.RollOffHeadroomBits == rollOffBits ? texture.WrittenLevels : 0;
             if (writtenLevels < page.NeededLevels)
             {
-                _videoWriter!.Record(commands, frame, texture, page.NeededLevels, writtenLevels);
-                (texture.Revision, texture.WrittenLevels, texture.Writer, texture.WriterFrame) = (0, page.NeededLevels, commands.CurrentRecording, cache.FrameNumber);
+                System.Numerics.Vector4? rollOff = rollOffHeadroom > 0
+                    ? GainMapFormula.GetRollOffParameters(rollOffHeadroom, frame.Video.Format.EffectivePeakLuminance!.Value)
+                    : null;
+                _videoWriter!.Record(commands, frame, texture, page.NeededLevels, writtenLevels, rollOff);
+                (texture.Revision, texture.WrittenLevels, texture.Writer, texture.WriterFrame, texture.RollOffHeadroomBits) = (0, page.NeededLevels, commands.CurrentRecording, cache.FrameNumber, rollOffBits);
             }
         }
     }
@@ -288,6 +302,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     public void Dispose()
     {
         _gainMapWriter?.Dispose();
+        GainMapPipelines.Dispose();
         _videoWriter?.Dispose();
         VideoPipelines.Dispose();
         _writer.Dispose();
@@ -304,11 +319,11 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
 
     // One that has the frame already, or null. With two histories, two windows of a renderer can show different frames of the same video in turns. If the
     // commands of the caller convert the frames, a recording needs one texture for all of them, because it writes each one before it reads it.
-    private static ImageTexture? FindTexture(ImagePage page, VideoFrame frame, RecordingToken recording)
+    private static ImageTexture? FindTexture(ImagePage page, VideoFrame frame, RecordingToken recording, long rollOffBits)
     {
         foreach (var texture in page.Textures)
         {
-            if (frame.HasTextures ? texture.Writer == recording : texture.Revision == frame.Revision)
+            if (texture.RollOffHeadroomBits == rollOffBits && (frame.HasTextures ? texture.Writer == recording : texture.Revision == frame.Revision))
             {
                 return texture;
             }
@@ -317,17 +332,21 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     }
 
     // Does all for a video that needs much memory, so that nothing of it can fail later.
-    private bool TryPrepareVideo(VideoFrame frame, ImageTexture texture, int levels, long frameNumber)
+    private bool TryPrepareVideo(VideoFrame frame, ImageTexture texture, int levels, long frameNumber, double rollOffHeadroom)
     {
         try
         {
-            _videoWriter ??= new(_device, _writer, VideoPipelines.GetExact(0));
+            _videoWriter ??= new(_device, _writer, VideoPipelines);
             _videoWriter.Prepare(frame.Video.Format, frameNumber);
-            var writtenLevels = texture.Revision == frame.Revision ? texture.WrittenLevels : 0;
+            var rollOffBits = BitConverter.DoubleToInt64Bits(rollOffHeadroom);
+            var writtenLevels = texture.Revision == frame.Revision && texture.RollOffHeadroomBits == rollOffBits ? texture.WrittenLevels : 0;
             if (!frame.HasTextures && writtenLevels < levels)
             {
-                _videoWriter.Write(frame, texture, levels, writtenLevels);
-                (texture.Revision, texture.WrittenLevels) = (frame.Revision, levels);
+                System.Numerics.Vector4? rollOff = rollOffHeadroom > 0
+                    ? GainMapFormula.GetRollOffParameters(rollOffHeadroom, frame.Video.Format.EffectivePeakLuminance!.Value)
+                    : null;
+                _videoWriter.Write(frame, texture, levels, writtenLevels, rollOff);
+                (texture.Revision, texture.WrittenLevels, texture.RollOffHeadroomBits) = (frame.Revision, levels, rollOffBits);
             }
             return true;
         }
@@ -491,6 +510,11 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     {
         if (!image.Source.TryGetTarget(out var source))
         {
+            return;
+        }
+        if (image.IsRollOff && source is Bitmap hdrBitmap)
+        {
+            UpdateLargeRollOff(cache, image, hdrBitmap);
             return;
         }
         if (source is Bitmap bitmap)

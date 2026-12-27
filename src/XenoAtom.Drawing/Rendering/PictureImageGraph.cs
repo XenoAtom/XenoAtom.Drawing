@@ -157,13 +157,16 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
             _nodes.UnsafeGetRefAt(_current).IsCyclic |= child == _current;
             _children.Add(child);
         }
-        else if (shown is { CanBeKept: false })
+        else if (shown is not null)
         {
-            _nodes.UnsafeGetRefAt(_current).HasTexture = true;
-        }
-        else if (shown is GainMapImage)
-        {
-            _nodes.UnsafeGetRefAt(_current).DependsOnHeadroom = true;
+            if (!shown.CanBeKept)
+            {
+                _nodes.UnsafeGetRefAt(_current).HasTexture = true;
+            }
+            if (shown.DependsOnHeadroom)
+            {
+                _nodes.UnsafeGetRefAt(_current).DependsOnHeadroom = true;
+            }
         }
     }
 

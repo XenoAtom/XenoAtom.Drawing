@@ -91,6 +91,7 @@ internal readonly struct PictureCommand
     // The kind in the lowest 5 bits, then the rule, the filter or the options of glyphs.
     private const uint FlagTint = 1 << 9;
     private const uint FlagReadsBesideSource = 1 << 10;
+    private const uint FlagMaxHeadroom = 1 << 11;
 
     private readonly uint _kind;
 
@@ -132,12 +133,12 @@ internal readonly struct PictureCommand
 
     /// <summary>
     /// Creates a command that draws an image: the index of this object, and the opacity, which is above 0. A filter that does not exist counts
-    /// as <see cref="ImageFilter.LinearMipmap"/>. If it has a tint, the four numbers of this color come after the ones of the shape.
+    /// as <see cref="ImageFilter.LinearMipmap"/>. If it has a tint, the four numbers of this color come after the ones of the shape, followed by an optional maximum headroom.
     /// </summary>
-    public PictureCommand(PictureCommandKind kind, ImageFilter filter, bool hasTint, bool readsBesideSource, int shape, int transform, int clip, int image, float opacity)
+    public PictureCommand(PictureCommandKind kind, ImageFilter filter, bool hasTint, bool readsBesideSource, int shape, int transform, int clip, int image, float opacity, bool hasMaxHeadroom = false)
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
         => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Pixelated ? filter : ImageFilter.LinearMipmap) << 5
-            | (hasTint ? FlagTint : 0) | (readsBesideSource ? FlagReadsBesideSource : 0);
+            | (hasTint ? FlagTint : 0) | (readsBesideSource ? FlagReadsBesideSource : 0) | (hasMaxHeadroom ? FlagMaxHeadroom : 0);
 
     /// <summary>Creates a command that draws a layer: its index, its opacity, its matrix, and the clip around it.</summary>
     public PictureCommand(int layer, float opacity, int transform, int clip)
@@ -183,6 +184,9 @@ internal readonly struct PictureCommand
 
     /// <summary>Whether the filter of an image can read the pixels around its source.</summary>
     public bool ReadsBesideSource => (_kind & FlagReadsBesideSource) != 0;
+
+    /// <summary>Whether the image draw specifies a maximum headroom.</summary>
+    public bool HasMaxHeadroom => (_kind & FlagMaxHeadroom) != 0;
 
     /// <summary>How glyphs are drawn.</summary>
     public GlyphOptions GlyphOptions => new() { IsGray = (_kind & IsGray) != 0, IsExact = (_kind & IsExact) != 0 };
@@ -414,8 +418,9 @@ internal readonly ref struct PictureContent
     /// <summary>Gets which pixels of an image go where. For one that is split, this is the outside.</summary>
     public (RectF64 Source, RectF64 Destination) GetImageRects(int shape) => (GetRect(shape + 4), GetRect(shape));
 
-    /// <summary>Gets the numbers of an image: its shape, and its tint if it has one.</summary>
-    public ReadOnlySpan<double> GetNumbersOfImage(in PictureCommand command) => Numbers.Slice(command.Shape, GetCountOfImage(command) + (command.HasTint ? 4 : 0));
+    /// <summary>Gets the numbers of an image: its shape, its tint if it has one, and its maximum headroom if it has one.</summary>
+    public ReadOnlySpan<double> GetNumbersOfImage(in PictureCommand command)
+        => Numbers.Slice(command.Shape, GetCountOfImage(command) + (command.HasTint ? 4 : 0) + (command.HasMaxHeadroom ? 1 : 0));
 
     /// <summary>Gets the color that all pixels of an image get, in linear light. The command has one.</summary>
     public Color GetTint(in PictureCommand command)
@@ -423,6 +428,10 @@ internal readonly ref struct PictureContent
         var numbers = Numbers.Slice(command.Shape + GetCountOfImage(command), 4);
         return Color.FromLinear((float)numbers[0], (float)numbers[1], (float)numbers[2], (float)numbers[3]);
     }
+
+    /// <summary>Gets the maximum headroom of an image command, or <c>null</c> when unset.</summary>
+    public double? GetMaxHeadroom(in PictureCommand command)
+        => command.HasMaxHeadroom ? Numbers[command.Shape + GetCountOfImage(command) + (command.HasTint ? 4 : 0)] : null;
 
     private static int GetCountOfImage(in PictureCommand command) => command.Kind == PictureCommandKind.Image ? 8 : 13;
 

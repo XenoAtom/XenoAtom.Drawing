@@ -90,6 +90,8 @@ public sealed class GainMapImage : ImageSource
 
     internal override bool IsLive => true;
 
+    internal override bool DependsOnHeadroom => true;
+
     internal override ImageColors Colors => Base.Colors;
 
     private GainMapRawPyramid? _rawMapLevels;

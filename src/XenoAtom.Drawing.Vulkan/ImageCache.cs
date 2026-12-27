@@ -54,6 +54,9 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets whether it has an applied gain map image.</summary>
     public bool IsGainMap { get; init; }
 
+    /// <summary>Gets whether it has an HDR bitmap with active highlight roll-off.</summary>
+    public bool IsRollOff { get; init; }
+
     /// <summary>Source textures (base and per-level raw maps) owned by this applied gain map page, or null.</summary>
     public GainMapPageSources? GainMapSources;
 
@@ -520,6 +523,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             {
                 Window = window,
                 IsGainMap = image.IsGainMap,
+                IsRollOff = image.IsRollOff,
                 LiveArea = 1, // It stays until its image leaves
             };
             _pages.Add(page);
@@ -545,6 +549,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             {
                 Window = new(image, image.SmallLevel, area, isSmallCopy: true),
                 IsGainMap = image.IsGainMap,
+                IsRollOff = image.IsRollOff,
             };
             _pages.Add(page);
             image.Pages.Add(page);
@@ -568,14 +573,14 @@ internal sealed partial class ImageCache : IPictureImagePixels
             return GetSmallCopy(image);
         }
         var source = GetSource(image);
-        var isLive = source is WritableBitmap or GainMapImage;
+        var isLive = source is WritableBitmap or GainMapImage || image.IsRollOff;
         var key = image.Key | WholeImageKey;
         if (!_indices.TryGetValue(key, out var index))
         {
             CachedImage entry;
-            if (image.IsGainMap)
+            if (image.IsGainMap || image.IsRollOff)
             {
-                var page = CreateGainMapPage(image.Size);
+                var page = CreateAppliedPage(image.Size, isGainMap: image.IsGainMap, isRollOff: image.IsRollOff);
                 entry = new()
                 {
                     Source = new(source),
@@ -600,7 +605,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 _newImages.Add(index);
             }
         }
-        else if (image.IsGainMap && this[index].GainMapWeight != image.GainMapWeight)
+        else if ((image.IsGainMap || image.IsRollOff) && this[index].GainMapWeight != image.GainMapWeight)
         {
             this[index].GainMapWeight = image.GainMapWeight;
             TouchGainMapSources(this[index].Page);

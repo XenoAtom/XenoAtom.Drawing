@@ -1,0 +1,5 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define TARGET_FORMAT rgba16f
+#define HAS_ROLL_OFF
+#include "Video.glsl"

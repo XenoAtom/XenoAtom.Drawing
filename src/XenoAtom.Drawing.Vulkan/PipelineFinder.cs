@@ -38,6 +38,15 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets whether there is a video.</summary>
     public bool HasVideos { get; private set; }
 
+    /// <summary>Gets whether there is an HDR video that can use highlight roll-off.</summary>
+    public bool HasHdrVideos { get; private set; }
+
+    /// <summary>Gets whether there is a <see cref="GainMapImage"/>.</summary>
+    public bool HasGainMaps { get; private set; }
+
+    /// <summary>Gets whether there is an HDR <see cref="Bitmap"/> with <see cref="Bitmap.PeakLuminance"/>.</summary>
+    public bool HasRollOffBitmaps { get; private set; }
+
     /// <summary>Reads a picture that is drawn into the target of a frame.</summary>
     /// <param name="picture">The picture.</param>
     /// <param name="mixing">How the frame mixes colors.</param>
@@ -143,6 +152,9 @@ internal sealed class PipelineFinder(FrameSlots slots)
     private void AddImage(ImageSource? source)
     {
         HasVideos |= source is VideoFrame;
+        HasHdrVideos |= source is VideoFrame { Video.Format.EffectivePeakLuminance: not null };
+        HasGainMaps |= source is GainMapImage;
+        HasRollOffBitmaps |= source is Bitmap { PeakLuminance: not null };
         if (source is PictureImage image)
         {
             // Without a space of its own, it has the one of the frame, also in another image.

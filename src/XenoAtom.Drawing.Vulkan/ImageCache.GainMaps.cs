@@ -73,7 +73,7 @@ internal sealed partial class ImageCache
         }
         else
         {
-            var page = CreateGainMapPage(source.Size);
+            var page = CreateAppliedPage(source.Size, isGainMap: true, isRollOff: false);
             created = AddImage(new()
             {
                 Source = new(source),
@@ -95,8 +95,138 @@ internal sealed partial class ImageCache
         return created;
     }
 
-    /// <summary>Checks whether a gain map entry at <paramref name="weight"/> was prepared in this frame (for OOM retry).</summary>
-    public bool IsGainMapPrepared(GainMapImage source, double weight, bool isWhole)
+    /// <summary>Gets or creates a per-level highlight roll-off entry for an HDR <see cref="Bitmap"/> at <paramref name="headroom"/>.</summary>
+    public int GetRollOffBitmap(Bitmap source, double headroom)
+    {
+        if (!_gainMaps.TryGetValue(source.Id, out var list))
+        {
+            list = [];
+            _gainMaps.Add(source.Id, list);
+        }
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var index = list[i];
+            ref var entry = ref this[index];
+            if (entry.Page is not null && GetGainMapWeight(entry) == headroom)
+            {
+                UseGainMap(index);
+                return index;
+            }
+        }
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var index = list[i];
+            ref var entry = ref this[index];
+            if (entry.Page is not null && entry.LastFrame < _firstFrame)
+            {
+                SetGainMapWeight(ref entry, headroom);
+                UseGainMap(index);
+                return index;
+            }
+        }
+
+        var key = GainMapKeyStart | ++_gainMapKeyCount;
+        int created;
+        if (ImageLevels.GetSmallLevel(source.Size, isFloat: true, isLive: false, _maxTextureSize, _maxBytes) is > 0 and var smallLevel)
+        {
+            var large = new LargeImage(source, source.Colors, isFloat: true, smallLevel, key, isRollOff: true) { GainMapWeight = headroom };
+            created = AddImage(new()
+            {
+                Source = new(source),
+                Id = key,
+                GainMapSourceId = source.Id,
+                Page = _pageOfLargeImages,
+                Size = source.Size,
+                Colors = source.Colors,
+                Large = large,
+            });
+        }
+        else
+        {
+            var page = CreateAppliedPage(source.Size, isGainMap: false, isRollOff: true);
+            created = AddImage(new()
+            {
+                Source = new(source),
+                Id = key,
+                GainMapSourceId = source.Id,
+                Page = page,
+                Size = source.Size,
+                Levels = page.Levels,
+                HasLevels = true,
+                Colors = source.Colors,
+                Area = (long)source.Size.Width * source.Size.Height,
+                GainMapWeight = headroom,
+            });
+        }
+
+        _indices.Add(key, created);
+        list.Add(created);
+        UseGainMap(created);
+        return created;
+    }
+
+    /// <summary>Gets or creates a rolled-off video entry for <paramref name="source"/> at effective <paramref name="headroom"/>.</summary>
+    public int GetVideoRollOff(VideoImage source, double headroom)
+    {
+        if (!_gainMaps.TryGetValue(source.Id, out var list))
+        {
+            list = [];
+            _gainMaps.Add(source.Id, list);
+        }
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var index = list[i];
+            ref var entry = ref this[index];
+            if (entry.Page is not null && entry.GainMapWeight == headroom)
+            {
+                Use(index, isLive: true);
+                entry.Page.BeginLevels(_firstFrame);
+                return index;
+            }
+        }
+
+        for (var i = 0; i < list.Count; i++)
+        {
+            var index = list[i];
+            ref var entry = ref this[index];
+            if (entry.Page is not null && entry.LastFrame < _firstFrame)
+            {
+                entry.GainMapWeight = headroom;
+                Use(index, isLive: true);
+                entry.Page.BeginLevels(_firstFrame);
+                return index;
+            }
+        }
+
+        var key = GainMapKeyStart | ++_gainMapKeyCount;
+        var levels = ImageLevels.GetCount(source.Size, isShared: false);
+        var page = new ImagePage(_pageCount++, source.Size, levels, isFloat: true, isShared: false) { IsVideo = true };
+        _pages.Add(page);
+        var created = AddImage(new()
+        {
+            Source = new(source),
+            Id = key,
+            GainMapSourceId = source.Id,
+            Page = page,
+            Size = source.Size,
+            Levels = levels,
+            HasLevels = true,
+            Colors = ImageColors.Extended,
+            Area = (long)source.Size.Width * source.Size.Height,
+            GainMapWeight = headroom,
+        });
+        _indices.Add(key, created);
+        list.Add(created);
+        Use(created, isLive: true);
+        page.BeginLevels(_firstFrame);
+        return created;
+    }
+
+    /// <summary>Checks whether an applied gain-map, rolled-off bitmap, or rolled-off video entry at <paramref name="keyValue"/> was prepared in this frame (for OOM retry).</summary>
+    public bool IsGainMapPrepared(ImageSource source, double keyValue, bool isWhole)
     {
         if (!_gainMaps.TryGetValue(source.Id, out var list))
         {
@@ -106,9 +236,9 @@ internal sealed partial class ImageCache
         {
             var index = list[i];
             ref readonly var entry = ref this[index];
-            if (entry.LastFrame == _frame && entry.Page is not null && GetGainMapWeight(entry) == weight)
+            if (entry.LastFrame == _frame && entry.Page is not null && GetGainMapWeight(entry) == keyValue)
             {
-                if (!isWhole || entry.Large is not { } large || IsLargerThanTexture(large.Size, isGainMap: true))
+                if (!isWhole || entry.Large is not { } large || IsLargerThanTexture(large.Size, isGainMap: large.IsGainMap))
                 {
                     return true;
                 }
@@ -119,10 +249,10 @@ internal sealed partial class ImageCache
     }
 
     // Creates a dedicated applied page with all mip levels from the start so it never enters AddLevels.
-    private ImagePage CreateGainMapPage(Size32 size)
+    private ImagePage CreateAppliedPage(Size32 size, bool isGainMap, bool isRollOff)
     {
         var levels = ImageLevels.GetCount(size, ImageLevels.IsShared(size, isLive: false));
-        var page = new ImagePage(_pageCount++, size, levels, isFloat: true, isShared: false) { IsGainMap = true };
+        var page = new ImagePage(_pageCount++, size, levels, isFloat: true, isShared: false) { IsGainMap = isGainMap, IsRollOff = isRollOff };
         _pages.Add(page);
         return page;
     }

@@ -19,13 +19,14 @@ internal sealed class ImagePyramid
     private readonly ImagePixels[] _levels;
     private readonly ImagePixels[]? _floatBaseLevels;
     private readonly GainMapImage? _gainMap;
+    private readonly Bitmap? _rollOffBitmap;
     private readonly int _smallLevel;
 
     // A zoom can ask for the levels in any order. Publish a bit only after all the pixels are there.
     private volatile uint _ready = 1;
     private uint _floatBaseReady;
 
-    // For a gain map image, the signed weight for which _ready levels were computed.
+    // For a gain map image, the signed weight; for an HDR bitmap roll-off pyramid, the effective headroom.
     private double _gainMapWeight;
 
     /// <summary>Creates a pyramid that only has the image itself.</summary>
@@ -83,6 +84,22 @@ internal sealed class ImagePyramid
         }
     }
 
+    /// <summary>Creates a lazy per-level highlight roll-off pyramid for an HDR <see cref="Bitmap"/> with <see cref="Bitmap.PeakLuminance"/>.</summary>
+    public ImagePyramid(Bitmap hdrBitmap, double headroom)
+    {
+        var baseLevels = hdrBitmap.Levels;
+        _rollOffBitmap = hdrBitmap;
+        _gainMapWeight = headroom;
+        _ready = 0;
+
+        Reduction = baseLevels.Reduction;
+        _smallLevel = baseLevels._smallLevel;
+        Size = baseLevels.Size;
+        ImageSize = baseLevels.ImageSize;
+        LevelCount = baseLevels.LevelCount;
+        _levels = new ImagePixels[Reduction + LevelCount];
+    }
+
     /// <summary>Gets how many levels are too large for a paint.</summary>
     public int Reduction { get; }
 
@@ -136,6 +153,22 @@ internal sealed class ImagePyramid
                     if (!Ready(i))
                     {
                         PrepareGainMapLevel(i, reducer, gainMaps);
+                    }
+                }
+                return;
+            }
+            if (_rollOffBitmap is not null)
+            {
+                if (withNext && !Ready(level) && !Ready(last))
+                {
+                    PrepareRollOffPair(level, reducer, gainMaps);
+                    return;
+                }
+                for (var i = level; i <= last; i++)
+                {
+                    if (!Ready(i))
+                    {
+                        PrepareRollOffLevel(i, reducer, gainMaps);
                     }
                 }
                 return;
@@ -249,6 +282,44 @@ internal sealed class ImagePyramid
             GainMapKernels.ApplyLevel(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
         }
         var alpha = gainMap.Base.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
+        _levels[actual] = new(bytes, baseLevel.Size, BitmapFormat.RgbaF16Linear, alpha);
+        _ready |= 1u << actual;
+    }
+
+    private void PrepareRollOffPair(int first, ImageReducer reducer, GainMapRows? gainMaps)
+    {
+        var baseLevels = _rollOffBitmap!.Levels;
+        if (first > 0)
+        {
+            baseLevels.Prepare(first - baseLevels.Reduction, withNext: true, reducer);
+        }
+        PrepareRollOffLevel(first, reducer, gainMaps);
+        PrepareRollOffLevel(first + 1, reducer, gainMaps);
+    }
+
+    // Halves in linear light first (via the bitmap's own Levels), then applies highlight roll-off per level.
+    private void PrepareRollOffLevel(int actual, ImageReducer reducer, GainMapRows? gainMaps)
+    {
+        var bitmap = _rollOffBitmap!;
+        var baseLevels = bitmap.Levels;
+        if (actual > 0)
+        {
+            baseLevels.Prepare(actual - baseLevels.Reduction, withNext: false, reducer);
+        }
+        ref readonly var baseLevel = ref baseLevels._levels[actual];
+        var length = checked(baseLevel.Size.Width * baseLevel.Size.Height * 8);
+        var existing = _levels[actual].Bytes;
+        var bytes = existing is not null && existing.Length >= length ? existing : GC.AllocateUninitializedArray<byte>(length);
+        var peakLuminance = bitmap.PeakLuminance!.Value;
+        if (gainMaps is not null)
+        {
+            gainMaps.ApplyRollOff(baseLevel, _gainMapWeight, peakLuminance, bytes);
+        }
+        else
+        {
+            GainMapKernels.ApplyRollOffLevel(baseLevel, _gainMapWeight, peakLuminance, bytes);
+        }
+        var alpha = bitmap.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
         _levels[actual] = new(bytes, baseLevel.Size, BitmapFormat.RgbaF16Linear, alpha);
         _ready |= 1u << actual;
     }

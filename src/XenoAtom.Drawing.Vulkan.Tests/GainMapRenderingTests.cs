@@ -380,7 +380,8 @@ public sealed class GainMapRenderingTests
                 cmd.Begin();
                 renderer.Render(cmd, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.15 } });
                 cmd.End();
-                GpuTarget.Device.Submit(cmd).Wait();
+                GpuTarget.Device.Submit(cmd);
+                GpuTarget.Device.WaitForIdle();
                 cmd.Reset();
             }
         }
@@ -936,13 +937,13 @@ public sealed class GainMapRenderingTests
         {
             var cpuRenderer = new BitmapRenderer { MaxThreads = 1 };
             var cpuTarget = new WritableBitmap(new(1200, 1200), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
-            var scrollSteps = new (string Side, Rect32 Source, Point32 CheckPixel)[]
+            var scrollSteps = new (string Side, Rect32 Source, Rect32 CheckStrip)[]
             {
-                ("center", new(1200, 1200, 6000, 6000), new(600, 600)),
-                ("top", new(1200, 0, 6000, 4800), new(600, 16)),
-                ("left", new(0, 1200, 4800, 6000), new(16, 600)),
-                ("right", new(2400, 1200, 7200, 6000), new(1184, 600)),
-                ("bottom", new(1200, 2400, 6000, 7200), new(600, 1184)),
+                ("center", new(1200, 1200, 6000, 6000), new(0, 600, 1200, 601)),
+                ("top", new(1200, 0, 6000, 4800), new(0, 16, 1200, 17)),
+                ("left", new(0, 1200, 4800, 6000), new(16, 0, 17, 1200)),
+                ("right", new(2400, 1200, 7200, 6000), new(1184, 0, 1185, 1200)),
+                ("bottom", new(1200, 2400, 6000, 7200), new(0, 1184, 1200, 1185)),
             };
             ImagePage? sharedWindowPage = null;
             Rect32 prevWritten = default;
@@ -950,7 +951,7 @@ public sealed class GainMapRenderingTests
             var grewLeft = false;
             var grewRight = false;
             var grewBottom = false;
-            foreach (var (side, src, checkPx) in scrollSteps)
+            foreach (var (side, src, checkStrip) in scrollSteps)
             {
                 var rec = new PictureRecorder();
                 rec.DrawImage(scrollGm, new(0, 0, 1200, 1200), new ImageOptions { Source = src, Filter = ImageFilter.LinearMipmap });
@@ -976,12 +977,19 @@ public sealed class GainMapRenderingTests
                 }
                 prevWritten = written;
 
-                cpuRenderer.Render(cpuTarget, pic, options);
+                // Render only the checked row/column on CPU so the test compares all 1,200 pixels across the strip (including both ends) quickly even without SIMD.
+                cpuRenderer.Render(cpuTarget, pic, options with { Area = PixelArea.Empty.Union(checkStrip) });
                 var cpuBmp = cpuTarget.ToBitmap();
                 var gpuBmp = new Bitmap(new(1200, 1200), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
-                var cpuVal = OutputColorReference.ReadRaw(cpuBmp, checkPx.X, checkPx.Y);
-                var gpuVal = OutputColorReference.ReadRaw(gpuBmp, checkPx.X, checkPx.Y);
-                AssertHalfClose(cpuVal.R, gpuVal.R, $"1/3 map scroll {side} strip at {checkPx}");
+                for (var y = checkStrip.Top; y < checkStrip.Bottom; y++)
+                {
+                    for (var x = checkStrip.Left; x < checkStrip.Right; x++)
+                    {
+                        var cpuVal = OutputColorReference.ReadRaw(cpuBmp, x, y);
+                        var gpuVal = OutputColorReference.ReadRaw(gpuBmp, x, y);
+                        AssertHalfClose(cpuVal.R, gpuVal.R, $"1/3 map scroll {side} strip at ({x},{y})");
+                    }
+                }
             }
             Assert.IsTrue(grewTop && grewLeft && grewRight && grewBottom,
                 $"Expected WrittenArea to grow on all four sides: top={grewTop} left={grewLeft} right={grewRight} bottom={grewBottom}.");
@@ -1343,7 +1351,8 @@ public sealed class GainMapRenderingTests
             {
                 var cpu = OutputColorReference.ReadRaw(cpuBmp, x, th / 2);
                 var gpu = OutputColorReference.ReadRaw(gpuBmp, x, th / 2);
-                AssertHalfClose(cpu.R, gpu.R, $"2049x1024 whole striped map ({x},{th / 2})", extraTol: 0.05);
+                // Derived bound: both renderers read the same levels 3 and 4; GPU 8-bit texture-unit place (<= 3.0 / 256) + 8-bit level fraction (<= 2.0 / 256) <= 0.0195.
+                AssertHalfClose(cpu.R, gpu.R, $"2049x1024 whole striped map ({x},{th / 2})", extraTol: 0.02);
             }
         }
 
@@ -1685,6 +1694,311 @@ public sealed class GainMapRenderingTests
                 AssertHalfClose(cpu.R, gpu.R, $"{mode} ({x},{y}) R");
                 AssertHalfClose(cpu.G, gpu.G, $"{mode} ({x},{y}) G");
                 AssertHalfClose(cpu.B, gpu.B, $"{mode} ({x},{y}) B");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_MaxHeadroom_OnlyLowers_AndCreatesTwoPagesInOneFrame()
+    {
+        var baseBmp = new Bitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 8 * 8 * 4).ToArray());
+        var mapBmp = new Bitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, 8, 8), new ImageOptions { MaxHeadroom = 1.5, Filter = ImageFilter.Nearest });
+        rec.FillRect(new(8, 0, 16, 8), new ImagePattern(gm) { MaxHeadroom = 3.0, Filter = ImageFilter.Nearest });
+        rec.DrawImage(gm, new(16, 0, 24, 8), new ImageOptions { MaxHeadroom = 6.0, Filter = ImageFilter.Nearest });
+        var pic = rec.Finish();
+
+        using var target = new GpuTarget(24, 8, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var opts = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+        var gpuPixels = target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, pic, opts));
+        var bmp = new Bitmap(new(24, 8), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
+
+        AssertHalfClose(1.5, OutputColorReference.ReadRaw(bmp, 4, 4).R, "Vulkan DrawImage MaxHeadroom=1.5");
+        AssertHalfClose(3.0, OutputColorReference.ReadRaw(bmp, 12, 4).R, "Vulkan ImagePattern MaxHeadroom=3.0");
+        AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, 20, 4).R, "Vulkan DrawImage MaxHeadroom=6.0 at H=4");
+        Assert.AreEqual(3, renderer.ImageCache.Pages.Count(static p => p.IsGainMap), "Three distinct effective weights in one frame must get three applied pages.");
+    }
+
+    [TestMethod]
+    public void Vulkan_HdrBitmapRollOff_MatchesCpuAndReference_PerLevel_TwoCaps_AndZeroAlloc()
+    {
+        const double peakNits = 4000.0;
+        var bytes = new byte[8 * 4 * 8];
+        void SetPx(int x, int y, float r, float g, float b, float a)
+        {
+            var halves = MemoryMarshal.Cast<byte, Half>(bytes);
+            var i = (y * 8 + x) * 4;
+            halves[i] = (Half)r;
+            halves[i + 1] = (Half)g;
+            halves[i + 2] = (Half)b;
+            halves[i + 3] = (Half)a;
+        }
+        for (var y = 0; y < 4; y++)
+        {
+            for (var x = 0; x < 4; x++)
+            {
+                var v = (x & 1) == 0 ? 10f : 0f;
+                SetPx(x, y, v, v, v, 1f);
+            }
+            for (var x = 4; x < 8; x++)
+            {
+                var v = y < 2 ? 1f : 19.7f;
+                SetPx(x, y, v, v, v, 1f);
+            }
+        }
+        var hdrBmp = Bitmap.FromArray(bytes, new(8, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, peakLuminance: peakNits);
+
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+
+        // 1. Level 0 at H = 1.0 and H = null (no roll-off, no RollOff pipeline created before needed).
+        using (var target = new GpuTarget(8, 4, format: PixelFormat.R16_G16_B16_A16_Float))
+        {
+            var rec = new PictureRecorder();
+            rec.DrawImage(hdrBmp, new(0, 0, 8, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var rawBytes = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black });
+            Assert.IsFalse(renderer.ImageStore.GainMapPipelines.Has(1), "Unset headroom must not create the RollOff pipeline.");
+            var rawBmp = new Bitmap(new(8, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, rawBytes);
+            AssertHalfClose(10.0, OutputColorReference.ReadRaw(rawBmp, 0, 0).R, "Vulkan unset headroom preserves raw 10.0");
+
+            var rolledBytes = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.0 } });
+            var rolledBmp = new Bitmap(new(8, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, rolledBytes);
+            AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(1, 1, 1), 1.0, peakNits).R, OutputColorReference.ReadRaw(rolledBmp, 4, 0).R, "Vulkan PQ white at H=1");
+            AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(10, 10, 10), 1.0, peakNits).R, OutputColorReference.ReadRaw(rolledBmp, 0, 0).R, "Vulkan 10.0 at H=1");
+            AssertHalfClose(1.0, OutputColorReference.ReadRaw(rolledBmp, 4, 2).R, "Vulkan peak at H=1");
+        }
+
+        // 2. Level 1 at H = 2.0: halves in linear light first (5.0), then rolls off to f(5.0).
+        using (var target = new GpuTarget(4, 2, format: PixelFormat.R16_G16_B16_A16_Float))
+        {
+            var rec = new PictureRecorder();
+            rec.DrawImage(hdrBmp, new(0, 0, 4, 2), new ImageOptions { Filter = ImageFilter.LinearMipmap });
+            var gpuBytes = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } });
+            var gpuBmp = new Bitmap(new(4, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, gpuBytes);
+            var expectedHalveFirst = GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(5, 5, 5), 2.0, peakNits).R;
+            AssertHalfClose(expectedHalveFirst, OutputColorReference.ReadRaw(gpuBmp, 0, 0).R, "Vulkan level 1 must halve in linear light before rolling off");
+        }
+
+        // 3. Two MaxHeadroom caps in one frame get two pages + PictureImage containing HDR bitmap redraws on headroom change.
+        using (var target = new GpuTarget(24, 4, format: PixelFormat.R16_G16_B16_A16_Float))
+        {
+            var innerRec = new PictureRecorder();
+            innerRec.DrawImage(hdrBmp, new(0, 0, 8, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var picImg = new PictureImage(innerRec.Finish(), new(0, 0, 8, 4), new(8, 4));
+
+            var rec = new PictureRecorder();
+            rec.DrawImage(hdrBmp, new(0, 0, 8, 4), new ImageOptions { MaxHeadroom = 1.0, Filter = ImageFilter.Nearest });
+            rec.DrawImage(hdrBmp, new(8, 0, 16, 4), new ImageOptions { MaxHeadroom = 3.0, Filter = ImageFilter.Nearest });
+            rec.DrawImage(picImg, new(16, 0, 24, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var pic = rec.Finish();
+
+            var bytes4 = target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } }));
+            var bmp4 = new Bitmap(new(24, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(bytes4.AsSpan()).ToArray());
+            AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(10, 10, 10), 1.0, peakNits).R, OutputColorReference.ReadRaw(bmp4, 0, 0).R, "Vulkan cap 1.0");
+            AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(10, 10, 10), 3.0, peakNits).R, OutputColorReference.ReadRaw(bmp4, 8, 0).R, "Vulkan cap 3.0");
+            AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(10, 10, 10), 4.0, peakNits).R, OutputColorReference.ReadRaw(bmp4, 16, 0).R, "Vulkan PictureImage at H=4");
+
+            var bytes2 = target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } }));
+            var bmp2 = new Bitmap(new(24, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(bytes2.AsSpan()).ToArray());
+            AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(10, 10, 10), 2.0, peakNits).R, OutputColorReference.ReadRaw(bmp2, 16, 0).R, "Vulkan PictureImage redraws at H=2");
+        }
+
+        // 4. Steady-state moving headroom on HDR bitmap allocates 0 managed bytes.
+        using (var target = new GpuTarget(8, 4, format: PixelFormat.R16_G16_B16_A16_Float))
+        using (var allocRenderer = new VulkanRenderer(GpuTarget.Device))
+        using (var cmd = GpuTarget.Device.CreateCommandBuffer())
+        {
+            var rec = new PictureRecorder();
+            rec.DrawImage(hdrBmp, new(0, 0, 8, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var pic = rec.Finish();
+            Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames));
+
+            void DrawFrames()
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    cmd.Begin();
+                    allocRenderer.Render(cmd, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.2 } });
+                    cmd.End();
+                    GpuTarget.Device.Submit(cmd);
+                    GpuTarget.Device.WaitForIdle();
+                    cmd.Reset();
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_HdrVideoRollOff_Rec2020_DisplayP3_Hlg_TwoCaps_AndZeroAlloc()
+    {
+        // Helper to build a uniform full-range 10-bit 4:4:4 RGB-encoded (Identity matrix) video frame for exact color verification.
+        static VideoImage CreateUniformHdrVideo(ColorProfile profile, double? peakLuminance, ushort r10, ushort g10, ushort b10)
+        {
+            var format = new VideoFormat
+            {
+                Matrix = VideoMatrix.Identity,
+                Subsampling = ChromaSubsampling.Chroma444,
+                IsFullRange = true,
+                BitDepth = 10,
+                Profile = profile,
+                PeakLuminance = peakLuminance,
+            };
+            var video = new VideoImage(new(4, 4), format);
+            // VideoMatrix.Identity puts G in Y, B in U, R in V.
+            var planeY = new ushort[16];
+            var planeU = new ushort[16];
+            var planeV = new ushort[16];
+            Array.Fill(planeY, g10);
+            Array.Fill(planeU, b10);
+            Array.Fill(planeV, r10);
+            video.SetPlanes(new VideoPlanes(
+                MemoryMarshal.AsBytes(planeY.AsSpan()), 8,
+                MemoryMarshal.AsBytes(planeU.AsSpan()), 8,
+                MemoryMarshal.AsBytes(planeV.AsSpan()), 8));
+            return video;
+        }
+
+        // 1. PQ Rec. 2020 video (explicit PeakLuminance = 4000 cd/m²):
+        //    Encode 2030 cd/m² (~10.0x white) in PQ: EncodePq(2030 / 10000) * 1023.
+        var pq2030 = (ushort)Math.Round(ToneCurve.EncodePq(2030.0 / 10000.0) * 1023.0);
+        var pqRec2020 = CreateUniformHdrVideo(ColorProfile.FromCicp(9, 16), 4000.0, pq2030, pq2030, pq2030);
+        var linear10 = ToneCurve.PerceptualQuantizer.Evaluate(pq2030 / 1023.0);
+
+        using var target = new GpuTarget(16, 4, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+
+        // Without headroom: no roll-off, lazy roll-off video pipeline stays uncreated.
+        {
+            var rec = new PictureRecorder();
+            rec.DrawImage(pqRec2020, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var bytes = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black });
+            Assert.IsTrue(renderer.ImageStore.VideoPipelines.Has(0));
+            Assert.IsFalse(renderer.ImageStore.VideoPipelines.Has(1), "Non-roll-off video draw must not create the lazy roll-off video pipeline.");
+            var bmp = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            AssertHalfClose(linear10, OutputColorReference.ReadRaw(bmp, 2, 2).R, "PQ video without headroom keeps raw light");
+        }
+
+        // Two different MaxHeadroom caps on the SAME VideoImage in ONE frame get two textures!
+        {
+            var rec = new PictureRecorder();
+            rec.DrawImage(pqRec2020, new(0, 0, 4, 4), new ImageOptions { MaxHeadroom = 1.0, Filter = ImageFilter.Nearest });
+            rec.DrawImage(pqRec2020, new(4, 0, 8, 4), new ImageOptions { MaxHeadroom = 3.0, Filter = ImageFilter.Nearest });
+            var bytes = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } });
+            Assert.IsTrue(renderer.ImageStore.VideoPipelines.Has(1), "Rolled-off video draw creates the lazy roll-off video pipeline.");
+            var bmp = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            var exp1 = GainMapFormula.ApplyRollOffRec2020(linear10, linear10, linear10, 1.0, 4000.0).R;
+            var exp3 = GainMapFormula.ApplyRollOffRec2020(linear10, linear10, linear10, 3.0, 4000.0).R;
+            AssertHalfClose(exp1, OutputColorReference.ReadRaw(bmp, 2, 2).R, "PQ video cap 1.0");
+            AssertHalfClose(exp3, OutputColorReference.ReadRaw(bmp, 6, 2).R, "PQ video cap 3.0");
+        }
+
+        // 2. Non-Rec. 2020 HDR video (Display P3 PQ, pure bright P3 red): max channel must be computed in Rec. 2020, not Display P3!
+        {
+            var pqP3Red = CreateUniformHdrVideo(ColorProfile.FromCicp(12, 16), 4000.0, pq2030, 0, 0);
+            var rec = new PictureRecorder();
+            rec.DrawImage(pqP3Red, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var bytes = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } });
+            var bmp = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            var p3AsSrgb = ColorSpaceMatrix.DisplayP3ToSrgb * new ColorVector(linear10, 0, 0);
+            var expected = GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(p3AsSrgb.X, p3AsSrgb.Y, p3AsSrgb.Z), 2.0, 4000.0);
+            var actual = OutputColorReference.ReadRaw(bmp, 2, 2);
+            AssertHalfClose(expected.R, actual.R, "Display P3 PQ video roll-off via Rec. 2020 max (R)");
+            AssertHalfClose(expected.G, actual.G, "Display P3 PQ video roll-off via Rec. 2020 max (G)");
+            AssertHalfClose(expected.B, actual.B, "Display P3 PQ video roll-off via Rec. 2020 max (B)");
+        }
+
+        // 3. HLG video with default PeakLuminance (null -> HlgPeak * 203): rolls off at H = 1.0, untouched at H = 4.0.
+        {
+            var hlgVideo = CreateUniformHdrVideo(ColorProfile.FromCicp(9, 18), null, 1023, 1023, 1023);
+            var rec = new PictureRecorder();
+            rec.DrawImage(hlgVideo, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+
+            var bytes1 = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.0 } });
+            var bmp1 = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes1);
+            AssertHalfClose(1.0, OutputColorReference.ReadRaw(bmp1, 2, 2).R, "HLG peak rolls off to 1.0 at H=1");
+
+            var bytes4 = RenderF16Bytes(target, renderer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } });
+            var bmp4 = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes4);
+            AssertHalfClose(ToneCurve.HlgPeak, OutputColorReference.ReadRaw(bmp4, 2, 2).R, "HLG peak is untouched at H=4");
+        }
+
+        // 3b. GPU-plane VideoTextures roll-off (VideoTextures16RollOff.comp) + PictureImage containing HDR video redraws on headroom change.
+        {
+            var texDesc = TextureDescription.Texture2D(4, 4, 1, 1, PixelFormat.R16_UNorm, TextureUsage.Sampled);
+            using var texY = GpuTarget.Device.CreateTexture(texDesc);
+            using var texU = GpuTarget.Device.CreateTexture(texDesc);
+            using var texV = GpuTarget.Device.CreateTexture(texDesc);
+            using var viewY = GpuTarget.Device.CreateTextureView(texY);
+            using var viewU = GpuTarget.Device.CreateTextureView(texU);
+            using var viewV = GpuTarget.Device.CreateTextureView(texV);
+            var plane = new ushort[16];
+            Array.Fill(plane, pq2030); // LSB-aligned 10-bit sample (VideoFormat.IsHighAligned == false)
+            GpuTarget.Device.UpdateTexture(texY, MemoryMarshal.AsBytes(plane.AsSpan()), 0, 0, 0, 4, 4, 1, 0, 0);
+            GpuTarget.Device.UpdateTexture(texU, MemoryMarshal.AsBytes(plane.AsSpan()), 0, 0, 0, 4, 4, 1, 0, 0);
+            GpuTarget.Device.UpdateTexture(texV, MemoryMarshal.AsBytes(plane.AsSpan()), 0, 0, 0, 4, 4, 1, 0, 0);
+
+            var gpuVideo = new VideoImage(new(4, 4), new VideoFormat
+            {
+                Matrix = VideoMatrix.Identity,
+                Subsampling = ChromaSubsampling.Chroma444,
+                IsFullRange = true,
+                BitDepth = 10,
+                Profile = ColorProfile.FromCicp(9, 16),
+                PeakLuminance = 4000.0,
+            });
+            gpuVideo.SetPlanes(new VideoTextures(viewY, viewU, viewV));
+
+            var innerRec = new PictureRecorder();
+            innerRec.DrawImage(gpuVideo, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var picImg = new PictureImage(innerRec.Finish(), new(0, 0, 4, 4), new(4, 4));
+
+            var rec = new PictureRecorder();
+            rec.DrawImage(gpuVideo, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            rec.DrawImage(picImg, new(4, 0, 8, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var pic = rec.Finish();
+
+            var bytes2 = target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } }));
+            var bmp2 = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(bytes2.AsSpan()).ToArray());
+            var exp2 = GainMapFormula.ApplyRollOffRec2020(linear10, linear10, linear10, 2.0, 4000.0).R;
+            AssertHalfClose(exp2, OutputColorReference.ReadRaw(bmp2, 2, 2).R, "GPU-plane PQ video roll-off at H=2");
+            AssertHalfClose(exp2, OutputColorReference.ReadRaw(bmp2, 6, 2).R, "PictureImage with GPU-plane PQ video at H=2");
+
+            var bytes1 = target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.0 } }));
+            var bmp1 = new Bitmap(new(16, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(bytes1.AsSpan()).ToArray());
+            var exp1 = GainMapFormula.ApplyRollOffRec2020(linear10, linear10, linear10, 1.0, 4000.0).R;
+            AssertHalfClose(exp1, OutputColorReference.ReadRaw(bmp1, 6, 2).R, "PictureImage with GPU-plane PQ video redraws at H=1");
+        }
+
+        // 4. Steady-state moving headroom on HDR video allocates zero managed bytes.
+        using (var allocRenderer = new VulkanRenderer(GpuTarget.Device))
+        using (var cmd = GpuTarget.Device.CreateCommandBuffer())
+        {
+            var rec = new PictureRecorder();
+            rec.DrawImage(pqRec2020, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+            var pic = rec.Finish();
+            Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames));
+
+            void DrawFrames()
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    cmd.Begin();
+                    allocRenderer.Render(cmd, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.2 } });
+                    cmd.End();
+                    GpuTarget.Device.Submit(cmd);
+                    GpuTarget.Device.WaitForIdle();
+                    cmd.Reset();
+                }
             }
         }
     }
