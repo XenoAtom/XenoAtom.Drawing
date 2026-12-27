@@ -391,7 +391,7 @@ internal sealed class FilterPlan
         {
             (_isTurned, ContentMatrix) = (true, upright);
         }
-        var needsAll = NeedsAll(graph, effects);
+        var needsAll = NeedsAll(graph, effects, isBackdrop: false);
         Halvings = GetHalvings(graph, numbers, ContentMatrix, RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix), s_farthest), needsAll, isArea: false, limits, out var reach);
         SetContentView(reach);
         var content = RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings))), Scale(s_farthest, Halvings));
@@ -439,11 +439,13 @@ internal sealed class FilterPlan
 
     /// <summary>
     /// Gets whether the regions of a graph do not count for its content and for the pictures that its steps draw, because there is a backdrop in one of them that can
-    /// read what is beside a region.
+    /// read what is beside a region. The area of a backdrop is one too.
     /// </summary>
     /// <param name="graph">The steps.</param>
     /// <param name="effects">What is in the content.</param>
-    public static bool NeedsAll(FilterGraph graph, PictureEffects effects) => graph.HasRegions && ((effects | graph.EffectsOfPictures) & PictureEffects.HasBackdrop) != 0;
+    /// <param name="isBackdrop">Whether the steps change what lies below a layer.</param>
+    public static bool NeedsAll(FilterGraph graph, PictureEffects effects, bool isBackdrop)
+        => (isBackdrop || graph.HasRegions) && ((effects | graph.EffectsOfPictures) & PictureEffects.HasBackdrop) != 0;
 
     /// <summary>
     /// Finds the passes for what lies below a layer. The first one is not drawn: it is a part of the target. The ones that only halve it for the whole filter come
@@ -470,7 +472,7 @@ internal sealed class FilterPlan
             return false;
         }
         (_isClipped, _isBackdrop, _isTurned) = (isClipped, true, false);
-        var needsAll = NeedsAll(graph, default);
+        var needsAll = NeedsAll(graph, PictureEffects.None, isBackdrop: true);
         Halvings = GetHalvings(graph, numbers, matrix, area, needsAll, isArea: true, limits, out var reach);
         SetContentView(reach);
         _area = GetArea(area, Halvings, Halvings);
@@ -641,7 +643,7 @@ internal sealed class FilterPlan
     /// <param name="effects">What is in the content.</param>
     public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds, ClipReach clipReach, PictureEffects effects)
     {
-        var needsAll = NeedsAll(graph, effects);
+        var needsAll = NeedsAll(graph, effects, isBackdrop: false);
         var reach = GetReach(graph, numbers, matrix, clipReach.GetPixels(bounds, matrix), needsAll, isArea: false, Matrix3x2F64.Identity, 0);
         if (!TryMakeUpright(graph, matrix, out var upright, out var turn, out _))
         {
@@ -659,7 +661,7 @@ internal sealed class FilterPlan
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
     /// <param name="bounds">The bounds of the area in these pixels.</param>
     public static Size32 GetReachOfBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds)
-        => GetReach(graph, numbers, matrix, GetAreaOfBackdrop(bounds), needsAll: false, isArea: true, Matrix3x2F64.Identity, 0);
+        => GetReach(graph, numbers, matrix, GetAreaOfBackdrop(bounds), NeedsAll(graph, PictureEffects.None, isBackdrop: true), isArea: true, Matrix3x2F64.Identity, 0);
 
     // The turn moves the pixels of the steps to the ones of the target, and reads some more of them.
     private static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, in Matrix3x2F64 turn, int pixelsOfTurn)
@@ -1384,6 +1386,7 @@ internal sealed class FilterPlan
     }
 
     // A picture has the numbers of the frame, as the content. A backdrop in it can see all of it, so no step cuts it, and one more pixel says that nothing is there.
+    // In a backdrop, it ends at the area before a step reads its neighbors.
     private Value AddPicture(Picture picture, bool isEncoded)
     {
         var (area, hasBackdrop) = (RoundOut(picture.GetBoundsInPixels(_matrix)), (picture.Effects & PictureEffects.HasBackdrop) != 0);
@@ -1391,12 +1394,13 @@ internal sealed class FilterPlan
         {
             return AddFlood(default, isEncoded);
         }
+        area = hasBackdrop ? Inflate(area, new(1, 1)) : area;
         _passes.Add(new()
         {
-            Step = new() { Kind = FilterStepKind.Picture }, Node = _values.Count, First = FilterRead.None, Second = FilterRead.None, Operation = -1, Tile = ImageTile.None,
-            Area = hasBackdrop ? Inflate(area, new(1, 1)) : area,
+            Step = new() { Kind = FilterStepKind.Picture }, Node = _values.Count, First = FilterRead.None, Second = FilterRead.None, Operation = -1, Tile = ImageTile.None, Area = area,
         });
-        return AddRead(new(_passes.Count - 1, 0, 0), isEncoded) with { IsOwn = !hasBackdrop };
+        var value = AddRead(new(_passes.Count - 1, 0, 0), isEncoded) with { IsOwn = !hasBackdrop, Bounds = area };
+        return _isBackdrop ? Cut(value, _area) : value;
     }
 
     // One color everywhere, or nothing with an alpha of 0.

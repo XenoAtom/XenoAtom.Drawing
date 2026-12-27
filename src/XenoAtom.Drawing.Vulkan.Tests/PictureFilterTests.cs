@@ -64,6 +64,13 @@ public sealed class PictureFilterTests
     public void APictureInABackdrop_EndsAtItsArea(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height);
+        Func<LayerFilter, LayerFilter>[] filters =
+        [
+            static input => new BlurFilter(12) { Input = input },
+            static input => new BlurFilter(3) { Input = new CropFilter(s_region) { Input = input } },
+            static input => new OffsetFilter(new(9, -5)) { Input = input },
+            static input => new MorphologyFilter(new(3, 2)) { Input = input },
+        ];
         for (var i = 0; i < 12; i++)
         {
             var picture = CreateScene(i);
@@ -81,6 +88,18 @@ public sealed class PictureFilterTests
                 using var layer = recorder.Layer(backdrop with { Filter = new OffsetFilter(new(0, 0)), IsCutOnce = true });
                 recorder.FillRect(new(-10, -10, -5, -5), Colors.Red);
             }, options), $"Scene {i}, with a filter");
+
+            foreach (var filter in filters)
+            {
+                expected = painter.Draw(recorder =>
+                {
+                    using var clip = recorder.Clip(s_region);
+                    using var layer = recorder.Layer(new LayerOptions { Filter = filter(new CropFilter(s_region)) });
+                    recorder.Draw(picture);
+                }, options);
+                backdrop = new LayerOptions { BackdropFilter = new MergeFilter(LayerFilter.Source, filter(new PictureFilter(picture))), BackdropArea = s_region };
+                Check(expected, painter.Draw(recorder => recorder.Layer(backdrop).Dispose(), options), $"Scene {i}, {filter(LayerFilter.Source)}");
+            }
         }
     }
 

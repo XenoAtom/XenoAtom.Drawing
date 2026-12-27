@@ -161,7 +161,7 @@ internal static class VisibleImageFinder
         }
         reach = content.GetReachOfBackdrop(command, transform);
         var area = content.GetBoundsInPixels(command, matrix);
-        return Inflate(FilterPlan.NeedsAll(graph, PictureEffects.None) ? area : RectF64.Intersect(visible, area), reach);
+        return Inflate(FilterPlan.NeedsAll(graph, PictureEffects.None, isBackdrop: true) ? area : RectF64.Intersect(visible, area), reach);
     }
 
     /// <summary>
@@ -175,7 +175,7 @@ internal static class VisibleImageFinder
     public static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
     {
         var style = layer.Style;
-        var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), style.Effects);
+        var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), style.Effects, isBackdrop: false);
         return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), content.GetReach(layer, transform));
     }
 
