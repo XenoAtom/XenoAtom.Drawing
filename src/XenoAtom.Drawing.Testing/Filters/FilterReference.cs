@@ -156,7 +156,7 @@ public static class FilterReference
         return result;
     }
 
-    /// <summary><c>feConvolveMatrix</c>. The bias is multiplied by the new alpha.</summary>
+    /// <summary><c>feConvolveMatrix</c>. As in browsers, the bias is not multiplied by the alpha.</summary>
     /// <param name="source">The pixels.</param>
     /// <param name="x">The column.</param>
     /// <param name="y">The row.</param>
@@ -183,10 +183,8 @@ public static class FilterReference
                 sum += color * kernel[rows - i - 1, columns - j - 1];
             }
         }
-        sum *= 1 / divisor;
-        var alpha = preservesAlpha ? source.Get(x, y, area, edges).W : sum.W + bias;
-        var light = new Vector4D(sum.X + bias * alpha, sum.Y + bias * alpha, sum.Z + bias * alpha, 1);
-        return preservesAlpha ? Cut(light) * alpha : light with { W = alpha };
+        sum = sum * (1 / divisor) + new Vector4D(bias, bias, bias, bias);
+        return preservesAlpha ? Cut(sum with { W = 1 }) * source.Get(x, y, area, edges).W : sum;
     }
 
     /// <summary><c>feTile</c>: the pixels of a tile, again and again.</summary>

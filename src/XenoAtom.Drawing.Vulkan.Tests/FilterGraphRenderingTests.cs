@@ -124,6 +124,29 @@ public sealed class FilterGraphRenderingTests
         Assert.IsEmpty(failures, string.Join('\n', failures));
     }
 
+    /// <summary>As in browsers, the bias is added to numbers that are multiplied by the alpha, but it is not multiplied by it. The formula of SVG does that too.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheBias_IsNotMultipliedByTheAlpha(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var preservesAlpha in (bool[])[false, true])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = new ConvolutionFilter(1, 1, 1) { Bias = 0.2, PreservesAlpha = preservesAlpha, Region = new(0, 0, 40, 40), Space = BlendSpace.Linear } });
+                recorder.FillRect(new(0, 0, 20, 40), Color.FromLinear(0.8f, 0.2f, 0, 0.5));
+            });
+            Check(preservesAlpha ? new(0.5f, 0.2f, 0.1f, 0.5f) : new(0.6f, 0.3f, 0.2f, 0.7f), pixels[10 * Width + 10]);
+            Check(preservesAlpha ? default : new(0.2f), pixels[10 * Width + 30]);
+            Check(default, pixels[10 * Width + 50]);
+
+            void Check(Vector4 expected, Vector4 actual) => Assert.IsLessThan(0.002f, Vector4.Distance(expected, actual), $"{preservesAlpha}: {actual} instead of {expected}");
+        }
+    }
+
     /// <summary>A device that lets a shader read only one texture draws the same pixels.</summary>
     [TestMethod]
     public void RareSteps_AreTheSameWithOneTexture()

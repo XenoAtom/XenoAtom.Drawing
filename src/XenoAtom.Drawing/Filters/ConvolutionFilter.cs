@@ -87,9 +87,10 @@ public sealed class ConvolutionFilter : LayerFilter
     public double Divisor { get; init; }
 
     /// <summary>
-    /// Gets what is added to the result. The default is 0. It is added to the alpha, and to the colors without their alpha. With <see cref="PreservesAlpha"/>, only the
-    /// colors get it, multiplied by the alpha of the pixel, as in the formula of SVG.
+    /// Gets what is added to the result. The default is 0. It is added to the alpha, and to the colors that are already multiplied by their alpha. With
+    /// <see cref="PreservesAlpha"/>, only the colors get it, before they are multiplied by the alpha of the pixel.
     /// </summary>
+    /// <remarks>Browsers do the same. The formula of SVG also multiplies the bias by the alpha of the result.</remarks>
     public double Bias { get; init; }
 
     /// <summary>

@@ -49,13 +49,8 @@ vec4 ApplyKernel(uint picture, Filter layer, vec2 place, uint first)
         vec4 pixel = ReadNeighbor(picture, layer, place + start.xy + vec2(i % columns, i / columns));
         color += (preservesAlpha ? GetVisibleLight(pixel) : pixel) * Stops[first + 2 + i / 4].Color[i % 4];
     }
-    if (preservesAlpha)
-    {
-        float alpha = ReadNeighbor(picture, layer, place).a;
-        return vec4(clamp(color.rgb + start.z * alpha, 0, 1), 1) * alpha;
-    }
-    color.a += start.z; // Not cut yet
-    return CutColor(vec4(color.rgb + start.z * color.a, color.a));
+    color += start.z;
+    return preservesAlpha ? vec4(clamp(color.rgb, 0, 1), 1) * ReadNeighbor(picture, layer, place).a : CutColor(color);
 }
 
 // The largest number becomes 1 first, or the squares of large ones would be infinite. Without a length, there is no direction.
