@@ -126,41 +126,46 @@ public static class PathFlattener
         Unsafe.SkipInit(out writer);
         writer.Initialize(tolerance, view);
         var index = 0;
-        var nextCheck = 4095;
-        for (var i = 0; i < verbs.Length; i++)
+        while (!verbs.IsEmpty)
         {
-            if (i >= nextCheck)
+            var part = verbs[..Math.Min(verbs.Length, 4096)];
+            var i = 0;
+            for (; i < part.Length; i++)
+            {
+                switch (part[i])
+                {
+                    case PathVerb.Move:
+                        writer.End(ref sink, false);
+                        writer.Begin(transform.Transform(points[index++]));
+                        break;
+
+                    case PathVerb.Line:
+                        var count = VerbHelper.CountLines(verbs, i);
+                        writer.AddLines(ref sink, points.Slice(index, count), transform, check);
+                        index += count;
+                        i += count - 1;
+                        break;
+
+                    case PathVerb.Quadratic:
+                        writer.AddQuadratic(ref sink, transform.Transform(points[index]), transform.Transform(points[index + 1]));
+                        index += 2;
+                        break;
+
+                    case PathVerb.Cubic:
+                        writer.AddCubic(ref sink, transform.Transform(points[index]), transform.Transform(points[index + 1]), transform.Transform(points[index + 2]));
+                        index += 3;
+                        break;
+
+                    case PathVerb.Close:
+                        writer.End(ref sink, true);
+                        break;
+                }
+            }
+            // A run of lines can reach beyond this part. AddLines checks each time its buffer fills.
+            verbs = verbs[i..];
+            if (!verbs.IsEmpty)
             {
                 check?.Invoke();
-                nextCheck = i + 4096;
-            }
-            switch (verbs[i])
-            {
-                case PathVerb.Move:
-                    writer.End(ref sink, false);
-                    writer.Begin(transform.Transform(points[index++]));
-                    break;
-
-                case PathVerb.Line:
-                    var count = VerbHelper.CountLines(verbs, i);
-                    writer.AddLines(ref sink, points.Slice(index, count), transform, check);
-                    index += count;
-                    i += count - 1;
-                    break;
-
-                case PathVerb.Quadratic:
-                    writer.AddQuadratic(ref sink, transform.Transform(points[index]), transform.Transform(points[index + 1]));
-                    index += 2;
-                    break;
-
-                case PathVerb.Cubic:
-                    writer.AddCubic(ref sink, transform.Transform(points[index]), transform.Transform(points[index + 1]), transform.Transform(points[index + 2]));
-                    index += 3;
-                    break;
-
-                case PathVerb.Close:
-                    writer.End(ref sink, true);
-                    break;
             }
         }
         writer.End(ref sink, false);

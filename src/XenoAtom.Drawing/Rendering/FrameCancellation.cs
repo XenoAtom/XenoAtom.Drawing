@@ -8,9 +8,12 @@ namespace XenoAtom.Drawing;
 internal sealed class FrameCancellation : IDisposable
 {
     internal const int Interval = 4096;
-    private CancellationToken _token;
+
+    // A tall item can touch many rows. An item in a wide row can add an entry in every cell.
+    public static int BatchSize(int length) => length <= 16 ? Interval : Math.Max(65536 / length, 1);
 
     private readonly CellShared _shared;
+    private CancellationToken _token;
 
     public FrameCancellation(CellShared shared)
     {
@@ -25,6 +28,8 @@ internal sealed class FrameCancellation : IDisposable
         _token = token;
         _shared.SetCancellation(this);
     }
+
+    public bool IsCancellation(OperationCanceledException error) => _token.IsCancellationRequested && error.CancellationToken == _token;
 
     public void Check()
     {

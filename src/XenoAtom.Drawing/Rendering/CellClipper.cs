@@ -316,10 +316,17 @@ internal sealed partial class CellClipper
         {
             var columnOfCoverage = coverage.Slice(x * TileSize, TileSize);
             var isCut = (x == left && rect.Left > left) || (x == right - 1 && rect.Right < right);
-            for (var bits = (isCut ? ~0u : pixels[x] | rows) & allRows; bits != 0; bits &= bits - 1)
+            var bits = (isCut ? ~0u : pixels[x] | rows) & allRows;
+            if (bits != 0)
             {
-                var y = BitOperations.TrailingZeroCount(bits);
-                columnOfCoverage[y] = GetCoverageOfPixel(item, tile, corner, rect, colors, x, y);
+                // A column of intersections can visit every edge of every clip for each pixel.
+                _frame.Cancellation?.Check();
+                do
+                {
+                    var y = BitOperations.TrailingZeroCount(bits);
+                    columnOfCoverage[y] = GetCoverageOfPixel(item, tile, corner, rect, colors, x, y);
+                    bits &= bits - 1;
+                } while (bits != 0);
             }
 
             // Vectors also draw the rows beside the box.

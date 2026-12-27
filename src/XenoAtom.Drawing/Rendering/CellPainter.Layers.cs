@@ -188,7 +188,7 @@ internal sealed partial class CellPainter
     }
 
     // As DrawCell, for a cell with layers or with something that changes what is below it.
-    private bool DrawCellWithLayers(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
+    private bool DrawCellWithLayers<TRow>(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color) where TRow : struct
     {
         // The background is no part of the picture, so a mode must not see it.
         var hasModes = (_flags[column] & CellFlags.HasModes) != 0;
@@ -202,13 +202,9 @@ internal sealed partial class CellPainter
         {
             target.ReadBelow(_firstColumn + column, row, level.GetPixels(), _below);
         }
-        var entries = 0;
         for (var i = _first[column]; i >= 0; i = _entries[i].Next)
         {
-            if ((++entries & 255) == 0)
-            {
-                frame.Cancellation?.Check();
-            }
+            CheckEntry<TRow>(frame);
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             switch (item.Kind)

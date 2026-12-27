@@ -63,6 +63,7 @@ internal sealed partial class CellPainter
     // The cells that are drawn.
     private int _firstColumn;
     private int _columnCount;
+    private int _paintedEntries;
 
     /// <summary>Draws a row of cells.</summary>
     /// <param name="frame">The frame.</param>
@@ -130,72 +131,103 @@ internal sealed partial class CellPainter
         {
             EnterOpenLayers(frame, openLayer, row);
         }
-        // A wide row can collect millions of entries from only a few thousand items.
-        var interval = columnCount <= 16 ? FrameCancellation.Interval : Math.Max(65536 / columnCount, 1);
-        var remaining = interval;
-        for (var i = top; i >= 0 && _openCount > 0;)
+        // Each Next is smaller than the current index, also when a layer hides its contents. A lower
+        // bound on the index limits the work between checks without a counter per item.
+        var interval = frame.Cancellation is null ? int.MaxValue : FrameCancellation.BatchSize(columnCount);
+        var i = top;
+        while (i >= 0 && _openCount > 0)
         {
-            if (--remaining == 0)
+            var first = Math.Max(0, i - interval + 1);
+            for (; i >= first && _openCount > 0;)
+            {
+                if (_entries.Count + _topEntries > frame.MaxEntries - columnCount && columnCount > 1)
+                {
+                    var half = columnCount / 2;
+                    DrawCells(frame, top, row, firstColumn, half, openLayer, target);
+                    DrawCells(frame, top, row, firstColumn + half, columnCount - half, openLayer, target);
+                    return;
+                }
+                ref readonly var rowItem = ref frame.RowItems.UnsafeGetRefAt(i);
+                ref readonly var item = ref frame.Items.UnsafeGetRefAt(rowItem.Item);
+                i = rowItem.Next;
+                var clip = item.Clip == 0 ? default : _clipper.GetCells(item.Clip);
+                switch (item.Kind)
+                {
+                    case CellItemKind.Tiles:
+                        AddTiles(frame, rowItem, item, clip);
+                        break;
+                    case CellItemKind.Rect:
+                        AddRect(frame, rowItem.Item, item, row, clip);
+                        break;
+                    case CellItemKind.Glyph:
+                        AddGlyph(rowItem.Item, item, clip, target);
+                        break;
+                    case CellItemKind.Shape:
+                        AddShape(frame, rowItem.Item, item, row, clip);
+                        break;
+                    case CellItemKind.Backdrop:
+                        AddBackdrop(frame, rowItem.Item, item, row, clip);
+                        break;
+                    case CellItemKind.LayerStart when _level == 0:
+                        i = -1; // Only what is in this layer is drawn
+                        break;
+                    case CellItemKind.LayerStart:
+                        LeaveLayer(frame, rowItem.Item, item);
+                        break;
+                    case CellItemKind.LayerEnd:
+                        if (!TryEnterLayer(frame, rowItem.Item, item, row, clip))
+                        {
+                            i = frame.RowItems.UnsafeGetRefAt(rowItem.FirstTile).Next; // What is below its start
+                        }
+                        break;
+                }
+            }
+            if (i >= 0 && _openCount > 0)
             {
                 frame.Cancellation?.Check();
-                remaining = interval;
-            }
-            if (_entries.Count + _topEntries > frame.MaxEntries - columnCount && columnCount > 1)
-            {
-                var half = columnCount / 2;
-                DrawCells(frame, top, row, firstColumn, half, openLayer, target);
-                DrawCells(frame, top, row, firstColumn + half, columnCount - half, openLayer, target);
-                return;
-            }
-            ref readonly var rowItem = ref frame.RowItems.UnsafeGetRefAt(i);
-            ref readonly var item = ref frame.Items.UnsafeGetRefAt(rowItem.Item);
-            i = rowItem.Next;
-            var clip = item.Clip == 0 ? default : _clipper.GetCells(item.Clip);
-            switch (item.Kind)
-            {
-                case CellItemKind.Tiles:
-                    AddTiles(frame, rowItem, item, clip);
-                    break;
-                case CellItemKind.Rect:
-                    AddRect(frame, rowItem.Item, item, row, clip);
-                    break;
-                case CellItemKind.Glyph:
-                    AddGlyph(rowItem.Item, item, clip, target);
-                    break;
-                case CellItemKind.Shape:
-                    AddShape(frame, rowItem.Item, item, row, clip);
-                    break;
-                case CellItemKind.Backdrop:
-                    AddBackdrop(frame, rowItem.Item, item, row, clip);
-                    break;
-                case CellItemKind.LayerStart when _level == 0:
-                    i = -1; // Only what is in this layer is drawn
-                    break;
-                case CellItemKind.LayerStart:
-                    LeaveLayer(frame, rowItem.Item, item);
-                    break;
-                case CellItemKind.LayerEnd:
-                    if (!TryEnterLayer(frame, rowItem.Item, item, row, clip))
-                    {
-                        i = frame.RowItems.UnsafeGetRefAt(rowItem.FirstTile).Next; // What is below its start
-                    }
-                    break;
             }
         }
 
         _mostEntries = Math.Max(_mostEntries, _entries.Count);
+        // Each entry can have up to 255 edges. A glyph above the other items is just a small image.
+        if (frame.Cancellation is not null && (_entries.Count >= 256 || _topEntries >= FrameCancellation.Interval || columnCount > 512))
+        {
+            _paintedEntries = 0;
+            PaintCells<LongRow>(frame, row, firstColumn, columnCount, target);
+        }
+        else
+        {
+            PaintCells<ShortRow>(frame, row, firstColumn, columnCount, target);
+        }
+    }
 
+    // Decide once per row. The short loops and all frames without a token have no counter per entry.
+    private readonly struct ShortRow;
+    private readonly struct LongRow;
+
+    // Many cells with just under 256 entries each can take as long as a single cell with all those entries.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void CheckEntry<TRow>(CellFrame frame) where TRow : struct
+    {
+        if (typeof(TRow) == typeof(LongRow) && (++_paintedEntries & 255) == 0)
+        {
+            frame.Cancellation?.Check();
+        }
+    }
+
+    private void PaintCells<TRow>(CellFrame frame, int row, int firstColumn, int columnCount, in CellTarget target) where TRow : struct
+    {
         // Cells beside each other often have the same color, such as the background.
         var (start, count, last) = (0, 0, default(Vector4));
         for (var column = 0; column < columnCount; column++)
         {
-            if ((column & 15) == 15)
+            if (typeof(TRow) == typeof(LongRow) && (column & 15) == 15)
             {
                 frame.Cancellation?.Check();
             }
             var isOneColor = _grounds.UnsafeGetRefAt(column) != TextGround.NoText
-                ? TryGetGround(frame, column, target, out var color)
-                : HasLayers(column) ? DrawCellWithLayers(frame, column, row, target, out color) : DrawCell(frame, column, row, target, out color);
+                ? TryGetGround<TRow>(frame, column, target, out var color)
+                : HasLayers(column) ? DrawCellWithLayers<TRow>(frame, column, row, target, out color) : DrawCell<TRow>(frame, column, row, target, out color);
             if (isOneColor && count > 0 && column == start + count && color == last)
             {
                 count++;
@@ -217,6 +249,7 @@ internal sealed partial class CellPainter
         if (_topGlyphs.Count > 0)
         {
             DrawTopGlyphs(frame, row, target);
+            DrawOtherTextCells<TRow>(frame, row, target);
             _mostEntries = Math.Max(_mostEntries, _entries.Count);
         }
     }
@@ -315,6 +348,7 @@ internal sealed partial class CellPainter
     {
         var (first, end) = GetColumns(item.Pixels);
         var hasOneColor = item.Paint == 0 && (item.HasSubpixels ? target.HasSubpixelsOfFourBytes : target.HasPixelsOfFourBytes);
+        var next = -1;
         for (var column = first; column < end; column++)
         {
             if (!clip.IsEmpty && clip[column] != CellPart.All)
@@ -323,7 +357,8 @@ internal sealed partial class CellPainter
             }
             if (hasOneColor && IsTop(column))
             {
-                AddTopGlyph(index, column);
+                AddTopGlyph(index, column, column == next);
+                next = column + 1;
             }
             else
             {
@@ -389,10 +424,10 @@ internal sealed partial class CellPainter
     private bool HasLayers(int column) => _hasLayers && _flags.UnsafeGetRefAt(column) != CellFlags.None;
 
     // Writes a cell, or returns true if one color replaces all of it, which the caller writes. Then it can write several at once.
-    private bool DrawCell(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color)
+    private bool DrawCell<TRow>(CellFrame frame, int column, int row, in CellTarget target, out Vector4 color) where TRow : struct
     {
         var hasBackground = target.Background is not null;
-        var i = GetColor(frame, column, target, out color, out var isOpaque);
+        var i = GetColor<TRow>(frame, column, target, out color, out var isOpaque);
         if (_first[column] < 0 && !hasBackground)
         {
             return false;
@@ -402,9 +437,9 @@ internal sealed partial class CellPainter
             color.W = isOpaque ? 1 : color.W; // Not almost 1
             return true;
         }
-        if (!isOpaque || !TryDrawImage(frame, column, row, target, i, color) && !TryDrawLines(frame, column, row, target, i, color))
+        if (!isOpaque || !TryDrawImage(frame, column, row, target, i, color) && !TryDrawLines<TRow>(frame, column, row, target, i, color))
         {
-            DrawPixels(frame, column, row, target, i, color, isOpaque);
+            DrawPixels<TRow>(frame, column, row, target, i, color, isOpaque);
         }
         return false;
     }
@@ -447,18 +482,14 @@ internal sealed partial class CellPainter
 
     // Gets the color of a cell below its first entry that has pixels of its own. Returns this one, or -1 if there is none.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int GetColor(CellFrame frame, int column, in CellTarget target, out Vector4 color, out bool isOpaque)
+    private int GetColor<TRow>(CellFrame frame, int column, in CellTarget target, out Vector4 color, out bool isOpaque) where TRow : struct
     {
         color = target.Background.GetValueOrDefault();
         isOpaque = _hiddenFrom[column] == 0 || color.W >= 1;
         var i = _first[column];
-        var count = 0;
         for (; i >= 0; i = _entries[i].Next)
         {
-            if ((++count & (FrameCancellation.Interval - 1)) == 0)
-            {
-                frame.Cancellation?.Check();
-            }
+            CheckEntry<TRow>(frame);
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             if (!entry.IsWhole)
             {
@@ -476,19 +507,15 @@ internal sealed partial class CellPainter
 
     // Draws some items over one color, and writes the cell. As a part of a caller, it is slower with the profile of the JIT.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private void DrawPixels(CellFrame frame, int column, int row, in CellTarget target, int i, Vector4 color, bool isOpaque)
+    private void DrawPixels<TRow>(CellFrame frame, int column, int row, in CellTarget target, int i, Vector4 color, bool isOpaque) where TRow : struct
     {
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var cell = _cell.AsSpan();
         TileBlendKernels.Fill(cell, color);
         var hasBelow = false;
-        var count = 0;
         for (; i >= 0; i = _entries[i].Next)
         {
-            if ((++count & 255) == 0)
-            {
-                frame.Cancellation?.Check();
-            }
+            CheckEntry<TRow>(frame);
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             if (item.HasSubpixels)

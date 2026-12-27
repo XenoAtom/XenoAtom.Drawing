@@ -90,6 +90,7 @@ internal sealed partial class CellFrame
     }
 
     // Copies of a picture can draw the same run again and again, so each glyph counts as a command.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryTakeGlyph()
     {
         if (_commandsBeforeCheck == 0 && !RefillCommands())

@@ -68,14 +68,20 @@ internal static class TileCoverage
         Span<PixelEdges> inside = stackalloc PixelEdges[TileSize * Stride];
         areas.Clear();
         inside.Clear();
-        for (var i = 0; i < edges.Length; i++)
+        var remaining = edges;
+        do
         {
-            if ((i & (FrameCancellation.Interval - 1)) == FrameCancellation.Interval - 1)
+            var count = Math.Min(remaining.Length, FrameCancellation.Interval);
+            foreach (var edge in remaining[..count])
+            {
+                AddArea(edge, areas, inside);
+            }
+            remaining = remaining[count..];
+            if (!remaining.IsEmpty)
             {
                 cancellation?.Check();
             }
-            AddArea(edges[i], areas, inside);
-        }
+        } while (!remaining.IsEmpty);
 
         // The same for the winding number at each sample.
         var hasSamples = (flags & TileFlags.MayOverlap) != 0;
@@ -84,14 +90,19 @@ internal static class TileCoverage
         if (hasSamples)
         {
             samples.Clear();
-            for (var i = 0; i < edges.Length; i++)
+            do
             {
-                if ((i & (FrameCancellation.Interval - 1)) == FrameCancellation.Interval - 1)
+                var count = Math.Min(edges.Length, FrameCancellation.Interval);
+                foreach (ref readonly var edge in edges[..count])
+                {
+                    SampledEdge.AddTo(ref firstSample, edge, 0, TileSize);
+                }
+                edges = edges[count..];
+                if (!edges.IsEmpty)
                 {
                     cancellation?.Check();
                 }
-                SampledEdge.AddTo(ref firstSample, edges[i], 0, TileSize);
-            }
+            } while (!edges.IsEmpty);
         }
 
         var bits = Vector128.Create(fillRule == FillRule.EvenOdd ? 1 : -1);

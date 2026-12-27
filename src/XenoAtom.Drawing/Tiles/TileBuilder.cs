@@ -505,12 +505,16 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
                     }
                     if (next >= 0)
                     {
-                        AddTile(result, next, row, run, winding, fillRule, isConvex);
+                        winding = AddTile(result, next, row, run, winding, fillRule, isConvex);
                         column = next + 1;
                     }
-                    for (; run != 0; run = _runs[run - 1].Previous)
+                    else
                     {
-                        winding += _runs[run - 1].Delta;
+                        // Only the margin to the left has no tile to compute the winding at its right edge.
+                        for (; run != 0; run = _runs[run - 1].Previous)
+                        {
+                            winding += _runs[run - 1].Delta;
+                        }
                     }
                 }
             }
@@ -535,7 +539,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // Large, but with one caller, a loop over the tiles
-    private void AddTile(TileList result, int column, int row, int lastRun, int winding, FillRule fillRule, bool isConvex)
+    private int AddTile(TileList result, int column, int row, int lastRun, int winding, FillRule fillRule, bool isConvex)
     {
         ref var single = ref _runs.UnsafeGetRefAt(lastRun - 1);
         var (count, rightWinding, isRightCrossed) = (0, winding, false);
@@ -557,7 +561,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
             {
                 AddSpan(result, column, row, 1);
             }
-            return;
+            return rightWinding;
         }
 
         var first = result.Edges.Count;
@@ -606,7 +610,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
             {
                 AddSpan(result, column, row, 1);
             }
-            return;
+            return rightWinding;
         }
         result.Edges.UnsafeSetCount(first + count);
 
@@ -620,6 +624,7 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
             (count, flags, winding, box) = (0, TileFlags.HasCoverage, 0, TileBox.All);
         }
         result.Tiles.Add(new(column, row, winding, flags, first, count, box));
+        return rightWinding;
     }
 
     // An outline that comes from the left has an edge at the left side from the bottom to where it comes in, and one that goes there an edge from

@@ -144,10 +144,7 @@ public sealed partial class BitmapRenderer
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(picture);
-        return Render(target, picture.Content, options, options.GetSlots(picture));
-    }
+        => Render(target, picture, options, CancellationToken.None);
 
     /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/summary|/returns|/exception"/>
     /// <param name="target">Where to draw.</param>
@@ -160,8 +157,8 @@ public sealed partial class BitmapRenderer
     /// </exception>
     public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options, CancellationToken cancellationToken)
     {
-        using var scope = _shared.BeginCancellation(cancellationToken);
-        return Render(target, picture, options);
+        ArgumentNullException.ThrowIfNull(picture);
+        return Render(target, picture.Content, options, options.GetSlots(picture), cancellationToken);
     }
 
     /// <summary>Draws a picture over pixels that belong to somebody else.</summary>
@@ -187,10 +184,7 @@ public sealed partial class BitmapRenderer
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(picture);
-        return Render(target, picture.Content, options, options.GetSlots(picture));
-    }
+        => Render(target, picture, options, CancellationToken.None);
 
     /// <inheritdoc cref="Render(BitmapSpan, Picture, in RenderOptions)" path="/summary|/returns|/exception"/>
     /// <param name="target">Where to draw.</param>
@@ -203,8 +197,8 @@ public sealed partial class BitmapRenderer
     /// </exception>
     public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options, CancellationToken cancellationToken)
     {
-        using var scope = _shared.BeginCancellation(cancellationToken);
-        return Render(target, picture, options);
+        ArgumentNullException.ThrowIfNull(picture);
+        return Render(target, picture.Content, options, options.GetSlots(picture), cancellationToken);
     }
 
     /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
@@ -228,10 +222,7 @@ public sealed partial class BitmapRenderer
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(recorder);
-        return Render(target, recorder.Content, options, options.GetSlots(recorder));
-    }
+        => Render(target, recorder, options, CancellationToken.None);
 
     /// <inheritdoc cref="Render(WritableBitmap, PictureRecorder, in RenderOptions)" path="/summary|/returns|/exception"/>
     /// <param name="target">Where to draw.</param>
@@ -244,8 +235,8 @@ public sealed partial class BitmapRenderer
     /// </exception>
     public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken)
     {
-        using var scope = _shared.BeginCancellation(cancellationToken);
-        return Render(target, recorder, options);
+        ArgumentNullException.ThrowIfNull(recorder);
+        return Render(target, recorder.Content, options, options.GetSlots(recorder), cancellationToken);
     }
 
     /// <summary>Draws what is in a recorder over pixels that belong to somebody else.</summary>
@@ -271,10 +262,7 @@ public sealed partial class BitmapRenderer
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
     public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(recorder);
-        return Render(target, recorder.Content, options, options.GetSlots(recorder));
-    }
+        => Render(target, recorder, options, CancellationToken.None);
 
     /// <inheritdoc cref="Render(BitmapSpan, PictureRecorder, in RenderOptions)" path="/summary|/returns|/exception"/>
     /// <param name="target">Where to draw.</param>
@@ -287,15 +275,14 @@ public sealed partial class BitmapRenderer
     /// </exception>
     public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken)
     {
-        using var scope = _shared.BeginCancellation(cancellationToken);
-        return Render(target, recorder, options);
+        ArgumentNullException.ThrowIfNull(recorder);
+        return Render(target, recorder.Content, options, options.GetSlots(recorder), cancellationToken);
     }
 
-    private RenderResult RenderAll(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    private RenderResult RenderAll(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots, OutputPlan? output)
     {
         var all = new Rect32(Point32.Zero, target.Size);
-        var area = GetArea(all, options);
-        var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
+        var area = options.Area.Intersect(all);
         var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
         if (area.IsEmpty)
         {
@@ -337,15 +324,10 @@ public sealed partial class BitmapRenderer
         }
     }
 
-    private RenderResult RenderAll(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    private RenderResult RenderAll(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots, OutputPlan? output)
     {
-        if (target.Size.Width <= 0)
-        {
-            throw new ArgumentException("The target has no pixels.", nameof(target));
-        }
         var all = new Rect32(Point32.Zero, target.Size);
-        var area = GetArea(all, options);
-        var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
+        var area = options.Area.Intersect(all);
         var headroom = OutputPlan.GetEffectiveHeadroom(target.Format, options.Output);
         if (area.IsEmpty)
         {
@@ -393,13 +375,6 @@ public sealed partial class BitmapRenderer
         {
             Trim();
         }
-    }
-
-    // The pixels of the target that are drawn.
-    private static PixelArea GetArea(Rect32 all, in RenderOptions options)
-    {
-        options.CheckTarget();
-        return options.Area.Intersect(all);
     }
 
     private static Rect32 GetBounds(in PixelArea area)
