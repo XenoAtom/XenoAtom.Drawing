@@ -90,6 +90,9 @@ internal sealed class RowWriter : RowSink, IDisposable
         }
     }
 
+    /// <summary>Gets the array of this write. A snapshot can still have the one of the last write.</summary>
+    public void SetTarget(WritableBitmap target) => _builder.SetPixels(target.LockedPixels);
+
     /// <summary>Gets the number of rows of the image in the file.</summary>
     public int Height { get; }
 

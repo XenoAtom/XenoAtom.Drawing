@@ -57,7 +57,7 @@ public sealed partial class PictureRecorder
     public void Fill(PathBuilder path, FillRule fillRule, Paint paint, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(path);
-        switch (FindShape(path.Verbs, path.Points, out var bounds, out var rect))
+        switch (FindShape(path.Verbs, path.Points, out var bounds, out var rect, out var controlBounds))
         {
             case PathShape.Ellipse:
                 FillEllipse(bounds, paint, transform);
@@ -68,7 +68,7 @@ public sealed partial class PictureRecorder
             default:
                 if (!bounds.IsEmpty && TryAddBounds(bounds, paint, transform))
                 {
-                    Add(PictureCommandKind.PathCopy, CopiedPaths.Add(path.Verbs, path.Points, bounds), 0, paint, transform, fillRule);
+                    Add(PictureCommandKind.PathCopy, CopiedPaths.Add(path.Verbs, path.Points, bounds, controlBounds), 0, paint, transform, fillRule);
                 }
                 break;
         }
@@ -252,11 +252,11 @@ public sealed partial class PictureRecorder
     private RecordingScope AddClip(PathBuilder path, FillRule fillRule, in Matrix3x2F64 transform, bool isOut)
     {
         ArgumentNullException.ThrowIfNull(path);
-        if (FindShape(path.Verbs, path.Points, out var bounds, out var rect) is not (PathShape.General or PathShape.Line))
+        if (FindShape(path.Verbs, path.Points, out var bounds, out var rect, out var controlBounds) is not (PathShape.General or PathShape.Line))
         {
             return isOut ? ClipOut(rect, transform) : Clip(rect, transform);
         }
-        return AddClip(PictureCommandKind.PathCopy, bounds.IsEmpty ? 0 : CopiedPaths.Add(path.Verbs, path.Points, bounds), fillRule, bounds, transform, isOut);
+        return AddClip(PictureCommandKind.PathCopy, bounds.IsEmpty ? 0 : CopiedPaths.Add(path.Verbs, path.Points, bounds, controlBounds), fillRule, bounds, transform, isOut);
     }
 
     private void StrokeTransformed(
@@ -274,7 +274,7 @@ public sealed partial class PictureRecorder
 
     private void StrokeCopy(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Paint paint, in Matrix3x2F64 transform)
     {
-        var shape = FindShape(verbs, points, out var bounds, out var rect);
+        var shape = FindShape(verbs, points, out var bounds, out var rect, out var controlBounds);
         if (shape == PathShape.Line)
         {
             StrokeLine(points[0], points[1], stroke, paint, transform);
@@ -293,14 +293,14 @@ public sealed partial class PictureRecorder
         }
         else if (!verbs.IsEmpty && TryAddStrokeBounds(bounds, stroke.GetReach(hasCorners: true), stroke, paint, transform))
         {
-            Add(PictureCommandKind.PathCopy, CopiedPaths.Add(verbs, points, bounds), AddStroke(stroke), paint, transform);
+            Add(PictureCommandKind.PathCopy, CopiedPaths.Add(verbs, points, bounds, controlBounds), AddStroke(stroke), paint, transform);
         }
     }
 
     // Finds the simple shape of a path, as GeometryPath.Shape does. One that is not finite is general, and its bounds have no size and no place.
-    private static PathShape FindShape(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, out RectF64 bounds, out RoundedRectF64 rect)
+    private static PathShape FindShape(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, out RectF64 bounds, out RoundedRectF64 rect, out RectF64 controlBounds)
     {
-        if (PathData.TryGetBounds(verbs, points, out bounds, out _))
+        if (PathData.TryGetBounds(verbs, points, out bounds, out controlBounds))
         {
             return PathShapeFinder.Find(verbs, points, bounds, out rect);
         }

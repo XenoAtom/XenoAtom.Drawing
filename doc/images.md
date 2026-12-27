@@ -223,7 +223,7 @@ using (var writer = plot.LockWrite(new Rect32(100, 50, 140, 60)))
 - **The bitmap is locked until the end of `using`**, also for a thread that draws it. So keep it short, and do not use a row after that.
 - If you already have the pixels, `Write` copies them in one call, and there is no lock to end.
 - In a bitmap that is `Opaque`, write the full alpha, and set the top two bits of `Rgb10Srgb`.
-- `ToBitmap` makes a copy that never changes, for example to save it.
+- `Snapshot` gives a `Bitmap` of this moment. It shares the pixels until the next write. A `Write` that replaces all pixels can skip the copy. `ToBitmap` makes a copy at once.
 
 ### Pictures with a `WritableBitmap`
 

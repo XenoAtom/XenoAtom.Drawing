@@ -2,7 +2,7 @@
 
 What the libraries keep for the next frame, how much of it there can be, and when it goes.
 
-- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer`, a `TextLayoutBuilder` and a `TextShaper`. For all others, the garbage collector does it. Only five things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, its outline for `GlyphRun.GetInk`, the last [color profiles](image-files.md#colors) with tables, and the [words of languages without spaces](text.md#words-without-spaces).
+- **Everything belongs to an object of yours:** a renderer, a `TextLayoutBuilder`, a `PictureRecorder`, a font or a bitmap. When it goes, its memory goes too. Dispose a `VulkanRenderer`, a `TextLayoutBuilder`, a `TextShaper` and any surfaces, snapshots and reads. For all others, the garbage collector does it. Only five things have no such object: the [fonts of the system](fonts.md#fonts-by-their-name), the lists for the strokes of a thread, its outline for `GlyphRun.GetInk`, the last [color profiles](image-files.md#colors) with tables, and the [words of languages without spaces](text.md#words-without-spaces).
 - **Every cache has a limit.** Only the one of a `TextShaper` can be changed.
 - **A renderer only looks for old things when it draws.** A window that is hidden keeps what its last frame had, until you call [`Trim`](#a-hidden-window).
 - **Later frames allocate nothing** if they need no more than the frames before, and if [your code creates nothing](performance.md) in them. To see this, compare `GC.GetAllocatedBytesForCurrentThread()` before and after a frame. .NET itself ends the threads of its thread pool after 20 seconds without work, and starting one again allocates up to 200 bytes in the thread that draws. To keep the threads, set `System.Threading.ThreadPool.ThreadsToKeepAlive` to -1 in the runtime configuration of the application.
@@ -10,7 +10,7 @@ What the libraries keep for the next frame, how much of it there can be, and whe
 
 ## A hidden window
 
-`Trim` of a renderer frees all that its next frame can make again, such as images, layers and lists. A `VulkanRenderer` only keeps its pipelines and about 3 MB on the GPU, and a `BitmapRenderer` keeps nothing.
+`Trim` of a renderer frees all that its next frame can make again, such as images, layers and lists. A `VulkanRenderer` only keeps its pipelines and about 3 MB on the GPU, and a `BitmapRenderer` keeps nothing. Each [surface](surfaces.md) keeps up to three spare versions and three read buffers of its own until you call `surface.Trim()` or dispose it.
 
 ```csharp
 // The window is minimized or hidden, or the system asks for memory

@@ -85,6 +85,7 @@ internal abstract class ImageFileDecoder(BitmapDecodeOptions options) : FileDeco
 
             _source ??= CreateSource();
             _writer ??= new(_source.Size, _source.Layout, Orientation, target, _source.Profile);
+            _writer.SetTarget(target);
             try
             {
                 _source.Read(File, IsFileComplete, _writer, cancellationToken);

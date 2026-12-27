@@ -485,10 +485,25 @@ internal readonly ref struct PictureContent
         }
     }
 
+    // The recorder cuts the stroke in the picture before a layer can turn or shear it.
+    // Transforming its box and that of the clip separately can count dashes outside the layer.
+    public Rect32 GetDashView(in PictureCommand command, in Matrix3x2F64 matrix, Rect32 visible)
+    {
+        if (command.Clip == 0 || matrix.IsAxisAligned)
+        {
+            return visible;
+        }
+        var bounds = RectF64.Intersect(GetTransformedBounds(command, Matrix3x2F64.Identity), GetClip(command.Clip).Bounds);
+        return Rect32.Intersect(visible, matrix.TransformBounds(bounds).RoundOut());
+    }
+
     /// <summary>Gets a rectangle around all pixels that a command can change, without its clip. It can be infinite.</summary>
     /// <param name="command">The command.</param>
     /// <param name="matrix">Moves the picture to pixels.</param>
     public RectF64 GetBoundsInPixels(in PictureCommand command, in Matrix3x2F64 matrix)
+        => GetTransformedBounds(command, matrix).Inflate(RoomOfGlyphs);
+
+    private RectF64 GetTransformedBounds(in PictureCommand command, in Matrix3x2F64 matrix)
     {
         RectF64 bounds;
         switch (command.Kind)
@@ -504,9 +519,9 @@ internal readonly ref struct PictureContent
                 bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                return ((Picture)Objects[command.Shape]).GetBoundsInPixels(GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
+                return ((Picture)Objects[command.Shape]).GetBoundsInPixels(GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
+                return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);
@@ -520,7 +535,7 @@ internal readonly ref struct PictureContent
             ref readonly var stroke = ref GetStroke(command.Stroke);
             bounds = bounds.Inflate(command.Kind.IsPath() || command.Kind == PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind.IsPath()) : stroke.Width * 0.5);
         }
-        return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
+        return (GetTransform(command.Transform) * matrix).TransformBounds(bounds);
     }
 
     /// <summary>Gets a rectangle around all pixels that a finished layer can change, with its filter, unless its mode reaches out.</summary>

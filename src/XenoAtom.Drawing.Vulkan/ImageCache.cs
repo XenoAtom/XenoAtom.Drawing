@@ -78,6 +78,9 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets the texture of the application, or null if it is one of ours.</summary>
     public Texture? ApplicationTexture { get; } = source?.Texture;
 
+    /// <summary>Gets what keeps a version of a surface from being written again too soon.</summary>
+    public SurfaceReaders? SurfaceReaders { get; } = source?.SurfaceReaders;
+
     /// <summary>Gets the view of ours that this texture needs, because nothing may look at its alpha, or null if it needs none.</summary>
     public TextureViewDescription? OpaqueView { get; } = source?.OpaqueView;
 

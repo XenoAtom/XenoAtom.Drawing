@@ -51,7 +51,7 @@ painter.Render(target, recorder, options); // a transparent hole
 - **You can divide the draws between recordings.** Apart from rounding when the target stores the result, the pixels stay the same. Text always has gray edges, whatever the `SubpixelOrder`, so a later mode cannot change earlier text.
 - **An opaque target stays opaque after each draw outside a layer.** The result goes over black. Erasing half of a white pixel leaves half the white, and a later `DestinationOver` cannot show through.
 - Give an existing target. `ToBitmap`, `RenderToBitmap`, `RedrawHistory.Update`, a `Background` (even transparent), a smaller `Area` or a `History` with this option throw an `ArgumentException`. [Vulkan](vulkan.md#formats) also needs a readable target in the right format.
-- A low-level `Render` can still omit draws. Check the [result](#when-something-is-missing) and do not play an incomplete recording over itself. The parts that were drawn would be mixed twice.
+- A low-level `Render` can still omit draws. Check the [result](#when-something-is-missing) and do not play an incomplete recording over itself. The parts that were drawn would be mixed twice. A [drawing surface](surfaces.md) keeps its old pixels if anything is omitted.
 
 ## Colors
 

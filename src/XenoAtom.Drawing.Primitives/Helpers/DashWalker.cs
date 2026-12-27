@@ -74,49 +74,75 @@ internal struct DashWalker
     /// <summary>Makes the <see cref="StrokeLists.Dashes"/> of a stroke. Returns <c>false</c> if it has none, or none that make sense.</summary>
     public static bool TryCreate(in Stroke stroke, in StrokeSpace space, StrokeLists lists)
     {
-        if (stroke.DashArray is not { } dashes)
-        {
-            return false;
-        }
-
-        // An odd number of lengths is used twice, so that a dash always has an even index. A line that is shorter than the pattern can still
-        // have nearly all of it, for example many dots before one long gap.
-        var count = dashes.Length + (long)(dashes.Length & 1) * dashes.Length;
-        if (count > MaxDashesPerContour || !double.IsFinite(stroke.DashOffset))
+        var sum = GetPatternLength(stroke, lists, out var count);
+        if (sum == 0)
         {
             lists.HasTooManyDashes |= count > MaxDashesPerContour;
             return false;
         }
+        lists.Dashes = new DashWalker(lists, sum, Math.IEEERemainder(stroke.DashOffset, sum), space);
+        return true;
+    }
+
+    private static double GetPatternLength(in Stroke stroke, StrokeLists? lists, out long count)
+    {
+        // An odd number of lengths is used twice, so that a dash always has an even index. A line that is shorter than the pattern can still
+        // have nearly all of it, for example many dots before one long gap.
+        var dashes = stroke.Dashes;
+        count = dashes.Length + (long)(dashes.Length & 1) * dashes.Length;
+        if (count > MaxDashesPerContour || !double.IsFinite(stroke.DashOffset))
+        {
+            return 0;
+        }
 
         var sum = 0.0;
-        lists.DashEnds.Clear();
+        lists?.DashEnds.Clear();
         for (var i = 0; i < count; i++)
         {
             var dash = dashes[i < dashes.Length ? i : i - dashes.Length];
             if (!(dash >= 0 && dash <= double.MaxValue))
             {
-                return false;
+                return 0;
             }
             sum += Math.Min(dash, LongestDash);
-            lists.DashEnds.Add(sum);
+            lists?.DashEnds.Add(sum);
         }
-        if (sum == 0)
-        {
-            return false;
-        }
-
-        lists.Dashes = new DashWalker(lists, sum, Math.IEEERemainder(stroke.DashOffset, sum), space);
-        return true;
+        return sum;
     }
+
+    // The sum of the absolute entries bounds the largest scale in StrokeSpace. Leave room for rounding in its two hypotenuses.
+    internal static double MaxRadius(double width, in Matrix3x2F64 matrix)
+        => width * (Math.Abs(matrix.M11) + Math.Abs(matrix.M12) + Math.Abs(matrix.M21) + Math.Abs(matrix.M22)) * (0.5 + 1e-12);
+
+    // TryAddContour tests the whole polygon first. Even if each return to a smaller view costs another pattern,
+    // the count that decides is at most that of the whole polygon.
+    public static bool MayReachLimit(in Stroke stroke, double length, in Matrix3x2F64 matrix)
+    {
+        var radius = MaxRadius(stroke.Width, matrix);
+        if (!double.IsFinite(length) || !double.IsFinite(radius))
+        {
+            return true;
+        }
+        var sum = GetPatternLength(stroke, null, out var count);
+        var lines = stroke.Cap == LineCap.Round ? StrokeOutline.GetCapLineCount(1 - StrokeOutline.GetArcStep(radius, PathFlattener.DefaultTolerance)) : 0;
+        // The walker adds up to 2^31 lengths. At most 2^-52 of each running sum is lost to rounding.
+        // For tiny lengths the relative error can be larger.
+        return sum < 1e-280 || length is > 0 and < 1e-280 || Math.Ceiling(length * (1 + 1e-6) / sum) >= MaxPatterns(count, lines, stroke.DashOffset);
+    }
+
+    // When the contour starts inside a dash or a gap, it can have a piece of it at each end.
+    private static double MaxPatterns(long count, double lines, double offset)
+        => (MaxDashesPerContour / Math.Max(1, lines / SmallCapLineCount) - (offset == 0 ? 0 : 1)) / count;
 
     /// <summary>Gives the outlines of all dashes of a contour to a sink.</summary>
     /// <param name="verbs">The verbs of the contour, with the move at its start.</param>
     /// <param name="points">The points of the contour.</param>
     /// <param name="space">The space of the stroke, as in <see cref="TryCreate"/>.</param>
+    /// <param name="view">The part that counts towards the limit, even if only a few tiles are drawn.</param>
     /// <param name="outline">What makes the outlines.</param>
     /// <param name="sink">What takes the lines.</param>
     /// <returns><c>false</c> if the contour has to be solid. Then nothing is done.</returns>
-    public bool TryAddContour<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in StrokeSpace space, ref StrokeOutline outline, ref TSink sink) where TSink : ILineSink, allows ref struct
+    public bool TryAddContour<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in StrokeSpace space, in StrokeView view, ref StrokeOutline outline, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
         // The way through the control points is not shorter than the curves.
         var isClosed = verbs[^1] == PathVerb.Close;
@@ -133,8 +159,9 @@ internal struct DashWalker
         }
 
         // The pattern at the end counts as a whole one.
-        var maxPatternCount = MaxDashesPerContour / (_lists.DashEnds.Count * Math.Max(1, outline.CapLineCount / SmallCapLineCount));
-        if (patternCount > maxPatternCount && !(_lists.View.IsLimited && CountSeenPatterns(verbs, points, space, outline.Shortest2) <= maxPatternCount))
+        var maxPatternCount = MaxPatterns(_lists.DashEnds.Count, outline.CapLineCount, _offset);
+        // A control polygon can be longer than the curve, even when the whole curve is in view.
+        if (patternCount > maxPatternCount && !(CountSeenPatterns(verbs, points, space, view, outline.Shortest2) <= maxPatternCount))
         {
             _lists.HasTooManyDashes = true;
             return false;
@@ -303,10 +330,10 @@ internal struct DashWalker
 
     // How many patterns the parts of a contour have that a view does not hide, or a few more.
     [SkipLocalsInit]
-    private readonly double CountSeenPatterns(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in StrokeSpace space, double shortest2)
+    private readonly double CountSeenPatterns(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in StrokeSpace space, in StrokeView view, double shortest2)
     {
         Span<(double End, double Length)> parts = stackalloc (double, double)[StrokeCurve.MaxPartCount];
-        double position = 0, seen = 0, lastEnd = -1;
+        double position = 0, seen = 0, lastEnd = 0;
         var count = 0;
         var segments = new StrokeSegments(verbs, points, space.Before, shortest2);
         while (segments.MoveNext())
@@ -315,18 +342,24 @@ internal struct DashWalker
             double t = 0, viewStep = 1;
             while (t < 1)
             {
-                (var hiddenEnd, t) = _lists.View.FindNext(segments.Current, t, ref viewStep);
+                (var hiddenEnd, t) = view.IsLimited ? view.FindNext(segments.Current, t, ref viewStep) : (0.0, 1.0);
                 if (hiddenEnd < 1)
                 {
                     double start = position + ruler.GetDistance(hiddenEnd), end = position + ruler.GetDistance(t);
-                    seen += end - start;
-                    count += start > lastEnd + _tolerance ? 1 : 0;
+                    // Across a short gap keep counting. Each return after a longer gap can cost a pattern.
+                    if (start > lastEnd + _tolerance)
+                    {
+                        count++;
+                        lastEnd = start;
+                    }
+                    seen += end - lastEnd;
                     lastEnd = end;
                 }
             }
             position += ruler.Length;
         }
-        return seen / _scale / _sum + count;
+        // Even a small part of the last pattern can contain every dash.
+        return Math.Ceiling(seen / _scale / _sum) + count;
     }
 
     private void AddSegments<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in StrokeSpace space, ref StrokeOutline outline, ref TSink sink) where TSink : ILineSink, allows ref struct

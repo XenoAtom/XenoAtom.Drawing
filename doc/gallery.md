@@ -126,6 +126,12 @@ What is between two colors depends on how they are mixed. [Source](../samples/Ga
 
 Bitmaps in any size, whole or in parts, from a file or with pixels that a program writes. [Source](../samples/Gallery/Pages/ImagesPage.cs) · [Images](images.md), [Animations](image-files.md#animations)
 
+### Surfaces
+
+![One koi in a pond, then two more fish, and finally water lilies and ripples](img/gallery/surfaces.png)
+
+The water goes behind the first fish. Its snapshot still has a transparent background, so the two copies show only the fish. [Source](../samples/Gallery/Pages/SurfacesPage.cs) · [Surfaces](surfaces.md)
+
 ### Patterns
 
 ![A picture of a bird with four ways to go on around it, a present, a candy cane, the word YUM filled with fruits, and waves](img/gallery/patterns.png)
