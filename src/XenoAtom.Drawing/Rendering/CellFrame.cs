@@ -133,8 +133,11 @@ internal struct CellRowItem
 /// </param>
 internal readonly record struct CellLimits(int Items, int Clips, int Edges, int RowItems, int Entries, int GlyphBytes, int SurfacePixels, int Divisions)
 {
+    /// <summary>The <see cref="SurfacePixels"/> of <see cref="Default"/>.</summary>
+    public const int DefaultSurfacePixels = 1 << 25;
+
     /// <summary>Each amount of memory is about 200 MB, without the bitmaps. The glyphs have 64 MB, and the pictures of blurs up to 640 MB.</summary>
-    public static CellLimits Default => new(1 << 20, 1 << 20, 1 << 25, 1 << 23, 1 << 24, 1 << 26, 1 << 25, 64);
+    public static CellLimits Default => new(1 << 20, 1 << 20, 1 << 25, 1 << 23, 1 << 24, 1 << 26, DefaultSurfacePixels, 64);
 
     /// <summary>
     /// Gets the limits for what is in a blurred layer, which is a frame of its own. Layers can be in each other, so each one has half of the memory. The

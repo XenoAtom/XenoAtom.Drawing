@@ -955,7 +955,7 @@ internal sealed class FilterPlan
         // On each side, the content can cover a part of a pixel, and one more is the margin.
         const int sides = 4;
         var (width, height) = (content.Width + sides, content.Height + sides);
-        return width * height <= (double)limits.MaxPixels * TimesMaxPixels && Math.Max(width, height) <= limits.MaxLength - 2 * BlurPlan.Border;
+        return width * height <= Math.Min((double)limits.MaxPixels * TimesMaxPixels, limits.MaxPixelsOfOne) && Math.Max(width, height) <= limits.MaxLength - 2 * BlurPlan.Border;
     }
 
     private static RectF64 Scale(RectF64 rect, int halvings)

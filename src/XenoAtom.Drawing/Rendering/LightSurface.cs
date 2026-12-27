@@ -44,6 +44,9 @@ internal sealed class LightSurfaces(int maxPixels)
     // A smaller surface is not worth one of its own. A smaller picture counts as so many pixels too, or a million of them would take far more than the limit.
     private const int MinCapacity = 1 << 12;
 
+    /// <summary>For how many of the largest surfaces there is room. A step of a blur needs two.</summary>
+    public const int LargestInUse = 2;
+
     private UnsafeList<LightSurface> _free = new();
     private long _usedPixels;
 
@@ -51,8 +54,8 @@ internal sealed class LightSurfaces(int maxPixels)
     private long _capacity;
     private FrameClock _clock;
 
-    /// <summary>Gets how many pixels one surface can have. A step of a blur needs two.</summary>
-    public int MaxPixelsOfOne { get; } = maxPixels / 2;
+    /// <summary>Gets how many pixels one surface can have.</summary>
+    public int MaxPixelsOfOne { get; } = maxPixels / LargestInUse;
 
     /// <summary>
     /// Gets for how many pixels all surfaces have memory. This is a quarter more than there can be in use at most, because each one can be a little too large.

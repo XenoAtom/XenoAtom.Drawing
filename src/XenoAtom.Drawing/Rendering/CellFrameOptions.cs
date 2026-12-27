@@ -13,9 +13,10 @@ internal struct CellFrameOptions
     /// <summary>How many pixels all blurs of a picture can have at least, however small its target is. The renderer with a GPU counts all layers instead.</summary>
     public const long MinBlurredPixels = 1 << 26;
 
-    // How many pixels the content of a blurred layer can have. As with the GPU, a small target does not make it coarse.
+    // How many pixels the content of a blurred layer can have. As with the GPU, a small target does not make it coarse. All that a step makes has to fit into one
+    // surface, or no part of the frame could draw it.
     private const long MinPixelsOfBlur = 1 << 20;
-    private const long MaxPixelsOfBlur = 1 << 24;
+    private const long MaxPixelsOfBlur = CellLimits.DefaultSurfacePixels / LightSurfaces.LargestInUse;
 
     // How many blurs of the whole target a picture can have, or as many smaller ones as have the same pixels. A small picture can draw a blur four million
     // times, and each one takes as long as drawing thousands of shapes.
@@ -93,9 +94,9 @@ internal struct CellFrameOptions
         {
             Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, BlendSpace = blendSpace, IsClipped = isClipped, DitheredBits = ditheredBits, Headroom = headroom, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
-            Blurs = maxPixels <= MaxPixelsOfBlur
-                ? new(new(visible.Size, visible), maxPixels, int.MaxValue / 2)
-                : new(new(new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), visible), MaxPixelsOfBlur, int.MaxValue / 2),
+            Blurs = new(
+                new(maxPixels <= MaxPixelsOfBlur ? visible.Size : new(Math.Min(visible.Width, MaxLengthOfView), Math.Min(visible.Height, MaxLengthOfView)), visible),
+                Math.Min(maxPixels, MaxPixelsOfBlur), int.MaxValue / 2) { MaxPixelsOfOne = MaxPixelsOfBlur },
             MaxCommands = CellFrame.MaxCommands, MaxClips = CellFrame.MaxCommands, MaxLayers = CellFrame.MaxLayers,
             MaxBlurredPixels = Math.Max((long)MaxBlursOfTarget * visible.Width * visible.Height, MinBlurredPixels),
         };

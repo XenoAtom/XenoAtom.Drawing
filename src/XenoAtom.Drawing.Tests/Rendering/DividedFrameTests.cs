@@ -86,6 +86,30 @@ public sealed class DividedFrameTests
         }
     }
 
+    /// <summary>
+    /// What a wide shadow reads around a single cell has more pixels than a surface can have. So the filter is halved, and the layer is not missing. A smaller part of
+    /// the frame would not help.
+    /// </summary>
+    [TestMethod]
+    public void AWideShadowOnALargeTarget_IsHalved()
+    {
+        using (_recorder.Layer(new LayerOptions { Filter = new DropShadowFilter(new SizeF64(20, 20), new SizeF64(800, 800), Color.FromSrgb(20, 20, 90)) }))
+        {
+            _recorder.FillRect(new(-9000, -9000, 9000, 9000), Color.FromSrgb(20, 120, 130));
+        }
+        var (size, area, renderer) = (new Size32(7680, 4320), Rect32.FromSize(4000, 2000, 16, 16), new BitmapRenderer());
+        var pixels = GC.AllocateUninitializedArray<byte>(size.Width * size.Height * 4); // Only the area is written
+        var result = renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, new RenderOptions { Area = area, Background = Color.FromSrgb(255, 255, 255) });
+        Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.LayerPixels }, result);
+        Assert.AreEqual(CellLimits.Default.Divisions, renderer.DivisionsLeft);
+        var place = ((area.Top + 8) * size.Width + area.Left + 8) * 4;
+        byte[] expected = [20, 120, 130, 255];
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.AreEqual(expected[i], pixels[place + i], 1, $"{i}"); // The pattern against bands takes one step from a few pixels
+        }
+    }
+
     // A card that turns around its middle
     private void AddPlane(RectF64 bounds, int index)
     {

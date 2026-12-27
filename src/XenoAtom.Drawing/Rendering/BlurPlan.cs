@@ -87,7 +87,11 @@ internal readonly record struct FilterView(Size32 Size, Rect32 Pixels)
 /// <param name="View">What can be visible of the finished layer.</param>
 /// <param name="MaxPixels">How many pixels the content should have at most.</param>
 /// <param name="MaxLength">The largest width and height of a texture.</param>
-internal readonly record struct FilterLimits(FilterView View, long MaxPixels, int MaxLength);
+internal readonly record struct FilterLimits(FilterView View, long MaxPixels, int MaxLength)
+{
+    /// <summary>Gets how many pixels a single picture can have, also for steps that need more than the content.</summary>
+    public long MaxPixelsOfOne { get; init; } = long.MaxValue;
+}
 
 /// <summary>Finds the steps of a blur: the pixels of the pictures that <see cref="BlurFormula"/> needs. It knows no object of the GPU.</summary>
 internal static class BlurPlan
