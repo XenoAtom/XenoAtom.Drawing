@@ -116,11 +116,16 @@ public sealed class GainMapTests
         Assert.AreEqual(0.0, GainMapReference.GetWeight(16.0, 16.0, near16), 1e-12);
         Assert.AreEqual(1.0, GainMapReference.GetWeight(near16, 16.0, near16), 1e-12);
 
-        // MaxHeadroom only lowers effective headroom
-        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null), 1e-12);
-        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 4.0), 1e-12);
-        Assert.AreEqual(2.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 2.0), 1e-12);
-        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 8.0), 1e-12);
+        // MaxHeadroom starts from what is shown without it (Headroom ?? BaseHeadroom) and only lowers
+        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null, baseHeadroom: 1.0), 1e-12);
+        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 4.0, baseHeadroom: 1.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 1000.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 4.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(2.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 2.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 1.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(2.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 2.0, baseHeadroom: 1.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 8.0, baseHeadroom: 1.0), 1e-12);
 
         Assert.IsTrue(double.IsPositiveInfinity(GainMapFormula.GetEffectiveRollOffHeadroom(null, null)));
         Assert.AreEqual(2.0, GainMapFormula.GetEffectiveRollOffHeadroom(null, 2.0), 1e-12);
@@ -1255,8 +1260,8 @@ public sealed class GainMapTests
         var k = GainMapMapping.GetLevelOffset(baseSize, mapSize);
 
         // At level 0, whole and window mappings must always agree completely (even for odd larger maps like 1025x512).
-        var whole0 = GainMapMapping.ForWholeLevel(baseSize, mapSize, 0, baseSize);
-        var win0 = GainMapMapping.ForWindow(baseSize, mapSize, 0, Point32.Zero);
+        var whole0 = GainMapMapping.ForWholeLevel(baseSize, mapSize, 0, baseSize, k);
+        var win0 = GainMapMapping.ForWindow(baseSize, mapSize, 0, Point32.Zero, k);
         Assert.AreEqual(whole0.MapLevel, win0.MapLevel);
         Assert.AreEqual(whole0.MapLevelSize, win0.MapLevelSize);
         Assert.AreEqual(whole0.ScaleX, win0.ScaleX);
@@ -1269,8 +1274,8 @@ public sealed class GainMapTests
         while (true)
         {
             var levelSize = new Size32(bw, bh);
-            var m = GainMapMapping.ForWholeLevel(baseSize, mapSize, baseLevel, levelSize);
-            var w = GainMapMapping.ForWindow(baseSize, mapSize, baseLevel, Point32.Zero);
+            var m = GainMapMapping.ForWholeLevel(baseSize, mapSize, baseLevel, levelSize, k);
+            var w = GainMapMapping.ForWindow(baseSize, mapSize, baseLevel, Point32.Zero, k);
             var expectedLevel = Math.Clamp(baseLevel + k, 0, maxMapLevel);
             Assert.AreEqual(expectedLevel, m.MapLevel, $"Whole map level mismatch at L{baseLevel}");
             Assert.AreEqual(expectedLevel, w.MapLevel, $"Window map level mismatch at L{baseLevel}");
@@ -1278,7 +1283,7 @@ public sealed class GainMapTests
             {
                 var mipIndex = baseLevel - smallLevel;
                 var mipSize = new Size32(Math.Max(1, smallCopySize.Width >> mipIndex), Math.Max(1, smallCopySize.Height >> mipIndex));
-                var sc = GainMapMapping.ForSmallCopy(baseSize, mapSize, smallLevel, mipIndex, smallCopySize, mipSize);
+                var sc = GainMapMapping.ForSmallCopy(baseSize, mapSize, smallLevel, mipIndex, smallCopySize, mipSize, k);
                 Assert.AreEqual(expectedLevel, sc.MapLevel, $"Small-copy map level mismatch at L{baseLevel}");
             }
 
@@ -1315,10 +1320,12 @@ public sealed class GainMapTests
     [TestMethod]
     public void GainMapMapping_Exact1_5Ratio_29x16With21x8_SelectsLevel0AtBaseLevel1()
     {
-        Assert.AreEqual(-1, GainMapMapping.GetLevelOffset(new(29, 16), new(21, 8)));
-        Assert.AreEqual(0, GainMapMapping.ForWholeLevel(new(29, 16), new(21, 8), 1, new(14, 8)).MapLevel);
-        Assert.AreEqual(0, GainMapMapping.ForWindow(new(29, 16), new(21, 8), 1, Point32.Zero).MapLevel);
-        Assert.AreEqual(0, GainMapMapping.ForWholeLevel(new(28, 16), new(21, 8), 1, new(14, 8)).MapLevel);
+        var k29 = GainMapMapping.GetLevelOffset(new(29, 16), new(21, 8));
+        var k28 = GainMapMapping.GetLevelOffset(new(28, 16), new(21, 8));
+        Assert.AreEqual(-1, k29);
+        Assert.AreEqual(0, GainMapMapping.ForWholeLevel(new(29, 16), new(21, 8), 1, new(14, 8), k29).MapLevel);
+        Assert.AreEqual(0, GainMapMapping.ForWindow(new(29, 16), new(21, 8), 1, Point32.Zero, k29).MapLevel);
+        Assert.AreEqual(0, GainMapMapping.ForWholeLevel(new(28, 16), new(21, 8), 1, new(14, 8), k28).MapLevel);
     }
 
     [TestMethod]
@@ -1338,12 +1345,40 @@ public sealed class GainMapTests
         });
         var dst = new byte[2 * 2 * 8];
         var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
-        GainMapKernels.ApplyLevel(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dst);
+        new GainMapRows().Apply(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dst);
         var outBmp = new Bitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dst);
         var px = OutputColorReference.ReadRaw(outBmp, 0, 0);
         Assert.AreEqual(4.0, px.R, 0.01);
         Assert.AreEqual(4.0, px.G, 0.01);
         Assert.AreEqual(4.0, px.B, 0.01);
+    }
+
+    [TestMethod]
+    public void GainMapKernels_TinyValidGamma_PreservesMaxGainEndpoint()
+    {
+        var baseBmp = new Bitmap(new(4, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
+        var mapBmp = new Bitmap(new(4, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [255, 254, 0, 255]);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1e-40, 0, 0),
+            Green = new(0, 2, 1e-40, 0, 0),
+            Blue = new(0, 2, 1e-40, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+        var dstSimd = new byte[4 * 8];
+        var dstScalar = new byte[4 * 8];
+        var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
+        new GainMapRows().Apply(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstSimd);
+        GainMapReference.ApplyLevelScalar(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dstScalar);
+
+        var simdBmp = new Bitmap(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dstSimd);
+        var scalarBmp = new Bitmap(new(4, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dstScalar);
+        Assert.AreEqual(4.0, OutputColorReference.ReadRaw(simdBmp, 0, 0).R, 0.01, "SIMD map=255 at tiny gamma must yield 4.0");
+        Assert.AreEqual(1.0, OutputColorReference.ReadRaw(simdBmp, 1, 0).R, 0.01, "SIMD map=254 at tiny gamma must yield 1.0");
+        Assert.AreEqual(1.0, OutputColorReference.ReadRaw(simdBmp, 2, 0).R, 0.01, "SIMD map=0 at tiny gamma must yield 1.0");
+        Assert.AreEqual(4.0, OutputColorReference.ReadRaw(simdBmp, 3, 0).R, 0.01, "SIMD second map=255 must yield 4.0");
+        Assert.AreEqual(4.0, OutputColorReference.ReadRaw(scalarBmp, 0, 0).R, 0.01, "Scalar map=255 at tiny gamma must yield 4.0");
     }
 
     private sealed class ChunkedStream(byte[] data, int chunkSize) : Stream

@@ -106,7 +106,12 @@ public sealed class ShaderStructureTests
         {
             Check<GpuVideoJob>(video[0]);
         }
+        foreach (var videoRollOff in new[] { ReadBuffers(CompiledShaders.Shaders.VideoPlanes16RollOff_comp), ReadBuffers(CompiledShaders.Shaders.VideoTextures16RollOff_comp) })
+        {
+            Check<GpuVideoRollOffJob>(videoRollOff[0]);
+        }
         Check<GpuGainMapJob>(ReadBuffers(CompiledShaders.Shaders.GainMap_comp)[0]);
+        Check<GpuRollOffJob>(ReadBuffers(CompiledShaders.Shaders.RollOff_comp)[0]);
     }
 
     [TestMethod]
@@ -235,10 +240,26 @@ public sealed class ShaderStructureTests
     {
         Assert.AreEqual(Unsafe.SizeOf<T>(), buffer.Stride, $"The size of {typeof(T).Name}");
 
-        // A vector in the shader can be several fields here.
-        var offsets = typeof(T).GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Select(field => (int)Marshal.OffsetOf<T>(field.Name)).ToArray();
+        // A vector in the shader can be several fields here, and a C# struct can embed another layout struct (e.g., GpuVideoRollOffJob).
+        var offsets = CollectOffsets(typeof(T), 0).ToArray();
         CollectionAssert.IsSubsetOf(buffer.Offsets, offsets, $"{typeof(T).Name}: {string.Join(", ", buffer.Offsets)} in the shader, {string.Join(", ", offsets)} in C#");
         Assert.IsNotEmpty(buffer.Offsets);
+    }
+
+    private static IEnumerable<int> CollectOffsets(Type type, int baseOffset)
+    {
+        foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic))
+        {
+            var offset = baseOffset + (int)Marshal.OffsetOf(type, field.Name);
+            yield return offset;
+            if (field.FieldType is { IsValueType: true, IsPrimitive: false, IsEnum: false } nested && nested.Namespace?.StartsWith("XenoAtom.Drawing", StringComparison.Ordinal) == true)
+            {
+                foreach (var child in CollectOffsets(nested, offset))
+                {
+                    yield return child;
+                }
+            }
+        }
     }
 
     // For each binding, the distance between two elements of its array, and where the members of an element are. Two buffers can share a binding.

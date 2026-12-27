@@ -21,14 +21,14 @@ internal sealed class VideoWriter : IDisposable
     private readonly OwnedObjects _objects = new();
     private readonly CommandBuffer _commands;
     private readonly DeviceBuffer _nothing; // For what a shader does not read
-    private readonly VideoPipelines _pipelines;
+    private readonly PipelineSet<VideoPipelines> _pipelines;
     private readonly List<Curves> _curves = [];
 
     /// <summary>Creates a writer.</summary>
     /// <param name="device">The device.</param>
     /// <param name="images">What makes the smaller levels.</param>
     /// <param name="pipelines">What converts the frames. The writer does not dispose it.</param>
-    public VideoWriter(GraphicsDevice device, ImageWriter images, VideoPipelines pipelines)
+    public VideoWriter(GraphicsDevice device, ImageWriter images, PipelineSet<VideoPipelines> pipelines)
     {
         (_device, _images, _pipelines) = (device, images, pipelines);
         try
@@ -43,15 +43,19 @@ internal sealed class VideoWriter : IDisposable
         }
     }
 
-    /// <summary>Creates what the videos with a format share. Each frame has to do this before one of the other calls.</summary>
+    /// <summary>Creates what the videos with a format share, including the conversion pipeline. Each frame has to do this before one of the other calls.</summary>
     /// <param name="format">The format.</param>
     /// <param name="frameNumber">The <see cref="ImageCache.FrameNumber"/>.</param>
-    public void Prepare(in VideoFormat format, long frameNumber)
+    /// <param name="hasTextures">Whether the frame planes live in GPU textures.</param>
+    /// <param name="isFloat">Whether the target texture is floating-point.</param>
+    /// <param name="hasRollOff">Whether highlight roll-off will be applied into an extended linear sRGB texture.</param>
+    public void Prepare(in VideoFormat format, long frameNumber, bool hasTextures = false, bool isFloat = false, bool hasRollOff = false)
     {
-        if (HasCurves(format))
+        if (HasCurves(format, hasRollOff))
         {
             (FindCurves(format.Profile) ?? CreateCurves(format.Profile, frameNumber)).LastFrame = frameNumber;
         }
+        _ = _pipelines.GetExact(hasRollOff ? 1 : 0).Get(hasTextures, hasRollOff || isFloat);
     }
 
     /// <summary>Converts a frame whose planes are in memory, before all commands that are submitted later.</summary>
@@ -59,12 +63,13 @@ internal sealed class VideoWriter : IDisposable
     /// <param name="texture">The texture. No recording reads the levels that are written.</param>
     /// <param name="levels">How many levels it gets.</param>
     /// <param name="writtenLevels">How many of them have this frame already.</param>
-    public void Write(VideoFrame frame, ImageTexture texture, int levels, int writtenLevels)
+    /// <param name="rollOff">Optional highlight roll-off parameters <c>(Knee, Peak, D, 1 - D / L)</c>.</param>
+    public void Write(VideoFrame frame, ImageTexture texture, int levels, int writtenLevels, Vector4? rollOff = null)
     {
         try
         {
             _commands.Begin(CommandBufferBeginFlags.OneTime);
-            Record(_commands, frame, texture, levels, writtenLevels);
+            Record(_commands, frame, texture, levels, writtenLevels, rollOff);
             _commands.End();
             texture.Readers.Add(_commands.CurrentRecording);
             _device.Submit(_commands);
@@ -81,11 +86,12 @@ internal sealed class VideoWriter : IDisposable
     /// <param name="texture">The texture. No other recording reads the levels that are written.</param>
     /// <param name="levels">How many levels it gets.</param>
     /// <param name="writtenLevels">How many of them have this frame already.</param>
-    public void Record(CommandBuffer commands, VideoFrame frame, ImageTexture texture, int levels, int writtenLevels)
+    /// <param name="rollOff">Optional highlight roll-off parameters <c>(Knee, Peak, D, 1 - D / L)</c>.</param>
+    public void Record(CommandBuffer commands, VideoFrame frame, ImageTexture texture, int levels, int writtenLevels, Vector4? rollOff = null)
     {
         if (writtenLevels == 0)
         {
-            Convert(commands, frame, texture);
+            Convert(commands, frame, texture, rollOff);
         }
         using var batch = _images.Begin(texture, commands);
         batch.AddLevels(texture.Size, new(Point32.Zero, texture.Size), Point32.Zero, levels, writtenLevels);
@@ -102,15 +108,19 @@ internal sealed class VideoWriter : IDisposable
         _objects.Dispose();
     }
 
-    private void Convert(CommandBuffer commands, VideoFrame frame, ImageTexture texture)
+    private void Convert(CommandBuffer commands, VideoFrame frame, ImageTexture texture, Vector4? rollOff)
     {
         var video = frame.Video;
-        var curves = HasCurves(video.Format) ? FindCurves(video.Format.Profile)! : null;
-        var isDirect = curves is null && !texture.IsFloat && !frame.HasAlpha;
-        var job = CreateJob(video.Layout, frame, isDirect ? byte.MaxValue : ushort.MaxValue);
+        var hasRollOff = rollOff is not null;
+        var curves = HasCurves(video.Format, hasRollOff) ? FindCurves(video.Format.Profile)! : null;
+        var isDirect = curves is null && !texture.IsFloat && !frame.HasAlpha && !hasRollOff;
+        var job = CreateJob(video.Layout, frame, isDirect ? byte.MaxValue : ushort.MaxValue, hasRollOff);
         (job.GreenCurve, job.BlueCurve) = (curves?.GreenStart ?? 0, curves?.BlueStart ?? 0);
         job.Flags |= (isDirect ? GpuVideoFlags.IsDirect : 0) | (curves is null ? 0 : GpuVideoFlags.HasCurves) | (video.HasAlpha ? GpuVideoFlags.IsTransparent : 0);
-        BindableResource jobs = commands.WriteTransient<GpuVideoJob>([job]), nothing = _nothing;
+        BindableResource jobs = rollOff is { } ro
+            ? commands.WriteTransient<GpuVideoRollOffJob>([new() { Base = job, RollOff = ro }])
+            : commands.WriteTransient<GpuVideoJob>([job]);
+        BindableResource nothing = _nothing;
         var (y, u, v, alpha) = (nothing, nothing, nothing, nothing);
         if (frame.HasTextures)
         {
@@ -124,12 +134,15 @@ internal sealed class VideoWriter : IDisposable
             v = frame.HasPairs ? nothing : commands.WriteTransient(frame.V);
             alpha = frame.HasAlpha ? commands.WriteTransient(frame.Alpha) : nothing;
         }
-        commands.SetPipeline(_pipelines.Get(frame.HasTextures, texture.IsFloat));
+        var pipeline = rollOff is not null
+            ? _pipelines.GetExact(1).Get(frame.HasTextures, isFloat: true)
+            : _pipelines.GetExact(0).Get(frame.HasTextures, texture.IsFloat);
+        commands.SetPipeline(pipeline);
         commands.SetComputeResources(0, jobs, curves?.Buffer ?? _nothing, texture.GetTarget(0), y, u, v, alpha);
         commands.Dispatch((uint)(texture.Size.Width + GroupSize - 1) / GroupSize, (uint)(texture.Size.Height + GroupSize - 1) / GroupSize, 1);
     }
 
-    private static GpuVideoJob CreateJob(in VideoLayout layout, VideoFrame frame, float largest)
+    private static GpuVideoJob CreateJob(in VideoLayout layout, VideoFrame frame, float largest, bool hasRollOff)
     {
         var format = layout.Format;
         var numbers = VideoCoefficients.Create(format).ScaleAndRound(largest);
@@ -137,7 +150,7 @@ internal sealed class VideoWriter : IDisposable
         var (even, odd) = (layout.GetFarWeights(isOdd: false), layout.GetFarWeights(isOdd: true));
         var (halfWidth, halfHeight) = (layout.HasHalfWidth ? 1 : 0, layout.HasHalfHeight ? 1 : 0);
         var toTexture = format.Profile.ToSrgb ?? new(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1));
-        if (format.BitmapFormat == BitmapFormat.Rgba8DisplayP3)
+        if (!hasRollOff && format.BitmapFormat == BitmapFormat.Rgba8DisplayP3)
         {
             toTexture = ColorSpaceMatrix.DisplayP3ToSrgb.Invert() * toTexture;
         }
@@ -171,8 +184,9 @@ internal sealed class VideoWriter : IDisposable
     }
 
     // Without them, the texture has the primaries of the video, and the curve is that of sRGB, which the shader knows.
-    private static bool HasCurves(in VideoFormat format)
-        => !format.Profile.IsSrgb && !(format.Profile.IsDisplayP3 && format.BitmapFormat == BitmapFormat.Rgba8DisplayP3);
+    // When rolling off, the texture is always extended linear sRGB, so non-sRGB profiles (including 8-bit Display P3) must go through the curves and matrix.
+    private static bool HasCurves(in VideoFormat format, bool hasRollOff)
+        => !format.Profile.IsSrgb && (hasRollOff || !(format.Profile.IsDisplayP3 && format.BitmapFormat == BitmapFormat.Rgba8DisplayP3));
 
     private Curves? FindCurves(ColorProfile profile)
     {

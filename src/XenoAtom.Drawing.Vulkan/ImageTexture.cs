@@ -30,6 +30,9 @@ internal sealed class ImageTexture : IDisposable
     /// <summary>For such a video, the <see cref="ImageCache.FrameNumber"/> in which it was written. Later commands can change the planes.</summary>
     public long WriterFrame;
 
+    /// <summary>For a rolled-off video texture, the effective headroom bits for which the texture was written (0 when no roll-off).</summary>
+    public long RollOffHeadroomBits;
+
     /// <summary>Creates a texture whose pixels are not written yet.</summary>
     /// <param name="device">The device.</param>
     /// <param name="size">The size of the largest level.</param>

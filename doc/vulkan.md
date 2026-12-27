@@ -218,7 +218,7 @@ File.Move(file + ".new", file, overwrite: true); // So there is never half a fil
 - **Keep the file where only the user can write.** The hash finds damage, but not a change that somebody makes on purpose, and the driver trusts the data.
 - **The very first start of a new program is the slowest one**, because the system and the driver have never seen its shaders. It took 2.5 to 3 seconds here, and only once. What needs no device can happen on another thread meanwhile: [finding the fonts](fonts.md#fonts-by-their-name), loading images, and recording the first picture.
 
-The first frame with a layer, a [filter](effects.md#several-steps), another blend mode, a plane or a video needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
+The first frame with a layer, a [filter](effects.md#several-steps), another blend mode, a plane, a video, a [gain map or HDR roll-off](images.md#gain-maps-and-hdr-roll-off) needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
 
 ```csharp
 var sample = new PictureRecorder();
@@ -282,7 +282,7 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | Blend modes and backdrops on top of each other | 4,096 extra passes in a row per frame. Draws beside each other can share a pass | `Blending` |
 | All layers of a frame | 64 times the pixels of the target, or 67,108,864 if this is more. A layer that needs a texture of its own counts as 65,536 at least. One as large as a 4K target needs 66 MB. A pixel of a [`ConvolutionFilter`](effects.md#several-steps) with more than 64 factors counts once for every 64 of them. | `LayerPixels` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
-| Pixels of an image in one direction, as a pattern or in nine parts | The limit of the device, at least 4,096 and mostly 16,384. A larger one is drawn from a smaller copy | `ImageSize` |
+| Pixels of an image in one direction, as a pattern or in nine parts | The limit of the device, at least 4,096 and mostly 16,384 (two thirds of that for a photo with a gain map). A larger one is drawn from a smaller copy | `ImageSize` |
 | Pixels of a [`VideoImage`](images.md#video) in one direction | The limit of the device. A larger one is not drawn | `Memory` |
 | Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |
 

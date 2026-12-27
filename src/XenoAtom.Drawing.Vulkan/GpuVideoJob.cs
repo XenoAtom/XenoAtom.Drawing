@@ -106,3 +106,13 @@ internal struct GpuVideoJob
     /// <summary>Where the curve for blue begins.</summary>
     public uint BlueCurve;
 }
+
+/// <summary>Job layout for the lazy highlight roll-off video compute shaders (<c>HAS_ROLL_OFF</c>).</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct GpuVideoRollOffJob
+{
+    public GpuVideoJob Base;
+
+    // GpuVideoJob ends at 176 bytes (7 * 16 + 16 * 4 = 176), already 16-byte aligned for std430 vec4.
+    public Vector4 RollOff;
+}

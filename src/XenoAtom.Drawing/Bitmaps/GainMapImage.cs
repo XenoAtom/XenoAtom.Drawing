@@ -14,7 +14,9 @@ namespace XenoAtom.Drawing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// When drawn without a display headroom (the default <see cref="OutputColor"/>), <see cref="Base"/> is shown directly with no extra work.
+/// When <see cref="OutputColor.Headroom"/> is unset, <see cref="Base"/> is shown directly with no extra work unless
+/// <see cref="ImageOptions.MaxHeadroom"/> or <see cref="ImagePattern.MaxHeadroom"/> lowers the headroom below <see cref="GainMapMetadata.BaseHeadroom"/>
+/// (<c>min(Headroom ?? BaseHeadroom, MaxHeadroom ?? ∞)</c>).
 /// </para>
 /// <para>
 /// <see cref="GainMap"/> stores logarithmic gain values encoded with <see cref="GainMapChannel.Gamma"/>, not colors: its bytes are never decoded
@@ -89,6 +91,8 @@ public sealed class GainMapImage : ImageSource
     internal override bool IsOpaque => Base.IsOpaque;
 
     internal override bool IsLive => true;
+
+    internal override bool DependsOnHeadroom => true;
 
     internal override ImageColors Colors => Base.Colors;
 

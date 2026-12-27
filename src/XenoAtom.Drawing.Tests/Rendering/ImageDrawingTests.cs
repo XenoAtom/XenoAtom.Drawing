@@ -489,11 +489,12 @@ public sealed class ImageDrawingTests
             {
                 var levels = new ImagePyramid(original, isLive: false);
                 Assert.AreEqual(2, levels.PartialLevels);
+                var gainMaps = new GainMapRows();
                 if (order != 0)
                 {
-                    levels.Prepare(order, false, reducer);
+                    levels.Prepare(order, false, reducer, gainMaps);
                 }
-                levels.Prepare(1, true, reducer);
+                levels.Prepare(1, true, reducer, gainMaps);
                 Assert.IsTrue(bytes.AsSpan(0, first).SequenceEqual(levels.GetLevel(1).Bytes));
                 Assert.IsTrue(bytes.AsSpan(first).SequenceEqual(levels.GetLevel(2).Bytes));
             }
@@ -634,7 +635,7 @@ public sealed class ImageDrawingTests
             Assert.AreEqual(pixels.Length / 2, first.Bytes.Length);
             Assert.IsFalse(first.Bytes.AsSpan().ContainsAnyExcept((byte)255));
             var levels = new ImagePyramid(new(pixels, size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), isLive: false);
-            levels.Prepare(0, false, new());
+            levels.Prepare(0, false, new(), new());
             Assert.AreEqual(Rgba, levels.GetLevel(0).Format);
             Assert.IsFalse(levels.GetLevel(0).Bytes.AsSpan().ContainsAnyExcept((byte)255));
         }
@@ -652,7 +653,7 @@ public sealed class ImageDrawingTests
 
             // The ones that share a texture on a GPU end earlier.
             Assert.AreEqual(isLive || size.Width > 256 ? last + 1 : Math.Max(1, last - 1), levels.LevelCount, $"{size}, {isLive}");
-            levels.Prepare(levels.LevelCount - 1, false, new());
+            levels.Prepare(levels.LevelCount - 1, false, new(), new());
             var expected = new ImagePixels(bitmap.Pixels.ToArray(), size, Rgba, BitmapAlpha.Straight);
             for (var level = 1; level < levels.LevelCount; level++)
             {
