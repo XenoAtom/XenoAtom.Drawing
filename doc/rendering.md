@@ -105,6 +105,8 @@ var hdr = new RenderOptions
 - **Bitmaps and continued targets:** `ToBitmap`, `RenderToBitmap` and `ContinuesTarget` refuse non-sRGB `Output` values. Without a GPU, `Rgba8DisplayP3` with `default` and `Rgba8Srgb` with `ColorPrimaries.DisplayP3` produce the same bytes.
 - **Transparent Display P3 windows.** For a `Bgra8Srgb` bitmap with `PremultipliedEncoded` or a `B8_G8_R8_A8_UNorm` framebuffer, set `Output.Primaries` to `DisplayP3`. Both renderers convert the color to Display P3, encode it, then multiply by alpha.
 - **`RedrawHistory` and moving headroom:** only a value that changes pixels invalidates a `RedrawHistory`. A new `WhiteLevel` changes nothing for `Srgb`, `Linear` and `Hlg`, and a new `Headroom` changes nothing for `Srgb`. On macOS, the display headroom moves for about a second when the brightness changes; each frame with a new `Headroom` redraws the full window, with zero managed allocations.
+- **Gain maps, HDR roll-off and `MaxHeadroom`:** `GainMapImage`, HDR bitmaps with `PeakLuminance`, and HDR videos adapt to `Output.Headroom`, and can be capped lower per draw with `ImageOptions.MaxHeadroom` or `ImagePattern.MaxHeadroom` (see [Gain maps and HDR roll-off](images.md#gain-maps-and-hdr-roll-off)).
+- **Two screens with different headroom:** use one renderer per screen. A single renderer keeps one applied version per gain map or HDR image (apart from different `MaxHeadroom` caps within the same frame), so alternating between two headrooms recomputes the applied pixels on each switch.
 - For swapchain setup, GPU timing, working-target memory, and where each platform reports `WhiteLevel` and `Headroom`, see [Wide gamut and HDR in Vulkan](vulkan.md#wide-gamut-and-hdr).
 
 ## Text

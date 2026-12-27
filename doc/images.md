@@ -16,6 +16,7 @@ photo.Save("photo.png"); // the extension chooses the format
 | `PictureImage` | [A picture that is drawn once](#a-picture-as-an-image), and then used as pixels: a tile, or something large that turns |
 | `TextureImage` | [A texture on the GPU](vulkan.md#textures-of-the-application), such as a 3D view |
 | `VideoImage` | [A video](#video), whose frames the GPU converts |
+| `GainMapImage` | [A photo with a gain map](#gain-maps-and-hdr-roll-off): one file that shows SDR on normal screens and HDR when the display has headroom |
 
 **Keep the `Bitmap` that you draw again.** A renderer copies its pixels to the GPU once, and finds them by the object. [Image files](image-files.md) has more about loading and saving: thumbnails, animations, limits, color profiles and other formats.
 
@@ -52,6 +53,7 @@ The image is stretched to the destination, so give both the same proportions.
 | `TintColor` | One color for all pixels. Only their alpha stays: an icon in the color of the text beside it | They keep their colors |
 | `NineSliceCenter` | The middle of an image in [nine parts](#nine-parts) | Not split |
 | `NineSlicePixelsPerUnit` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
+| `MaxHeadroom` | Limits the display headroom for a [gain map or HDR image](#gain-maps-and-hdr-roll-off). Only lowers it; never raises above `Output.Headroom` | None |
 
 ### Filters
 
@@ -145,7 +147,7 @@ recorder.FillRect(new RectF64(15, 0, 385, 15), new ImagePattern(frame)
 });
 ```
 
-The edges of a tile go to the nearest edges between pixels. A very small tile still shows the pixel it covers most. A tile of a `Bitmap` has smaller copies of its own. Other sources keep a larger copy if the next one would read across the edge.
+The edges of a tile go to the nearest edges between pixels. A very small tile still shows the pixel it covers most. A tile of a `Bitmap` has smaller copies of its own. Other sources keep a larger copy if the next one would read across the edge. `MaxHeadroom` caps the display headroom of a gain map or HDR image in the pattern, in the same way as on `ImageOptions`.
 
 | `ImageTile` | What is outside of the image, or of its `Source` |
 | :--- | :--- |
@@ -155,6 +157,21 @@ The edges of a tile go to the nearest edges between pixels. A very small tile st
 | `None` | Nothing |
 
 ![The same small image with Clamp, Repeat, Mirror and None](img/tiles.png)
+
+### Gain maps and HDR roll-off
+
+A `GainMapImage` carries a base bitmap, a grayscale or 3-channel gain map, and `GainMapMetadata` (ISO/IEC 21496-1 or Ultra HDR XMP). It works anywhere a `Bitmap` does:
+
+```csharp
+GainMapImage hdrPhoto = GainMapImage.Load("sunset.jpg");
+recorder.DrawImage(hdrPhoto, new RectF64(0, 0, 400, 300));
+recorder.DrawImage(hdrPhoto, new RectF64(420, 0, 820, 300), new ImageOptions { MaxHeadroom = 2 });
+```
+
+- **Without `Output.Headroom`,** `GainMapImage` draws its `Base` directly at no extra cost. When `Output.Headroom` is set, the gain is applied up to `min(Output.Headroom, MaxHeadroom)` (an `OutputCurve.Srgb` target caps at 1). `MaxHeadroom` only lowers the headroom and never raises it above `Output.Headroom`.
+- **Non-color map data.** Gain map bytes hold encoded logarithms, not colors. They bypass sRGB decoding and color profiles, and their smaller copies average the raw map values directly.
+- **Smaller copies.** A smaller copy is made of the base and of the map, each for itself, so a light of one pixel can become darker than the same photo that was made smaller after the gain.
+- **HDR bitmaps and videos.** A `Bitmap` with `PeakLuminance` (from PNG `cLLI`/`mDCV` or passed at construction) and an HDR `VideoImage` (PQ or HLG, with optional `VideoFormat.PeakLuminance`) roll off highlights smoothly in Rec. 2020 linear light when `Output.Headroom` or `MaxHeadroom` is below their peak. At `Headroom = 1`, PQ white (1.0) maps to 0.875 so highlights above white stay distinct. Without `Headroom` (and without `MaxHeadroom`), pixels draw unchanged.
 
 ### What draws nothing
 
@@ -293,6 +310,7 @@ The `VideoFormat` says what the numbers mean. Its default is usual video with 8 
 | `BitDepth` | 8, 10 or 12 bits. With more than 8, a sample has two bytes | 8 |
 | `UsesUpperBits` | The samples are in the upper bits of the two bytes, as in P010 | `false` |
 | `Profile` | The primaries and the curve, such as `ColorProfile.FromCicp(9, 16)` for HDR | sRGB, as players show usual video |
+| `PeakLuminance` | Peak luminance of HDR video in cd/m², used for [highlight roll-off](#gain-maps-and-hdr-roll-off) | None: 10,000 for PQ, 766 for HLG |
 
 `BitmapFormat` tells which bitmap keeps the colors, and a `VideoImage` chooses in the same way. Usual video fits into 8 bits of sRGB, and video with 8 bits in Display P3 into `Rgba8DisplayP3`. Video with more bits, with more colors such as BT.2020, and HDR need half floats. You can choose any other format, but it may show bands or clip colors.
 

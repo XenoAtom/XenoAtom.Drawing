@@ -82,5 +82,6 @@ Both renderers use the same formulas, and tests compare them. The CPU always com
 - **Colors that are brighter than white** are limited to the largest number of a target with half floats, 65,504. The GPU does this after each shape, and here it is done once for the finished pixel. So a half-transparent shape over such a color can look different.
 - **Limits:** on the GPU, each step of a blur counts as one of the 64 layers. Here it does not.
 - **An image that only the GPU can read,** a `TextureImage`, is replaced by its `Fallback`. If it has none, `Render` throws a `NotSupportedException` before it changes a pixel.
+- **Gain maps and HDR roll-off** use the same formulas and level selection as the GPU. On an Apple M4 Pro, re-applying a 4000 × 3000 gain-map photo at 1:1 when `Headroom` moves takes about 7 ms on 8 threads (58 ms on 1 thread) with zero managed allocations.
 
 In targets with 8 and 10 bits, gradients and shadows have a [pattern against bands](paints.md#no-bands), the same one with both renderers. Where several of them lie over each other, it adds up. In a picture with many shadows, both renderers are up to 3 steps of 255 away from the exact color, and up to 2 from each other.
