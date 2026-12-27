@@ -807,7 +807,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
     }
 
     [TestMethod]
-    public async Task RenderOptions_EncodedDisplayP3_OnBitmapsFramebuffersAndPrepareAsync_WorkAsDocumented()
+    public void RenderOptions_EncodedDisplayP3_OnBitmapsAndFramebuffers_WorkAsDocumented()
     {
         var p3Red = Color.FromDisplayP3(1, 0, 0);
         var p3Cyan = Color.FromDisplayP3(0, 0.9, 0.95);
@@ -834,7 +834,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
         rec.DrawImage(new PictureImage(subRec.Finish(), new(0, 0, 12, 12), new(12, 12)) { BlendSpace = BlendSpace.EncodedDisplayP3 }, new RectF64(18, 18, 30, 30));
         var picture = rec.Finish();
 
-        // 1. Vulkan PrepareAsync on a Display P3 UNorm target prepares every pipeline ahead of the first frame.
+        // 1. A Display P3 UNorm target gets the same pixels as a bitmap of the CPU.
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         using var p3Target = new GpuTarget(32, 32, format: PixelFormat.R8_G8_B8_A8_UNorm);
         var p3Options = new RenderOptions
@@ -843,13 +843,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
             Background = Colors.Black,
             Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb },
         };
-        await renderer.PrepareAsync(picture, p3Target.Framebuffer.OutputDescription, p3Options);
-        var beforeCount = renderer.GetPipelineCount();
-        Assert.IsGreaterThan(0, beforeCount);
         var p3Gpu = p3Target.Draw<ColorRgba8>(cmd => Assert.AreEqual(default(RenderResult), renderer.Render(cmd, p3Target.Framebuffer, picture, p3Options)));
-        Assert.AreEqual(beforeCount, renderer.GetPipelineCount(), "PrepareAsync should have created all Display P3 pipelines before the first frame.");
-
-        // Compare against CPU BitmapRenderer with Rgba8DisplayP3 + BlendSpace.EncodedDisplayP3.
         var cpuBmp = new WritableBitmap(new(32, 32), RgbaP3, Opaque);
         Assert.AreEqual(default(RenderResult), new BitmapRenderer().Render(cpuBmp, picture, new RenderOptions { BlendSpace = BlendSpace.EncodedDisplayP3, Background = Colors.Black }));
         var cpuBytes = cpuBmp.ToBitmap().Pixels;

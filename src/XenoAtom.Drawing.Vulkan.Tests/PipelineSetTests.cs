@@ -475,6 +475,7 @@ public class PipelineSetTests
     [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None, false, false, false)]
     [DataRow(BlendSpace.Linear, SubpixelOrder.None, false, false, true)]
     [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None, false, false, true)]
+    [DataRow(BlendSpace.EncodedDisplayP3, SubpixelOrder.None, false, false, false)]
     public void AfterACall_NoFrameWaitsForAPipeline(BlendSpace space, SubpixelOrder order, bool hasDepth, bool isPrecise, bool hasOldPixels)
     {
         using var pipelines = new Pipelines();
@@ -550,7 +551,7 @@ public class PipelineSetTests
         {
             var layer = Record(CreateLayer(new() { Opacity = 0.5, IsSeamless = isSeamless }));
             Check($"Layer, {isSeamless}", recorder => recorder.Draw(layer));
-            foreach (var spaceOfImage in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb])
+            foreach (var spaceOfImage in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb, BlendSpace.EncodedDisplayP3])
             {
                 Check($"Layer in an image, {isSeamless}, {spaceOfImage}", recorder => DrawPicture(recorder, layer, spaceOfImage));
                 var inner = Record(recorder => DrawPicture(recorder, layer, null));
@@ -558,8 +559,13 @@ public class PipelineSetTests
             }
         }
 
-        // The curve and the primaries of a screen have a last pass of their own.
-        var formats = new[] { (PixelFormat.R16_G16_B16_A16_Float, OutputCurve.Pq, ColorPrimaries.Rec2020), (PixelFormat.R8_G8_B8_A8_UNorm_SRgb, OutputCurve.Srgb, ColorPrimaries.DisplayP3) };
+        // The curve and the primaries of a screen have a last pass of their own, except for a Display P3 one that gets the numbers it blends.
+        var formats = new[]
+        {
+            (PixelFormat.R16_G16_B16_A16_Float, OutputCurve.Pq, ColorPrimaries.Rec2020),
+            (PixelFormat.R8_G8_B8_A8_UNorm_SRgb, OutputCurve.Srgb, ColorPrimaries.DisplayP3),
+            (PixelFormat.R8_G8_B8_A8_UNorm, OutputCurve.Srgb, ColorPrimaries.DisplayP3),
+        };
         foreach (var (screen, curve, primaries) in hasOldPixels ? [] : formats)
         {
             using var other = new GpuTarget(20, 20, hasDepth, screen, device: pipelines.Device);
@@ -630,14 +636,17 @@ public class PipelineSetTests
     [DataRow(BlendSpace.Linear, true)]
     [DataRow(BlendSpace.EncodedSrgb, false)]
     [DataRow(BlendSpace.EncodedSrgb, true)]
+    [DataRow(BlendSpace.EncodedDisplayP3, false)]
+    [DataRow(BlendSpace.EncodedDisplayP3, true)]
     public void AfterACanvas_ItsNextPictureIsPrepared(BlendSpace space, bool isOpaque)
     {
         using var pipelines = new Pipelines();
-        foreach (var options in (LayerOptions[])[new() { Opacity = 0.5 }, new() { BlendMode = BlendMode.Multiply }, new() { Filter = new BlurFilter(2) }, new() { BackdropFilter = new BlurFilter(2), BackdropArea = new RectF64(0, 0, 9, 9) }])
+        LayerOptions[] layers = [new() { Opacity = 0.5 }, new() { BlendMode = BlendMode.Multiply }, new() { Filter = new BlurFilter(2) }, new() { BackdropFilter = new BlurFilter(2), BackdropArea = new RectF64(0, 0, 9, 9) }];
+        foreach (var (options, isFloat16) in layers.SelectMany(static options => new[] { (options, false), (options, true) }))
         {
             pipelines.IsFailing = static _ => false;
             using var renderer = new VulkanRenderer(pipelines.Device);
-            using var canvas = renderer.CreateSurface(new(20, 20), new SurfaceOptions { BlendSpace = space, IsOpaque = isOpaque });
+            using var canvas = renderer.CreateSurface(new(20, 20), new SurfaceOptions { BlendSpace = space, IsOpaque = isOpaque, IsFloat16 = isFloat16 });
             canvas.Render(Record(static recorder => recorder.FillRect(new(0, 0, 15, 15), Colors.Gold)));
             var picture = Record(CreateLayer(options));
             Assert.IsTrue(renderer.PrepareAsync(picture).Wait(s_timeout));
@@ -648,7 +657,7 @@ public class PipelineSetTests
                 return false;
             };
             Assert.IsTrue(canvas.Render(picture).IsComplete);
-            Assert.AreEqual("", created, $"{options}");
+            Assert.AreEqual("", created, $"{options}, {isFloat16}");
         }
     }
 
