@@ -224,7 +224,7 @@ These are some of the prices, and a later version can have others. They say what
 - **Some things are complete or missing:** a picture that is used as an image, in a pattern or in a filter, a layer whose [blend mode](layers.md#blend-modes) changes what is around it, such as `DestinationIn`, and a space with its planes (`PictureRecorder.Space`). A filter, such a layer and a space are also missing if a picture in them reaches a limit of its own.
 - **The same commands are missing** with a GPU, without one and for each `Area`. While a page scrolls, other parts of it are seen, so the cut can move.
 - **A picture with a limit can draw others with one,** such as a frame in a page. Each gets its own limit, or what is left of the one around it if this is less.
-- **What comes after the picture has room.** A frame also has limits for its memory, such as the pixels of all layers together. A picture with a limit leaves an eighth of what is left of each of them, so that it cannot take the last layer or the last gradient of a frame. Of the edges of all paths, many such pictures together leave a sixty-fourth. This does not hold for the memory of images.
+- **What comes after the picture has room.** A frame also has limits for its memory, such as the pixels of all layers together. A picture with a limit leaves an eighth of what is left of each of them, so that it cannot take the last layer or the last gradient of a frame. Of the edges of all paths, many such pictures together leave a sixty-fourth. This does not hold for the memory of images. With a GPU, a picture can also fill the memory for small glyphs, and then new [text for LCD screens](#text-for-lcd-screens) after it is gray.
 - **Without a limit, a picture can need any time and a lot of memory.** The limit is only for the frame. To record a picture, to load its images and to shape its text takes time before that.
 
 The first time that a finished `Picture` is drawn with a limit, all of its commands get a price. It keeps the sum, so after that a limit costs next to nothing if all of the picture fits. Keep a page as a `Picture` for this reason, and do not record all of it again for each frame. In a long page, and in a picture with a backdrop or a plane, the renderer looks in each frame at what can be seen.
@@ -236,7 +236,7 @@ A limit is not a time, because computers are not equally fast. These are the slo
 | | The slowest one | In the middle |
 | :--- | ---: | ---: |
 | With a GPU | 0.6 s | 0.15 s |
-| Without a GPU, 14 threads | 2.6 s | 0.3 s |
+| Without a GPU, 14 threads | 1.6 s | 0.3 s |
 | Without a GPU, one thread | 3.5 s | 0.5 s |
 
-To find the number for another computer, draw a frame with a known price there: 250 half-transparent linear gradients over the whole window cost about as much as the limit above. Here such a frame takes 83 ms with a GPU, 190 ms with 14 threads and 1.4 s with one, so the slowest pictures take 7, 14 and 3 times as long.
+To find the number for another computer, draw a frame with a known price there: 250 half-transparent linear gradients over the whole window cost about as much as the limit above. Here such a frame takes 88 ms with a GPU, 190 ms with 14 threads and 1.4 s with one, so the slowest pictures take up to 8, 9 and 3 times as long.

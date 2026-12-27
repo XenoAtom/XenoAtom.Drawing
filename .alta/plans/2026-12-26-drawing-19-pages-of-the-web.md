@@ -49,11 +49,11 @@ RenderLimitKinds.Work                                                      // in
 
 | | Goal | The slowest ones | In the middle |
 | :--- | ---: | :--- | ---: |
-| With a GPU | 750 ms | 605 ms (tiny gain maps), 602 (small spaces), 595 (tiny picture images) | 144 ms |
-| Without, 14 threads | 2,550 ms | 2,632 ms (pile of planes), 1,918 (tiny blurs), 1,769 (planes) | 276 ms |
-| Without, one thread | 4,050 ms | 3,513 ms (thin columns in 32 clips), 3,213 (spaces), 2,756 (planes) | 531 ms |
+| With a GPU | 750 ms | 642 ms (tiny picture images), 575 (tiny writable images), 573 (small spaces) | 151 ms |
+| Without, 14 threads | 2,550 ms | 1,553 ms (new images), 1,547 (tiny blurs), 1,026 (pile of backdrops in layers) | 301 ms |
+| Without, one thread | 4,050 ms | 3,516 ms (thin columns in 32 clips), 2,681 (thin columns in clips), 2,519 (noise) | 532 ms |
 
-Only the pile of planes with 14 threads is over its goal, because its frame is divided 64 times: see the box about planes below.
+All of them are within their goals.
 
 **What the limit costs,** in instructions of `FrameBuilder.Build`:
 
@@ -77,8 +77,14 @@ Only the pile of planes with 14 threads is over its goal, because its frame is d
   - A sort checks once up to 131,072 numbers, then every 4,096 comparisons for larger sorts. With tiering off, adding a token cost −0.08%, +0.22% and +12.60% at 5,000, 100,000 and 1,000,000 random numbers. A check at every comparison cost +81.95%, +35.46% and +32.06%.
   - Tests stop at every check and at 100 random checks with one renderer, on one and four threads. Retried pixels match a fresh renderer byte for byte. Three steady frames allocate 0 bytes on the calling thread.
   - Instructions of `FrameBenchmarks.Build` with PGO against `ea126e81`, medians of three alternating pairs (seven for Map). Dashboard +0.0003%, Moving shapes −0.2256%, Map −0.0138%, Board −0.0119%, Icons −0.2990%.
-- [ ] Planes without a GPU, and a frame that is divided for nothing. Each part of a divided frame draws the whole page of each plane again: 8 planes over the whole window take 62 ms, and 12 take 2.2 s. A part that needs a surface as large as the one before it must not be divided again. For backdrops, `CellFrame.HelpsToDivide` decides this before anything is drawn. But a frame that is divided because of its shapes still draws a pile of backdrops again in each part: a page with more than a million shapes and a pile in one place.
-- [ ] The things in a row of cells without a GPU (`CellLimits.RowItems`). Each frame has one number for all of them, and a picture with a limit leaves nothing of it. On a very large target, a page can use it up and take the toolbar with it.
+- [x] Planes without a GPU, and a frame that is divided for nothing:
+  - A part of a frame only draws the part of a page that its pixels read (`PlaneMath.GetPageRegion`). 12 planes over the whole window take 53 ms instead of 1,939 with 14 threads, and 307 instead of 3,003 with one: 12 times as long as one plane.
+  - One rule for all kinds of memory (`CellFrame.HelpsToDivide`): a part is only divided if its halves have room, or together need less than 7/4 of what it needs. For surfaces, a walk counts what each half needs, without drawing anything. For shapes, the renderer looks if nearly all of them cover the whole part. A frame with a plane, and each part of a divided frame, is counted before anything is drawn. For a page of 50,000 commands with one card as a plane, this takes 3.5 million instructions, or 0.1 ms: 4 % of the frame if one screen of the page is seen, and 0.6 % if all of it is. A page without a plane has no such walk.
+  - A pass of a filter never has more pixels than one surface can have. A wide shadow on an 8K target (a deviation of 800 pixels) was missing before, and is now drawn with half as many pixels in each direction.
+  - The margins of large blurs need no change: with a deviation of 400 pixels, a blur over an 8K target takes less than twice as long as one with 100.
+  - Backdrops are only drawn when all shapes of a part have a place, so a pile of them is not drawn again because of too many shapes.
+  - **What stays:** layers with a blur are drawn while the shapes are added. Below more than about 900,000 shapes in one place, each attempt draws them again. In a picture with a limit, such a frame takes 1.5 s at most (4,000 layers over 32 × 32 pixels, 12 divisions).
+- [x] A picture with a limit also leaves an eighth of the places in the rows of cells (`CellLimits.RowItems`). They are known before the rows are filled. As long as there are too few items to fill them, nobody counts, so a page of text costs nothing more.
 - [ ] The budgets of the caches as options of a renderer. A phone needs less, a browser on two large screens more.
 - [ ] A lost device: all tabs lose it together. The docs and a test show how to go on with a new one.
 - [x] Pictures made to be expensive: 10,000 layers over the full screen, pictures that double 60 times, a stroke with a million dashes, and 69 more (`ExpensivePictures.cs`). A test draws each of them with a small limit in both renderers. `expensive` in the benchmarks measures them with the limit of the docs, and ends after ten minutes at most.
