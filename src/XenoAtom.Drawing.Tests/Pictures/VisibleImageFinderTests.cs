@@ -192,6 +192,71 @@ public sealed class VisibleImageFinderTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(2)]
+    [DataRow(3)]
+    public void WhatTakesTooLongInAPictureWithALimit_IsNotComplete(int depth)
+    {
+        // The search ends in a picture within others. Each of them has to say it.
+        var (first, last) = (CreateBitmap(), CreateBitmap());
+        var picture = Record(recorder => recorder.DrawImage(first, s_view));
+        for (var i = 0; i < 22; i++)
+        {
+            var half = picture;
+            picture = Record(recorder =>
+            {
+                recorder.Draw(half);
+                recorder.Draw(half);
+            });
+        }
+        var content = picture;
+        picture = Record(recorder =>
+        {
+            recorder.Draw(content);
+            recorder.DrawImage(last, s_view);
+        });
+        for (var i = 0; i < depth; i++)
+        {
+            var inner = picture;
+            picture = Record(recorder => recorder.Draw(inner, Matrix3x2F64.Identity, long.MaxValue));
+        }
+        var images = new VisibleImages();
+        images.Update(picture, default, new Rect32(0, 0, s_size.Width, s_size.Height));
+        Assert.IsFalse(images.IsComplete);
+
+        static Bitmap CreateBitmap() => Bitmap.Create(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(200));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnImageInManyMovedLayers_IsDrawn(bool isPicture)
+    {
+        // A renderer goes through layers that only move their content without a level of their own, and so does the search for the images.
+        ImageSource image = isPicture
+            ? new PictureImage(Record(static recorder => recorder.FillRect(new(0, 0, 16, 16), Colors.Red)), new(0, 0, 16, 16), new(16, 16))
+            : Bitmap.Create(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => MemoryMarshal.Cast<byte, ColorRgba8>(pixels).Fill((ColorRgba8)Colors.Red));
+        var inside = Record(recorder => recorder.DrawImage(image, s_view));
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 130; i++)
+        {
+            recorder.Layer(default, Matrix3x2F64.CreateTranslation(i % 2 == 0 ? 1 : -1, 0));
+        }
+        recorder.Draw(inside);
+        var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var result = new BitmapRenderer().Render(target, recorder.Finish(), new RenderOptions { Background = Colors.White });
+        Assert.AreEqual(RenderLimitKinds.None, result.OmittedBy);
+        Assert.AreEqual((ColorRgba8)Colors.Red, MemoryMarshal.Cast<byte, ColorRgba8>(target.ToBitmap().Pixels)[s_size.Width * 40 + 60]);
+    }
+
+    private static Picture Record(Action<PictureRecorder> draw)
+    {
+        var recorder = new PictureRecorder();
+        draw(recorder);
+        return recorder.Finish();
+    }
+
+    [TestMethod]
     public void ASearch_AllocatesNothing()
     {
         var images = Enumerable.Range(0, 8).Select(static _ => new WritableBitmap(new(8, 6), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque)).ToArray();
