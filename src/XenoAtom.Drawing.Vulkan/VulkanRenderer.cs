@@ -249,6 +249,21 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets the images that have textures.</summary>
     internal ImageCache ImageCache => _images;
 
+    /// <summary>Gets the number of pipelines, or of pairs with the one for opaque shapes. All of them stay until the renderer is disposed.</summary>
+    internal int GetPipelineCount()
+    {
+        var count = _convertPipelines.Count + _blendPipelines.Count + _limitPipelines.Count + (_outputPass?.PipelineCount ?? 0);
+        foreach (var (shapes, areas) in _pipelines.Values)
+        {
+            count += shapes.ItemCount + areas.ItemCount;
+        }
+        foreach (var shapes in _seamlessPipelines)
+        {
+            count += shapes?.ItemCount ?? 0;
+        }
+        return count;
+    }
+
     /// <summary>Records the commands that draw a picture into a framebuffer.</summary>
     /// <remarks>
     /// <para>

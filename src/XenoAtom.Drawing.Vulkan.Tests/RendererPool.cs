@@ -11,6 +11,11 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 /// </remarks>
 internal static class RendererPool
 {
+    // Tests with rare formats and modes leave pipelines that few other tests need. A driver that runs on the CPU needs about 14 MB of the normal memory for each
+    // of them, does not give it back to the system, and shares 16 GB with other test processes in the CI. So the renderers that wait here have no more than this
+    // together, or all of them leave. A test that uses several renderers at once can still have twice as many.
+    private const int MaxPipelines = 100;
+
     private static readonly Dictionary<(int, int, int), Stack<VulkanRenderer>> s_renderers = [];
 
     /// <summary>Gets a renderer of the device of all tests until the result is disposed. The renderer itself is never disposed by a test.</summary>
@@ -43,6 +48,23 @@ internal static class RendererPool
     {
         public void Dispose()
         {
+            var count = renderer.GetPipelineCount();
+            if (count + s_renderers.Values.SelectMany(static all => all).Sum(static other => other.GetPipelineCount()) > MaxPipelines)
+            {
+                foreach (var all in s_renderers.Values)
+                {
+                    while (all.TryPop(out var other))
+                    {
+                        other.Dispose();
+                    }
+                }
+                if (count > MaxPipelines)
+                {
+                    renderer.Dispose();
+                    return;
+                }
+            }
+
             // What a test can set. The rest is new after Trim, such as the limits of the layers.
             renderer.Trim();
             renderer.MinAreaPixels = FrameBuilder.DefaultMinAreaPixels;

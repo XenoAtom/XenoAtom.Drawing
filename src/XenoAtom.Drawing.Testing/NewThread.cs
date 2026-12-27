@@ -40,4 +40,21 @@ public static class NewThread
         }, stackSize).Start();
         return result.Task.GetAwaiter().GetResult();
     }
+
+    /// <summary>Runs a function in new threads, each with a little more stack than the one before, until there is enough for a first part of its work.</summary>
+    /// <param name="run">The function.</param>
+    /// <param name="hasPart">Whether a result has a part of the work.</param>
+    /// <remarks>How much a level needs depends on the processor, on its vectors, and on whether the methods are optimized by now.</remarks>
+    public static T RunWithLittleStack<T>(Func<T> run, Predicate<T> hasPart)
+    {
+        for (var size = 160; size <= 400; size += 16)
+        {
+            var result = Run(size * 1024, run);
+            if (hasPart(result))
+            {
+                return result;
+            }
+        }
+        throw new InvalidOperationException("Not even the first part of the work has enough stack.");
+    }
 }
