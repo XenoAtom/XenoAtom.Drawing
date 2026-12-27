@@ -295,7 +295,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 AddCopiedPath(content, command, transform, clip);
                 break;
             case PictureCommandKind.Picture:
-                Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
+                AddPicture(content, command, transform, clip);
                 break;
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 AddGlyphs(content, command, transform, clip);
@@ -317,6 +317,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
         }
     }
+
+    // Not in the method above, which would clear a whole content for each command.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddPicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+        => Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
 
     // Without the first attribute, here and below, the compiler clears the whole formula for each shape before it is computed.
     [SkipLocalsInit]
