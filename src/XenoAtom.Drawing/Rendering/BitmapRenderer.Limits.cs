@@ -9,7 +9,7 @@ partial class BitmapRenderer
 {
     private FrameSlots? _slotsOfLimits; // If no history has read the slots
 
-    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots, CancellationToken cancellationToken = default)
+    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(target);
         options.CheckTarget();
@@ -30,7 +30,7 @@ partial class BitmapRenderer
         }
     }
 
-    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots, CancellationToken cancellationToken = default)
+    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots, CancellationToken cancellationToken)
     {
         if (target.Size.Width <= 0)
         {

@@ -72,7 +72,7 @@ The names in brackets are the kinds of limits in the [`RenderResult`](rendering.
 
 The time has no limit of its own: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. So draw the [pictures of strangers](rendering.md#pictures-of-strangers) with a limit for their work (`Work`).
 
-To stop a frame that takes too long, pass a `CancellationToken` to `Render` with a picture or recorder and either kind of target.
+With either kind of target and a picture or recorder, `BitmapRenderer.Render` takes an optional `CancellationToken` after `RenderOptions`. Pass one to stop a frame that takes too long.
 
 ```csharp
 var renderer = new BitmapRenderer();

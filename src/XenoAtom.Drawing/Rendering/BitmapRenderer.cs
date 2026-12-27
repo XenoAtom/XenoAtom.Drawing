@@ -120,7 +120,7 @@ public sealed partial class BitmapRenderer
     }
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
-    /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/remarks" />
+    /// <remarks>The bitmap reports the rectangle around the drawing as changed. If nothing is drawn, it does not change.</remarks>
     /// <param name="target">Where to draw.</param>
     /// <param name="picture">What to draw.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
@@ -131,31 +131,24 @@ public sealed partial class BitmapRenderer
 
     /// <summary>Draws a picture over the pixels of a bitmap.</summary>
     /// <remarks>
-    /// The change of the bitmap is the rectangle around what is drawn. With a <see cref="RenderOptions.Background"/>, it is the one around the
-    /// <see cref="RenderOptions.Area"/>, or everything. Nobody sees a half of the picture. If it draws nothing and has no background, or if the area is
-    /// empty, the bitmap does not change.
+    /// The bitmap reports the rectangle around the drawing as changed. With a <see cref="RenderOptions.Background"/>, this covers the
+    /// <see cref="RenderOptions.Area"/> or the whole bitmap. An empty area leaves it unchanged, as does a picture that draws nothing and has no background.
     /// </remarks>
     /// <param name="target">Where to draw.</param>
     /// <param name="picture">What to draw.</param>
     /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">An optional token to stop preparation and drawing. Code supplied by the caller can still run to completion.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentException">The area needs a background or the options conflict with <see cref="RenderOptions.ContinuesTarget"/>.</exception>
+    /// <exception cref="ArgumentException">The options conflict or the target does not support the requested output.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
-    public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options)
-        => Render(target, picture, options, CancellationToken.None);
-
-    /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/summary|/returns|/exception"/>
-    /// <param name="target">Where to draw.</param>
-    /// <param name="picture">What to draw.</param>
-    /// <param name="options">How to draw it.</param>
-    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="ArgumentOutOfRangeException">An output color setting is invalid.</exception>
     /// <exception cref="OperationCanceledException">
     /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
     /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
     /// </exception>
-    public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options, CancellationToken cancellationToken)
+    public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(picture);
         return Render(target, picture.Content, options, options.GetSlots(picture), cancellationToken);
@@ -175,34 +168,27 @@ public sealed partial class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="picture">What to draw.</param>
     /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">An optional token to stop preparation and drawing. Code supplied by the caller can still run to completion.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="target"/> is the default value, which has no pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no
-    /// <see cref="RenderOptions.Background"/>, or conflict with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// <paramref name="target"/> has no pixels, the options conflict or the target does not support the requested output.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
-    public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options)
-        => Render(target, picture, options, CancellationToken.None);
-
-    /// <inheritdoc cref="Render(BitmapSpan, Picture, in RenderOptions)" path="/summary|/returns|/exception"/>
-    /// <param name="target">Where to draw.</param>
-    /// <param name="picture">What to draw.</param>
-    /// <param name="options">How to draw it.</param>
-    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="ArgumentOutOfRangeException">An output color setting is invalid.</exception>
     /// <exception cref="OperationCanceledException">
     /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
     /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
     /// </exception>
-    public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options, CancellationToken cancellationToken)
+    public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(picture);
         return Render(target, picture.Content, options, options.GetSlots(picture), cancellationToken);
     }
 
     /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
-    /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/remarks" />
+    /// <remarks>The bitmap reports the rectangle around the drawing as changed. If nothing is drawn, it does not change.</remarks>
     /// <param name="target">Where to draw.</param>
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
@@ -212,28 +198,25 @@ public sealed partial class BitmapRenderer
     public RenderResult Render(WritableBitmap target, PictureRecorder recorder) => Render(target, recorder, default);
 
     /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
-    /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/remarks" />
+    /// <remarks>
+    /// The bitmap reports the rectangle around the drawing as changed. With a <see cref="RenderOptions.Background"/>, this covers the
+    /// <see cref="RenderOptions.Area"/> or the whole bitmap. An empty area leaves it unchanged, as does a picture that draws nothing and has no background.
+    /// </remarks>
     /// <param name="target">Where to draw.</param>
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">An optional token to stop preparation and drawing. Code supplied by the caller can still run to completion.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException">An argument is null.</exception>
-    /// <exception cref="ArgumentException">The area needs a background or the options conflict with <see cref="RenderOptions.ContinuesTarget"/>.</exception>
+    /// <exception cref="ArgumentException">The options conflict or the target does not support the requested output.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target or an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
-    public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options)
-        => Render(target, recorder, options, CancellationToken.None);
-
-    /// <inheritdoc cref="Render(WritableBitmap, PictureRecorder, in RenderOptions)" path="/summary|/returns|/exception"/>
-    /// <param name="target">Where to draw.</param>
-    /// <param name="recorder">What to draw. It can record again after this call.</param>
-    /// <param name="options">How to draw it.</param>
-    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="ArgumentOutOfRangeException">An output color setting is invalid.</exception>
     /// <exception cref="OperationCanceledException">
     /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
     /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
     /// </exception>
-    public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken)
+    public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recorder);
         return Render(target, recorder.Content, options, options.GetSlots(recorder), cancellationToken);
@@ -253,27 +236,20 @@ public sealed partial class BitmapRenderer
     /// <param name="target">Where to draw.</param>
     /// <param name="recorder">What to draw. It can record again after this call.</param>
     /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">An optional token to stop preparation and drawing. Code supplied by the caller can still run to completion.</param>
     /// <returns>Whether everything was drawn, and with full quality, or which limits were reached.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="target"/> is the default value, which has no pixels. Or the options have a <see cref="RenderOptions.Area"/>, but no
-    /// <see cref="RenderOptions.Background"/>, or conflict with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// <paramref name="target"/> has no pixels, the options conflict or the target does not support the requested output.
     /// </exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the picture.</exception>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback. Nothing is drawn.</exception>
-    public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options)
-        => Render(target, recorder, options, CancellationToken.None);
-
-    /// <inheritdoc cref="Render(BitmapSpan, PictureRecorder, in RenderOptions)" path="/summary|/returns|/exception"/>
-    /// <param name="target">Where to draw.</param>
-    /// <param name="recorder">What to draw. It can record again after this call.</param>
-    /// <param name="options">How to draw it.</param>
-    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="ArgumentOutOfRangeException">An output color setting is invalid.</exception>
     /// <exception cref="OperationCanceledException">
     /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
     /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
     /// </exception>
-    public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken)
+    public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(recorder);
         return Render(target, recorder.Content, options, options.GetSlots(recorder), cancellationToken);
@@ -443,7 +419,7 @@ public sealed partial class BitmapRenderer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var size = new Size32(width, height);
         var pixels = new byte[BitmapMemory.GetLength(size, format, BitmapAlpha.Straight)];
-        result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) }, slots);
+        result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) }, slots, default);
         return Bitmap.FromArray(pixels, size, format, PixelKernels.IsOpaque8(pixels) ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
     }
 }

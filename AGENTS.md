@@ -63,7 +63,7 @@ Everything above is built on these libraries, so speed is part of their behavior
 ## API Design
 
 - Follow .NET guidelines; keep APIs small and hard to misuse.
-- Prefer overloads over optional parameters (binary compatibility); consider `Try*` methods alongside throwing versions.
+- Prefer overloads over optional parameters (binary compatibility), except for a `CancellationToken`: it is the last parameter, with `= default`, as in .NET. Consider `Try*` methods alongside throwing versions.
 - Types of a native library or of Vulkan are never visible in a public API, except `XenoAtom.Graphics` in `XenoAtom.Drawing.Vulkan`.
 - Mark APIs `[Obsolete("message", error: false)]` before removal once stable (can be skipped before 1.0.0).
 
