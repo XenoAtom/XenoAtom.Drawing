@@ -135,6 +135,10 @@ public sealed class Picture
     /// <summary>Gets a picture that draws nothing.</summary>
     public static Picture Empty { get; } = new();
 
+    /// <summary>Reads what the picture draws, in drawing order, without allocating.</summary>
+    /// <returns>A reader before its first item. Call <see cref="PictureReader.MoveNext"/> to begin.</returns>
+    public PictureReader Read() => new(this);
+
     /// <summary>
     /// Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke. Small text can go
     /// beyond it by about a pixel, because a renderer moves it to whole pixels. A layer can also hide what is below the picture and outside of this

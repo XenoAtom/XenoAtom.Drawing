@@ -89,7 +89,7 @@ jobs:
           if [ "$RUNNER_OS" = 'Linux' ]; then filter+='&FullyQualifiedName!~.Vulkan.Tests.'; fi # The other processes run them
           add XenoAtom.Drawing.slnx "$filter"
           if [ "$RUNNER_OS" = 'Linux' ]; then
-            groups=('Blend ColorGlyph FilterGraph LayerBackdrop Shadow FeaturePairTests.Pairs4' 'Backdrop Gradient Image LayerFilter Redraw FeaturePairTests.Pairs3' 'Background Bitmap LongRun Reuse FeaturePairTests.Pairs2' 'Area LargeArea PartOfA FeaturePairTests.Pairs1' 'Canvas ContinuedRendering FailedCreation')
+            groups=('Blend ColorGlyph FilterGraph LayerBackdrop Shadow FeaturePairTests.Pairs4' 'Backdrop Gradient Image LayerFilter Redraw FeaturePairTests.Pairs3' 'Background Bitmap LongRun Reuse FeaturePairTests.Pairs2' 'Area LargeArea PartOfA FeaturePairTests.Pairs1' 'Canvas ContinuedRendering FailedCreation FeaturePairTests.Pairs5 PictureReplayTests')
             others=''
             for name in ${groups[*]}; do others+="&FullyQualifiedName!~.Vulkan.Tests.$name"; done
             add XenoAtom.Drawing.Vulkan.Tests "${others:1}"

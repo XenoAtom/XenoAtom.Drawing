@@ -1,0 +1,256 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>Reads a finished picture in drawing order, without allocating. Start with <see cref="Picture.Read"/>.</summary>
+/// <remarks>
+/// <para>Each item is one operation of the recorder. Each scope has a matching end. A folded layer can give just a shape with its opacity.
+/// References to other pictures stay references. Read each of them separately if needed.</para>
+/// <para>Call <see cref="MoveNext"/> before reading an item. A default reader is empty. Reading a property of the wrong kind throws
+/// <see cref="InvalidOperationException"/>.</para>
+/// </remarks>
+public ref partial struct PictureReader
+{
+    private PictureContent _content;
+    private PictureItemKind _kind;
+    private int _index;
+    private int _clip;
+    private int _targetClip;
+    private int _closeTo;
+    private ClipRuns _runs;
+    private int _run;
+    private int _runsLeft;
+    private int _layer; // Index plus one, or zero in the picture itself
+    private int _depth;
+    private int _saved;
+    private int _rootIndex;
+    private Positions _parents;
+
+    internal PictureReader(Picture picture) => _content = picture.Content;
+
+    /// <summary>Gets the kind of this item, or <see cref="PictureItemKind.None"/> before the first or after the last.</summary>
+    public readonly PictureItemKind Kind => _kind;
+
+    /// <summary>Gets whether an application that does not know this kind can ignore the item without changing any pixel.</summary>
+    public readonly bool CanSkip => false;
+
+    /// <summary>Moves to the next item, including the ends of scopes.</summary>
+    /// <returns>Whether there is an item to read.</returns>
+    public bool MoveNext()
+    {
+        switch (_kind)
+        {
+            case PictureItemKind.Layer when Command.Kind == PictureCommandKind.Backdrop:
+                // A layer with only a backdrop left in place.
+                _kind = PictureItemKind.EndLayer;
+                return true;
+            case PictureItemKind.Layer or PictureItemKind.SharpEdges or PictureItemKind.Plane:
+                Enter();
+                break;
+            case PictureItemKind.ClipRect or PictureItemKind.ClipRoundedRect or PictureItemKind.ClipPath or PictureItemKind.ClipUnion or PictureItemKind.EndClip:
+                return ReadNext();
+            case PictureItemKind.None:
+                break;
+            default:
+                _index++;
+                break;
+        }
+
+        // A filter can add transparent rectangles for its bounds. A layer gives its own backdrop with its options.
+        while (_index < _content.Commands.Length && Command is { Kind: PictureCommandKind.BackdropOfLayer }
+            or { Kind: PictureCommandKind.Rect, Opacity: 0 })
+        {
+            _index++;
+        }
+
+        var target = 0;
+        if (_index < _content.Commands.Length)
+        {
+            target = Command.Clip;
+            if (Command.Kind == PictureCommandKind.Backdrop || (Command.Kind == PictureCommandKind.Shadow && IsInnerShadow))
+            {
+                target = _content.GetClip(target).Parent; // The recorder adds this clip itself
+            }
+        }
+        if (_clip != target)
+        {
+            PlanClips(target);
+        }
+        return ReadNext();
+    }
+
+    // Parents have smaller indices. Climb the greater index until the two chains meet. Keep the last runs
+    // of adjacent indices so that we can open them in reverse order, each run read forwards.
+    private void PlanClips(int target)
+    {
+        _targetClip = target;
+        var count = 0;
+        _closeTo = _clip;
+        while (_closeTo != target)
+        {
+            if (_closeTo > target)
+            {
+                _closeTo = _content.GetClip(_closeTo).Parent;
+            }
+            else
+            {
+                if (count != 0 && _runs[_run].First - 1 == target)
+                {
+                    _runs[_run].First = target;
+                }
+                else
+                {
+                    _run = count++ & (PositionCount - 1);
+                    _runs[_run] = (target, target);
+                }
+                target = _content.GetClip(target).Parent;
+            }
+        }
+        _runsLeft = Math.Min(PositionCount, count);
+    }
+
+    private bool ReadNext()
+    {
+        if (_clip != _closeTo)
+        {
+            _clip = Clip.Parent;
+            _kind = PictureItemKind.EndClip;
+            return true;
+        }
+        if (_runsLeft != 0)
+        {
+            ref var run = ref _runs[_run];
+            _closeTo = _clip = run.First++;
+            if (_clip == run.Last)
+            {
+                _run = (_run - 1) & (PositionCount - 1);
+                if (--_runsLeft == 0 && _clip != _targetClip)
+                {
+                    PlanClips(_targetClip);
+                }
+            }
+            _kind = Clip.ShapeKind switch
+            {
+                PictureCommandKind.Rect => PictureItemKind.ClipRect,
+                PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect => PictureItemKind.ClipRoundedRect,
+                PictureCommandKind.Path => PictureItemKind.ClipPath,
+                PictureCommandKind.Paths => PictureItemKind.ClipUnion,
+                _ => throw InvalidItem(),
+            };
+            return true;
+        }
+        if (_index == _content.Commands.Length)
+        {
+            if (_depth == 0)
+            {
+                _kind = PictureItemKind.None;
+                return false;
+            }
+            Leave();
+            return true;
+        }
+        _kind = Command.Kind switch
+        {
+            PictureCommandKind.Rect => Command.Stroke == 0 ? PictureItemKind.FillRect : PictureItemKind.StrokeRect,
+            PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect
+                => Command.Stroke == 0 ? PictureItemKind.FillRoundedRect : PictureItemKind.StrokeRoundedRect,
+            PictureCommandKind.Ellipse => Command.Stroke == 0 ? PictureItemKind.FillEllipse : PictureItemKind.StrokeEllipse,
+            PictureCommandKind.Line => PictureItemKind.StrokeLine,
+            PictureCommandKind.Path => Command.Stroke == 0 ? PictureItemKind.Fill : PictureItemKind.Stroke,
+            PictureCommandKind.Picture => PictureItemKind.Picture,
+            PictureCommandKind.Glyphs => PictureItemKind.Glyphs,
+            PictureCommandKind.Image or PictureCommandKind.ImageInParts => PictureItemKind.Image,
+            PictureCommandKind.Shadow => PictureItemKind.Shadow,
+            PictureCommandKind.Backdrop => _content.GetBackdrop(Command.Shape).HasGraph ? PictureItemKind.Layer : PictureItemKind.Backdrop,
+            PictureCommandKind.Layer => _content.GetLayer(Command).Style.HasSharpEdges ? PictureItemKind.SharpEdges : PictureItemKind.Layer,
+            PictureCommandKind.Plane => PictureItemKind.Plane,
+            _ => throw InvalidItem(),
+        };
+        return true;
+    }
+
+    private void Enter()
+    {
+        if (_depth == 0)
+        {
+            _rootIndex = _index; // Many deep trees can follow one another in a picture.
+        }
+        // Keep the innermost returns. Many siblings can share a parent at any depth.
+        _parents[_depth & (PositionCount - 1)] = (_layer, _index);
+        _saved = Math.Min(PositionCount, _saved + 1);
+        _depth++;
+        _layer = LayerNumber(_content, Command);
+        _content = GetContent(_layer);
+        _index = _clip = _closeTo = 0;
+    }
+
+    private void Leave()
+    {
+        --_depth;
+        if (_saved != 0)
+        {
+            _saved--;
+            (_layer, _index) = _parents[_depth & (PositionCount - 1)];
+        }
+        else
+        {
+            (_layer, _index) = _depth == 0 ? (0, _rootIndex) : FindParent();
+        }
+        _content = GetContent(_layer);
+        _clip = _closeTo = Command.Clip;
+        _kind = Command.Kind == PictureCommandKind.Plane ? PictureItemKind.EndPlane
+            : _content.GetLayer(Command).Style.HasSharpEdges ? PictureItemKind.EndSharpEdges : PictureItemKind.EndLayer;
+    }
+
+    private readonly PictureContent GetContent(int layer)
+        => layer == 0 ? _content.Owner!.Content : _content.GetContent(_content.Layers!.Layers.UnsafeGetRefAt(layer - 1));
+
+    private static int LayerNumber(in PictureContent content, in PictureCommand command) => command.Kind switch
+    {
+        PictureCommandKind.Layer => command.Shape + 1,
+        PictureCommandKind.Plane => content.GetPlane(command).LayerIndex + 1,
+        _ => 0,
+    };
+
+    // Layers are stored as they close. Beyond the inline stack the parent is among the later layers,
+    // usually the very next one. This also handles pictures deeper than a renderer can draw.
+    private readonly (int Layer, int Index) FindParent()
+    {
+        var count = _content.Layers!.Layers.Count;
+        for (var layer = _layer + 1; layer <= count; layer++)
+        {
+            var parent = GetContent(layer);
+            for (var i = 0; i < parent.Commands.Length; i++)
+            {
+                if (LayerNumber(parent, parent.Commands[i]) == _layer)
+                {
+                    return (layer, i);
+                }
+            }
+        }
+        throw InvalidItem();
+    }
+
+    private const int PositionCount = 16;
+
+    [InlineArray(PositionCount)]
+    private struct ClipRuns
+    {
+        private (int First, int Last) _first;
+    }
+
+    [InlineArray(PositionCount)]
+    private struct Positions
+    {
+        private (int Layer, int Index) _first;
+    }
+
+    private readonly ref readonly PictureCommand Command => ref _content.Commands[_index];
+    private readonly ref readonly PictureClip Clip => ref _content.GetClip(_clip);
+    private readonly bool IsInnerShadow => double.IsNegative(_content.Numbers[Command.Shape + 16]);
+    private static InvalidOperationException InvalidItem() => new("This item does not have the requested value.");
+}

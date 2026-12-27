@@ -41,7 +41,11 @@ public sealed partial class PictureRecorder
             {
                 using (Clip(shape, transform))
                 {
-                    AddShadow(shape.Rect, source, blur * -0.5, shadow.Color, transform);
+                    if (AddShadow(shape.Rect, source, blur * -0.5, shadow.Color, transform))
+                    {
+                        // The clip gives the original shape. The hole alone cannot say how its corners grew.
+                        AddNumbers([shadow.Offset.Width, shadow.Offset.Height, spread]);
+                    }
                 }
             }
             else
@@ -94,11 +98,11 @@ public sealed partial class PictureRecorder
         }
     }
 
-    private void AddShadow(RectF64 bounds, in RoundedRectF64 source, double deviation, Color color, in Matrix3x2F64 transform)
+    private bool AddShadow(RectF64 bounds, in RoundedRectF64 source, double deviation, Color color, in Matrix3x2F64 transform)
     {
         if (!TryAddBounds(bounds, color, transform))
         {
-            return;
+            return false;
         }
         var index = AddNumbers(bounds);
         AddNumbers(source.Rect);
@@ -109,5 +113,6 @@ public sealed partial class PictureRecorder
         AddNumbers([deviation]);
         Add(PictureCommandKind.Shadow, index, 0, color, transform);
         _effects |= PictureEffects.HasSlowChanges;
+        return true;
     }
 }

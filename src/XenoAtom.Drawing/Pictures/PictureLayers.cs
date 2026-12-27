@@ -45,7 +45,7 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
     public bool IsOpen => (Effects & PictureEffects.IsOpen) != 0;
 
     /// <summary>
-    /// Whether it is no group, but the scope of <see cref="PictureRecorder.SharpEdges"/>. Then it has nothing else, and what is in it does the same with the
+    /// Whether it is no group, but the scope of <see cref="PictureRecorder.SharpEdges()"/>. Then it has nothing else, and what is in it does the same with the
     /// pixels below as in a <see cref="Picture"/>.
     /// </summary>
     public bool HasSharpEdges { get; init; }

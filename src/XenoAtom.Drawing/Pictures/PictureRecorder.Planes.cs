@@ -38,24 +38,33 @@ public sealed partial class PictureRecorder
     /// <param name="options">How the plane is drawn, such as hiding its back face or setting a fixed scale.</param>
     /// <returns>What ends the plane when it is disposed.</returns>
     public RecordingScope Plane(in Matrix4x4F64 transform, in PlaneOptions options)
+        => Plane(transform, options, Matrix3x2F64.Identity);
+
+    /// <summary>Starts a plane with a matrix that moves the projected result.</summary>
+    /// <inheritdoc cref="Plane(in Matrix4x4F64)" path="/remarks" />
+    /// <param name="planeTransform">The projection from coordinates on the plane.</param>
+    /// <param name="options">How to draw the plane.</param>
+    /// <param name="transform">The matrix applied after projection.</param>
+    /// <returns>What ends the plane when it is disposed.</returns>
+    public RecordingScope Plane(in Matrix4x4F64 planeTransform, in PlaneOptions options, in Matrix3x2F64 transform)
     {
         // Outside of a space, a non-perspective plane without an explicit Scale and without IsBackHidden stays a sharp layer
         // with no intermediate page. When IsBackHidden is true, keep it as a Plane so facing is checked with the enclosing
         // transform (including reflections in RenderOptions.Transform or outer layers), still drawing sharp with no page.
-        if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(transform, out var flatMatrix, out _))
+        if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(planeTransform, out var flatMatrix, out _))
         {
-            return flatMatrix.IsFinite ? Layer(default, flatMatrix) : Layer(0);
+            return flatMatrix.IsFinite ? Layer(default, transform.IsIdentity ? flatMatrix : flatMatrix * transform) : Layer(0);
         }
 
         var data = GetDataCounts();
         var style = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, _effects, default);
-        _openPlanes.Add(new(transform, options));
+        _openPlanes.Add(new(planeTransform, options));
         _openLayers.Add(new()
         {
             Layer = _layer,
             Opacity = 1,
             Style = style,
-            Transform = Matrix3x2F64.Identity,
+            Transform = transform,
             Command = _commands.Count,
             FirstClip = _firstClip,
             Clip = _clip,
@@ -69,6 +78,9 @@ public sealed partial class PictureRecorder
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, default, PictureEffects.None);
         return new(this, _recording, _layer, 0);
     }
+
+    private static Matrix4x4F64 GetProjection(in Matrix4x4F64 projection, in Matrix3x2F64 transform)
+        => transform.IsIdentity ? projection : projection * (Matrix4x4F64)transform;
 
     private void EndPlane(in OpenLayer open)
     {
@@ -85,9 +97,10 @@ public sealed partial class PictureRecorder
             content = clipReach.AddTo(content, Matrix3x2F64.CreateScale(explicitScale, explicitScale));
         }
 
-        var projectedBounds = PlaneMath.GetProjectedBounds(localBounds, openPlane.Transform, s_farthest);
-        var projectedOuter = PlaneMath.GetProjectedBounds(content, openPlane.Transform, s_farthest);
-        var hasContent = commands.Length > 0 && !content.IsEmpty && openPlane.Transform.IsFinite && TryAddGlyphBounds(projectedBounds, projectedOuter);
+        var projection = GetProjection(openPlane.Transform, open.Transform);
+        var projectedBounds = PlaneMath.GetProjectedBounds(localBounds, projection, s_farthest);
+        var projectedOuter = PlaneMath.GetProjectedBounds(content, projection, s_farthest);
+        var hasContent = commands.Length > 0 && !content.IsEmpty && projection.IsFinite && TryAddGlyphBounds(projectedBounds, projectedOuter);
         if (hasContent)
         {
             // Blend modes and backdrops end at the plane boundary (CSS stacking context and backdrop root).
@@ -96,7 +109,7 @@ public sealed partial class PictureRecorder
             var layerIndex = _layers.Add(content, commands, clips, clipReach, layerStyle);
             var planeIndex = _layers.AddPlane(layerIndex, openPlane.Transform, openPlane.Options);
             _commands.UnsafeSetCount(open.Command);
-            _commands.Add(new(PictureCommandKind.Plane, FillRule.NonZero, planeIndex, 0, 0, _clip, default(Color)));
+            _commands.Add(new(PictureCommandKind.Plane, FillRule.NonZero, planeIndex, 0, AddTransform(open.Transform), _clip, default(Color)));
             _depth = Math.Max(_depth, 1);
         }
         else

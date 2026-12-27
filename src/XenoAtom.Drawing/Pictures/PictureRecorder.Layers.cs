@@ -180,9 +180,15 @@ public sealed partial class PictureRecorder
     /// }
     /// </code>
     /// </example>
-    public RecordingScope SharpEdges()
+    public RecordingScope SharpEdges() => SharpEdges(Matrix3x2F64.Identity);
+
+    /// <summary>Starts a scope with sharp edges and a matrix of its own.</summary>
+    /// <inheritdoc cref="SharpEdges()" path="/remarks" />
+    /// <param name="transform">The matrix from the space of the scope to the one around it.</param>
+    /// <returns>What ends the scope when it is disposed.</returns>
+    public RecordingScope SharpEdges(in Matrix3x2F64 transform)
     {
-        var scope = Layer(new LayerOptions());
+        var scope = Layer(default, transform);
         ref var layer = ref _openLayers.UnsafeGetRefAt(_openLayers.Count - 1);
         layer.Style = layer.Style with { HasSharpEdges = true };
         return scope;
@@ -362,7 +368,8 @@ public sealed partial class PictureRecorder
             _effects |= open.Opacity >= Paint.MinAlpha ? style.Effects & PictureEffects.LacksPicture : PictureEffects.None;
             commands = [];
             clips = [];
-            style = style with { Filter = default }; // Without a pixel, it changes nothing
+            // Only the blend mode can still change pixels. Discarded draws have no effects to compare.
+            style = style with { Filter = default, Effects = PictureEffects.None };
             RemoveData(open.Data);
         }
 
@@ -498,7 +505,7 @@ public sealed partial class PictureRecorder
             bounds = bounds.IsEmpty
                 ? default
                 : open.Plane > 0
-                    ? PlaneMath.GetProjectedBounds(bounds, _openPlanes[open.Plane - 1].Transform, s_farthest)
+                    ? PlaneMath.GetProjectedBounds(bounds, GetProjection(_openPlanes[open.Plane - 1].Transform, open.Transform), s_farthest)
                     : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
             bounds = bounds.IsFinite ? bounds : default; // At its end, nothing of the layer is drawn
             bounds = RectF64.Union(open.Bounds, open.Clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[open.FirstClip + open.Clip - 1].Bounds));

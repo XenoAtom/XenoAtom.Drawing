@@ -57,8 +57,8 @@ internal enum PictureCommandKind
     Layer,
 
     /// <summary>
-    /// A blurred rounded rectangle, which has a color but no stroke: 17 numbers, a rectangle around what can be seen, the rounded rectangle, and the
-    /// standard deviation. If this is negative, what is outside of the rounded rectangle has the color.
+    /// A blurred shadow has 17 numbers for drawing, the bounds, the rounded rectangle and the standard deviation.
+    /// For an inner shadow the deviation is negative and three more numbers keep the offset and spread for reading.
     /// </summary>
     Shadow,
 
@@ -349,7 +349,7 @@ internal readonly ref struct PictureContent
     public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style is { HasSharpEdges: true } or { ChangesNothing: true };
 
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
-    public PictureContent GetContent(in PictureLayer layer) => this with
+    public PictureContent GetContent(scoped in PictureLayer layer) => this with
     {
         Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
         Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
@@ -451,7 +451,7 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the graph of a layer that has one, and the numbers of its steps.</summary>
     /// <param name="filter">The filter of the layer.</param>
     /// <param name="numbers">Gets the numbers. More can follow.</param>
-    public FilterGraph GetFilterGraph(in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
+    public FilterGraph GetFilterGraph(scoped in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
     {
         var first = filter.FirstNumberOfGraph;
         var graph = (FilterGraph)Objects[(int)Numbers[first]];
