@@ -16,8 +16,12 @@ namespace XenoAtom.Drawing.Vulkan;
 /// </para>
 /// <para>
 /// <b>Colors.</b> A format with sRGB is decoded, and all others have linear light. If a texture without sRGB has encoded numbers, create it with
-/// <see cref="TextureUsage.MutableFormat"/>, and give a view with the format for sRGB. A texture with several levels is drawn with them below
-/// 0.71 of its size. Nobody else makes them: see <see cref="CommandBuffer.GenerateMipmaps(Texture)"/>.
+/// <see cref="TextureUsage.MutableFormat"/>, and give a view with the format for sRGB. With <see cref="BitmapAlpha.PremultipliedEncoded"/>, this is not
+/// needed. Only floats have linear light then.
+/// </para>
+/// <para>
+/// <b>Levels.</b> <see href="https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#textures-of-the-application">Supply each level</see>.
+/// <see cref="CommandBuffer.GenerateMipmaps(Texture)"/> is right for linear products and opaque textures, not for encoded products.
 /// </para>
 /// <para>
 /// <b>Lifetime.</b> The texture belongs to the application, and this object needs no disposal. After the texture is disposed, a renderer cannot
@@ -57,7 +61,8 @@ public sealed class TextureImage : ImageSource
     /// <param name="alpha">
     /// What the alpha means: <see cref="BitmapAlpha.Opaque"/>, where the alpha of the texture can be anything and counts as 1, or
     /// <see cref="BitmapAlpha.PremultipliedLinear"/>, which <see cref="VulkanRenderer"/> draws into a transparent texture whose format has sRGB or
-    /// floats. If another program has multiplied the colors after they were encoded, as many do, neither value is right: convert the pixels before.
+    /// floats. Many other programs multiply the colors after they were encoded, such as a page with WebGL: this is
+    /// <see cref="BitmapAlpha.PremultipliedEncoded"/>, which needs a bit more time.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="texture"/> is null.</exception>
     /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
@@ -71,14 +76,26 @@ public sealed class TextureImage : ImageSource
 
     /// <summary>Creates an image with a part of a texture, or with another format.</summary>
     /// <param name="view">A view of one layer. It belongs to the application, as the texture does.</param>
-    /// <param name="alpha">What the alpha means: <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.PremultipliedLinear"/>.</param>
+    /// <param name="alpha">
+    /// What the alpha means: <see cref="BitmapAlpha.Opaque"/>, <see cref="BitmapAlpha.PremultipliedLinear"/> or <see cref="BitmapAlpha.PremultipliedEncoded"/>.
+    /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="view"/> is null.</exception>
-    /// <exception cref="ArgumentException">A renderer cannot draw such a texture, or the alpha is <see cref="BitmapAlpha.Straight"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// A renderer cannot draw such a texture, the alpha is <see cref="BitmapAlpha.Straight"/>, or a view with sRGB and
+    /// <see cref="BitmapAlpha.PremultipliedEncoded"/> reads a color as alpha or alpha as a color.
+    /// </exception>
     public TextureImage(TextureView view, BitmapAlpha alpha) : this(GetTexture(view), view, alpha)
     {
         if (view.ArrayLayers != 1)
         {
             throw new ArgumentException("The view has several layers.", nameof(view));
+        }
+        // The texture unit decodes RGB before it exchanges channels. The shader must be able to undo that step on RGB alone.
+        var swizzle = view.Swizzle;
+        if (Colors == ImageColors.DecodedAlpha && (swizzle.Red == TextureComponent.Alpha || swizzle.Green == TextureComponent.Alpha
+            || swizzle.Blue == TextureComponent.Alpha || swizzle.Alpha is TextureComponent.Red or TextureComponent.Green or TextureComponent.Blue))
+        {
+            throw new ArgumentException("Use a view without sRGB to exchange alpha and color channels of encoded products.", nameof(view));
         }
     }
 
@@ -95,7 +112,7 @@ public sealed class TextureImage : ImageSource
         {
             throw new ArgumentException($"A renderer cannot draw a texture with the format {_format}.", name);
         }
-        if (alpha is not (BitmapAlpha.Opaque or BitmapAlpha.PremultipliedLinear))
+        if (alpha is not (BitmapAlpha.Opaque or BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded))
         {
             throw new ArgumentException("The colors of a texture must be multiplied by their alpha, or opaque.", nameof(alpha));
         }
@@ -188,7 +205,14 @@ public sealed class TextureImage : ImageSource
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque && Fallback is not { IsOpaque: false };
 
     /// <inheritdoc />
-    internal override ImageColors Colors => _format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float ? ImageColors.Extended : ImageColors.Srgb;
+    internal override ImageColors Colors => _format switch
+    {
+        PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float => ImageColors.Extended,
+        _ when Alpha != BitmapAlpha.PremultipliedEncoded => ImageColors.Srgb,
+        PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb or PixelFormat.BC1_Rgb_UNorm_SRgb or PixelFormat.BC1_Rgba_UNorm_SRgb
+            or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC7_UNorm_SRgb => ImageColors.DecodedAlpha,
+        _ => ImageColors.EncodedAlpha,
+    };
 
     /// <summary>Gets the view of the application, or null if the image has the whole texture.</summary>
     internal TextureView? View => _view;

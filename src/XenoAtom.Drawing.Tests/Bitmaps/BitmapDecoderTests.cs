@@ -61,7 +61,7 @@ public sealed class BitmapDecoderTests
         foreach (var (format, alpha) in new[]
         {
             (BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight),
-            (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque),
+            (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded),
         })
         {
             var target = new WritableBitmap(new(3, 2), format, alpha);

@@ -98,8 +98,9 @@ internal static class ImageShrinker
             return;
         }
 
-        // Colors that are multiplied stay as they are.
-        ColorKernels.Read(row, format.WithSrgbPrimaries, BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
+        // Light that is multiplied stays as it is.
+        var isEncodedProduct = alpha == BitmapAlpha.PremultipliedEncoded && !format.IsLinear;
+        ColorKernels.Read(row, format.WithSrgbPrimaries, isEncodedProduct ? alpha : BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
         if (format == BitmapFormat.RgbaF16Linear)
         {
             foreach (ref var color in colors)
@@ -107,7 +108,7 @@ internal static class ImageShrinker
                 color = Clean(color.AsVector128(), alpha).AsVector4();
             }
         }
-        else if (alpha == BitmapAlpha.Straight)
+        else if (alpha == BitmapAlpha.Straight || isEncodedProduct)
         {
             foreach (ref var color in colors)
             {

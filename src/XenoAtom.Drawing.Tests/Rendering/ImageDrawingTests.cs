@@ -293,7 +293,7 @@ public sealed class ImageDrawingTests
         // Such a pixel hides nothing. It is no pixel that nothing has touched.
         var light = new Bitmap(new(1, 1), Rgba, BitmapAlpha.PremultipliedLinear, new byte[] { 188, 0, 0, 0 });
         _recorder.DrawImage(light, new(0, 0, 1, 1));
-        foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Opaque, BitmapAlpha.Straight, BitmapAlpha.PremultipliedLinear])
+        foreach (var alpha in Enum.GetValues<BitmapAlpha>())
         {
             var pixels = new byte[] { 0, 99, 0, 255 };
             _renderer.Render(new BitmapSpan(pixels, new(1, 1), 4, Rgba, alpha), _recorder, default);
@@ -786,7 +786,7 @@ public sealed class ImageDrawingTests
         {
             var format = formats[i % formats.Length];
             var size = i % 4 == 0 ? new Size32(260 + i, 100) : new(3 + random.NextInt(70), 3 + random.NextInt(70));
-            return CreateImage(i, size, format, i % 2 == 0 || !format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+            return CreateImage(i, size, format, i % 2 == 0 || !format.HasAlpha ? BitmapAlpha.Opaque : i % 4 == 1 ? BitmapAlpha.Straight : BitmapAlpha.PremultipliedEncoded);
         }).Append(live).ToArray();
         for (var i = 0; i < count; i++)
         {

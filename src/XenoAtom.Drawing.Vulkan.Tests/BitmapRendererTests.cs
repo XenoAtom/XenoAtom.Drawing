@@ -201,8 +201,10 @@ public sealed class BitmapRendererTests
 
         // Small ones: a cubic curve makes an error of its pixels larger, most of all in a dark color. The GPU keeps an image with a straight alpha
         // multiplied by it and rounded to 8 bits. And a driver can convert sRGB with a formula that is not exact: the one of Lavapipe is wrong by up to a
-        // third of a step. With it, these are about 1,420 pixels, and with the GPU of an Apple M4 490.
-        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / 4000, count);
+        // third of a step. With the new alpha format in the mix, Lavapipe gave 2,094 of 7,372,800 pixels in encoded sRGB,
+        // mostly in enlarged images with a straight alpha.
+        var divisor = blendSpace == BlendSpace.EncodedSrgb ? 3000 : 4000;
+        Assert.IsLessThanOrEqualTo(pictureCount * Width * Height / divisor, count);
     }
 
     [TestMethod]

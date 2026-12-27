@@ -450,6 +450,115 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
+    public void TargetsWithMultipliedNumbers_HaveTheSameColors()
+    {
+        // As windows and canvases have them. The other way to the same pixels is a target with floats, which is converted at the end.
+        Size32 size = new(90, 70);
+        var random = new RandomNumbers(8);
+        for (var i = 0; i < 60; i++)
+        {
+            var left = random.Next(0, 90);
+            var color = Color.FromSrgbF32((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(3) == 0 ? 1 : (float)random.Next(0, 1));
+            _recorder.FillEllipse(new(left - 12, i - 5, left + 12, i + 15), color);
+        }
+        var below = TestImages.CreateSmooth(new Random(3), size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.Rgba8DisplayP3, BitmapFormat.RgbaF16Linear])
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            {
+                foreach (var isAbovePixels in (bool[])[false, true])
+                {
+                    var options = new RenderOptions { BlendSpace = blendSpace };
+                    var target = Create(format, BitmapAlpha.PremultipliedEncoded);
+                    var reference = Create(BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+                    _renderer.Render(target, _recorder, options);
+                    _renderer.Render(reference, _recorder, options);
+                    var (actual, expected) = (target.ToBitmap(), reference.ToBitmap().ConvertTo(format, BitmapAlpha.PremultipliedEncoded));
+                    if (format == BitmapFormat.RgbaF16Linear)
+                    {
+                        TestImages.AssertEqual(expected, new Bitmap(size, format, BitmapAlpha.PremultipliedEncoded, actual.Pixels));
+                        continue;
+                    }
+                    for (var j = 0; j < expected.Pixels.Length; j++)
+                    {
+                        Assert.IsLessThanOrEqualTo(1, Math.Abs(expected.Pixels[j] - actual.Pixels[j]), $"{format}, {blendSpace}, above pixels: {isAbovePixels}, byte {j}: {actual.Pixels[j]} instead of {expected.Pixels[j]}");
+                    }
+
+                    WritableBitmap Create(BitmapFormat format, BitmapAlpha alpha) => isAbovePixels ? new(below.ConvertTo(format, alpha)) : new(size, format, alpha);
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AProductOfEncodedNumbers_CannotExceedTheAlpha(bool withMode)
+    {
+        // The red and blue of this source add more light than white at its alpha.
+        var source = new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, [200, 20, 230, 100]);
+        _recorder.DrawImage(source, new(0, 0, 1, 1));
+        if (withMode)
+        {
+            _recorder.ClearRect(new(1, 0, 2, 1));
+        }
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb])
+        {
+            var target = new WritableBitmap(new(2, 1), format, BitmapAlpha.PremultipliedEncoded);
+            _renderer.Render(target, _recorder, new RenderOptions { ContinuesTarget = true, BlendSpace = BlendSpace.EncodedSrgb });
+            var expected = source.ConvertTo(format, BitmapAlpha.PremultipliedEncoded);
+            CollectionAssert.AreEqual(expected.Pixels.ToArray(), target.ToBitmap().Pixels[..4].ToArray());
+        }
+    }
+
+    [TestMethod]
+    public void ContinuedEncodedTarget_KeepsProductsBetweenDraws()
+    {
+        var options = new RenderOptions { ContinuesTarget = true, BlendSpace = BlendSpace.EncodedSrgb };
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb])
+        {
+            foreach (var withMode in new[] { false, true })
+            {
+                var target = new WritableBitmap(new(2, 1), format, BitmapAlpha.PremultipliedEncoded);
+                _recorder.Clear();
+                _recorder.FillRect(new(0, 0, 2, 1), Colors.Red.WithAlpha(0.5));
+                _renderer.Render(target, _recorder, options);
+                _recorder.Clear();
+                _recorder.FillRect(new(0, 0, 1, 1), Colors.Blue.WithAlpha(0.5));
+                if (withMode)
+                {
+                    _recorder.ClearRect(new(1, 0, 2, 1));
+                }
+                _renderer.Render(target, _recorder, options);
+                var pixels = target.ToBitmap().ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded).Pixels;
+                Assert.AreEqual(withMode ? "400080C000000000" : "400080C080000080", Convert.ToHexString(pixels), $"{format}, mode {withMode}");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PixelsWithMoreColorThanAlpha_AreCutOff()
+    {
+        // Such a pixel is no color. As in an image, no number of it is larger than its alpha.
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.Rgba8DisplayP3])
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            {
+                byte[] wrong = [255, 0, 255, 0, 200, 30, 9, 100], right = [0, 0, 0, 0, 100, 30, 9, 100];
+                // Black adds no red in either space. Even the green of sRGB has red in Display P3.
+                _recorder.FillRect(new(0, 0, 2, 1), Colors.Black.WithAlpha(0.5));
+                foreach (var pixels in new[] { wrong, right })
+                {
+                    _renderer.Render(new BitmapSpan(pixels, new(2, 1), 8, format, BitmapAlpha.PremultipliedEncoded), _recorder, new RenderOptions { BlendSpace = blendSpace });
+                }
+                _recorder.Clear();
+                CollectionAssert.AreEqual(right, wrong, $"{format}, {blendSpace}: {string.Join(' ', wrong)} instead of {string.Join(' ', right)}");
+                Assert.AreEqual(0, wrong[0]);
+            }
+        }
+    }
+
+    [TestMethod]
     public void Render_WithoutOptions_IsTheDefault()
     {
         _recorder.FillEllipse(new(2, 1, 18.5, 9), Color.FromSrgb(200, 100, 50, 128));

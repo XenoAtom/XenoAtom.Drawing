@@ -30,7 +30,7 @@ DrawFrame(recorder);
 renderer.Render(target, recorder, new RenderOptions { Background = Colors.White });
 ```
 
-The target is a [`WritableBitmap`](images.md#pixels-that-change), or a `BitmapSpan` over memory of somebody else, such as the pixels of a window, a video frame, or a file that is mapped into memory. All formats of a `BitmapSpan` can be drawn into, also the ones with half floats or with a stride.
+The target is a [`WritableBitmap`](images.md#pixels-that-change), or a `BitmapSpan` over memory of somebody else, such as the pixels of a window, a video frame, or a file that is mapped into memory. All formats of a `BitmapSpan` can be drawn into, also the ones with half floats or with a stride. The pixels of a window with transparency are `Bgra8Srgb` with [`PremultipliedEncoded`](images.md#pixels-of-other-libraries), and without it `Opaque`.
 
 - **With a `Background`,** all pixels of the target are written, or of the `Area`, and none is read. So do not clear the target before.
 - **Without one,** the picture is drawn over what is there. Pixels that it does not touch are neither read nor written.

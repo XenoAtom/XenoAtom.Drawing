@@ -49,7 +49,7 @@ public readonly record struct GradientStop(double Offset, Color Color)
 - [ ] **`ImageOptions.TintColor`:** an icon in one color without a layer.
 - [ ] **`image-rendering: pixelated`:** the nearest pixel up to a whole multiple of the size, then smooth. `Nearest` alone gives pixels of different sizes at a scale such as 2.5.
 - [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
-- [ ] **`BitmapAlpha.PremultipliedSrgb`** for bitmaps and textures, for canvases with WebGL and the pixels of Skia, WPF and Cairo.
+- [x] `BitmapAlpha.PremultipliedEncoded` describes pixels multiplied by alpha after encoding, as in Skia, WPF, Cairo and WebGL. It applies to bitmaps and textures.
 - [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.
 - [x] **A stroke that does not scale** (`non-scaling-stroke`): `Stroke(path, pathTransform, stroke, paint)` with a matrix for the path alone. The path stays the same object.
   - The paint is in the space of the pen, as the width and the dashes.

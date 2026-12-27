@@ -147,7 +147,7 @@ public sealed class VideoConverter
         // rounded once to the numbers of the bitmap, and the steps of 8 bits would be visible after a curve such as PQ.
         var hasAlpha = !planes.Alpha.IsEmpty && target.Alpha != BitmapAlpha.Opaque;
         var isSrgb8 = target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb;
-        var isMultiplied = hasAlpha && target.Alpha == BitmapAlpha.PremultipliedLinear;
+        var isMultiplied = hasAlpha && target.Alpha != BitmapAlpha.Straight;
         var isDirect = !isMultiplied && (_converter is null && isSrgb8 || Format.Profile.IsDisplayP3 && target.Format == BitmapFormat.Rgba8DisplayP3);
         var isPacked = _converter is null && target.Format == BitmapFormat.Rgb10Srgb;
         var hasTable = !isMultiplied && _converter is not null && Format.Profile.HasOnlyOneCurve && isSrgb8;

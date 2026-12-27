@@ -12,6 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="..\XenoAtom.Drawing.Vulkan\Shaders\Image.glsl" LogicalName="Image.glsl" />
+
     <!-- What the shader does, in C#. -->
     <Compile Include="..\XenoAtom.Drawing.Tests\Tiles\TileShader.cs" Link="TileShader.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\TestImages.cs" Link="TestImages.cs" />

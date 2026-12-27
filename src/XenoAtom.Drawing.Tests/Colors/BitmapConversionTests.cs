@@ -18,9 +18,31 @@ public sealed class BitmapConversionTests
     ];
 
     [TestMethod]
+    public void LinearHalves_KeepTheSameProductWithEitherAlpha()
+    {
+        // At zero alpha there is no straight color to divide out. The red still adds light.
+        Half[] values = [(Half)0.5f, (Half)0, (Half)0, (Half)0];
+        var bitmap = new Bitmap(new(1, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(values.AsSpan()));
+        var encoded = bitmap.ConvertTo(bitmap.Format, BitmapAlpha.PremultipliedEncoded);
+        Assert.AreEqual(BitmapAlpha.PremultipliedEncoded, encoded.Alpha);
+        Assert.IsTrue(bitmap.Pixels.SequenceEqual(encoded.Pixels));
+        Assert.IsTrue(bitmap.Pixels.SequenceEqual(encoded.ConvertTo(bitmap.Format, bitmap.Alpha).Pixels));
+    }
+
+    [TestMethod]
+    public void AlmostOpaque_StillMultipliesBeforeRounding()
+    {
+        // These are 16-bit samples of a PNG. The product is just below 200.5 even though the alpha rounds to 255.
+        Color[] colors = [Color.FromLinear(51529f / 65535, 0, 0, 65534f / 65535)];
+        var pixels = new byte[4];
+        ColorKernels.WriteEncoded(colors, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, pixels);
+        CollectionAssert.AreEqual(new byte[] { 200, 0, 0, 255 }, pixels);
+    }
+
+    [TestMethod]
     public void ConvertTo_BetweenAllFormats()
     {
-        Assert.HasCount(14, s_kinds);
+        Assert.HasCount(18, s_kinds);
         var random = new Random(5);
         foreach (var (format, alpha) in s_kinds)
         {
@@ -68,6 +90,42 @@ public sealed class BitmapConversionTests
         TestImages.AssertEqual(opaque, opaque.ConvertTo(BitmapFormat.Rgb10Srgb).ConvertTo(BitmapFormat.Rgba8Srgb));
         TestImages.AssertEqual(opaque, opaque.ConvertTo(BitmapFormat.Rgb10Srgb).ConvertTo(BitmapFormat.Bgra8Srgb).ConvertTo(BitmapFormat.Rgba8Srgb));
         TestImages.AssertEqual(opaque.ConvertTo(BitmapFormat.Bgra8Srgb), source.ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque));
+    }
+
+    [TestMethod]
+    public void PremultipliedEncoded_HasTheBytesOfOtherLibraries()
+    {
+        // All colors with all alphas, as whole numbers. Between two bytes, there is no middle that a product or a quotient can have.
+        var straight = Bitmap.Create(new Size32(256, 256), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, 0, static (pixels, _) =>
+        {
+            for (var i = 0; i < 65536; i++)
+            {
+                (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3]) = ((byte)i, (byte)(255 - i), (byte)(i ^ 85), (byte)(i >> 8));
+            }
+        });
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb, BitmapFormat.Rgba8DisplayP3])
+        {
+            var source = format == BitmapFormat.Rgba8DisplayP3 ? new Bitmap(straight.Size, format, BitmapAlpha.Straight, straight.Pixels) : straight.ConvertTo(format);
+            var multiplied = source.ConvertTo(format, BitmapAlpha.PremultipliedEncoded);
+            var divided = multiplied.ConvertTo(format, BitmapAlpha.Straight);
+            Color[] numbers = new Color[65536], light = new Color[65536];
+            ColorKernels.ReadEncoded(source.Pixels, format, BitmapAlpha.Straight, numbers);
+            var encoded = new byte[multiplied.Pixels.Length];
+            ColorKernels.WriteEncoded(numbers, format, BitmapAlpha.PremultipliedEncoded, encoded);
+            for (var i = 0; i < multiplied.Pixels.Length; i++)
+            {
+                var alpha = source.Pixels[i | 3];
+                var product = (i & 3) == 3 ? alpha : (source.Pixels[i] * alpha + 127) / 255;
+                Assert.AreEqual(product, multiplied.Pixels[i], $"{format}: {source.Pixels[i]} with the alpha {alpha}");
+                Assert.AreEqual(product, encoded[i], $"{format}: {source.Pixels[i]} with the alpha {alpha}, from numbers");
+                var quotient = (i & 3) == 3 ? alpha : alpha == 0 ? 0 : (product * 255 + alpha / 2) / alpha;
+                Assert.AreEqual(quotient, divided.Pixels[i], alpha % 2 == 0 ? 1 : 0, $"{format}: {product} without the alpha {alpha}");
+            }
+        }
+
+        // Half transparent white is the example of the docs. A color that is larger than its alpha counts as the alpha.
+        CollectionAssert.AreEqual((byte[])[128, 128, 128, 128], new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, [255, 255, 255, 128]).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded).Pixels.ToArray());
+        CollectionAssert.AreEqual((byte[])[255, 153, 0, 100, 0, 0, 0, 0], new Bitmap(new(2, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, [200, 60, 0, 100, 9, 0, 0, 0]).ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight).Pixels.ToArray());
     }
 
     [TestMethod]
@@ -184,7 +242,7 @@ public sealed class BitmapConversionTests
             var colors = Enumerable.Range(0, length).Select(_ => Color.FromLinear(Next(), Next(), Next(), Next())).ToArray();
             foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.Bgra8Srgb])
             {
-                foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Straight, BitmapAlpha.Opaque])
+                foreach (var alpha in (BitmapAlpha[])[BitmapAlpha.Straight, BitmapAlpha.Opaque, BitmapAlpha.PremultipliedEncoded])
                 {
                     var row = new byte[length * 4];
                     ColorKernels.WriteEncoded(colors.ToArray(), format, alpha, row);
@@ -192,13 +250,16 @@ public sealed class BitmapConversionTests
                     {
                         var channel = format == BitmapFormat.Bgra8Srgb && i % 4 != 3 ? 2 - i % 4 : i % 4;
                         var number = channel == 3 && alpha == BitmapAlpha.Opaque ? 1 : colors[i / 4].ToLinear()[channel];
-                        Assert.AreEqual(float.IsNaN(number) ? 0 : Math.Clamp(number * 255.0, 0, 255), row[i], 0.5001, $"{format}, {alpha}, byte {i} of {row.Length}, {number}");
+                        var opacity = channel == 3 || alpha != BitmapAlpha.PremultipliedEncoded ? 1 : Clip(colors[i / 4].A);
+                        Assert.AreEqual(Clip(number) * opacity * 255, row[i], 0.5001, $"{format}, {alpha}, byte {i} of {row.Length}, {number}");
                     }
                 }
             }
         }
 
         float Next() => random.Next(6) == 0 ? special[random.Next(special.Length)] : random.NextSingle();
+
+        static double Clip(float number) => float.IsNaN(number) ? 0 : Math.Clamp(number, 0.0, 1);
     }
 
     [TestMethod]
@@ -298,6 +359,10 @@ public sealed class BitmapConversionTests
                     pixel = pixel >> 24 == 0 ? 0 : pixel;
                 }
             }
+            for (var i = 0; i < pixels.Length && alpha == BitmapAlpha.PremultipliedEncoded; i++)
+            {
+                pixels[i] = Math.Min(pixels[i], pixels[i | 3]);
+            }
             return;
         }
         var values = MemoryMarshal.Cast<byte, Half>(pixels);
@@ -306,7 +371,7 @@ public sealed class BitmapConversionTests
             var opacity = random.Next(5) switch { 0 => 0.0, 1 => 1.0, _ => random.NextDouble() };
             for (var channel = 0; channel < 3; channel++)
             {
-                values[i + channel] = (Half)((Math.Pow(random.NextDouble(), 3) * 1.4 - 0.1) * (alpha == BitmapAlpha.PremultipliedLinear ? opacity : 1));
+                values[i + channel] = (Half)((Math.Pow(random.NextDouble(), 3) * 1.4 - 0.1) * (alpha is BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded ? opacity : 1));
             }
             values[i + 3] = (Half)opacity;
         }

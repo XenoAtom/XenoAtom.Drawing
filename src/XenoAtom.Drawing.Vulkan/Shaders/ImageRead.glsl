@@ -10,6 +10,7 @@ const uint FormatGray8 = 2;
 const uint FormatRgb10 = 3;
 const uint AlphaOpaque = 0;
 const uint AlphaStraight = 1;
+const uint AlphaPremultipliedEncoded = 3;
 
 layout(set = 0, binding = 3, std430) readonly buffer PixelBuffer { uint Pixels[]; };
 
@@ -57,6 +58,11 @@ void main()
     if (alpha == AlphaStraight && color.a < 1)
     {
         Store(place, vec4(Decode(color.rgb) * color.a, color.a));
+    }
+    else if (alpha == AlphaPremultipliedEncoded && color.a < 1)
+    {
+        vec3 numbers = min(color.rgb, color.a) / max(color.a, 1 / 255.0);
+        Store(place, vec4(Decode(numbers) * color.a, color.a));
     }
     else
     {

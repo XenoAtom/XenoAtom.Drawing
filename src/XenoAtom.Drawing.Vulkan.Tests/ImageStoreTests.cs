@@ -441,8 +441,9 @@ public sealed class ImageStoreTests
                 for (var i = 0; i < pixels.Length; i++)
                 {
                     // Half a step is the rounding. A device can cut the last bit of a number with 16 bits, which is a quarter of a step. Without
-                    // an alpha to multiply, the first level has the bytes of the bitmap.
-                    var tolerance = isFloat ? 0.26 : level == 0 && expected.Alpha != BitmapAlpha.Straight ? 0.001 : 0.52;
+                    // an alpha to multiply the light, the first level has the bytes of the bitmap.
+                    var hasSameBytes = level == 0 && expected.Alpha is BitmapAlpha.Opaque or BitmapAlpha.PremultipliedLinear;
+                    var tolerance = isFloat ? 0.26 : hasSameBytes ? 0.001 : 0.52;
                     AssertNear(exact[i], pixels[i], tolerance, $"{expected}, level {level}, pixel {i % size.Width}, {i / size.Width}");
                 }
                 exact = Reduce(pixels, size);

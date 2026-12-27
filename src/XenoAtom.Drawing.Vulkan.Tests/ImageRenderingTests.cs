@@ -29,7 +29,8 @@ public sealed class ImageRenderingTests
     [
         (BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight), (BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear),
         (BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), (BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque), (BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight),
-        (BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight),
+        (BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded), (BitmapFormat.Rgba8DisplayP3, BitmapAlpha.PremultipliedEncoded),
+        (BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedEncoded),
     ];
 
     [TestMethod]
@@ -40,7 +41,7 @@ public sealed class ImageRenderingTests
         // As NaN, it would be in all pixels that a filter or a blur reads it for.
         using var painter = new TestPainter(kind, Width, Height);
         var size = new Size32(24, 18);
-        foreach (var alpha in new[] { BitmapAlpha.Straight, BitmapAlpha.PremultipliedLinear, BitmapAlpha.Opaque })
+        foreach (var alpha in Enum.GetValues<BitmapAlpha>())
         {
             foreach (var isWritable in new[] { false, true })
             {

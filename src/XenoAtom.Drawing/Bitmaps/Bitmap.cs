@@ -29,8 +29,8 @@ public sealed partial class Bitmap : ImageSource
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="format">How the pixels are stored.</param>
     /// <param name="alpha">
-    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. The multiplied pixels of Skia, WPF and Cairo are not
-    /// <see cref="BitmapAlpha.PremultipliedLinear"/>: its docs say how to convert them.
+    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. The multiplied pixels of Skia, WPF and Cairo are
+    /// <see cref="BitmapAlpha.PremultipliedEncoded"/>.
     /// </param>
     /// <param name="pixels">The rows, the top one first. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
     /// <exception cref="ArgumentOutOfRangeException">The size is not positive, or the format or the kind of alpha does not exist.</exception>
@@ -46,8 +46,8 @@ public sealed partial class Bitmap : ImageSource
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="format">How the pixels are stored.</param>
     /// <param name="alpha">
-    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. The multiplied pixels of Skia, WPF and Cairo are not
-    /// <see cref="BitmapAlpha.PremultipliedLinear"/>: its docs say how to convert them.
+    /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. The multiplied pixels of Skia, WPF and Cairo are
+    /// <see cref="BitmapAlpha.PremultipliedEncoded"/>.
     /// </param>
     /// <param name="pixels">The rows, the top one first. With <see cref="BitmapAlpha.Opaque"/>, their alpha is ignored.</param>
     /// <param name="stride">The number of bytes from the start of a row to the start of the next one.</param>
@@ -169,7 +169,7 @@ public sealed partial class Bitmap : ImageSource
     /// <returns>The new bitmap, or this one if it has the format and the alpha already.</returns>
     /// <remarks>
     /// Colors that the format does not have are clipped, and gray is the luminance of the colors. Colors that are
-    /// <see cref="BitmapAlpha.PremultipliedLinear"/> lose precision where the alpha is small if the format has 8 bits, so convert to them last.
+    /// multiplied by their alpha lose precision where it is small if the format has 8 bits, so convert to them last.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The format or the kind of alpha does not exist.</exception>
     /// <exception cref="ArgumentException">
@@ -178,9 +178,9 @@ public sealed partial class Bitmap : ImageSource
     public Bitmap ConvertTo(BitmapFormat format, BitmapAlpha alpha)
     {
         var length = BitmapMemory.GetLength(_size, format, alpha);
-        if (format == Format && (alpha == Alpha || Alpha == BitmapAlpha.Opaque))
+        if (format == Format && (alpha == Alpha || Alpha == BitmapAlpha.Opaque || format.IsLinear && IsMultiplied(Alpha) && IsMultiplied(alpha)))
         {
-            // Every pixel of an opaque bitmap has the full alpha, which means the same for all kinds.
+            // An opaque bitmap has full alpha. Linear halves have only one product, even at zero alpha.
             return alpha == Alpha ? this : new(_pixels, _size, format, alpha);
         }
 
@@ -205,7 +205,7 @@ public sealed partial class Bitmap : ImageSource
     // The conversions that need no linear light.
     private bool TryConvertDirectly(Span<byte> pixels, BitmapFormat format, BitmapAlpha alpha)
     {
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha != Alpha && Alpha == BitmapAlpha.PremultipliedLinear || alpha == BitmapAlpha.PremultipliedLinear && Alpha == BitmapAlpha.Straight)
+        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha != Alpha && Alpha != BitmapAlpha.Opaque && (IsMultiplied(Alpha) || IsMultiplied(alpha)))
         {
             return false;
         }
@@ -237,6 +237,8 @@ public sealed partial class Bitmap : ImageSource
         }
         return true;
     }
+
+    private static bool IsMultiplied(BitmapAlpha alpha) => alpha is BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded;
 
     /// <inheritdoc />
     public override string ToString() => $"{nameof(Bitmap)} {Width} × {Height}, {Format}, {Alpha}";
