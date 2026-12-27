@@ -45,7 +45,7 @@ public sealed class PictureReaderTests
     public void ShapesKeepTheEffectivePaintStrokeAndTransform()
     {
         var recorder = new PictureRecorder();
-        var gradient = new LinearGradient(new(1, 2), new(2, 3), Colors.Red, Colors.Blue);
+        var gradient = new LinearGradient(new(1, 2), new(2, 3), Colors.Red, Colors.Blue) { Gamut = ColorSpace.DisplayP3 };
         var move = Matrix3x2F64.CreateTranslation(2, 3);
         var stroke = new Stroke(2) { Dashes = [2, 3, 4, 5], DashOffset = -3, Cap = LineCap.Round, Join = LineJoin.Bevel };
         var builder = new PathBuilder().AddRect(s_rect);

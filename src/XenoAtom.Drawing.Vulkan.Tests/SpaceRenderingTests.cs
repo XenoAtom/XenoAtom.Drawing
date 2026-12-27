@@ -1791,22 +1791,22 @@ public sealed class SpaceRenderingTests
         using (rec.Layer(new LayerOptions { Filter = graph }, mirror))
         using (rec.Space())
         {
-            // Front-facing in local space becomes back-facing under mirror -> MUST BE HIDDEN.
+            // Front-facing in local space stays visible under a mirrored outer filter.
             using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { IsBackHidden = true }))
             {
                 rec.FillRect(new RectF64(10, 10, 44, 44), Colors.Red);
             }
-            // Back-facing in local space (180 deg around Y) becomes front-facing under mirror -> MUST BE VISIBLE.
+            // Back-facing in local space (180 deg around Y) stays hidden under a mirrored outer filter.
             using (rec.Plane(Matrix4x4F64.CreateRotationY(Math.PI) * Matrix4x4F64.CreateTranslation(60, 30, 0), new PlaneOptions { IsBackHidden = true }))
             {
                 rec.FillRect(new RectF64(-14, -14, 14, 14), Colors.LimeGreen);
             }
-            // Perspective plane: front-facing locally -> back-facing under mirror -> MUST BE HIDDEN.
+            // Perspective plane: front-facing locally stays visible under mirror.
             using (rec.Plane(Matrix4x4F64.CreateRotationY(0.4) * p * Matrix4x4F64.CreateTranslation(28, 70, 0), new PlaneOptions { IsBackHidden = true }))
             {
                 rec.FillRect(new RectF64(-14, -14, 14, 14), Colors.Blue);
             }
-            // Perspective plane: back-facing locally (PI + 0.4) -> front-facing under mirror -> MUST BE VISIBLE.
+            // Perspective plane: back-facing locally (PI + 0.4) stays hidden under mirror.
             using (rec.Plane(Matrix4x4F64.CreateRotationY(Math.PI + 0.4) * p * Matrix4x4F64.CreateTranslation(64, 70, 0), new PlaneOptions { IsBackHidden = true }))
             {
                 rec.FillRect(new RectF64(-14, -14, 14, 14), Colors.Gold);
@@ -1820,34 +1820,34 @@ public sealed class SpaceRenderingTests
         var cpuPixels = cpu.Draw(r => r.Draw(pic), new RenderOptions { Background = Colors.Black });
         AssertNoMissedPlanes(gpu);
 
-        // Neither red nor blue should appear anywhere; both lime green and gold must appear.
-        var maxRedOnly = 0f;
-        var maxBlueOnly = 0f;
-        var greenCount = 0;
-        var goldCount = 0;
+        // Both front-facing planes (red and blue) must appear; neither back-facing plane (lime green or gold) should appear.
+        var redCount = 0;
+        var blueCount = 0;
+        var maxGreenOnly = 0f;
+        var maxGoldOnly = 0f;
         foreach (var px in gpuPixels)
         {
-            if (px.X > 0.2f && px.Y < 0.05f && px.Z < 0.05f)
+            if (px.X > 0.4f && px.Y < 0.05f && px.Z < 0.05f)
             {
-                maxRedOnly = MathF.Max(maxRedOnly, px.X);
+                redCount++;
             }
-            if (px.Z > 0.2f && px.X < 0.05f && px.Y < 0.05f)
+            if (px.Z > 0.4f && px.X < 0.05f && px.Y < 0.05f)
             {
-                maxBlueOnly = MathF.Max(maxBlueOnly, px.Z);
+                blueCount++;
             }
-            if (px.Y > 0.4f && px.X < 0.2f && px.Z < 0.2f)
+            if (px.Y > 0.2f && px.X < 0.2f && px.Z < 0.2f)
             {
-                greenCount++;
+                maxGreenOnly = MathF.Max(maxGreenOnly, px.Y);
             }
-            if (px.X > 0.6f && px.Y > 0.4f && px.Z < 0.1f)
+            if (px.X > 0.4f && px.Y > 0.3f && px.Z < 0.1f)
             {
-                goldCount++;
+                maxGoldOnly = MathF.Max(maxGoldOnly, px.X);
             }
         }
-        Assert.AreEqual(0f, maxRedOnly, "Front-facing flat plane inside reflected filter should be hidden.");
-        Assert.AreEqual(0f, maxBlueOnly, "Front-facing perspective plane inside reflected filter should be hidden.");
-        Assert.IsGreaterThan(100, greenCount, "Double-reflected flat plane should be visible.");
-        Assert.IsGreaterThan(100, goldCount, "Double-reflected perspective plane should be visible.");
+        Assert.IsGreaterThan(100, redCount, "Front-facing flat plane inside reflected filter must stay visible.");
+        Assert.IsGreaterThan(100, blueCount, "Front-facing perspective plane inside reflected filter must stay visible.");
+        Assert.AreEqual(0f, maxGreenOnly, "Back-facing flat plane inside reflected filter must stay hidden.");
+        Assert.AreEqual(0f, maxGoldOnly, "Back-facing perspective plane inside reflected filter must stay hidden.");
         AssertPixelsNear(gpuPixels, cpuPixels, 0.02f, "ReflectedFilterGraph GPU vs CPU");
     }
 
@@ -2531,7 +2531,7 @@ public sealed class SpaceRenderingTests
             }
         }).Finish();
 
-        // Mirror horizontally across the target inside a layer with a region filter (forces upright filter evaluation + IsMirrored).
+        // Mirror horizontally across the target inside a layer with a region filter.
         var mirror = Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(width, 0);
         var filter = new OffsetFilter(new SizeF64(0, 0))
         {
@@ -2558,11 +2558,11 @@ public sealed class SpaceRenderingTests
         var directPixels = DrawPicture(painter, directPic, options);
         AssertNoMissedPlanes(painter);
 
-        // Under horizontal mirror, frontMatrix becomes back-facing (hidden) and backMatrix becomes front-facing (blue visible).
+        // Which side faces the viewer depends only on each plane's matrix, so mirroring keeps red visible and blue hidden.
         AssertPixelsNear(directPixels, filteredPixels, 0.02f, $"Mirrored PictureFilter Space vs direct mirrored Space ({kind})");
         var center = filteredPixels[48 * width + 48];
-        Assert.IsGreaterThan(0.5f, center.Z, $"Mirrored Space in PictureFilter must show the blue back-turned plane ({kind}): {center}");
-        Assert.IsLessThan(0.15f, center.X, $"Mirrored Space in PictureFilter must hide the red front-turned plane ({kind}): {center}");
+        Assert.IsGreaterThan(0.5f, center.X, $"Mirrored Space in PictureFilter must keep the red front-facing plane visible ({kind}): {center}");
+        Assert.IsLessThan(0.15f, center.Z, $"Mirrored Space in PictureFilter must keep the blue back-facing plane hidden ({kind}): {center}");
     }
 
     [TestMethod]

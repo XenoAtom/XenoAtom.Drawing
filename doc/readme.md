@@ -20,9 +20,11 @@ This project is in development.
 - **[Surfaces](surfaces.md)** keep pixels between recordings and let you take snapshots.
 - **[Layers](layers.md)**: an opacity for several shapes, blend modes and masks.
 - **[Effects](effects.md)**: shadows, blur, frosted glass and other colors.
+- **[Planes in space](planes.md)**: flat pictures in perspective, sorted by depth and cut where they cross.
 
 ## Look up
 
+- **[Drawing a web page](web-engine.md)** shows how to keep parts of a page and which calls paint CSS, SVG and an HTML canvas.
 - **[Reading a picture](reading.md)** shows how to inspect each draw and record it again.
 - **[Fonts](fonts.md)**: fonts of the system and of files, styles, variable fonts, emoji, and the native library.
 - **[Lines of your own](text-lines.md)**: the parts below a text layout, for an editor or a browser with its own rules for lines.

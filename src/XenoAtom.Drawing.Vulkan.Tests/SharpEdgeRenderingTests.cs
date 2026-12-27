@@ -414,8 +414,9 @@ public sealed class SharpEdgeRenderingTests
         var expected = DrawSharp(painter, Shapes);
         var actual = DrawSharp(painter, recorder =>
         {
-            // IsBackHidden keeps this plane from becoming a layer, but it still draws without a page.
-            using var plane = recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { IsBackHidden = true });
+            // Inside a Space, a flat plane without Scale stays a direct Plane child and draws without a page.
+            using var space = recorder.Space();
+            using var plane = recorder.Plane(Matrix4x4F64.Identity);
             Shapes(recorder);
         });
         CheckSame(expected, actual, 0);

@@ -117,21 +117,6 @@ internal static class BackdropArea
                         return false;
                     }
                     break;
-                case PictureCommandKind.Plane:
-                {
-                    ref readonly var plane = ref content.GetPlane(command);
-                    ref readonly var planeLayer = ref content.GetPlaneLayer(plane);
-                    if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing)
-                        && !(plane.Options.IsBackHidden && isBackFacing))
-                    {
-                        var flatPixels = RectF64.Intersect(inner, planeLayer.GetContentInPixels(flat2D).Inflate(1));
-                        if (!TryAdd(content.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore))
-                        {
-                            return false;
-                        }
-                    }
-                    break;
-                }
                 case PictureCommandKind.Space:
                 {
                     ref readonly var space = ref content.GetSpace(command);
@@ -146,8 +131,7 @@ internal static class BackdropArea
                             ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
                             ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                             ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
-                            if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing)
-                                && !(plane.Options.IsBackHidden && isBackFacing))
+                            if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D))
                             {
                                 var childInner = spaceContent.GetVisible(childCmd, transform, inner);
                                 var flatPixels = RectF64.Intersect(childInner, planeLayer.GetContentInPixels(flat2D).Inflate(1));

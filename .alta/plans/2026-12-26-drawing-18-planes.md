@@ -1,6 +1,6 @@
 ---
 title: "Drawing 18: planes in space"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: Flat pictures with perspective, as in CSS transforms - turned cards, carousels, planes that are sorted by depth and cut each other. With a GPU and without.
 ---
@@ -26,7 +26,7 @@ public RecordingScope Space();
 
 public readonly struct PlaneOptions
 {
-    public bool IsBackHidden { get; init; } // draws nothing if the back is in front
+    public bool IsBackHidden { get; init; } // draws nothing if the back is in front (decided by the matrix of the plane alone, as in CSS)
 }
 ```
 
@@ -122,6 +122,6 @@ T-junction background-leak measurement (16×16-ray `PlaneReference`, opaque plan
 - [x] The same without a GPU.
 - [x] The same frame drawn first, again, after `Trim` and in parts gives the same pixels.
 - [x] `Area`, `RedrawHistory`, `Bounds`, LCD text that is off in a plane, a plane inside of a layer and the other way round.
-- [ ] A page of the Gallery, and cases of `css/css-transforms` of [web-platform-tests](https://github.com/web-platform-tests/wpt), written as calls.
+- [x] A page of the Gallery, and cases of `css/css-transforms` of [web-platform-tests](https://github.com/web-platform-tests/wpt), written as calls.
 
 **Zero allocations:** a card that turns, and a space with ten planes that cross (verified 0 B/frame in steady state on both GPU and CPU).

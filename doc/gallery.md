@@ -124,7 +124,7 @@ What is between two colors depends on how they are mixed. [Source](../samples/Ga
 
 ![Twelve ways from the same red to the same blue, four rings that take different ways around the hues, a color that disappears in two ways, a radar, and strong colors that are cut and fitted](img/gallery/color-spaces.png)
 
-All color spaces and options that a gradient has in CSS and SVG, and strong colors that a screen cannot show. [Source](../samples/Gallery/Pages/ColorSpacesPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Sweeps](paints.md#sweeps)
+All color spaces and options that a gradient has in CSS and SVG. At the lower right are colors that sRGB does not have: the upper strip of each pair cuts off their channels, and the lower one fits them with `FitTo` or `Gamut`. [Source](../samples/Gallery/Pages/ColorSpacesPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Sweeps](paints.md#sweeps)
 
 ### Wide gamut and HDR
 
@@ -203,6 +203,12 @@ Each step reads the picture of another one, as in the filters of CSS and SVG. [S
 ![Six panes of glass over balloons: a clock, the weather, a player, a camera, a message, and two panes that overlap](img/gallery/backdrops.png)
 
 Panes that change what is behind them. [Source](../samples/Gallery/Pages/BackdropsPage.cs) · [Frosted glass](effects.md#frosted-glass)
+
+### Planes in space
+
+![Two UI cards and a translucent glass ribbon crossing in perspective, a five-card cover carousel sorted by depth, and a double-sided card showing its front and back](img/gallery/planes.png)
+
+Flat pictures turned in perspective, sorted by depth and cut where they cross. [Source](../samples/Gallery/Pages/PlanesPage.cs) · [Planes in space](planes.md)
 
 ### Text
 
