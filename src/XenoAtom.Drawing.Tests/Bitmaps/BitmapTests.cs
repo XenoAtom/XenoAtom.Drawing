@@ -1,10 +1,54 @@
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Bitmaps;
 
 [TestClass]
 public sealed class BitmapTests
 {
+    [TestMethod]
+    public void Parts_AreSharedWithinBothLimits()
+    {
+        var bitmap = TestImages.CreateSmooth(new Random(1), new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var part = bitmap.GetPart(new(3, 2, 8, 9));
+        Assert.IsNotNull(part);
+        Assert.AreEqual((new Size32(5, 7), bitmap.Format, bitmap.Alpha), (part.Size, part.Format, part.Alpha));
+        for (var y = 0; y < 7; y++)
+        {
+            Assert.IsTrue(bitmap.GetRow(y + 2).Slice(3 * 4, 5 * 4).SequenceEqual(part.GetRow(y)));
+        }
+        Assert.AreSame(part, bitmap.GetPart(new(3, 2, 8, 9)));
+        Assert.AreEqual(0, AllocatedBytes.Count(static () => { }, () => bitmap.GetPart(new(3, 2, 8, 9))));
+
+        // A part too large for the room left is still made. It belongs to its pattern alone.
+        var large = new Rect32(0, 0, 17, 10);
+        Assert.AreNotSame(bitmap.GetPart(large), bitmap.GetPart(large));
+        Assert.AreSame(part, bitmap.GetPart(new(3, 2, 8, 9)));
+
+        // Make room for a new tile by dropping the oldest.
+        bitmap = TestImages.CreateSmooth(new Random(1), new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var first = bitmap.GetPart(new(0, 0, 1, 1));
+        for (var i = 1; i <= Bitmap.MaxParts; i++)
+        {
+            var area = Rect32.FromSize(i % 20, i / 20, 1, 1);
+            Assert.AreSame(bitmap.GetPart(area), bitmap.GetPart(area));
+        }
+        Assert.AreNotSame(first, bitmap.GetPart(new(0, 0, 1, 1)));
+    }
+
+    [TestMethod]
+    public void Threads_CanShareMoreTilesThanTheBitmapKeeps()
+    {
+        var bitmap = TestImages.CreateSmooth(new Random(2), new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        Parallel.For(0, 1000, i =>
+        {
+            var (x, y) = (i % 20, i / 20 % 5);
+            var part = bitmap.GetPart(Rect32.FromSize(x, y, 1, 1));
+            Assert.IsNotNull(part);
+            Assert.IsTrue(bitmap.GetRow(y).Slice(x * 4, 4).SequenceEqual(part.Pixels));
+        });
+    }
+
     [TestMethod]
     public void Pixels_AreCopied()
     {

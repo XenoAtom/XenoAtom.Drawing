@@ -30,9 +30,9 @@ See [Gradients](../../doc/paints.md) and [Colors](../../doc/primitives.md).
 ## Shapes and images
 
 - [ ] **Borders with different widths**, what is between two rounded rectangles. `ClipOut` and `FillRoundedRect` draw it today, and the guide shows this. `FillFrame(outer, inner, paint)` with a formula of its own comes only if a scene with borders shows that it pays, and it must not make the common formula longer.
-- [ ] **`ImagePattern.Source`:** a part of an image that repeats, for `border-image`. A choice says whether the pixels beside the part count at its edge, as in the canvas. By default they do not, as today.
-- [ ] **`ImageOptions.TintColor`:** an icon in one color without a layer.
-- [ ] **`image-rendering: pixelated`:** the nearest pixel up to a whole multiple of the size, then smooth. `Nearest` alone gives pixels of different sizes at a scale such as 2.5.
+- [x] `ImagePattern.Source` repeats a part of an image. With `ImageOptions.ReadsBesideSource`, an image command can also read the pixels beside its source, as a canvas does.
+- [x] `ImageOptions.TintColor` paints an image in a single color with the alpha of each pixel.
+- [x] `ImageFilter.Pixelated` uses the nearest pixel up to a whole multiple of the size and smooths the remaining stretch.
 - [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
 - [x] `BitmapAlpha.PremultipliedEncoded` describes pixels multiplied by alpha after encoding, as in Skia, WPF, Cairo and WebGL. It applies to bitmaps and textures.
 - [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.

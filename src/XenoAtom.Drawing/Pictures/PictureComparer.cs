@@ -508,7 +508,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
         ref readonly var before = ref pair.Before.Commands[first];
         ref readonly var after = ref pair.After.Commands[second];
         if (!HasSamePlace(ref pair, before, after)
-            || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after) : HasSameShape(pair, before.Kind, before.Shape, after.Kind, after.Shape)))
+            || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after)
+                : before.IsImage ? HasSameBits(pair.Before.GetNumbersOfImage(before), pair.After.GetNumbersOfImage(after))
+                : HasSameShape(pair, before.Kind, before.Shape, after.Kind, after.Shape)))
         {
             return false;
         }
@@ -540,10 +542,6 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return HasSameNumbers(pair, 6);
             case PictureCommandKind.RoundedRect:
                 return HasSameNumbers(pair, 12);
-            case PictureCommandKind.Image:
-                return HasSameNumbers(pair, 8);
-            case PictureCommandKind.ImageInParts:
-                return HasSameNumbers(pair, 13);
             case PictureCommandKind.Shadow:
                 return HasSameNumbers(pair, 17);
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
@@ -569,9 +567,11 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return false;
         }
 
-        bool HasSameNumbers(in Pair pair, int count)
-            => MemoryMarshal.Cast<double, long>(pair.Before.Numbers.Slice(before, count)).SequenceEqual(MemoryMarshal.Cast<double, long>(pair.After.Numbers.Slice(after, count)));
+        bool HasSameNumbers(in Pair pair, int count) => HasSameBits(pair.Before.Numbers.Slice(before, count), pair.After.Numbers.Slice(after, count));
     }
+
+    private static bool HasSameBits(ReadOnlySpan<double> before, ReadOnlySpan<double> after)
+        => MemoryMarshal.Cast<double, long>(before).SequenceEqual(MemoryMarshal.Cast<double, long>(after));
 
     // Whether two layers have the same pixels where their content is the same. The effects say whether there is a pattern against bands, which is in the
     // whole layer or not at all. And a shape that is alone can be mixed with a mode directly, without the layer. This rounds its colors differently.
@@ -884,8 +884,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
         // A renderer can round a translation into alignment. Check both choices when the scale allows it.
         var matrix = toShape * after.Matrix;
-        var scale = GpuImage.GetScale(matrix);
-        if (command.Filter is ImageFilter.Nearest or ImageFilter.Linear || !GpuImage.IsSmaller(scale))
+        var scale = GpuImage.GetScale(matrix, command.Filter);
+        if (!GpuImage.UsesLevels(command.Filter, GpuImage.IsSmaller(scale), GpuImage.GetMultiple(matrix, command.Filter)))
         {
             return false;
         }
@@ -896,9 +896,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
         (RectF64 Pixels, Matrix3x2F64 Matrix) Part(in SlotContent item, in PictureContent content, in PictureCommand draw)
         {
-            Span<double> numbers = stackalloc double[8];
+            Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
+            object drawable = image;
             return item.TryCreateCommand(content, draw, slot.Size, image, numbers, out var inner)
-                ? ImagePaints.GetPart(content with { Numbers = numbers }, inner, Matrix3x2F64.Identity)
+                ? ImagePaints.GetPart(content with { Numbers = numbers, Objects = new(in drawable) }, inner, Matrix3x2F64.Identity)
                 : default;
         }
 

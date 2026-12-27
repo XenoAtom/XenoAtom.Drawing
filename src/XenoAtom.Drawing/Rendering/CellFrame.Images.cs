@@ -35,7 +35,7 @@ internal sealed partial class CellFrame
         {
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip));
         }
-        Span<double> numbers = stackalloc double[8];
+        Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
         var drawable = shown.Image?.FallbackBitmap ?? shown.Image;
         if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var part))
         {
@@ -123,26 +123,38 @@ internal sealed partial class CellFrame
         {
             return _paints.Add(source, transform);
         }
-        var image = GetPlace(pattern.Image, out var index, isPattern: true);
-        return AddImagePaints([ImagePaints.Create(pattern, transform, image, _paints.Target)], index);
+        var patternImage = ImagePaints.GetImage(pattern, transform);
+        var image = GetPlace(patternImage, out var index, isPattern: true);
+        return AddImagePaints([ImagePaints.Create(pattern, patternImage, transform, image, _paints.Target)], index);
     }
 
     [SkipLocalsInit]
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        var image = GetPlace(content.GetImage(command), out var index);
-        if (command.Kind == PictureCommandKind.Image)
+        var tint = -1;
+        if (command.HasTint && !_paints.TryAddTint(GetValues(content.GetTint(command)), out tint))
         {
-            Span<GpuPaint> paint = [ImagePaints.Create(content, command, transform, image, _paints.Target)];
+            return -1;
+        }
+        var image = GetPlace(content.GetImage(command), out var index);
+        Span<GpuPaint> paints = stackalloc GpuPaint[command.Kind == PictureCommandKind.Image ? 1 : PaintTable.PaintsOfParts];
+        if (paints.Length == 1)
+        {
+            paints[0] = ImagePaints.Create(content, command, transform, image, _paints.Target);
             if (!_validPixels.IsEmpty)
             {
                 // A narrow valid part can need a larger level. Choose it before making the pixels.
-                ImagePaints.Cut(paint, content, command, image, _validPixels);
+                ImagePaints.Cut(paints, content, command, image, _validPixels);
             }
-            return AddImagePaints(paint, index);
         }
-        Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
+        else
+        {
+            ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
+        }
+        if (tint >= 0)
+        {
+            ImagePaints.SetTint(paints, tint);
+        }
         return AddImagePaints(paints, index);
     }
 
@@ -157,7 +169,7 @@ internal sealed partial class CellFrame
                 ref var part = ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
                 part.Texture = (uint)image;
                 var levels = _images[image];
-                levels.Prepare((int)part.Level, part.NextShare > 0, _shared.Reducer);
+                levels.Prepare(part.FirstLevel, part.NextShare > 0, _shared.Reducer);
                 if (levels.Size != levels.ImageSize && part.EnlargesCopy(levels.Size, levels.ImageSize))
                 {
                     _reducedBy |= RenderLimitKinds.ImageSize;

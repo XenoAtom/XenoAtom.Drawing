@@ -24,11 +24,16 @@ namespace XenoAtom.Drawing;
 /// {
 ///     Transform = Matrix3x2F64.CreateFromRects(new RectF64(0, 0, 400, 400), new RectF64(20, 20, 120, 120)),
 /// });
+///
+/// // The upper edge of a frame: the middle of its first 30 rows, again and again
+/// recorder.FillRect(new RectF64(30, 0, 400, 30), new ImagePattern(frame) { Source = new RectF64(30, 0, 60, 30), TileX = ImageTile.Repeat });
 /// </code>
 /// </example>
 [DebuggerDisplay("{Image}, {TileX}, {TileY}, {Filter}")]
 public sealed class ImagePattern : PaintSource
 {
+    private Bitmap? _part;
+
     /// <summary>Creates a pattern with the pixels of an image.</summary>
     /// <param name="image">The image, such as a <see cref="Bitmap"/>.</param>
     /// <exception cref="ArgumentNullException"><paramref name="image"/> is null.</exception>
@@ -41,11 +46,25 @@ public sealed class ImagePattern : PaintSource
     /// <summary>Gets the image.</summary>
     public ImageSource Image { get; }
 
+    /// <summary>Gets the part of the image that fills the shape, in its pixels. By default, this is the whole image.</summary>
+    /// <remarks>
+    /// <para>
+    /// The part stays where it is in the image, and <see cref="TileX"/> and <see cref="TileY"/> say what is around it. So the matrix that brings it to a place
+    /// is <see cref="Matrix3x2F64.CreateFromRects"/> with this rectangle. The filter reads no other pixel of the image.
+    /// </para>
+    /// <para>
+    /// The part is cut to the image. One that goes to infinity on all sides shows the whole image. An empty part or one with a <c>NaN</c> draws nothing.
+    /// Tile edges go to the nearest edges between pixels. A small tile keeps at least the pixel it covers most. A tile of a <see cref="Bitmap"/> has smaller copies
+    /// of its own. Other sources keep a larger copy if the next one would read across the edge.
+    /// </para>
+    /// </remarks>
+    public RectF64? Source { get; init; }
+
     /// <summary>Gets the matrix from the pixels of the image to the space of the shape. By default, both are the same.</summary>
     public Matrix3x2F64 Transform { get; init; } = Matrix3x2F64.Identity;
 
     /// <summary>
-    /// Gets what is at the left and at the right of the image. The default is <see cref="ImageTile.Clamp"/>, also for a value that does not
+    /// Gets what is at the left and at the right of the image, or of its <see cref="Source"/>. The default is <see cref="ImageTile.Clamp"/>, also for a value that does not
     /// exist.
     /// </summary>
     public ImageTile TileX
@@ -55,7 +74,7 @@ public sealed class ImagePattern : PaintSource
     }
 
     /// <summary>
-    /// Gets what is above and below the image. The default is <see cref="ImageTile.Clamp"/>, also for a value that does not exist.
+    /// Gets what is above and below the image, or its <see cref="Source"/>. The default is <see cref="ImageTile.Clamp"/>, also for a value that does not exist.
     /// </summary>
     public ImageTile TileY
     {
@@ -67,14 +86,35 @@ public sealed class ImagePattern : PaintSource
     public ImageFilter Filter
     {
         get;
-        init => field = value is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? value : ImageFilter.LinearMipmap;
+        init => field = value is > ImageFilter.LinearMipmap and <= ImageFilter.Pixelated ? value : ImageFilter.LinearMipmap;
     }
 
     /// <inheritdoc />
-    internal override bool IsVisible => Transform.IsFinite;
+    internal override bool IsVisible => Transform.IsFinite && !Part.IsEmpty;
 
     /// <inheritdoc />
     internal override bool IsOpaque => Image.IsOpaque && TileX != ImageTile.None && TileY != ImageTile.None;
+
+    /// <summary>Gets the pixels of the image that it shows.</summary>
+    internal RectF64 Part
+    {
+        get
+        {
+            var all = new RectF64(PointF64.Zero, Image.Size);
+            return Source is { } source ? RectF64.Intersect(source, all) : all;
+        }
+    }
+
+    // Keep the part while this pattern lives, even when the bitmap no longer shares it with new patterns.
+    internal Bitmap GetPart(Rect32 area)
+    {
+        if (Volatile.Read(ref _part) is { } part)
+        {
+            return part;
+        }
+        var copy = ((Bitmap)Image).GetPart(area);
+        return Interlocked.CompareExchange(ref _part, copy, null) ?? copy;
+    }
 
     private static ImageTile Check(ImageTile value) => value is > ImageTile.Clamp and <= ImageTile.None ? value : ImageTile.Clamp;
 }

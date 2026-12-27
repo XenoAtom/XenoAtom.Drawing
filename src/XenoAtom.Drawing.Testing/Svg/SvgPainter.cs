@@ -68,7 +68,8 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
             // resvg enlarges images with a cubic curve too
             var filter = style.GetWord("image-rendering", "auto", "optimizeQuality", "optimizeSpeed", "smooth", "high-quality", "crisp-edges", "pixelated") switch
             {
-                "optimizeSpeed" or "crisp-edges" or "pixelated" => ImageFilter.Nearest,
+                "crisp-edges" => ImageFilter.Nearest,
+                "optimizeSpeed" or "pixelated" => ImageFilter.Pixelated,
                 "smooth" => ImageFilter.Linear,
                 _ => ImageFilter.Cubic,
             };

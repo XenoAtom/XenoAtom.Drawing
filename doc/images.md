@@ -29,6 +29,9 @@ recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), Matrix3x2F64.CreateRotation(0.1));
 recorder.DrawImage(photo, new RectF64(0, 0, 320, 240), new ImageOptions { Opacity = 0.5 }, Matrix3x2F64.CreateRotation(0.1));
 
+// An icon in the color of the text
+recorder.DrawImage(icon, new RectF64(50, 10, 82, 42), new ImageOptions { TintColor = Colors.Teal });
+
 // With round corners
 using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 320, 240), 12)))
 {
@@ -43,8 +46,10 @@ The image is stretched to the destination, so give both the same proportions.
 | `ImageOptions` | Meaning | Default |
 | :--- | :--- | :--- |
 | `Source` | The part to draw, in pixels of the image. Nothing beside it gets into the picture. Outside of the image, its border goes on | The whole image |
+| `ReadsBesideSource` | Whether the filter may read the pixels around `Source`, as `drawImage` of a canvas does. Several parts that together show one image need it, or there can be lines between them | `false` |
 | `Filter` | How [pixels are mixed](#filters) | `LinearMipmap` |
 | `Opacity` | What the alpha is multiplied with, from 0 to 1 | 1 |
+| `TintColor` | One color for all pixels. Only their alpha stays: an icon in the color of the text beside it | They keep their colors |
 | `NineSliceCenter` | The middle of an image in [nine parts](#nine-parts) | Not split |
 | `NineSlicePixelsPerUnit` | How many pixels of the image are in one unit of the destination, in the corners of nine parts | 1 |
 
@@ -54,7 +59,8 @@ The image is stretched to the destination, so give both the same proportions.
 | :--- | :--- | :--- |
 | `LinearMipmap` | Everything. The default | [Smaller copies](#smaller-copies) of the image are used, so nothing flickers. If only one direction gets smaller, the other one gets softer too |
 | `Linear` | An image that is a bit smaller and must stay sharp | Below half of the size, pixels are skipped, and fine lines get holes |
-| `Nearest` | Pixel art, and looking at pixels | Pixels are skipped |
+| `Nearest` | Looking at pixels. At a scale such as 2.5, they have different sizes | Pixels are skipped |
+| `Pixelated` | Pixel art, as `image-rendering: pixelated` in CSS. Each axis of the image grows to the nearest whole multiple, then scales with `Linear`, even when turned | Like `LinearMipmap` if neither axis grows to a multiple |
 | `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
 
 An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. This is also the fastest way to draw one. Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
@@ -126,7 +132,22 @@ recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 
 **A pixel of the image is one unit of the shape, and the image begins at the origin and not at the shape.** `Transform` changes both.
 
-| `ImageTile` | What is outside of the image |
+`Source` takes a part of the image, and only this part repeats. It stays where it is in the image, so `CreateFromRects` with the same rectangle brings it to a place. This is the upper edge of a `border-image` of CSS, whose slices have 30 pixels:
+
+```csharp
+// border: 15px solid; border-image: url(frame.png) 30 repeat;
+var slice = new RectF64(30, 0, 60, 30);
+recorder.FillRect(new RectF64(15, 0, 385, 15), new ImagePattern(frame)
+{
+    Source = slice,
+    TileX = ImageTile.Repeat,
+    Transform = Matrix3x2F64.CreateFromRects(slice, new RectF64(15, 0, 30, 15)),
+});
+```
+
+The edges of a tile go to the nearest edges between pixels. A very small tile still shows the pixel it covers most. A tile of a `Bitmap` has smaller copies of its own. Other sources keep a larger copy if the next one would read across the edge.
+
+| `ImageTile` | What is outside of the image, or of its `Source` |
 | :--- | :--- |
 | `Clamp` | Its border goes on. The default |
 | `Repeat` | The image starts again |
@@ -137,8 +158,10 @@ recorder.FillEllipse(new RectF64(20, 20, 120, 120), new ImagePattern(photo)
 
 ### What draws nothing
 
-- A source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
+- In `DrawImage`, a source, a center or a destination that is empty, or has a number that is infinite or `NaN`. This includes a center completely outside of the source.
 - An `Opacity` that is not finite or not above 0, and so for `NineSlicePixelsPerUnit` if there is a `NineSliceCenter`.
+- A `TintColor` without an alpha, or with a number that is not finite.
+- An `ImagePattern` whose `Source` has a `NaN` or misses the image. The source is cut to the image, so one that goes to infinity on all sides shows the whole image.
 - An `ImagePattern` or a call with a matrix that is not finite.
 
 ## Pixels

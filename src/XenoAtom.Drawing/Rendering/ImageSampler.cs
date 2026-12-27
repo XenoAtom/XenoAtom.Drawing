@@ -38,7 +38,7 @@ internal sealed class ImageSampler
     private readonly Vector4[] _partColors = new Vector4[TileSize * TileSize];
 
     /// <summary>Computes the colors of an image for pixels of a cell.</summary>
-    /// <param name="paints">The paints of the frame.</param>
+    /// <param name="table">The paints of the frame.</param>
     /// <param name="index">The one of the image, or the one before its nine parts.</param>
     /// <param name="images">The images of the frame, with all levels that the paints need.</param>
     /// <param name="opacity">What the colors are multiplied by.</param>
@@ -46,26 +46,35 @@ internal sealed class ImageSampler
     /// <param name="top">Its first row.</param>
     /// <param name="box">The pixels that are needed. Up to three rows above and below them get colors too.</param>
     /// <param name="cell">Gets the colors, multiplied by their alpha, as <see cref="TileBlendKernels"/> has them.</param>
-    public void Compute(ReadOnlySpan<GpuPaint> paints, int index, ReadOnlySpan<ImagePyramid> images, float opacity, int left, int top, TileBox box, Span<float> cell)
+    public void Compute(PaintTable table, int index, ReadOnlySpan<ImagePyramid> images, float opacity, int left, int top, TileBox box, Span<float> cell)
     {
+        ReadOnlySpan<GpuPaint> paints = table.Paints;
         ref readonly var paint = ref paints[index];
         GpuPaintTarget target;
+        int tint;
         if (GetKind(paint) == GpuPaintKind.ImageInParts)
         {
-            target = ReadParts(paint, paints.Slice((int)paint.FirstStop, 9), images, left, top, box);
+            (target, tint) = ReadParts(paint, paints.Slice((int)paint.FirstStop, 9), images, left, top, box);
         }
         else
         {
             ref readonly var image = ref AsImage(paint);
             Read(image, images, left, top, box, _colors);
-            target = image.Target;
+            (target, tint) = (image.Target, image.Tint);
         }
 
         // The kernels always take four rows at once, and nothing in them may be NaN.
         _colors.AsSpan(((box.Top & ~3) * TileSize)..(box.Top * TileSize)).Clear();
         _colors.AsSpan(((box.LastRow + 1) * TileSize)..(((box.LastRow | 3) + 1) * TileSize)).Clear();
         TileBlendKernels.WriteRows(_colors, box, cell);
-        GradientKernels.ToTarget(cell, box, target);
+        if (tint >= 0)
+        {
+            GradientKernels.SetColor(cell, box, table.Stops[tint].Color);
+        }
+        else
+        {
+            GradientKernels.ToTarget(cell, box, target);
+        }
         if (opacity != 1)
         {
             GradientKernels.Multiply(cell, box, opacity);
@@ -182,9 +191,9 @@ internal sealed class ImageSampler
         return _colors;
     }
 
-    // Each pixel shows the part in which its middle is.
+    // Each pixel shows the part in which its middle is. All parts have the same target and the same tint.
     [SkipLocalsInit]
-    private GpuPaintTarget ReadParts(in GpuPaint edges, ReadOnlySpan<GpuPaint> parts, ReadOnlySpan<ImagePyramid> images, int left, int top, TileBox box)
+    private (GpuPaintTarget Target, int Tint) ReadParts(in GpuPaint edges, ReadOnlySpan<GpuPaint> parts, ReadOnlySpan<ImagePyramid> images, int left, int top, TileBox box)
     {
         Span<byte> partOfPixel = stackalloc byte[TileSize * TileSize];
         Span<int> boxes = stackalloc int[9 * 4]; // For each part: the first column and row of its pixels, and the last ones
@@ -212,7 +221,7 @@ internal sealed class ImageSampler
             }
         }
 
-        var target = GpuPaintTarget.None;
+        var (target, tint) = (GpuPaintTarget.None, -1);
         for (var part = 0; part < parts.Length; part++)
         {
             var pixels = boxes.Slice(part * 4, 4);
@@ -225,7 +234,7 @@ internal sealed class ImageSampler
             {
                 ref readonly var image = ref AsImage(parts[part]);
                 Read(image, images, left, top, partBox, _partColors);
-                target = image.Target;
+                (target, tint) = (image.Target, image.Tint);
             }
             else
             {
@@ -242,7 +251,7 @@ internal sealed class ImageSampler
                 }
             }
         }
-        return target;
+        return (target, tint);
     }
 
     private void Read(in GpuImage image, ReadOnlySpan<ImagePyramid> images, int left, int top, TileBox box, Span<Vector4> colors)
@@ -306,15 +315,19 @@ internal sealed class ImageSampler
     private void ReadSource(in Level level, int left, int top, int width, Span<Vector4> source)
     {
         var columns = _columns.AsSpan(0, width);
+        if (level.HasTiles)
+        {
+            (left, top) = (left + level.Part.Left, top + level.Part.Top); // A place counts from there
+        }
         for (var i = 0; i < columns.Length; i++)
         {
-            columns[i] = GetTiledPixel(left + i, level.Part.Left, level.Part.Right, level.Pixels.Size.Width, level.TileX);
+            columns[i] = GetTiledPixel(left + i, level.Part.Left, level.Part.Right, level.TileX);
         }
         var lastRow = -1;
         for (var y = 0; y < source.Length / width; y++)
         {
             var colors = source.Slice(y * width, width);
-            var row = GetTiledPixel(top + y, level.Part.Top, level.Part.Bottom, level.Pixels.Size.Height, level.TileY);
+            var row = GetTiledPixel(top + y, level.Part.Top, level.Part.Bottom, level.TileY);
             if (row < 0)
             {
                 colors.Clear();
@@ -376,25 +389,26 @@ internal sealed class ImageSampler
     }
 
     // The pixel of the image that is shown at a place in a row or a column, or -1 for none.
-    private static int GetTiledPixel(int index, int first, int end, int size, ImageTile tile)
+    private static int GetTiledPixel(int index, int first, int end, ImageTile tile)
     {
+        var size = end - first;
         switch (tile)
         {
             case ImageTile.Repeat:
-                return Wrap(index, size);
+                return first + Wrap((long)index - first, size);
             case ImageTile.Mirror:
-                var wrapped = Wrap(index, 2L * size);
-                return (int)Math.Min(wrapped, 2L * size - 1 - wrapped);
-            case ImageTile.None when index < 0 || index >= size:
+                var wrapped = Wrap((long)index - first, 2 * size);
+                return first + Math.Min(wrapped, 2 * size - 1 - wrapped);
+            case ImageTile.None when index < first || index >= end:
                 return -1;
             default:
                 return Math.Clamp(index, first, end - 1);
         }
 
-        static int Wrap(long index, long size)
+        static int Wrap(long index, int size)
         {
-            var rest = index % size;
-            return (int)(rest < 0 ? rest + size : rest);
+            var rest = (int)(index % size);
+            return rest < 0 ? rest + size : rest;
         }
     }
 
@@ -610,6 +624,9 @@ internal sealed class ImageSampler
         private readonly int _top;
         private readonly bool _isRounded;
 
+        // How many times each pixel is repeated before the filter, or 0 if it is not GpuImageFilter.Pixelated
+        private readonly Vector128<float> _multiple;
+
         public readonly ImagePixels Pixels;
 
         /// <summary>The pixels that can be read.</summary>
@@ -620,18 +637,22 @@ internal sealed class ImageSampler
         public readonly ImageTile TileY;
         public readonly bool HasExtendedRange;
 
+        /// <summary>Whether a place counts from the first pixel of the part, which is one tile of an endless plane.</summary>
+        public readonly bool HasTiles;
+
         /// <summary>Whether the image is not turned, so that a column of the cell decides about x alone, and a row about y.</summary>
         public bool IsUpright => _perColumn[1] == 0 && _perRow[0] == 0;
 
         public Level(in GpuImage image, ImagePyramid pyramid, bool isNext, int left, int top)
         {
-            var level = (int)image.Level + (isNext ? 1 : 0);
+            var level = image.FirstLevel + (isNext ? 1 : 0);
             Pixels = pyramid.GetLevel(level);
             var (first, end) = isNext ? (image.NextFirst, image.NextEnd) : (image.First, image.End);
             Part = GpuImage.UnpackRect(first, end);
             Filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
             (TileX, TileY) = ((ImageTile)(image.Flags >> 8 & 0xF), (ImageTile)(image.Flags >> 24 & 0xF));
             HasExtendedRange = GpuImage.GetColors(image.Flags) == ImageColors.Extended;
+            HasTiles = GpuImage.HasTiles(image.Flags);
 
             (_left, _top) = (left, top);
             _perColumn = Vector128.Create(image.Matrix.X, image.Matrix.Y, 0, 0);
@@ -640,17 +661,21 @@ internal sealed class ImageSampler
 
             // A place between two pixels belongs to the second one, also if the matrix is not exact. The other filters begin at the middle of a pixel.
             var isNearest = Filter == GpuImageFilter.Nearest;
-            var (width, height) = (pyramid.Size.Width, pyramid.Size.Height);
+            var (size, largestSize) = HasTiles ? (Part.Size, new Size32((int)(image.Size & 0xFFFF), (int)(image.Size >> 16))) : (Pixels.Size, pyramid.Size);
             if (pyramid.PartialLevels > 0 && level > 0)
             {
-                // A clamped side keeps the last partial square. A tiled side keeps the period of the image.
+                // A clamped side keeps the last partial square. A tiled side keeps the period of the tile.
                 var mask = (1 << Math.Min(level, pyramid.PartialLevels)) - 1;
-                width = TileX == ImageTile.Clamp ? (width + mask) & ~mask : width;
-                height = TileY == ImageTile.Clamp ? (height + mask) & ~mask : height;
+                largestSize = new(TileX == ImageTile.Clamp ? (largestSize.Width + mask) & ~mask : largestSize.Width,
+                    TileY == ImageTile.Clamp ? (largestSize.Height + mask) & ~mask : largestSize.Height);
             }
-            _scale = isNearest ? Vector128<float>.One : Vector128.Create((float)Pixels.Size.Width / width, (float)Pixels.Size.Height / height, 1, 1);
+            _scale = isNearest ? Vector128<float>.One : Vector128.Create((float)size.Width / largestSize.Width, (float)size.Height / largestSize.Height, 1, 1);
             _shift = Vector128.Create(isNearest ? 1f / 1024 : -0.5f);
-            _isRounded = Filter == GpuImageFilter.Linear;
+            _isRounded = Filter is GpuImageFilter.Linear or GpuImageFilter.Pixelated;
+            if (Filter == GpuImageFilter.Pixelated)
+            {
+                _multiple = Vector128.Create((float)image.NextFirst, (float)image.NextEnd, 1, 1);
+            }
         }
 
         /// <summary>Gets the pixel at the upper left of the place that a pixel of the cell shows, as x and y.</summary>
@@ -665,6 +690,14 @@ internal sealed class ImageSampler
             place *= _scale;
             if (_isRounded)
             {
+                if (_multiple[0] > 0)
+                {
+                    // Only half a pixel of the enlarged image at each edge of a pixel is mixed. This keeps the order of two numbers.
+                    var first = Vector128.Floor(place);
+                    var way = (place - first) * _multiple;
+                    var half = Vector128.Create(0.5f);
+                    place = first + half + Vector128.Min(way - half, Vector128<float>.Zero) + Vector128.Max(way - _multiple + half, Vector128<float>.Zero);
+                }
                 place = Vector128.Floor(place * 256 + Vector128.Create(0.5f)) * (1f / 256);
             }
             place += _shift;

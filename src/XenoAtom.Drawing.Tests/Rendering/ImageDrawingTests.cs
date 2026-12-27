@@ -76,7 +76,7 @@ public sealed class ImageDrawingTests
                 // Some parts of the image are drawn, so its other pixels are beside them and may not be read. The last ones are not on whole pixels.
                 int left = random.NextInt(60), top = random.NextInt(50), width = 60 + random.NextInt(50), height = 40 + random.NextInt(40);
                 var (x, y) = (random.NextInt(90) - 20 + (i >= 10 ? 0.25 : 0), random.NextInt(80) - 20);
-                var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 4), Opacity = i % 2 == 0 ? 1 : 0.05f + i * 0.07f };
+                var options = new ImageOptions { Source = i % 3 == 0 ? null : RectF64.FromSize(left, top, width, height), Filter = (ImageFilter)(i % 5), Opacity = i % 2 == 0 ? 1 : 0.05f + i * 0.07f };
                 ImageSource shown = (i % 4) switch { 1 => slot, 2 => imageWithAlpha, _ => image }; // Only a part of the slot is valid
                 _recorder.Clear();
                 _recorder.DrawImage(shown, i % 3 == 0 ? RectF64.FromSize(x, y, image.Width, image.Height) : RectF64.FromSize(x, y, width, height), options);
@@ -197,7 +197,7 @@ public sealed class ImageDrawingTests
                 foreach (var turn in (double[])[0, 1e-30])
                 {
                     var matrix = new Matrix3x2F64(i % 5 == 4 ? -scaleX : scaleX, turn, turn, i % 5 == 3 ? -scaleY : scaleY, x, y);
-                    var pattern = new ImagePattern(image) { Transform = matrix, Filter = (ImageFilter)(i % 4), TileX = (ImageTile)(i % 3), TileY = (ImageTile)(i / 3 % 3) };
+                    var pattern = new ImagePattern(image) { Transform = matrix, Filter = (ImageFilter)(i % 5), TileX = (ImageTile)(i % 3), TileY = (ImageTile)(i / 3 % 3) };
                     _recorder.Clear();
                     Fill();
                     pictures.Add(_recorder.Finish());
@@ -233,6 +233,93 @@ public sealed class ImageDrawingTests
                     }
                 }
             }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BlendSpace.Linear)]
+    [DataRow(BlendSpace.EncodedSrgb)]
+    public void ATint_KeepsOnlyTheAlpha(BlendSpace blendSpace)
+    {
+        // The same as the color through a mask with the alpha of the image, which is a white image with this alpha here.
+        var image = CreateImage(11, new(90, 60), Rgba, BitmapAlpha.Straight);
+        var white = Bitmap.Create(image.Size, Rgba, BitmapAlpha.Straight, image, static (pixels, image) =>
+        {
+            image.Pixels.CopyTo(pixels);
+            foreach (ref var pixel in MemoryMarshal.Cast<byte, uint>(pixels))
+            {
+                pixel |= 0xFFFFFF;
+            }
+        });
+        var color = Color.FromSrgb(200, 40, 90).WithAlpha(0.6f);
+        foreach (var filter in Enum.GetValues<ImageFilter>())
+        {
+            foreach (var matrix in (Matrix3x2F64[])[Matrix3x2F64.Identity, Matrix3x2F64.CreateScale(1.7, 0.4), Matrix3x2F64.CreateRotation(0.4)])
+            {
+                var expected = Draw(white, tint: null);
+                var actual = Draw(image, color);
+                for (var i = 0; i < expected.Length; i++)
+                {
+                    // The alpha is mixed as it is, and all light is the one of the color.
+                    var exact = color.ToLinear() * new System.Numerics.Vector4(new System.Numerics.Vector3(expected[i].W), expected[i].W);
+                    Assert.AreEqual(exact.W, actual[i].W, 0.001f, $"{filter}, {matrix}, pixel {i}");
+                    Assert.AreEqual(0.6f * expected[i].W, actual[i].W, 0.001f);
+                    Assert.IsTrue(actual[i].W == 0 || Math.Abs(color.ToLinear().X - actual[i].X / actual[i].W) < 0.01f || actual[i].W < 0.05f, $"{filter}, {matrix}, pixel {i}: {actual[i]}");
+                }
+
+                System.Numerics.Vector4[] Draw(Bitmap image, Color? tint)
+                {
+                    var pixels = new byte[s_size.Width * s_size.Height * 8];
+                    _recorder.Clear();
+                    _recorder.DrawImage(image, new(10, 10, 100, 70), new() { Filter = filter, TintColor = tint }, matrix);
+                    _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), _recorder, new() { BlendSpace = blendSpace });
+                    return [.. MemoryMarshal.Cast<byte, Half>(pixels).ToArray().Chunk(4).Select(x => new System.Numerics.Vector4((float)x[0], (float)x[1], (float)x[2], (float)x[3]))];
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PixelatedImage_HasSharpSquares()
+    {
+        // At 3 times its size, each pixel is a square of 3 × 3. At 2.5 times, it is 5 pixels for two, and the one between them has both.
+        var image = new Bitmap(new(4, 1), Rgba, BitmapAlpha.Opaque, MemoryMarshal.AsBytes((uint[])[0xFF000000, 0xFFFFFFFF, 0xFF000000, 0xFFFFFFFF]));
+        _recorder.Clear();
+        _recorder.DrawImage(image, new(0, 0, 12, 3), new() { Filter = ImageFilter.Pixelated });
+        _recorder.DrawImage(image, new(0, 10, 10, 20), new() { Filter = ImageFilter.Pixelated });
+        var pixels = MemoryMarshal.Cast<byte, uint>(Render(_recorder).AsSpan());
+        for (var x = 0; x < 12; x++)
+        {
+            Assert.AreEqual(x / 3 % 2 == 0 ? 0xFF000000 : 0xFFFFFFFF, pixels[s_size.Width + x], $"{x}");
+        }
+        var row = pixels.Slice(s_size.Width * 15, 10);
+        for (var x = 0; x < 10; x++)
+        {
+            if (x % 5 != 2)
+            {
+                Assert.AreEqual((int)(x / 2.5) % 2 == 0 ? 0xFF000000 : 0xFFFFFFFF, row[x], $"{x}");
+            }
+            else
+            {
+                Assert.IsTrue(row[x] is > 0xFF000000 and < 0xFFFFFFFF, $"{x}: {row[x]:X}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(0.8, 0.9, 0xFF0000FF)]
+    [DataRow(0.6, 1.1, 0xFF0000FF)]
+    [DataRow(0.9, 1.3, 0xFFFF0000)]
+    [DataRow(1.1, 1.2, 0xFFFF0000)]
+    public void AVeryNarrowTile_IsThePixelItCoversMost(double left, double right, uint expected)
+    {
+        var image = new Bitmap(new(2, 1), Rgba, BitmapAlpha.Opaque, MemoryMarshal.AsBytes((uint[])[0xFF0000FF, 0xFFFF0000]));
+        _recorder.Clear();
+        _recorder.FillRect(new(0, 0, 20, 20), new ImagePattern(image) { Source = new RectF64(left, 0, right, 1), TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+        var pixels = MemoryMarshal.Cast<byte, uint>(Render(_recorder).AsSpan());
+        for (var x = 0; x < 20; x++)
+        {
+            Assert.AreEqual(expected, pixels[s_size.Width * 5 + x], $"{x}");
         }
     }
 
@@ -980,19 +1067,22 @@ public sealed class ImageDrawingTests
             var size = image.Size;
             var rect = RectF64.FromSize(random.Next(-10, 190), random.Next(-10, 140), random.Next(1, 40), random.Next(1, 30));
             var matrix = random.NextInt(3) == 0 ? Matrix3x2F64.CreateRotation(random.Next(0, 6), rect.Center) : Matrix3x2F64.Identity;
-            var filter = (ImageFilter)random.NextInt(4);
+            var filter = (ImageFilter)random.NextInt(5);
+            Color? tint = random.NextInt(4) == 0 ? Color.FromLinear((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0.2, 1)) : null;
+            RectF64? source = random.NextInt(3) == 0 ? new(random.Next(-1, 1), random.Next(0, 1), size.Width * random.Next(0.6, 1), size.Height - 0.5) : null;
+            var readsBesideSource = random.NextInt(2) == 0;
             switch (i % 4)
             {
                 case 0:
-                    recorder.DrawImage(image, rect, new() { Filter = filter, Opacity = random.NextInt(2) == 0 ? 1 : 0.6f }, matrix);
+                    recorder.DrawImage(image, rect, new() { Filter = filter, Opacity = random.NextInt(2) == 0 ? 1 : 0.6f, TintColor = tint, Source = source, ReadsBesideSource = readsBesideSource }, matrix);
                     break;
                 case 1 or 2:
-                    recorder.DrawImage(image, rect, new() { Filter = filter, NineSliceCenter = new(1, 1, size.Width - 1, size.Height - 1) }, matrix);
+                    recorder.DrawImage(image, rect, new() { Filter = filter, NineSliceCenter = new(1, 1, size.Width - 1, size.Height - 1), TintColor = tint, ReadsBesideSource = readsBesideSource }, matrix);
                     break;
                 default:
                     var paint = new ImagePattern(image)
                     {
-                        Filter = filter, TileX = (ImageTile)random.NextInt(4), TileY = (ImageTile)random.NextInt(4), Transform = Matrix3x2F64.CreateScale(random.Next(0.1, 2)) * matrix,
+                        Source = source, Filter = filter, TileX = (ImageTile)random.NextInt(4), TileY = (ImageTile)random.NextInt(4), Transform = Matrix3x2F64.CreateScale(random.Next(0.1, 2)) * matrix,
                     };
                     if (i % 8 == 3)
                     {

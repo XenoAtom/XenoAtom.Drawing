@@ -83,6 +83,9 @@ internal static class PictureCommandKinds
 internal readonly struct PictureCommand
 {
     // The kind in the lowest 5 bits, then the rule, the filter or the options of glyphs.
+    private const uint FlagTint = 1 << 9;
+    private const uint FlagReadsBesideSource = 1 << 10;
+
     private readonly uint _kind;
 
     private const uint IsGray = 1 << 5, IsExact = 1 << 6;
@@ -123,11 +126,12 @@ internal readonly struct PictureCommand
 
     /// <summary>
     /// Creates a command that draws an image: the index of this object, and the opacity, which is above 0. A filter that does not exist counts
-    /// as <see cref="ImageFilter.LinearMipmap"/>.
+    /// as <see cref="ImageFilter.LinearMipmap"/>. If it has a tint, the four numbers of this color come after the ones of the shape.
     /// </summary>
-    public PictureCommand(PictureCommandKind kind, ImageFilter filter, int shape, int transform, int clip, int image, float opacity)
+    public PictureCommand(PictureCommandKind kind, ImageFilter filter, bool hasTint, bool readsBesideSource, int shape, int transform, int clip, int image, float opacity)
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
-        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 5;
+        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Pixelated ? filter : ImageFilter.LinearMipmap) << 5
+            | (hasTint ? FlagTint : 0) | (readsBesideSource ? FlagReadsBesideSource : 0);
 
     /// <summary>Creates a command that draws a layer: its index, its opacity, its matrix, and the clip around it.</summary>
     public PictureCommand(int layer, float opacity, int transform, int clip)
@@ -166,7 +170,13 @@ internal readonly struct PictureCommand
     public bool IsImage => Kind is PictureCommandKind.Image or PictureCommandKind.ImageInParts;
 
     /// <summary>The filter of an image.</summary>
-    public ImageFilter Filter => (ImageFilter)(_kind >> 5);
+    public ImageFilter Filter => (ImageFilter)(_kind >> 5 & 0xF);
+
+    /// <summary>Whether all pixels of an image get one color.</summary>
+    public bool HasTint => (_kind & FlagTint) != 0;
+
+    /// <summary>Whether the filter of an image can read the pixels around its source.</summary>
+    public bool ReadsBesideSource => (_kind & FlagReadsBesideSource) != 0;
 
     /// <summary>How glyphs are drawn.</summary>
     public GlyphOptions GlyphOptions => new() { IsGray = (_kind & IsGray) != 0, IsExact = (_kind & IsExact) != 0 };
@@ -373,7 +383,11 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets whether nothing can be seen through a pixel that the command covers.</summary>
     public bool IsOpaque(in PictureCommand command)
-        => command.Opacity >= 1 && (!command.HasSource || (command.IsImage ? GetImage(command).IsOpaque : GetSource(command).IsOpaque));
+        => command.Opacity >= 1 && (!command.HasSource || (command.IsImage ? IsOpaqueImage(command) : GetSource(command).IsOpaque));
+
+    // Keep the tint out of the test for every shape.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool IsOpaqueImage(in PictureCommand command) => GetImage(command).IsOpaque && (!command.HasTint || GetTint(command).A >= 1);
 
     public RectF64 GetRect(int shape) => new(Numbers[shape], Numbers[shape + 1], Numbers[shape + 2], Numbers[shape + 3]);
 
@@ -381,6 +395,18 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets which pixels of an image go where. For one that is split, this is the outside.</summary>
     public (RectF64 Source, RectF64 Destination) GetImageRects(int shape) => (GetRect(shape + 4), GetRect(shape));
+
+    /// <summary>Gets the numbers of an image: its shape, and its tint if it has one.</summary>
+    public ReadOnlySpan<double> GetNumbersOfImage(in PictureCommand command) => Numbers.Slice(command.Shape, GetCountOfImage(command) + (command.HasTint ? 4 : 0));
+
+    /// <summary>Gets the color that all pixels of an image get, in linear light. The command has one.</summary>
+    public Color GetTint(in PictureCommand command)
+    {
+        var numbers = Numbers.Slice(command.Shape + GetCountOfImage(command), 4);
+        return Color.FromLinear((float)numbers[0], (float)numbers[1], (float)numbers[2], (float)numbers[3]);
+    }
+
+    private static int GetCountOfImage(in PictureCommand command) => command.Kind == PictureCommandKind.Image ? 8 : 13;
 
     /// <summary>Gets the nine parts of an image that is split.</summary>
     public ImageParts GetImageParts(int shape) => new(GetRect(shape + 4), GetRect(shape + 8), Numbers[shape + 12], GetRect(shape));
