@@ -67,8 +67,14 @@ internal sealed class GlyphPainter : IGlyphPainter
         _stops.Clear();
         _transforms.Add(Matrix3x2F64.Identity);
         (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size, PixelsOfBitmaps) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, 256, 0);
-        picture = source.TryPaint(glyph, this) && _isComplete ? _recorder.Finish() : null;
-        return picture is not null;
+        if (!source.TryPaint(glyph, this) || !_isComplete)
+        {
+            picture = null;
+            return false;
+        }
+        Size += _recorder.RecordedBytes;
+        picture = _recorder.Finish();
+        return true;
     }
 
     /// <inheritdoc />
@@ -213,7 +219,9 @@ internal sealed class GlyphPainter : IGlyphPainter
         {
             _recorder.DrawImage(image, bitmap.Bounds, Transform);
         }
-        Size += image.Pixels.Length;
+        // The picture owns this bitmap. Allow for the smaller levels that a later frame can add.
+        var levels = ImageLevels.GetCount(image.Size, ImageLevels.IsShared(image.Size, isLive: false));
+        Size += ImageLevels.GetBytes(image.Size, levels, image.Format.NeedsFloat);
     }
 
     private Color GetColor(GlyphColor color)

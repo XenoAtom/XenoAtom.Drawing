@@ -279,6 +279,7 @@ public sealed class PublicStructTests
 
             // XenoAtom.Drawing
             new Backdrop { Blur = 2, ColorMatrix = colors },
+            new CacheBudgets { Images = 100, Shapes = 200, Layers = 300 },
             new BitmapDecodeResult { Available = new(1, 2, 3, 5), Changed = new(1, 3, 3, 5), IsFinal = true },
             new BitmapFrameInfo { Duration = TimeSpan.FromSeconds(1), IsComplete = true, NeedsEarlierFrames = true },
             new ClipShape(new PathBuilder().AddRect(rect).Build()) { FillRule = FillRule.EvenOdd, Transform = matrix },

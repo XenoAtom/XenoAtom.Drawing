@@ -59,6 +59,17 @@ internal sealed class EdgeStore : IDisposable
     /// <summary>Gets how many edges fit into it.</summary>
     public int Capacity => _page.Capacity;
 
+    /// <summary>Gets the bytes of cached edges and spare buffers, excluding unused room in the minimum buffer.</summary>
+    public long GetBytes(int used)
+    {
+        long count = Math.Max(used, Capacity - _minCapacity);
+        foreach (var page in _freePages)
+        {
+            count += page.Capacity;
+        }
+        return count * s_edgeSize;
+    }
+
     /// <summary>
     /// Says that a frame begins. Some time after a change, the buffers from before it go if they are much larger. The others stay for the next change.
     /// </summary>

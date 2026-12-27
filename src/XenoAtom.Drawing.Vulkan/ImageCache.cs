@@ -69,6 +69,9 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>The last frame that drew one of its images.</summary>
     public long LastFrame;
 
+    // Mark all pages that leave together so we need only one pass over their images.
+    public bool IsLeaving;
+
     /// <summary>The age for the budget. The small copy is the last to leave when a view zooms in.</summary>
     public long LastUse => Window is { IsSmallCopy: true } copy ? copy.Image.LastFrame : LastFrame;
 
@@ -302,7 +305,9 @@ internal sealed partial class ImageCache : IPictureImagePixels
     internal const int SweepInterval = 120;
 
     private readonly int _maxTextureSize;
+    // Window sizes and mip levels depend on _maxBytes. Only page eviction uses the retention budget.
     private readonly long _maxBytes;
+    private readonly long? _retainedBytes;
     private readonly Comparison<int> _comparison;
     private readonly List<ImagePage> _pages = [];
     private readonly List<ImagePage> _oldPages = [];
@@ -330,10 +335,12 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <summary>Creates a cache without images.</summary>
     /// <param name="maxTextureSize">The largest width and height of a texture.</param>
     /// <param name="maxBytes">How many bytes the textures can have. What a single frame draws can need more.</param>
-    public ImageCache(int maxTextureSize, long maxBytes = DefaultMaxBytes)
+    /// <param name="retainedBytes">An optional limit for what stays between frames.</param>
+    public ImageCache(int maxTextureSize, long maxBytes = DefaultMaxBytes, long? retainedBytes = null)
     {
         _maxTextureSize = Math.Min(maxTextureSize, ushort.MaxValue); // GpuImage and GpuImageJob pack two sizes in one uint.
         _maxBytes = maxBytes;
+        _retainedBytes = retainedBytes;
         _comparison = (left, right) => this[left].Page!.Order.CompareTo(this[right].Page!.Order);
     }
 
@@ -770,6 +777,10 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 }
             }
         }
+        if (_retainedBytes.HasValue)
+        {
+            return; // A combined budget applies once, after all uploads and draws.
+        }
         for (var bytes = ReleaseOldCopies(keepSince); bytes > _maxBytes;)
         {
             // Drop steady gain map sources before evicting any page, except those whose weight changed in this frame or the one before.
@@ -804,6 +815,68 @@ internal sealed partial class ImageCache : IPictureImagePixels
             }
             bytes -= oldest.Bytes;
             Leave(oldest);
+        }
+    }
+
+    /// <summary>After the last draw is recorded, even its own pages can leave. Recordings keep the textures they read.</summary>
+    public void TrimToBudget()
+    {
+        var left = _retainedBytes.GetValueOrDefault();
+        if (left == 0)
+        {
+            Clear();
+            return;
+        }
+        if (ReleaseOldCopies(_frame + 1) <= left)
+        {
+            return;
+        }
+
+        // A small budget can evict thousands of pages at once. Give the images of this frame first choice.
+        ChoosePages(current: true);
+        ChoosePages(current: false);
+        for (var i = 0; i < _images.Count; i++)
+        {
+            if (this[i].Page is { IsLeaving: true })
+            {
+                Remove(i);
+            }
+        }
+        var kept = 0;
+        for (var i = 0; i < _pages.Count; i++)
+        {
+            var page = _pages[i];
+            if (page.IsLeaving)
+            {
+                page.IsLeaving = false;
+                Retire(page);
+            }
+            else
+            {
+                _pages[kept++] = page;
+            }
+        }
+        _pages.RemoveRange(kept, _pages.Count - kept);
+
+        void ChoosePages(bool current)
+        {
+            for (var i = _pages.Count - 1; i >= 0; i--) // The newest first
+            {
+                var page = _pages[i];
+                if ((page.LastUse >= _firstFrame) != current)
+                {
+                    continue;
+                }
+                if (page.Bytes > left && page.GainMapSources is not null)
+                {
+                    DropGainMapSources(page);
+                }
+                page.IsLeaving = page.Bytes > left;
+                if (!page.IsLeaving)
+                {
+                    left -= page.Bytes;
+                }
+            }
         }
     }
 
@@ -890,6 +963,11 @@ internal sealed partial class ImageCache : IPictureImagePixels
     private void RemovePage(ImagePage page)
     {
         _pages.Remove(page);
+        Retire(page);
+    }
+
+    private void Retire(ImagePage page)
+    {
         _oldPages.Add(page);
         page.Window?.Image.Pages.Remove(page);
     }

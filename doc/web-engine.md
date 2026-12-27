@@ -183,7 +183,7 @@ Draw each page, and each frame of another site in it, [with a limit for its work
 
 Set `PictureLoader.MaxBytes` to limit memory while loading. Also limit [image decoding](image-files.md#files-that-you-do-not-trust) and font expansion. The host can end an unresponsive process that runs untrusted page code or [shapes untrusted fonts](known-issues.md#fonts-and-text).
 
-Check [`RenderResult`](rendering.md#when-something-is-missing) for omissions and reduced quality. When [a device is lost](vulkan.md#when-the-device-is-lost), stop all windows and workers that use it before replacing the device and its resources. Restore canvas content or signal context loss, then invalidate each redraw history. Pictures backed by CPU resources survive.
+Check [`RenderResult`](rendering.md#when-something-is-missing) for omissions and reduced quality. When [a device is lost](vulkan.md#when-the-device-is-lost), stop all windows and workers that use it before replacing the device and its resources. Restore canvas content or signal context loss, then invalidate each redraw history. Pictures backed by CPU resources survive. A page can trigger the same loss again. On the first retry, lower `maxWork` for that page in `PictureRecorder.Draw`. If it loses the device a second time, stop drawing the page.
 
 ## Printing
 

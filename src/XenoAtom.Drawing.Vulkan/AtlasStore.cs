@@ -68,6 +68,17 @@ internal sealed class AtlasStore : IDisposable
     /// <summary>Gets the texture for the shaders.</summary>
     public Texture Texture => _page.Texture;
 
+    /// <summary>Gets the bytes of cached slots and spare textures, excluding unused room in the minimum atlas.</summary>
+    public long GetBytes(int used, int minCapacity)
+    {
+        long count = Math.Max(used, _page.Capacity - minCapacity);
+        foreach (var page in _freePages)
+        {
+            count += page.Capacity;
+        }
+        return count * TileBuilder.TileSize * TileBuilder.TileSize;
+    }
+
     /// <summary>
     /// Says that a frame begins. Some time after a change, the textures from before it go if they are much larger. The others stay for the next change.
     /// </summary>

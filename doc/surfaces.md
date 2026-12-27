@@ -53,6 +53,8 @@ Use the surface and its renderer on one thread at a time. Show the view and snap
 
 Dispose a snapshot after the last render that uses it. A picture keeps a reference to it, so a later render that needs it throws an `ObjectDisposedException`. GPU commands already recorded still work. Disposing the surface ends the view but leaves snapshots valid. Dispose both before the GPU renderer, which also frees the memory of forgotten snapshots.
 
+If [the device is lost](vulkan.md#when-the-device-is-lost), the pixels of its surfaces and snapshots are gone. Keep what the page drew and replay it on a new surface, or tell the page that it lost the canvas context. Record pictures that show the new view or snapshots again.
+
 When a surface is idle, `surface.Trim()` frees spare versions and unused read buffers without changing the drawing, snapshots or outstanding reads.
 
 ## Writing and reading pixels

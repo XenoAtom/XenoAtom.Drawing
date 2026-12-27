@@ -17,7 +17,7 @@ internal sealed partial class FrameBuilder
     private const int MaxGlyphsOfKeptRuns = 1 << 10;
 
     // 32 MB. After that, the runs that are still drawn start again.
-    private const int MaxKeptGlyphs = 1 << 21;
+    internal const int MaxKeptGlyphs = 1 << 21;
 
     // A program can make all runs anew for each frame. So a run is only kept when it comes back: here are the hash codes of the ones that were
     // drawn once, and the frame that drew them.
@@ -235,6 +235,16 @@ internal sealed partial class FrameBuilder
         return ref _cache.GetImage(strike, source, glyph, SmallGlyphs.GetFraction(position, out place), matrix, look);
     }
 
+    /// <summary>Gets the bytes charged for cached runs of glyphs.</summary>
+    internal long RunBytes => (long)_keptGlyphs * Unsafe.SizeOf<GpuInstance>();
+
+    /// <summary>Discards the places of glyphs kept for whole runs.</summary>
+    internal void FreeRuns()
+    {
+        _runs.Clear();
+        _keptGlyphs = 0;
+    }
+
     // Returns null for a run that is drawn for the first time.
     private RunImages? FindRun(GlyphRun run)
     {
@@ -261,7 +271,7 @@ internal sealed partial class FrameBuilder
         _keptGlyphs += run.Count;
         if (_keptGlyphs > MaxKeptGlyphs)
         {
-            _runs.Clear();
+            FreeRuns();
             _keptGlyphs = run.Count;
         }
         images = new() { Generation = -1 };

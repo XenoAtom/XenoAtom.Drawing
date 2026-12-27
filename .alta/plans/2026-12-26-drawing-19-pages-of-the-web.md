@@ -85,8 +85,8 @@ All of them are within their goals.
   - Backdrops are only drawn when all shapes of a part have a place, so a pile of them is not drawn again because of too many shapes.
   - **What stays:** layers with a blur are drawn while the shapes are added. Below more than about 900,000 shapes in one place, each attempt draws them again. In a picture with a limit, such a frame takes 1.5 s at most (4,000 layers over 32 × 32 pixels, 12 divisions).
 - [x] A picture with a limit also leaves an eighth of the places in the rows of cells (`CellLimits.RowItems`). They are known before the rows are filled. As long as there are too few items to fill them, nobody counts, so a page of text costs nothing more.
-- [ ] The budgets of the caches as options of a renderer. A phone needs less, a browser on two large screens more.
-- [ ] A lost device: all tabs lose it together. The docs and a test show how to go on with a new one.
+- [x] The budgets of the caches as options of a renderer. A phone needs less, a browser on two large screens more. `CacheBudgets` has one for images, one for shapes and one for layers, and `TextLayoutBuilder` takes the one of its shaper. They count what stays after a frame, so they never change the pixels of a complete frame.
+- [x] A lost device: all tabs lose it together. The docs and a test with two windows show how to go on with a new one.
 - [x] Pictures made to be expensive: 10,000 layers over the full screen, pictures that double 60 times, a stroke with a million dashes, and 69 more (`ExpensivePictures.cs`). A test draws each of them with a small limit in both renderers. `expensive` in the benchmarks measures them with the limit of the docs, and ends after ten minutes at most.
 
 ## 3. Pictures that can be read

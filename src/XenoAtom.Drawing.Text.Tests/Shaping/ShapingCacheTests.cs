@@ -11,6 +11,29 @@ public sealed class ShapingCacheTests
     private static readonly Font s_arabic = new(ShapingCase.GetFace(TestFonts.Arabic), 16);
 
     [TestMethod]
+    public void LayoutBuilderUsesTheShaperBudget()
+    {
+        using var defaults = new TextLayoutBuilder();
+        Assert.AreEqual(4L << 20, defaults.Shaper.Cache.Budget);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new TextLayoutBuilder(-1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new TextLayoutBuilder(FontCollection.Empty, -1));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new TextLayoutBuilder(null!, 0));
+        foreach (var budget in new[] { 0L, 1L, 65536L })
+        {
+            using var system = new TextLayoutBuilder(budget);
+            using var empty = new TextLayoutBuilder(FontCollection.Empty, budget);
+            foreach (var builder in new[] { system, empty })
+            {
+                Assert.AreEqual(budget, builder.Shaper.Cache.Budget);
+                builder.Append("Hello", new TextStyle(s_latin, Colors.Black)).Build();
+                builder.Clear();
+                Assert.IsLessThanOrEqualTo(budget, builder.Shaper.Cache.Size);
+                Assert.AreEqual(budget > 1, builder.Shaper.Cache.Count > 0);
+            }
+        }
+    }
+
+    [TestMethod]
     public void SameText_IsFound()
     {
         using var shaper = new TextShaper();

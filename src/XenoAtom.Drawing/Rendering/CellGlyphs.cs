@@ -137,6 +137,18 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     /// <summary>Gets about how many bytes the images take.</summary>
     public long Size => _bytes.Count + (long)(_glyphs.Count + _strikes.Count) * SizeOfEntry;
 
+    /// <summary>Gets the size including unused space in the array of glyph pixels.</summary>
+    internal long RetainedBytes => Size - _bytes.Count + _bytes.Capacity;
+
+    /// <summary>Frees the glyph cache as a whole if it no longer fits. The frame limit stays the same.</summary>
+    public void TrimTo(long bytes)
+    {
+        if (RetainedBytes > bytes)
+        {
+            (_strikes, _indices, _glyphs, _bytes) = (new(), new(), new(), new());
+        }
+    }
+
     /// <summary>Gets an image.</summary>
     /// <param name="index">What <see cref="GetIndex"/> gave.</param>
     public ref readonly CellGlyph this[int index] => ref _glyphs.UnsafeGetRefAt(index);

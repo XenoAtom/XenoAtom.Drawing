@@ -50,10 +50,8 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <summary>Gets the memory for the pixels of a picture image, which nobody has to clear. Only tests set it.</summary>
     internal Func<int, byte[]> Allocate { get; init; } = static length => GC.AllocateUninitializedArray<byte>(length);
 
-    /// <summary>
-    /// Gets how many bytes the pixels of all picture images can have, as many as the images on a GPU. There are more only if one frame needs them. Only tests set it.
-    /// </summary>
-    internal long MaxBytesOfPictures { get; init; } = 256L << 20;
+    /// <summary>The limit for picture pixels alone. A combined image budget takes its place after the frame.</summary>
+    internal long MaxBytesOfPictures { get; init; } = ImageLevels.DefaultMaxBytes;
 
     /// <summary>Gets how many bytes they have, without their smaller copies.</summary>
     public long BytesOfPictures { get; private set; }
@@ -102,17 +100,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             }
             _finder.Find(content, this);
         }
-        if (_images.Count > 0)
-        {
-            RemoveOldImages();
-        }
-        if (_pictures.Count > 0)
+        Sweep(current: null, 0);
+        if (BytesOfPictures > MaxBytesOfPictures)
         {
             RemoveOldPictures();
-        }
-        if (_gainMaps.Count > 0)
-        {
-            RemoveOldGainMaps();
         }
     }
 
@@ -241,27 +232,41 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         }
     }
 
-    private void RemoveOldImages()
+    /// <summary>Gets the total bytes in the image levels owned by this renderer.</summary>
+    internal long Bytes
     {
-        foreach (var (id, image) in _images)
+        get
         {
-            if (_clock.IsOld(image.LastUse, MaxAge))
+            var bytes = 0L;
+            foreach (var (_, image) in _images)
             {
-                _oldImages.Add(id);
+                bytes += image.Levels.Bytes;
             }
+            foreach (var (_, picture) in _pictures)
+            {
+                bytes += picture.Levels.Bytes;
+            }
+            foreach (var version in _gainMaps)
+            {
+                bytes += version.Value.Levels.Bytes;
+            }
+            return bytes;
         }
-        foreach (var id in _oldImages.AsSpan())
-        {
-            _images.Remove(id);
-        }
-        _oldImages.Clear();
     }
 
-    private void RemoveOldPictures()
+    /// <summary>Keeps this frame's copies first, starting with the pictures that cost a draw.</summary>
+    public void TrimTo(long bytes)
+    {
+        var left = Sweep(current: true, bytes);
+        Sweep(current: false, left);
+    }
+
+    // Before drawing, discard old entries. After drawing, apply an explicit budget to all owned levels together.
+    private long Sweep(bool? current, long bytes)
     {
         foreach (var (id, picture) in _pictures)
         {
-            if (_clock.IsOld(picture.LastUse, MaxAgeOfPictures))
+            if (Remove(picture.LastUse, picture.Levels, MaxAgeOfPictures))
             {
                 _oldImages.Add(id);
             }
@@ -271,7 +276,54 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             RemovePicture(id);
         }
         _oldImages.Clear();
+        foreach (var (id, image) in _images)
+        {
+            if (Remove(image.LastUse, image.Levels, MaxAge))
+            {
+                _oldImages.Add(id);
+            }
+        }
+        foreach (var id in _oldImages.AsSpan())
+        {
+            _images.Remove(id);
+        }
+        _oldImages.Clear();
+        foreach (var version in _gainMaps)
+        {
+            if (Remove(version.Value.LastUse, version.Value.Levels, MaxAge))
+            {
+                _oldGainMaps.Add(version);
+            }
+        }
+        foreach (var version in _oldGainMaps.AsSpan())
+        {
+            _gainMaps.Remove(version);
+        }
+        _oldGainMaps.Clear();
+        return bytes;
 
+        bool Remove(FrameUse use, ImagePyramid levels, int age)
+        {
+            if (current is null)
+            {
+                return _clock.IsOld(use, age);
+            }
+            if ((use.Frame == _clock.Frame) != current.Value)
+            {
+                return false;
+            }
+            var size = levels.Bytes;
+            if (size > bytes || size == 0) // Without a level, it saves no work
+            {
+                return true;
+            }
+            bytes -= size;
+            return false;
+        }
+    }
+
+    private void RemoveOldPictures()
+    {
         // What this frame needs stays.
         while (BytesOfPictures > MaxBytesOfPictures)
         {
@@ -296,22 +348,6 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     {
         BytesOfPictures -= _pictures[id].Pixels.Bytes.Length;
         _pictures.Remove(id);
-    }
-
-    private void RemoveOldGainMaps()
-    {
-        foreach (var version in _gainMaps)
-        {
-            if (_clock.IsOld(version.Value.LastUse, MaxAge))
-            {
-                _oldGainMaps.Add(version);
-            }
-        }
-        foreach (var version in _oldGainMaps.AsSpan())
-        {
-            _gainMaps.Remove(version);
-        }
-        _oldGainMaps.Clear();
     }
 
     private sealed class KeptGainMap(ImagePyramid levels)

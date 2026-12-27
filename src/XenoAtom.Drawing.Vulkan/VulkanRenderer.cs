@@ -29,7 +29,7 @@ namespace XenoAtom.Drawing.Vulkan;
 public sealed partial class VulkanRenderer : IDisposable
 {
     // What stays on the GPU for later frames, if the last one does not need more: 64 MB.
-    private const int MaxKeptEdges = 1 << 23;
+    internal const int MaxKeptEdges = 1 << 23;
 
     // The second color of a pixel says how much of each color of the target it hides.
     private static readonly BlendStateDescription s_subpixelBlend = new(RgbaFloat.Black, new BlendAttachmentDescription(
@@ -104,6 +104,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly PipelineSet<Pipelines> _seamlessPlanePipelines;
     private OutputPass? _outputPass;
     private readonly WorkingTargets _targets;
+    private readonly CacheBudgets _budgets;
     private readonly LayerTargets _layerTargets;
     private readonly uint _maxBufferSize;
     private readonly int _maxEdges;
@@ -121,12 +122,22 @@ public sealed partial class VulkanRenderer : IDisposable
     {
     }
 
+    /// <summary>Creates a renderer with budgets for its caches.</summary>
+    /// <param name="device">The device shared by all targets of this renderer.</param>
+    /// <param name="budgets">What to keep between frames. Each unset budget uses the usual limit.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="device"/> is null.</exception>
+    public VulkanRenderer(GraphicsDevice device, in CacheBudgets budgets)
+        : this(device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, budgets: budgets)
+    {
+    }
+
     /// <summary>Creates a renderer for a test, with little place for edges, for tiles and for images, few textures in a draw call, or small buffers.</summary>
     internal VulkanRenderer(
-        GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0, uint maxBufferSize = uint.MaxValue, int maxImageSize = int.MaxValue, long maxImageBytes = ImageCache.DefaultMaxBytes)
+        GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0, uint maxBufferSize = uint.MaxValue, int maxImageSize = int.MaxValue, long maxImageBytes = ImageCache.DefaultMaxBytes, in CacheBudgets budgets = default)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
+        _budgets = budgets;
         _frameSlots = _slots;
         _limiter = new();
         _picturePlan = new(_limiter);
@@ -139,7 +150,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _atlas = AtlasStore.IsSupported(device) ? _objects.Add(new AtlasStore(device, minAtlasCapacity)) : null;
             _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
             _noAtlas = _objects.Add(device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled)));
-            _images = new((int)Math.Min(device.Adapter.Limits.MaxTextureSize, maxImageSize), maxImageBytes) { MaxPictureSize = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, ushort.MaxValue) };
+            _images = new((int)Math.Min(device.Adapter.Limits.MaxTextureSize, maxImageSize), maxImageBytes, budgets.Images) { MaxPictureSize = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, ushort.MaxValue) };
             _imageStore = _objects.Add(new ImageStore(device));
             _imageArray = _objects.Add(new ImageArray(device, _noAtlas, ResourcesWithImages, maxTextures));
             _frame = new(_cache, _maxBufferSize, _images, _imageArray.MaxTextures, device);
@@ -376,13 +387,61 @@ public sealed partial class VulkanRenderer : IDisposable
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
         _imageStore.Trim();
+        TrimShapes();
+        _hasFailed = false;
+    }
+
+    private void TrimShapes()
+    {
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
         (_listUse, _lastNewEdges, _lastExtent) = (default, 0, FrameExtent.Complete);
         _edges.Trim();
         _atlas?.Trim(_minAtlasCapacity);
-        _hasFailed = false;
+    }
+
+    /// <summary>Gets the bytes of cached tiles, clip grids and their edge buffers.</summary>
+    private long TileBytes => _cache.TileBytes + _edges.GetBytes(_cache.EdgeCount);
+
+    /// <summary>Gets the bytes of cached glyphs and coverage in the atlas.</summary>
+    private long AtlasBytes => _cache.GlyphBytes + (_atlas?.GetBytes(_cache.AtlasTaken, _minAtlasCapacity) ?? 0);
+
+    /// <summary>Gets the total bytes kept for shapes and text.</summary>
+    internal long CachedShapeBytes => TileBytes + AtlasBytes + _cache.Paintings.Size + _frame.RunBytes + _frame.CellBytes;
+
+    // These are the default proportions of edges, atlas, paintings, runs and seamless lists (64, 16, 64, 32 and 32 MiB).
+    private void KeepShapes(long bytes)
+    {
+        if (CachedShapeBytes <= bytes)
+        {
+            return;
+        }
+        var share = bytes / 13;
+        if (TileBytes > 4 * share || AtlasBytes > share)
+        {
+            // Runs refer to atlas slots, and tiles and clips refer to locations in the edge buffer.
+            TrimShapes();
+            return;
+        }
+        _cache.Paintings.TrimTo(4 * share);
+        if (_frame.RunBytes > 2 * share)
+        {
+            _frame.FreeRuns();
+        }
+        if (_frame.CellBytes > 2 * share)
+        {
+            _frame.FreeLists();
+        }
+    }
+
+    // Only the outer frame can release targets. A picture or plane can still be using them during a nested draw.
+    private void KeepLayers(long bytes)
+    {
+        var left = _layerTargets.TrimTo(bytes);
+        left = _planeTargets.TrimTo(left);
+        left = _pictureTargets.TrimTo(left);
+        _targets.TrimTo(left);
     }
 
     /// <inheritdoc />
@@ -509,6 +568,19 @@ public sealed partial class VulkanRenderer : IDisposable
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
         var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw);
+        if (_budgets.Images.HasValue)
+        {
+            _images.TrimToBudget();
+            ImageStore.DisposeOldPages(_images);
+        }
+        if (_budgets.Shapes is { } shapes)
+        {
+            KeepShapes(shapes);
+        }
+        if (_budgets.Layers is { } layers)
+        {
+            KeepLayers(layers);
+        }
         _hasFailed = false;
         return result;
     }

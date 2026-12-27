@@ -14,7 +14,9 @@ internal sealed class ShapingCache
     // The one of .NET: with it, a piece of a text is found without a string for the key.
     private readonly HashSet<Entry> _entries = new(EntryComparer.Instance);
     private readonly HashSet<Entry>.AlternateLookup<ShapingRequest> _lookup;
-    private readonly long _budget;
+
+    /// <summary>Gets the budget in bytes for shaped text.</summary>
+    public long Budget { get; }
 
     /// <summary>
     /// How many entries have each instance. An entry keeps its instance alive, and a font whose forms or spaces depend on the size has one for each
@@ -28,7 +30,7 @@ internal sealed class ShapingCache
     /// <param name="budget">The number of bytes that all texts together may take, about. With 0, nothing is kept.</param>
     public ShapingCache(long budget)
     {
-        _budget = budget;
+        Budget = budget;
         _lookup = _entries.GetAlternateLookup<ShapingRequest>();
         _list.Next = _list.Previous = _list;
     }
@@ -60,7 +62,7 @@ internal sealed class ShapingCache
     public void Add(in ShapingRequest request, ShapedGlyphs result)
     {
         var size = Entry.FixedSize + result.Size;
-        if (size > _budget / 8)
+        if (size > Budget / 8)
         {
             return;
         }
@@ -75,7 +77,7 @@ internal sealed class ShapingCache
         {
             Size += FontInstance.EstimatedSize;
         }
-        while (Size > _budget)
+        while (Size > Budget)
         {
             var oldest = _list.Previous;
             _entries.Remove(oldest);

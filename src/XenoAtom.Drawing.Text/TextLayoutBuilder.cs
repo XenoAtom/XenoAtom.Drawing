@@ -19,7 +19,7 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <summary>After a text of more characters, the buffers are given back instead of kept.</summary>
     private const int MaximumKeptLength = 1 << 16;
 
-    private readonly TextShaper _shaper = new();
+    private readonly TextShaper _shaper;
     private readonly TextContent _content = new();
     private readonly ContentAnalysis _analysis;
     private readonly LineComposer _composer;
@@ -35,9 +35,26 @@ public sealed class TextLayoutBuilder : IDisposable
     /// <summary>Creates a builder.</summary>
     /// <param name="fallback">The fonts for characters that the font of a style does not have. With <see cref="FontCollection.Empty"/>, they are shown as missing.</param>
     /// <exception cref="ArgumentNullException"><paramref name="fallback"/> is <see langword="null"/>.</exception>
-    public TextLayoutBuilder(FontCollection fallback)
+    public TextLayoutBuilder(FontCollection fallback) : this(fallback, TextShaper.DefaultCacheBudget)
+    {
+    }
+
+    /// <summary>Creates a builder with system fallback fonts and a budget for shaped text.</summary>
+    /// <param name="cacheBudget">About how many bytes of shaped text to cache. Zero disables the shaper cache.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cacheBudget"/> is negative.</exception>
+    public TextLayoutBuilder(long cacheBudget) : this(FontCollection.System, cacheBudget)
+    {
+    }
+
+    /// <summary>Creates a builder with a budget for shaped text.</summary>
+    /// <param name="fallback">The fonts to try for characters missing from a style's font.</param>
+    /// <param name="cacheBudget">About how many bytes of shaped text to cache. Zero disables the shaper cache.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="fallback"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="cacheBudget"/> is negative.</exception>
+    public TextLayoutBuilder(FontCollection fallback, long cacheBudget)
     {
         ArgumentNullException.ThrowIfNull(fallback);
+        _shaper = new(cacheBudget);
         _analysis = new ContentAnalysis(_content, fallback, _shaper);
         _composer = new LineComposer(_analysis);
     }

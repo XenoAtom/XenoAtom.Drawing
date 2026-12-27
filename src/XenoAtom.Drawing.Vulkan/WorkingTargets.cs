@@ -70,6 +70,9 @@ internal sealed class WorkingTargets(GraphicsDevice device) : IDisposable
         return result;
     }
 
+    /// <summary>Frees conversion targets that do not fit and returns the bytes left.</summary>
+    public long TrimTo(long bytes) => WorkingTarget.TrimTo(_targets, bytes);
+
     /// <inheritdoc />
     public void Dispose() => Clear();
 
@@ -146,6 +149,41 @@ internal sealed class WorkingTarget : IDisposable
         Texture.Dispose();
     }
 
+    /// <summary>Keeps the most recently returned targets first, counting a shared depth texture only once.</summary>
+    public static long TrimTo(List<WorkingTarget> targets, long bytes)
+    {
+        foreach (var target in targets)
+        {
+            if (target._depth is { } depth)
+            {
+                depth.Counted = false;
+            }
+        }
+        for (var i = targets.Count - 1; i >= 0; i--)
+        {
+            var target = targets[i];
+            var texture = target.Texture;
+            var size = (long)texture.Width * texture.Height;
+            var cost = size * FormatSizeHelpers.GetSizeInBytes(texture.Format);
+            if (target._depth is { Counted: false })
+            {
+                cost += size * FormatSizeHelpers.GetSizeInBytes(DepthFormat);
+            }
+            if (cost > bytes)
+            {
+                target.Dispose();
+                targets.RemoveAt(i);
+                continue;
+            }
+            if (target._depth is { } depth)
+            {
+                depth.Counted = true;
+            }
+            bytes -= cost;
+        }
+        return bytes;
+    }
+
     private void ReleaseDepth()
     {
         if (_depth is not null && --_depth.UserCount == 0)
@@ -159,5 +197,8 @@ internal sealed class WorkingTarget : IDisposable
         public Texture Texture { get; } = texture;
 
         public int UserCount { get; set; }
+
+        /// <summary>Whether this depth texture already counts towards the budget in this sweep.</summary>
+        public bool Counted { get; set; }
     }
 }

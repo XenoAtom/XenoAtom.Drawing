@@ -76,7 +76,10 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     public WorkLimiter Limiter { get; } = new();
 
     /// <summary>Gets the images whose pixels can change.</summary>
-    public LiveImages Images => _images ??= new(Limiter);
+    public LiveImages Images => _images ??= new(Limiter) { MaxBytesOfPictures = ImageBudget.HasValue ? long.MaxValue : ImageLevels.DefaultMaxBytes };
+
+    /// <summary>Gets the combined budget for all image copies, or null for the usual limit on picture pixels alone.</summary>
+    public long? ImageBudget { get; init; }
 
     /// <summary>Gets the pictures of the glyphs that have colors of their own.</summary>
     public GlyphPaintings Paintings { get; } = new();

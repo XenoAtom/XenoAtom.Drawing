@@ -9,14 +9,14 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Keeps the paintings of glyphs, such as emoji, as pictures. Each one is recorded once.</summary>
 /// <param name="maxSize">About how many bytes the pictures can have that the last frame did not draw.</param>
-internal sealed class GlyphPaintings(long maxSize = 64 << 20)
+internal sealed class GlyphPaintings(long maxSize = 64L << 20)
 {
     private readonly GlyphPainter _painter = new();
 
     // A source can keep the file of a font open, so nothing here holds it.
     private readonly ConditionalWeakTable<GlyphSource, SourcePaintings> _sources = [];
     private UnsafeList<PaintingKey> _oldKeys = new();
-    private readonly long _maxSize = maxSize;
+    public long MaxSize { get; } = maxSize;
     private long _sizeInUse;
     private long _frame;
 
@@ -27,7 +27,7 @@ internal sealed class GlyphPaintings(long maxSize = 64 << 20)
     public void BeginFrame()
     {
         // What each frame draws can be more than the limit. Then this waits until half of it is old.
-        if (Size > Math.Max(_maxSize, _sizeInUse * 2))
+        if (Size > Math.Max(MaxSize, _sizeInUse * 2))
         {
             RemoveOld();
         }
@@ -74,6 +74,16 @@ internal sealed class GlyphPaintings(long maxSize = 64 << 20)
             _sizeInUse += painting.Size;
         }
         return ref painting;
+    }
+
+    /// <summary>Discards the paintings if they exceed their share of the shape budget.</summary>
+    public void TrimTo(long bytes)
+    {
+        if (Size > bytes)
+        {
+            _sources.Clear();
+            Size = _sizeInUse = 0;
+        }
     }
 
     private void RemoveOld()

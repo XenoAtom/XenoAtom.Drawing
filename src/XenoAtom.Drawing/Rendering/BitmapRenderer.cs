@@ -38,7 +38,7 @@ namespace XenoAtom.Drawing;
 /// most formats. The ones of a <see cref="Bitmap"/> live as long as the bitmap, and all renderers share them.
 /// </para>
 /// <para>
-/// The glyphs of a text up to 64 pixels are kept as images for the next frames, in up to 64 MB. If there are more, the oldest ones are not chosen: all
+/// The glyphs of a text up to 64 pixels are kept as images for the next frames, in up to 64 MB by default. If there are more, the oldest ones are not chosen: all
 /// are forgotten and made again. With a <see cref="RenderOptions.SubpixelOrder"/>, the pixels below such a text are read.
 /// </para>
 /// <para>
@@ -56,6 +56,7 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 public sealed partial class BitmapRenderer
 {
+    private readonly CacheBudgets _budgets;
     private readonly CellLimits _limits;
     private readonly int _costPerHelper;
     private CellShared _shared;
@@ -71,13 +72,21 @@ public sealed partial class BitmapRenderer
     {
     }
 
+    /// <summary>Creates a renderer with budgets for its caches.</summary>
+    /// <param name="budgets">What to keep between frames. Each unset budget uses the usual limit.</param>
+    public BitmapRenderer(in CacheBudgets budgets) : this(CellLimits.Default, budgets: budgets)
+    {
+    }
+
     /// <summary>Creates a renderer that takes another amount of memory at most.</summary>
     /// <param name="limits">How much memory it can take.</param>
     /// <param name="costPerHelper">How much work there must be for each thread that helps.</param>
-    internal BitmapRenderer(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper)
+    /// <param name="budgets">What to keep between frames.</param>
+    internal BitmapRenderer(CellLimits limits, int costPerHelper = SharedWork.DefaultCostPerHelper, in CacheBudgets budgets = default)
     {
         (_limits, _costPerHelper) = (limits, costPerHelper);
-        _shared = new(limits, costPerHelper) { MaxHelpers = Environment.ProcessorCount - 1 };
+        _budgets = budgets;
+        _shared = CreateShared(Environment.ProcessorCount - 1);
         _renderer = new(limits, _shared);
     }
 
@@ -118,7 +127,7 @@ public sealed partial class BitmapRenderer
     public void Trim()
     {
         // A thread that comes too late to help can still have the old objects, so they are not changed.
-        var shared = new CellShared(_limits, _costPerHelper) { MaxHelpers = _shared.MaxHelpers };
+        var shared = CreateShared(_shared.MaxHelpers);
         (_renderer, _shared, _listUse) = (new(_limits, shared), shared, default);
     }
 
@@ -344,6 +353,29 @@ public sealed partial class BitmapRenderer
         }
     }
 
+    private CellShared CreateShared(int helpers)
+        => new(_limits, _costPerHelper) { MaxHelpers = helpers, ImageBudget = _budgets.Images };
+
+    /// <summary>Gets the bytes of image pixels kept by the renderer, including smaller levels.</summary>
+    internal long CachedImageBytes => _shared.Images.Bytes;
+
+    /// <summary>Gets the bytes of paintings and small glyphs, including those of nested frames.</summary>
+    internal long CachedShapeBytes
+    {
+        get
+        {
+            var bytes = _shared.Paintings.Size;
+            for (var renderer = _renderer; renderer is not null; renderer = renderer.Frame.Inner)
+            {
+                bytes += renderer.Frame.Glyphs.RetainedBytes;
+            }
+            return bytes;
+        }
+    }
+
+    /// <summary>Gets the bytes of spare surfaces, including unused pixels in each array.</summary>
+    internal long CachedLayerBytes => _shared.Surfaces.Capacity * LightSurface.BytesPerPixel;
+
     private void EndFrame(FrameExtent extent)
     {
         _renderer.Frame.Clear();
@@ -353,6 +385,27 @@ public sealed partial class BitmapRenderer
         if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {
             Trim();
+            return;
+        }
+        if (_budgets.Images is { } images)
+        {
+            _shared.Images.TrimTo(images);
+        }
+        if (_budgets.Shapes is { } shapes && CachedShapeBytes > shapes)
+        {
+            _shared.Paintings.TrimTo(shapes / 2);
+            // Glyphs can use what the paintings leave. The outermost frames get first choice.
+            var remaining = shapes - _shared.Paintings.Size;
+            for (var renderer = _renderer; renderer is not null; renderer = renderer.Frame.Inner)
+            {
+                var glyphs = renderer.Frame.Glyphs;
+                glyphs.TrimTo(remaining);
+                remaining -= glyphs.RetainedBytes;
+            }
+        }
+        if (_budgets.Layers is { } layers)
+        {
+            _shared.Surfaces.TrimTo(layers / LightSurface.BytesPerPixel);
         }
     }
 

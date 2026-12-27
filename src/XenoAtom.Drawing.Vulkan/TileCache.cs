@@ -307,6 +307,12 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <summary>Gets the number of paths and strokes that have tiles.</summary>
     public int Count => _entries.Count;
 
+    /// <summary>Gets the bytes reserved for tiles, instances and clip grids on the CPU.</summary>
+    internal long TileBytes => (long)_entries.Capacity * Unsafe.SizeOf<CachedTiles>() + (long)_instances.Capacity * Unsafe.SizeOf<GpuInstance>() + _cells.Capacity;
+
+    /// <summary>Gets the bytes reserved for the places of small glyphs in the atlas.</summary>
+    internal long GlyphBytes => (long)_images.Capacity * Unsafe.SizeOf<GlyphImage>();
+
     /// <summary>Gets tiles by the index that <c>GetTiles</c> returned.</summary>
     public ref CachedTiles this[int index] => ref _entries.UnsafeGetRefAt(index);
 

@@ -12,6 +12,9 @@ namespace XenoAtom.Drawing;
 /// <param name="capacity">For how many pixels it has memory.</param>
 internal sealed class LightSurface(int capacity)
 {
+    /// <summary>Four floating-point values for each pixel.</summary>
+    public const int BytesPerPixel = 4 * sizeof(float);
+
     // What is in it is written before anything reads it.
     private readonly Vector4[] _colors = GC.AllocateUninitializedArray<Vector4>(capacity);
 
@@ -163,8 +166,16 @@ internal sealed class LightSurfaces(int maxPixels)
 
     private LightSurface Create(int capacity)
     {
+        TrimTo(maxPixels - capacity);
+        _capacity += capacity;
+        return new(capacity);
+    }
+
+    /// <summary>Frees spare surfaces until the remaining capacity fits or all surfaces are in use.</summary>
+    public void TrimTo(long pixels)
+    {
         // The ones that nobody needed for the longest time go first.
-        while (_capacity + capacity > maxPixels && _free.Count > 0)
+        while (_capacity > pixels && _free.Count > 0)
         {
             var oldest = 0;
             for (var i = 1; i < _free.Count; i++)
@@ -174,8 +185,6 @@ internal sealed class LightSurfaces(int maxPixels)
             _capacity -= _free[oldest].Capacity;
             RemoveFree(oldest);
         }
-        _capacity += capacity;
-        return new(capacity);
     }
 
     private void RemoveFree(int index)

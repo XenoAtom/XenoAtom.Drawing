@@ -238,26 +238,32 @@ Task ready = renderer.PrepareAsync(sample.Finish());
 
 ## When the device is lost
 
-A GPU can be reset by its driver, get a new driver, or be unplugged. Then `Submit`, `Present`, a wait for the GPU, or `Render` throws a `GraphicsDeviceLostException`, and so does every later frame. Nothing repairs this device. Dispose it with everything that was created from it, the renderer too, and begin again with a new one:
+A GPU can be reset by its driver, get a new driver, or be unplugged. Then `Submit`, `Present`, a wait for the GPU, or `Render` throws a `GraphicsDeviceLostException`, and so does every later frame. All windows that share the device lose it together. Catch the exception around the loop that draws them all with one renderer. Stop every worker that uses the device before disposing its resources.
 
 ```csharp
-while (!DrawFrames())
+var histories = new[] { new RedrawHistory(), new RedrawHistory() };
+while (!DrawFrames(histories))
 {
     // The device was lost. The next round has a new one.
 }
 
-static bool DrawFrames()
+static bool DrawFrames(RedrawHistory[] histories)
 {
     using var manager = GraphicsManager.Create(); // A new one too: the list of GPUs can have changed
     using var device = manager.GetBestAdapter().CreateDevice();
-    using var renderer = new VulkanRenderer(device);
     try
     {
-        // Create the swapchain, and draw until the window is closed
+        using var renderer = new VulkanRenderer(device);
+        // Create a swapchain and command buffers for each window.
+        // Draw the windows in turn until all are closed.
         return true;
     }
     catch (GraphicsDeviceLostException)
     {
+        foreach (var history in histories)
+        {
+            history.Invalidate();
+        }
         return false;
     }
 }
@@ -265,7 +271,7 @@ static bool DrawFrames()
 
 - **Pictures, paths, glyphs, gradients and bitmaps stay.** They belong to no device, so the new renderer draws the same ones. Its first frame takes longer, because it copies the images again and cuts the paths again.
 - **A [`TextureImage`](#textures-of-the-application) goes with the device of its texture.** Create both again, and record the pictures that show it again.
-- **A `RedrawHistory` does not know about it.** Call its `Invalidate`, because the images of the new swapchain are empty.
+- **Invalidate every history,** even for a hidden window. Its new swapchain has none of the old pixels. A [GPU surface](surfaces.md#the-view-and-a-snapshot) loses its pixels too.
 - `Dispose` works as always, in the usual order: the device last.
 
 ## Limits
@@ -286,6 +292,8 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | Pixels of an image in one direction, as a pattern or in nine parts | The limit of the device, at least 4,096 and mostly 16,384 (two thirds of that for a photo with a gain map). A larger one is drawn from a smaller copy | `ImageSize` |
 | Pixels of a [`VideoImage`](images.md#video) in one direction | The limit of the device. A larger one is not drawn | `Memory` |
 | Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |
+
+Only **new clip grids** count against the limit for path clips. When `RenderLimitKinds.Shapes` reports missing clips, a second frame can finish if the renderer kept the grids it made. With a small [shape budget](memory.md#choosing-budgets), each frame can omit the same clips and report the same limit. Raise the budget or draw fewer clips instead of retrying until the frame is complete.
 
 The time of a frame has no limit of its own: many shapes over the whole window can keep the GPU busy for seconds, and the system can then take the [device](#when-the-device-is-lost) away. So draw the [pictures of strangers](rendering.md#pictures-of-strangers) with a limit for their work (`Work`).
 

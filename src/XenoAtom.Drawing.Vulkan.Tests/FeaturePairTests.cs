@@ -56,7 +56,10 @@ public sealed class FeaturePairTests
         using var encoded = new GpuTarget(Width, Height, hasDepth: false, PixelFormat.B8_G8_R8_A8_UNorm);
         using var encodedImage = new GpuTarget(Width, Height, hasDepth: false, PixelFormat.B8_G8_R8_A8_UNorm);
         using var floats = new GpuTarget(Width, Height);
-        using var rented = RendererPool.Rent(out var renderer); // Only one, because Lavapipe needs about 19 MB for each pipeline
+        using var rented = RendererPool.Rent(out var renderer);
+        var bytes = (long)(test & 1);
+        var budgets = new CacheBudgets { Images = bytes, Layers = bytes, Shapes = bytes };
+        using var tiny = new VulkanRenderer(GpuTarget.Device, budgets) { HasExactPipelines = true };
         // Slots are not one of them, because they are empty until many changes fill them: see RedrawRenderingTests.
         RandomSceneParts[] features =
         [
@@ -91,6 +94,11 @@ public sealed class FeaturePairTests
                     continue; // It shows nothing, so it tests nothing
                 }
                 count++;
+                if (count == 1)
+                {
+                    var rebuilt = encoded.Draw<uint>(commands => tiny.Render(commands, encoded.Framebuffer, recorder, options));
+                    CollectionAssert.AreEqual(pixels, rebuilt, message);
+                }
                 // A path clip makes a whole glyph gray on the GPU and only the cells it cuts on the CPU. CheckParts still tests the colors of each renderer.
                 var comparison = scene.Used.HasFlag(RandomSceneParts.Clips) ? options with { SubpixelOrder = SubpixelOrder.None } : options;
                 var picture = recorder.Finish();
@@ -104,17 +112,17 @@ public sealed class FeaturePairTests
                 }
                 Assert.IsLessThanOrEqualTo(MaxDifferentPixels, differentCount, message);
                 Assert.IsLessThanOrEqualTo(MaxDifference, largest, message);
-                CheckParts(renderer, options.BlendSpace == BlendSpace.Linear ? linear : encoded, options.BlendSpace == BlendSpace.Linear ? linearImage : encodedImage, scene, options, message);
+                CheckParts(renderer, budgets, options.BlendSpace == BlendSpace.Linear ? linear : encoded, options.BlendSpace == BlendSpace.Linear ? linearImage : encodedImage, scene, options, message);
             }
         }
     }
 
     // Two frames with a change between them. In each one, the image gets what the history finds, and then any part again.
-    private static void CheckParts(VulkanRenderer renderer, GpuTarget target, GpuTarget image, RandomScene scene, RenderOptions options, string message)
+    private static void CheckParts(VulkanRenderer renderer, in CacheBudgets budgets, GpuTarget target, GpuTarget image, RandomScene scene, RenderOptions options, string message)
     {
         const int stride = Width * 4;
         var (random, recorder, history) = (new Random(1), new PictureRecorder(), new RedrawHistory());
-        var (bitmapRenderer, bitmapWindowRenderer, whole, bitmap) = (new BitmapRenderer(), new BitmapRenderer(), new byte[stride * Height], new byte[stride * Height]);
+        var (bitmapRenderer, bitmapWindowRenderer, whole, bitmap) = (new BitmapRenderer(), new BitmapRenderer(budgets), new byte[stride * Height], new byte[stride * Height]);
         for (var frame = 0; frame < 2; frame++)
         {
             if (frame > 0)

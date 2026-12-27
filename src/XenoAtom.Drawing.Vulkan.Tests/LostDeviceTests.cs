@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Reflection;
 using XenoAtom.Graphics;
 
@@ -74,6 +75,74 @@ public sealed class LostDeviceTests
             if (condition)
             {
                 s_isLost.SetValue(device, true);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BothWindowsDrawAgainAfterLosingTheirSharedDevice()
+    {
+        var size = new Size32(Width, Height);
+        var bounds = new Rect32(Point32.Zero, size);
+        var drawing = new PictureRecorder();
+        drawing.Draw(CreatePicture(3));
+        drawing.FillRect(new(24, 24, 48, 48), Colors.Lime);
+        var content = drawing.Finish();
+        var image = new PictureImage(content, bounds, size);
+        var first = new RedrawHistory();
+        var second = new RedrawHistory();
+        var before = DrawWindows(loseDevice: true);
+        GpuDevice.CheckMessages();
+        first.Invalidate();
+        second.Invalidate();
+        var after = DrawWindows(loseDevice: false);
+        CollectionAssert.AreEqual(before.First, after.First);
+        CollectionAssert.AreEqual(before.Second, after.Second);
+        GpuDevice.CheckMessages();
+
+        (Vector4[] First, Vector4[] Second) DrawWindows(bool loseDevice)
+        {
+            using var device = CreateDevice();
+            using var renderer = new VulkanRenderer(device);
+            using var left = new GpuTarget(Width, Height, device: device);
+            using var right = new GpuTarget(Width, Height, device: device);
+            using var surface = renderer.CreateSurface(size);
+            Assert.IsTrue(surface.Render(content).IsComplete);
+            using var texture = device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
+            device.UpdateTexture(texture, new uint[] { 0xff0000ff }, 0, 0, 0, 1, 1, 1, 0, 0);
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(image, bounds);
+            var page = recorder.Finish();
+            recorder.Clear();
+            recorder.DrawImage(surface.View, bounds);
+            recorder.DrawImage(new TextureImage(texture, BitmapAlpha.Opaque), new RectF64(0, 0, 12, 12));
+            var canvas = recorder.Finish();
+
+            var a = Draw(left, first, page);
+            var b = Draw(right, second, canvas);
+            Assert.AreEqual(new Vector4(1, 0, 0, 1), b[0]);
+            var green = new Vector4(0, 1, 0, 1);
+            Assert.AreEqual(green, a[32 * Width + 32]);
+            Assert.AreEqual(green, b[32 * Width + 32]);
+            if (loseDevice)
+            {
+                s_isLost.SetValue(device, true);
+                Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(page, size, s_options));
+                Assert.ThrowsExactly<GraphicsDeviceLostException>(() => renderer.RenderToBitmap(canvas, size, s_options));
+            }
+            return (a, b);
+
+            Vector4[] Draw(GpuTarget target, RedrawHistory history, Picture picture)
+            {
+                history.Update(picture, s_options);
+                var area = history.GetArea(size, 1);
+                Assert.IsTrue(area.IsEverything);
+                var result = default(RenderResult);
+                var pixels = target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, picture, s_options with { Area = area, History = history }));
+                Assert.IsTrue(result.IsComplete);
+                history.EndFrame(result);
+                Assert.IsFalse(history.HasChanges(size));
+                return pixels;
             }
         }
     }

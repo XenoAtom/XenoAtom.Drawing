@@ -100,6 +100,27 @@ internal sealed class ImagePyramid
         _levels = new ImagePixels[Reduction + LevelCount];
     }
 
+    /// <summary>Gets the bytes of all levels, excluding the float base that a gain map shares with its bitmap.</summary>
+    internal long Bytes
+    {
+        get
+        {
+            var bytes = 0L;
+            foreach (ref readonly var level in _levels.AsSpan())
+            {
+                bytes += level.Bytes?.Length ?? 0;
+            }
+            if (_floatBaseLevels is not null)
+            {
+                foreach (ref readonly var level in _floatBaseLevels.AsSpan(1))
+                {
+                    bytes += level.Bytes?.Length ?? 0;
+                }
+            }
+            return bytes;
+        }
+    }
+
     /// <summary>Gets how many levels are too large for a paint.</summary>
     public int Reduction { get; }
 

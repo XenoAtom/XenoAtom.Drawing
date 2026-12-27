@@ -37,9 +37,35 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
+        ReleaseTaken();
+        RemoveOlderThan(WorkingTargets.MaxAge);
+    }
+
+    private void ReleaseTaken()
+    {
         _free.AddRange(_taken);
         _taken.Clear();
-        RemoveOlderThan(WorkingTargets.MaxAge);
+    }
+
+    /// <summary>Frees plane pages that do not fit, counting all levels, and returns the bytes left.</summary>
+    public long TrimTo(long bytes)
+    {
+        ReleaseTaken();
+        for (var i = _free.Count - 1; i >= 0; i--)
+        {
+            var texture = _free[i].ImageTexture;
+            var cost = ImageLevels.GetBytes(texture.Size, texture.Levels, isFloat: true);
+            if (cost > bytes)
+            {
+                _free[i].Dispose();
+                _free.RemoveAt(i);
+            }
+            else
+            {
+                bytes -= cost;
+            }
+        }
+        return bytes;
     }
 
     /// <summary>Takes a pooled texture at least as large as <paramref name="size"/> with at least <paramref name="levels"/> mip levels.</summary>

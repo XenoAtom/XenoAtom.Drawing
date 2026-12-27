@@ -67,7 +67,7 @@ internal sealed class CellLists(uint maxBufferSize)
     // But not if most cells of these blocks are far away from it. All of their pixels would look at a thin line that crosses the page.
     private const int MaxCellsPerTouchedCell = 4;
 
-    private const int DefaultMaxEntries = 1 << 22;
+    internal const int DefaultMaxEntries = 1 << 22;
 
     // One bit for each row of a cell.
     private const ushort AllRows = ushort.MaxValue;

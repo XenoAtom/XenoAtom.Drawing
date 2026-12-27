@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
 
@@ -47,11 +48,21 @@ internal sealed partial class FrameBuilder
         Paints.Pieces.BeginFrame(extent);
         if (_lastUseOfLists.Frame > 0 && _clock.IsOld(_lastUseOfLists, WorkingTargets.MaxAge))
         {
-            _lastUseOfLists = default;
-            Lists.Free();
-            (_firstBatches, _cellsOfBatches, _passKey, _lastPassKey) = (new(), new(), new(), new());
-            (_lastInstances, _lastDraws, _lastClips, _lastShapes, _hasLists) = (new(), new(), new(), new(), false);
+            FreeLists();
         }
+    }
+
+    /// <summary>Gets the bytes reserved for the cells, entries and keys of seamless layers.</summary>
+    internal long CellBytes => (long)Lists.Cells.Capacity * Unsafe.SizeOf<GpuCell>() + (long)Lists.Entries.Capacity * Unsafe.SizeOf<GpuCellEntry>()
+        + (long)_cellsOfBatches.Capacity * Unsafe.SizeOf<DrawRange>() + ((long)_firstBatches.Capacity + _passKey.Capacity + _lastPassKey.Capacity) * sizeof(int);
+
+    /// <summary>Discards the lists and the keys used to find them again.</summary>
+    internal void FreeLists()
+    {
+        _lastUseOfLists = default;
+        Lists.Free();
+        (_firstBatches, _cellsOfBatches, _passKey, _lastPassKey) = (new(), new(), new(), new());
+        (_lastInstances, _lastDraws, _lastClips, _lastShapes, _hasLists) = (new(), new(), new(), new(), false);
     }
 
     /// <summary>

@@ -118,6 +118,9 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         return first + (rest == 0 ? 0 : BitOperations.RoundUpToPowerOf2(rest));
     }
 
+    /// <summary>Frees spare layer targets that do not fit and returns the bytes left.</summary>
+    public long TrimTo(long bytes) => WorkingTarget.TrimTo(_free, bytes);
+
     /// <inheritdoc />
     public void Dispose() => Clear();
 
