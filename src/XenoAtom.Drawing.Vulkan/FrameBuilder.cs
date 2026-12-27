@@ -97,6 +97,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _cutDraws = default;
         _steps.Clear(); // A glyph or an image in a filter can have thrown before the layer ended.
         _passes.Clear();
+        _openLayers.Clear();
         (_planCount, _openPlanSize, _graphListSize) = (0, 0, 0);
         _laterInstances = 0;
         _commandsLeft = _maxDraws;

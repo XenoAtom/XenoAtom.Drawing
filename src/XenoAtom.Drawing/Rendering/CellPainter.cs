@@ -80,11 +80,11 @@ internal sealed partial class CellPainter
         if (top >= 0 || target.Background is not null)
         {
             _isSeamless = false;
-            DrawCells(frame, top, row, frame.Cells.Left, frame.Cells.Width, target);
+            DrawCells(frame, top, row, frame.Cells.Left, frame.Cells.Width, openLayer: 0, target);
         }
     }
 
-    /// <summary>Draws a row of what a blurred backdrop reads: what is below it, in the same layer.</summary>
+    /// <summary>Draws a row of what a blurred backdrop reads: what is below it, in the same layer, and also below that if the layer is open.</summary>
     /// <param name="frame">The frame. All blurred backdrops below this one have their pictures.</param>
     /// <param name="backdrop">The backdrop.</param>
     /// <param name="row">The row of cells. It has some pixels of <see cref="CellBackdrop.Source"/>.</param>
@@ -98,7 +98,7 @@ internal sealed partial class CellPainter
             _levels[0].PrepareSamples();
         }
         var cells = CellFrame.GetCellIndices(backdrop.Source);
-        DrawCells(frame, frame.RowsBelow[backdrop.FirstRowBelow + row - cells.Top], row, cells.Left, cells.Width, target);
+        DrawCells(frame, frame.RowsBelow[backdrop.FirstRowBelow + row - cells.Top], row, cells.Left, cells.Width, backdrop.OpenLayer, target);
     }
 
     /// <summary>Gets about how many bytes the lists have needed for a row since the last call. Those that are not counted are small.</summary>
@@ -109,7 +109,7 @@ internal sealed partial class CellPainter
         return size;
     }
 
-    private void DrawCells(CellFrame frame, int top, int row, int firstColumn, int columnCount, in CellTarget target)
+    private void DrawCells(CellFrame frame, int top, int row, int firstColumn, int columnCount, int openLayer, in CellTarget target)
     {
         (_firstColumn, _columnCount) = (firstColumn, columnCount);
         _entries.Clear();
@@ -126,13 +126,17 @@ internal sealed partial class CellPainter
             BeginLayers(frame.LayerDepth, target.ContinuesTarget && !target.IsBitmap);
         }
         _clipper.Begin(frame, row, firstColumn, columnCount);
+        if (openLayer > 0)
+        {
+            EnterOpenLayers(frame, openLayer, row);
+        }
         for (var i = top; i >= 0 && _openCount > 0;)
         {
             if (_entries.Count + _topEntries > frame.MaxEntries - columnCount && columnCount > 1)
             {
                 var half = columnCount / 2;
-                DrawCells(frame, top, row, firstColumn, half, target);
-                DrawCells(frame, top, row, firstColumn + half, columnCount - half, target);
+                DrawCells(frame, top, row, firstColumn, half, openLayer, target);
+                DrawCells(frame, top, row, firstColumn + half, columnCount - half, openLayer, target);
                 return;
             }
             ref readonly var rowItem = ref frame.RowItems.UnsafeGetRefAt(i);

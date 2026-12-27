@@ -327,7 +327,7 @@ internal sealed partial class CellFrame
     private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)
     {
         Clear();
-        (_view, _viewRect, _cut, _below, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, false);
+        (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
         (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, 0, 0, false);
         _firstRow = view.Top >> TileShift;

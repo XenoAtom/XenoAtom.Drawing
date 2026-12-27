@@ -38,11 +38,18 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
 /// <param name="Filter">What changes the finished layer before all that.</param>
 internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects, PictureLayerFilter Filter)
 {
+    // What a backdrop does with the pixels below it.
+    private const PictureEffects EffectsOfBackdrops = PictureEffects.Blends | PictureEffects.HasBackdrop;
+
+    /// <summary>Gets whether a backdrop in it also sees what is below the layer.</summary>
+    public bool IsOpen => (Effects & PictureEffects.IsOpen) != 0;
+
     /// <summary>Gets whether its shapes give the same picture without the layer, if this one is opaque.</summary>
-    public bool ChangesNothing => this with { Effects = Effects & ~PictureEffects.AlsoInLayers } == default;
+    public bool ChangesNothing => this with { Effects = Effects & ~(PictureEffects.AlsoInLayers | (IsOpen ? PictureEffects.IsOpen | EffectsOfBackdrops : PictureEffects.None)) } == default;
 
     /// <summary>Gets what is in a picture because of the layer.</summary>
-    public PictureEffects OuterEffects => BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None);
+    public PictureEffects OuterEffects
+        => BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None) | (IsOpen ? EffectsOfBackdrops : PictureEffects.None);
 }
 
 /// <summary>What changes the pixels of a finished layer, in this order. The default value changes nothing.</summary>

@@ -170,7 +170,7 @@ public sealed class ContinuedRenderingTests
                 var y = random.Next(9);
                 var rect = RectF64.FromSize(x + 0.5, y + 0.25, 16, 11);
                 var color = Color.FromSrgb((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(32, 256));
-                switch (random.Next(8))
+                switch (random.Next(9))
                 {
                     case 0:
                         call.FillEllipse(rect, color);
@@ -186,6 +186,13 @@ public sealed class ContinuedRenderingTests
                         break;
                     case 6:
                         AddBackdrop(call, rect, random.Next(1, 7), isOfLayer: true);
+                        break;
+                    case 8:
+                        using (call.Layer(new LayerOptions { IsOpenToBackdrops = true, IsCutOnce = true }))
+                        {
+                            call.FillEllipse(rect, color);
+                            AddBackdrop(call, rect, random.Next(1, 7), isOfLayer: true);
+                        }
                         break;
                     case 7:
                         // The layer waits for its backdrop, because its own filter changes both.
@@ -681,6 +688,11 @@ public sealed class ContinuedRenderingTests
         }
         recorder.DrawBackdrop(new RectF64(2, 0, 20, Height), new Backdrop { Blur = 3 });
         AddBackdrop(recorder, new(12, 0, 30, Height), 3, isOfLayer: true);
+        using (recorder.Layer(new LayerOptions { IsOpenToBackdrops = true, IsCutOnce = true }))
+        {
+            recorder.FillRect(new(4, 0, 8, Height), Colors.Gold);
+            AddBackdrop(recorder, new(5, 0, 20, Height), 2, isOfLayer: true);
+        }
         if (gpu)
         {
             using var target = new GpuTarget(Width, Height, true);

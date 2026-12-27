@@ -87,6 +87,11 @@ internal sealed partial class FrameBuilder
             DrawLayer(content, command, layer, transform, clip);
             ContinueSeamless(); // The backdrop can have interrupted what is around the layer
         }
+        else if (layer.Style.IsOpen)
+        {
+            DrawLayer(content, command, layer, transform, clip);
+            ContinueSeamless(); // The ones in it can have done so
+        }
         else
         {
             DrawLayer(content, command, layer, transform, clip);
@@ -165,7 +170,13 @@ internal sealed partial class FrameBuilder
         // The clip only cuts the finished layer. In it, all of its pixels count, but the page only has a place for the ones that are drawn.
         var way = new Size32(place.X - drawn.Left, place.Y - drawn.Top);
         var clipOfLayer = AddClipOfLayer(pixels.Offset(way), drawn.Offset(way));
+        var openCount = _openLayers.Count;
+        if ((content.Effects & PictureEffects.IsOpen) != 0)
+        {
+            _openLayers.Add(new() { Level = Layers.Level, Way = _way + way, Pixels = drawn, Clip = clip, WayBelow = _way, ViewBelow = _view, DrawnBelow = _cut });
+        }
         AddContent(content, null, use.IsSeamless, isWhole, transform * Matrix3x2F64.CreateTranslation(way.Width, way.Height), _way + way, _view, clipOfLayer);
+        _openLayers.UnsafeSetCount(openCount);
 
         var hasContent = Layers.HasDraws(Draws.Count);
         var isVisible = (hasContent || use.Mode.ReachesOut()) && HasPlaceForLayer()

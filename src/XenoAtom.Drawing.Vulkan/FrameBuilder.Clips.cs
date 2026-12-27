@@ -235,6 +235,47 @@ internal sealed partial class FrameBuilder
 
     private int AddClipThatHidesAll() => AddClip(new ClipState { Shape = GpuShape.None });
 
+    // Adds a clip again, moved by whole pixels into another page of which only some pixels are drawn. No shape can be the one of its clip there.
+    private int MoveClip(int index, Size32 way, Rect32 drawn)
+    {
+        var clip = _clips[index];
+        var inner = clip.TileClip == 0 ? 0 : MoveClip(clip.Inner, way, drawn);
+        return AddClip(new ClipState
+        {
+            Rect = clip.Rect.Offset(way), Pixels = clip.Pixels.Offset(way), Solid = clip.Solid.Offset(way),
+            Shape = MoveShapes(clip.Shape, way), ShapeCount = clip.ShapeCount, TileClip = MoveTileClips(clip.TileClip, way), Inner = inner,
+        }, drawn);
+    }
+
+    private uint MoveShapes(uint first, Size32 way)
+    {
+        var moved = first == GpuShape.None ? first : (uint)Shapes.Count;
+        for (var next = first; next != GpuShape.None;)
+        {
+            var shape = Shapes[(int)next];
+            next = shape.Next;
+            shape.X += way.Width;
+            shape.Y += way.Height;
+            shape.Next = next == GpuShape.None ? next : (uint)Shapes.Count + 1;
+            Shapes.Add(shape);
+        }
+        return moved;
+    }
+
+    private int MoveTileClips(int first, Size32 way)
+    {
+        var moved = first == 0 ? 0 : _tileClips.Count + 1;
+        for (var next = first; next != 0;)
+        {
+            var clip = _tileClips[next - 1];
+            next = clip.Next;
+            clip.Origin += way;
+            clip.Next = next == 0 ? 0 : _tileClips.Count + 2;
+            _tileClips.Add(clip);
+        }
+        return moved;
+    }
+
     // The builder needs all pixels of a clip, because what is visible decides about tiles and formulas. Only the GPU sees where the area ends.
     private int AddClip(in ClipState clip) => AddClip(clip, _cut);
 
