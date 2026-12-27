@@ -261,10 +261,13 @@ internal sealed partial class FrameBuilder
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combinedPass = plane.Transform * (Matrix4x4F64)transform;
 
+        // A filter can turn mirrored pixels back at its end. In these, the front of a plane looks like its back.
+        var isMirrored = _planeToTarget.Determinant < 0;
+
         // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2D, out var isFlatBackFacing))
         {
-            if (plane.Options.IsBackHidden && isFlatBackFacing)
+            if (plane.Options.IsBackHidden && isFlatBackFacing != isMirrored)
             {
                 return;
             }
@@ -298,7 +301,7 @@ internal sealed partial class FrameBuilder
             // Only treat a missing lookup as a fault if the plane is actually visible and not omitted by preparation limits.
             if (PreparedPlanes.OmittedBy == RenderLimitKinds.None
                 && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, passTarget, targetVerts, out var checkCount, out var checkBack)
-                && !(plane.Options.IsBackHidden && checkBack)
+                && !(plane.Options.IsBackHidden && checkBack != isMirrored)
                 && !IsOutside(PlaneMath.ComputePolygonBounds(targetVerts[..checkCount]), clip))
             {
                 PreparedPlanes.MissedPlanes++;
@@ -319,7 +322,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        if (plane.Options.IsBackHidden && isBackFacing)
+        if (plane.Options.IsBackHidden && isBackFacing != isMirrored)
         {
             return;
         }

@@ -201,7 +201,7 @@ internal sealed partial class CellFrame
             {
                 continue;
             }
-            var options = GetOptions(_plan.Matrix, step, _plan.ContentView, planeTarget);
+            var options = GetOptionsOfPicture(step, planeTarget);
             if (!TryTakePixels(options.Cut, 0))
             {
                 return false;
@@ -238,7 +238,7 @@ internal sealed partial class CellFrame
             if (picture is not null)
             {
                 var (pixels, planeTarget) = _allPixelsOfPictures[index];
-                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptions(_plan.Matrix, step with { Pixels = pixels }, _plan.ContentView, planeTarget), picture, default);
+                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptionsOfPicture(step with { Pixels = pixels }, planeTarget), picture, default);
             }
             index++;
             hasRoom &= picture is not null || step.Pixels.IsEmpty;
@@ -311,11 +311,20 @@ internal sealed partial class CellFrame
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
+        options.IsMirrored ^= layer.Steps.HasGraph && _plan!.IsMirrored;
         if (layer.IsSeamless)
         {
             options.SeamlessBounds = content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, options.Matrix));
             options.MaxLayers++; // The frame counts its seamless layer itself
         }
+        return options;
+    }
+
+    // How the picture of a step in the plan is drawn.
+    private CellFrameOptions GetOptionsOfPicture(in FilterStep step, RectF64 planeTarget)
+    {
+        var options = GetOptions(_plan!.Matrix, step, _plan.ContentView, planeTarget);
+        options.IsMirrored ^= _plan.IsMirrored;
         return options;
     }
 

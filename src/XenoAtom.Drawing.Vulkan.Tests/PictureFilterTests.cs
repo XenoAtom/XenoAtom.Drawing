@@ -398,6 +398,58 @@ public sealed class PictureFilterTests
         }, new RenderOptions { Background = Colors.SeaGreen });
     }
 
+    /// <summary>
+    /// The steps of a filter with a region are drawn upright, and a mirrored layer is only mirrored at their end. Which side of a plane is seen depends on both together.
+    /// </summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ASideOfAPlane_IsTheOneOfTheFinishedPixels(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 6; i++)
+        {
+            var matrix = i % 3 == 2 ? Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(200) : Matrix4x4F64.Identity;
+            matrix = (i < 3 ? Matrix4x4F64.Identity : Matrix4x4F64.CreateScale(-1, 1, 1)) * matrix * Matrix4x4F64.CreateTranslation(GetPlace(i).X, GetPlace(i).Y, 0);
+            using var plane = recorder.Plane(matrix, new PlaneOptions { IsBackHidden = true, Scale = i % 3 == 1 ? 1 : null });
+            recorder.FillRect(new(-7, -7, 7, 7), Colors.Red);
+        }
+        var (picture, region) = (recorder.Finish(), new RectF64(-40, -30, 40, 30));
+        foreach (var isMirrored in (bool[])[false, true])
+        {
+            var transform = Matrix3x2F64.CreateScale(isMirrored ? -1 : 1, 1) * Matrix3x2F64.CreateRotation(0.2) * Matrix3x2F64.CreateTranslation(64, 48);
+            for (var place = 0; place < 5; place++)
+            {
+                using (recorder.Layer(new LayerOptions { Filter = place switch { 0 => null, 2 => new PictureFilter(picture) { Region = region }, _ => new CropFilter(region) } }))
+                {
+                    if (place < 2)
+                    {
+                        recorder.Draw(picture);
+                    }
+                    else if (place > 2)
+                    {
+                        recorder.FillRect(region, Colors.Blue);
+                        recorder.Layer(place == 3 ? new LayerOptions { Filter = new PictureFilter(picture) }
+                            : new LayerOptions { BackdropFilter = new MergeFilter(LayerFilter.Source, new PictureFilter(picture)), BackdropArea = region }).Dispose();
+                    }
+                }
+                var pixels = painter.Draw(recorder, new RenderOptions { Background = Colors.Blue, Transform = transform });
+                Assert.AreEqual(0, painter.Renderer?.MissedPlanes ?? 0, $"{isMirrored}, {place}");
+                recorder.Clear();
+                for (var i = 0; i < 6; i++)
+                {
+                    var center = transform.Transform(GetPlace(i));
+                    var pixel = pixels[(int)center.Y * Width + (int)center.X];
+                    Assert.AreEqual(i < 3 != isMirrored, pixel.X > 0.5f, $"{(isMirrored ? "Mirrored" : "Turned")}, place {place}, plane {i}: {pixel}");
+                }
+            }
+        }
+
+        static PointF64 GetPlace(int index) => new(-24 + index % 3 * 24, index < 3 ? -14 : 14);
+    }
+
     /// <summary>What the picture has can be beside all pixels that are needed of it. Then it is as transparent as a fill without a color.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]

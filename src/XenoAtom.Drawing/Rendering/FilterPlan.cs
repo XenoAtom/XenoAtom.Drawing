@@ -332,6 +332,9 @@ internal sealed class FilterPlan
         ? new(_turnBack.M11, _turnBack.M12, _turnBack.M21, _turnBack.M22, Math.ScaleB(_turnBack.M31, Halvings), Math.ScaleB(_turnBack.M32, Halvings))
         : Matrix3x2F64.Identity;
 
+    /// <summary>Gets whether the finished steps are mirrored at the end.</summary>
+    public bool IsMirrored => _isTurned && _turn.Determinant < 0;
+
     /// <summary>Gets what can be visible of the content, and of the pictures that steps draw, in a complete frame, with the halvings.</summary>
     public FilterView ContentView { get; private set; }
 
