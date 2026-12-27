@@ -487,6 +487,8 @@ internal readonly ref struct PictureContent
 
     // The recorder cuts the stroke in the picture before a layer can turn or shear it.
     // Transforming its box and that of the clip separately can count dashes outside the layer.
+    // A clip in an outer picture is already in pixels here. Under a shear, a change to the outer layer's bounds
+    // can still move a contour across the dash limit.
     public Rect32 GetDashView(in PictureCommand command, in Matrix3x2F64 matrix, Rect32 visible)
     {
         if (command.Clip == 0 || matrix.IsAxisAligned)
@@ -531,9 +533,9 @@ internal readonly ref struct PictureContent
         }
         if (command.Stroke != 0)
         {
-            // As the recorder does it: only a path can have corners that are farther from it than half of the width.
+            // Use the same reach as the recorder, including the caps of dashes.
             ref readonly var stroke = ref GetStroke(command.Stroke);
-            bounds = bounds.Inflate(command.Kind.IsPath() || command.Kind == PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind.IsPath()) : stroke.Width * 0.5);
+            bounds = bounds.Inflate(command.Kind.IsPath() || command.Kind == PictureCommandKind.Line ? stroke.GetReach(hasCorners: command.Kind.IsPath()) : stroke.GetShapeReach());
         }
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds);
     }

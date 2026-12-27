@@ -277,7 +277,7 @@ public sealed partial class PictureRecorder : ITextTarget
     public void StrokeRect(RectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
     {
         // The corners of a miter are not farther from a side than the side itself.
-        if (TryAddStrokeBounds(rect, stroke.Width * 0.5, stroke, paint, transform))
+        if (TryAddStrokeBounds(rect, stroke.GetShapeReach(), stroke, paint, transform))
         {
             Add(PictureCommandKind.Rect, AddNumbers(rect), AddStroke(stroke), paint, transform);
         }
@@ -296,7 +296,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="transform">The matrix from the space of the rectangle to the one of the picture.</param>
     public void StrokeRoundedRect(in RoundedRectF64 rect, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
     {
-        if (TryAddStrokeBounds(rect.Rect, stroke.Width * 0.5, stroke, paint, transform))
+        if (TryAddStrokeBounds(rect.Rect, stroke.GetShapeReach(), stroke, paint, transform))
         {
             Add(AddRoundedRect(rect, out var shape), shape, AddStroke(stroke), paint, transform);
         }
@@ -315,7 +315,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="transform">The matrix from the space of the ellipse to the one of the picture.</param>
     public void StrokeEllipse(RectF64 bounds, in Stroke stroke, Paint paint, in Matrix3x2F64 transform)
     {
-        if (TryAddStrokeBounds(bounds, stroke.Width * 0.5, stroke, paint, transform))
+        if (TryAddStrokeBounds(bounds, stroke.GetShapeReach(), stroke, paint, transform))
         {
             Add(PictureCommandKind.Ellipse, AddNumbers(bounds), AddStroke(stroke), paint, transform);
         }

@@ -182,7 +182,7 @@ internal sealed class TileBatch : SharedWork
             ref readonly var shape = ref _shapes.UnsafeGetRefAt(job.Shape);
             bounds = shape.Kind == PictureCommandKind.Line
                 ? RectF64.FromPoints(shape.Line.From, shape.Line.To).Inflate(stroke.GetReach(hasCorners: false))
-                : shape.Rect.Rect.Inflate(stroke.Width * 0.5);
+                : shape.Rect.Rect.Inflate(stroke.GetShapeReach());
         }
         else
         {
