@@ -935,7 +935,7 @@ public sealed class GainMapRenderingTests
             new GainMapRows().Apply(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outSimd);
             threaded.Apply(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outThreaded);
 
-            // Multi-threaded GainMapRows must be bit-for-bit identical to single-threaded SIMD ApplyLevel.
+            // Multi-threaded GainMapRows must be bit-for-bit identical to single-threaded SIMD GainMapRows.
             Assert.IsTrue(outSimd.AsSpan().SequenceEqual(outThreaded), $"Threaded vs single-threaded mismatch on {c.W}x{c.H} {c.BaseFmt} {c.MapFmt}");
 
             // SIMD VectorMath.Pow/Exp2 matches scalar MathF.Pow to within half-float ULP (1e-3 relative).
