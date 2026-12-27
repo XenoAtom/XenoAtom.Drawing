@@ -28,6 +28,7 @@ public sealed partial class VulkanRenderer
     /// <para>
     /// Without this call, or before its task ends, frames are right too: they create what they need, and the first one takes longer. An error in the task stops no
     /// later frame, which tries it again. The call itself only reads the picture, and belongs on the thread that renders. If all is there, its task has ended.
+    /// Two rare things are always left to the frame: what the glyphs of a color font need, and an <see cref="RenderOptions.Area"/> with a transparent background.
     /// </para>
     /// <para>
     /// The pipelines stay until <see cref="Dispose"/>, which waits for the one that is being created. A task that has not created the others then ends with an
