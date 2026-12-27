@@ -1,147 +1,229 @@
 using System.Diagnostics;
-using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
-using NWindows;
-using NWindows.Events;
-using NWindows.Input;
-using NWindows.Threading;
+using System.Runtime.ExceptionServices;
+using SDL3;
 using XenoAtom.Graphics;
 
 namespace Gallery;
 
 /// <summary>A window with the pages. The arrow keys change the page, C cycles the color mode, and Escape closes it.</summary>
-[SupportedOSPlatform("windows")]
 internal static class GalleryWindow
 {
-    public static void Run((string Name, Func<Page> Create)[] pages, WindowColorMode colorMode = WindowColorMode.Srgb)
+    public static void Run((string Name, Func<Page> Create)[] pages, WindowColorMode colorMode)
     {
-        var window = Window.Create(new() { StartPosition = WindowStartPosition.CenterScreen });
-        using var manager = GraphicsManager.Create();
-        using var device = manager.GetBestAdapter().CreateDevice();
-        using var presenter = new PagePresenter(device, SwapchainSource.CreateWin32(window.Handle, NativeLibrary.GetMainProgramHandle()), colorMode);
-
-        var index = 0;
-        var page = pages[0].Create();
-        var clock = Stopwatch.StartNew();
-        var mustDraw = true;
-        var isDrawing = false;
-        var isHidden = false;
-        UpdateTitle();
-
-        window.Events.Frame += (_, e) =>
-        {
-            if (e.ChangeKind == FrameChangeKind.Destroyed)
-            {
-                presenter.Dispose(); // The swapchain must end before the window
-                return;
-            }
-
-            // Another size or another scale, for example. While somebody drags an edge of the window, there is no idle event
-            Draw();
-        };
-
-        window.Events.Paint += (_, e) =>
-        {
-            // Windows wants the pixels again. Without this, NWindows fills the window with a color
-            presenter.Invalidate();
-            mustDraw = true;
-            e.Handled = true;
-        };
-
-        window.Events.Keyboard += (_, e) =>
-        {
-            if (!e.IsDown)
-            {
-                return;
-            }
-            switch (e.Key)
-            {
-                case Key.Escape:
-                    window.Close();
-                    break;
-                case Key.Right or Key.PageDown:
-                    Open(index + 1);
-                    break;
-                case Key.Left or Key.PageUp:
-                    Open(index + pages.Length - 1);
-                    break;
-                case Key.C:
-                    colorMode = (WindowColorMode)(((int)colorMode + 1) % 4);
-                    presenter.SetColorMode(colorMode);
-                    UpdateTitle();
-                    mustDraw = true;
-                    break;
-                default:
-                    return;
-            }
-            e.Handled = true;
-        };
-
-        Dispatcher.Current.Events.Idle += (_, e) =>
-        {
-            if (NeedsFrame())
-            {
-                Draw();
-            }
-
-            // A page that stays the same needs no frame: sleep until the next message
-            e.SkipWaitForNextMessage = NeedsFrame();
-            e.Handled = true;
-        };
+        nint window = 0;
+        nint view = 0;
+        nint progressCursor = 0;
+        SDL.SetMainReady();
         try
         {
-            Dispatcher.Current.Run();
+            Check(SDL.Init(SDL.InitFlags.Video));
+            var flags = SDL.WindowFlags.Resizable | SDL.WindowFlags.HighPixelDensity;
+            if (OperatingSystem.IsMacOS())
+            {
+                flags |= SDL.WindowFlags.Metal;
+            }
+            window = SDL.CreateWindow("XenoAtom.Drawing", (int)Page.Width, (int)Page.Height, flags);
+            Check(window != 0);
+            progressCursor = SDL.CreateSystemCursor(SDL.SystemCursor.Progress);
+            ShowLoading(window, progressCursor, pages[0].Name);
+
+            var source = GetSource(window, out view);
+            using var manager = GraphicsManager.Create();
+            using var device = manager.GetBestAdapter().CreateDevice();
+            using var presenter = new PagePresenter(device, source, colorMode);
+            RunLoop(window, progressCursor, presenter, pages, colorMode);
         }
         finally
         {
+            // The swapchain and device must end before the layer and the window.
+            if (progressCursor != 0) SDL.DestroyCursor(progressCursor);
+            if (view != 0) SDL.MetalDestroyView(view);
+            if (window != 0) SDL.DestroyWindow(window);
+            SDL.Quit();
+        }
+    }
+
+    private static SwapchainSource GetSource(nint window, out nint view)
+    {
+        view = 0;
+        if (OperatingSystem.IsMacOS())
+        {
+            view = SDL.MetalCreateView(window);
+            Check(view != 0);
+            var layer = SDL.MetalGetLayer(view);
+            Check(layer != 0);
+            return SwapchainSource.CreateMetalLayer(layer);
+        }
+
+        var properties = SDL.GetWindowProperties(window);
+        Check(properties != 0);
+        return SDL.GetCurrentVideoDriver() switch
+        {
+            "windows" => SwapchainSource.CreateWin32(Pointer(SDL.Props.WindowWin32HWNDPointer), Pointer(SDL.Props.WindowWin32InstancePointer)),
+            "x11" => SwapchainSource.CreateXlib(Pointer(SDL.Props.WindowX11DisplayPointer), (nint)SDL.GetNumberProperty(properties, SDL.Props.WindowX11WindowNumber, 0)),
+            "wayland" => SwapchainSource.CreateWayland(Pointer(SDL.Props.WindowWaylandDisplayPointer), Pointer(SDL.Props.WindowWaylandSurfacePointer)),
+            var driver => throw new NotSupportedException($"No swapchain for SDL video driver '{driver}'."),
+        };
+
+        nint Pointer(string name) => SDL.GetPointerProperty(properties, name, 0);
+    }
+
+    private static void ShowLoading(nint window, nint progressCursor, string name)
+    {
+        Check(SDL.SetWindowTitle(window, $"XenoAtom.Drawing: Loading {name}…"));
+        if (progressCursor != 0) SDL.SetCursor(progressCursor);
+        SDL.PumpEvents(); // Give the system a chance to show both before we prepare the page.
+    }
+
+    private static void RunLoop(nint window, nint progressCursor, PagePresenter presenter, (string Name, Func<Page> Create)[] pages, WindowColorMode colorMode)
+    {
+        var index = 0;
+        var page = pages[index].Create();
+        var clock = Stopwatch.StartNew();
+        var status = PageStatus.Changed;
+        SwapchainFormat? titleFormat = null;
+        var loading = true;
+        var exposed = false;
+        var changeFormat = false;
+        var isDrawing = false;
+        ExceptionDispatchInfo? watchError = null;
+        SDL.EventFilter watch = Watch;
+        try
+        {
+            Check(SDL.AddEventWatch(watch, 0));
+            var running = true;
+            while (running)
+            {
+                // A still page sleeps until the next event.
+                if (!NeedsFrame())
+                {
+                    Check(SDL.WaitEvent(out var first));
+                    running = Handle(first);
+                }
+                while (running && SDL.PollEvent(out var e))
+                {
+                    running = Handle(e);
+                }
+                watchError?.Throw();
+                if (running && NeedsFrame()) Draw();
+            }
+        }
+        finally
+        {
+            SDL.RemoveEventWatch(watch, 0);
             page.Dispose();
         }
 
-        bool NeedsFrame() => !window.IsDisposed && window.State != WindowState.Minimized && (mustDraw || (page.IsAnimated && !isHidden));
+        bool NeedsFrame() => status == PageStatus.Changed || (status == PageStatus.Shown && page.IsAnimated);
+
+        bool Handle(in SDL.Event e)
+        {
+            switch ((SDL.EventType)e.Type)
+            {
+                case SDL.EventType.Quit or SDL.EventType.WindowCloseRequested:
+                    return false;
+                case SDL.EventType.KeyDown:
+                    switch (e.Key.Key)
+                    {
+                        case SDL.Keycode.Escape:
+                            return false;
+                        case SDL.Keycode.Right or SDL.Keycode.Pagedown:
+                            Open(index + 1);
+                            break;
+                        case SDL.Keycode.Left or SDL.Keycode.Pageup:
+                            Open(index + pages.Length - 1);
+                            break;
+                        case SDL.Keycode.C:
+                            colorMode = (WindowColorMode)(((int)colorMode + 1) % 4);
+                            changeFormat = true;
+                            break;
+                        default:
+                            return true;
+                    }
+                    break;
+                case SDL.EventType.WindowDisplayChanged or SDL.EventType.WindowHDRStateChanged:
+                    changeFormat = true;
+                    break;
+                case SDL.EventType.WindowExposed or SDL.EventType.WindowShown or SDL.EventType.WindowRestored:
+                case SDL.EventType.WindowPixelSizeChanged or SDL.EventType.WindowDisplayScaleChanged:
+                    exposed |= e.Window.Type == SDL.EventType.WindowExposed;
+                    presenter.Invalidate();
+                    break;
+                default:
+                    return true;
+            }
+            status = PageStatus.Changed;
+            return true;
+        }
 
         void Open(int next)
         {
             index = next % pages.Length;
+            loading = true;
+            ShowLoading(window, progressCursor, pages[index].Name);
             page.Dispose();
             page = pages[index].Create();
-            UpdateTitle();
             clock.Restart();
-            mustDraw = true;
         }
 
         void UpdateTitle()
         {
-            var color = presenter.ActiveFormat is { } format ? $"{format.ColorSpace} ({format.Format})" : colorMode.ToString();
-            window.Title = $"XenoAtom.Drawing: {pages[index].Name} [{color}]";
+            titleFormat = presenter.ActiveFormat;
+            var color = titleFormat is { } format ? $"{format.ColorSpace} ({format.Format})" : colorMode.ToString();
+            Check(SDL.SetWindowTitle(window, $"XenoAtom.Drawing: {pages[index].Name} [{color}]"));
+        }
+
+        // Windows and macOS stop the loop while an edge is dragged. SDL sends these exposes inside the drag.
+        bool Watch(nint data, ref SDL.Event e)
+        {
+            if (e.Window.Type == SDL.EventType.WindowExposed && e.Window.Data1 == 1 &&
+                SDL.IsMainThread() && !loading && !isDrawing && watchError is null)
+            {
+                try
+                {
+                    Draw();
+                }
+                catch (Exception error)
+                {
+                    watchError = ExceptionDispatchInfo.Capture(error); // Never throw through SDL.
+                }
+            }
+            return true;
         }
 
         void Draw()
         {
-            if (window.IsDisposed)
+            // Wayland can ask for one new frame after a resize even when another window covers this one.
+            var flags = SDL.GetWindowFlags(window);
+            var covered = (flags & SDL.WindowFlags.Occluded) != 0 && !exposed;
+            exposed = false;
+            if (covered || (flags & (SDL.WindowFlags.Hidden | SDL.WindowFlags.Minimized)) != 0)
             {
+                status = PageStatus.Hidden;
                 return;
             }
 
-            if (isDrawing)
-            {
-                // The driver can send a message to the window while it shows a frame, and that leads here again
-                mustDraw = true;
-                return;
-            }
-
-            // Dpi.LogicalToPixel does not round, and can lose a pixel
-            var (size, scale) = (window.ClientSize, window.Dpi.ScaleLogicalToPixel);
-            mustDraw = false;
+            // The driver can send another event while it shows the frame.
             isDrawing = true;
-            var formatBefore = presenter.ActiveFormat;
-            var status = presenter.Show(page, clock.Elapsed.TotalSeconds, (uint)Math.Round(size.Width * scale.X), (uint)Math.Round(size.Height * scale.Y));
-            isDrawing = false;
-            if (presenter.ActiveFormat != formatBefore)
+            if (changeFormat)
             {
+                presenter.SetColorMode(colorMode);
+                changeFormat = false;
+            }
+            Check(SDL.GetWindowSizeInPixels(window, out var width, out var height));
+            status = presenter.Show(page, clock.Elapsed.TotalSeconds, (uint)width, (uint)height);
+            if (status == PageStatus.Shown && (loading || titleFormat != presenter.ActiveFormat))
+            {
+                if (loading && progressCursor != 0) SDL.SetCursor(SDL.GetDefaultCursor());
+                loading = false;
                 UpdateTitle();
             }
-            mustDraw |= status == PageStatus.Changed;
-            isHidden = status == PageStatus.Hidden;
+            isDrawing = false;
         }
+    }
+
+    private static void Check(bool success)
+    {
+        if (!success) throw new InvalidOperationException(SDL.GetError());
     }
 }

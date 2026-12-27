@@ -29,23 +29,27 @@ switch (args)
     case ["frames", "--texture"]:
         return FrameCheck.RunWithTexture(pages) ? 0 : 1;
 
-    case ["window", .. var windowOptions] when OperatingSystem.IsWindows():
+    case ["window", .. var windowOptions]:
         if (!TryParseWindowMode(windowOptions, out var windowMode))
         {
             return 1;
         }
-        GalleryWindow.Run(pages, windowMode);
-        return 0;
-
-    case ["window", ..]:
-        Console.Error.WriteLine("There is no window on this system yet: `Gallery png --output pages` writes the pages to files.");
-        return 1;
+        try
+        {
+            GalleryWindow.Run(pages, windowMode);
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Gallery window: {error}");
+            return 1;
+        }
 
     default:
         Console.WriteLine("""
             Gallery list                                                      The names of the pages
             Gallery png [page ...] [--output <folder>] [--scale <n>] [--cpu]  Draws pages into PNG files, by default all with a scale of 2
-            Gallery window [--p3|--hdr|--pq]                                  Shows them in a window, on Windows. Arrow keys change page, C cycles color mode
+            Gallery window [--p3|--hdr|--pq]                                  Arrow keys or Page Up/Down change page, C cycles color mode, Escape closes
             Gallery docs [page ...]                                           Draws the pictures of doc/gallery.md again: the ones that have changed,
                                                                               or the ones that you name
             Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or looks different there

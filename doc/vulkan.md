@@ -1,10 +1,10 @@
 # Drawing with the GPU
 
-`XenoAtom.Drawing.Vulkan` draws with Vulkan 1.3. [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) gives the device, the window and the command buffers, and comes with the package. A `VulkanRenderer` records the commands for a picture.
+`XenoAtom.Drawing.Vulkan` draws with Vulkan 1.3. [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) gives the device, the swapchain and the command buffers, and comes with the package. A `VulkanRenderer` records the commands for a picture.
 
 ## Into a window
 
-This library opens no window. Any library for windows will do, if it gives you the handle: `SwapchainSource.CreateWin32`, `CreateXlib` and `CreateWayland` take it. A window cannot be drawn to on macOS yet, but files and textures can.
+Open a window with a library that gives you its native handles. Pass them to `SwapchainSource.CreateWin32` on Windows, or `CreateXlib` or `CreateWayland` on Linux. On macOS, pass the `CAMetalLayer` of the view to `CreateMetalLayer`. Keep the window and its layer alive until you dispose of the swapchain and the device.
 
 ```csharp
 SwapchainSource source = SwapchainSource.CreateWin32(windowHandle, System.Runtime.InteropServices.NativeLibrary.GetMainProgramHandle());
@@ -33,7 +33,7 @@ if (swapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal
 - **The size of the swapchain is in pixels** of the screen. If the window gets another size, or `Acquire` or `Present` returns something else than `Success`, call `swapchain.Resize`. [Drawing only what has changed](redraw.md#drawing-a-part-of-a-frame) has a whole loop with this.
 - **`PixelFormat.R32_Float` is a depth, and `ColorSrgb` a format with sRGB.** The picture is the same without them, but [takes longer](performance.md).
 - `Render` takes a recorder or a finished `Picture`, and [`RenderOptions`](rendering.md#options). It sets the framebuffer itself, so nothing has to be called between `Begin` and `Render`.
-- The sample [`Gallery`](../samples/Gallery/GalleryWindow.cs) has a window for Windows.
+- The sample [`Gallery`](../samples/Gallery/GalleryWindow.cs) uses [SDL3](https://github.com/edwardgushchin/SDL3-CS) for the window. It asks SDL for the size in pixels when the window changes size or moves to another screen.
 
 ## What it needs
 

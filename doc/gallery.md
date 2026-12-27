@@ -130,7 +130,7 @@ All color spaces and options that a gradient has in CSS and SVG. At the lower ri
 
 ![Display P3 swatches beside sRGB, wide-gamut gradients, HDR light above normal white with a GainMapImage and its map, and the sRGB, Display P3 and Rec. 2020 gamut triangles](img/gallery/wide-gamut.png)
 
-On a screen with Display P3 the upper halves are stronger. A window on HDR hardware also shows the light above 1 and the HDR highlights of the `GainMapImage` (capped on the left with `MaxHeadroom = 1`): `Gallery window --p3` or `--hdr`, on Windows for now. [Source](../samples/Gallery/Pages/WideGamutPage.cs) · [Wide gamut and HDR](rendering.md#wide-gamut-and-hdr), [Gain maps](images.md#gain-maps-and-hdr-roll-off), [Vulkan](vulkan.md#wide-gamut-and-hdr)
+On a screen with Display P3 the upper halves are stronger. A window on HDR hardware also shows the light above 1 and the HDR highlights of the `GainMapImage` (capped on the left with `MaxHeadroom = 1`). Try `Gallery window --p3`, `--hdr` or `--pq`. The title shows the format the driver gave it. [Source](../samples/Gallery/Pages/WideGamutPage.cs) · [Wide gamut and HDR](rendering.md#wide-gamut-and-hdr), [Gain maps](images.md#gain-maps-and-hdr-roll-off), [Vulkan](vulkan.md#wide-gamut-and-hdr)
 
 ### Images
 

@@ -74,12 +74,7 @@ internal sealed class PagePresenter : IDisposable
         if (_swapchain is not null)
         {
             _swapchain.PreferredFormat = _preferredFormat;
-            if (_width > 0 && _height > 0)
-            {
-                _swapchain.Resize(_width, _height);
-                UpdateOutput();
-            }
-            _renderer.Invalidate();
+            _width = 0; // Show applies the format and the new size together, also after a screen change.
         }
     }
 
@@ -141,6 +136,10 @@ internal sealed class PagePresenter : IDisposable
         if (status == SwapchainStatus.SurfaceLost)
         {
             _swapchain.Dispose();
+            if (_swapchain.IsWindowInUse)
+            {
+                throw new GraphicsException("The device still uses the lost surface. Close the device before reusing the window.");
+            }
             _swapchain = null; // The next call creates another one
             return PageStatus.Changed;
         }

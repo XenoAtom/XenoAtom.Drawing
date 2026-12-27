@@ -19,8 +19,7 @@ A limit that stays is on the page of its feature, and what the library leaves ou
 
 ## Windows and screens
 
-- **A window on macOS cannot be drawn to.** XenoAtom.Graphics has no surface for Metal yet. Files and textures work.
-- **A program does not learn when a frame was shown.** This is written in XenoAtom.Graphics too, and waits for the same tests.
+- **A program does not learn when a frame was shown.** This is written in XenoAtom.Graphics and waits for tests on Windows.
 
 ## What can be added
 

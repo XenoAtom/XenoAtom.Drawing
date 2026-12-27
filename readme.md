@@ -28,11 +28,14 @@ XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text 
 | [![A website with a forest, a field to search, and cards with photos](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/web-page.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-website) | [![A music player with a cover of paper lanterns, and glass](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/music-player.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-music-player) | [![A dark code editor with colored code and a selection](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/code-editor.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#a-code-editor) |
 | [![A banknote made of fine lines, with a lens over its tiny letters](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/fine-lines.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#fine-lines) | [![Three phones with switches, rings and a calendar](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/interface.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#an-interface) | [![Planets that go around a sun](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/doc/img/gallery/animation.png)](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md#an-animation) |
 
-These pictures, and one for each feature, are in the [gallery](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md). Each one is a page of [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery), which draws them into PNG files, or shows them in a window on Windows:
+These pictures, and one for each feature, are in the [gallery](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/gallery.md). Each one is a page of [`samples/Gallery`](https://github.com/XenoAtom/XenoAtom.Drawing/tree/main/samples/Gallery). Run it from the root of the repository on Windows, macOS or Linux (X11 or Wayland). The window needs Vulkan 1.3. On macOS, [install a driver first](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/vulkan.md#what-it-needs).
 
 ```sh
+dotnet run --project samples/Gallery -c Release -- window
 dotnet run --project samples/Gallery -c Release -- png --output pages
 ```
+
+In the window, use Left and Right or Page Up and Page Down to turn the pages, C to change the color mode and Escape to close it. The title shows which page is loading, then its color format. The second command writes PNG files without opening a window. Add `--cpu` to draw them without Vulkan.
 
 ## 📦 Packages
 

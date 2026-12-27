@@ -6,8 +6,10 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Only for the window, on Windows -->
-    <PackageReference Include="NWindows" />
+    <PackageReference Include="SDL3-CS" />
+    <PackageReference Include="SDL3-CS.Linux" />
+    <PackageReference Include="SDL3-CS.MacOS" />
+    <PackageReference Include="SDL3-CS.Windows" />
   </ItemGroup>
 
   <ItemGroup>
