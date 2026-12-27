@@ -144,4 +144,5 @@ history.EndFrame(result);
 - A [texture of the application](vulkan.md#textures-of-the-application) always counts as changed. With `HasExplicitChanges`, it does so only after `Invalidate`.
 - A change in a [layer with a blur](effects.md#blur) counts as far as the blur can bring it, and one near a [backdrop](effects.md#frosted-glass) also changes this one.
 - An unbounded [tile filter](effects.md#more-than-one-picture) can repeat a small change everywhere. The history compares its commands and live images. It redraws the whole layer if the inputs change or the comparison reaches its limit.
+- A change to a command or a live image on a plane counts for the whole projected plane, within its clip. The renderer chooses the page scale from the target and its limits, so the history cannot know which pixels beside an image crop the plane will read.
 - These change everything: other `RenderOptions` except `Area`, more than 1,024 changes in one picture, and a [blend mode](layers.md#blend-modes) that reaches out of its layer, as far as its clip.

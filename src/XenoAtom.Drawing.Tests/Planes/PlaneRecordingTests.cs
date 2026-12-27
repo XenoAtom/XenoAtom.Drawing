@@ -140,6 +140,140 @@ public sealed class PlaneRecordingTests
     }
 
     [TestMethod]
+    public void AWriteBesideTheSourceCanChangeASmallPlane()
+    {
+        const double scale = 1.0 / 64;
+        var image = new WritableBitmap(new(256, 256), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var recorder = new PictureRecorder();
+        using (recorder.Plane(Matrix4x4F64.CreateScale(scale, scale, 1), new PlaneOptions { Scale = scale }))
+        {
+            recorder.DrawImage(image, new RectF64(0, 0, 128, 128), new ImageOptions
+            {
+                Source = new RectF64(32, 0, 160, 128),
+                ReadsBesideSource = true,
+            });
+        }
+        var picture = recorder.Finish();
+        var history = new RedrawHistory();
+        var size = new Size32(16, 16);
+        history.Update(picture, default);
+        history.GetArea(size, 0);
+        history.EndFrame();
+        var before = picture.ToBitmap(size.Width, size.Height);
+
+        // The first texel of mip level 6 includes the changed columns, outside the source rectangle.
+        using (var write = image.LockWrite(new Rect32(0, 0, 8, 128)))
+        {
+            for (var y = 0; y < 128; y++)
+            {
+                write.GetRow(y).Fill(255);
+            }
+        }
+        var after = picture.ToBitmap(size.Width, size.Height);
+        Assert.AreNotEqual(before.Pixels[3], after.Pixels[3], "First pixel of the plane");
+        history.Update(picture, default);
+        var damage = history.GetArea(size, 1);
+        Assert.IsTrue(damage.Count > 0 && damage[0].Contains(new Rect32(0, 0, 2, 2)), $"Damage {damage}");
+        Assert.IsFalse(damage.IsEverything);
+        history.EndFrame();
+        history.Update(picture, default);
+        Assert.IsTrue(history.GetArea(size, 1).IsEmpty);
+    }
+
+    [TestMethod]
+    public void ATinyClipOnAnEnlargedPlaneStillShowsAChange()
+    {
+        const double scale = 1e9;
+        var area = new RectF64(0, 0, 8e-9, 8e-9);
+        var recorder = new PictureRecorder();
+        var before = Record(Drawing.Colors.Red);
+        var after = Record(Drawing.Colors.Blue);
+        var size = new Size32(16, 16);
+        Assert.IsFalse(before.ToBitmap(16, 16).Pixels.SequenceEqual(after.ToBitmap(16, 16).Pixels));
+        var history = new RedrawHistory();
+        history.Update(before, default);
+        history.GetArea(size, 0);
+        history.EndFrame();
+        history.Update(after, default);
+        var damage = history.GetArea(size, 1);
+        Assert.IsTrue(damage.Count > 0 && damage[0].Contains(new Rect32(0, 0, 8, 8)), $"Damage {damage}");
+        Assert.IsFalse(damage.IsEverything);
+
+        Picture Record(Color color)
+        {
+            using (recorder.Plane(Matrix4x4F64.CreateScale(scale, scale, 1), new PlaneOptions { Scale = scale }))
+            using (recorder.Clip(area))
+            {
+                recorder.FillRect(area, color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(0.5)]
+    [DataRow(1.0)]
+    [DataRow(2.0)]
+    public void AChangeOnOneCardLeavesTheOtherCardAlone(double scale)
+    {
+        var recorder = new PictureRecorder();
+        var size = new Size32(240, 80);
+        var history = new RedrawHistory();
+        history.Update(Record(Drawing.Colors.Red), default);
+        history.GetArea(size, 0);
+        history.EndFrame();
+        history.Update(Record(Drawing.Colors.Blue), default);
+        var changed = history.GetArea(size, 1);
+        Assert.AreEqual(1, changed.Count);
+        var end = 10 + (int)(30 * scale);
+        Assert.IsTrue(changed[0].Contains(new Rect32(10, 10, end, end)));
+        Assert.IsFalse(changed[0].IntersectsWith(new Rect32(140, 10, 200, 70)));
+
+        Picture Record(Color dot)
+        {
+            foreach (var x in (int[])[10, 140])
+            {
+                var place = Matrix4x4F64.CreateScale(scale, scale, 1) * Matrix4x4F64.CreateTranslation(x, 10, 0);
+                using var card = recorder.Plane(place, new PlaneOptions { Scale = scale });
+                // Both cards get a new picture. Only the first one has a new color.
+                var child = new PictureRecorder();
+                child.FillRect(new(0, 0, 30, 30), Drawing.Colors.White);
+                child.FillRect(new(5, 5, 6, 6), x == 10 ? dot : Drawing.Colors.Black);
+                recorder.Draw(child.Finish());
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void ALiveImageOutsideThePlaneDoesNotDoubleItsVisits()
+    {
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(new WritableBitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new(0, 0, 8, 8));
+        using (recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 }))
+        {
+            for (var i = 0; i < 1024; i++)
+            {
+                recorder.FillRect(new(0, 0, 16, 16), Drawing.Colors.White);
+            }
+        }
+        var card = recorder.Finish();
+        // One walk fits the million-command budget. Two per card would exceed it.
+        for (var i = 0; i < 512; i++)
+        {
+            recorder.Draw(card);
+        }
+        var picture = recorder.Finish();
+        var history = new RedrawHistory();
+        var size = new Size32(32, 32);
+        history.Update(picture, default);
+        history.GetArea(size, 0);
+        history.EndFrame();
+        history.Update(picture, default);
+        Assert.IsTrue(history.GetArea(size, 1).IsEmpty);
+    }
+
+    [TestMethod]
     public void RedrawHistory_TracksUnchangedMovedModifiedFarOriginAndLowScaleTurnedClip()
     {
         var history = new RedrawHistory();
