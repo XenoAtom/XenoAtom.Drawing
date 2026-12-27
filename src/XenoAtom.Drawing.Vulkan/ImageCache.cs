@@ -295,6 +295,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
     private UnsafeList<int> _failedImages = new();
     private long _frame;
     private long _firstFrame; // The first part of the current one
+    private long _previousFrame; // The first part of the previous frame
     private int _framesSinceSweep;
     private FrameSlots? _slots;
     private RenderOptions _options;
@@ -408,7 +409,11 @@ internal sealed partial class ImageCache : IPictureImagePixels
     public void BeginFrame(bool isPart = false)
     {
         _frame++;
-        _firstFrame = isPart ? _firstFrame : _frame;
+        if (!isPart)
+        {
+            _previousFrame = _firstFrame;
+            _firstFrame = _frame;
+        }
         _liveImages.Clear();
         _imagesWithoutLevels.Clear();
         _largeImages.Clear();
@@ -478,6 +483,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             page = new(_pageCount++, size, draw.LevelCount > 1 ? 3 : 1, image.IsFloat, isShared: false)
             {
                 Window = window,
+                IsGainMap = image.IsGainMap,
                 LiveArea = 1, // It stays until its image leaves
             };
             _pages.Add(page);
@@ -721,7 +727,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             ImagePage? oldestSourcePage = null;
             foreach (var page in _pages)
             {
-                if (page.GainMapSources is { } sources && sources.LastWeightChangeFrame < _firstFrame - 1
+                if (page.GainMapSources is { } sources && sources.LastWeightChangeFrame < _previousFrame
                     && (oldestSourcePage is null || sources.LastWeightChangeFrame < oldestSourcePage.GainMapSources!.LastWeightChangeFrame))
                 {
                     oldestSourcePage = page;

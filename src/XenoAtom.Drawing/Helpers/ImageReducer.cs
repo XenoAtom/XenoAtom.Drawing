@@ -174,7 +174,6 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         public Size32 Tile;
         public int Columns;
         public bool HasWholeNumbers;
-        public bool IsFloat;
     }
 
     // Reduces one part after the other. Each edge of a part is an edge of a pixel of the last level, or the end of the image.

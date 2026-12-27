@@ -66,7 +66,7 @@ internal sealed class GainMapPageSources(int levels) : IDisposable
     {
         get
         {
-            var total = BaseTexture is { } b ? ImagePage.GetBytes(b.Size, b.Levels, b.IsFloat) : 0L;
+            var total = BaseTexture is { } b ? ImageLevels.GetBytes(b.Size, b.Levels, b.IsFloat) : 0L;
             foreach (var map in Maps)
             {
                 if (map is not null)

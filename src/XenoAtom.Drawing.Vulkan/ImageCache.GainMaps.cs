@@ -130,11 +130,11 @@ internal sealed partial class ImageCache
     private bool IsLargeGainMap(Size32 size)
         => IsLargerThanTexture(size)
            || (Math.Max(size.Width, size.Height) > ImageLevels.MaxSharedSize
-               && ImagePage.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat: true) > _maxBytes / 16);
+               && ImageLevels.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat: true) > _maxBytes / 16);
 
     private bool IsGainMapSmallCopy(Size32 size)
         => !IsLargerThanTexture(size)
-           && (ImagePage.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat: true) <= _maxBytes / 64
+           && (ImageLevels.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat: true) <= _maxBytes / 64
                || Math.Max(size.Width, size.Height) == 1);
 
     private void UseGainMap(int index)

@@ -266,18 +266,23 @@ internal sealed partial class ImageStore
     private bool TryEnsureWholeBaseTexture(GainMapPageSources sources, Bitmap baseBitmap, int levels, [NotNullWhen(true)] out ImageTexture? baseTex)
     {
         baseTex = sources.BaseTexture;
-        if (baseTex is not null)
+        if (baseTex is not null && !baseTex.WrittenArea.IsEmpty)
         {
             return true;
         }
         try
         {
-            // Translucent bases use 16-bit float so 8-bit premultiplied values are never quantized before gain.
-            var isFloat = baseBitmap.Format.NeedsFloat || !baseBitmap.IsOpaque;
-            baseTex = new ImageTexture(_device, baseBitmap.Size, levels, isFloat);
-            sources.BaseTexture = baseTex;
-            TextureCreated?.Invoke(baseTex);
-            _writer.Write(baseTex, baseBitmap.Pixels, baseBitmap.Size, baseBitmap.Format, baseBitmap.Alpha, new(Point32.Zero, baseBitmap.Size), Point32.Zero, levels);
+            if (baseTex is null)
+            {
+                // Translucent bases use 16-bit float so 8-bit premultiplied values are never quantized before gain.
+                var isFloat = baseBitmap.Format.NeedsFloat || !baseBitmap.IsOpaque;
+                baseTex = new ImageTexture(_device, baseBitmap.Size, levels, isFloat);
+                sources.BaseTexture = baseTex;
+                TextureCreated?.Invoke(baseTex);
+            }
+            var fullArea = new Rect32(Point32.Zero, baseBitmap.Size);
+            _writer.Write(baseTex, baseBitmap.Pixels, baseBitmap.Size, baseBitmap.Format, baseBitmap.Alpha, fullArea, Point32.Zero, levels);
+            baseTex.WrittenArea = fullArea;
             return true;
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
@@ -339,6 +344,7 @@ internal sealed partial class ImageStore
         {
             if (rawMap is null || rawMap.Size != mapBounds.Size)
             {
+                sources.Maps[slot] = null;
                 rawMap?.Dispose();
                 rawMap = new RawMapTexture(_device, mapBounds.Size, mapBitmap.Format == BitmapFormat.Gray8Srgb);
                 sources.Maps[slot] = rawMap;
