@@ -58,7 +58,7 @@ internal sealed partial class FrameBuilder
             for (var i = 0; i < use.PaintCount; i++)
             {
                 ref readonly var image = ref AsImage(ref Paints.Paints[use.Paint + i]);
-                page.NeedLevels((int)image.Level + (image.NextShare > 0 ? 2 : 1));
+                page.NeedLevels(image.FirstLevel + (image.NextShare > 0 ? 2 : 1));
             }
         }
     }
@@ -74,6 +74,12 @@ internal sealed partial class FrameBuilder
         }
         if (!source.IsSlot)
         {
+            // A repeating part can have its own upload. On a retry check the same bitmap as AddPattern.
+            if (_images.HasFailedImages && !command.IsImage && content.GetSource(command) is ImagePattern pattern)
+            {
+                var toPixels = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
+                source = ImagePaints.GetImage(pattern, GetMatrixOfPaint(toPixels), _images.WindowLimits.MaxTextureSize);
+            }
             return source is PictureImage picture && !HasPixels(picture, content, command, matrix, clip) || LacksMemory(source, command);
         }
         var slot = source;
@@ -86,7 +92,7 @@ internal sealed partial class FrameBuilder
         {
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip)) || LacksMemory(slot, command);
         }
-        Span<double> numbers = stackalloc double[8];
+        Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
         var drawable = shown.Image?.FallbackBitmap is null ? shown.Image : GetDrawable(shown.Image);
         if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var inner))
         {
@@ -105,7 +111,7 @@ internal sealed partial class FrameBuilder
             AddImageShape(innerContent, inner, transform, clip);
             return true;
         }
-        var index = GetImage(drawable);
+        var index = GetImage(drawable, skipGainMap: command.HasTint);
         if (_images[index].Large is { } large)
         {
             var available = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, large.Size, large.Size);
@@ -192,7 +198,7 @@ internal sealed partial class FrameBuilder
         var isWhole = command.Kind != PictureCommandKind.Image;
         if (image is GainMapImage gainMap)
         {
-            var weight = GetGainMapWeight(gainMap);
+            var weight = command.HasTint ? 0.0 : GetGainMapWeight(gainMap);
             if (weight != 0.0)
             {
                 if (_images.IsGainMapPrepared(gainMap, weight, isWhole))
@@ -217,10 +223,15 @@ internal sealed partial class FrameBuilder
     private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         _clipOfImage = clip;
-        if (command.Kind == PictureCommandKind.ImageInParts && !Paints.HasPlaceForParts)
+        // A draw without its tint could still hide what is below it in the depth pass.
+        if (command.Kind == PictureCommandKind.ImageInParts && !Paints.HasPlaceForParts || command.HasTint && !Paints.HasPlaceForTint)
         {
             AddLimit(RenderLimitKinds.Shapes);
             _commandsLeft = 0;
+        }
+        else if (_isSharp)
+        {
+            AddSharpShape(content, command, transform, clip);
         }
         else if (transform.IsAxisAligned)
         {
@@ -234,19 +245,35 @@ internal sealed partial class FrameBuilder
 
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
-        var image = GetWholeImage(pattern.Image);
-        var paint = ImagePaints.Create(pattern, transform, GetPlace(image), Paints.Target);
+        var source = ImagePaints.GetImage(pattern, transform, _images.WindowLimits.MaxTextureSize);
+        var image = GetWholeImage(source);
+        var paint = ImagePaints.Create(pattern, source, transform, GetPlace(image), Paints.Target);
         CheckCopy(image, ref paint);
         return Add(image, paint);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
+        if (!command.HasTint)
+        {
+            return AddUntintedImage(content, command, transform);
+        }
+        if (!Paints.TryAddTint(GetValues(content.GetTint(command)), out var tint))
+        {
+            return -1;
+        }
+        var index = AddUntintedImage(content, command, transform);
+        ImagePaints.SetTint(Paints.Paints[index..], tint);
+        return index;
+    }
+
+    private int AddUntintedImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
         if (command.Kind != PictureCommandKind.Image)
         {
             return AddParts(content, command, transform);
         }
-        var image = GetImage(content.GetImage(command));
+        var image = GetImage(content.GetImage(command), skipGainMap: command.HasTint);
         if (_images[image].Large is { } large)
         {
             return AddLargeImage(large, content, command, transform);
@@ -292,7 +319,7 @@ internal sealed partial class FrameBuilder
     private int AddParts(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         var source = content.GetImage(command);
-        var image = GetWholeImage(source);
+        var image = GetWholeImage(source, skipGainMap: command.HasTint);
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
         ImagePaints.CreateParts(content, command, transform, GetPlace(image, canBeReduced: true), Paints.Target, Paints.Paints.Length, paints);
         var index = Paints.Add(paints[0]); // The paint before the parts has no texture.
@@ -363,9 +390,9 @@ internal sealed partial class FrameBuilder
 
     // The index of an image for a draw that can read all of it, and not only the visible part. A large image then has a smaller copy, or a texture of its own.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private int GetWholeImage(ImageSource source)
+    private int GetWholeImage(ImageSource source, bool skipGainMap = false)
     {
-        var index = GetImage(source);
+        var index = GetImage(source, skipGainMap);
         if (_images[index].Large is not { } large)
         {
             return index;
@@ -375,14 +402,14 @@ internal sealed partial class FrameBuilder
     }
 
     // The index of an image in the cache.
-    private int GetImage(ImageSource source) => GetDrawable(source) switch
+    private int GetImage(ImageSource source, bool skipGainMap = false) => GetDrawable(source) switch
     {
         Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
         WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
         PictureImage picture => _images.GetPicture(picture),
         VideoFrame frame => GetVideo(frame.Video),
-        GainMapImage gainMap => GetGainMap(gainMap),
+        GainMapImage gainMap => skipGainMap ? GetImage(gainMap.Base) : GetGainMap(gainMap),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
 

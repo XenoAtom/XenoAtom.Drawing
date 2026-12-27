@@ -12,13 +12,17 @@ internal sealed class ExactImage
     private readonly bool _isDisplayP3;
 
     public ExactImage(Bitmap bitmap)
+        : this(ReadExact(bitmap), bitmap.Size, bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Format == BitmapFormat.Rgba8DisplayP3)
     {
-        var length = Math.Max(bitmap.Width, bitmap.Height);
-        (_isFloat, _isDisplayP3, Size) = (bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Format == BitmapFormat.Rgba8DisplayP3, bitmap.Size);
+    }
+
+    private ExactImage(Vector4D[] pixels, Size32 size, bool isFloat, bool isDisplayP3)
+    {
+        var length = Math.Max(size.Width, size.Height);
+        (_isFloat, _isDisplayP3, Size) = (isFloat, isDisplayP3, size);
 
         // An image that shares its texture has no levels below about 4 pixels.
         var count = length <= ImageLevels.MaxSharedSize ? Math.Max(1, (int)Math.Log2(length) - 1) : (int)Math.Log2(length) + 1;
-        var (size, pixels) = (bitmap.Size, ReadExact(bitmap));
         while (true)
         {
             _levels.Add((size, pixels));
@@ -33,16 +37,19 @@ internal sealed class ExactImage
     public Size32 Size { get; }
 
     /// <summary>Gets the colors of a part of the image.</summary>
-    /// <param name="source">The part.</param>
+    /// <param name="source">
+    /// The pixels that the filter can read. For a pattern these make a tile, which is stretched to the nearest whole pixels.
+    /// </param>
     /// <param name="filter">The filter.</param>
     /// <param name="toImage">Moves a pixel of the target to the image.</param>
     /// <param name="columns">What is at the left and at the right.</param>
     /// <param name="rows">What is above and below.</param>
     /// <param name="isRounded">Whether places are rounded to 1/256 of a pixel before four pixels are mixed, or exact.</param>
+    /// <param name="isPattern">Whether the source is a tile, also when both axes clamp.</param>
     /// <returns>The color at a place of the target.</returns>
-    public Func<PointF64, Vector4D> GetReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns = ImageTile.Clamp, ImageTile rows = ImageTile.Clamp, bool isRounded = false)
+    public Func<PointF64, Vector4D> GetReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns = ImageTile.Clamp, ImageTile rows = ImageTile.Clamp, bool isRounded = false, bool isPattern = false)
     {
-        var reader = GetFilteredReader(source, filter, toImage, columns, rows, isRounded);
+        var reader = GetFilteredReader(source, filter, toImage, columns, rows, isRounded, isPattern);
         return !_isDisplayP3 ? reader : target =>
         {
             var color = reader(target);
@@ -51,9 +58,32 @@ internal sealed class ExactImage
         };
     }
 
-    private Func<PointF64, Vector4D> GetFilteredReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns, ImageTile rows, bool isRounded)
+    private Func<PointF64, Vector4D> GetFilteredReader(RectF64 source, ImageFilter filter, Matrix3x2F64 toImage, ImageTile columns, ImageTile rows, bool isRounded, bool hasTiles)
     {
-        var scale = Math.Max(Math.Sqrt(toImage.M11 * toImage.M11 + toImage.M12 * toImage.M12), Math.Sqrt(toImage.M21 * toImage.M21 + toImage.M22 * toImage.M22));
+        if (hasTiles)
+        {
+            var (left, right) = GetWhole(source.Left, source.Right, Size.Width);
+            var (top, bottom) = GetWhole(source.Top, source.Bottom, Size.Height);
+            toImage *= Matrix3x2F64.CreateFromRects(source, new(left, top, right, bottom));
+            source = new(left, top, right, bottom);
+            if ((right - left, bottom - top) != (Size.Width, Size.Height))
+            {
+                // The part is an image of its own, so nothing of the others is in its levels.
+                var part = new Vector4D[(right - left) * (bottom - top)];
+                for (var i = 0; i < part.Length; i++)
+                {
+                    part[i] = _levels[0].Pixels[(top + i / (right - left)) * Size.Width + left + i % (right - left)];
+                }
+                var image = new ExactImage(part, new(right - left, bottom - top), _isFloat, _isDisplayP3);
+                return image.GetFilteredReader(new(PointF64.Zero, image.Size), filter, toImage * Matrix3x2F64.CreateTranslation(-left, -top), columns, rows, isRounded, hasTiles);
+            }
+        }
+
+        // As CSS says it, for each direction of the image alone: each pixel is first repeated as many times as it fits best into the pixels of the target.
+        var (sizeX, sizeY) = (Math.Sqrt(toImage.M11 * toImage.M11 + toImage.M21 * toImage.M21), Math.Sqrt(toImage.M12 * toImage.M12 + toImage.M22 * toImage.M22));
+        var (multipleX, multipleY) = filter == ImageFilter.Pixelated ? (GetMultiple(sizeX), GetMultiple(sizeY)) : (1, 1);
+        var scale = filter == ImageFilter.Pixelated ? Math.Max(sizeX, sizeY)
+            : Math.Max(Math.Sqrt(toImage.M11 * toImage.M11 + toImage.M12 * toImage.M12), Math.Sqrt(toImage.M21 * toImage.M21 + toImage.M22 * toImage.M22));
         var isSmaller = scale > 1.000001;
 
         // The pixels of each level that show nothing outside of the part.
@@ -84,7 +114,7 @@ internal sealed class ExactImage
             return target => ReadCubic(toImage.Transform(target));
         }
         // The level whose pixels are 1.4 times as fine as the ones of the target
-        var wanted = isSmaller && filter != ImageFilter.Linear ? Math.Clamp(Math.Log2(scale) - 0.5, 0, readable.Count - 1) : 0;
+        var wanted = isSmaller && filter != ImageFilter.Linear && (multipleX, multipleY) == (1, 1) ? Math.Clamp(Math.Log2(scale) - 0.5, 0, readable.Count - 1) : 0;
         var level = (int)wanted;
         return target =>
         {
@@ -96,11 +126,20 @@ internal sealed class ExactImage
         Vector4D ReadLinear(int level, PointF64 place)
         {
             var size = _levels[level].Size;
-            var (x, y) = (Round(place.X * size.Width / Size.Width) - 0.5, Round(place.Y * size.Height / Size.Height) - 0.5);
+            double x = place.X * size.Width / Size.Width, y = place.Y * size.Height / Size.Height;
+            if (hasTiles)
+            {
+                // The pixels of each level that are inside of the tile are the whole tile.
+                var (all, inside) = (readable[0], readable[level]);
+                x = inside.Left + (place.X - all.Left) * (inside.Right - inside.Left) / (all.Right - all.Left);
+                y = inside.Top + (place.Y - all.Top) * (inside.Bottom - inside.Top) / (all.Bottom - all.Top);
+            }
+            (x, y) = (Round(x * multipleX) - 0.5, Round(y * multipleY) - 0.5);
             var (left, top) = ((int)Math.Floor(x), (int)Math.Floor(y));
             var (right, bottom) = (x - left, y - top);
-            return ReadPixel(level, left, top) * ((1 - right) * (1 - bottom)) + ReadPixel(level, left + 1, top) * (right * (1 - bottom))
-                   + ReadPixel(level, left, top + 1) * ((1 - right) * bottom) + ReadPixel(level, left + 1, top + 1) * (right * bottom);
+            return Read(left, top) * ((1 - right) * (1 - bottom)) + Read(left + 1, top) * (right * (1 - bottom)) + Read(left, top + 1) * ((1 - right) * bottom) + Read(left + 1, top + 1) * (right * bottom);
+
+            Vector4D Read(int column, int row) => ReadPixel(level, (int)Math.Floor((double)column / multipleX), (int)Math.Floor((double)row / multipleY));
         }
 
         double Round(double place) => isRounded ? Math.Floor(place * 256 + 0.5) / 256 : place;
@@ -132,25 +171,37 @@ internal sealed class ExactImage
         {
             var (size, pixels) = _levels[level];
             var (left, top, right, bottom) = readable[level];
-            var (column, row) = (Tile(x, left, right, size.Width, columns), Tile(y, top, bottom, size.Height, rows));
+            var (column, row) = (Tile(x, left, right, columns), Tile(y, top, bottom, rows));
             return column < 0 || row < 0 ? default : pixels[row * size.Width + column];
         }
 
-        static int Tile(int index, int first, int end, int size, ImageTile tile)
+        static int Tile(int index, int first, int end, ImageTile tile)
         {
+            var (size, inside) = (end - first, index - first);
             switch (tile)
             {
                 case ImageTile.None:
-                    return index >= 0 && index < size ? index : -1;
+                    return index >= first && index < end ? index : -1;
                 case ImageTile.Repeat:
-                    return ((index % size) + size) % size;
+                    return first + ((inside % size) + size) % size;
                 case ImageTile.Mirror:
-                    index = ((index % (2 * size)) + 2 * size) % (2 * size);
-                    return index < size ? index : 2 * size - 1 - index;
+                    inside = ((inside % (2 * size)) + 2 * size) % (2 * size);
+                    return first + (inside < size ? inside : 2 * size - 1 - inside);
                 default:
                     return Math.Clamp(index, first, end - 1);
             }
         }
+
+        // All pixels of which at least a half is in the part, or else the one with the largest share
+        static (int First, int End) GetWhole(double from, double to, int size)
+        {
+            var (first, end) = (Math.Clamp((int)Math.Floor(from + 0.5), 0, size), Math.Clamp((int)Math.Floor(to + 0.5), 0, size));
+            var most = Enumerable.Range(0, size).MaxBy(i => Math.Min(i + 1, to) - Math.Max(i, from));
+            return first < end ? (first, end) : (most, most + 1);
+        }
+
+        // From how many pixels of the image are in one of the target
+        static int GetMultiple(double size) => Math.Max(1, (int)Math.Floor(1 / size + 0.5));
 
         // The pixels that a part touches, or the nearest one of the image.
         static (int First, int End) GetFirst(double from, double to, int size)

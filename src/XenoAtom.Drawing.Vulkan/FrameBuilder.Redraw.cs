@@ -26,6 +26,9 @@ internal sealed partial class FrameBuilder
 
     private readonly struct PartialFrame;
 
+    // Of both kinds, for what is in PictureRecorder.SharpEdges.
+    private readonly struct SharpFrame;
+
     private void BeginArea(in PixelArea area, Rect32 view)
     {
         var visible = area.Intersect(view);
@@ -43,7 +46,11 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private void Add(in PictureContent content, in Matrix3x2F64 matrix, int outerClip, bool skipsFirst = false)
     {
-        if (_isPartial)
+        if (_isSharp)
+        {
+            Add<SharpFrame>(content, matrix, outerClip, skipsFirst);
+        }
+        else if (_isPartial)
         {
             Add<PartialFrame>(content, matrix, outerClip, skipsFirst);
         }
@@ -106,7 +113,11 @@ internal sealed partial class FrameBuilder
     }
 
     // From the space of a picture to the target, or to the smaller copy of it that a filter reads.
-    private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix) => MoveBack(matrix, _way);
+    private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix) => _isSharp ? GetExactMatrixInTarget(matrix) : MoveBack(matrix, _way);
+
+    // Decide which side of a pixel center an edge lies on before rounding the move of a paint.
+    private Matrix3x2F64 GetExactMatrixInTarget(in Matrix3x2F64 matrix)
+        => new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, matrix.M31 - _way.Width, matrix.M32 - _way.Height);
 
     // From the space of a picture to the pixels of its paints.
     private Matrix3x2F64 GetMatrixOfPaint(in Matrix3x2F64 matrix) => MoveBack(matrix, _wayOfPaints);

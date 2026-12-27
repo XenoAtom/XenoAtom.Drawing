@@ -124,6 +124,35 @@ public sealed class RectTests
     }
 
     [TestMethod]
+    public void Round_MovesEachEdgeToTheNearestPixel()
+    {
+        var random = new RandomNumbers(4);
+        for (var i = 0; i < Rounds; i++)
+        {
+            var rect = random.NextInt(2) == 0
+                ? new RectF64(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny())
+                : RectF64.FromPoints(new(random.NextFinite(), random.NextFinite()), new(random.NextFinite(), random.NextFinite()));
+            var rounded = new RectF64(GetNearest(rect.Left), GetNearest(rect.Top), GetNearest(rect.Right), GetNearest(rect.Bottom));
+            Assert.AreEqual(IsEmpty(rounded) ? Rect32.Empty : rounded.RoundOut(), rect.Round(), $"{rect}");
+
+            // Neighbors have the same edge.
+            var (left, right) = (new RectF64(rect.Left, 0, rect.Top, 9), new RectF64(rect.Top, 0, rect.Right, 9));
+            Assert.IsTrue(left.Round().IsEmpty || right.Round().IsEmpty || left.Round().Right == right.Round().Left);
+        }
+        Assert.AreEqual(new Rect32(2, -2, 3, 0), new RectF64(1.5, -2.5, 2.6, -0.5).Round());
+        Assert.AreEqual(new Rect32(1, 2, 3, 4), new RectF64(1, 2, 3, 4).Round());
+        Assert.AreEqual(new Rect32(0, 0, 1, 1), new RectF64(Math.BitDecrement(0.5), 0, 0.5, 1).Round());
+        Assert.AreEqual(Rect32.Empty, new RectF64(0.6, 0, 1.4, 1).Round());
+        Assert.AreEqual(int.MaxValue, new RectF64(double.NegativeInfinity, 0, double.PositiveInfinity, 1).Round().Width);
+
+        // A box at a scale, as in the docs
+        RectF64 pixels = (new RectF64(10, 10, 20, 21) * 1.25).Round();
+        Assert.AreEqual(new RectF64(13, 13, 25, 26), pixels);
+
+        static double GetNearest(double edge) => edge - Math.Floor(edge) >= 0.5 ? Math.Ceiling(edge) : Math.Floor(edge);
+    }
+
+    [TestMethod]
     public void RoundOut_GivesTheSmallestPixelsAroundTheRectangle()
     {
         var random = new RandomNumbers(3);

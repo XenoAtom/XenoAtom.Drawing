@@ -84,9 +84,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="background">What the target gets below the picture, or null to keep what is there.</param>
     /// <param name="skipsFirst">Whether the first shape is left out: see <see cref="PictureBackground"/>.</param>
     /// <param name="headroom">The effective display headroom for gain maps and HDR roll-off, or null if none is set.</param>
+    /// <param name="hasSharpEdges">Whether the frame is the page of a plane in a sharp scope.</param>
     public void Build(
         in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default,
-        PixelArea area = default, Vector4? background = null, bool skipsFirst = false, double? headroom = null)
+        PixelArea area = default, Vector4? background = null, bool skipsFirst = false, double? headroom = null, bool hasSharpEdges = false)
     {
         KeepLastFrame();
         _frame++;
@@ -106,7 +107,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isBlended, _headroom) = (hasDepth, isEncoded, isClipped, false, false, headroom);
+        (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom) = (hasDepth, isEncoded, isClipped, false, hasSharpEdges, false, headroom);
         (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues, _way, _wayOfPaints, _view) = (default, default, default, default, view.Size);
         Paints.Begin(isEncoded, isClipped, bits);
@@ -159,15 +160,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             AddLimit(RenderLimitKinds.Nesting);
             return;
         }
-        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
-        {
-            AddLimit(RenderLimitKinds.Shapes);
-            return;
-        }
-
+        var firstClip = 0;
         Unsafe.SkipInit(out Matrix3x2F64 previousMatrix);
         if (!content.Clips.IsEmpty)
         {
+            if (!TryAddClips(content, matrix, outerClip, out firstClip))
+            {
+                AddLimit(RenderLimitKinds.Shapes);
+                return;
+            }
             previousMatrix = _clipMatrix;
             _clipMatrix = matrix;
         }
@@ -192,7 +193,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             {
                 continue;
             }
-            if (typeof(TFrame) == typeof(PartialFrame) && !TouchesArea(content, command, matrix, clip))
+            if ((typeof(TFrame) == typeof(PartialFrame) || (typeof(TFrame) == typeof(SharpFrame) && _isPartial)) && !TouchesArea(content, command, matrix, clip))
             {
                 continue;
             }
@@ -212,7 +213,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             }
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (command.Kind < PictureCommandKind.Path)
+            if (typeof(TFrame) == typeof(SharpFrame))
+            {
+                AddSharp(content, command, transform, clip);
+            }
+            else if (command.Kind < PictureCommandKind.Path)
             {
                 AddShape(content, command, transform, clip);
             }
@@ -228,8 +233,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (!content.Clips.IsEmpty)
         {
             _clipMatrix = previousMatrix;
+            _clipIndices.UnsafeSetCount(firstClip);
         }
-        _clipIndices.UnsafeSetCount(firstClip);
     }
 
     // The clips use the matrix of the picture, before the move of an individual shape.
@@ -241,7 +246,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     {
         if (command.Kind == PictureCommandKind.Picture)
         {
+            // The rest of the picture keeps its own edges, even when its first shape became the background.
+            var isSharp = _isSharp;
+            _isSharp = false;
             Add(((Picture)content.Objects[command.Shape]).Content, content.GetTransform(command.Transform) * matrix, clip, skipsFirst: true);
+            _isSharp = isSharp;
         }
     }
 

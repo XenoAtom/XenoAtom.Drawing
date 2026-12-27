@@ -120,6 +120,12 @@ Colors along a line, from a center and around a point. [Source](../samples/Galle
 
 What is between two colors depends on how they are mixed. [Source](../samples/Gallery/Pages/ColorMixingPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Colors](rendering.md#colors)
 
+### Color spaces
+
+![Twelve ways from the same red to the same blue, four rings that take different ways around the hues, a color that disappears in two ways, a radar, and strong colors that are cut and fitted](img/gallery/color-spaces.png)
+
+All color spaces and options that a gradient has in CSS and SVG, and strong colors that a screen cannot show. [Source](../samples/Gallery/Pages/ColorSpacesPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Sweeps](paints.md#sweeps)
+
 ### Wide gamut and HDR
 
 ![Display P3 swatches beside sRGB, wide-gamut gradients, HDR light above normal white, and the sRGB, Display P3 and Rec. 2020 gamut triangles](img/gallery/wide-gamut.png)
@@ -132,6 +138,12 @@ On a screen with Display P3 the upper halves are stronger. A window on HDR hardw
 
 Bitmaps in any size, whole or in parts, from a file or with pixels that a program writes. [Source](../samples/Gallery/Pages/ImagesPage.cs) · [Images](images.md), [Animations](image-files.md#animations)
 
+### Images that arrive and change
+
+![Three photos at different stages of loading, a van on a mountain road at sunset and the same little house in three shapes](img/gallery/live-images.png)
+
+The page reserves a place for each image with an [`ImageSlot`](images.md#images-that-are-replaced). On the left, [rows of a JPEG](image-files.md#files-that-arrive-in-parts) cover a blurry preview as they arrive. On the right, a [video](images.md#video) plays in one slot and three views of an [animated GIF](image-files.md#animations) share another. The picture that draws them is recorded just once. [Source](../samples/Gallery/Pages/LiveImagesPage.cs)
+
 ### Surfaces
 
 ![One koi in a pond, then two more fish, and finally water lilies and ripples](img/gallery/surfaces.png)
@@ -143,6 +155,12 @@ The water goes behind the first fish. Its snapshot still has a transparent backg
 ![A picture of a bird with four ways to go on around it, a present, a candy cane, the word YUM filled with fruits, and waves](img/gallery/patterns.png)
 
 An image can paint a shape, a line or a text. The fruits are a [picture that is drawn once as an image](images.md#a-picture-as-an-image). [Source](../samples/Gallery/Pages/PatternsPage.cs) · [Patterns](images.md#patterns-and-images-in-other-shapes)
+
+### Borders, icons and edges
+
+![A border with a wide left side, a border made of an image, nine bells in nine colors, two small towers, sand dunes in the shape of a paw, lines with smooth and with sharp edges, three vans with equal lines, and waves](img/gallery/web-shapes.png)
+
+What browsers draw besides plain boxes, in CSS, SVG and a canvas. [Source](../samples/Gallery/Pages/WebShapesPage.cs) · [Clips](drawing.md#clips), [Sharp edges](drawing.md#sharp-edges), [Patterns](images.md#patterns-and-images-in-other-shapes)
 
 ### Layers
 

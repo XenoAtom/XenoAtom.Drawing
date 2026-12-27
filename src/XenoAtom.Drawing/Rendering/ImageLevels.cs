@@ -157,6 +157,14 @@ internal readonly struct ImageLevels
         return isShared ? Math.Max(1, last - 1) : last + 1;
     }
 
+    /// <summary>How many levels of the image have the same edges as a tile, including the first.</summary>
+    public static int GetTileLevels(Size32 size, Rect32 tile)
+    {
+        var columns = tile.Width == size.Width ? 0 : tile.Left | tile.Right | size.Width;
+        var rows = tile.Height == size.Height ? 0 : tile.Top | tile.Bottom | size.Height;
+        return 1 + BitOperations.TrailingZeroCount((uint)(columns | rows));
+    }
+
     /// <summary>Gets the size of the next level. An image that is too large is also drawn with it.</summary>
     /// <param name="size">The size of a level.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -202,6 +210,10 @@ internal readonly struct ImageLevels
     /// <returns>The pixels. There is at least one.</returns>
     public static Rect32 GetPixels(Size32 size, RectF64 source)
     {
+        if (source == new RectF64(PointF64.Zero, size))
+        {
+            return new(0, 0, size.Width, size.Height);
+        }
         // RoundOut stops at a billion. An image with one byte per pixel can have twice as many columns or rows.
         if ((size.Width | size.Height) >= 1 << 30)
         {

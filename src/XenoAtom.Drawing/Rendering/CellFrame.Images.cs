@@ -35,7 +35,7 @@ internal sealed partial class CellFrame
         {
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip));
         }
-        Span<double> numbers = stackalloc double[8];
+        Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
         var drawable = shown.Image?.FallbackBitmap ?? shown.Image;
         if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var part))
         {
@@ -53,7 +53,7 @@ internal sealed partial class CellFrame
             AddImageShape(innerContent, part, transform, clip);
             return true;
         }
-        var (levels, size, _) = GetLevels(shown.Image!);
+        var (levels, size, _) = GetLevels(shown.Image!, skipGainMap: command.HasTint);
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, size);
         if (levels.Reduction > 0)
         {
@@ -97,7 +97,11 @@ internal sealed partial class CellFrame
     // An image is a rectangle with a paint.
     private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (transform.IsAxisAligned)
+        if (_isSharp)
+        {
+            AddSharp(content, command, transform, clip);
+        }
+        else if (transform.IsAxisAligned)
         {
             AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
         }
@@ -123,26 +127,38 @@ internal sealed partial class CellFrame
         {
             return _paints.Add(source, transform);
         }
-        var image = GetPlace(pattern.Image, out var index, isPattern: true);
-        return AddImagePaints([ImagePaints.Create(pattern, transform, image, _paints.Target)], index);
+        var patternImage = ImagePaints.GetImage(pattern, transform);
+        var image = GetPlace(patternImage, out var index, isPattern: true);
+        return AddImagePaints([ImagePaints.Create(pattern, patternImage, transform, image, _paints.Target)], index);
     }
 
     [SkipLocalsInit]
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
-        var image = GetPlace(content.GetImage(command), out var index);
-        if (command.Kind == PictureCommandKind.Image)
+        var tint = -1;
+        if (command.HasTint && !_paints.TryAddTint(GetValues(content.GetTint(command)), out tint))
         {
-            Span<GpuPaint> paint = [ImagePaints.Create(content, command, transform, image, _paints.Target)];
+            return -1;
+        }
+        var image = GetPlace(content.GetImage(command), out var index, skipGainMap: tint >= 0);
+        Span<GpuPaint> paints = stackalloc GpuPaint[command.Kind == PictureCommandKind.Image ? 1 : PaintTable.PaintsOfParts];
+        if (paints.Length == 1)
+        {
+            paints[0] = ImagePaints.Create(content, command, transform, image, _paints.Target);
             if (!_validPixels.IsEmpty)
             {
                 // A narrow valid part can need a larger level. Choose it before making the pixels.
-                ImagePaints.Cut(paint, content, command, image, _validPixels);
+                ImagePaints.Cut(paints, content, command, image, _validPixels);
             }
-            return AddImagePaints(paint, index);
         }
-        Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
-        ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
+        else
+        {
+            ImagePaints.CreateParts(content, command, transform, image, _paints.Target, _paints.Paints.Length, paints);
+        }
+        if (tint >= 0)
+        {
+            ImagePaints.SetTint(paints, tint);
+        }
         return AddImagePaints(paints, index);
     }
 
@@ -157,7 +173,7 @@ internal sealed partial class CellFrame
                 ref var part = ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
                 part.Texture = (uint)image;
                 var levels = _images[image];
-                levels.Prepare((int)part.Level, part.NextShare > 0, _shared.Reducer);
+                levels.Prepare(part.FirstLevel, part.NextShare > 0, _shared.Reducer);
                 if (levels.Size != levels.ImageSize && part.EnlargesCopy(levels.Size, levels.ImageSize))
                 {
                     _reducedBy |= RenderLimitKinds.ImageSize;
@@ -169,9 +185,9 @@ internal sealed partial class CellFrame
     }
 
     // Finds the pixels of an image, and puts it into the list of the frame.
-    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false)
+    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false, bool skipGainMap = false)
     {
-        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source);
+        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source, skipGainMap);
         index = _images.Count - 1;
         if (index < 0 || _images[index] != levels)
         {
@@ -183,13 +199,13 @@ internal sealed partial class CellFrame
     }
 
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
-    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source) => source switch
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source, bool skipGainMap = false) => source switch
     {
         Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         SurfacePixels { Image: WritableBitmap bitmap } => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         PictureImage image => (_shared.Images.Get(image), image.PixelSize, image.Colors),
-        GainMapImage gainMap => GetGainMapLevels(gainMap),
+        GainMapImage gainMap => skipGainMap ? (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors) : GetGainMapLevels(gainMap),
         { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };

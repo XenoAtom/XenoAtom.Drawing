@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing;
 internal sealed class ImagePyramid
 {
     // The pairs of GpuImage have 16 bits for each number.
-    private const int MaxSide = ushort.MaxValue;
+    internal const int MaxSide = ushort.MaxValue;
 
     private readonly Lock _lock = new();
     private readonly ImagePixels[] _levels;

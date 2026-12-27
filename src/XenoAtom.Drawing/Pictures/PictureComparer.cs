@@ -22,8 +22,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // A picture can draw two copies of another, down to 64 levels.
     private const int MaxVisits = 1 << 20;
 
-    // How many points of paths and glyphs are compared, if they are not the same object. These are 16 to 20 MB on each side, which takes about a millisecond. The
-    // ones after them count as changes.
+    // A million points or glyphs take 16 to 20 MB on each side. Each part of a clip counts too, even if the paths are the same object.
     private const int MaxPoints = 1 << 20;
 
     // Layers have no limit of their own. A thread can have too little stack for so many levels, so each one asks for it, too.
@@ -370,6 +369,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
     {
+        if (after.Style.HasSharpEdges)
+        {
+            return TryCompare(pair.Before.GetContent(before), pair.After.GetContent(after), matrix, visible, pair.Depth + 1); // As in a picture
+        }
         var interrupts = after.Style.Effects.InterruptsSamples(after.Style.IsSeamless);
         return interrupts || after.Style.Filter is { Deviation: > 0 } or { HasGraph: true } || (after.Style.Effects & PictureEffects.HasBackdrop) != 0
             ? TryCompareInLayer(pair, before, after, matrix, visible, interrupts)
@@ -441,7 +444,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return false;
             }
             var backdrop = default(PictureCommand);
-            var isOpen = command.Kind == PictureCommandKind.Layer && content.GetLayer(command).Style.IsOpen;
+            var isOpen = command.Kind == PictureCommandKind.Layer && content.GetLayer(command).Style is { IsOpen: true } or { HasSharpEdges: true };
             if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop) && !isOpen
                 && !(command.Kind == PictureCommandKind.Layer && content.TryGetBackdropOfLayer(content.GetLayer(command), out backdrop)))
             {
@@ -508,7 +511,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
         ref readonly var before = ref pair.Before.Commands[first];
         ref readonly var after = ref pair.After.Commands[second];
         if (!HasSamePlace(ref pair, before, after)
-            || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after) : HasSameShape(pair, before.Kind, before.Shape, after.Kind, after.Shape)))
+            || !(before.HasGlyphs ? HasSameGlyphs(pair, before, after)
+                : before.IsImage ? HasSameBits(pair.Before.GetNumbersOfImage(before), pair.After.GetNumbersOfImage(after))
+                : HasSameShape(pair, before.Kind, before.Shape, after.Kind, after.Shape)))
         {
             return false;
         }
@@ -540,10 +545,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return HasSameNumbers(pair, 6);
             case PictureCommandKind.RoundedRect:
                 return HasSameNumbers(pair, 12);
-            case PictureCommandKind.Image:
-                return HasSameNumbers(pair, 8);
-            case PictureCommandKind.ImageInParts:
-                return HasSameNumbers(pair, 13);
+            case PictureCommandKind.Paths:
+                return HasSamePaths(pair, before, after);
             case PictureCommandKind.Shadow:
                 return HasSameNumbers(pair, 17);
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
@@ -569,9 +572,31 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return false;
         }
 
-        bool HasSameNumbers(in Pair pair, int count)
-            => MemoryMarshal.Cast<double, long>(pair.Before.Numbers.Slice(before, count)).SequenceEqual(MemoryMarshal.Cast<double, long>(pair.After.Numbers.Slice(after, count)));
+        bool HasSameNumbers(in Pair pair, int count) => HasSameBits(pair.Before.Numbers.Slice(before, count), pair.After.Numbers.Slice(after, count));
     }
+
+    private bool HasSamePaths(in Pair pair, int before, int after)
+    {
+        var count = (int)pair.Before.Numbers[before];
+        if (count != (int)pair.After.Numbers[after] || count > _pointsLeft)
+        {
+            return false;
+        }
+        _pointsLeft -= count;
+        for (var i = 0; i < count; i++)
+        {
+            var (path, fillRule, transform) = pair.Before.GetPath(before, i);
+            var (pathAfter, fillRuleAfter, transformAfter) = pair.After.GetPath(after, i);
+            if (fillRule != fillRuleAfter || transform != transformAfter || !path.HasSameContent(pathAfter, ref _pointsLeft))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool HasSameBits(ReadOnlySpan<double> before, ReadOnlySpan<double> after)
+        => MemoryMarshal.Cast<double, long>(before).SequenceEqual(MemoryMarshal.Cast<double, long>(after));
 
     // Whether two layers have the same pixels where their content is the same. The effects say whether there is a pattern against bands, which is in the
     // whole layer or not at all. And a shape that is alone can be mixed with a mode directly, without the layer. This rounds its colors differently.
@@ -884,8 +909,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
         // A renderer can round a translation into alignment. Check both choices when the scale allows it.
         var matrix = toShape * after.Matrix;
-        var scale = GpuImage.GetScale(matrix);
-        if (command.Filter is ImageFilter.Nearest or ImageFilter.Linear || !GpuImage.IsSmaller(scale))
+        var scale = GpuImage.GetScale(matrix, command.Filter);
+        if (!GpuImage.UsesLevels(command.Filter, GpuImage.IsSmaller(scale), GpuImage.GetMultiple(matrix, command.Filter)))
         {
             return false;
         }
@@ -896,9 +921,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
         (RectF64 Pixels, Matrix3x2F64 Matrix) Part(in SlotContent item, in PictureContent content, in PictureCommand draw)
         {
-            Span<double> numbers = stackalloc double[8];
+            Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
+            object drawable = image;
             return item.TryCreateCommand(content, draw, slot.Size, image, numbers, out var inner)
-                ? ImagePaints.GetPart(content with { Numbers = numbers }, inner, Matrix3x2F64.Identity)
+                ? ImagePaints.GetPart(content with { Numbers = numbers, Objects = new(in drawable) }, inner, Matrix3x2F64.Identity)
                 : default;
         }
 

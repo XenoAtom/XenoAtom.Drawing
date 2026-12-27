@@ -1,6 +1,6 @@
 ---
 title: "Drawing 16: images, animations and video of the web"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP and ICO, all ICC profiles, and video frames in YUV.
 ---
@@ -78,7 +78,7 @@ public sealed class ImageSlot : ImageSource
 - [x] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. `VideoConverter` is the same conversion for bitmaps, without a GPU.
 - [x] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 took 1.20 ms on one thread, and 0.32 ms with vImage of macOS. [Where the factor of four comes from](#times): vImage does less, and whole numbers are faster than floats.
 - [x] **[Previews without a GPU](#previews-without-a-gpu).** Make the levels of a very large bitmap directly from the original pixels.
-- [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
+- [x] **[Images that arrive and change](../../doc/gallery.md#images-that-arrive-and-change)** in the Gallery. JPEG rows fill three slots over small previews. Three shapes share one animated GIF, and a video plays in its own slot. The page records the picture once.
 - [x] Limits for the frames of an animation together, and [a check with damaged files](#damaged-files) for each decoder, on ARM64 and x64.
 
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.

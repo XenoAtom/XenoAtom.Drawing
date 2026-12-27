@@ -1272,6 +1272,47 @@ public sealed class GainMapRenderingTests
                 AssertHalfClose(cpu.R, gpu.R, $"2049x1024 whole striped map ({x},{th / 2})", extraTol: 0.05);
             }
         }
+
+        // 3. Same 2049x1024 photo with wide smooth stripes (96 map columns per half-cycle ~= 11 target px):
+        // small copy must align pixel-for-pixel with CPU all the way to the right end.
+        var wideMapBytes = new byte[mw * mh];
+        for (var x = 0; x < mw; x++)
+        {
+            var v = (byte)Math.Round(127.5 - 127.5 * Math.Cos((x + 0.5) * 2.0 * Math.PI / 192.0));
+            for (var y = 0; y < mh; y++)
+            {
+                wideMapBytes[y * mw + x] = v;
+            }
+        }
+        var wideGm = new GainMapImage(baseBmp, new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, wideMapBytes), new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+        var wideRec = new PictureRecorder();
+        wideRec.DrawImage(wideGm, new(0, 0, tw, th), new ImageOptions { Filter = ImageFilter.LinearMipmap });
+        var widePic = wideRec.Finish();
+
+        var wideCpuTarget = new WritableBitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(wideCpuTarget, widePic, options);
+        var wideCpuBmp = wideCpuTarget.ToBitmap();
+
+        using (var smallCopyRenderer = new VulkanRenderer(GpuTarget.Device))
+        {
+            var gpuPixels = gpuTarget.Draw<ulong>(c => smallCopyRenderer.Render(c, gpuTarget.Framebuffer, widePic, options));
+            var wideGpuBmp = new Bitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
+            Assert.IsTrue(smallCopyRenderer.ImageCache.Pages.Any(static p => p.Window is { IsSmallCopy: true }));
+            for (var x = 0; x < tw; x++)
+            {
+                var cpu = OutputColorReference.ReadRaw(wideCpuBmp, x, th / 2);
+                var gpu = OutputColorReference.ReadRaw(wideGpuBmp, x, th / 2);
+                // Derived bound: linear interpolation between the shifted 8.0039 and 8.0156 grids gives <= (h^2/8)*max|f''| = 0.0134, plus <= 0.011 map byte rounding.
+                AssertHalfClose(cpu.R, gpu.R, $"2049x1024 wide-stripe small copy ({x},{th / 2})", extraTol: 0.025);
+            }
+        }
     }
 
     [TestMethod]
@@ -1474,6 +1515,102 @@ public sealed class GainMapRenderingTests
         AssertHalfClose(4.0, px.R, "Extreme min (-1e9) with max 2 on Vulkan");
         AssertHalfClose(4.0, px.G, "Extreme min (-1e9) with max 2 on Vulkan");
         AssertHalfClose(4.0, px.B, "Extreme min (-1e9) with max 2 on Vulkan");
+    }
+
+    [TestMethod]
+    [DataRow("PatternSource")]
+    [DataRow("TintColor")]
+    [DataRow("Pixelated")]
+    public void Vulkan_PatternSource_TintColor_AndPixelated_MatchCpu(string mode)
+    {
+        const int bw = 16, bh = 8;
+        var baseBytes = CreateGradientBytes(bw, bh);
+        if (mode == "TintColor")
+        {
+            for (var y = 0; y < bh; y++)
+            {
+                for (var x = 0; x < bw / 2; x++)
+                {
+                    baseBytes[(y * bw + x) * 4 + 3] = 128;
+                }
+            }
+        }
+        var baseBmp = new Bitmap(new(bw, bh), BitmapFormat.Rgba8Srgb, mode == "TintColor" ? BitmapAlpha.Straight : BitmapAlpha.Opaque, baseBytes);
+        var mapBytes = new byte[bw * bh];
+        for (var y = 0; y < bh; y++)
+        {
+            for (var x = 0; x < bw; x++)
+            {
+                mapBytes[y * bw + x] = x < bw / 2 ? (byte)0 : (byte)255;
+            }
+        }
+        var mapBmp = new Bitmap(new(bw, bh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Green = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Blue = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            BaseHeadroom = 1.0,
+            AlternateHeadroom = 4.0,
+        });
+
+        var rec = new PictureRecorder();
+        if (mode == "PatternSource")
+        {
+            rec.FillRect(new(0, 0, bw, bh), new ImagePattern(gm)
+            {
+                Source = new(8, 2, 16, 6),
+                TileX = ImageTile.Repeat,
+                TileY = ImageTile.Repeat,
+                Filter = ImageFilter.Nearest,
+            });
+        }
+        else if (mode == "TintColor")
+        {
+            rec.DrawImage(gm, new(0, 0, bw, bh), new ImageOptions
+            {
+                TintColor = Color.FromLinear(0.3, 0.6, 0.9, 1.0),
+                Filter = ImageFilter.Nearest,
+            });
+        }
+        else
+        {
+            rec.FillRect(new(0, 0, bw, bh), new ImagePattern(gm)
+            {
+                Source = new(7, 0, 9, 2),
+                Transform = Matrix3x2F64.CreateFromRects(new(7, 0, 9, 2), new(0, 0, bw, bh)),
+                Filter = ImageFilter.Pixelated,
+            });
+        }
+
+        var pic = rec.Finish();
+        var options = new RenderOptions { Background = Colors.Black, Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        var cpuTarget = new WritableBitmap(new(bw, bh), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(cpuTarget, pic, options);
+        var cpuBmp = cpuTarget.ToBitmap();
+
+        using var gpuTarget = new GpuTarget(bw, bh, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var gpuPixels = gpuTarget.Draw<ulong>(c => renderer.Render(c, gpuTarget.Framebuffer, pic, options));
+        var gpuBmp = new Bitmap(new(bw, bh), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
+
+        if (mode == "TintColor")
+        {
+            Assert.IsFalse(renderer.ImageCache.Pages.Any(static p => p.IsGainMap), "TintColor on a GainMapImage must use Base and create no gain-map page.");
+        }
+
+        for (var y = 0; y < bh; y++)
+        {
+            for (var x = 0; x < bw; x++)
+            {
+                var cpu = OutputColorReference.ReadRaw(cpuBmp, x, y);
+                var gpu = OutputColorReference.ReadRaw(gpuBmp, x, y);
+                AssertHalfClose(cpu.R, gpu.R, $"{mode} ({x},{y}) R");
+                AssertHalfClose(cpu.G, gpu.G, $"{mode} ({x},{y}) G");
+                AssertHalfClose(cpu.B, gpu.B, $"{mode} ({x},{y}) B");
+            }
+        }
     }
 
     private static void AssertHalfClose(double expected, double actual, string message, double extraTol = 0.0)

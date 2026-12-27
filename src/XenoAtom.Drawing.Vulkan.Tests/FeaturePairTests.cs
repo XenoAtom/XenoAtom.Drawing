@@ -80,8 +80,7 @@ public sealed class FeaturePairTests
                 options = options with { BlendSpace = count % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb, Transform = count % 3 == 2 ? Matrix3x2F64.CreateRotation(0.1) : Matrix3x2F64.Identity };
 
                 // A gray text is only something else in a frame with colors at the edges. In EncodedSrgb, the GPU draws into another image first, and never has them.
-                // Where a clip cuts a glyph, the whole glyph is gray on the GPU, and only the cells of the cut without one.
-                var hasColors = parts.HasFlag(RandomSceneParts.TextLooks) && !parts.HasFlag(RandomSceneParts.Clips) && options.BlendSpace == BlendSpace.Linear;
+                var hasColors = parts.HasFlag(RandomSceneParts.TextLooks) && options.BlendSpace == BlendSpace.Linear;
                 options = options with { SubpixelOrder = hasColors ? SubpixelOrder.Rgb : SubpixelOrder.None };
                 var message = $"{name}, seed {seed}";
                 var recorder = new PictureRecorder();
@@ -92,7 +91,9 @@ public sealed class FeaturePairTests
                     continue; // It shows nothing, so it tests nothing
                 }
                 count++;
-                var (differentCount, largest, text) = BitmapRendererTests.Compare(floats, renderer, recorder.Finish(), options, BitmapFormat.RgbaF16Linear);
+                // A path clip makes a whole glyph gray on the GPU and only the cells it cuts on the CPU. CheckParts still tests the colors of each renderer.
+                var comparison = scene.Used.HasFlag(RandomSceneParts.Clips) ? options with { SubpixelOrder = SubpixelOrder.None } : options;
+                var (differentCount, largest, text) = BitmapRendererTests.Compare(floats, renderer, recorder.Finish(), comparison, BitmapFormat.RgbaF16Linear);
                 if (differentCount > 0)
                 {
                     message += $": {differentCount} pixels differ by more than 1, {largest} at most: {text}";

@@ -31,6 +31,28 @@ public sealed class DashLimitTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void SharpDashes_KeepTheLimitOnAPartialRedraw(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 256, 256);
+        var (path, stroke) = CreateDensePath();
+        var recorder = new PictureRecorder();
+        using (recorder.SharpEdges())
+        {
+            recorder.Stroke(path, stroke, Colors.White);
+        }
+        // Only the far edge of the path has enough dashes to turn the whole contour solid.
+        var options = new RenderOptions { Background = Colors.Transparent };
+        var full = painter.Draw(recorder, options);
+        var result = painter.Result;
+        Assert.AreEqual(RenderLimitKinds.Paths, result.ReducedBy);
+        var part = painter.Draw(recorder, options with { Area = new Rect32(0, 0, 16, 16) });
+        const int probe = 8 * 256 + 7;
+        Assert.AreEqual((result, full[probe]), (painter.Result, part[probe]));
+    }
+
+    [TestMethod]
     public void AChangeOfClip_CountsEveryReturnToTheView()
     {
         using var painter = new TestPainter(PainterKind.Gpu, 256, 64);

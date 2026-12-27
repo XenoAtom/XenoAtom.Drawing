@@ -371,6 +371,36 @@ public sealed class VideoImageTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AVideoWithOneColor_NeedsNoMoreLevels(bool hasTextures)
+    {
+        // The place of the color is in the same number as the level, and far from 0 after some gradients.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = new VulkanRenderer(Device);
+        using var frame = CreateGray(s_size, 200);
+        var (video, textures, recorder) = (new VideoImage(s_size, default), new List<ImageTexture>(), new PictureRecorder());
+        renderer.ImageStore.TextureCreated = textures.Add;
+        if (hasTextures)
+        {
+            video.SetPlanes(frame.CreateTextures(Device));
+        }
+        else
+        {
+            video.SetPlanes(frame.Planes);
+        }
+        for (var i = 0; i < 9; i++)
+        {
+            recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(i + 1, 0), [new(0, Colors.Red), new(0.5, Colors.Lime), new(1, Colors.Blue)]));
+        }
+        recorder.DrawImage(video, s_all, new() { TintColor = Color.FromLinear(0, 0.5f, 1) });
+        var pixels = target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+        Assert.IsLessThan(0.001f, Vector4.Distance(new(0, 0.5f, 1, 1), pixels[5 * Width + 5]));
+        Assert.AreEqual(1, textures.Single().WrittenLevels);
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
     public void SmallerLevels_AreAddedToTheFrame()
     {
         // The first recording is submitted last, and reads the texture that gets more levels until then.

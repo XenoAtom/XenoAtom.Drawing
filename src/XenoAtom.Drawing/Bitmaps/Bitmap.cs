@@ -25,6 +25,9 @@ public sealed partial class Bitmap : ImageSource
     private readonly Size32 _size;
     private ImagePyramid? _levels;
 
+    // The copies of GetPart. A new array replaces it, so that many threads can read it.
+    private (Rect32 Area, Bitmap Part)[] _parts = [];
+
     /// <summary>Creates a bitmap with a copy of pixels that follow each other without a gap.</summary>
     /// <param name="size">The width and the height, at least one pixel.</param>
     /// <param name="format">How the pixels are stored.</param>
@@ -144,6 +147,39 @@ public sealed partial class Bitmap : ImageSource
 
     /// <summary>Gets the image with its smaller levels, for renderers without a GPU.</summary>
     internal ImagePyramid Levels => _levels ?? Interlocked.CompareExchange(ref _levels, new(new(_pixels, _size, Format, Alpha), isLive: false), null) ?? _levels;
+
+    /// <summary>The most parts that <see cref="GetPart"/> keeps.</summary>
+    internal const int MaxParts = 64;
+
+    /// <summary>Copies some pixels for a pattern. Other patterns can share recent copies up to the size of the bitmap.</summary>
+    /// <param name="area">The pixels. It is not empty, and in the bitmap.</param>
+    internal Bitmap GetPart(Rect32 area)
+    {
+        Bitmap? copy = null;
+        while (true)
+        {
+            var parts = Volatile.Read(ref _parts);
+            var first = parts.Length == MaxParts ? 1 : 0;
+            var room = _pixels.LongLength;
+            for (var i = 0; i < parts.Length; i++)
+            {
+                ref readonly var part = ref parts[i];
+                if (part.Area == area)
+                {
+                    return part.Part;
+                }
+                if (i >= first)
+                {
+                    room -= part.Part._pixels.Length;
+                }
+            }
+            copy ??= new Bitmap(area.Size, Format, Alpha, _pixels.AsSpan(area.Top * Stride + area.Left * Format.BytesPerPixel), Stride);
+            if (copy._pixels.Length > room || Interlocked.CompareExchange(ref _parts, [.. parts.AsSpan(first), (area, copy)], parts) == parts)
+            {
+                return copy;
+            }
+        }
+    }
 
     /// <summary>Gets the bytes of all rows, the top one first.</summary>
     public ReadOnlySpan<byte> Pixels => _pixels;

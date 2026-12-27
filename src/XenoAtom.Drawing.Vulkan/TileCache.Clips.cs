@@ -45,7 +45,7 @@ internal sealed partial class TileCache
         var isNew = true;
         var index = path.Object is { } key
             ? Find(ref _paths, new(key, fillRule, null, placement, isClip: true), placement, out isNew)
-            : AddEntry(placement.GetRegion(isKept: false));
+            : AddEntry(placement.GetRegion(isKept: false), isTemporary: true);
         if (isNew)
         {
             ref var tiles = ref this[index];
@@ -53,6 +53,27 @@ internal sealed partial class TileCache
             tiles.IsEvenOdd = fillRule == FillRule.EvenOdd;
             tiles.IsClip = true;
         }
+        return index;
+    }
+
+    /// <summary>Gets the tiles of a clip with several paths, which only this frame has.</summary>
+    /// <param name="content">The picture.</param>
+    /// <param name="clip">The clip.</param>
+    /// <param name="placement">Where the picture is.</param>
+    /// <param name="isSharp">Whether it has sharp edges.</param>
+    /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    [SkipLocalsInit]
+    public int GetClipTiles(in PictureContent content, in PictureClip clip, in TilePlacement placement, bool isSharp)
+    {
+        var index = AddEntry(placement.GetRegion(isKept: false), isTemporary: true);
+        ref var tiles = ref this[index];
+        tiles.Job = _batch.Add(content, clip, placement.Matrix, tiles.Region);
+        if (isSharp)
+        {
+            _batch.MakeSharp(tiles.Job);
+        }
+        tiles.IsEvenOdd = clip.FillRule == FillRule.EvenOdd;
+        tiles.IsClip = true;
         return index;
     }
 

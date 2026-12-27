@@ -657,6 +657,119 @@ public sealed class GainMapRenderingTests
         }
     }
 
+    [TestMethod]
+    [DataRow("PatternSource")]
+    [DataRow("TintColor")]
+    [DataRow("Pixelated")]
+    public void PatternSource_TintColor_AndPixelated(string mode)
+    {
+        const int bw = 16, bh = 8;
+        var baseBytes = CreateGradientBytes(bw, bh);
+        // Make left half semi-transparent (alpha = 128) for TintColor coverage.
+        if (mode == "TintColor")
+        {
+            for (var y = 0; y < bh; y++)
+            {
+                for (var x = 0; x < bw / 2; x++)
+                {
+                    baseBytes[(y * bw + x) * 4 + 3] = 128;
+                }
+            }
+        }
+        var baseBmp = new Bitmap(new(bw, bh), BitmapFormat.Rgba8Srgb, mode == "TintColor" ? BitmapAlpha.Straight : BitmapAlpha.Opaque, baseBytes);
+        var mapBytes = new byte[bw * bh];
+        for (var y = 0; y < bh; y++)
+        {
+            for (var x = 0; x < bw; x++)
+            {
+                mapBytes[y * bw + x] = x < bw / 2 ? (byte)0 : (byte)255;
+            }
+        }
+        var mapBmp = new Bitmap(new(bw, bh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+        var meta = new GainMapMetadata
+        {
+            Red = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Green = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Blue = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            BaseHeadroom = 1.0,
+            AlternateHeadroom = 4.0,
+        };
+        var gm = new GainMapImage(baseBmp, mapBmp, meta);
+        var options = new RenderOptions { Background = Drawing.Colors.Black, Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+
+        if (mode == "PatternSource")
+        {
+            // Repeat the right-half tile (x in [8, 16), y in [2, 6)) where map == 255 (4x gain).
+            var rec = new PictureRecorder();
+            rec.FillRect(new(0, 0, 16, 8), new ImagePattern(gm)
+            {
+                Source = new(8, 2, 16, 6),
+                TileX = ImageTile.Repeat,
+                TileY = ImageTile.Repeat,
+                Filter = ImageFilter.Nearest,
+            });
+            var target = new WritableBitmap(new(16, 8), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+            renderer.Render(target, rec, options);
+            var actual = target.ToBitmap();
+            var refPixels = GainMapReference.ApplyImage(gm, 4.0);
+            for (var y = 0; y < 8; y++)
+            {
+                for (var x = 0; x < 16; x++)
+                {
+                    var sx = 8 + ((x - 8) & 7);
+                    var sy = 2 + ((y - 2) & 3);
+                    var r = refPixels[sy * bw + sx];
+                    var exp = OutputColorReference.Convert(r.R, r.G, r.B, 1.0, ColorPrimaries.Srgb, OutputCurve.Linear, ToneCurve.DefaultWhiteLevel, 4.0,
+                        isPremultiplied: false, isOpaque: true, isHardwareSrgb: false, isUnsignedFloat: false);
+                    var act = OutputColorReference.ReadRaw(actual, x, y);
+                    AssertHalfClose(exp.R, act.R, $"PatternSource ({x},{y}) R");
+                    AssertHalfClose(exp.G, act.G, $"PatternSource ({x},{y}) G");
+                    AssertHalfClose(exp.B, act.B, $"PatternSource ({x},{y}) B");
+                }
+            }
+        }
+        else if (mode == "TintColor")
+        {
+            // Only alpha counts: TintColor must skip the gain map and use Base directly.
+            var tint = Color.FromLinear(0.3, 0.6, 0.9, 1.0);
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, bw, bh), new ImageOptions { TintColor = tint, Filter = ImageFilter.Nearest });
+            var target = new WritableBitmap(new(bw, bh), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+            renderer.Render(target, rec, options);
+            var actual = target.ToBitmap();
+            var left = OutputColorReference.ReadRaw(actual, 2, 2);
+            var right = OutputColorReference.ReadRaw(actual, 12, 2);
+            var aHalf = 128.0 / 255.0;
+            AssertHalfClose(0.3 * aHalf, left.R, "TintColor half-alpha R");
+            AssertHalfClose(0.6 * aHalf, left.G, "TintColor half-alpha G");
+            AssertHalfClose(0.9 * aHalf, left.B, "TintColor half-alpha B");
+            AssertHalfClose(0.3, right.R, "TintColor opaque R (must not apply 4x gain)");
+            AssertHalfClose(0.6, right.G, "TintColor opaque G (must not apply 4x gain)");
+            AssertHalfClose(0.9, right.B, "TintColor opaque B (must not apply 4x gain)");
+        }
+        else
+        {
+            // Pixelated upscale 4x of a 2x1 gain-applied pattern keeps crisp step between the two texels.
+            var rec = new PictureRecorder();
+            rec.FillRect(new(0, 0, 16, 8), new ImagePattern(gm)
+            {
+                Source = new(7, 0, 9, 2),
+                Transform = Matrix3x2F64.CreateFromRects(new(7, 0, 9, 2), new(0, 0, 16, 8)),
+                Filter = ImageFilter.Pixelated,
+            });
+            var target = new WritableBitmap(new(16, 8), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+            renderer.Render(target, rec, options);
+            var actual = target.ToBitmap();
+            var refPixels = GainMapReference.ApplyImage(gm, 4.0);
+            var leftExp = refPixels[7]; // map = 0 -> 1x
+            var rightExp = refPixels[8]; // map = 255 -> 4x
+            AssertHalfClose(leftExp.R, OutputColorReference.ReadRaw(actual, 2, 1).R, "Pixelated left texel R");
+            AssertHalfClose(rightExp.R, OutputColorReference.ReadRaw(actual, 12, 1).R, "Pixelated right texel R");
+            Assert.IsGreaterThan(leftExp.R * 2.5, OutputColorReference.ReadRaw(actual, 12, 1).R);
+        }
+    }
+
     private static void AssertHalfClose(double expected, double actual, string message)
     {
         var tol = Math.Max(0.004, Math.Abs(expected) * 0.005);

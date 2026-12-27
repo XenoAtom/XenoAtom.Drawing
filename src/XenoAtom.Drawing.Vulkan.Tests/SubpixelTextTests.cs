@@ -246,6 +246,26 @@ public sealed class SubpixelTextTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void JoinedClip_CutsOneSideOfAGlyph(PainterKind kind)
+    {
+        using var painter = CreatePainter(kind);
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 1000, 1000)).Build());
+        var recorder = new PictureRecorder();
+        using (recorder.Clip([new(new PathBuilder().AddRect(new(0, 0, 42.5, 80))), new(new PathBuilder().AddRect(new(70, 0, 100, 80)))]))
+        {
+            recorder.DrawGlyphs(new GlyphRun(font, 32, [1], [new(20.5, 56)]), Colors.White);
+        }
+        var pixels = Draw(painter, recorder, Exact(SubpixelOrder.Rgb), s_black);
+        var (left, right) = (pixels[Width * 40 + 20], pixels[Width * 40 + 42]);
+        // The CPU keeps the colors at the left edge, in a cell wholly inside the clip. The GPU draws the whole glyph from its outline.
+        Assert.AreEqual(kind == PainterKind.Cpu, Math.Abs(left.X - left.Z) > 0.1f);
+        Assert.AreEqual(0.5f, right.X, 0.01f);
+        Assert.AreEqual(right.X, right.Z);
+    }
+
+    [TestMethod]
     public void Device_WithoutTheFeature_DrawsGrayText()
     {
         using var device = GpuTarget.Device.Adapter.CreateDevice(new GraphicsDeviceOptions { OptionalFeatures = GraphicsFeatures.Default & ~GraphicsFeatures.DualSourceBlend });

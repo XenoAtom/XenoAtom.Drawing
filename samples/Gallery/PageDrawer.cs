@@ -8,7 +8,7 @@ namespace Gallery;
 internal sealed class PageDrawer : IDisposable
 {
     /// <summary>The time of an animation at which its page is drawn, so that it always gives the same picture.</summary>
-    private const double Seconds = 0.6;
+    public const double Seconds = 0.6;
 
     private readonly PictureRecorder _recorder = new();
     private readonly GraphicsManager? _manager;
@@ -37,10 +37,11 @@ internal sealed class PageDrawer : IDisposable
     public static PageDrawer CreateWithGpu(bool isChecked) => new(isChecked);
 
     /// <summary>Draws a page.</summary>
-    /// <param name="page">The page.</param>
+    /// <param name="create">Makes the page for this picture.</param>
     /// <param name="scale">How many pixels a unit has in each direction.</param>
-    public Bitmap Draw(Page page, double scale)
+    public Bitmap Draw(Func<Page> create, double scale)
     {
+        using var page = create();
         _recorder.Clear();
         page.Draw(_recorder, Seconds);
         var (width, height) = ((int)Math.Ceiling(Page.Width * scale), (int)Math.Ceiling(Page.Height * scale));

@@ -140,9 +140,9 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     /// <remarks>
     /// Only choose an order if everything below the text is opaque, and if the pixels of the target are the ones of the screen: not for an image
     /// that is drawn again at another size or place. The renderer cannot see this. Text is still gray if its baseline is not horizontal, if it
-    /// is slanted or larger than 64 pixels, or if it is in a layer. A glyph that a clip cuts in the middle of a pixel is gray too. The renderer
-    /// for Vulkan has more such cases, which its documentation lists. With <see cref="ContinuesTarget"/> this option is ignored
-    /// so that text has the same gray edges whether or not a later draw needs a blend mode.
+    /// is slanted or larger than 64 pixels, or if it is in a layer. Where a path clip cuts a glyph, Vulkan draws the whole glyph in gray. The CPU
+    /// keeps the colors in cells that the clip leaves whole. The documentation of Vulkan lists other cases in which text is gray.
+    /// With <see cref="ContinuesTarget"/> text is always gray so that a later blend mode cannot change its edges.
     /// </remarks>
     public SubpixelOrder SubpixelOrder
     {

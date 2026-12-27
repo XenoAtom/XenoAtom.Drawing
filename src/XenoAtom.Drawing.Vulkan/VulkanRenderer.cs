@@ -521,7 +521,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
     private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw, bool isLastPart)
     {
-        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels) = frameTarget;
+        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
         _layerTargets.BeginFrame(extent);
@@ -667,7 +667,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, plan.EffectiveHeadroom);
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, plan.EffectiveHeadroom, hasSharpEdges);
             }
             catch
             {
@@ -1332,7 +1332,8 @@ public sealed partial class VulkanRenderer : IDisposable
         FrameExtent Extent,
         Framebuffer TargetOfCaller,
         int PlaneTargetId = 0,
-        long MaxLayerPixels = -1);
+        long MaxLayerPixels = -1,
+        bool HasSharpEdges = false);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable

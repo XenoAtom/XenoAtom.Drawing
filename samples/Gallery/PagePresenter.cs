@@ -45,7 +45,6 @@ internal sealed class PagePresenter : IDisposable
     private SurfaceSwapchain? _swapchain;
     private SwapchainFormat? _preferredFormat;
     private OutputColor _output;
-    private WindowColorMode _colorMode;
     private uint _width;
     private uint _height;
     private bool _isDisposed;
@@ -54,7 +53,6 @@ internal sealed class PagePresenter : IDisposable
     {
         _device = device;
         _source = source;
-        _colorMode = colorMode;
         _preferredFormat = SelectFormat(device, source, colorMode);
 
         // With a depth, the GPU skips what an opaque shape hides. With sRGB, transparent colors are mixed in linear light.
@@ -66,15 +64,12 @@ internal sealed class PagePresenter : IDisposable
         _renderer = new PageRenderer(device);
     }
 
-    /// <summary>Gets the active color mode description for the window title.</summary>
-    public string ActiveColorDescription => _swapchain?.ActiveFormat is { } format
-        ? $"{format.ColorSpace} ({format.Format})"
-        : _colorMode.ToString();
+    /// <summary>Gets the format in use, or null until there is a swapchain.</summary>
+    public SwapchainFormat? ActiveFormat => _swapchain?.ActiveFormat;
 
     /// <summary>Changes the requested swapchain color mode, falling back to sRGB if the surface does not support it.</summary>
     public void SetColorMode(WindowColorMode mode)
     {
-        _colorMode = mode;
         _preferredFormat = SelectFormat(_device, _source, mode);
         if (_swapchain is not null)
         {

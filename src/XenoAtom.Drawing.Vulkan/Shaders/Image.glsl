@@ -10,6 +10,7 @@ const uint PaintFilteredLayer = 131; // One that Filter.glsl reads
 const uint FilterLinear = 0;
 const uint FilterNearest = 1;
 const uint FilterCubic = 2;
+const uint FilterPixelated = 3; // Linear, after each pixel was repeated as many times as NextFirst and NextEnd say
 
 // What is outside of an image.
 const uint TileClamp = 0;
@@ -17,6 +18,10 @@ const uint TileRepeat = 1;
 const uint TileMirror = 2;
 const uint TileNone = 3;
 const uint TileMask = 0x0F000F00u;
+
+// Whether all pixels get one color, multiplied by their alpha. The bits of Level above its own are the index of the stop that has it.
+const uint FlagTint = 0x00004000u;
+const uint BitsOfLevel = 5;
 
 // The texture unit rounds a place to 1/256 of a pixel, and the division by the size of the texture before that is not exact.
 const float MaxPlaceError = 1.0 / 64;
@@ -41,7 +46,7 @@ const mat3 DisplayP3ToSrgb = mat3(
 
 struct Image
 {
-    vec4 Matrix;     // From pixels to the ones of the largest level: the two columns
+    vec4 Matrix;     // From pixels to the ones of the largest level: the two columns. With tiles, a place counts from First
     vec2 Offset;     // What the matrix adds
     uint Flags;
     uint Texture;    // The place in the array
@@ -50,8 +55,8 @@ struct Image
     uint NextFirst;  // The same for the next level
     uint NextEnd;
     uint Place;      // Where the largest level begins in the texture
-    uint Size;       // Its size
-    uint Level;      // The larger of the two levels
+    uint Size;       // Its size. With tiles, the one of a tile in it
+    uint Level;      // The larger of the two levels, and the place of a tint
     float NextShare; // The share of the next one
 };
 
@@ -99,7 +104,7 @@ bool IsWindow(Image image)
 
 ImageLevel GetImageLevel(Image image, bool isNext)
 {
-    int number = int(image.Level) + (isNext ? 1 : 0);
+    int number = int(HasRarePaints ? image.Level & ((1u << BitsOfLevel) - 1) : image.Level) + (isNext ? 1 : 0);
     if (IsWindow(image))
     {
         ivec2 way = ivec2(image.Place, image.Size) >> (isNext ? 1 : 0); // The numbers are even, and can be negative
@@ -114,8 +119,8 @@ int Wrap(int index, int size)
     return index >= 0 ? index % size : size - 1 - (-1 - index) % size;
 }
 
-// The pixel of the image that is shown at a place in a row or a column, or -1 for none.
-int GetTiledPixel(int index, int first, int end, int size, uint tile)
+// The pixel of a tile that is shown at a place in a row or a column, or -1 for none. Both count from its first pixel.
+int GetTiledPixel(int index, int size, uint tile)
 {
     if (tile == TileRepeat)
     {
@@ -126,7 +131,7 @@ int GetTiledPixel(int index, int first, int end, int size, uint tile)
         int wrapped = Wrap(index, size * 2);
         return min(wrapped, size * 2 - 1 - wrapped);
     }
-    return tile == TileNone && (index < 0 || index >= size) ? -1 : clamp(index, first, end - 1);
+    return tile == TileNone && (index < 0 || index >= size) ? -1 : clamp(index, 0, size - 1);
 }
 
 // Whether something else than its last pixels is outside of an image.
@@ -159,16 +164,15 @@ vec4 ReadPixel(Image image, ImageLevel level, ivec2 pixel)
     {
         return ReadTexel(image, level, clamp(pixel, level.First, level.End - 1));
     }
-    pixel = ivec2(
-        GetTiledPixel(pixel.x, level.First.x, level.End.x, level.Size.x, (image.Flags >> 8) & 0xFu),
-        GetTiledPixel(pixel.y, level.First.y, level.End.y, level.Size.y, (image.Flags >> 24) & 0xFu));
-    return min(pixel.x, pixel.y) < 0 ? vec4(0) : ReadTexel(image, level, pixel);
+    ivec2 size = level.End - level.First;
+    pixel = ivec2(GetTiledPixel(pixel.x, size.x, (image.Flags >> 8) & 0xFu), GetTiledPixel(pixel.y, size.y, (image.Flags >> 24) & 0xFu));
+    return min(pixel.x, pixel.y) < 0 ? vec4(0) : ReadTexel(image, level, level.First + pixel);
 }
 
 vec4 ReadLinear(Image image, bool isNext, vec2 place)
 {
     ImageLevel level = GetImageLevel(image, isNext);
-    place *= IsWindow(image) ? vec2(isNext ? 0.5 : 1) : vec2(level.Size) / vec2(UnpackPair(image.Size));
+    place *= IsWindow(image) ? vec2(isNext ? 0.5 : 1) : vec2(HasTiles(image) ? level.End - level.First : level.Size) / vec2(UnpackPair(image.Size));
 
     // The texture unit rounds a place to 1/256 of a pixel, or to larger steps on some devices. In these steps, the sum and the division below are exact
     // in a shared texture, where the size is a power of two. So the unit rounds in the same way wherever the image is in its texture. The way without
@@ -236,17 +240,27 @@ vec4 ReadFiltered(Image image, vec2 pixel)
     {
         return ReadCubic(image, place);
     }
+    if (HasRarePaints && filterKind == FilterPixelated)
+    {
+        // Only half a pixel of the enlarged image at each edge of a pixel is mixed.
+        vec2 first = floor(place), multiple = vec2(image.NextFirst, image.NextEnd), way = (place - first) * multiple;
+        place = first + 0.5 + min(way - 0.5, vec2(0)) + max(way - multiple + 0.5, vec2(0));
+    }
     vec4 color = ReadLinear(image, false, place);
     return image.NextShare > 0 ? mix(color, ReadLinear(image, true, place), image.NextShare) : color;
 }
 
-// The color of a pixel of the target in linear light, multiplied by its alpha.
-vec4 ReadImage(Image image, vec2 pixel)
+// What the target gets for a pixel, multiplied by its alpha.
+vec4 GetColorOfImage(Image image, vec2 pixel)
 {
     vec4 color = ReadFiltered(image, pixel);
+    if (HasRarePaints && (image.Flags & FlagTint) != 0)
+    {
+        return Stops[image.Level >> BitsOfLevel].Color * color.a;
+    }
     if (HasRarePaints && (image.Flags & FlagDisplayP3) != 0)
     {
         color.rgb = DisplayP3ToSrgb * color.rgb;
     }
-    return color;
+    return ToTarget(color, image.Flags);
 }
