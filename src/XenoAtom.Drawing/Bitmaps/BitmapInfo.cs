@@ -71,6 +71,28 @@ public sealed class BitmapInfo
         init;
     }
 
+    /// <summary>Gets whether the file declares an embedded ISO/IEC 21496-1 or Ultra HDR gain map.</summary>
+    /// <value>Detected from the primary image header without decoding pixels. Load with <see cref="GainMapImage"/> to decode the gain map.</value>
+    public bool HasGainMap { get; init; }
+
+    /// <summary>
+    /// Gets the peak luminance of the content in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if the file does
+    /// not declare one.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or not greater than 0.</exception>
+    public double? PeakLuminance
+    {
+        get;
+        init
+        {
+            if (value is { } peak && !(peak > 0 && double.IsFinite(peak)))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The peak luminance must be a finite number greater than 0.");
+            }
+            field = value;
+        }
+    }
+
     /// <summary>Gets the pixel of a mouse cursor that points at something.</summary>
     /// <value>It is <c>null</c> if the file has no cursor. It can be outside of the image.</value>
     public Point32? HotSpot { get; init; }
@@ -135,6 +157,8 @@ public sealed class BitmapInfo
         Profile = Profile,
         Density = Density,
         NaturalSize = NaturalSize,
+        HasGainMap = HasGainMap,
+        PeakLuminance = PeakLuminance,
         HotSpot = hotSpot,
     };
 

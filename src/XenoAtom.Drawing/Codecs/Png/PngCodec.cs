@@ -41,6 +41,7 @@ internal sealed class PngCodec : IBitmapCodec
         // The frames of an animation can leave pixels of the image empty.
         HasAlpha = header.HasAlpha || header.PlayCount is not null,
         Profile = header.Profile,
+        PeakLuminance = header.PeakLuminance,
         IsGray = header.ColorType is PngColorType.Gray or PngColorType.GrayAlpha,
     };
 

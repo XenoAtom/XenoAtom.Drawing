@@ -68,18 +68,20 @@ public sealed partial class Bitmap : ImageSource
         }
     }
 
-    private Bitmap(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha)
+    private Bitmap(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, double? peakLuminance = null)
     {
         Debug.Assert(pixels.LongLength == BitmapMemory.GetLength(size, format, alpha));
         _pixels = pixels;
         _size = size;
         Format = format;
         Alpha = alpha;
+        PeakLuminance = peakLuminance;
         Stride = size.Width * format.BytesPerPixel;
     }
 
     /// <summary>Creates a bitmap that takes an array without a copy. Nobody may change it afterwards.</summary>
-    internal static Bitmap FromArray(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha) => new(pixels, size, format, alpha);
+    internal static Bitmap FromArray(byte[] pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, double? peakLuminance = null)
+        => new(pixels, size, format, alpha, peakLuminance);
 
     /// <summary>Creates a bitmap and lets a method write its pixels, without a copy.</summary>
     /// <typeparam name="TState">The type of what the method needs.</typeparam>
@@ -122,6 +124,12 @@ public sealed partial class Bitmap : ImageSource
 
     /// <summary>Gets what the alpha of the pixels means.</summary>
     public BitmapAlpha Alpha { get; }
+
+    /// <summary>
+    /// Gets the content peak luminance in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if unknown or if the
+    /// format clips highlights to SDR (formats other than <see cref="BitmapFormat.RgbaF16Linear"/>).
+    /// </summary>
+    public double? PeakLuminance { get; }
 
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
@@ -178,10 +186,11 @@ public sealed partial class Bitmap : ImageSource
     public Bitmap ConvertTo(BitmapFormat format, BitmapAlpha alpha)
     {
         var length = BitmapMemory.GetLength(_size, format, alpha);
+        var peakLuminance = format == BitmapFormat.RgbaF16Linear ? PeakLuminance : null;
         if (format == Format && (alpha == Alpha || Alpha == BitmapAlpha.Opaque))
         {
             // Every pixel of an opaque bitmap has the full alpha, which means the same for all kinds.
-            return alpha == Alpha ? this : new(_pixels, _size, format, alpha);
+            return alpha == Alpha ? this : new(_pixels, _size, format, alpha, peakLuminance);
         }
 
         var pixels = GC.AllocateUninitializedArray<byte>(length);
@@ -199,7 +208,7 @@ public sealed partial class Bitmap : ImageSource
                 ColorKernels.Write(part, format, alpha, pixels.AsSpan(i * newSize, part.Length * newSize));
             }
         }
-        return new(pixels, _size, format, alpha);
+        return new(pixels, _size, format, alpha, peakLuminance);
     }
 
     // The conversions that need no linear light.

@@ -2,6 +2,7 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using XenoAtom.Drawing.Helpers;
+using XenoAtom.Drawing.Tests.Bitmaps;
 
 namespace XenoAtom.Drawing.Tests.Codecs;
 
@@ -57,6 +58,64 @@ public sealed class DamagedFileTests
     [TestMethod]
     public void AnimatedPng_WithRandomChanges()
         => CheckFrames(CreateFiles(150, static (random, _) => ApngTests.CreateAnimation(random, new(random.Next(1, 40), random.Next(1, 40)), random.Next(1, 7)).File), 20, FixChecksums);
+
+    [TestMethod]
+    public void GainMapJpeg_WithRandomChanges()
+    {
+        var bases = ReadFiles("Jpeg", "*.jpg")[..4];
+        var grayMap = GainMapTests.EncodeGrayGradientJpeg(32, 32);
+        var rgbMap = GainMapTests.EncodeSolidJpeg(32, 32, 200, 140, 60);
+        var iso1 = GainMapTests.BuildIsoMetadataPayload(false, true, (0, 1), (2, 1), [(0, 1, 2, 1, 1, 1, 1, 64, 1, 64)]);
+        var iso3 = GainMapTests.BuildIsoMetadataPayload(true, false, (2, 1), (1, 1),
+            [(-1, 2, 3, 1, 1, 1, 1, 64, 1, 64), (0, 1, 2, 1, 1, 1, 1, 64, 1, 64), (0, 1, 1, 1, 1, 1, 0, 1, 0, 1)]);
+        (string Name, byte[] File)[] files =
+        [
+            ("iso-1ch-mpf", GainMapTests.BuildGainMapJpeg(bases[0].File, grayMap, primaryIsoVersion: true, secondaryIsoPayload: iso1, useMpf: true)),
+            ("iso-3ch-mpf", GainMapTests.BuildGainMapJpeg(bases[1].File, rgbMap, primaryIsoVersion: true, secondaryIsoPayload: iso3, useMpf: true)),
+            ("xmp-gcontainer", GainMapTests.BuildGainMapJpeg(bases[2].File, grayMap, primaryIsoVersion: false, secondaryXmp: GainMapTests.MinimalXmp, useMpf: false, useGContainer: true)),
+            ("iso-and-xmp", GainMapTests.BuildGainMapJpeg(bases[3].File, grayMap, primaryIsoVersion: true, secondaryIsoPayload: iso1, secondaryXmp: GainMapTests.MinimalXmp, useMpf: true, useGContainer: true)),
+        ];
+
+        // Primary JPEG decoding (whole + in parts) and GainMapImage decoding must never hang or throw anything except BitmapDecodeException.
+        Check(files, 300, static data => data);
+
+        var random = new Random(s_seed + 19);
+        var (decodedCount, refusedCount) = (0, 0);
+        foreach (var (name, file) in files)
+        {
+            for (var i = 0; i < 200; i++)
+            {
+                var data = Change(random, file);
+                var time = Stopwatch.GetTimestamp();
+                try
+                {
+                    _ = GainMapImage.Decode(data, s_options);
+                    decodedCount++;
+                }
+                catch (BitmapDecodeException)
+                {
+                    refusedCount++;
+                }
+                catch (Exception e)
+                {
+                    Assert.Fail($"{name}, change {i}: {e}\n{Convert.ToBase64String(data)}");
+                }
+                Assert.IsLessThan(5.0, Stopwatch.GetElapsedTime(time).TotalSeconds, $"{name}, change {i}");
+            }
+        }
+        Assert.IsGreaterThan(50, decodedCount);
+        Assert.IsGreaterThan(100, refusedCount);
+    }
+
+    [TestMethod]
+    public void HdrPng_WithRandomChanges()
+    {
+        var plain = ReadFiles("PngSuite", "*.png")[..20];
+        var clli = GainMapTests.CreateClliChunk(1500.0, 400.0);
+        var mdcv = GainMapTests.CreateMdcvChunk(4000.0, 0.005);
+        var files = plain.Select(item => (item.Name, PngTests.InsertChunk(PngTests.InsertChunk(item.File, "mDCV"u8, mdcv), "cLLI"u8, clli))).ToArray();
+        Check(files, 80, FixChecksums);
+    }
 
     private static (string Name, byte[] File)[] ReadFiles(string folder, string pattern)
         => [.. Directory.GetFiles(TestFiles.GetPath(folder), pattern).Order(StringComparer.Ordinal).Select(path => (Path.GetFileName(path), File.ReadAllBytes(path)))];
