@@ -52,7 +52,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // The images whose pixels can change, by their Id: of this comparison, and of the one before.
     private UnsafeDictionary<long, LiveImage> _images = new();
     private UnsafeDictionary<long, LiveImage> _lastImages = new();
-    private readonly LiveImageFinder _finder = new();
+
+    // One for each search that is open: an image that is found can be a picture, with steps of filters that need another one.
+    private UnsafeList<LiveImageFinder> _finders = new();
+    private int _finderCount;
 
     // Whether there is a picture or a layer with such images in it that was not compared.
     private bool _hasUnreadImages;
@@ -88,7 +91,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             var isKnown = TryCompare(before, after, matrix, visible, 0) && TryAddBackdrops(after, matrix, visible, 0);
             if (!isKnown || _hasUnreadImages)
             {
-                _finder.Find(after, this);
+                FindImages(after);
             }
             EndImages();
             return isKnown ? _area : PixelArea.Everything;
@@ -111,7 +114,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         Begin(null);
         try
         {
-            _finder.Find(content, this);
+            FindImages(content);
             EndImages();
         }
         catch
@@ -122,6 +125,29 @@ internal sealed class PictureComparer : ILiveImageVisitor
     }
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => _hasChangedImage |= !GetChanges(image, needsAllPixels).IsEmpty;
+
+    private void FindImages(in PictureContent content)
+    {
+        var visitsLeft = int.MaxValue;
+        TryFindImages(content, ref visitsLeft);
+    }
+
+    private bool TryFindImages(in PictureContent content, ref int visitsLeft)
+    {
+        if (_finderCount == _finders.Count)
+        {
+            _finders.Add(new());
+        }
+        var finder = _finders[_finderCount++];
+        try
+        {
+            return finder.TryFind(content, this, ref visitsLeft);
+        }
+        finally
+        {
+            _finderCount--;
+        }
+    }
 
     private void Begin(FrameSlots? slots)
     {
@@ -385,15 +411,20 @@ internal sealed class PictureComparer : ILiveImageVisitor
         {
             return false;
         }
+        var before = _hasChangedImage; // Of a search that has found the picture with this step
         _hasChangedImage = false;
         foreach (var picture in graph.Pictures)
         {
-            if (picture.HasLiveImages)
+            // The same picture can be in many filters. Without an answer, all of the layer changes, and the images are read at the end.
+            if (picture.HasLiveImages && !TryFindImages(picture.Content, ref _visitsLeft))
             {
-                _finder.Find(picture.Content, this);
+                _hasChangedImage = _hasUnreadImages = true;
+                break;
             }
         }
-        return _hasChangedImage;
+        var result = _hasChangedImage;
+        _hasChangedImage = before;
+        return result;
     }
 
     // Adds the changes that can be seen farther away, in pixels that can be at another place.

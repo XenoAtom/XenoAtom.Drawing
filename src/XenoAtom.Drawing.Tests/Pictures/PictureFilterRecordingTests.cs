@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using XenoAtom.Drawing.Testing;
 
 namespace XenoAtom.Drawing.Tests.Pictures;
@@ -124,9 +125,97 @@ public sealed class PictureFilterRecordingTests
         }
     }
 
+    /// <summary>An image can be a picture with such a step too. Its images are searched while the ones of the outer step are.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AChangedImageInAStepOfAPictureImage_ChangesBoth(bool isBelow)
+    {
+        var bitmaps = new WritableBitmap[4];
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < bitmaps.Length; i++)
+        {
+            bitmaps[i] = new(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        }
+        RecordStep(recorder, RecordImage(bitmaps[0]), isBelow);
+        recorder.DrawImage(bitmaps[1], s_rect);
+        var image = new PictureImage(recorder.Finish(), new(0, 0, 200, 100), new(200, 100));
+
+        // What waits before the image, and what comes after it
+        recorder.Draw(RecordImage(bitmaps[2]));
+        using (recorder.Layer(0.5f))
+        {
+            recorder.DrawImage(bitmaps[3], s_rect);
+        }
+        recorder.DrawImage(image, new(0, 0, 200, 100));
+        RecordStep(recorder, recorder.Finish(), isBelow);
+        var picture = recorder.Finish();
+        var history = new RedrawHistory();
+        Update();
+        Assert.IsTrue(Update().IsEmpty);
+        for (var i = 0; i < bitmaps.Length; i++)
+        {
+            using (bitmaps[i].LockWrite(new(1, 1, 2, 2)))
+            {
+            }
+            var area = Update();
+            Assert.IsTrue(Contains(area, new Rect32(10, 20, 30, 40)), $"{i}: {area}");
+            Assert.IsTrue(Update().IsEmpty, $"{i}");
+        }
+
+        Picture RecordImage(WritableBitmap bitmap)
+        {
+            var inner = new PictureRecorder();
+            inner.DrawImage(bitmap, s_rect);
+            return inner.Finish();
+        }
+
+        PixelArea Update()
+        {
+            history.Update(picture, default);
+            var changes = history.GetArea(s_size, 1);
+            history.EndFrame();
+            return changes;
+        }
+    }
+
+    /// <summary>Many steps can draw the same picture, in a layer that other pictures draw very often. Then a change is not searched for ever.</summary>
+    [TestMethod]
+    public void ManyStepsWithTheSamePicture_AreCompared()
+    {
+        var bitmap = new WritableBitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 4096; i++)
+        {
+            recorder.DrawImage(bitmap, s_rect);
+        }
+        var step = recorder.Finish();
+        RecordStep(recorder, new MergeFilter([.. Enumerable.Range(0, 128).Select(_ => new PictureFilter(step))]), isBelow: false);
+        var picture = recorder.Finish();
+        for (var i = 0; i < 16; i++)
+        {
+            recorder.Draw(picture);
+            recorder.Draw(picture);
+            picture = recorder.Finish();
+        }
+        var (history, watch) = (new RedrawHistory(), Stopwatch.StartNew());
+        for (var i = 0; i < 3; i++)
+        {
+            using (bitmap.LockWrite(new(1, 1, 2, 2)))
+            {
+            }
+            history.Update(picture, default);
+            Assert.IsTrue(Contains(history.GetArea(s_size, 1), new Rect32(10, 20, 30, 40)));
+            history.EndFrame();
+        }
+        Assert.IsLessThan(10, watch.Elapsed.TotalSeconds);
+    }
+
     private static bool Contains(PixelArea area, Rect32 rect) => Enumerable.Range(0, area.Count).Any(i => area[i].Contains(rect));
 
     // Without a content, only the step shows something.
-    private static void RecordStep(PictureRecorder recorder, Picture picture, bool isBelow)
-        => recorder.Layer(isBelow ? new LayerOptions { BackdropFilter = new PictureFilter(picture), BackdropArea = s_rect } : new LayerOptions { Filter = new PictureFilter(picture) }).Dispose();
+    private static void RecordStep(PictureRecorder recorder, Picture picture, bool isBelow) => RecordStep(recorder, new PictureFilter(picture), isBelow);
+
+    private static void RecordStep(PictureRecorder recorder, LayerFilter filter, bool isBelow)
+        => recorder.Layer(isBelow ? new LayerOptions { BackdropFilter = filter, BackdropArea = s_rect } : new LayerOptions { Filter = filter }).Dispose();
 }

@@ -79,7 +79,7 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 
 `FilterChange` has a constructor for each kind of step with numbers, and one for the `Region` of any step. Not in it: kinds, inputs, `Space`, `Edges`, tables, curves and kernels. The last change of a number counts, and a step that is in both graphs changes in both.
 
-**Pipelines:** `Task VulkanRenderer.PrepareAsync(Picture picture)`, called on the thread that renders, creates what the first frame with a picture needs: for its layers, filters, blend modes and backdrops. The target is the one of the last frame. An overload takes the `OutputDescription` and the `RenderOptions` of a first frame. `Dispose` waits for it. A failure of the device is in the task, and does not stop a later frame.
+**Pipelines:** `Task VulkanRenderer.PrepareAsync(Picture picture)`, called on the thread that renders, creates what the first frame with a picture needs: for its layers, filters, blend modes, backdrops and videos. The target is the one of the last frame. An overload takes the `OutputDescription` and the `RenderOptions` of a first frame. `Dispose` waits for it. A failure of the device is in the task, and does not stop a later frame.
 
 ## Decisions
 
@@ -116,7 +116,8 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 - [x] `IsOpenToBackdrops`.
   - The five scenes have no such layer. They need between 0.011 % less and 0.003 % more instructions, and no picture of the Gallery changes.
 - [x] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
-  - The five scenes, which have no filter, need between 0.005 % less and 0.002 % more instructions, and no picture of the Gallery changes.
+  - The five scenes, which have no filter, need between 0.005 % less and 0.005 % more instructions, and no picture of the Gallery changes.
+  - A region does not end what a backdrop in a picture of the filter reads. All pictures of such a filter then have the same pixels, also what is beside the region.
   - The noise is the one of browsers. They keep the long directions of its table, which the current text of the specification leaves out.
   - On an Apple M4 Pro, 16 layers of 3072 × 2048 pixels with a table of 32 × 32 took 2.06 s, and 5.9 s without a GPU. With 8 × 8 they took 157 ms and 525 ms. So a pass with more than 64 factors counts its reads for `LayerPixels`: its pixels, times the factors divided by 64. With a GPU, a frame then has three such layers, by these numbers about 0.4 s. Without one it has 15, by these numbers about 5.5 s, and 250 with a table of 8 × 8, about 8 s.
 - [x] All of it without a GPU, with threads and `Vector128`.

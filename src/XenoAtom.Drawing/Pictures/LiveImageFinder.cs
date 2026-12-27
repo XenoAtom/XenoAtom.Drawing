@@ -22,17 +22,29 @@ internal sealed class LiveImageFinder
     /// <summary>Gives all images to a visitor. The same one can come several times.</summary>
     public void Find(in PictureContent content, ILiveImageVisitor visitor)
     {
+        var visitsLeft = int.MaxValue; // Each picture is visited once, and all of them have fewer commands
+        TryFind(content, visitor, ref visitsLeft);
+    }
+
+    /// <summary>Does the same, unless this takes too long.</summary>
+    /// <param name="content">What to search.</param>
+    /// <param name="visitor">What gets the images.</param>
+    /// <param name="visitsLeft">How many commands it can still look at.</param>
+    /// <returns><c>false</c> if the visitor did not get all of them.</returns>
+    public bool TryFind(in PictureContent content, ILiveImageVisitor visitor, ref int visitsLeft)
+    {
         if (!content.HasLiveImages)
         {
-            return;
+            return true;
         }
         try
         {
-            Visit(content, visitor);
-            while (_nextPictures.Count > 0)
+            var isComplete = TryVisit(content, visitor, ref visitsLeft);
+            while (isComplete && _nextPictures.Count > 0)
             {
-                Visit(_nextPictures.RemoveLast().Content, visitor);
+                isComplete = TryVisit(_nextPictures.RemoveLast().Content, visitor, ref visitsLeft);
             }
+            return isComplete;
         }
         finally
         {
@@ -43,17 +55,23 @@ internal sealed class LiveImageFinder
     }
 
     // A recorder can have any number of layers in each other, so the layers and the pictures wait in lists, and not on the stack.
-    private void Visit(in PictureContent content, ILiveImageVisitor visitor)
+    private bool TryVisit(in PictureContent content, ILiveImageVisitor visitor, ref int visitsLeft)
     {
-        Visit(content, content.Commands, visitor);
-        while (_nextLayers.Count > 0)
+        var isComplete = TryVisit(content, content.Commands, visitor, ref visitsLeft);
+        while (isComplete && _nextLayers.Count > 0)
         {
-            Visit(content, content.GetContent(content.Layers!.Layers[_nextLayers.RemoveLast()]).Commands, visitor);
+            isComplete = TryVisit(content, content.GetContent(content.Layers!.Layers[_nextLayers.RemoveLast()]).Commands, visitor, ref visitsLeft);
         }
+        return isComplete;
     }
 
-    private void Visit(in PictureContent content, ReadOnlySpan<PictureCommand> commands, ILiveImageVisitor visitor)
+    private bool TryVisit(in PictureContent content, ReadOnlySpan<PictureCommand> commands, ILiveImageVisitor visitor, ref int visitsLeft)
     {
+        if (commands.Length > visitsLeft)
+        {
+            return false;
+        }
+        visitsLeft -= commands.Length;
         foreach (ref readonly var command in commands)
         {
             if (content.GetGraphWithPictures(command) is { } graph)
@@ -76,6 +94,7 @@ internal sealed class LiveImageFinder
                 visitor.Visit(image, needsAllPixels: command.Kind != PictureCommandKind.Image);
             }
         }
+        return true;
     }
 
     // A picture can draw another one very often, so each is visited once.

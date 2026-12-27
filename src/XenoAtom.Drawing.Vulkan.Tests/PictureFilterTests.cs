@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
 
@@ -126,6 +127,179 @@ public sealed class PictureFilterTests
         }
     }
 
+    /// <summary>
+    /// The second backdrop shows in the region what the first one shows beside it, which is from still farther away. All that must be there, also in a part of a
+    /// frame, and if it is an image that is drawn before the frame.
+    /// </summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatARegionCuts_IsThereForBackdrops(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var (all, region, recorder) = (new RectF64(0, 0, Width, Height), new RectF64(72, 0, 96, 32), new PictureRecorder());
+        recorder.FillRect(all, Colors.Blue);
+        var image = new PictureImage(recorder.Finish(), all, s_size);
+        var move = new OffsetFilter(new(32, 0));
+        foreach (var hasImage in (bool[])[false, true])
+        {
+            recorder.FillRect(all, Colors.Red);
+            if (hasImage)
+            {
+                recorder.DrawImage(image, new(0, 0, 16, Height));
+            }
+            else
+            {
+                recorder.FillRect(new(0, 0, 16, Height), Colors.Blue);
+            }
+            recorder.Layer(new LayerOptions { BackdropFilter = move, BackdropArea = new RectF64(0, 0, 48, Height) }).Dispose();
+            recorder.Layer(new LayerOptions { BackdropFilter = move, BackdropArea = new RectF64(40, 0, 96, Height) }).Dispose();
+            var picture = recorder.Finish();
+            foreach (var place in Enum.GetValues<Place>())
+            {
+                using (recorder.Layer(place switch
+                {
+                    Place.Content => new LayerOptions { Filter = new CropFilter(region) },
+                    Place.Filter => new LayerOptions { Filter = new PictureFilter(picture) { Region = region } },
+                    _ => new LayerOptions { BackdropFilter = new PictureFilter(picture) { Region = region }, BackdropArea = all },
+                }))
+                {
+                    if (place == Place.Content)
+                    {
+                        recorder.Draw(picture);
+                    }
+                }
+                var options = new RenderOptions { Background = Colors.SeaGreen };
+                var expected = painter.Draw(recorder, options);
+                Assert.IsLessThan(0.002f, Vector4.Distance(new(0, 0, 1, 1), expected[16 * Width + 76]), $"{hasImage}, {place}: {expected[16 * Width + 76]}");
+                Check(expected, painter.DrawOver(recorder, options with { Area = new Rect32(76, 16, 77, 17) }), $"{hasImage}, {place}");
+                recorder.Clear();
+            }
+        }
+    }
+
+    private enum Place
+    {
+        Content,
+        Filter,
+        Backdrop,
+    }
+
+    /// <summary>What the picture has can be beside all pixels that are needed of it. Then it is as transparent as a fill without a color.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void APictureWithNothingInARegion_IsTransparent(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 10, Height), Colors.Red);
+        recorder.FillRect(new(100, 0, 110, Height), Colors.Red);
+        var picture = recorder.Finish();
+        var region = new RectF64(40, 20, 60, 70);
+        var (empty, full) = (new PictureFilter(picture) { Region = region }, new PictureFilter(picture) { Region = new(0, 0, 50, 80) });
+        var none = new FloodFilter(Colors.Red.WithAlpha(0)) { Region = region };
+        Func<LayerFilter, LayerFilter>[] filters =
+        [
+            static input => input,
+            static input => new BlurFilter(3) { Input = input },
+            static input => new OffsetFilter(new(9.5, -5)) { Input = input },
+            static input => new ColorMatrixFilter(new ColorMatrix([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0.5, 0, 0, 0, 1, 0.5])) { Input = input },
+            static input => new MorphologyFilter(new(3, 3)) { IsDilation = true, Input = input },
+            static input => new TileFilter { Input = input },
+            static input => new MergeFilter(LayerFilter.Source, input),
+            static input => new MergeFilter(new FloodFilter(Colors.Gold) { Region = s_region }, input),
+            static input => new BlendFilter(BlendMode.Multiply, LayerFilter.Source) { Input = input },
+            static input => new DisplacementFilter(input, 20) { Input = LayerFilter.Source },
+            input => new MergeFilter(input, new BlurFilter(2) { Input = full }),
+        ];
+        foreach (var filter in filters)
+        {
+            foreach (var isBackdrop in (bool[])[false, true])
+            {
+                foreach (var mode in (BlendMode[])[BlendMode.SourceOver, BlendMode.DestinationIn])
+                {
+                    foreach (var area in (Rect32[])[default, new(30, 10, 70, 50)])
+                    {
+                        var message = $"{filter(empty)}, {isBackdrop}, {mode}, {area}";
+                        var (expected, result) = (Draw(filter(none), isBackdrop, mode, area), painter.Result);
+                        Check(expected, Draw(filter(empty), isBackdrop, mode, area), message);
+                        Assert.AreEqual(result, painter.Result, message);
+                    }
+                }
+            }
+        }
+
+        Vector4[] Draw(LayerFilter filter, bool isBackdrop, BlendMode mode, Rect32 area)
+        {
+            recorder.Clear();
+            recorder.FillRect(new(0, 0, Width, 40), Colors.SkyBlue);
+            using (recorder.Layer(isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = s_region } : new LayerOptions { Filter = filter, BlendMode = mode }))
+            {
+                recorder.FillEllipse(new(45, 25, 80, 60), Colors.Orange);
+            }
+            var options = new RenderOptions { Background = Colors.SeaGreen };
+            return area.IsEmpty ? painter.Draw(recorder, options) : painter.DrawOver(recorder, options with { Area = new(area) });
+        }
+    }
+
+    /// <summary>A font can end a frame while the picture of a step is drawn. The next frame must not show what was there by then.</summary>
+    [TestMethod]
+    public void AfterAnException_TheNextFrameHasItsOwnPictures()
+    {
+        var (renderer, recorder, bitmap) = (new BitmapRenderer(), new PictureRecorder(), new WritableBitmap(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear));
+        recorder.FillRect(new(60, 10, 90, 50), Colors.Blue);
+        var picture = Record(recorder.Finish());
+        var options = new RenderOptions { Background = Colors.White };
+        renderer.Render(bitmap, picture, options);
+        var expected = GetPixels();
+        var count = 0;
+        for (var calls = 0; ; calls++, count++)
+        {
+            Assert.IsLessThan(100, count);
+            recorder.FillRect(new(0, 0, Width, Height), Colors.Red);
+            var source = new ThrowingSource();
+            recorder.DrawGlyphs(new GlyphRun(source, 20, [1], [new PointF64(10, 50)]), Colors.Black);
+            var wrong = Record(recorder.Finish());
+            source.CallsLeft = calls; // Only the renderer gets the exception
+            try
+            {
+                renderer.Render(bitmap, wrong, options);
+                break;
+            }
+            catch (NotSupportedException)
+            {
+            }
+            renderer.Render(bitmap, picture, options);
+            Check(expected, GetPixels(), $"After {calls} calls");
+        }
+        Assert.IsGreaterThan(0, count);
+
+        // The first picture is complete when the second one ends the frame.
+        Picture Record(Picture last)
+        {
+            var other = new PictureRecorder();
+            other.FillRect(new(20, 20, 40, 70), Colors.Green);
+            var filter = new MergeFilter(new BlurFilter(2) { Input = new PictureFilter(other.Finish()) }, new BlurFilter(3) { Input = new PictureFilter(last) });
+            other.Layer(new LayerOptions { Filter = filter }).Dispose();
+            return other.Finish();
+        }
+
+        Vector4[] GetPixels()
+        {
+            using var read = bitmap.LockRead();
+            var pixels = new Vector4[Width * Height];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                var color = MemoryMarshal.Cast<byte, Half>(read.GetRow(i / Width)).Slice(i % Width * 4, 4);
+                pixels[i] = new((float)color[0], (float)color[1], (float)color[2], (float)color[3]);
+            }
+            return pixels;
+        }
+    }
+
     /// <summary>A part of a frame must not depend on what is beside it, also if the picture has a backdrop that reads that.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
@@ -185,6 +359,28 @@ public sealed class PictureFilterTests
         Assert.IsLessThan(20, watch.Elapsed.TotalSeconds);
     }
 
+    /// <summary>With too many commands, all of the layer is missing. Nothing comes after it that could find out that there are none left.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AMissingPicture_IsInTheResult(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(10, 10, 11, 11), Colors.Red);
+        var picture = recorder.Finish();
+        for (var i = 0; i < 22; i++)
+        {
+            recorder.Draw(picture);
+            recorder.Draw(picture);
+            picture = recorder.Finish();
+        }
+        var pixels = painter.Draw(recorder => recorder.Layer(new LayerOptions { Filter = new PictureFilter(picture) }).Dispose());
+        var isDrawn = kind != PainterKind.Cpu; // The limit with a GPU is higher
+        Assert.AreEqual(isDrawn, pixels[(10 * Width) + 10] == new Vector4(1, 0, 0, 1));
+        Assert.AreEqual(isDrawn ? RenderLimitKinds.None : RenderLimitKinds.Shapes, painter.Result.OmittedBy);
+    }
+
     /// <summary>The pages and the lists for its picture are the ones of the last frame.</summary>
     [TestMethod]
     public void SteadyFrames_AllocateNothing()
@@ -218,6 +414,23 @@ public sealed class PictureFilterTests
                 bitmapRenderer.Render(bitmap, recorder, default);
             }
         }
+    }
+
+    private sealed class ThrowingSource : GlyphSource
+    {
+        public int CallsLeft { get; set; } = int.MaxValue;
+
+        public override GlyphKind GetKind(uint glyph) => Count(GlyphKind.Outline);
+
+        public override RectF64 GetBounds(uint glyph) => Count(new RectF64(0, -1, 1, 0));
+
+        public override bool TryGetOutline(uint glyph, PathBuilder builder)
+        {
+            builder.MoveTo(new(0, 0)).LineTo(new(1, 0)).LineTo(new(1, -1)).Close();
+            return Count(true);
+        }
+
+        private T Count<T>(T value) => CallsLeft-- > 0 ? value : throw new NotSupportedException();
     }
 
     private static Picture CreateScene(int seed)

@@ -152,10 +152,10 @@ public sealed class FilterPlanTests
         // Nothing was drawn, although there was room for it.
         var plan = new FilterPlan();
         Assert.IsTrue(TryBuild(plan, both, s_content, s_view, Matrix3x2F64.Identity, s_limits));
-        Assert.IsTrue(plan.TryLeaveOutContent(both.Graph, both.Graph.Numbers, s_limits.MaxLength));
+        Assert.IsTrue(plan.TryLeaveOutContent(both.Graph, both.Graph.Numbers));
         Assert.AreEqual((false, new Rect32(110, 110, 150, 140)), (plan.ReadsContent, plan.LastStep.Pixels));
         Assert.IsTrue(TryBuild(plan, new BlurFilter(4), s_content, s_view, Matrix3x2F64.Identity, s_limits));
-        Assert.IsFalse(plan.TryLeaveOutContent(new BlurFilter(4).Graph, new BlurFilter(4).Graph.Numbers, s_limits.MaxLength));
+        Assert.IsFalse(plan.TryLeaveOutContent(new BlurFilter(4).Graph, new BlurFilter(4).Graph.Numbers));
 
         // The same for what lies below a layer.
         Rect32 area = new(100, 100, 300, 200), target = new(0, 0, 600, 400);
@@ -799,6 +799,32 @@ public sealed class FilterPlanTests
         }
     }
 
+    /// <summary>Because of the backdrop in one of them, both pictures have all pixels that one of them needs, whatever a region cuts. These decide how large a pixel is.</summary>
+    [TestMethod]
+    public void PicturesFarFromEachOther_FitIntoATexture()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 8256, 16), Colors.Red);
+        recorder.DrawBackdrop(new RectF64(0, 0, 8, 8), new Backdrop { Blur = 2 });
+        var far = new PictureFilter(recorder.Finish()) { Region = new(8192, 0, 8256, 16) };
+        recorder.FillRect(new(0, 0, 8, 16), Colors.Blue);
+        var filter = new MergeFilter(new PictureFilter(recorder.Finish()), new OffsetFilter(new(-8192, 0)) { Input = far });
+        var plan = new FilterPlan();
+        Rect32 view = new(0, 0, 64, 16);
+        Assert.IsTrue(TryBuild(plan, filter, view, view, Matrix3x2F64.Identity, new(view.Size, FilterPlan.MinMaxPixels, 4096)));
+        Assert.IsGreaterThan(0, plan.Halvings);
+        var count = 0;
+        foreach (ref readonly var pass in plan.Passes)
+        {
+            if (pass.Step.Kind == FilterStepKind.Picture)
+            {
+                Assert.AreEqual(Rect32.Intersect(pass.Needed, pass.Area), pass.Step.Pixels);
+                count++;
+            }
+        }
+        Assert.AreEqual(2, count);
+    }
+
     /// <summary>If nothing was drawn in the content, only what a step makes itself is left.</summary>
     [TestMethod]
     public void WithoutAContent_OnlyAFillIsLeft()
@@ -807,13 +833,13 @@ public sealed class FilterPlanTests
         var blur = new BlurFilter(4);
         Assert.IsTrue(TryBuild(plan, blur, s_content, s_view, Matrix3x2F64.Identity, s_limits));
         Assert.IsTrue(plan.ReadsContent);
-        Assert.IsFalse(plan.TryLeaveOutContent(blur.Graph, blur.Graph.Numbers, s_limits.MaxLength));
+        Assert.IsFalse(plan.TryLeaveOutContent(blur.Graph, blur.Graph.Numbers));
 
         var shadow = new DropShadowFilter(new(300, 0), 0, Colors.Black) { Input = new ColorMatrixFilter(s_fill) };
         Assert.IsTrue(TryBuildBackdrop(plan, shadow, new(100, 50, 300, 200), s_view, s_view, Matrix3x2F64.Identity, s_limits));
         var (kinds, pixels) = (GetKinds(plan), plan.LastStep.Pixels);
         Assert.IsTrue(plan.ReadsContent);
-        Assert.IsTrue(plan.TryLeaveOutContent(shadow.Graph, shadow.Graph.Numbers, s_limits.MaxLength));
+        Assert.IsTrue(plan.TryLeaveOutContent(shadow.Graph, shadow.Graph.Numbers));
         Assert.IsFalse(plan.ReadsContent);
         Assert.AreEqual((kinds, pixels), (GetKinds(plan), plan.LastStep.Pixels));
     }

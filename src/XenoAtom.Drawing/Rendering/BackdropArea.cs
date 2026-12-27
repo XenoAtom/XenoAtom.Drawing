@@ -65,6 +65,7 @@ internal static class BackdropArea
         {
             return false;
         }
+        var everything = new SizeF64(view.Width, view.Height);
         foreach (ref readonly var command in content.Commands)
         {
             if (--visits < 0)
@@ -92,25 +93,25 @@ internal static class BackdropArea
                     if (content.TryGetBackdropOfLayer(layer, out var backdrop))
                     {
                         AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)),
-                            HasBlurredBackdropInFilter(content, backdrop) ? outer.Size : content.GetReachBelow(layer, backdrop, transform), GetReadable(content, backdrop, transform), ref area, ref hasMore);
+                            HasBlurredBackdropInFilter(content, backdrop) ? everything : content.GetReachBelow(layer, backdrop, transform), GetReadable(content, backdrop, transform), ref area, ref hasMore);
                     }
-                    if (HasBlurredBackdropInFilter(content, command))
-                    {
-                        AddBackdrop(outer, outer.Size, outer, ref area, ref hasMore);
-                    }
-                    var pixels = Inflate(outer, blur);
 
                     // A region cuts the finished layer, but not what a backdrop in it can read. In an open layer, that is also what is below.
                     var filter = layer.Style.Filter;
-                    var readable = layer.Style.IsOpen ? surface : filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? Inflate(inner, blur) : pixels;
-                    if (!TryAdd(content.GetContent(layer), transform, pixels, readable, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+                    var whole = filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? inner : outer;
+                    if (HasBlurredBackdropInFilter(content, command))
+                    {
+                        AddBackdrop(outer, everything, whole, ref area, ref hasMore);
+                    }
+                    var pixels = Inflate(whole, blur);
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, layer.Style.IsOpen ? surface : pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;
                     }
                     break;
                 default:
                     var changed = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
-                    SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? changed.Size : content.GetReachOfBackdrop(command, transform);
+                    SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? everything : content.GetReachOfBackdrop(command, transform);
                     AddBackdrop(changed, reachBelow, GetReadable(content, command, transform), ref area, ref hasMore);
                     break;
             }

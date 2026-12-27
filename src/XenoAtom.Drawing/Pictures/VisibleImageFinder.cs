@@ -76,9 +76,16 @@ internal static class VisibleImageFinder
         in PictureContent content, in PictureCommand command, FilterGraph graph, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
     {
         var (transform, seen) = (content.GetTransform(command.Transform) * matrix, content.GetVisible(command, matrix, visible));
-        seen = command.Kind == PictureCommandKind.Layer
-            ? GetVisibleInLayer(content, content.GetLayer(command), transform, seen)
-            : Inflate(RectF64.Intersect(seen, content.GetBoundsInPixels(command, matrix)), content.GetReachOfBackdrop(command, transform));
+        if (command.Kind == PictureCommandKind.Layer)
+        {
+            seen = GetVisibleInLayer(content, content.GetLayer(command), transform, seen);
+        }
+        else
+        {
+            // A backdrop in one of the pictures can read all that is in the area of this one.
+            var area = content.GetBoundsInPixels(command, matrix);
+            seen = Inflate(FilterPlan.NeedsAll(graph, PictureEffects.None) ? area : RectF64.Intersect(seen, area), content.GetReachOfBackdrop(command, transform));
+        }
         foreach (var picture in graph.Pictures)
         {
             if (!TryFind(picture.Content, transform, seen, visitor, findsAll, depth + 1, ref visitsLeft))
@@ -89,11 +96,12 @@ internal static class VisibleImageFinder
         return true;
     }
 
-    // The filter of a layer brings the colors of what is beside the visible pixels into them.
+    // The filter of a layer brings the colors of what is beside the visible pixels into them. A region in it does not end what a backdrop reads.
     private static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
     {
-        var pixels = RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1));
-        return Inflate(pixels, content.GetReach(layer, transform));
+        var style = layer.Style;
+        var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), style.Effects);
+        return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), content.GetReach(layer, transform));
     }
 
     private static RectF64 Inflate(RectF64 pixels, SizeF64 reach)

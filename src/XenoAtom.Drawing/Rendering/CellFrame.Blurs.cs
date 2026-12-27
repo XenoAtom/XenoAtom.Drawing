@@ -169,7 +169,7 @@ internal sealed partial class CellFrame
             // A step can still make a color itself.
             _shared.Surfaces.Return(surface);
             surface = null;
-            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out var numbers), numbers, _options.Blurs.MaxLength))
+            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out var numbers), numbers))
             {
                 return true;
             }
@@ -207,6 +207,10 @@ internal sealed partial class CellFrame
             options.MaxBlurredPixels = _blurredPixelsLeft;
             DrawContent(GetPicture(graph, _plan.Passes[i]), options, null, default);
             (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            if (_commandsLeft <= 0)
+            {
+                AddLimit(RenderLimitKinds.Shapes); // Nothing that is only counted says it
+            }
             if (_commandsLeft <= 0 || _inner.Result.OmittedBy != RenderLimitKinds.None)
             {
                 return false;
@@ -356,6 +360,7 @@ internal sealed partial class CellFrame
         }
         Blurs.Clear();
         _allPixelsOfPictures.Clear();
+        _picturesOfPlan.Clear(); // Only an exception left something in it
         ClearBackdrops();
         LacksMemory = false;
     }

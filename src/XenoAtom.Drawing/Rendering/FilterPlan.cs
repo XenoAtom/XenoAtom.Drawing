@@ -278,6 +278,11 @@ internal sealed class FilterPlan
     // The area of a backdrop, in pixels of the filter.
     private Rect32 _area;
 
+    // What can be drawn in the content, and whether a backdrop in it needs a pixel around that. How long the pictures can be.
+    private RectF64 _content;
+    private bool _hasMargin;
+    private int _maxLength;
+
     // Moves the layer to pixels of the filter.
     private Matrix3x2F64 _matrix;
 
@@ -394,7 +399,8 @@ internal sealed class FilterPlan
         {
             SetNeededOfContents(seen, reach);
         }
-        return TrySetPixels(graph, numbers, content, hasMargin, limits.MaxLength);
+        (_content, _hasMargin, _maxLength) = (content, hasMargin, limits.MaxLength);
+        return TrySetPixels(graph, numbers);
     }
 
     // The view of the content is less than with the reach that is known before the plan. That one has to be right for each number of halvings, and for a content
@@ -421,8 +427,13 @@ internal sealed class FilterPlan
         }
     }
 
-    // Whether the regions of a graph must not count for its content, or for the pictures that its steps draw, because there is a backdrop in one of them.
-    private static bool NeedsAll(FilterGraph graph, PictureEffects effects) => graph.HasRegions && ((effects | graph.EffectsOfPictures) & PictureEffects.HasBackdrop) != 0;
+    /// <summary>
+    /// Gets whether the regions of a graph do not count for its content and for the pictures that its steps draw, because there is a backdrop in one of them that can
+    /// read what is beside a region.
+    /// </summary>
+    /// <param name="graph">The steps.</param>
+    /// <param name="effects">What is in the content.</param>
+    public static bool NeedsAll(FilterGraph graph, PictureEffects effects) => graph.HasRegions && ((effects | graph.EffectsOfPictures) & PictureEffects.HasBackdrop) != 0;
 
     /// <summary>
     /// Finds the passes for what lies below a layer. The first one is not drawn: it is a part of the target. The ones that only halve it for the whole filter come
@@ -476,18 +487,32 @@ internal sealed class FilterPlan
 
         // An area beyond the target has nothing of it. Then the place says which pixel is there for a filter that still has a color.
         var source = Rect32.Intersect(area, drawn);
-        return TrySetPixels(graph, numbers, source.IsEmpty ? new(drawn.Left, drawn.Top, drawn.Left, drawn.Top) : source, hasMargin: false, limits.MaxLength);
+        (_content, _hasMargin, _maxLength) = (source.IsEmpty ? new(drawn.Left, drawn.Top, drawn.Left, drawn.Top) : source, false, limits.MaxLength);
+        return TrySetPixels(graph, numbers);
     }
 
     /// <summary>Changes the passes for a content in which nothing was drawn, or for a backdrop with nothing below it. Then only what steps make themselves is left.</summary>
     /// <param name="graph">The steps.</param>
     /// <param name="numbers">Their numbers.</param>
-    /// <param name="maxLength">How long the pictures can be.</param>
     /// <returns>Whether something can be seen.</returns>
-    public bool TryLeaveOutContent(FilterGraph graph, ReadOnlySpan<double> numbers, int maxLength)
+    public bool TryLeaveOutContent(FilterGraph graph, ReadOnlySpan<double> numbers)
+    {
+        (_content, _hasMargin) = (default, false);
+        return TryChangePixels(graph, numbers);
+    }
+
+    /// <summary>Says that nothing was drawn in the picture of a step. After the last one, <see cref="TryChangePixels"/> changes the passes that read them.</summary>
+    /// <param name="pass">The index of its pass.</param>
+    public void LeaveOutPicture(int pass) => _passes.UnsafeGetRefAt(pass).Area = default;
+
+    /// <summary>Finds the pixels of all passes again. The ones that were drawn with something in them keep theirs.</summary>
+    /// <param name="graph">The steps.</param>
+    /// <param name="numbers">Their numbers.</param>
+    /// <returns>Whether something can be seen.</returns>
+    public bool TryChangePixels(FilterGraph graph, ReadOnlySpan<double> numbers)
     {
         _program.Clear();
-        return TrySetPixels(graph, numbers, default, hasMargin: false, maxLength);
+        return TrySetPixels(graph, numbers);
     }
 
     /// <summary>Gets the pixels that the steps for what lies below a layer can see, also the ones beyond the target.</summary>
@@ -647,7 +672,7 @@ internal sealed class FilterPlan
             ref var result = ref nodes[i];
             var inputs = graph.GetInputs(node);
             var isTarget = node.Kind == FilterNodeKind.Source && isArea;
-            result = new() { Bounds = node.Kind == FilterNodeKind.Source ? content : default, StepsFromTarget = isTarget ? 0 : -1, After = new(double.NegativeInfinity) };
+            result = new() { Bounds = node.Kind == FilterNodeKind.Source ? content : default, Whole = content, StepsFromTarget = isTarget ? 0 : -1, After = new(double.NegativeInfinity) };
             foreach (var input in inputs)
             {
                 ref readonly var before = ref nodes[input];
@@ -722,6 +747,7 @@ internal sealed class FilterPlan
                     break;
                 case FilterNodeKind.Picture:
                     result.Bounds = Scale(RectF64.Intersect(((PictureFilter)node.Step).Picture.GetBoundsInPixels(matrix), s_farthest), halvings);
+                    result.Whole = result.Bounds;
                     break;
                 case FilterNodeKind.Flood when FilterGraph.GetNumbers(node, numbers)[3] >= Paint.MinAlpha:
                 case FilterNodeKind.Noise:
@@ -807,9 +833,9 @@ internal sealed class FilterPlan
             // A backdrop in one of these pictures can see beyond the regions, so each of them has all pixels that one of them needs.
             if (IsContent(graph.Nodes[i].Kind, isArea) && (nodes[i].After.Left != double.NegativeInfinity || !nodes[i].Far.IsEmpty))
             {
-                var needed = all.HasFarContent ? RectF64.Intersect(all.ContentPixels, nodes[i].Bounds).Size : new(view.Width + all.ContentMargin.Size.Width, view.Height + all.ContentMargin.Size.Height);
+                var needed = all.HasFarContent ? RectF64.Intersect(all.ContentPixels, nodes[i].Whole).Size : new(view.Width + all.ContentMargin.Size.Width, view.Height + all.ContentMargin.Size.Height);
                 all.ContentView = MaxSize(all.ContentView, needed);
-                AddPicture(ref all.Size, nodes[i].Bounds.Size, needed);
+                AddPicture(ref all.Size, nodes[i].Whole.Size, needed);
             }
         }
         return all;
@@ -1616,9 +1642,10 @@ internal sealed class FilterPlan
     }
 
     // From the content on: outside of what a pass can give a color, nothing needs to be drawn.
-    private bool TrySetPixels(FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 content, bool hasMargin, int maxLength)
+    private bool TrySetPixels(FilterGraph graph, ReadOnlySpan<double> numbers)
     {
         var passes = Passes;
+        var content = _content;
         for (var i = 0; i < passes.Length; i++)
         {
             ref var pass = ref passes[i];
@@ -1631,10 +1658,10 @@ internal sealed class FilterPlan
                     break;
                 case FilterStepKind.Content:
                     var visible = RectF64.Intersect(content, pixels);
-                    pixels = visible.IsEmpty ? default : hasMargin ? Rect32.Intersect(visible.RoundOut().Inflate(1), pixels) : visible.RoundOut();
+                    pixels = visible.IsEmpty ? default : _hasMargin ? Rect32.Intersect(visible.RoundOut().Inflate(1), pixels) : visible.RoundOut();
                     break;
                 case FilterStepKind.Picture:
-                    break; // All that others need of it
+                    break; // All that others need of it, or nothing if it is left out
                 case FilterStepKind.Points:
                     var colored = GetPixelsWithColor(pass, pass.Operation, GetPixelsOfProgram(pass, pixels));
                     pixels = pass.Tile == ImageTile.None || colored.IsEmpty ? colored : pixels;
@@ -1647,7 +1674,7 @@ internal sealed class FilterPlan
             // Nobody reads what is beyond the needed pixels, so they have no border, for which a target as large as a texture can be has no room. With one, the
             // last pixels beside such a target are missing. Around what is below a layer, there is no border either.
             pass.Step.RepeatsEdge = pixels == pass.Needed || IsBelow(i);
-            var length = maxLength - (pass.Step.RepeatsEdge ? 0 : 2 * BlurPlan.Border);
+            var length = _maxLength - (pass.Step.RepeatsEdge ? 0 : 2 * BlurPlan.Border);
             pass.Step.Pixels = pixels.IsEmpty ? default : Rect32.Intersect(pixels, Rect32.FromSize(pixels.Left, pixels.Top, length, length));
             if (pass.Step.Kind == FilterStepKind.Points && !pass.Step.Pixels.IsEmpty)
             {
@@ -2014,6 +2041,9 @@ internal sealed class FilterPlan
         public long Width;
         public long Height;
         public RectF64 Bounds;
+
+        /// <summary>For the content and for a picture that a step draws, its bounds without the region of the step.</summary>
+        public RectF64 Whole;
         public RectF64 Area;
         public bool HasArea;
 

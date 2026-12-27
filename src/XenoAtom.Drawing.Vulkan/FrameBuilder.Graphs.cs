@@ -122,7 +122,7 @@ internal sealed partial class FrameBuilder
                 _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
             }
             var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
-            if ((!needsCopy || TryCopyBelow(plan.Passes[0].Step, below, plan.Passes.Length, use.Group, out _passes.UnsafeGetRefAt(firstPass))) && TryDrawPasses(plan, graph, firstPass, use.Group))
+            if ((!needsCopy || TryCopyBelow(plan.Passes[0].Step, below, plan.Passes.Length, use.Group, out _passes.UnsafeGetRefAt(firstPass))) && TryDrawPasses(plan, graph, numbers, firstPass, use.Group, out _))
             {
                 ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
                 var step = plan.LastStep;
@@ -144,7 +144,7 @@ internal sealed partial class FrameBuilder
             return true;
         }
         var isFinished = TryFinishBelow(plan.Passes[0].Step.Pixels, below, readsBetween: true, out var isEmpty, out needsCopy);
-        return isEmpty ? plan.TryLeaveOutContent(graph, numbers, _maxLength) : isFinished;
+        return isEmpty ? plan.TryLeaveOutContent(graph, numbers) : isFinished;
     }
 
     // Draws the passes, if there is a place for all of them, and shows the last one.
@@ -166,9 +166,9 @@ internal sealed partial class FrameBuilder
             AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, plan.ContentMatrix, plan.ContentView);
             var hasContent = Layers.HasDraws(Draws.Count);
             _passes[firstPass].Result = Layers.EndResult(Draws.Count);
-            isEmpty = !hasContent && !plan.TryLeaveOutContent(graph, numbers, _maxLength); // A step can still make a color itself
+            isEmpty = !hasContent && !plan.TryLeaveOutContent(graph, numbers); // A step can still make a color itself
         }
-        if (!isEmpty && TryDrawPasses(plan, graph, firstPass, use.Group) && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level)))
+        if (!isEmpty && TryDrawPasses(plan, graph, numbers, firstPass, use.Group, out isEmpty) && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level)))
         {
             ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
             ReadPass(result);
@@ -177,9 +177,12 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // Draws the pictures that steps have, each one into a page of its own. What is in them has paints too, so they come before all other passes.
-    private bool TryDrawPictures(FilterPlan plan, FilterGraph graph, int firstPass)
+    // Draws the pictures that steps have, each one into a page of its own. What is in them has paints too, so they come before all other passes. The ones that
+    // have nothing in their pixels are left out: nobody can read a page without draws.
+    private bool TryDrawPictures(FilterPlan plan, FilterGraph graph, ReadOnlySpan<double> numbers, int firstPass, out bool isEmpty)
     {
+        isEmpty = false;
+        var hasAll = true;
         for (var i = 1; i < plan.Passes.Length; i++)
         {
             ref readonly var pass = ref plan.Passes[i];
@@ -193,17 +196,25 @@ internal sealed partial class FrameBuilder
             }
             var (place, picture) = (_passes[firstPass + i].Place, ((PictureFilter)graph.Nodes[pass.Node].Step).Picture);
             AddContent(picture.Content, seamlessBounds: null, isSeamless: false, isWhole: true, plan.Matrix * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height), place.Way, plan.ContentView, place.Clip);
+            if (!Layers.HasDraws(Draws.Count))
+            {
+                plan.LeaveOutPicture(i);
+                hasAll = false;
+            }
             _passes[firstPass + i].Result = Layers.EndResult(Draws.Count);
         }
-        return true;
+        isEmpty = !hasAll && !plan.TryChangePixels(graph, numbers);
+        return !isEmpty;
     }
 
-    // Draws all passes after the first one, which is there already.
-    private bool TryDrawPasses(FilterPlan plan, FilterGraph graph, int firstPass, int group)
+    // Draws all passes after the first one, which is there already. Returns false if there is no place for one, or if nothing can be seen.
+    private bool TryDrawPasses(FilterPlan plan, FilterGraph graph, ReadOnlySpan<double> numbers, int firstPass, int group, out bool isEmpty)
     {
+        isEmpty = false;
+
         // Each one has a paint for each of its two pictures.
         var count = plan.Passes.Length;
-        if (!graph.Pictures.IsEmpty && !TryDrawPictures(plan, graph, firstPass))
+        if (!graph.Pictures.IsEmpty && !TryDrawPictures(plan, graph, numbers, firstPass, out isEmpty))
         {
             return false;
         }
