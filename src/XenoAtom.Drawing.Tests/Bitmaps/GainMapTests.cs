@@ -1322,20 +1322,22 @@ public sealed class GainMapTests
     }
 
     [TestMethod]
-    public void GainMapKernels_ExtremeNegativeMinWithPositiveMax_PreservesMaxGain()
+    [DataRow(-1_000_000_000.0)]
+    [DataRow(-1e300)]
+    public void GainMapKernels_ExtremeNegativeMinWithPositiveMax_PreservesMaxGain(double minGain)
     {
         var baseBmp = new Bitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
         var mapBmp = new Bitmap(new(2, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 4).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(-1_000_000_000, 2, 1, 0, 0),
-            Green = new(-1_000_000_000, 2, 1, 0, 0),
-            Blue = new(-1_000_000_000, 2, 1, 0, 0),
+            Red = new(minGain, 2, 1, 0, 0),
+            Green = new(minGain, 2, 1, 0, 0),
+            Blue = new(minGain, 2, 1, 0, 0),
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
         var dst = new byte[2 * 2 * 8];
-        var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size);
+        var mapping = GainMapMapping.ForWholeLevel(baseBmp.Size, mapBmp.Size, 0, baseBmp.Size, gm.MapLevelOffset);
         GainMapKernels.ApplyLevel(baseBmp.Levels.GetLevel(0), gm.RawGainMapLevels.GetLevel(0), mapping, gm.Metadata, baseBmp.Format, 1.0, dst);
         var outBmp = new Bitmap(new(2, 2), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, dst);
         var px = OutputColorReference.ReadRaw(outBmp, 0, 0);

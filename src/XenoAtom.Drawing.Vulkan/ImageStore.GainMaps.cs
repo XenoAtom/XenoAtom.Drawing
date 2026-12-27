@@ -67,7 +67,7 @@ internal sealed partial class ImageStore
                 for (var level = 0; level < page.Levels; level++)
                 {
                     var baseLevelSize = GetMipSize(baseSize, level);
-                    var mapping = GainMapMapping.ForWholeLevel(baseSize, mapSize, level, baseLevelSize);
+                    var mapping = GainMapMapping.ForWholeLevel(baseSize, mapSize, level, baseLevelSize, gainMap.MapLevelOffset);
                     var mapBounds = mapping.GetMapBounds(baseLevelSize);
                     if (!TryEnsureLevelMap(sources, level, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
                     {
@@ -166,7 +166,7 @@ internal sealed partial class ImageStore
                     for (var i = 0; i < target.Levels; i++)
                     {
                         var mipSize = GetMipSize(target.Size, i);
-                        var mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, i, target.Size, mipSize);
+                        var mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, i, target.Size, mipSize, gainMap.MapLevelOffset);
                         var mapBounds = mapping.GetMapBounds(mipSize);
                         if (!TryEnsureLevelMap(sources, i, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
                         {
@@ -178,7 +178,7 @@ internal sealed partial class ImageStore
                 }
                 else if (window.IsCrop)
                 {
-                    var mapping = GainMapMapping.ForWindow(baseSize, mapSize, window.Level, new(window.Area.Left, window.Area.Top));
+                    var mapping = GainMapMapping.ForWindow(baseSize, mapSize, window.Level, new(window.Area.Left, window.Area.Top), gainMap.MapLevelOffset);
                     var mapBounds = mapping.GetMapBounds(target.Size);
                     var sourceClip = GetStrictMapCrop(window.Area, baseSize, mapSize);
                     if (!TryEnsureLevelMap(sources, 0, gainMap.GainMap, mapping.MapLevel, mapBounds, sourceClip, out var rawMap))
@@ -240,7 +240,7 @@ internal sealed partial class ImageStore
         {
             var imgLevel = window.Level + i;
             var windowBaseSize = ImageReducer.GetPixels(window.Area, imgLevel).Size;
-            var windowMapping = GainMapMapping.ForWindow(baseSize, mapSize, imgLevel, new(window.Area.Left, window.Area.Top));
+            var windowMapping = GainMapMapping.ForWindow(baseSize, mapSize, imgLevel, new(window.Area.Left, window.Area.Top), gainMap.MapLevelOffset);
             var windowMapBounds = windowMapping.GetMapBounds(windowBaseSize);
             if (!TryEnsureLevelMap(sources, i, gainMap.GainMap, windowMapping.MapLevel, windowMapBounds, default, out var rawMap))
             {
@@ -248,7 +248,7 @@ internal sealed partial class ImageStore
             }
 
             var stripBaseSize = ImageReducer.GetPixels(strip, imgLevel).Size;
-            var stripMapping = GainMapMapping.ForWindow(baseSize, mapSize, imgLevel, new(strip.Left, strip.Top));
+            var stripMapping = GainMapMapping.ForWindow(baseSize, mapSize, imgLevel, new(strip.Left, strip.Top), gainMap.MapLevelOffset);
             var localOrigin = new Point32((strip.Left - window.Area.Left) >> imgLevel, (strip.Top - window.Area.Top) >> imgLevel);
             var job = CreateLevelJob(template, stripMapping, localOrigin, localOrigin, stripBaseSize, new(windowMapBounds.Left, windowMapBounds.Top));
             batch.Dispatch(job, i, baseTex, i, rawMap, stripBaseSize);

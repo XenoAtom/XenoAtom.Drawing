@@ -1055,6 +1055,10 @@ internal sealed partial class ImageCache : IPictureImagePixels
     private void Remove(int index)
     {
         ref var image = ref this[index];
+        if (image.Source is null)
+        {
+            return;
+        }
         if (image.Page is not null)
         {
             image.Page.LiveArea -= image.Area;
