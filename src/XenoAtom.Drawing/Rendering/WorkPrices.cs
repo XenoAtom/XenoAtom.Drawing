@@ -79,7 +79,7 @@ internal static class WorkPrices
     public const double PlanePixel = 64;
 
     /// <summary>A pixel in which a plane can be seen. Its page can have fewer of them.</summary>
-    public const double ShownPlanePixel = 16;
+    public const double ShownPlanePixel = 32;
 
     /// <summary>A piece of a plane that the others of its space have cut. To find it takes longer than to draw it.</summary>
     public const double PlanePiece = 32768;
