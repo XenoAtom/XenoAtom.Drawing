@@ -186,7 +186,11 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     public abstract record Paint;
 
     /// <summary>One paint over the other.</summary>
-    public sealed record Layers(params Paint[] Paints) : Paint;
+    public sealed record Layers(params Paint[] Paints) : Paint
+    {
+        /// <inheritdoc/>
+        public override string ToString() => $"{nameof(Layers)} {{ {string.Join<Paint>(", ", Paints)} }}";
+    }
 
     /// <summary>One color.</summary>
     public sealed record Solid(int Color, float Alpha) : Paint;

@@ -1,0 +1,174 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Numerics;
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics;
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>The exact colors between two stops of a gradient, in every space and with everything that a gradient can have.</summary>
+/// <remarks>It uses the functions of <see cref="Color"/>, so it is slow. <see cref="GradientPieces"/> has faster ones for the common spaces.</remarks>
+internal readonly struct GradientWay
+{
+    /// <summary>The most places that <see cref="GetBends"/> finds: six hues on a circle, and one other.</summary>
+    public const int MaxBends = 8;
+
+    private readonly ColorSpace _space;
+    private readonly bool _isEncoded;
+    private readonly bool _isMultiplied;
+    private readonly double _exponent;
+
+    // The part of the way that the places of a gradient have
+    private readonly double _firstShare;
+    private readonly double _shareLength;
+
+    // The numbers that are mixed, and the alpha. A hue is never multiplied by it.
+    private readonly Vector256<double> _from;
+    private readonly Vector256<double> _to;
+
+    /// <summary>Creates the way from one stop to the next one.</summary>
+    /// <param name="gradient">The gradient.</param>
+    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    /// <param name="from">The first color. <see cref="ColorComponents.Match"/> has prepared both.</param>
+    /// <param name="to">The second one.</param>
+    /// <param name="start">The place of the first color.</param>
+    /// <param name="end">The place of the second one.</param>
+    /// <param name="middle">Where the way is half done, or null.</param>
+    /// <param name="maxPlace">The largest place. What is beyond it, and before the negative one, is cut off.</param>
+    public GradientWay(Gradient gradient, bool isEncoded, in ColorComponents from, in ColorComponents to, double start, double end, double? middle, double maxPlace)
+    {
+        (_space, _isEncoded) = (gradient.Interpolation, isEncoded);
+        var (first, last) = (from.Values, to.Values);
+        (first.Alpha, last.Alpha) = (Math.Clamp(first.Alpha, 0, 1), Math.Clamp(last.Alpha, 0, 1));
+        var isAlphaSeparate = gradient.IsAlphaSeparate && first.Alpha != last.Alpha;
+        _isMultiplied = !isAlphaSeparate && first.Alpha != last.Alpha;
+        (_from, _to) = (Multiply(first, _space, _isMultiplied), Multiply(last, _space, _isMultiplied));
+
+        (_exponent, _firstShare, _shareLength) = (1, 0, 1);
+        if (start < end)
+        {
+            if (start < -maxPlace || end > maxPlace)
+            {
+                _firstShare = GetShare(Math.Clamp(start, -maxPlace, maxPlace));
+                _shareLength = GetShare(Math.Clamp(end, -maxPlace, maxPlace)) - _firstShare;
+            }
+            if (middle is { } offset)
+            {
+                var half = GetShare(offset);
+                _exponent = half <= 0 ? 0 : half >= 1 ? double.PositiveInfinity : Math.Log(0.5) / Math.Log(half);
+            }
+        }
+        IsLine = !isAlphaSeparate && _exponent == 1 && _shareLength == 1;
+
+        // Their distance can be infinite, so all numbers are halves.
+        double GetShare(double offset) => (offset * 0.5 - start * 0.5) / (end * 0.5 - start * 0.5);
+
+        static Vector256<double> Multiply((double First, double Second, double Third, double Alpha) values, ColorSpace space, bool isMultiplied)
+        {
+            var (factor, hueIndex) = (isMultiplied ? values.Alpha : 1, ColorSpaces.GetHueIndex(space));
+            return Vector256.Create(values.First * (hueIndex == 0 ? 1 : factor), values.Second * factor, values.Third * (hueIndex == 2 ? 1 : factor), values.Alpha);
+        }
+    }
+
+    /// <summary>Gets whether the numbers multiplied by their alpha grow evenly from the first place to the last one, if none of them is a hue.</summary>
+    public bool IsLine { get; }
+
+    /// <summary>Gets whether both colors are the same, also in all numbers that are mixed.</summary>
+    public bool IsOneColor => _from == _to;
+
+    /// <summary>Gets whether the second color begins at once.</summary>
+    public bool IsChangedAtStart => _exponent == 0;
+
+    /// <summary>Gets whether the second color only begins at its place.</summary>
+    public bool IsChangedAtEnd => double.IsPositiveInfinity(_exponent);
+
+    /// <summary>Gets whether the alpha changes, and not evenly.</summary>
+    public bool HasCurvedAlpha => _exponent != 1 && _from[3] != _to[3];
+
+    /// <summary>Gets the color of a stop, for the target, and multiplied by its alpha.</summary>
+    /// <param name="share">0 for the first stop, or 1 for the second one.</param>
+    public Vector4 GetColorOfStop(int share) => GetColor((double)share);
+
+    /// <summary>Gets the colors at shares of the way between the places, for the target, and multiplied by their alpha.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public void GetColors(Vector128<float> shares, out Vector128<float> red, out Vector128<float> green, out Vector128<float> blue, out Vector128<float> alpha)
+    {
+        Vector4 first = GetColor(shares[0]), second = GetColor(shares[1]), third = GetColor(shares[2]), fourth = GetColor(shares[3]);
+        red = Vector128.Create(first.X, second.X, third.X, fourth.X);
+        green = Vector128.Create(first.Y, second.Y, third.Y, fourth.Y);
+        blue = Vector128.Create(first.Z, second.Z, third.Z, fourth.Z);
+        alpha = Vector128.Create(first.W, second.W, third.W, fourth.W);
+    }
+
+    /// <summary>
+    /// Gets the shares of the way between the places at which a color of <see cref="ColorSpace.Hsl"/> or <see cref="ColorSpace.Hwb"/> bends at once, in their
+    /// order: where red, green or blue starts or ends to change, which is at each sixth of the circle, and at the lightness 0.5, or where white and black are
+    /// together 1.
+    /// </summary>
+    /// <param name="bends">Gets them, with <see cref="MaxBends"/> elements.</param>
+    /// <returns>Their number.</returns>
+    public int GetBends(Span<float> bends)
+    {
+        if (_space is not (ColorSpace.Hsl or ColorSpace.Hwb))
+        {
+            return 0;
+        }
+        var count = 0;
+        var (from, to) = (_from[0], _to[0]);
+        for (var hue = (Math.Floor(Math.Min(from, to) / 60) + 1) * 60; hue < Math.Max(from, to) && count < MaxBends - 1; hue += 60)
+        {
+            count += TryGetPlace((hue - from) / (to - from), out bends[count]) ? 1 : 0;
+        }
+        var (first, last) = (GetDistance(_from), GetDistance(_to));
+        if (first * last < 0)
+        {
+            count += TryGetPlace(first / (first - last), out bends[count]) ? 1 : 0;
+        }
+        bends[..count].Sort();
+        return count;
+    }
+
+    // How far a color is from the one at which it bends. It grows evenly on the way.
+    private double GetDistance(Vector256<double> value)
+        => (_space == ColorSpace.Hsl ? value[2] : (value[1] + value[2]) * 0.5) - 0.5 * (_isMultiplied ? value[3] : 1);
+
+    // The way back from a share of the colors to the one of the places
+    private bool TryGetPlace(double share, out float place)
+    {
+        place = (float)(((_exponent == 1 ? share : Math.Pow(share, 1 / _exponent)) - _firstShare) / _shareLength);
+        return place is > 0 and < 1;
+    }
+
+    private Vector4 GetColor(float place)
+    {
+        var share = _firstShare + _shareLength * place;
+        return GetColor(_exponent == 1 || share <= 0 ? share : Math.Pow(share, _exponent));
+    }
+
+    private Vector4 GetColor(double share)
+    {
+        var value = _from * (1 - share) + _to * share;
+        var alpha = value[3];
+        if (!(alpha >= Paint.MinAlpha))
+        {
+            return new(0, 0, 0, (float)alpha);
+        }
+        var (divisor, hueIndex) = (_isMultiplied ? alpha : 1, ColorSpaces.GetHueIndex(_space));
+        var (first, second, third) = (value[0] / (hueIndex == 0 ? 1 : divisor), value[1] / divisor, value[2] / (hueIndex == 2 ? 1 : divisor));
+        if (_space != ColorSpace.EncodedSrgb || !_isEncoded)
+        {
+            (first, second, third) = ColorSpaces.ToLinear(_space, first, second, third);
+            if (_isEncoded)
+            {
+                (first, second, third) = ColorSpaces.ToSrgb(first, second, third);
+            }
+        }
+        return new(Limit(first * alpha), Limit(second * alpha), Limit(third * alpha), (float)alpha);
+
+        // Between two colors that a float can have, huge numbers can give more light, or no number.
+        static float Limit(double light) => double.IsNaN(light) ? 0 : (float)Math.Clamp(light, -Gradient.MaxLight, Gradient.MaxLight);
+    }
+}

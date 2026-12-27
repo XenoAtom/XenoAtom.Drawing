@@ -239,6 +239,7 @@ public sealed class PublicStructTests
         [
             // XenoAtom.Drawing.Primitives
             color,
+            new ColorComponents(ColorSpace.Oklch, 0.5, null, 0.25, 0.75),
             new ColorRgba8(1, 2, 3, 4),
             new GlyphColor(color),
             new GlyphColorStop(0.5, new GlyphColor(color)),
@@ -268,7 +269,7 @@ public sealed class PublicStructTests
             colors,
             new FilterChange(new BlurFilter(2), 3),
             new GlyphOptions { IsGray = true, IsExact = true },
-            new GradientStop(0.5, color),
+            new GradientStop(0.5, new ColorComponents(ColorSpace.Hsl, 120, 0.5, 0.25)) { MiddleOffset = 0.75 },
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
             new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, IsCutOnce = true, IsOpenToBackdrops = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source,
                 BackdropFilter = new BlurFilter(2), BackdropArea = rect },

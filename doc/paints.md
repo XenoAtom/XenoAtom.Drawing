@@ -42,6 +42,13 @@ recorder.FillRect(card, new LinearGradient(card.TopLeft, card.TopRight, [new(0, 
 
 Two stops at the same offset are a hard change from the first color to the second. There can be any number of stops.
 
+`MiddleOffset` moves the place where the way to the next color is half done, as the color hint of CSS:
+
+```csharp
+// linear-gradient(to right, red 10%, 20%, blue 50%)
+var hint = new LinearGradient(card.TopLeft, card.TopRight, [new(0.1, Colors.Red) { MiddleOffset = 0.2 }, new(0.5, Colors.Blue)]) { Interpolation = ColorSpace.EncodedSrgb };
+```
+
 ### Before the start and after the end
 
 ```csharp
@@ -68,17 +75,20 @@ var repeated = new LinearGradient(new(card.Left + 10, 0), new(card.Left + 30, 0)
 
 ### Sweeps
 
-A sweep needs a list of stops. It goes from the direction of x around the point, clockwise:
+A sweep needs a list of stops. It goes once around the point, clockwise, from the direction of x or from another angle:
 
 ```csharp
 var wheel = new SweepGradient(new(50, 50), [new(0, Colors.Red), new(1.0 / 3, Colors.Lime), new(2.0 / 3, Colors.Blue), new(1, Colors.Red)]);
 recorder.FillEllipse(new RectF64(0, 0, 100, 100), wheel);
 
 // From the top, as conic-gradient of CSS does by default
-var fromTop = new SweepGradient(center, -0.5 * Math.PI, 1.5 * Math.PI, stops) { Spread = GradientSpread.Repeat };
+var fromTop = new SweepGradient(center, -Math.PI / 2, stops);
+
+// The canvas of HTML: createConicGradient(0.5, 60, 60)
+var conic = new SweepGradient(new(60, 60), 0.5, stops) { Interpolation = ColorSpace.EncodedSrgb, IsAlphaSeparate = true };
 ```
 
-The angles are in radians. A point has an angle from 0 to 2π, so a sweep that starts somewhere else needs `Repeat`.
+The angles are in radians, and 0 is the direction of x. With a second angle, the colors only take a part of the circle, and the rest has the last one. `Repeat` fills it with the same colors again. If the second angle is smaller, the colors turn the other way.
 
 ## Images
 
@@ -92,7 +102,7 @@ recorder.FillRoundedRect(new RoundedRectF64(new(20, 20, 220, 120), 8), new Image
 
 ## How colors are mixed
 
-The `Interpolation` of a gradient says what is between two of its colors:
+The `Interpolation` of a gradient says what is between two of its colors. These are the common ones:
 
 | `ColorSpace` | What it mixes | When | Black to white, blue to yellow, red to lime, white to blue, violet to orange |
 | :--- | :--- | :--- | :--- |
@@ -100,7 +110,30 @@ The `Interpolation` of a gradient says what is between two of its colors:
 | `EncodedSrgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-encodedsrgb.png) |
 | `Linear` | The light | To go on with what blending does | ![Mixed in linear light](img/interpolation-linear.png) |
 
-Colors are multiplied by their alpha before they are mixed. So a color that goes over into `Colors.Transparent` only fades, and there is no gray in it.
+All others of CSS are there too: `Lab`, `DisplayP3`, `A98Rgb`, `ProPhotoRgb` and `Rec2020`, and `Oklch`, `Lch`, `Hsl` and `Hwb`, which have a hue. Between two hues, the way goes around the circle of all colors. `HueDirection` says on which side:
+
+```csharp
+// linear-gradient(to right in oklch longer hue, red, blue)
+var rainbow = new LinearGradient(card.TopLeft, card.TopRight, Colors.Red, Colors.Blue) { Interpolation = ColorSpace.Oklch, HueDirection = HueDirection.Longer };
+```
+
+A `Color` is linear light, so it cannot say which hue a gray has. A stop with [`ColorComponents`](primitives.md#colors) keeps the numbers as they were written, also a missing one. The gradient converts them to its space by the rules of CSS:
+
+```csharp
+// linear-gradient(to right in oklch, oklch(0.6 0 120), oklch(0.7 0.2 none))
+var written = new LinearGradient(card.TopLeft, card.TopRight,
+[
+    new(0, new ColorComponents(ColorSpace.Oklch, 0.6, 0, 120)),
+    new(1, new ColorComponents(ColorSpace.Oklch, 0.7, 0.2, null)),
+]) { Interpolation = ColorSpace.Oklch };
+```
+
+Colors are multiplied by their alpha before they are mixed. So a color that goes over into `Colors.Transparent` only fades, and there is no gray in it. This is what CSS does. Only a hue is not multiplied: in a space with one, it turns to the hue of the transparent color, unless that color is a gray. **SVG and the canvas of HTML** mix the numbers and the alpha each for themselves:
+
+```csharp
+// <stop stop-color="red"/><stop offset="1" stop-color="blue" stop-opacity="0"/>
+var svg = new LinearGradient(card.TopLeft, card.TopRight, Colors.Red, Colors.Blue.WithAlpha(0)) { Interpolation = ColorSpace.EncodedSrgb, IsAlphaSeparate = true };
+```
 
 This has nothing to do with the [blending](rendering.md#colors) of the finished color with what is below it.
 
@@ -114,5 +147,8 @@ A target with 8 bits has 256 steps for each number. In a gradient that changes s
 - A gradient draws nothing if it has no stops, if one of its numbers is infinite or `NaN`, or if a radius is negative.
 - If no circle of a `RadialGradient` contains the other, some points are on no circle between or beyond them. Nothing is drawn there.
 - A stop with an offset below the one before it counts as if both had the same.
-- A gradient that repeats within less than two pixels gives a pattern. Do not rely on it below one pixel: a later version can give the mean color there.
+- A linear or radial gradient that repeats all of its colors within less than a pixel is the mean of their light, or of the numbers of sRGB if the target is blended in them. CSS takes the mean of the numbers of sRGB, also for a gradient without a length that repeats. A sweep is always that fine close to its center, and gives a pattern there.
+- Before the first color and after the last one, a number that is missing in this color is 0. Between two colors, it is the one of the other color.
+- A `MiddleOffset` before its own color counts as at it, so the next color begins at once. One after the next color moves that color there. The one of the last stop does not count.
+- Close to a `MiddleOffset` at one of its colors, the curve is very steep. The first 1/4096 of the way beside this color has a straight line instead.
 - A frame has room for the colors of half a million different gradients with two stops.

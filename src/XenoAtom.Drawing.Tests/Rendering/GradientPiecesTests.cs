@@ -1,4 +1,6 @@
+using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
 
@@ -48,14 +50,260 @@ public sealed class GradientPiecesTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AllWaysOfCss_HaveTheExactColors(bool isEncoded)
+    {
+        var random = new RandomNumbers(isEncoded ? 11 : 12);
+        var worst = new Dictionary<(ColorSpace Space, bool IsFar), (double Error, int Most, string Message)>();
+        var counts = new Dictionary<(ColorSpace Space, bool IsFar), int[]>();
+        for (var i = 0; i < 6000; i++)
+        {
+            var gradient = CreateGradientOfCss(random, i);
+            var pieces = GetPieces(gradient, isEncoded);
+            var largestLight = 0.0;
+            for (var j = 0; j <= 200; j++)
+            {
+                var light = GradientReference.GetColorAt(gradient, j / 200f);
+                largestLight = Math.Max(largestLight, Math.Max(Math.Max(Math.Abs(light.X), Math.Abs(light.Y)), Math.Abs(light.Z)));
+            }
+            var key = (gradient.Interpolation, largestLight > 4);
+            var ownError = 0.0;
+            var (error, most, message) = worst.GetValueOrDefault(key);
+            most = Math.Max(most, (int)Math.Ceiling(pieces.Pieces.Length / (double)(gradient.Stops.Length - 1)));
+            for (var j = 0; j < 60; j++)
+            {
+                var place = j < 50 ? (float)random.Next(-0.1, 1.1) : (float)gradient.Stops[random.NextInt(gradient.Stops.Length)].Offset;
+                place = j >= 55 ? MathF.BitDecrement(place) : place;
+                if (IsAtASteepEnd(gradient, place))
+                {
+                    continue;
+                }
+                var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: true);
+                var expected = GetExact(gradient, place, isEncoded, isClipped: true);
+                var next = GetError(actual, expected, isEncoded);
+                if (next > 0.2 / 1023)
+                {
+                    // Between two stops that are close to each other, there are only some numbers. So the color of any place up to the next numbers is right.
+                    next = GetErrorAround(gradient, place, actual, isEncoded);
+                }
+                ownError = Math.Max(ownError, next);
+                if (next > error)
+                {
+                    (error, message) = (next, $"Gradient {i}, {gradient.HueDirection}, separate alpha: {gradient.IsAlphaSeparate}, {string.Join(", ", gradient.Stops.ToArray())}, place {place}: {actual} and not {expected}");
+                }
+            }
+            worst[key] = (error, most, message);
+            var count = counts.TryGetValue(key, out var known) ? known : counts[key] = new int[5];
+            count[0]++;
+            count[1] += ownError * 1023 > 0.131 ? 1 : 0;
+            count[2] += ownError * 1023 > 0.25 ? 1 : 0;
+            count[3] += ownError * 1023 > 0.5 ? 1 : 0;
+            count[4] += ownError * 1023 > 1 ? 1 : 0;
+        }
+        foreach (var (key, (error, most, message)) in worst.OrderByDescending(pair => pair.Value.Error))
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{key}: {error * 1023:F3} steps of 10 bits, at most {most} pieces between two stops, {string.Join(" ", counts[key])}. {message}"));
+        }
+        foreach (var (key, (error, _, message)) in worst)
+        {
+            Assert.IsLessThan((key.IsFar ? 0.5 : 0.25) / 1023, error, $"{key}: {message}");
+        }
+
+        // Beside a color, the curve of a hint can be steeper than any polynomial.
+        static bool IsAtASteepEnd(Gradient gradient, float place)
+        {
+            var stops = gradient.Stops;
+            for (var i = 0; i + 1 < stops.Length; i++)
+            {
+                if (stops[i].MiddleOffset is not null && place >= (float)stops[i].Offset && place < (float)stops[i + 1].Offset)
+                {
+                    var share = (place - stops[i].Offset) / (stops[i + 1].Offset - stops[i].Offset);
+                    return share < 1 / 4096.0 || share > 1 - 1 / 4096.0;
+                }
+            }
+            return false;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void SteepHints_AreExactOutsideOfTheirSteepEnd(bool isEncoded)
+    {
+        // Hints that come closer and closer to a color, and places on all scales beside both colors
+        var shares = Enumerable.Range(1, 24).SelectMany(static n => new[] { Math.Pow(2, -n), 1 - Math.Pow(2, -n) }).Append(Math.Pow(0.5, 1 / 4096.0)).ToArray();
+        var random = new RandomNumbers(6);
+        var (worst, message) = (0.0, "");
+        foreach (var share in shares)
+        {
+            foreach (var space in new[] { ColorSpace.Linear, ColorSpace.EncodedSrgb, ColorSpace.Oklab, ColorSpace.Hsl, ColorSpace.Lab })
+            {
+                foreach (var isAlphaSeparate in new[] { false, true })
+                {
+                    foreach (var (from, to) in new[] { (Colors.Transparent, Colors.Black), (Colors.Black, Colors.White), (Colors.White, Colors.Teal.WithAlpha(0.2)), (Colors.Red, Colors.Transparent) })
+                    {
+                        var gradient = new LinearGradient(default, new(1, 0), [new(0, from) { MiddleOffset = share }, new(1, to)]) { Interpolation = space, IsAlphaSeparate = isAlphaSeparate };
+                        var pieces = GetPieces(gradient, isEncoded);
+                        for (var i = 0; i < 200; i++)
+                        {
+                            var distance = Math.Pow(2, random.Next(-12, -1));
+                            var place = (float)(i % 2 == 0 ? distance : 1 - distance);
+                            var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: true);
+                            var error = GetError(actual, GetExact(gradient, place, isEncoded, isClipped: true), isEncoded);
+                            if (error > worst)
+                            {
+                                (worst, message) = (error, $"{from} to {to}, {space}, hint at {share}, separate alpha: {isAlphaSeparate}, place {place}, {pieces.Pieces.Length} pieces: {actual}");
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Console.WriteLine($"{worst * 1023} steps of 10 bits. {message}");
+        Assert.IsLessThan(0.25 / 1023, worst, message);
+    }
+
+    [TestMethod]
+    public void AColorWithSomethingMissing_IsItselfOutside()
+    {
+        // Between the colors, the first one takes the red of the second one. Before it, a missing number is 0.
+        foreach (var isEncoded in new[] { false, true })
+        {
+            ColorComponents black = new(ColorSpace.EncodedSrgb, null, 0, 0), withoutAlpha = new(ColorSpace.EncodedSrgb, 0, 0, 1, null);
+            Check([new(0.25, black), new(0.75, Colors.Red)], (0, Colors.Black), (0.2f, Colors.Black), (0.25f, Colors.Red), (0.5f, Colors.Red), (0.9f, Colors.Red));
+            Check([new(0.25, Colors.Red), new(0.75, black)], (0, Colors.Red), (0.5f, Colors.Red), (0.74f, Colors.Red), (0.75f, Colors.Black), (1, Colors.Black));
+            Check([new(0.25, withoutAlpha), new(0.75, Colors.Blue)], (0, Colors.Transparent), (0.25f, Colors.Blue), (0.9f, Colors.Blue));
+            Check([new(0, black), new(1, Colors.Red)], (-0.1f, Colors.Black), (0, Colors.Red), (1, Colors.Red));
+            Check([new(0.5, black)], (0, Colors.Black), (1, Colors.Black));
+
+            void Check(ReadOnlySpan<GradientStop> stops, params ReadOnlySpan<(float Place, Color Color)> expected)
+            {
+                var pieces = GetPieces(new LinearGradient(default, new(1, 0), stops) { Interpolation = ColorSpace.EncodedSrgb }, isEncoded);
+                foreach (var (place, color) in expected)
+                {
+                    var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: true);
+                    Assert.IsLessThan(0.0001f, Vector4.Distance(color.ToPremultiplied(), actual), $"{stops.Length} stops, place {place}: {actual}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void HugeNumbers_StayNumbersBetweenTheColors()
+    {
+        // Both ends are black, white or gray, but between them the numbers would give more light than a float has.
+        foreach (var space in Enum.GetValues<ColorSpace>())
+        {
+            foreach (var isEncoded in new[] { false, true })
+            {
+                foreach (var (from, to) in new (ColorComponents, ColorComponents)[]
+                         {
+                             (new(ColorSpace.Hsl, 0, 1e100, 0), new(ColorSpace.Hsl, 90, 1e100, 1)), (new(ColorSpace.Hsl, 0, 1e300, 1), new(ColorSpace.Hsl, 90, 0.5, 0.5)),
+                             (new(ColorSpace.Hsl, 1e300, 0, 0.5), new(ColorSpace.Hsl, 90, 0.5, 0.5)), (new(ColorSpace.Hwb, 1e300, 0.5, 0.5), new(ColorSpace.Hwb, 0, 0, 0)),
+                         })
+                {
+                    var gradient = new LinearGradient(default, new(1, 0), [new(0, from), new(1, to)]) { Interpolation = space };
+                    foreach (var piece in GetPieces(gradient, isEncoded).Pieces)
+                    {
+                        Assert.IsTrue(float.IsFinite(Vector4.Dot(Vector4.Abs(piece.Color0) + Vector4.Abs(piece.Color1) + Vector4.Abs(piece.Color2) + Vector4.Abs(piece.Color3), new(1e-6f))), $"{from} to {to} in {space}");
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TheMean_CountsWhatIsCutOff()
+    {
+        // From -1 to 3: a quarter is black, a quarter grows evenly, and a half is 1.
+        var gradient = new LinearGradient(default, new(1, 0), [new(0, Color.FromLinear(-1, 0, 0.25)), new(1, Color.FromLinear(3, 0, 0.75))]) { Interpolation = ColorSpace.Linear };
+        var records = new GpuGradientStop[GradientPieces.RecordsOfPiece];
+        GetPieces(gradient, isEncoded: false).WriteMean(records, isClipped: true);
+        Assert.IsLessThan(0.0005f, Vector4.Distance(new(0.625f, 0, 0.5f, 1), GetColor()), $"{GetColor()}");
+        GetPieces(gradient, isEncoded: false).WriteMean(records, isClipped: false);
+        Assert.IsLessThan(0.0001f, Vector4.Distance(new(1, 0, 0.5f, 1), GetColor()), $"{GetColor()}");
+
+        Vector4 GetColor() => MemoryMarshal.Cast<GpuGradientStop, GradientPiece>(records)[0].GetColor(0.3f, isClipped: false);
+    }
+
+    [TestMethod]
+    [DataRow(ColorSpace.Hsl)]
+    [DataRow(ColorSpace.Hwb)]
+    [DataRow(ColorSpace.Lch)]
+    [DataRow(ColorSpace.Oklch)]
+    public void WithoutAHue_NothingTurns(ColorSpace space)
+    {
+        // Two grays have no hue, so the longer way around the circle is none either.
+        foreach (var direction in Enum.GetValues<HueDirection>())
+        {
+            GradientStop[] stops = [new(0, CreateGray(0.3)), new(1, CreateGray(0.6))];
+            var pieces = GetPieces(new LinearGradient(new(0, 0), new(1, 0), stops) { Interpolation = space, HueDirection = direction }, isEncoded: true);
+            for (var i = 0; i <= 100; i++)
+            {
+                var color = pieces.Pieces[pieces.Find(i / 100f)].GetColor(i / 100f, isClipped: true);
+                Assert.AreEqual(color.X, color.Y, 1e-4f, $"{direction}, {i}: {color}");
+                Assert.AreEqual(color.X, color.Z, 1e-4f, $"{direction}, {i}: {color}");
+            }
+        }
+
+        static ColorComponents CreateGray(double light) => new ColorComponents(ColorSpace.Linear, light, light, light);
+    }
+
+    [TestMethod]
+    public void AHintAtAColor_IsAHardChange()
+    {
+        foreach (var space in Enum.GetValues<ColorSpace>())
+        {
+            foreach (var isEncoded in new[] { false, true })
+            {
+                Check([new(0.2, Colors.Red) { MiddleOffset = 0.2 }, new(0.6, Colors.Blue)], [(0.1f, Colors.Red), (0.2f, Colors.Blue), (0.4f, Colors.Blue), (0.7f, Colors.Blue)]);
+                Check([new(0.2, Colors.Red) { MiddleOffset = -5 }, new(0.6, Colors.Blue)], [(0.1f, Colors.Red), (0.2f, Colors.Blue)]);
+                Check([new(0.2, Colors.Red) { MiddleOffset = 0.6 }, new(0.6, Colors.Blue)], [(0.1f, Colors.Red), (0.2f, Colors.Red), (0.59f, Colors.Red), (0.6f, Colors.Blue), (0.7f, Colors.Blue)]);
+                Check([new(0.2, Colors.Red) { MiddleOffset = 0.8 }, new(0.6, Colors.Blue), new(1, Colors.Lime)], [(0.7f, Colors.Red), (0.8f, Colors.Blue), (1, Colors.Lime)]);
+                Check([new(0.2, Colors.Red) { MiddleOffset = 0.2 }, new(0.2, Colors.Blue)], [(0.1f, Colors.Red), (0.2f, Colors.Blue)]);
+
+                // Close to a color, no number is beyond both of them.
+                foreach (var middle in new[] { 1e-300, 1e-9, 1e-3, 0.999, 1 - 1e-9 })
+                {
+                    var gradient = new LinearGradient(default, new(1, 0), [new(0, Colors.Black) { MiddleOffset = middle }, new(1, Colors.White)]) { Interpolation = space };
+                    var pieces = GetPieces(gradient, isEncoded);
+                    var last = 0f;
+                    for (var place = 0f; place <= 1; place += 1 / 65536f)
+                    {
+                        var green = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: false).Y;
+                        Assert.IsTrue(green >= last - 0.0001f && green <= 1.0001f, $"{space}, {middle}, {place}: {green} after {last}");
+                        last = green;
+                    }
+                }
+
+                void Check(ReadOnlySpan<GradientStop> stops, ReadOnlySpan<(float Place, Color Color)> expected)
+                {
+                    var pieces = GetPieces(new LinearGradient(default, new(1, 0), stops) { Interpolation = space }, isEncoded);
+                    foreach (var (place, color) in expected)
+                    {
+                        var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: true);
+                        Assert.IsLessThan(0.001f, Vector4.Distance(color.ToPremultiplied(), actual), $"{space}, {place}: {actual}"); // These colors are the same numbers in both targets
+                    }
+                }
+            }
+        }
+    }
+
+    [TestMethod]
     public void ManyStops_AreFoundAsWithoutATable()
     {
         var random = new RandomNumbers(3);
-        foreach (var (count, first, last) in new (int, double, double)[] { (9, 0, 1), (20, 0, 1), (256, 0, 1), (3000, 0, 1), (70_000, 0, 1), (20, -1, 2), (3000, -7, 0.5), (3000, 0.5, 9), (300, 2, 3), (300, -3, -2) })
+        foreach (var (count, first, last) in new (int, double, double)[] { (9, 0, 1), (20, 0, 1), (256, 0, 1), (3000, 0, 1), (70_000, 0, 1), (70_001, 0, 1), (5001, 0, 1), (20, -1, 2), (3000, -7, 0.5), (3000, 0.5, 9), (300, 2, 3), (300, -3, -2) })
         {
             foreach (var isEncoded in new[] { false, true })
             {
                 var gradient = CreateGradient(random, count, 1, first, last);
+                if (count % 10 != 0 || count == 20)
+                {
+                    // Bends and hues must not take more pieces than there are.
+                    gradient = new LinearGradient(default, new(1, 0), gradient.Stops) { Interpolation = ColorSpace.Hsl, HueDirection = HueDirection.Longer };
+                }
                 var pieces = GetPieces(gradient, isEncoded);
                 Assert.IsLessThanOrEqualTo(Math.Max(1 << 16, count + 2), pieces.Pieces.Length); // Two more for hard changes at the ends
                 Assert.AreEqual(pieces.Pieces.Length > GradientPieces.MaxCompared ? GradientPieces.Cells + 1 : 0, pieces.Table.Length);
@@ -137,7 +385,7 @@ public sealed class GradientPiecesTests
         {
             var place = i % 5 == 0 ? 0 : i % 5 == 1 ? 1 : (float)random.Next(0, 1);
             Color before = CreateColor(random, i), after = CreateColor(random, i + 1);
-            var gradient = new LinearGradient(default, new(1, 0), [new(0, Colors.Red), new(place, before), new(place, Colors.Gold), new(place, after), new(1, Colors.Blue)]) { Interpolation = (ColorSpace)(i % 3) };
+            var gradient = new LinearGradient(default, new(1, 0), [new(0, Colors.Red), new(place, before), new(place, Colors.Gold), new(place, after), new(1, Colors.Blue)]) { Interpolation = (ColorSpace)(i % 12) };
             var pieces = GetPieces(gradient, isEncoded);
             Check(place, i % 5 == 1 ? Colors.Blue : after); // The last color at a place wins
             Check(MathF.BitDecrement(place), place == 0 ? Colors.Red : before);
@@ -231,6 +479,28 @@ public sealed class GradientPiecesTests
         return new LinearGradient(default, new(1, 0), stops) { Interpolation = (ColorSpace)(kind / 3 % 3) };
     }
 
+    // Two to five colors with everything that CSS has
+    private static LinearGradient CreateGradientOfCss(RandomNumbers random, int kind)
+    {
+        var stops = new GradientStop[2 + random.NextInt(4)];
+        for (var i = 0; i < stops.Length; i++)
+        {
+            var offset = i == 0 ? 0 : i == stops.Length - 1 ? 1 : random.Next(stops[i - 1].Offset, 1);
+            var color = CreateColor(random, kind);
+            var stop = new GradientStop(offset, color);
+            if (random.NextInt(2) == 0)
+            {
+                // As it was written, in any space, and with some numbers missing
+                var components = ColorComponents.From(color, (ColorSpace)random.NextInt(12));
+                stop = new(offset, new ColorComponents(components.Space, Get(components.First), Get(components.Second), Get(components.Third), Get(components.Alpha)));
+            }
+            stops[i] = random.NextInt(3) == 0 ? stop with { MiddleOffset = random.Next(offset, 1) } : stop;
+        }
+        return new LinearGradient(default, new(1, 0), stops) { Interpolation = (ColorSpace)(kind % 12), HueDirection = (HueDirection)random.NextInt(4), IsAlphaSeparate = random.NextInt(2) == 0 };
+
+        double? Get(double? number) => random.NextInt(6) == 0 ? null : number;
+    }
+
     // All kinds: dark, at the limits, with another alpha or none, and with numbers outside of sRGB.
     private static Color CreateColor(RandomNumbers random, int kind)
     {
@@ -244,45 +514,48 @@ public sealed class GradientPiecesTests
         };
     }
 
-    // The color as the docs of the gradients say it.
-    private static Vector4D GetExact(LinearGradient gradient, float place, bool isEncoded, bool isClipped)
+    // The smallest error for one place between the numbers before and after another one, on the same side of all stops
+    private static double GetErrorAround(LinearGradient gradient, float place, Vector4 actual, bool isEncoded)
     {
-        var stops = gradient.Stops;
-        var values = gradient.Values;
-        var next = 0;
-        while (next < stops.Length && (float)stops[next].Offset <= place)
+        double before = MathF.BitDecrement(place), after = MathF.BitIncrement(place);
+        foreach (var stop in gradient.Stops)
         {
-            next++;
+            var offset = (float)stop.Offset;
+            before = offset <= place ? Math.Max(before, offset) : before;
+            after = offset > place ? Math.Min(after, Math.BitDecrement((double)offset)) : after;
         }
-        var (from, to) = ((Vector4D)values[Math.Max(next - 1, 0)], (Vector4D)values[Math.Min(next, stops.Length - 1)]);
-        double start = (float)stops[Math.Max(next - 1, 0)].Offset, end = (float)stops[Math.Min(next, stops.Length - 1)].Offset;
-        var share = end > start ? (place - start) / (end - start) : 0;
-        var value = from * (1 - share) + to * share;
-        if (value.W < Paint.MinAlpha)
+        var smallest = double.PositiveInfinity;
+        for (var i = 0; i < 12; i++)
+        {
+            // Closer and closer to the best place
+            const int count = 16;
+            var (best, step) = (before, (after - before) / count);
+            for (var j = 0; j <= count; j++)
+            {
+                var next = Math.Min(before + step * j, after);
+                var error = GetError(actual, GetExact(gradient, next, isEncoded, isClipped: true), isEncoded);
+                (smallest, best) = error < smallest ? (error, next) : (smallest, best);
+            }
+            (before, after) = (Math.Max(best - step, before), Math.Min(best + step, after));
+        }
+        return smallest;
+    }
+
+    // The color as the docs of the gradients say it.
+    private static Vector4D GetExact(LinearGradient gradient, double place, bool isEncoded, bool isClipped)
+    {
+        var light = GradientReference.GetColorAt(gradient, place);
+        if (light.W < Paint.MinAlpha)
         {
             return default;
         }
-        double x = value.X / value.W, y = value.Y / value.W, z = value.Z / value.W;
-        if (gradient.Interpolation == ColorSpace.Oklab)
-        {
-            double l = Cube(x + 0.39633778 * y + 0.21580376 * z), m = Cube(x - 0.10556135 * y - 0.06385417 * z), s = Cube(x - 0.08948418 * y - 1.2914855 * z);
-            (x, y, z) = (4.0767416 * l - 3.3077116 * m + 0.23096990 * s, -1.2684380 * l + 2.6097574 * m - 0.34131938 * s, -0.0041960761 * l - 0.70341861 * m + 1.7076147 * s);
-        }
-        else if (gradient.Interpolation == ColorSpace.EncodedSrgb && !isEncoded)
-        {
-            (x, y, z) = (Decode(x), Decode(y), Decode(z));
-        }
-        if (isEncoded && gradient.Interpolation != ColorSpace.EncodedSrgb)
-        {
-            (x, y, z) = (Encode(x), Encode(y), Encode(z));
-        }
-        if (isClipped)
-        {
-            (x, y, z) = (Math.Clamp(x, 0, 1), Math.Clamp(y, 0, 1), Math.Clamp(z, 0, 1));
-        }
-        return new(x * value.W, y * value.W, z * value.W, value.W);
+        return new(Get(light.X), Get(light.Y), Get(light.Z), light.W);
 
-        static double Cube(double value) => value * value * value;
+        double Get(double number)
+        {
+            number = isEncoded ? Encode(number) : number;
+            return (isClipped ? Math.Clamp(number, 0, 1) : number) * light.W;
+        }
     }
 
     // The largest difference of the numbers that a target stores. A target with floats has numbers above 1, and there the relative error counts.
@@ -300,6 +573,4 @@ public sealed class GradientPiecesTests
     }
 
     private static double Encode(double light) => Math.CopySign(Math.Abs(light) <= 0.0031308 ? Math.Abs(light) * 12.92 : 1.055 * Math.Pow(Math.Abs(light), 1 / 2.4) - 0.055, light);
-
-    private static double Decode(double number) => Math.CopySign(Math.Abs(number) <= 0.04045 ? Math.Abs(number) / 12.92 : Math.Pow((Math.Abs(number) + 0.055) / 1.055, 2.4), number);
 }

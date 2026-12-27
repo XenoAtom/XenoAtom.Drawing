@@ -453,7 +453,8 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         {
             LinearGradient linear => SKShader.CreateLinearGradient(ToSkia(linear.Start), ToSkia(linear.End), colors, offsets, mode, matrix),
             RadialGradient radial => SKShader.CreateTwoPointConicalGradient(ToSkia(radial.StartCenter), (float)radial.StartRadius, ToSkia(radial.EndCenter), (float)radial.EndRadius, colors, offsets, mode, matrix),
-            SweepGradient sweep => SKShader.CreateSweepGradient(ToSkia(sweep.Center), colors, offsets, mode, (float)(sweep.StartAngle * 180 / Math.PI), (float)(sweep.EndAngle * 180 / Math.PI), matrix),
+            SweepGradient sweep => SKShader.CreateSweepGradient(ToSkia(sweep.Center), colors, offsets, mode, 0, (float)((sweep.EndAngle - sweep.StartAngle) * 180 / Math.PI),
+                matrix.PreConcat(SKMatrix.CreateRotation((float)sweep.StartAngle, (float)sweep.Center.X, (float)sweep.Center.Y))), // Its angles start at 0
             _ => throw new NotSupportedException($"No scene has used {source.GetType()} yet"),
         };
 

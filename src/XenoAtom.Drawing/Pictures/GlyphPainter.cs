@@ -157,7 +157,8 @@ internal sealed class GlyphPainter : IGlyphPainter
         if (TryGetSpaceOfGradient(out var space) && TryAddStops(colors, out var first, out var last))
         {
             var way = endAngle - startAngle;
-            Fill(new SweepGradient(center, startAngle + way * first, startAngle + way * last, GetStops(first, last)) { Interpolation = ColorSpace.Linear, Spread = colors.Spread, Transform = space });
+            Fill(new SweepGradient(center, startAngle + way * first, startAngle + way * last, GetStops(first, last))
+                { Interpolation = ColorSpace.Linear, Spread = colors.Spread, Transform = space, CountsFromZero = true });
         }
     }
 

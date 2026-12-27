@@ -42,7 +42,7 @@ public sealed class GradientKernelsTests
             var index = paints.Add(gradient, Matrix3x2F64.CreateScale(length));
             Assert.AreEqual(0, index);
             ref readonly var paint = ref paints.Paints[index];
-            var pieces = paints.GetPieces(gradient);
+            var pieces = GradientPieces.ReadRecords(paints.Stops.AsSpan()[(int)paint.FirstStop..], (int)paint.End.X); // One with the mean if they are too fine
             var opacity = i % 3 == 0 ? (float)random.Next(0, 1) : 1;
             int left = (int)(random.Next(-0.3, 0.3) * length) * 4, top = (int)(random.Next(-0.3, 0.3) * length) * 4;
             int firstColumn = random.NextInt(TileSize), firstRow = random.NextInt(TileSize);
@@ -132,7 +132,7 @@ public sealed class GradientKernelsTests
     }
 
     // The formulas of the shader for one pixel. The place between two circles is not here: other tests compare it with an exact one.
-    private static Vector4 GetColor(in GpuPaint paint, GradientPieces pieces, float opacity, int x, int y, out int index)
+    private static Vector4 GetColor(in GpuPaint paint, GradientRecords pieces, float opacity, int x, int y, out int index)
     {
         var (middleX, middleY) = (x + 0.5f, y + 0.5f);
         var place = paint.Matrix.X * middleX + middleY * paint.Matrix.Z + paint.Offset.X;
