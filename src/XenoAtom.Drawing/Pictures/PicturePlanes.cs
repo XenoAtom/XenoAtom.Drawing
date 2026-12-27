@@ -14,13 +14,32 @@ namespace XenoAtom.Drawing;
 internal readonly record struct PicturePlane(int LayerIndex, Matrix4x4F64 Transform, PlaneOptions Options);
 
 /// <summary>
-/// The planes of a picture, stored lazily on <see cref="PictureLayers"/> so pictures without planes allocate nothing for them.
+/// One child of a <see cref="PictureSpace"/> in recording order: either a single explicit <see cref="PictureCommandKind.Plane"/>
+/// command or a contiguous range of non-plane commands forming an implicit flat plane at <c>z = 0</c> (stored as a range, never copied).
+/// </summary>
+internal readonly record struct PictureSpaceChild(
+    int FirstCommand,
+    int CommandCount,
+    RectF64 Bounds,
+    ClipReach ClipReach,
+    PictureEffects Effects,
+    bool IsExplicitPlane);
+
+/// <summary>A recorded <see cref="PictureRecorder.Space"/> backed by its <see cref="PictureLayer"/> and child descriptors.</summary>
+internal readonly record struct PictureSpace(int LayerIndex, int FirstChild, int ChildCount);
+
+/// <summary>
+/// The planes and spaces of a picture, stored lazily on <see cref="PictureLayers"/> so 2D pictures allocate nothing for them.
 /// </summary>
 internal sealed class PicturePlanes
 {
     public UnsafeList<PicturePlane> Planes = new();
+    public UnsafeList<PictureSpace> Spaces = new();
+    public UnsafeList<PictureSpaceChild> SpaceChildren = new();
 
     public int Count => Planes.Count;
+
+    public int SpacesCount => Spaces.Count;
 
     public int Add(int layerIndex, in Matrix4x4F64 transform, in PlaneOptions options)
     {
@@ -28,19 +47,39 @@ internal sealed class PicturePlanes
         return Planes.Count - 1;
     }
 
-    public void RemoveFrom(int count)
+    public int AddSpace(int layerIndex, ReadOnlySpan<PictureSpaceChild> children)
     {
-        if (count < Planes.Count)
+        var firstChild = SpaceChildren.Count;
+        PictureLayers.Append(ref SpaceChildren, children);
+        Spaces.Add(new(layerIndex, firstChild, children.Length));
+        return Spaces.Count - 1;
+    }
+
+    public void RemoveFrom(int planeCount, int spaceCount = 0)
+    {
+        if (planeCount < Planes.Count)
         {
-            Planes.UnsafeSetCount(count);
+            Planes.UnsafeSetCount(planeCount);
+        }
+        if (spaceCount < Spaces.Count)
+        {
+            SpaceChildren.UnsafeSetCount(Spaces[spaceCount].FirstChild);
+            Spaces.UnsafeSetCount(spaceCount);
         }
     }
 
     public void Append(PicturePlanes other)
     {
-        Debug.Assert(Planes.Count == 0);
+        Debug.Assert(Planes.Count == 0 && Spaces.Count == 0);
         PictureLayers.Append(ref Planes, other.Planes.AsSpan());
+        PictureLayers.Append(ref Spaces, other.Spaces.AsSpan());
+        PictureLayers.Append(ref SpaceChildren, other.SpaceChildren.AsSpan());
     }
 
-    public PicturePlanes Copy() => new() { Planes = new(Planes.ToArray()) };
+    public PicturePlanes Copy() => new()
+    {
+        Planes = new(Planes.ToArray()),
+        Spaces = new(Spaces.ToArray()),
+        SpaceChildren = new(SpaceChildren.ToArray()),
+    };
 }

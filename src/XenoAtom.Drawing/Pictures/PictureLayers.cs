@@ -110,6 +110,12 @@ internal sealed class PictureLayers
     /// <summary>Gets the number of recorded planes.</summary>
     public int PlanesCount => Planes?.Count ?? 0;
 
+    /// <summary>Gets the number of recorded spaces.</summary>
+    public int SpacesCount => Planes?.SpacesCount ?? 0;
+
+    /// <summary>Gets the number of recorded space child descriptors.</summary>
+    public int SpaceChildrenCount => Planes?.SpaceChildren.Count ?? 0;
+
     /// <summary>
     /// The paths that a recorder has copied, or null in a finished picture, where they are objects. They are here and not in the content, because each picture
     /// in another one pays for what is there.
@@ -137,10 +143,19 @@ internal sealed class PictureLayers
         return Planes.Add(layerIndex, transform, options);
     }
 
-    /// <summary>Removes the last layers and planes.</summary>
+    /// <summary>Adds a space referencing its inner layer and child plane descriptors.</summary>
+    /// <returns>Its index in <see cref="PicturePlanes.Spaces"/>.</returns>
+    public int AddSpace(int layerIndex, ReadOnlySpan<PictureSpaceChild> children)
+    {
+        Planes ??= new();
+        return Planes.AddSpace(layerIndex, children);
+    }
+
+    /// <summary>Removes the last layers, planes, and spaces.</summary>
     /// <param name="count">How many layers stay.</param>
     /// <param name="planesCount">How many planes stay.</param>
-    public void RemoveFrom(int count, int planesCount = 0)
+    /// <param name="spacesCount">How many spaces stay.</param>
+    public void RemoveFrom(int count, int planesCount = 0, int spacesCount = 0)
     {
         if (count < Layers.Count)
         {
@@ -148,16 +163,16 @@ internal sealed class PictureLayers
             Clips.UnsafeSetCount(Layers[count].FirstClip);
             Layers.UnsafeSetCount(count);
         }
-        Planes?.RemoveFrom(planesCount);
+        Planes?.RemoveFrom(planesCount, spacesCount);
     }
 
-    /// <summary>Adds all layers, all planes, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
+    /// <summary>Adds all layers, all planes, all spaces, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
     public void Append(PictureLayers other)
     {
         Append(ref Layers, other.Layers.AsSpan());
         Append(ref Commands, other.Commands.AsSpan());
         Append(ref Clips, other.Clips.AsSpan());
-        if (other.Planes is { Count: > 0 } planes)
+        if (other.Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0))
         {
             Planes ??= new();
             Planes.Append(planes);
@@ -178,7 +193,7 @@ internal sealed class PictureLayers
         Layers = new(Layers.ToArray()),
         Commands = new(Commands.ToArray()),
         Clips = new(Clips.ToArray()),
-        Planes = Planes is { Count: > 0 } planes ? planes.Copy() : null,
+        Planes = Planes is { } planes && (planes.Count > 0 || planes.SpacesCount > 0) ? planes.Copy() : null,
     };
 
     /// <summary>Adds values to a list.</summary>

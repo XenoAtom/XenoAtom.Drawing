@@ -94,7 +94,7 @@ internal readonly record struct PreparedPlaneEntry(Matrix3x2F64 Matrix, int Next
 /// Lookup table of plane pages prepared for the current frame, indexed by <see cref="PreparedPlaneKey"/> with a 1-pixel spatial bucket
 /// for tiny floating-point drift inside halved or turned filter passes. Never falls back to a different plane draw or target.
 /// </summary>
-internal sealed class PreparedPlaneTable
+internal sealed partial class PreparedPlaneTable
 {
     // Tolerances when reconstructing the pre-filter matrix via _planeToTarget inside halved/turned filter passes.
     private const double MaxMoveTolerance = 1e-3;
@@ -112,7 +112,7 @@ internal sealed class PreparedPlaneTable
     /// <summary>How many visible planes failed exact lookup in <see cref="FrameBuilder"/> (must stay 0; nonzero indicates a bug).</summary>
     public int MissedPlanes;
 
-    public int Count => _items.Count;
+    public int Count => _items.Count + _spaces.Count;
 
     public void Clear()
     {
@@ -120,6 +120,7 @@ internal sealed class PreparedPlaneTable
         _entries.Clear();
         _exact.Clear();
         _byBucket.Clear();
+        ClearSpaces();
         OmittedBy = RenderLimitKinds.None;
         MissedPlanes = 0;
     }

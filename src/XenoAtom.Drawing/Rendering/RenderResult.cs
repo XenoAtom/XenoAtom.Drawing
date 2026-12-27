@@ -84,4 +84,7 @@ public enum RenderLimitKinds
     /// <see cref="RedrawHistory.EndFrame(RenderResult)"/>.
     /// </summary>
     Memory = 128,
+
+    /// <summary>A <see cref="PictureRecorder.Space"/> had too many visible planes or pieces to split them all, so planes were sorted without splitting.</summary>
+    Planes = 256,
 }

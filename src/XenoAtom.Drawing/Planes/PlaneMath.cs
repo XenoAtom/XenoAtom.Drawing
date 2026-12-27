@@ -1163,6 +1163,69 @@ internal static class PlaneMath
         return true;
     }
 
+    /// <summary>
+    /// Creates an ordinary 1:1 target-pixel layer page plan for a constant-<c>w</c> plane in a split component (clamped to
+    /// <paramref name="maxSide"/> and <paramref name="maxPagePixels"/> only if larger than device limits).
+    /// </summary>
+    public static PlanePagePlan CreateConstantWPagePlan(Rect32 pageBox, in Matrix3x2F64 flat2D, int maxSide, long maxPagePixels)
+    {
+        var maxSideAllowed = Math.Min(maxSide, DefaultMaxSide);
+        var maxPixelsAllowed = Math.Min(maxPagePixels, MaxPagePixels);
+        if (pageBox.Width <= maxSideAllowed && pageBox.Height <= maxSideAllowed && (long)pageBox.Width * pageBox.Height <= maxPixelsAllowed)
+        {
+            var toPage = flat2D * Matrix3x2F64.CreateTranslation(-pageBox.Left, -pageBox.Top);
+            return new PlanePagePlan(
+                ContentBounds: (RectF64)pageBox,
+                VisibleLocal: (RectF64)pageBox,
+                ScaleX: 1.0,
+                ScaleY: 1.0,
+                GridOffsetX: 0,
+                GridOffsetY: 0,
+                ContentWidth: pageBox.Width,
+                ContentHeight: pageBox.Height,
+                PageWidth: pageBox.Width,
+                PageHeight: pageBox.Height,
+                MaxLevel: 0,
+                ContentToPage: toPage,
+                PageToLocal: Matrix3x2F64.Identity,
+                IsScaleReduced: false,
+                IsBackFacing: false);
+        }
+
+        var factor = Math.Min(1.0, Math.Min((double)maxSideAllowed / pageBox.Width, (double)maxSideAllowed / pageBox.Height));
+        var area = (double)pageBox.Width * pageBox.Height * factor * factor;
+        if (area > maxPixelsAllowed)
+        {
+            factor *= Math.Sqrt(maxPixelsAllowed / area);
+        }
+        var contentW = Math.Clamp((int)Math.Floor(pageBox.Width * factor), 1, maxSideAllowed);
+        var contentH = Math.Clamp((int)Math.Floor(pageBox.Height * factor), 1, maxSideAllowed);
+        while ((long)contentW * contentH > maxPixelsAllowed && (contentW > 1 || contentH > 1))
+        {
+            if (contentW >= contentH) contentW--;
+            else contentH--;
+        }
+        var sx = (double)contentW / pageBox.Width;
+        var sy = (double)contentH / pageBox.Height;
+        var scaledToPage = flat2D * Matrix3x2F64.CreateTranslation(-pageBox.Left, -pageBox.Top) * Matrix3x2F64.CreateScale(sx, sy);
+        return new PlanePagePlan(
+            ContentBounds: (RectF64)pageBox,
+            VisibleLocal: (RectF64)pageBox,
+            ScaleX: sx,
+            ScaleY: sy,
+            GridOffsetX: 0,
+            GridOffsetY: 0,
+            ContentWidth: contentW,
+            ContentHeight: contentH,
+            PageWidth: contentW,
+            PageHeight: contentH,
+            MaxLevel: 0,
+            ContentToPage: scaledToPage,
+            PageToLocal: Matrix3x2F64.Identity,
+            IsScaleReduced: true,
+            IsBackFacing: false);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long ClampPositiveCeiling(double value, long max)
         => !(value > 1) ? 1 : value >= max ? max : (long)Math.Ceiling(value);

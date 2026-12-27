@@ -20,8 +20,22 @@ internal static class PlaneStudy
 {
     private const int Width = Scene.Width;   // 1280
     private const int Height = Scene.Height; // 720
+    private const int SpaceWidth = 3072;
+    private const int SpaceHeight = 2048;
 
-    public static void Run()
+    public static void Run(string[] arguments)
+    {
+        if (arguments is ["spaces", ..])
+        {
+            RunSpaces();
+            return;
+        }
+        RunSinglePlanes();
+        Console.WriteLine();
+        RunSpaces();
+    }
+
+    private static void RunSinglePlanes()
     {
         SceneText.LoadFonts();
         using var builder = new TextLayoutBuilder(FontCollection.Empty);
@@ -256,6 +270,219 @@ internal static class PlaneStudy
             var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
             var start = Stopwatch.GetTimestamp();
             renderer.Render(target, picture, options);
+            var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            var afterBytes = GC.GetAllocatedBytesForCurrentThread();
+            if (i >= warmup)
+            {
+                times.Add(elapsed);
+                bytes += afterBytes - beforeBytes;
+            }
+        }
+        times.Sort();
+        return (times[times.Count / 2], bytes / runs);
+    }
+
+    // Step (2) benchmarks (Point 12): 3072 x 2048, all cards turning, CPU and GPU apart.
+    private static void RunSpaces()
+    {
+        SceneText.LoadFonts();
+        using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        var titleStyle = new TextStyle(new Font(SceneText.Regular.Face, 24), Colors.White);
+        var bodyStyle = new TextStyle(new Font(SceneText.Regular.Face, 15), Color.FromSrgb(235, 240, 250));
+        var smallTitleStyle = new TextStyle(new Font(SceneText.Regular.Face, 15), Colors.White);
+        var smallBodyStyle = new TextStyle(new Font(SceneText.Regular.Face, 11), Color.FromSrgb(225, 232, 245));
+
+        var card600Title = builder.Clear().Append("Turning Space Card", titleStyle).Build(new() { MaxWidth = 540 });
+        var card600Body = builder.Clear().Append(SceneText.CreateText(12, 60), bodyStyle).Build(new() { MaxWidth = 540 });
+        var card200Title = builder.Clear().Append("Card", smallTitleStyle).Build(new() { MaxWidth = 172 });
+        var card200Body = builder.Clear().Append(SceneText.CreateText(6, 22), smallBodyStyle).Build(new() { MaxWidth = 172 });
+
+        var gradients600 = CreateCardGradients(10, 600, 400);
+        var gradients200 = CreateCardGradients(100, 200, 150);
+
+        (string Name, Action<PictureRecorder, double> Record)[] cases =
+        [
+            ("10 cards 600x400 crossing (3072x2048)", (rec, angle) => Record10CardsCrossing(rec, angle, card600Title, card600Body, gradients600)),
+            ("10 cards 600x400 no contact (3072x2048)", (rec, angle) => Record10CardsNoContact(rec, angle, card600Title, card600Body, gradients600)),
+            ("100 cards 200x150 no contact (3072x2048)", (rec, angle) => Record100CardsNoContact(rec, angle, card200Title, card200Body, gradients200)),
+        ];
+
+        Console.WriteLine("| Space case (3072x2048, all cards turning) | GPU wall (ms) | GPU time (ms) | GPU bytes/frame | CPU 1T (ms) | CPU 8T (ms) | CPU bytes/frame |");
+        Console.WriteLine("|---|--:|--:|--:|--:|--:|--:|");
+
+        using var manager = GraphicsManager.Create();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
+
+        foreach (var (name, record) in cases)
+        {
+            var (gpuWall, gpuTime, gpuBytes) = MeasureTurningSpaceGpu(device, record);
+            var (cpu1, cpuBytes) = MeasureTurningSpaceCpu(record, threads: 1);
+            var (cpu8, _) = MeasureTurningSpaceCpu(record, threads: 8);
+
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"| {name} | {gpuWall:F3} | {gpuTime:F3} | {gpuBytes:N0} | {cpu1:F3} | {cpu8:F3} | {cpuBytes:N0} |"));
+        }
+    }
+
+    private static LinearGradient[] CreateCardGradients(int count, double cardW, double cardH)
+    {
+        var result = new LinearGradient[count];
+        for (var idx = 0; idx < count; idx++)
+        {
+            var c0 = Color.FromSrgb((byte)(40 + idx * 17 % 140), (byte)(70 + idx * 23 % 120), (byte)(120 + idx * 19 % 110));
+            var c1 = Color.FromSrgb((byte)(20 + idx * 11 % 80), (byte)(40 + idx * 13 % 100), (byte)(80 + idx * 29 % 130));
+            result[idx] = new LinearGradient(new(0, 0), new(cardW, cardH), [new(0, c0), new(1, c1)]);
+        }
+        return result;
+    }
+
+    private static void Record10CardsCrossing(PictureRecorder rec, double phase, TextLayout title, TextLayout body, LinearGradient[] gradients)
+    {
+        const double cardW = 600, cardH = 400;
+        rec.Clear();
+        using (rec.Space())
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                var cx = 900 + (i % 5) * 320;
+                var cy = 780 + (i / 5) * 480;
+                var angleY = (i % 2 == 0 ? 0.65 : -0.65) + 0.15 * Math.Sin(phase + i * 0.4);
+                var angleX = -0.18 + 0.12 * Math.Cos(phase + i * 0.3);
+                var m = Matrix4x4F64.CreateTranslation(-cardW * 0.5, -cardH * 0.5, 0)
+                    * Matrix4x4F64.CreateRotationY(angleY)
+                    * Matrix4x4F64.CreateRotationX(angleX)
+                    * Matrix4x4F64.CreatePerspective(1100)
+                    * Matrix4x4F64.CreateTranslation(cx, cy, 0);
+                DrawCard(rec, m, cardW, cardH, gradients[i], title, body);
+            }
+        }
+    }
+
+    private static void Record10CardsNoContact(PictureRecorder rec, double phase, TextLayout title, TextLayout body, LinearGradient[] gradients)
+    {
+        const double cardW = 600, cardH = 400;
+        rec.Clear();
+        using (rec.Space())
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                var col = i % 5;
+                var row = i / 5;
+                var cx = 340 + col * 598;
+                var cy = 540 + row * 960;
+                var angleY = 0.32 + 0.12 * Math.Sin(phase + i * 0.4);
+                var angleX = -0.12 + 0.08 * Math.Cos(phase + i * 0.3);
+                var m = Matrix4x4F64.CreateTranslation(-cardW * 0.5, -cardH * 0.5, 0)
+                    * Matrix4x4F64.CreateRotationY(angleY)
+                    * Matrix4x4F64.CreateRotationX(angleX)
+                    * Matrix4x4F64.CreatePerspective(1600)
+                    * Matrix4x4F64.CreateTranslation(cx, cy, 0);
+                DrawCard(rec, m, cardW, cardH, gradients[i], title, body);
+            }
+        }
+    }
+
+    private static void Record100CardsNoContact(PictureRecorder rec, double phase, TextLayout title, TextLayout body, LinearGradient[] gradients)
+    {
+        const double cardW = 200, cardH = 150;
+        rec.Clear();
+        using (rec.Space())
+        {
+            for (var i = 0; i < 100; i++)
+            {
+                var col = i % 10;
+                var row = i / 10;
+                var cx = 180 + col * 300;
+                var cy = 124 + row * 200;
+                var angleY = 0.28 + 0.14 * Math.Sin(phase + i * 0.2);
+                var angleX = -0.10 + 0.08 * Math.Cos(phase + i * 0.17);
+                var m = Matrix4x4F64.CreateTranslation(-cardW * 0.5, -cardH * 0.5, 0)
+                    * Matrix4x4F64.CreateRotationY(angleY)
+                    * Matrix4x4F64.CreateRotationX(angleX)
+                    * Matrix4x4F64.CreatePerspective(1200)
+                    * Matrix4x4F64.CreateTranslation(cx, cy, 0);
+                DrawCard(rec, m, cardW, cardH, gradients[i], title, body);
+            }
+        }
+    }
+
+    private static void DrawCard(PictureRecorder rec, in Matrix4x4F64 m, double cardW, double cardH, LinearGradient gradient, TextLayout title, TextLayout body)
+    {
+        var rect = new RectF64(0, 0, cardW, cardH);
+        using (rec.Plane(m))
+        {
+            rec.FillRoundedRect(new RoundedRectF64(rect, 12), gradient);
+            rec.FillRoundedRect(new RoundedRectF64(new(12, 12, cardW - 12, 48), 6), Colors.White.WithAlpha(0.16));
+            rec.StrokeRoundedRect(new RoundedRectF64(rect, 12), new Stroke(1.5), Colors.White.WithAlpha(0.3));
+            title.Draw(rec, Matrix3x2F64.CreateTranslation(18, 18));
+            body.Draw(rec, Matrix3x2F64.CreateTranslation(18, 60));
+        }
+    }
+
+    private static (double WallMs, double GpuMs, long BytesPerFrame) MeasureTurningSpaceGpu(GraphicsDevice device, Action<PictureRecorder, double> record)
+    {
+        using var renderer = new VulkanRenderer(device);
+        using var texture = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
+        using var depth = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
+        using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
+        using var cmd = device.CreateCommandBuffer();
+        using var queries = device.CreateTimestampQueryPool(2);
+        var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
+        var rec = new PictureRecorder();
+
+        var wallTimes = new List<double>(64);
+        var gpuTimes = new List<double>(64);
+        long bytes = 0;
+        const int warmup = 20, runs = 20;
+        for (var i = 0; i < warmup + runs; i++)
+        {
+            var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+            var start = Stopwatch.GetTimestamp();
+            record(rec, 0.1 + i * 0.03);
+            cmd.Begin(CommandBufferBeginFlags.OneTime);
+            cmd.WriteTimestamp(queries, 0, GraphicsPipelineStage.TopOfPipe);
+            renderer.Render(cmd, fb, rec, options);
+            cmd.WriteTimestamp(queries, 1, GraphicsPipelineStage.BottomOfPipe);
+            cmd.End();
+            device.Submit(cmd);
+            device.WaitForIdle();
+            var wall = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            cmd.Reset();
+            var afterBytes = GC.GetAllocatedBytesForCurrentThread();
+
+            if (i >= warmup)
+            {
+                wallTimes.Add(wall);
+                bytes += afterBytes - beforeBytes;
+                if (queries.TryGetTimestamp(0, out var t0) && queries.TryGetTimestamp(1, out var t1))
+                {
+                    gpuTimes.Add((t1 - t0).TotalMilliseconds);
+                }
+            }
+        }
+        device.WaitForIdle();
+        wallTimes.Sort();
+        gpuTimes.Sort();
+        return (wallTimes[wallTimes.Count / 2], gpuTimes.Count > 0 ? gpuTimes[gpuTimes.Count / 2] : double.NaN, bytes / runs);
+    }
+
+    private static (double MedianMs, long BytesPerFrame) MeasureTurningSpaceCpu(Action<PictureRecorder, double> record, int threads)
+    {
+        var pixels = GC.AllocateArray<byte>(SpaceWidth * SpaceHeight * 4, pinned: true);
+        var target = new BitmapSpan(pixels, new(SpaceWidth, SpaceHeight), SpaceWidth * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var renderer = new BitmapRenderer { MaxThreads = threads };
+        var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
+        var rec = new PictureRecorder();
+
+        var times = new List<double>(32);
+        long bytes = 0;
+        const int warmup = 3, runs = 10;
+        for (var i = 0; i < warmup + runs; i++)
+        {
+            var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
+            var start = Stopwatch.GetTimestamp();
+            record(rec, 0.1 + i * 0.03);
+            renderer.Render(target, rec, options);
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             var afterBytes = GC.GetAllocatedBytesForCurrentThread();
             if (i >= warmup)

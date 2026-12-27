@@ -71,6 +71,9 @@ internal enum PictureCommandKind
 
     /// <summary>A flat picture shown with perspective: an index in <see cref="PicturePlanes"/>.</summary>
     Plane,
+
+    /// <summary>A 3D space whose child planes are sorted by depth and cut where they intersect: an index in <see cref="PicturePlanes.Spaces"/>.</summary>
+    Space,
 }
 
 internal static class PictureCommandKinds
@@ -158,7 +161,7 @@ internal readonly struct PictureCommand
     public bool HasGlyphs => Kind is PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy;
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer or PictureCommandKind.Plane);
+    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer or PictureCommandKind.Plane or PictureCommandKind.Space);
 
     public FillRule FillRule => (FillRule)(_kind >> 5);
 
@@ -321,10 +324,66 @@ internal readonly ref struct PictureContent
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
 
     /// <summary>Gets the plane that a command draws.</summary>
-    public ref readonly PicturePlane GetPlane(in PictureCommand command) => ref Layers!.Planes!.Planes.UnsafeGetRefAt(command.Shape);
+    public ref readonly PicturePlane GetPlane(scoped in PictureCommand command) => ref Layers!.Planes!.Planes.UnsafeGetRefAt(command.Shape);
 
     /// <summary>Gets the inner layer of a plane.</summary>
-    public ref readonly PictureLayer GetPlaneLayer(in PicturePlane plane) => ref Layers!.Layers.UnsafeGetRefAt(plane.LayerIndex);
+    public ref readonly PictureLayer GetPlaneLayer(scoped in PicturePlane plane) => ref Layers!.Layers.UnsafeGetRefAt(plane.LayerIndex);
+
+    /// <summary>Gets the space that a command draws.</summary>
+    public ref readonly PictureSpace GetSpace(scoped in PictureCommand command) => ref Layers!.Planes!.Spaces.UnsafeGetRefAt(command.Shape);
+
+    /// <summary>Gets the backing layer of a space, which holds its commands and clips.</summary>
+    public ref readonly PictureLayer GetSpaceLayer(scoped in PictureSpace space) => ref Layers!.Layers.UnsafeGetRefAt(space.LayerIndex);
+
+    /// <summary>Gets the recorded child descriptors of a space in recording order.</summary>
+    public ReadOnlySpan<PictureSpaceChild> GetSpaceChildren(scoped in PictureSpace space)
+        => Layers!.Planes!.SpaceChildren.AsSpan().Slice(space.FirstChild, space.ChildCount);
+
+    /// <summary>Gets the content slice of an implicit flat child of a space, sharing the space's clips with zero copies.</summary>
+    public PictureContent GetSpaceChildContent(scoped in PictureSpace space, scoped in PictureSpaceChild child)
+    {
+        ref readonly var layer = ref GetSpaceLayer(space);
+        return this with
+        {
+            Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand + child.FirstCommand, child.CommandCount),
+            Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
+            Effects = child.Effects,
+            ClipReach = child.ClipReach,
+        };
+    }
+
+    /// <summary>Gets a rectangle around all pixels that a space can change, without its outer clip.</summary>
+    public RectF64 GetSpaceBoundsInPixels(scoped in PictureSpace space, in Matrix3x2F64 matrix)
+    {
+        var spaceContent = GetContent(GetSpaceLayer(space));
+        var children = GetSpaceChildren(space);
+        var bounds = default(RectF64);
+        for (var i = 0; i < children.Length; i++)
+        {
+            ref readonly var child = ref children[i];
+            RectF64 childBounds;
+            if (child.IsExplicitPlane)
+            {
+                ref readonly var cmd = ref spaceContent.Commands[child.FirstCommand];
+                ref readonly var plane = ref GetPlane(cmd);
+                ref readonly var planeLayer = ref GetPlaneLayer(plane);
+                childBounds = PlaneMath.GetProjectedBoundsInPixels(planeLayer.Bounds, planeLayer.ClipReach, plane.Transform, matrix, plane.Options);
+                if (cmd.Clip != 0)
+                {
+                    childBounds = spaceContent.GetVisible(cmd, matrix, childBounds);
+                }
+            }
+            else
+            {
+                childBounds = child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, matrix));
+            }
+            if (!childBounds.IsEmpty)
+            {
+                bounds = bounds.IsEmpty ? childBounds : RectF64.Union(bounds, childBounds);
+            }
+        }
+        return bounds;
+    }
 
     /// <summary>
     /// Gets whether the shapes in a layer are drawn as if there was no layer, because it only has a matrix for them. Without a matrix, the recorder makes no
@@ -333,7 +392,7 @@ internal readonly ref struct PictureContent
     public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style.ChangesNothing;
 
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
-    public PictureContent GetContent(in PictureLayer layer) => this with
+    public PictureContent GetContent(scoped in PictureLayer layer) => this with
     {
         Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
         Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
@@ -536,6 +595,8 @@ internal readonly ref struct PictureContent
             case PictureCommandKind.Plane:
                 ref readonly var plane = ref GetPlane(command);
                 return PlaneMath.GetProjectedBoundsInPixels(GetPlaneLayer(plane).Bounds, GetPlaneLayer(plane).ClipReach, plane.Transform, GetTransform(command.Transform) * matrix, plane.Options);
+            case PictureCommandKind.Space:
+                return GetSpaceBoundsInPixels(GetSpace(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);

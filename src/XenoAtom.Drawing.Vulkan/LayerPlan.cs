@@ -18,6 +18,9 @@ internal struct LayerPass
     /// <summary>Whether it has shapes of seamless layers: a pixel looks at all of them at once.</summary>
     public bool IsSeamless;
 
+    /// <summary>Whether this seamless pass draws cut plane pieces with <c>Plane.glsl</c> and exact canonical edges.</summary>
+    public bool IsPlaneSeamless;
+
     /// <summary>If it is seamless, the place of its first batch in <see cref="FrameBuilder.CellsOfBatches"/>.</summary>
     public int FirstCells;
 
@@ -81,8 +84,8 @@ internal sealed class LayerPlan
     // What a page takes of them at least. A pass needs its time also without pixels, and a small target would have room for hundreds of thousands.
     private const long MinPixelsOfPage = 1 << 16;
 
-    // For each depth the pages of normal layers, and then the ones of seamless layers.
-    private readonly LevelPages[] _levels = new LevelPages[2 * (MaxDepth + 1)];
+    // For each depth the pages of normal layers, seamless layers, and seamless plane components.
+    private readonly LevelPages[] _levels = new LevelPages[3 * (MaxDepth + 1)];
 
     // The same for each number of a result.
     private UnsafeList<LevelPages> _results = new();
@@ -200,7 +203,7 @@ internal sealed class LayerPlan
         // The steps of a blur are as large as its reach, however small the target is
         _pixelsLeft = _startPixels = GetMaxPixels(target);
         (HasSeamlessLayers, OmittedBy) = (false, RenderLimitKinds.None);
-        Open(null, 0, isSeamless: false);
+        Open(null, 0, isSeamless: false, isPlaneSeamless: false);
     }
 
     /// <summary>Gets the shared layer and plane pixel budget for a target.</summary>
@@ -223,7 +226,24 @@ internal sealed class LayerPlan
     /// <param name="place">The upper left corner of its place there.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
     public bool TryBeginLayer(Size32 size, int draw, bool isSeamless, out LayerPage page, out Point32 place)
-        => TryBegin(size, draw, isSeamless, number: 0, out page, out place);
+        => TryBegin(size, size, draw, isSeamless, isPlaneSeamless: false, number: 0, out page, out place);
+
+    /// <summary>Starts a seamless plane component layer whose pixel budget is charged for <paramref name="budgetSize"/> (the whole component on the full target).</summary>
+    public bool TryBeginPlaneSeamlessLayer(Size32 size, Size32 budgetSize, int draw, out LayerPage page, out Point32 place)
+        => TryBegin(size, budgetSize, draw, isSeamless: true, isPlaneSeamless: true, number: 0, out page, out place);
+
+    /// <summary>Reserves pixels from the shared layer budget when a component is skipped by <see cref="RenderOptions.Area"/>, keeping budget accounting identical to a full frame.</summary>
+    public bool TryReservePixels(Size32 size)
+    {
+        var pixels = (long)size.Width * size.Height;
+        if (pixels > _pixelsLeft)
+        {
+            OmittedBy |= RenderLimitKinds.LayerPixels;
+            return false;
+        }
+        _pixelsLeft -= pixels;
+        return true;
+    }
 
     /// <summary>Starts a layer that several draws can read. What is drawn next goes into it, until <see cref="EndResult"/>.</summary>
     /// <param name="size">Its size.</param>
@@ -247,7 +267,7 @@ internal sealed class LayerPlan
         {
             number++;
         }
-        if (!TryBegin(size, draw, isSeamless, number, out page, out place))
+        if (!TryBegin(size, size, draw, isSeamless, isPlaneSeamless: false, number, out page, out place))
         {
             return false;
         }
@@ -459,9 +479,9 @@ internal sealed class LayerPlan
         AddUses();
     }
 
-    private bool TryBegin(Size32 size, int draw, bool isSeamless, int number, out LayerPage page, out Point32 place)
+    private bool TryBegin(Size32 size, Size32 budgetSize, int draw, bool isSeamless, bool isPlaneSeamless, int number, out LayerPage page, out Point32 place)
     {
-        var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
+        var (level, pixels) = (_open.Count, (long)budgetSize.Width * budgetSize.Height);
         if (level > MaxDepth || pixels > _pixelsLeft)
         {
             OmittedBy |= level > MaxDepth ? RenderLimitKinds.Nesting : RenderLimitKinds.LayerPixels;
@@ -470,7 +490,8 @@ internal sealed class LayerPlan
         }
         _pixelsLeft -= pixels;
 
-        ref var pages = ref GetPages(level, isSeamless, number);
+        var pageKind = isPlaneSeamless ? 2 : isSeamless ? 1 : 0;
+        ref var pages = ref GetPages(level, pageKind, number);
         if (!TryFindPlace(pages.Last, size, _pageSize, out page, out place))
         {
             if (pages.Count == MaxPagesPerLevel)
@@ -486,9 +507,9 @@ internal sealed class LayerPlan
                     // All layers as deep as this one are finished. When the segments that show them are over, their textures are free for the next ones. A
                     // result that is read later keeps its own.
                     Interrupt(level - 1, draw, isSeamless: false, endsPages: true);
-                    Array.Clear(_levels, 2 * level, _levels.Length - 2 * level);
+                    Array.Clear(_levels, 3 * level, _levels.Length - 3 * level);
                     _results.Clear();
-                    pages = ref GetPages(level, isSeamless, number);
+                    pages = ref GetPages(level, pageKind, number);
                 }
             }
             _pixelsLeft -= Math.Max(MinPixelsOfPage - pixels, 0);
@@ -497,7 +518,7 @@ internal sealed class LayerPlan
             page.TryAdd(size, _pageSize, out place);
         }
         HasSeamlessLayers |= isSeamless;
-        Open(page, draw, isSeamless);
+        Open(page, draw, isSeamless, isPlaneSeamless);
         return true;
     }
 
@@ -536,13 +557,13 @@ internal sealed class LayerPlan
 
     private ref Segment GetSegment(int level) => ref _segments[_open[level]];
 
-    private ref LevelPages GetPages(int level, bool isSeamless, int number)
+    private ref LevelPages GetPages(int level, int pageKind, int number)
     {
         if (number == 0)
         {
-            return ref _levels[2 * level + (isSeamless ? 1 : 0)];
+            return ref _levels[3 * level + pageKind];
         }
-        var index = 2 * number + (isSeamless ? 1 : 0);
+        var index = 3 * number + pageKind;
         while (_results.Count <= index)
         {
             _results.Add(default);
@@ -583,16 +604,16 @@ internal sealed class LayerPlan
         _longestChain = Math.Max(_longestChain, segment.Chain + Level);
     }
 
-    private void Open(LayerPage? page, int draw, bool isSeamless)
+    private void Open(LayerPage? page, int draw, bool isSeamless, bool isPlaneSeamless)
     {
         _open.Add(_segments.Count);
-        AddSegment(page, draw, isSeamless, _chainOfEndedPages + 1, Level);
+        AddSegment(page, draw, isSeamless, isPlaneSeamless, _chainOfEndedPages + 1, Level);
     }
 
-    private void AddSegment(LayerPage? page, int draw, bool isSeamless, int chain, int level)
+    private void AddSegment(LayerPage? page, int draw, bool isSeamless, bool isPlaneSeamless, int chain, int level)
     {
         _longestChain = Math.Max(_longestChain, chain + level);
-        _segments.Add(new() { Page = page, IsSeamless = isSeamless, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, FirstRead = -1, Pass = -1 });
+        _segments.Add(new() { Page = page, IsSeamless = isSeamless, IsPlaneSeamless = isPlaneSeamless, Chain = chain, FirstRun = _runs.Count, Reader = -1, Previous = -1, FirstRead = -1, Pass = -1 });
         AddRun(draw, _segments.Count - 1);
     }
 
@@ -630,7 +651,7 @@ internal sealed class LayerPlan
         }
         var last = _open[level];
         _open[level] = _segments.Count;
-        AddSegment(segment.Page, draw, isSeamless, (endsPages ? _endedChain : segment.Chain) + 1, level);
+        AddSegment(segment.Page, draw, isSeamless, isPlaneSeamless: false, (endsPages ? _endedChain : segment.Chain) + 1, level);
         GetSegment(level).Previous = last;
         GetSegment(level).HasDrawsBefore = _segments[last].HasDraws || _segments[last].HasDrawsBefore;
         if (level < Level)
@@ -670,7 +691,7 @@ internal sealed class LayerPlan
             ref readonly var segment = ref _segments.UnsafeGetRefAt(i);
             if (segment.HasDraws || segment.Reader < 0)
             {
-                _order.Add((((long)-segment.Time << 32) | ((uint)(segment.Page?.Index + 1 ?? 0) << 1) | (segment.IsSeamless ? 1u : 0), i));
+                _order.Add((((long)-segment.Time << 32) | ((uint)(segment.Page?.Index + 1 ?? 0) << 2) | (segment.IsPlaneSeamless ? 2u : segment.IsSeamless ? 1u : 0u), i));
             }
         }
         _order.AsSpan().Sort(static (left, right) => left.Key.CompareTo(right.Key));
@@ -682,7 +703,7 @@ internal sealed class LayerPlan
             if (item.Key != key)
             {
                 key = item.Key;
-                _passes.Add(new() { Page = segment.Page, IsSeamless = segment.IsSeamless });
+                _passes.Add(new() { Page = segment.Page, IsSeamless = segment.IsSeamless, IsPlaneSeamless = segment.IsPlaneSeamless });
             }
             segment.Pass = _passes.Count - 1;
         }
@@ -818,6 +839,8 @@ internal sealed class LayerPlan
         public LayerPage? Page;
 
         public bool IsSeamless;
+
+        public bool IsPlaneSeamless;
 
         /// <summary>How many segments follow each other until this one, with it. It grows with each layer that is shown.</summary>
         public int Chain;

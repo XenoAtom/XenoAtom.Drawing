@@ -263,7 +263,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 return GetBoundsOfLayer(content, command, transform);
             case PictureCommandKind.PathCopy:
                 return GetBoundsOfCopy(content, command);
-            case PictureCommandKind.Plane:
+            case PictureCommandKind.Plane or PictureCommandKind.Space:
                 return default;
             default:
                 return content.GetRect(command.Shape);
@@ -288,7 +288,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool ReachesClip(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (command.Kind == PictureCommandKind.Plane)
+        if (command.Kind is PictureCommandKind.Plane or PictureCommandKind.Space)
         {
             return true;
         }
@@ -350,6 +350,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
             case PictureCommandKind.Plane:
                 AddPlane(content, command, transform, clip);
+                break;
+            case PictureCommandKind.Space:
+                AddSpace(content, command, transform, clip);
                 break;
             default:
                 AddImageShape(content, command, transform, clip);

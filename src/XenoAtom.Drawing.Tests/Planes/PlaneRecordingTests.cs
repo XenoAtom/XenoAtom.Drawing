@@ -292,6 +292,134 @@ public sealed class PlaneRecordingTests
         Assert.AreSame(picImg, liveImages.Steps[0].Image);
     }
 
+    [TestMethod]
+    public void Space_RecordsExplicitPlanesAndImplicitRuns_WithoutCopyingCommands()
+    {
+        var recorder = new PictureRecorder();
+        var m = Matrix4x4F64.CreateTranslation(0, 0, 10);
+
+        // Clip { shape, Plane, shape } produces 3 children: implicit run, explicit plane, implicit run.
+        using (recorder.Space())
+        {
+            using (recorder.Clip(new RectF64(0, 0, 100, 100)))
+            {
+                recorder.FillRect(new RectF64(0, 0, 40, 40), Drawing.Colors.Red);
+                using (recorder.Plane(m))
+                {
+                    recorder.FillRect(new RectF64(10, 10, 50, 50), Drawing.Colors.Blue);
+                }
+                recorder.FillRect(new RectF64(20, 20, 60, 60), Drawing.Colors.Green);
+                Assert.IsFalse(recorder.Bounds.IsEmpty);
+            }
+        }
+        var pic = recorder.Finish();
+        Assert.AreEqual(PictureEffects.HasPlanes, pic.Effects & PictureEffects.HasPlanes);
+        Assert.AreEqual(1, pic.Content.Commands.Length);
+        Assert.AreEqual(PictureCommandKind.Space, pic.Content.Commands[0].Kind);
+
+        ref readonly var space = ref pic.Content.GetSpace(pic.Content.Commands[0]);
+        var children = pic.Content.GetSpaceChildren(space);
+        Assert.AreEqual(3, children.Length);
+        Assert.IsFalse(children[0].IsExplicitPlane);
+        Assert.AreEqual(1, children[0].CommandCount);
+        Assert.IsTrue(children[1].IsExplicitPlane);
+        Assert.AreEqual(1, children[1].CommandCount);
+        Assert.IsFalse(children[2].IsExplicitPlane);
+        Assert.AreEqual(1, children[2].CommandCount);
+
+        // Nested Space() and Layer() directly inside Space() flatten into the implicit z = 0 run (Point 1).
+        using (recorder.Space())
+        {
+            using (recorder.Space())
+            using (recorder.Plane(m))
+            {
+                recorder.FillRect(new RectF64(0, 0, 20, 20), Drawing.Colors.Red);
+            }
+            using (recorder.Layer(0.5))
+            {
+                recorder.FillRect(new RectF64(10, 10, 30, 30), Drawing.Colors.Blue);
+            }
+        }
+        var nested = recorder.Finish();
+        ref readonly var nestedSpace = ref nested.Content.GetSpace(nested.Content.Commands[0]);
+        var nestedChildren = nested.Content.GetSpaceChildren(nestedSpace);
+        Assert.AreEqual(1, nestedChildren.Length);
+        Assert.IsFalse(nestedChildren[0].IsExplicitPlane);
+        Assert.AreEqual(2, nestedChildren[0].CommandCount);
+
+        // Undrawn Layer(0) containing Space() removes all space data cleanly.
+        using (recorder.Layer(0))
+        using (recorder.Space())
+        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(300)))
+        {
+            recorder.FillRect(new RectF64(0, 0, 30, 30), Drawing.Colors.Coral);
+        }
+        Assert.AreEqual(0L, recorder.RecordedBytes);
+        Assert.IsTrue(recorder.Finish().IsEmpty);
+    }
+
+    [TestMethod]
+    public void RedrawHistory_Space_DirtiesOnlyChangedPlaneWhenStructureMatches_AndWholeSpaceOtherwise()
+    {
+        var history = new RedrawHistory();
+        var size = new Size32(300, 200);
+        var mLeft = Matrix4x4F64.CreateRotationY(0.3) * Matrix4x4F64.CreatePerspective(400) * Matrix4x4F64.CreateTranslation(60, 100, 0);
+        var mRight = Matrix4x4F64.CreateRotationY(-0.3) * Matrix4x4F64.CreatePerspective(400) * Matrix4x4F64.CreateTranslation(230, 100, 0);
+        var mRightMoved = Matrix4x4F64.CreateRotationY(-0.5) * Matrix4x4F64.CreatePerspective(400) * Matrix4x4F64.CreateTranslation(230, 100, 0);
+
+        var pic1 = RecordTwoCards(mLeft, Drawing.Colors.Red, mRight, Drawing.Colors.Blue);
+        var pic1Same = RecordTwoCards(mLeft, Drawing.Colors.Red, mRight, Drawing.Colors.Blue);
+        var pic1ColorChange = RecordTwoCards(mLeft, Drawing.Colors.Green, mRight, Drawing.Colors.Blue);
+        var pic2MovedRight = RecordTwoCards(mLeft, Drawing.Colors.Green, mRightMoved, Drawing.Colors.Blue);
+
+        history.Update(pic1, default);
+        Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
+        history.EndFrame();
+
+        // Identical space -> empty dirty area.
+        history.Update(pic1Same, default);
+        Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty, "Identical space must produce empty dirty area.");
+        history.EndFrame();
+
+        // Same structure, only left card color changed -> dirties only the left card, not the distant right card.
+        history.Update(pic1ColorChange, default);
+        var colorArea = history.GetArea(size, age: 1);
+        Assert.IsFalse(colorArea.IsEmpty);
+        Assert.IsTrue(AreaContains(colorArea, new Point32(60, 100)), "Left card must be dirtied.");
+        Assert.IsFalse(AreaContains(colorArea, new Point32(230, 100)), "Unchanged right card must not be dirtied when structure matches.");
+        history.EndFrame();
+
+        // Right card turned -> structural/geometric change dirties the WHOLE space (including left card, because cuts/order can connect all cards).
+        history.Update(pic2MovedRight, default);
+        var movedArea = history.GetArea(size, age: 1);
+        Assert.IsTrue(AreaContains(movedArea, new Point32(60, 100)), "Whole space (including left card) must be dirtied when a card turns.");
+        Assert.IsTrue(AreaContains(movedArea, new Point32(230, 100)), "Moved right card must be dirtied.");
+        history.EndFrame();
+
+        static Picture RecordTwoCards(in Matrix4x4F64 mA, Color cA, in Matrix4x4F64 mB, Color cB)
+        {
+            var r = new PictureRecorder();
+            using (r.Space())
+            {
+                using (r.Plane(mA)) r.FillRect(new RectF64(-25, -25, 25, 25), cA);
+                using (r.Plane(mB)) r.FillRect(new RectF64(-25, -25, 25, 25), cB);
+            }
+            return r.Finish();
+        }
+
+        static bool AreaContains(in PixelArea area, Point32 p)
+        {
+            for (var i = 0; i < area.Count; i++)
+            {
+                if (p.X >= area[i].Left && p.X < area[i].Right && p.Y >= area[i].Top && p.Y < area[i].Bottom)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
     private sealed class CountingVisitor(Action onVisit) : ILiveImageVisitor
     {
         public void Visit(ImageSource image, bool needsAllPixels) => onVisit();

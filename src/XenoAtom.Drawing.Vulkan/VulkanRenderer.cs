@@ -98,6 +98,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels, bool IsEncoded, bool IsClipped), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
     private readonly Dictionary<(OutputDescription Output, bool HasBackground), Pipeline> _convertPipelines = [];
     private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[4]; // Linear/Encoded x Clipped/Unclipped
+    private readonly Dictionary<OutputDescription, Pipelines> _seamlessPlanePipelines = [];
     private OutputPass? _outputPass;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
@@ -391,6 +392,11 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _blendPipelines.Clear();
         _limitPipelines.Clear();
+        foreach (var pipelines in _seamlessPlanePipelines.Values)
+        {
+            pipelines.Dispose();
+        }
+        _seamlessPlanePipelines.Clear();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
         _objects.Dispose();
@@ -1183,6 +1189,10 @@ public sealed partial class VulkanRenderer : IDisposable
     // The one for the shapes of a seamless layer. All pages have the same format. Its shader draws the effects too.
     private Pipelines GetSeamlessPipeline(in LayerPass pass, Framebuffer target)
     {
+        if (pass.IsPlaneSeamless)
+        {
+            return GetSeamlessPlanePipeline(target.OutputDescription);
+        }
         // A pixel looks at all shapes at once. The shader always knows clips with a shape.
         var content = (int)(_frame.HasRareDraws(pass) ? FrameContent.AllPaints : _frame.HasClipDraws(pass) || _frame.HasCommonClips ? FrameContent.Images : GetContent(pass));
         foreach (ref readonly var use in _frame.Layers.GetUses(pass))

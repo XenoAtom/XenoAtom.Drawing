@@ -6,11 +6,58 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
 
-// Planes with perspective. Each plane records its content in its own 2D local space and stores a 4×4 matrix from plane
-// coordinates to picture coordinates.
+// Planes with perspective and 3D spaces. Each plane records its content in its own 2D local space and stores a 4×4 matrix from plane
+// coordinates to picture coordinates. A space stores its children's commands in one layer and records PictureSpaceChild ranges (never copying
+// commands for implicit flat runs).
 public sealed partial class PictureRecorder
 {
     private UnsafeList<OpenPlane> _openPlanes = new();
+    private UnsafeList<OpenSpace> _openSpaces = new();
+    private UnsafeList<PictureSpaceChild> _openSpaceChildren = new();
+
+    /// <summary>Starts a 3D space: its child planes are sorted by depth and cut where they cross each other.</summary>
+    /// <remarks>
+    /// <para>
+    /// Only <see cref="Plane(in Matrix4x4F64)"/> calls recorded directly inside this space (including inside its clips) are planes of the space.
+    /// Everything else — shapes, text, images, <see cref="Layer(in LayerOptions)"/>, <see cref="Draw(Picture)"/>, and a nested <see cref="Space"/> —
+    /// is flattened into an implicit flat plane at <c>z = 0</c>.
+    /// </para>
+    /// <para>
+    /// Text inside a space always uses grayscale antialiasing (even when no planes cross) so it does not change appearance while cards turn.
+    /// Blend modes and backdrops inside each plane are isolated to that plane.
+    /// </para>
+    /// </remarks>
+    /// <returns>What ends the space when it is disposed.</returns>
+    public RecordingScope Space()
+    {
+        var data = GetDataCounts();
+        var style = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, _effects, default);
+        var firstCommand = _commands.Count + 1;
+        _openSpaces.Add(new()
+        {
+            FirstCommand = firstCommand,
+            RunFirstCommand = firstCommand,
+            FirstChild = _openSpaceChildren.Count,
+        });
+        _openLayers.Add(new()
+        {
+            Layer = _layer,
+            Opacity = 1,
+            Style = style,
+            Transform = Matrix3x2F64.Identity,
+            Command = _commands.Count,
+            FirstClip = _firstClip,
+            Clip = _clip,
+            Bounds = _bounds,
+            GlyphBounds = _glyphBounds,
+            ClipReach = _clipReach,
+            Data = data,
+            Plane = -_openSpaces.Count,
+        });
+        _commands.Add(default);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, default, PictureEffects.None);
+        return new(this, _recording, _layer, 0);
+    }
 
     /// <summary>Starts a plane: what is drawn next is a flat picture shown with perspective.</summary>
     /// <remarks>
@@ -39,11 +86,16 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the plane when it is disposed.</returns>
     public RecordingScope Plane(in Matrix4x4F64 transform, in PlaneOptions options)
     {
-        // Outside of a space, a non-perspective plane without an explicit Scale and without IsBackHidden stays a sharp layer
-        // with no intermediate page. When IsBackHidden is true, keep it as a Plane so facing is checked with the enclosing
-        // transform (including reflections in RenderOptions.Transform or outer layers), still drawing sharp with no page.
-        if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(transform, out var flatMatrix, out _))
+        var isInSpace = _openLayers.Count > 0 && _openLayers[_openLayers.Count - 1].Plane < 0;
+        if (isInSpace)
         {
+            FlushSpaceRun(ref _openSpaces.UnsafeGetRefAt(-_openLayers[_openLayers.Count - 1].Plane - 1));
+        }
+        else if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(transform, out var flatMatrix, out _))
+        {
+            // Outside of a space, a non-perspective plane without an explicit Scale and without IsBackHidden stays a sharp layer
+            // with no intermediate page. When IsBackHidden is true, keep it as a Plane so facing is checked with the enclosing
+            // transform (including reflections in RenderOptions.Transform or outer layers), still drawing sharp with no page.
             return flatMatrix.IsFinite ? Layer(default, flatMatrix) : Layer(0);
         }
 
@@ -87,26 +139,138 @@ public sealed partial class PictureRecorder
 
         var projectedBounds = PlaneMath.GetProjectedBounds(localBounds, openPlane.Transform, s_farthest);
         var projectedOuter = PlaneMath.GetProjectedBounds(content, openPlane.Transform, s_farthest);
+        var isInSpace = _openLayers.Count > 0 && _openLayers[_openLayers.Count - 1].Plane < 0;
         var hasContent = commands.Length > 0 && !content.IsEmpty && openPlane.Transform.IsFinite && TryAddGlyphBounds(projectedBounds, projectedOuter);
         if (hasContent)
         {
             // Blend modes and backdrops end at the plane boundary (CSS stacking context and backdrop root).
-            _effects |= PictureEffects.HasPlanes | (innerEffects & (PictureEffects.HasSlowChanges | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
+            var planeOuterEffects = PictureEffects.HasPlanes | (innerEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
+            _effects |= planeOuterEffects;
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, innerEffects, default);
             var layerIndex = _layers.Add(content, commands, clips, clipReach, layerStyle);
             var planeIndex = _layers.AddPlane(layerIndex, openPlane.Transform, openPlane.Options);
             _commands.UnsafeSetCount(open.Command);
             _commands.Add(new(PictureCommandKind.Plane, FillRule.NonZero, planeIndex, 0, 0, _clip, default(Color)));
             _depth = Math.Max(_depth, 1);
+
+            if (isInSpace)
+            {
+                ref var openSpace = ref _openSpaces.UnsafeGetRefAt(-_openLayers[_openLayers.Count - 1].Plane - 1);
+                var planeOuter = OuterBounds;
+                _openSpaceChildren.Add(new(open.Command - openSpace.FirstCommand, 1, planeOuter, clipReach, planeOuterEffects, IsExplicitPlane: true));
+                openSpace.SpaceBounds = openSpace.SpaceBounds.IsEmpty ? _bounds : RectF64.Union(openSpace.SpaceBounds, _bounds);
+                openSpace.SpaceGlyphBounds = openSpace.SpaceGlyphBounds.IsEmpty ? planeOuter : RectF64.Union(openSpace.SpaceGlyphBounds, planeOuter);
+                openSpace.SpaceClipReach = ClipReach.Union(openSpace.SpaceClipReach, _clipReach);
+                openSpace.SpaceEffects |= planeOuterEffects;
+                (_bounds, _glyphBounds, _clipReach, _effects) = (default, default, default, PictureEffects.None);
+                openSpace.RunFirstCommand = _commands.Count;
+            }
         }
         else
         {
-            _effects |= innerEffects & PictureEffects.LacksPicture;
+            if (isInSpace)
+            {
+                ref var openSpace = ref _openSpaces.UnsafeGetRefAt(-_openLayers[_openLayers.Count - 1].Plane - 1);
+                openSpace.SpaceEffects |= innerEffects & PictureEffects.LacksPicture;
+            }
+            else
+            {
+                _effects |= innerEffects & PictureEffects.LacksPicture;
+            }
             RemoveData(open.Data);
             _commands.UnsafeSetCount(open.Command);
         }
         _clips.UnsafeSetCount(firstClip);
     }
 
+    private void EndSpace(in OpenLayer open)
+    {
+        var spaceIndex = -open.Plane - 1;
+        FlushSpaceRun(ref _openSpaces.UnsafeGetRefAt(spaceIndex));
+        var openSpace = _openSpaces.RemoveLast();
+
+        var firstClip = _firstClip;
+        var spaceBounds = openSpace.SpaceBounds;
+        var spaceOuter = RectF64.Union(spaceBounds, openSpace.SpaceGlyphBounds);
+        var clipReach = _clips.Count > firstClip ? ClipReach.Union(openSpace.SpaceClipReach, ClipReach.OfClip) : openSpace.SpaceClipReach;
+        var spaceEffects = openSpace.SpaceEffects;
+
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.ClipReach, open.Style.Effects);
+
+        var commands = _commands.AsSpan()[(open.Command + 1)..];
+        var clips = _clips.AsSpan()[firstClip..];
+        var children = _openSpaceChildren.AsSpan()[openSpace.FirstChild..];
+
+        var hasContent = children.Length > 0 && !spaceOuter.IsEmpty && TryAddGlyphBounds(spaceBounds, spaceOuter);
+        if (hasContent)
+        {
+            // A space isolates its children's blend modes and backdrops (each child plane is its own stacking context).
+            var outerEffects = PictureEffects.HasPlanes | (spaceEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
+            _effects |= outerEffects;
+            _clipReach = ClipReach.Union(_clipReach, clipReach);
+            var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, outerEffects, default);
+            var layerIndex = _layers.Add(spaceOuter, commands, clips, clipReach, layerStyle);
+            var recordedSpaceIndex = _layers.AddSpace(layerIndex, children);
+            _commands.UnsafeSetCount(open.Command);
+            _commands.Add(new(PictureCommandKind.Space, FillRule.NonZero, recordedSpaceIndex, 0, 0, _clip, default(Color)));
+            _depth = Math.Max(_depth, 1);
+        }
+        else
+        {
+            _effects |= spaceEffects & PictureEffects.LacksPicture;
+            RemoveData(open.Data);
+            _commands.UnsafeSetCount(open.Command);
+        }
+        _openSpaceChildren.UnsafeSetCount(openSpace.FirstChild);
+        _clips.UnsafeSetCount(firstClip);
+    }
+
+    // Finalizes a contiguous range of non-plane commands inside an open Space into one implicit flat child at z = 0 (stored as a range, never copied).
+    private void FlushSpaceRun(ref OpenSpace openSpace)
+    {
+        var runStart = openSpace.RunFirstCommand;
+        var runCount = _commands.Count - runStart;
+        if (runCount > 0)
+        {
+            var runOuter = OuterBounds;
+            var runHasClip = false;
+            var runCommands = _commands.AsSpan().Slice(runStart, runCount);
+            for (var i = 0; i < runCommands.Length; i++)
+            {
+                if (runCommands[i].Clip != 0)
+                {
+                    runHasClip = true;
+                    break;
+                }
+            }
+            var runClipReach = runHasClip ? ClipReach.Union(_clipReach, ClipReach.OfClip) : _clipReach;
+            if (!runOuter.IsEmpty)
+            {
+                _openSpaceChildren.Add(new(runStart - openSpace.FirstCommand, runCount, runOuter, runClipReach, _effects, IsExplicitPlane: false));
+                openSpace.SpaceBounds = openSpace.SpaceBounds.IsEmpty ? _bounds : RectF64.Union(openSpace.SpaceBounds, _bounds);
+                openSpace.SpaceGlyphBounds = openSpace.SpaceGlyphBounds.IsEmpty ? runOuter : RectF64.Union(openSpace.SpaceGlyphBounds, runOuter);
+                openSpace.SpaceClipReach = ClipReach.Union(openSpace.SpaceClipReach, runClipReach);
+                openSpace.SpaceEffects |= _effects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds | PictureEffects.HasPlanes);
+            }
+            else
+            {
+                openSpace.SpaceEffects |= _effects & PictureEffects.LacksPicture;
+            }
+            (_bounds, _glyphBounds, _clipReach, _effects) = (default, default, default, PictureEffects.None);
+            openSpace.RunFirstCommand = _commands.Count;
+        }
+    }
+
     private readonly record struct OpenPlane(Matrix4x4F64 Transform, PlaneOptions Options);
+
+    private struct OpenSpace
+    {
+        public int FirstCommand;
+        public int RunFirstCommand;
+        public int FirstChild;
+        public RectF64 SpaceBounds;
+        public RectF64 SpaceGlyphBounds;
+        public ClipReach SpaceClipReach;
+        public PictureEffects SpaceEffects;
+    }
 }

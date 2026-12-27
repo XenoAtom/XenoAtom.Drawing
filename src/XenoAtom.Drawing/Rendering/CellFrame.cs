@@ -94,6 +94,9 @@ internal struct CellItem
     /// was one color for each pixel, so the pixels of a seamless layer around it have no samples any more.
     /// </summary>
     public bool HasBackdrop;
+
+    /// <summary>Whether tiled edges in a seamless layer use exact canonical evaluation with zero widening margin (for cut plane pieces).</summary>
+    public bool HasNoWidening;
 }
 
 /// <summary>What an item has in a row of cells.</summary>
@@ -505,6 +508,10 @@ internal sealed partial class CellFrame
             else if (command.Kind == PictureCommandKind.Plane)
             {
                 AddPlane(content, command, transform, clip);
+            }
+            else if (command.Kind == PictureCommandKind.Space)
+            {
+                AddSpace(content, command, transform, clip);
             }
             else if (command.Kind == PictureCommandKind.Backdrop)
             {

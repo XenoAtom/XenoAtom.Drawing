@@ -37,6 +37,45 @@ uint GetMaskOfMovedEdges(uint data, uint first, vec2 pixel, bool isSmaller)
     return isSmaller ? maskOfLeft & maskOfRight : maskOfLeft | maskOfRight;
 }
 
+#ifdef IS_PLANE
+// Exact 16-sample edge evaluation with canonical y0 <= y1 ordering and zero margin so shared cut edges
+// (A -> B and B -> A) partition the 16 samples with zero gap and zero translucent double-blending.
+uint GetMaskOfExactEdges(uint data, uint first, vec2 pixel)
+{
+    ivec4 windings[4];
+    int winding = GetWinding(data);
+    for (int i = 0; i < 4; i++)
+    {
+        windings[i] = ivec4(winding);
+    }
+    uint count = (data >> 16) & 0xFFu;
+    Box box = Box(pixel, vec2(1), vec2(1));
+    for (uint i = 0; i < count; i++)
+    {
+        vec4 edge = ToBox(Edges[first + i], box);
+        if (max(edge.y, edge.w) <= 0 || min(edge.y, edge.w) >= 1 || edge.y == edge.w)
+        {
+            continue;
+        }
+        int dir = 1;
+        if (edge.y > edge.w)
+        {
+            edge = edge.zwxy;
+            dir = -1;
+        }
+        float slope = (edge.z - edge.x) / (edge.w - edge.y);
+        for (int j = 0; j < 4; j++)
+        {
+            vec4 rows = SampleRows[j];
+            bvec4 isAcross = notEqual(lessThanEqual(vec4(edge.y), rows), lessThanEqual(vec4(edge.w), rows));
+            bvec4 isRight = lessThanEqual(edge.x + (rows - edge.y) * slope, SampleColumns[j]);
+            windings[j] += ivec4(isAcross) * ivec4(isRight) * dir;
+        }
+    }
+    return GetMask(windings, ((data >> 24) & FlagEvenOdd) != 0);
+}
+#endif
+
 uint GetMaskOfLargerShape(Shape shape, Box box)
 {
     vec2 margin = Margin * (abs(shape.Matrix.xy) + abs(shape.Matrix.zw));
@@ -68,7 +107,11 @@ uint GetSamples(vec4 color, out float share)
     share = 1;
     if (kind == KindEdges)
     {
+#ifdef IS_PLANE
+        mask &= GetMaskOfExactEdges(InTile.y, InTile.z, pixel - vec2(InCorner));
+#else
         mask &= GetMaskOfMovedEdges(InTile.y, InTile.z, pixel - vec2(InCorner), false);
+#endif
     }
     else if (kind >= KindShape)
     {
@@ -82,11 +125,13 @@ uint GetSamples(vec4 color, out float share)
     {
         share = GetCoverageOfBytes(InTile.z, uvec2(pixel) - InCorner);
     }
+#ifndef IS_PLANE
     float weight = ((InTile.w >> 1) & 0xFFu) / 255.0;
     if (weight > 0)
     {
         share = GetWeightedCoverage(share, clamp(dot(color.rgb, vec3(0.2126, 0.7152, 0.0722)) / max(color.a, MinAlpha), 0, 1), weight);
     }
+#endif
 
     for (uint i = InClipShape; i != None; i = Shapes[i].Next)
     {

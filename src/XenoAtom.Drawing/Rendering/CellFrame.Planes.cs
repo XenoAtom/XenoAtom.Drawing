@@ -114,14 +114,51 @@ internal sealed partial class CellFrame
         }
 
         // Count plane page pixels against the shared layer pixel budget (independent of Area).
-        var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
-        if (!TryTakePixels(pageRect))
+        var planeContent = content.GetContent(layer);
+        var needsDraw = !_isLeftOut && IsVisible(polyPixels, clip);
+        if (!TryRasterizePlanePage(planeContent, pagePlan, needsDraw, out var planeIndex, out var builtMaxLevel))
         {
             return;
         }
 
+        // Compute the rebased 3x3 inverse homography from target pixels to page pixels.
+        var originX = Math.Floor(polyBounds.Left);
+        var originY = Math.Floor(polyBounds.Top);
+        PlaneMath.ComputePolygonCentroid(targetVerts[..vertCount], out var refX, out var refY);
+        if (!PlaneMath.TryComputeInverseHomography(pagePlan.PageToLocal, combined, originX, originY, refX, refY, out var homography))
+        {
+            return;
+        }
+
+        var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
+        // Add the convex polygon into the reusable path buffer and emit a tiled item with GpuPlanePaint.
+        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageRect.Size, _paints.Target, (uint)planeIndex));
+        var path = PlaneMath.AddPolygonPath(ref _planePaths, targetVerts[..vertCount], polyBounds);
+        var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(clip));
+        AddItem(new CellItem
+        {
+            Color = new(0, 0, 0, 1),
+            Paint = paintIndex + 1,
+            FillRule = FillRule.NonZero,
+            IsOpaque = false,
+            HasBackdrop = _isSeamless,
+        }, CellItemKind.Tiles, tileResult, polyPixels, clip);
+    }
+
+    // Charges page pixels against the shared budget (independent of Area), renders level 0 into a pooled LightSurface
+    // when needsDraw is true, decodes EncodedSrgb, repeats alignment padding, and builds mip levels 1..MaxLevel.
+    private bool TryRasterizePlanePage(in PictureContent planeContent, in PlanePagePlan pagePlan, bool needsDraw, out int planeIndex, out int builtMaxLevel)
+    {
+        planeIndex = -1;
+        builtMaxLevel = 0;
+
+        var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
+        if (!TryTakePixels(pageRect))
+        {
+            return false;
+        }
+
         var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
-        var planeContent = content.GetContent(layer);
         var pageOptions = _options with
         {
             Matrix = pagePlan.ContentToPage,
@@ -140,7 +177,7 @@ internal sealed partial class CellFrame
             MaxLayers = _options.MaxLayers - _layerCount - 1,
         };
 
-        if (_isLeftOut || !IsVisible(polyPixels, clip))
+        if (!needsDraw)
         {
             // Keep nested plane/blur pixel accounting identical between full and partial frames without renting surfaces.
             if ((planeContent.Effects & PictureEffects.HasPlanes) != 0)
@@ -148,24 +185,14 @@ internal sealed partial class CellFrame
                 DrawContent(planeContent, pageOptions, surface: null, default);
                 (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
             }
-            return;
+            return false;
         }
 
-        // Compute the rebased 3x3 inverse homography from target pixels to page pixels.
-        var originX = Math.Floor(polyBounds.Left);
-        var originY = Math.Floor(polyBounds.Top);
-        PlaneMath.ComputePolygonCentroid(targetVerts[..vertCount], out var refX, out var refY);
-        if (!PlaneMath.TryComputeInverseHomography(pagePlan.PageToLocal, combined, originX, originY, refX, refY, out var homography))
-        {
-            return;
-        }
-
-        // Rent and render level 0 of the plane's page (with LCD text off and transparent background).
         var baseSurface = _shared.Surfaces.TryRent(pageRect);
         if (baseSurface is null)
         {
             LacksMemory = true;
-            return;
+            return false;
         }
 
         var hasContent = DrawContent(planeContent, pageOptions, baseSurface, default);
@@ -173,7 +200,7 @@ internal sealed partial class CellFrame
         if (!hasContent)
         {
             _shared.Surfaces.Return(baseSurface);
-            return;
+            return false;
         }
 
         // In an EncodedSrgb frame, shapes inside the plane blended in encoded sRGB; decode rows to linear light for mipmaps and sampling.
@@ -193,7 +220,6 @@ internal sealed partial class CellFrame
 
         // Generate mip levels 1..MaxLevel using the exact box filter of ImageReduce.glsl.
         var prev = baseSurface;
-        var builtMaxLevel = 0;
         for (var level = 1; level <= pagePlan.MaxLevel; level++)
         {
             var nextSize = ImageLevels.GetNextSize(prev.Pixels.Size);
@@ -209,21 +235,9 @@ internal sealed partial class CellFrame
             builtMaxLevel = level;
         }
 
-        var planeIndex = Planes.Count;
+        planeIndex = Planes.Count;
         Planes.Add(new(firstLevel, builtMaxLevel + 1));
-
-        // Add the convex polygon into the reusable path buffer and emit a tiled item with GpuPlanePaint.
-        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageRect.Size, _paints.Target, (uint)planeIndex));
-        var path = PlaneMath.AddPolygonPath(ref _planePaths, targetVerts[..vertCount], polyBounds);
-        var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(clip));
-        AddItem(new CellItem
-        {
-            Color = new(0, 0, 0, 1),
-            Paint = paintIndex + 1,
-            FillRule = FillRule.NonZero,
-            IsOpaque = false,
-            HasBackdrop = _isSeamless,
-        }, CellItemKind.Tiles, tileResult, polyPixels, clip);
+        return true;
     }
 
     private static void DecodeEncodedSurface(LightSurface surface, int contentWidth, int contentHeight)

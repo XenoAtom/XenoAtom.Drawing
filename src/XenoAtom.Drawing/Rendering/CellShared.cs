@@ -48,6 +48,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     /// <summary>Gets the pictures of the blurs.</summary>
     public LightSurfaces Surfaces { get; } = new(limits.SurfacePixels);
 
+    /// <summary>Gets the cached <see cref="PlaneSpace"/> builds for the current frame so multi-band divisions never rebuild a space.</summary>
+    public CellSpaceCache Spaces { get; } = new();
+
     /// <summary>How often a part can still be divided.</summary>
     public int DivisionsLeft;
 
@@ -88,6 +91,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
     {
         BeginPicture();
         Surfaces.Begin(extent);
+        Spaces.Clear();
         Paintings.BeginFrame();
         Pieces.BeginFrame(extent);
         Images.Update(content, view, area, options, extent, slots);

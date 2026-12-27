@@ -133,6 +133,7 @@ internal sealed partial class FrameBuilder
     {
         _passKey.Add(pass.Page!.Size.Width);
         _passKey.Add(pass.Page.Size.Height);
+        _passKey.Add(pass.IsPlaneSeamless ? 1 : 0);
         _passKey.Add(pass.RangeCount);
         foreach (var range in Layers.GetRanges(pass))
         {

@@ -38,8 +38,9 @@ internal static class CellSamples
     /// <param name="fillRule">What is inside.</param>
     /// <param name="isSmaller">Whether the shape gets smaller by the small part of a pixel, and not larger.</param>
     /// <param name="masks">Gets the samples of all pixels.</param>
+    /// <param name="widen">Whether to widen (or shrink) edges by <see cref="Margin"/>; false evaluates exact canonical edges with zero margin for cut plane pieces.</param>
     [SkipLocalsInit]
-    public static void GetMasks(in PathTile tile, ReadOnlySpan<TileEdge> edges, FillRule fillRule, bool isSmaller, Span<ushort> masks)
+    public static void GetMasks(in PathTile tile, ReadOnlySpan<TileEdge> edges, FillRule fillRule, bool isSmaller, Span<ushort> masks, bool widen = true)
     {
         // How much an edge that is moved to the left changes the winding number of each sample: as in CellCoverage, the ones at its right. An edge that is
         // moved to the right nearly always changes the same ones. Where it does not, the second list has the difference.
@@ -49,9 +50,19 @@ internal static class CellSamples
         var box = tile.Box;
         sums[(box.Top * RowLength)..((box.LastRow + 1) * RowLength)].Clear();
         var differentRows = 0u;
-        foreach (ref readonly var edge in edges)
+        if (widen)
         {
-            differentRows = AddEdge(edge, box, ref firstSum, ref firstDifference, differentRows);
+            foreach (ref readonly var edge in edges)
+            {
+                differentRows = AddEdge(edge, box, ref firstSum, ref firstDifference, differentRows);
+            }
+        }
+        else
+        {
+            foreach (ref readonly var edge in edges)
+            {
+                AddExactEdge(edge, box, ref firstSum);
+            }
         }
 
         // What is inside of one of the two is inside of the larger shape, and what is inside of both is inside of the smaller one.
@@ -141,6 +152,29 @@ internal static class CellSamples
             SampledEdge.AddSome(ref difference, right, (short)sign, first - i, end - i);
         }
         return differentRows;
+    }
+
+    // Exact canonical y0 <= y1 edge evaluation with zero margin so adjacent cut plane pieces partition all 16 samples cleanly.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void AddExactEdge(in TileEdge edge, TileBox box, ref short sums)
+    {
+        if (!SampledEdge.TryCreate(edge, box.Top, box.LastRow + 1, out var sampled, out var first, out var end, out var sign))
+        {
+            return;
+        }
+        for (var i = first & ~3; i < end; i += 4)
+        {
+            var pixels = SampledEdge.GetFirstPixels(sampled.GetDistances(i));
+            var place = (i / SampleCount) * RowLength + (i & (SampleCount - 1));
+            if (i >= first && i + 4 <= end)
+            {
+                SampledEdge.AddFour(ref Unsafe.Add(ref sums, place), pixels, (short)sign);
+            }
+            else
+            {
+                SampledEdge.AddSome(ref Unsafe.Add(ref sums, place), pixels, (short)sign, first - i, end - i);
+            }
+        }
     }
 
     /// <summary>Finds the samples that are inside of a rectangle whose sides are horizontal and vertical, which gets larger.</summary>
