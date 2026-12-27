@@ -67,10 +67,17 @@ public static class ExpensivePictures
         new("images", 1_000_000, 16, (count, size) => CreateImages(count, size, ImageFilter.LinearMipmap), PixelsOfOne: 1),
         new("cubic images", 1_000_000, 16, (count, size) => CreateImages(count, size, ImageFilter.Cubic), PixelsOfOne: 1),
         new("new images", 512, 4, CreateNewImages),
-        new("new gain maps", 512, 4, CreateNewGainMaps),
-        new("headrooms of a photo", 1000, 4, CreateHeadrooms),
+        new("new gain maps", 512, 4, (count, size) => CreateNewGainMaps(count, size, 1024)),
+        new("headrooms of a photo", 1000, 4, (count, size) => CreateHeadrooms(count, size, 1024)),
         new("windows of a photo", 1000, 4, CreateWindows),
         new("picture images", 1000, 1, CreatePictureImages),
+
+        // Images with hardly any pixels
+        new("tiny images", 1_000_000, 1000, (count, size) => Record(count, size, static (recorder, i, size) => recorder.DrawImage(CreateBitmap(new(2, 2), (uint)i), GetSmall(i, size, 4)))),
+        new("tiny writable images", 1_000_000, 100, CreateWritableImages),
+        new("tiny gain maps", 100_000, 100, (count, size) => CreateNewGainMaps(count, size, 2)),
+        new("headrooms of a tiny photo", 1_000_000, 100, (count, size) => CreateHeadrooms(count, size, 2)),
+        new("tiny picture images", 1_000_000, 100, CreateTinyPictureImages),
 
         // Layers
         new("layers", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Opacity = 0.5 }), PixelsOfOne: 1),
@@ -304,24 +311,24 @@ public static class ExpensivePictures
     private static Picture CreateNewImages(int count, Size32 size) => Record(count, size, static (recorder, i, size) => recorder.DrawImage(CreateBitmap(new(1024, 1024), (uint)i), GetSmall(i, size, 100)));
 
     // The photos are for a bright screen, and a normal one needs their maps.
-    private static Picture CreateNewGainMaps(int count, Size32 size)
+    private static Picture CreateNewGainMaps(int count, Size32 size, int length)
     {
         var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
         return Record(count, size, (recorder, i, size) =>
         {
-            var photo = new GainMapImage(CreateBitmap(new(1024, 1024), (uint)i), CreateBitmap(new(1024, 1024), ~(uint)i, BitmapAlpha.Opaque), metadata);
+            var photo = new GainMapImage(CreateBitmap(new(length, length), (uint)i), CreateBitmap(new(length, length), ~(uint)i, BitmapAlpha.Opaque), metadata);
             recorder.DrawImage(photo, GetSmall(i, size, 100));
         });
     }
 
     // Each limit for the headroom has other colors.
-    private static Picture CreateHeadrooms(int count, Size32 size)
+    private static Picture CreateHeadrooms(int count, Size32 size, int length)
     {
         var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
-        var photo = new GainMapImage(CreateBitmap(new(1024, 1024), 1), CreateBitmap(new(1024, 1024), 2, BitmapAlpha.Opaque), metadata);
-        return Record(count, size, (recorder, i, size) => recorder.DrawImage(photo, GetSmall(i, size, 100), new ImageOptions { MaxHeadroom = 1 + i * 0.002 }));
+        var photo = new GainMapImage(CreateBitmap(new(length, length), 1), CreateBitmap(new(length, length), 2, BitmapAlpha.Opaque), metadata);
+        return Record(count, size, (recorder, i, size) => recorder.DrawImage(photo, GetSmall(i, size, 100), new ImageOptions { MaxHeadroom = 1 + 2.0 * i / count }));
     }
 
     private static Picture CreateWindows(int count, Size32 size)
@@ -343,6 +350,17 @@ public static class ExpensivePictures
         }
         recorder.DrawImage(new PictureImage(inner.Finish(), new(0, 0, 100, 100), new(4096, 4096)), GetSmall(i, size, 100));
     });
+
+    private static Picture CreateTinyPictureImages(int count, Size32 size) => Record(count, size, static (recorder, i, size) =>
+    {
+        var inner = new PictureRecorder();
+        inner.FillRect(new(0, 0, 2, 2), s_glass);
+        recorder.DrawImage(new PictureImage(inner.Finish(), new(0, 0, 2, 2), new(2, 2)), GetSmall(i, size, 4));
+    });
+
+    // Each has other pixels in each frame, as far as a renderer knows.
+    private static Picture CreateWritableImages(int count, Size32 size)
+        => Record(count, size, static (recorder, i, size) => recorder.DrawImage(new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), GetSmall(i, size, 4)));
 
     private static Picture CreateLayers(int count, Size32 size, LayerOptions options) => Record(count, size, (recorder, i, size) =>
     {
