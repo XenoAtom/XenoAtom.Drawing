@@ -121,7 +121,7 @@ public sealed class PictureReserveTests
             renderer?.Layers.MaxInterrupts = 1024;
             var expected = Draw(DrawToolbar, out var result);
             Assert.AreEqual(default, result, $"{kind}");
-            foreach (var place in (Place[])[Place.Alone, Place.AfterAnother, Place.InPicture, Place.InLayer])
+            foreach (var place in (Place[])[Place.Alone, Place.AfterAnother, Place.InPicture, Place.InLayer, .. name == "paths" ? (Place[])[Place.AfterMany] : []])
             {
                 var actual = Draw(recorder =>
                 {
@@ -215,6 +215,7 @@ public sealed class PictureReserveTests
     {
         Alone,
         AfterAnother,
+        AfterMany,
         InPicture,
         InLayer,
     }
@@ -230,6 +231,11 @@ public sealed class PictureReserveTests
             case Place.AfterAnother:
                 recorder.Draw(page, Matrix3x2F64.Identity, Limit);
                 recorder.Draw(page, Matrix3x2F64.CreateTranslation(1, 0), Limit);
+                break;
+            case Place.AfterMany:
+                var small = Record(static recorder => recorder.FillRect(new(0, 0, 2, 2), s_glass));
+                Repeat(recorder, 20, (recorder, _) => recorder.Draw(small, Matrix3x2F64.Identity, 100_000));
+                recorder.Draw(page, Matrix3x2F64.Identity, Limit);
                 break;
             case Place.InPicture:
                 recorder.Draw(Record(recorder => recorder.Draw(page, Matrix3x2F64.Identity, Limit)));
