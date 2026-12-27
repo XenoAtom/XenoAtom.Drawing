@@ -174,6 +174,10 @@ internal sealed class FilterPlan
     // A turned pixel covers parts of others, and its place is between them.
     private const int PixelsOfTurn = 3;
 
+    // So many pixels beside the content, a turned result without an end has one. It is seldom needed as far: only if the axes of the layer are almost parallel, and
+    // then a few pixels of the target would touch millions of them.
+    private const int RoomOfTurn = 512;
+
     // A GPU knows 2^8 places between two pixels.
     private const int BitsOfPlace = 8;
 
@@ -181,6 +185,10 @@ internal sealed class FilterPlan
     private const float MaxFactor = 1e20f;
 
     private static readonly Rect32 s_everywhere = new(-MaxPlace, -MaxPlace, MaxPlace, MaxPlace);
+
+    private static readonly RectF64 s_farthest = new(-2.0 * MaxPlace, -2.0 * MaxPlace, 2.0 * MaxPlace, 2.0 * MaxPlace);
+
+    private static readonly RectF64 s_endless = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
 
     private UnsafeList<FilterPass> _passes = new();
     private UnsafeList<Operation> _operations = new();
@@ -201,6 +209,9 @@ internal sealed class FilterPlan
     private bool _isTurned;
     private Matrix3x2F64 _turn;
     private Matrix3x2F64 _turnBack;
+
+    // The pixels before the turn beyond which nothing of the result is needed.
+    private Rect32 _end;
 
     /// <summary>Gets the passes. Each one comes after what it reads, and the first one is the content of the layer, or what a backdrop reads.</summary>
     public Span<FilterPass> Passes => _passes.AsSpan();
@@ -267,10 +278,12 @@ internal sealed class FilterPlan
             (_isTurned, ContentMatrix) = (true, upright);
         }
         var needsAll = NeedsAll(graph, effects);
-        Halvings = GetHalvings(graph, numbers, ContentMatrix, clipReach.GetPixels(bounds, ContentMatrix), needsAll, isArea: false, limits, out var margin);
+        Halvings = GetHalvings(graph, numbers, ContentMatrix, RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix), s_farthest), needsAll, isArea: false, limits, out var margin);
         var view = GetView(limits.View, Halvings);
         ContentView = new(GetLength(view.Width + 2 * margin.Width), GetLength(view.Height + 2 * margin.Height));
-        var content = effects.GetPixels(clipReach.GetPixels(bounds, ContentMatrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings))));
+        var content = RectF64.Intersect(clipReach.GetPixels(bounds, ContentMatrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings))), Scale(s_farthest, Halvings));
+        _end = !_isTurned || graph.GetBounds(bounds, s_endless, numbers).IsFinite ? s_everywhere : Inflate(RoundOut(content), new(RoomOfTurn, RoomOfTurn));
+        content = effects.GetPixels(content);
         (_turn, _turnBack) = (Scale(_turn, Halvings), Scale(_turnBack, Halvings));
         Clear();
         var (pixels, hasMargin) = (RoundOut(content), (effects & PictureEffects.HasBackdrop) != 0);
@@ -463,11 +476,11 @@ internal sealed class FilterPlan
     // The turn moves the pixels of the steps to the ones of the target, and reads some more of them.
     private static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, in Matrix3x2F64 turn, int pixelsOfTurn)
     {
-        content = RectF64.Intersect(content, new RectF64(-2.0 * MaxPlace, -2.0 * MaxPlace, 2.0 * MaxPlace, 2.0 * MaxPlace));
+        content = RectF64.Intersect(content, s_farthest);
         var (width, height) = (0.0, 0.0);
         for (var halvings = 0; ; halvings++)
         {
-            var reach = GetReach(graph, numbers, matrix, content, needsAll, isArea, halvings, new(double.PositiveInfinity, double.PositiveInfinity), out var size, out _);
+            var reach = GetReach(graph, numbers, matrix, content, needsAll, isArea, isTurned: pixelsOfTurn != 0, halvings, new(double.PositiveInfinity, double.PositiveInfinity), out var size, out _);
             var (x, y, spline) = (reach.Width + pixelsOfTurn, reach.Height + pixelsOfTurn, halvings == 0 ? 0 : ReachOfSpline);
             width = Math.Max(width, Math.ScaleB(Math.Ceiling(Math.Abs(turn.M11) * x + Math.Abs(turn.M21) * y) + spline, halvings));
             height = Math.Max(height, Math.ScaleB(Math.Ceiling(Math.Abs(turn.M12) * x + Math.Abs(turn.M22) * y) + spline, halvings));
@@ -482,9 +495,8 @@ internal sealed class FilterPlan
     // with all that it has a color in. Of each picture, only what can be visible is needed, and what the steps after it read around that. The margin is how much
     // this is for the content. It is less than the reach if a step reads pixels of the target that are far away.
     private static (long Width, long Height) GetReach(
-        FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, int halvings, SizeF64 view, out SizeF64 size, out (long Width, long Height) margin)
+        FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 content, bool needsAll, bool isArea, bool isTurned, int halvings, SizeF64 view, out SizeF64 size, out (long Width, long Height) margin)
     {
-        var everywhere = new RectF64(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
         content = Scale(content, halvings);
         Span<NodeReach> nodes = stackalloc NodeReach[graph.Nodes.Length];
         for (var i = 0; i < nodes.Length; i++)
@@ -539,7 +551,7 @@ internal sealed class FilterPlan
                 case FilterNodeKind.ColorMatrix when new ColorMatrix(FilterGraph.GetNumbers(node, numbers)[..ColorMatrix.Length]).FillsEmpty:
                 case FilterNodeKind.Curves when FilterGraph.FillsEmpty(node):
                 case FilterNodeKind.Arithmetic when FilterGraph.GetExtent(node, numbers) == FilterExtent.Everywhere:
-                    result.Bounds = everywhere;
+                    result.Bounds = s_endless;
                     break;
                 case FilterNodeKind.Crop or FilterNodeKind.ColorMatrix when !node.IsShared && nodes[inputs[0]].StepsFromTarget is >= 0 and < MaxStepsFromTarget and var steps:
                     result.StepsFromTarget = steps + 1;
@@ -559,7 +571,8 @@ internal sealed class FilterPlan
         }
 
         // From the result to the content. The recorder makes the content cover all that can be seen of a result without an end.
-        var visible = nodes[^1].Bounds is { IsFinite: true } bounds ? bounds.Size : content.Size;
+        const double roomOfTurn = 2 * RoomOfTurn;
+        var visible = nodes[^1].Bounds is { IsFinite: true } bounds ? bounds.Size : isTurned ? content.Size + new SizeF64(roomOfTurn, roomOfTurn) : content.Size;
         var viewOfResult = new SizeF64(Math.Min(view.Width, visible.Width), Math.Min(view.Height, visible.Height));
         (size, margin) = (default, default);
         for (var i = nodes.Length - 1; i >= 0; i--)
@@ -605,7 +618,7 @@ internal sealed class FilterPlan
     {
         for (var halvings = 0; ; halvings++)
         {
-            GetReach(graph, numbers, matrix, content, needsAll, isArea, halvings, GetView(limits.View, halvings), out var size, out margin);
+            GetReach(graph, numbers, matrix, content, needsAll, isArea, _isTurned, halvings, GetView(limits.View, halvings), out var size, out margin);
             if (halvings == MaxHalvings || HasRoom(size, limits))
             {
                 return halvings;
@@ -1127,7 +1140,7 @@ internal sealed class FilterPlan
                 pixels = Inflate(pixels, reader.Step.Reach);
                 break;
             case FilterStepKind.Points:
-                pixels = reader.IsTurned ? GetTurned(pixels, _turnBack) : GetNeeded(pixels, read, pass.Step.HalvingsX, pass.Step.HalvingsY);
+                pixels = reader.IsTurned ? Rect32.Intersect(GetTurned(pixels, _turnBack), _end) : GetNeeded(pixels, read, pass.Step.HalvingsX, pass.Step.HalvingsY);
                 break;
         }
         pass.Needed = Rect32.Union(pass.Needed, pixels);
