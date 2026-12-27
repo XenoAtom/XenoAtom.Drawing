@@ -35,6 +35,9 @@ internal static class ExpensiveStudy
     private static readonly TimeSpan s_maxTimeOfFull = TimeSpan.FromSeconds(10);
     private static readonly Size32 s_size = new(1920, 1080);
 
+    // A photo for a bright screen then needs its gain map. Nothing else changes with it.
+    private static readonly RenderOptions s_options = new() { Background = Colors.White, Output = new() { Headroom = 1 } };
+
     private enum Mode
     {
         /// <summary>All that a picture has, with a limit.</summary>
@@ -290,7 +293,7 @@ internal static class ExpensiveStudy
         public Frame Draw(Picture picture)
         {
             var start = Stopwatch.GetTimestamp();
-            var result = _renderer.Render(_target, picture, new RenderOptions { Background = Colors.White });
+            var result = _renderer.Render(_target, picture, s_options);
             return new(Stopwatch.GetElapsedTime(start).TotalMilliseconds, 0, result);
         }
 
@@ -327,7 +330,7 @@ internal static class ExpensiveStudy
             var start = Stopwatch.GetTimestamp();
             _commands.Begin(CommandBufferBeginFlags.OneTime);
             _commands.WriteTimestamp(_queries, 0, GraphicsPipelineStage.TopOfPipe);
-            var result = _renderer.Render(_commands, _framebuffer, picture, new RenderOptions { Background = Colors.White });
+            var result = _renderer.Render(_commands, _framebuffer, picture, s_options);
             _commands.WriteTimestamp(_queries, 1, GraphicsPipelineStage.BottomOfPipe);
             _commands.End();
             var time = Stopwatch.GetElapsedTime(start).TotalMilliseconds;

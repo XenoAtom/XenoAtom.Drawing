@@ -67,6 +67,7 @@ public static class ExpensivePictures
         new("images", 1_000_000, 16, (count, size) => CreateImages(count, size, ImageFilter.LinearMipmap), PixelsOfOne: 1),
         new("cubic images", 1_000_000, 16, (count, size) => CreateImages(count, size, ImageFilter.Cubic), PixelsOfOne: 1),
         new("new images", 512, 4, CreateNewImages),
+        new("new gain maps", 512, 4, CreateNewGainMaps),
         new("windows of a photo", 1000, 4, CreateWindows),
         new("picture images", 1000, 1, CreatePictureImages),
 
@@ -297,6 +298,18 @@ public static class ExpensivePictures
     }
 
     private static Picture CreateNewImages(int count, Size32 size) => Record(count, size, static (recorder, i, size) => recorder.DrawImage(CreateBitmap(new(1024, 1024), (uint)i), GetSmall(i, size, 100)));
+
+    // The photos are for a bright screen, and a normal one needs their maps.
+    private static Picture CreateNewGainMaps(int count, Size32 size)
+    {
+        var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
+        var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
+        return Record(count, size, (recorder, i, size) =>
+        {
+            var photo = new GainMapImage(CreateBitmap(new(1024, 1024), (uint)i), CreateBitmap(new(1024, 1024), ~(uint)i, BitmapAlpha.Opaque), metadata);
+            recorder.DrawImage(photo, GetSmall(i, size, 100));
+        });
+    }
 
     private static Picture CreateWindows(int count, Size32 size)
     {
