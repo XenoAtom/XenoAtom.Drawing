@@ -25,12 +25,18 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private readonly LiveImageFinder _finder = new();
     private UnsafeList<long> _oldImages = new();
     private readonly FrameSlots _ownSlots = new(); // If nobody else has read the slots
-    private readonly PictureImagePlan _plan = new();
+    private readonly PictureImagePlan _plan;
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
     private RenderOptions _options;
     private FrameClock _clock;
 
-    public LiveImages() => Slots = _ownSlots;
+    public LiveImages() : this(new())
+    {
+    }
+
+    /// <summary>Creates the images of a renderer.</summary>
+    /// <param name="limiter">What cuts the pictures that have a limit.</param>
+    public LiveImages(WorkLimiter limiter) => (_plan, Slots) = (new(limiter), _ownSlots);
 
     /// <summary>Gets the memory for the pixels of a picture image, which nobody has to clear. Only tests set it.</summary>
     internal Func<int, byte[]> Allocate { get; init; } = static length => GC.AllocateUninitializedArray<byte>(length);
@@ -77,7 +83,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             _plan.Find(content, options.Transform, view, area, Slots, this);
             foreach (ref readonly var step in _plan.Steps)
             {
-                _finder.Find(step.Image.Picture.Content, this);
+                _finder.Find(step.Picture.Content, this);
             }
             _finder.Find(content, this);
         }

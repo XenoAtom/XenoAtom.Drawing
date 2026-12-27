@@ -248,7 +248,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             // The rest of the picture keeps its own edges, even when its first shape became the background.
             var isSharp = _isSharp;
             _isSharp = false;
-            Add(((Picture)content.Objects[command.Shape]).Content, content.GetTransform(command.Transform) * matrix, clip, skipsFirst: true);
+            Add(content.GetPicture(command).Content, content.GetTransform(command.Transform) * matrix, clip, skipsFirst: true);
             _isSharp = isSharp;
         }
     }
@@ -264,7 +264,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                var picture = (Picture)content.Objects[command.Shape];
+                var picture = content.GetPicture(command);
                 return picture.ClipReach.AddTo(picture.OuterBounds, transform);
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
@@ -303,7 +303,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         var effects = command.Kind switch
         {
-            PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).Effects,
+            PictureCommandKind.Picture => content.GetPicture(command).Effects,
             PictureCommandKind.Layer => content.GetOuterEffects(content.GetLayer(command)),
             _ => PictureEffects.None,
         };
@@ -369,7 +369,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // Not in the method above, which would clear a whole content for each command.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddPicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
-        => Add(((Picture)content.Objects[command.Shape]).Content, transform, clip);
+        => Add(content.GetPicture(command).Content, transform, clip);
 
     // Without the first attribute, here and below, the compiler clears the whole formula for each shape before it is computed.
     [SkipLocalsInit]

@@ -100,7 +100,7 @@ public sealed partial class VulkanRenderer
 
             if (command.Kind == PictureCommandKind.Picture)
             {
-                var pic = (Picture)content.Objects[command.Shape];
+                var pic = content.GetPicture(command);
                 if ((pic.Effects & PictureEffects.HasPlanes) != 0)
                 {
                     PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, false, ref visitsLeft, ref pixelsLeft);

@@ -514,7 +514,7 @@ internal sealed partial class CellFrame
         {
             case PictureCommandKind.Picture:
                 // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
-                var picture = (Picture)content.Objects[command.Shape];
+                var picture = content.GetPicture(command);
                 if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
                 {
                     Add(picture.Content, transform, clip);

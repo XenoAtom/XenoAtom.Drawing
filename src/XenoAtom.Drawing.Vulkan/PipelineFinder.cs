@@ -52,7 +52,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         while (_next.TryPop(out var next))
         {
             var content = next.Picture.Content;
-            Read(next.Picture, next.Layer < 0 ? content : content.GetContent(content.Layers!.Layers[next.Layer]), next.Mixing);
+            Read(next.Picture, next.Layer < 0 ? content : content.GetContent(content.GetLayer(next.Layer)), next.Mixing);
         }
     }
 
@@ -72,7 +72,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
             switch (command.Kind)
             {
                 case PictureCommandKind.Picture:
-                    Add((Picture)content.Objects[command.Shape], mixing);
+                    Add(content.GetPicture(command), mixing);
                     break;
                 case PictureCommandKind.Layer:
                     Add(picture, mixing, command.Shape);

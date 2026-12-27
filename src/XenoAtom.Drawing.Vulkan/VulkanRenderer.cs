@@ -125,6 +125,8 @@ public sealed partial class VulkanRenderer : IDisposable
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
         _frameSlots = _slots;
+        _limiter = new();
+        _picturePlan = new(_limiter);
         _maxBufferSize = Math.Min(device.Adapter.Limits.MaxStructuredBufferRange, maxBufferSize);
         _maxEdges = (int)(_maxBufferSize / (uint)Unsafe.SizeOf<TileEdge>());
         _minAtlasCapacity = minAtlasCapacity;
@@ -419,14 +421,20 @@ public sealed partial class VulkanRenderer : IDisposable
 
     internal RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots, SurfaceOptions? surface = null)
     {
+        ArgumentNullException.ThrowIfNull(commands);
+        ArgumentNullException.ThrowIfNull(framebuffer);
         _frameSlots = slots ?? _slots;
         try
         {
-            return Render(commands, framebuffer, content, options, surface);
+            // Pictures with a limit are cut first, and nothing else in here sees more than what is left of them.
+            return (content.Effects & PictureEffects.HasLimits) == 0
+                ? Render(commands, framebuffer, content, options, surface)
+                : Render(commands, framebuffer, _limiter.Limit(content, options.Transform, new((int)framebuffer.Width, (int)framebuffer.Height), _frameSlots), options, surface);
         }
         finally
         {
             // The GPU has its own copies of the images.
+            _limiter.Clear();
             _slots.Clear();
             _frameSlots = _frame.Slots = _slots;
         }
@@ -434,8 +442,6 @@ public sealed partial class VulkanRenderer : IDisposable
 
     private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, SurfaceOptions? surface)
     {
-        ArgumentNullException.ThrowIfNull(commands);
-        ArgumentNullException.ThrowIfNull(framebuffer);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         var target = framebuffer.OutputDescription;
         var blends = (content.Effects & PictureEffects.Blends) != 0;

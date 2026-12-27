@@ -9,10 +9,11 @@ namespace XenoAtom.Drawing;
 
 /// <summary>A picture image to draw before the frame that shows it.</summary>
 /// <param name="Image">The image.</param>
+/// <param name="Picture">What to draw: its picture, or what a limit has left of it.</param>
 /// <param name="HasTexture">Whether its pixels cannot be kept for another frame, see <see cref="PictureImageInfo"/>.</param>
 /// <param name="Level">1 if nothing in it has to be drawn before, or one more than the highest level in it.</param>
 /// <param name="Order">When it was found.</param>
-internal readonly record struct PictureImageStep(PictureImage Image, bool HasTexture, int Level, int Order);
+internal readonly record struct PictureImageStep(PictureImage Image, Picture Picture, bool HasTexture, int Level, int Order);
 
 /// <summary>The pixels of picture images that a renderer keeps.</summary>
 internal interface IPictureImagePixels
@@ -35,13 +36,15 @@ internal interface IPictureImagePixels
 /// Only what can be visible counts. What is inside of an image is only needed if this one is drawn, and if its area shows it. The images of one level do not
 /// need each other, so a renderer can draw them together. Those whose pixels can be kept come first, because nothing in them needs another one.
 /// </remarks>
-internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
+/// <param name="limiter">What cuts the pictures of the images that have a limit in them. Who draws the steps clears it after the frame.</param>
+internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor, IVisibleImageVisitor
 {
     private static readonly Comparison<PictureImageStep> s_comparison = static (left, right)
         => left.HasTexture != right.HasTexture ? left.HasTexture.CompareTo(right.HasTexture) : left.Level != right.Level ? left.Level.CompareTo(right.Level) : left.Order.CompareTo(right.Order);
 
     private static long s_lastTurn;
 
+    private readonly WorkLimiter _limiter = limiter;
     private readonly LiveImageFinder _finder = new();
     private Thread? _thread; // Not its number, which a new thread can get when this one is gone
     private long _turn;
@@ -153,11 +156,12 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
         var (before, size) = (_highestLevel, _pixels.GetSize(image));
         _highestLevel = 0;
         var imageRect = new RectF64(0, 0, size.Width, size.Height);
-        Search(image.Picture.Content, image.GetMatrix(size), imageRect, imageRect);
+        var picture = _limiter.Limit(image, size, _slots);
+        Search(picture.Content, image.GetMatrix(size), imageRect, imageRect);
         var level = _highestLevel + 1;
         _highestLevel = before;
         _levels[image.Id] = level;
-        _steps.Add(new(image, info.HasTexture, level, _steps.Count));
+        _steps.Add(new(image, picture, info.HasTexture, level, _steps.Count));
         return level;
     }
 }

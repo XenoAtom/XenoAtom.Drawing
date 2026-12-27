@@ -225,9 +225,8 @@ public sealed partial class BitmapRenderer
         return Render(target, recorder.Content, options, options.GetSlots(recorder));
     }
 
-    private RenderResult Render(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    private RenderResult RenderAll(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
     {
-        ArgumentNullException.ThrowIfNull(target);
         var all = new Rect32(Point32.Zero, target.Size);
         var area = GetArea(all, options);
         var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
@@ -271,7 +270,7 @@ public sealed partial class BitmapRenderer
         }
     }
 
-    private RenderResult Render(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
+    private RenderResult RenderAll(BitmapSpan target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
     {
         if (target.Size.Width <= 0)
         {
@@ -305,7 +304,7 @@ public sealed partial class BitmapRenderer
         foreach (ref readonly var step in images.Steps)
         {
             var (image, all) = (step.Image, new Rect32(Point32.Zero, step.Image.PixelSize));
-            var picture = image.Picture.Content;
+            var picture = step.Picture.Content;
             var target = images.GetTarget(image);
             var pictureOptions = PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size));
             Draw(picture, all, all, target, pictureOptions, output: null);
@@ -321,6 +320,7 @@ public sealed partial class BitmapRenderer
         _renderer.Frame.Clear();
         _renderer.Result = default;
         _shared.Images.EndFrame();
+        _shared.Limiter.Clear();
         if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {
             Trim();
