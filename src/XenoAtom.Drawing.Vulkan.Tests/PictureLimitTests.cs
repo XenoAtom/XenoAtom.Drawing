@@ -14,6 +14,9 @@ public sealed class PictureLimitTests
     private static readonly Size32 s_size = new(Width, Height);
     private static readonly RenderResult s_cut = new() { OmittedBy = RenderLimitKinds.Work };
 
+    // What a finished picture knows the price of. The one of a backdrop depends on what is below it.
+    private const RandomSceneParts PartsWithPrice = RandomSceneParts.All & ~RandomSceneParts.Backdrops;
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -59,24 +62,42 @@ public sealed class PictureLimitTests
             cut++;
 
             // Shapes that nobody can see give the same pixels for several numbers. All but the last one is possible, because something is missing.
-            var (best, first) = (float.PositiveInfinity, -1);
-            for (var i = 0; i < all && best > 0; i++)
+            var (best, nearest) = (float.PositiveInfinity, new List<int>());
+            for (var i = 0; i < all; i++)
             {
                 RecordFirst(i);
                 var difference = GetDifference(cpu.Draw(recorder), actual);
-                (best, first) = difference < best ? (difference, i) : (best, first);
+                if (difference < best)
+                {
+                    best = difference;
+                    nearest.Clear();
+                }
+                if (difference == best)
+                {
+                    nearest.Add(i);
+                }
             }
+            var first = nearest[0];
             worst = Math.Max(worst, best);
             Assert.IsLessThan(limitOfDifference, best, $"Seed {seed}, limit {limit}: {first} of {all} shapes are the nearest");
 
-            RecordFirst(first);
-            var expected = gpu.Draw(recorder);
-            Assert.AreEqual(default, gpu.Result);
+            // A shape can be hidden without a GPU and change an edge with one: after a backdrop in a seamless layer, the GPU has a seam. So one of these numbers is right.
             Record(limit);
-            var drawn = gpu.Draw(recorder);
+            var drawn = gpu.Draw(recorder).ToArray();
             Assert.AreEqual(s_cut, gpu.Result, $"Seed {seed}, limit {limit}");
-            worstWithGpu = Math.Max(worstWithGpu, GetDifference(expected, drawn));
-            Assert.IsLessThan(limitOfDifference, GetDifference(expected, drawn), $"Seed {seed}, limit {limit}: {first} of {all} shapes with a GPU");
+            var bestWithGpu = float.PositiveInfinity;
+            foreach (var i in nearest)
+            {
+                RecordFirst(i);
+                bestWithGpu = Math.Min(bestWithGpu, GetDifference(gpu.Draw(recorder), drawn));
+                Assert.AreEqual(default, gpu.Result);
+                if (bestWithGpu < limitOfDifference)
+                {
+                    break;
+                }
+            }
+            worstWithGpu = Math.Max(worstWithGpu, bestWithGpu);
+            Assert.IsLessThan(limitOfDifference, bestWithGpu, $"Seed {seed}, limit {limit}: {string.Join(", ", nearest)} of {all} shapes with a GPU");
 
             void Record(long? limit)
             {
@@ -299,12 +320,12 @@ public sealed class PictureLimitTests
         using var painter = new TestPainter(kind, Width, Height);
         var bounds = new RectF64(0, 0, 32768, 16);
         var picture = Record(recorder => recorder.FillRect(bounds, Colors.White));
-        foreach (var limit in (long[])[250_000, 1_000_000])
+        foreach (var limit in (long[])[1_000_000, 4_000_000])
         {
             var image = new PictureImage(Record(recorder => recorder.Draw(picture, Matrix3x2F64.Identity, limit)), bounds, new(32768, 16));
             var pixels = painter.Draw(recorder => recorder.DrawImage(image, new RectF64(0, 0, Width, 16)));
-            Assert.AreEqual(limit == 250_000 ? RenderLimitKinds.Work : RenderLimitKinds.None, painter.Result.OmittedBy);
-            Assert.AreEqual(limit == 250_000 ? 0f : 1f, pixels[8 * Width + Width / 2].X);
+            Assert.AreEqual(limit == 1_000_000 ? RenderLimitKinds.Work : RenderLimitKinds.None, painter.Result.OmittedBy);
+            Assert.AreEqual(limit == 1_000_000 ? 0f : 1f, pixels[8 * Width + Width / 2].X);
         }
     }
 
@@ -652,9 +673,9 @@ public sealed class PictureLimitTests
         var (random, slots, slot, image) = (new Random(11), new FrameSlots(), new ImageSlot(new(8, 8)), new WritableBitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
         slot.SetContent(image);
         var (recorder, limiter, walked) = (new PictureRecorder(), new WorkLimiter(), 0);
-        for (var seed = 0; seed < 500; seed++)
+        for (var seed = 0; seed < 600; seed++)
         {
-            var scene = new RandomScene(seed, s_size, seed % 5 == 0 ? 200 : 20, seed % 2 == 0 ? RandomSceneParts.All : RandomSceneParts.All | RandomSceneParts.PictureImages | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops);
+            var scene = new RandomScene(seed, s_size, seed % 5 == 0 ? 200 : 20, seed % 2 == 0 ? PartsWithPrice : PartsWithPrice | RandomSceneParts.PictureImages | RandomSceneParts.FilterGraphs);
             var matrix = Matrix3x2F64.CreateScale(Math.Exp(random.NextDouble() * 4 - 2), Math.Exp(random.NextDouble() * 2 - 1)) * Matrix3x2F64.CreateRotation(seed % 3 * random.NextDouble())
                 * Matrix3x2F64.CreateTranslation(random.Next(-Width, Width), random.Next(-Height, Height));
             var limit = PictureWork.Get(Record(image)).Total.Transform(matrix).Total;
@@ -691,14 +712,16 @@ public sealed class PictureLimitTests
         var (walked, inner, cut) = (0, Matrix3x2F64.CreateScale(0.7) * Matrix3x2F64.CreateTranslation(5, 9), 0);
         for (var seed = 0; seed < 200; seed++)
         {
-            var parts = seed % 2 == 0 ? RandomSceneParts.All : RandomSceneParts.All | RandomSceneParts.PictureImages | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops;
+            // With a backdrop, a picture knows no price, so the commands always decide
+            var parts = seed % 5 == 1 ? RandomSceneParts.All | RandomSceneParts.LayerBackdrops : PartsWithPrice;
+            parts |= seed % 2 == 0 ? RandomSceneParts.None : RandomSceneParts.PictureImages | RandomSceneParts.FilterGraphs;
             var matrix = Matrix3x2F64.CreateScale(Math.Exp(random.NextDouble() * 3 - 1.5)) * Matrix3x2F64.CreateRotation(seed % 3 * random.NextDouble())
                 * Matrix3x2F64.CreateTranslation(random.Next(-Width / 2, Width / 2), random.Next(-Height / 2, Height / 2));
 
             // A page with others in it, of which some have a limit of their own. They show the same images.
             new RandomScene(seed + 1000, s_size, 30, parts).Record(recorder);
             var small = recorder.Finish();
-            var limitOfSmall = (long)Math.Clamp(PictureWork.Get(small).Total.Total * random.NextDouble(), 1, 1e12);
+            var limitOfSmall = (long)Math.Clamp(Math.Min(PictureWork.Get(small).Total.Total, 1e9) * random.NextDouble(), 1, 1e12);
             new RandomScene(seed, s_size, 150, parts).Record(recorder);
             recorder.Draw(small, inner, limitOfSmall);
             new RandomScene(seed + 2000, s_size, 80, parts & ~RandomSceneParts.Layers).Record(recorder);

@@ -25,24 +25,41 @@ partial class WorkLimiter
         return true;
     }
 
-    // All commands of a block at once, if the whole block can be seen, or nothing of it. This is never less than what its commands cost one by one.
-    private bool TryPayBlock(in PictureContent content, in WorkBlock block, int count, in Space space, ref int clipsPaid)
+    // All commands of a block at once, if nobody can see any of them: this is exactly what they cost one by one. For an estimate also if the whole block can be seen,
+    // which is never less than what they cost.
+    private bool TryPayBlock(in PictureContent content, in WorkBlock block, ReadOnlySpan<PictureCommand> commands, in Space space, ref int clipsPaid)
     {
-        if (block.IsWalked)
-        {
-            return false;
-        }
         // One pixel more than for a command, so that no rounding makes one of them visible
         var bounds = space.Matrix.TransformBounds(block.Bounds).Inflate(PictureContent.RoomOfGlyphs + Room + 1);
-        if (RectF64.Intersect(bounds, space.Visible).IsEmpty)
+        if (block.HasPlace && RectF64.Intersect(bounds, space.Visible).IsEmpty)
         {
-            return TryPay(count * WorkPrices.HiddenCommand) && TryPayClips(content, block.ClipCount, space, ref clipsPaid); // The clips can still be visible
+            return TryPayHidden(content, commands, block.ClipCount, space, ref clipsPaid);
         }
-        if (!space.Visible.Contains(bounds) || !TryPay(block.Work.Transform(space.Matrix).Total))
+        if (!_isEstimate || block.IsWalked || !space.Visible.Contains(bounds) || !TryPay(block.Work.Transform(space.Matrix).Total))
         {
             return false;
         }
         clipsPaid = Math.Max(clipsPaid, block.ClipCount);
+        return true;
+    }
+
+    // Commands that nobody sees. Their clips can still be visible.
+    private bool TryPayHidden(in PictureContent content, ReadOnlySpan<PictureCommand> commands, int clipCount, in Space space, ref int clipsPaid)
+    {
+        if (clipCount <= clipsPaid)
+        {
+            // No bit is lost if a whole number is subtracted several times, so this has the same result as one command after the other
+            return TryPay(commands.Length * WorkPrices.HiddenCommand);
+        }
+        var before = (_left, clipsPaid);
+        foreach (ref readonly var command in commands)
+        {
+            if ((command.Clip > clipsPaid && !TryPayClips(content, command.Clip, space, ref clipsPaid)) || !TryPay(WorkPrices.HiddenCommand))
+            {
+                (_left, clipsPaid) = before; // Then the walk finds the one that does not fit
+                return false;
+            }
+        }
         return true;
     }
 
@@ -64,8 +81,12 @@ partial class WorkLimiter
     // Everything pays before anybody looks at it: first its paths, and then their edges.
     private bool TryPayClip(in PictureContent content, in PictureClip clip, in Space space)
     {
-        var bounds = clip.Bounds.IsFinite ? space.Matrix.TransformBounds(clip.Bounds).Inflate(Room) : space.Visible;
-        if (RectF64.Intersect(bounds, space.Visible).IsEmpty)
+        // What hides its inside has no end, but it has no effect if the inside cannot be seen
+        var place = clip.Kind == PictureClipKind.Outside
+            ? content.GetTransform(clip.Transform).TransformBounds(clip.ShapeKind == PictureCommandKind.Path ? ((GeometryPath)content.Objects[clip.Shape]).Bounds : content.GetRect(clip.Shape))
+            : clip.Bounds;
+        var seen = place.IsFinite ? RectF64.Intersect(space.Matrix.TransformBounds(place).Inflate(Room), space.Visible) : space.Visible;
+        if (seen.IsEmpty)
         {
             return TryPay(WorkPrices.HiddenCommand);
         }
@@ -81,9 +102,14 @@ partial class WorkLimiter
             return false;
         }
         var rest = work.Lengths + work.Areas;
-        if (!isPath || rest <= _small)
+        if (rest <= _small)
         {
             return TryPay(rest);
+        }
+        if (!isPath)
+        {
+            // No shape without a dent has a longer outline in a rectangle than the rectangle
+            return TryPay(GetSmaller(rest, (seen.Width + seen.Height) * (clip.HasEdges ? 2 * WorkPrices.EdgePixel : WorkPrices.SidePixel)));
         }
 
         // The bounds have been cut by the clips around it, but not its path
@@ -134,14 +160,23 @@ partial class WorkLimiter
         {
             price = GetSmaller(price, GetVisiblePrice(content, command, matrix, space.Target, seen, pixel));
         }
-        return TryPay(price - look);
+        if (!TryPay(price - look))
+        {
+            return false;
+        }
+        if (_hasBackdrops)
+        {
+            // The picture of a backdrop is there, whatever its filter has cost
+            Paint(seen, command.Kind is PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer ? WorkPrices.GetShapePixel(command.Kind) : pixel, price);
+        }
+        return true;
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private double GetVisiblePrice(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 target, RectF64 seen, double pixel)
     {
         var things = WorkPrices.Command + (command.HasSource && !command.IsImage ? WorkPrices.GetPaint(content.GetSource(command)) : 0);
-        var area = seen.Width * seen.Height * pixel;
+        var area = WorkPrices.GetArea(seen, pixel).Total;
         switch (command.Kind)
         {
             case PictureCommandKind.Glyphs:
@@ -152,7 +187,7 @@ partial class WorkLimiter
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 var reach = content.GetReachOfBackdrop(command, matrix);
                 var read = RectF64.Intersect(seen.Inflate(new InsetsF64(reach.Width, reach.Height)), target);
-                return things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, content.GetBackdrop(command.Shape)) + read.Width * read.Height * pixel;
+                return things + WorkPrices.Group + WorkPrices.GetFilterSteps(content, content.GetBackdrop(command.Shape)) + WorkPrices.GetArea(read, pixel).Total;
             case PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow:
             case PictureCommandKind.Rect when command.Stroke == 0:
                 return things + area;
@@ -212,7 +247,7 @@ partial class WorkLimiter
     }
 
     // Gets the page of a plane with perspective, which is as large in both renderers, and what it costs to draw it and to show it. It is 0 if nobody can see it.
-    private static (Space Page, double Price) GetPage(in PictureLayer layer, in PlaneOptions options, in Matrix4x4F64 matrix, in Space around)
+    private (Space Page, double Price) GetPage(in PictureLayer layer, in PlaneOptions options, in Matrix4x4F64 matrix, in Space around)
     {
         Span<PointF64> corners = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         var target = RectF64.Intersect(around.Target, new(-1e9, -1e9, 1e9, 1e9));
@@ -222,14 +257,23 @@ partial class WorkLimiter
             return default;
         }
         var all = new RectF64(0, 0, plan.PageWidth, plan.PageHeight);
-        return (new(plan.ContentToPage, all, all), WorkPrices.GetPage((double)plan.PageWidth * plan.PageHeight, seen));
+        return (new(plan.ContentToPage, all, all), GetPriceOfPage((double)plan.PageWidth * plan.PageHeight, seen));
     }
 
     // The same for a plane of a space without perspective. Its page has the pixels of the target, and starts at a multiple of 16 of them.
-    private static (Space Page, double Price) GetFlatPage(RectF64 bounds, in Matrix3x2F64 matrix, in Space around)
+    private (Space Page, double Price) GetFlatPage(RectF64 bounds, in Matrix3x2F64 matrix, in Space around)
     {
         var seen = RectF64.Intersect(bounds, around.Visible);
-        return seen.IsEmpty ? default : (around with { Matrix = matrix, Visible = seen }, WorkPrices.GetPage(Math.Min((seen.Width + 16) * (seen.Height + 16), PlaneMath.MaxPagePixels), seen));
+        return seen.IsEmpty ? default : (around with { Matrix = matrix, Visible = seen }, GetPriceOfPage(Math.Min((seen.Width + 16) * (seen.Height + 16), PlaneMath.MaxPagePixels), seen));
+    }
+
+    private double GetPriceOfPage(double pixels, RectF64 seen)
+    {
+        if (_hasBackdrops)
+        {
+            Paint(seen, WorkPrices.ShownPlanePixel, double.PositiveInfinity);
+        }
+        return WorkPrices.GetPage(pixels, seen);
     }
 
     // What a space costs besides its planes. It sorts them, and cuts the ones that cross into pieces. A group of them is a layer, and looks at all clips of the space.
@@ -266,7 +310,7 @@ partial class WorkLimiter
             var all = new RectF64(PointF64.Zero, source.Size);
             var part = pattern?.Part ?? (command.Kind == PictureCommandKind.Image ? content.GetImageRects(command.Shape).Source : all);
             var (scaleX, scaleY) = ((double)image.Size.Width / source.Size.Width, (double)image.Size.Height / source.Size.Height);
-            return TryPay(Math.Min(price, WorkPrices.GetPlace(image) + WorkPrices.GetArea(part.Width * scaleX, part.Height * scaleY, WorkPrices.GetPixelOf(image)).Total));
+            return TryPay(Math.Min(price, WorkPrices.GetPlace(image) + WorkPrices.GetPartOfImage(part.Width * scaleX, part.Height * scaleY, WorkPrices.GetPixelOf(image))));
         }
         var key = (image.Id, WorkPrices.GetHeadroom(content, command, image), _payer);
         if (!_images.Add(key))
@@ -284,12 +328,17 @@ partial class WorkLimiter
     // An image is drawn as a whole, before the frame.
     private bool TryPayPicture(PictureImage image)
     {
-        var (matrix, all) = (image.GetMatrix(image.PixelSize), new RectF64(0, 0, image.PixelSize.Width, image.PixelSize.Height));
-        if (TryPay(PictureWork.Get(image.Picture).Total.Transform(matrix).Total))
+        var (matrix, all, work) = (image.GetMatrix(image.PixelSize), new RectF64(0, 0, image.PixelSize.Width, image.PixelSize.Height), PictureWork.Get(image.Picture));
+        if (TryPay(work.Total.Transform(matrix).Total))
         {
             return true;
         }
+        var before = (_isEstimate, _hasBackdrops);
+        BeginBackdrops(work);
+        _isEstimate &= !_hasBackdrops; // Blocks do not know what is below a backdrop
         PictureLayers? overlay = null;
-        return Walk(image.Picture.Content, -1, new(matrix, all, all), Modes.Pays, ref overlay).Reason != Reasons.Limit;
+        var rest = Walk(image.Picture.Content, -1, new(matrix, all, all), Modes.Pays, ref overlay);
+        (_isEstimate, _hasBackdrops) = before;
+        return rest.Reason != Reasons.Limit;
     }
 }

@@ -70,9 +70,9 @@ internal static class WorkPrices
     public const double ImagePixel = 16;
 
     /// <summary>An image that shares a texture with others on a GPU. It needs a place there, and its pixels are copied on their own.</summary>
-    public const double SmallImage = 4096;
+    public const double SmallImage = 8192;
 
-    /// <summary>A texture for one image. To create it takes longer than to copy its pixels, if the image is not large.</summary>
+    /// <summary>A texture for one image or for the page of a plane. To create it takes longer than to copy its pixels, if the image is not large.</summary>
     public const double Texture = 524288;
 
     /// <summary>A pixel of an image whose colors depend on the headroom of the screen, whether this screen changes them or not.</summary>
@@ -80,6 +80,12 @@ internal static class WorkPrices
 
     /// <summary>A pixel of a bitmap in a font. The first time, a renderer decodes it.</summary>
     public const double FontPixel = 64;
+
+    /// <summary>
+    /// A pixel of the width and of the height of something that is drawn, and of a clip. Without a GPU, a renderer looks at cells of 16 x 16 pixels, also if a line has
+    /// only a few pixels in each.
+    /// </summary>
+    public const double SidePixel = 64;
 
     /// <summary>A pixel in one shape of a clip that is not a simple rectangle.</summary>
     public const double ClipPixel = 4;
@@ -142,11 +148,15 @@ internal static class WorkPrices
         _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "This filter of images has no price."),
     };
 
+    /// <summary>Gets the price of a pixel of a finished layer, without its filter.</summary>
+    /// <param name="mode">How the layer is mixed with what is below it.</param>
+    public static double GetModePixel(BlendMode mode) => mode == BlendMode.SourceOver ? 4 : 8;
+
     /// <summary>Gets the price of a pixel of a finished layer, with its filter.</summary>
     /// <param name="content">What has the layer.</param>
     /// <param name="style">How the layer is drawn.</param>
     public static double GetLayerPixel(in PictureContent content, in PictureLayerStyle style)
-        => (style.BlendMode == BlendMode.SourceOver ? 4 : 8) + (style.Filter == default ? 0 : GetFilterPixel(content, style.Filter));
+        => GetModePixel(style.BlendMode) + (style.Filter == default ? 0 : GetFilterPixel(content, style.Filter));
 
     /// <summary>Gets the price of a pixel of a filter, without the pictures that it draws.</summary>
     /// <param name="content">What has the filter.</param>
@@ -198,7 +208,8 @@ internal static class WorkPrices
     /// <summary>Gets what the page of a plane costs, without what is drawn on it.</summary>
     /// <param name="pixels">How many pixels the page has.</param>
     /// <param name="seen">Where it can be seen.</param>
-    public static double GetPage(double pixels, RectF64 seen) => Group + pixels * PlanePixel + seen.Width * seen.Height * ShownPlanePixel;
+    /// <remarks>It has a texture for what is drawn, and one for its smaller copies.</remarks>
+    public static double GetPage(double pixels, RectF64 seen) => Group + 2 * Texture + pixels * PlanePixel + seen.Width * seen.Height * ShownPlanePixel;
 
     /// <summary>Gets the price of a pixel that is read from an image, once in a frame for each <see cref="GetHeadroom"/>.</summary>
     /// <param name="image">An image that is not a slot.</param>
@@ -227,13 +238,13 @@ internal static class WorkPrices
     /// <param name="image">An image that is not a slot.</param>
     /// <remarks>
     /// Small images share textures if their pixels never change. One whose colors depend on the headroom has a texture for what it is made of, and one for the result.
-    /// A picture is drawn into its place.
+    /// A picture is drawn on a surface of its own in a pass of its own, and then copied into its place.
     /// </remarks>
     public static double GetPlace(ImageSource image) => image switch
     {
         _ when DependsOnHeadroom(image) => 2 * Texture,
         Bitmap => GetPlace(image.Size),
-        PictureImage { Picture.HasLiveImages: var isLive } => Group + (isLive ? Texture : GetPlace(image.Size)),
+        PictureImage { Picture.HasLiveImages: var isLive } => 3 * Group + (isLive ? Texture : GetPlace(image.Size)),
         _ => Texture,
     };
 
@@ -243,8 +254,14 @@ internal static class WorkPrices
     /// <param name="pattern">The pattern.</param>
     public static double GetPart(ImagePattern pattern)
         => pattern is { Source: not null, Image: Bitmap } && pattern.Part is var part
-            ? GetPlace(new Size32((int)part.Width + 2, (int)part.Height + 2)) + GetArea(part, ImagePixel).Total // It begins and ends at whole pixels
+            ? GetPlace(new Size32((int)part.Width + 2, (int)part.Height + 2)) + GetPartOfImage(part.Width, part.Height, ImagePixel)
             : 0;
+
+    /// <summary>Gets what it costs to read a part of an image, which begins and ends at whole pixels.</summary>
+    /// <param name="width">The width of the part, in pixels of the image.</param>
+    /// <param name="height">The height of the part.</param>
+    /// <param name="pixel">The price of a pixel.</param>
+    public static double GetPartOfImage(double width, double height, double pixel) => (width + 1) * (height + 1) * pixel;
 
     /// <summary>Gets how many pixels an image has.</summary>
     /// <param name="size">The size of the image.</param>
@@ -253,7 +270,7 @@ internal static class WorkPrices
     /// <summary>Gets the price of an area whose pixels all have the same price, in its own space.</summary>
     /// <param name="bounds">The area.</param>
     /// <param name="pixel">The price of a pixel.</param>
-    /// <returns>The price. Also a narrow area touches a pixel all along its sides.</returns>
+    /// <returns>The price. Also a narrow area touches a pixel all along its sides, and the cells there.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Work GetArea(RectF64 bounds, double pixel) => GetArea(bounds.Width, bounds.Height, pixel);
 
@@ -262,7 +279,7 @@ internal static class WorkPrices
     /// <param name="height">The height of the area.</param>
     /// <param name="pixel">The price of a pixel.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static Work GetArea(double width, double height, double pixel) => new(pixel, (width + height) * pixel, width * height * pixel);
+    public static Work GetArea(double width, double height, double pixel) => new(pixel, (width + height) * (pixel + SidePixel), width * height * pixel);
 
     /// <summary>Gets the price of a path that is filled.</summary>
     /// <param name="size">How much there is of the path.</param>

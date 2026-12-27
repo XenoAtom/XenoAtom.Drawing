@@ -1,0 +1,108 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+// What a backdrop costs because of what is below it. Without a GPU, each one paints again all that it reads. So with a thousand shapes below a thousand backdrops,
+// a renderer paints a million of them.
+partial class WorkLimiter
+{
+    private const int PartsPerSide = 16;
+    private const int MaxPartsOfSmall = 4;
+
+    // Below a backdrop, a renderer paints each pixel. Otherwise, it finds one color for a cell that nothing divides.
+    private const double PaintedAgain = 2;
+
+    // Backdrops read whole cells of pixels.
+    private const double RoomOfBackdrop = Room + 16;
+
+    // The target in 16 x 16 parts, and what it costs to paint again what the picture with a limit has in each of them until now. What is outside of the target belongs
+    // to the parts at its edges. The pages of planes and the images have other pixels, but nothing gets cheaper if they count in these parts too.
+    private readonly double[] _painted = new double[PartsPerSide * PartsPerSide];
+    private SizeF64 _part;
+
+    // Whether there is a backdrop. Nobody else pays for the parts.
+    private bool _hasBackdrops;
+
+    // Starts to count for a picture, if this is needed and nobody around it does so. At its end, the caller sets back what was there.
+    private void BeginBackdrops(PictureWork work)
+    {
+        if (work.HasBackdrops && !_hasBackdrops)
+        {
+            _hasBackdrops = true;
+            _painted.AsSpan().Clear();
+        }
+    }
+
+    // Remembers something with many commands whose price is known, so that nobody has to look at them. Below a backdrop, their places have to be known too. So this is
+    // only possible if all of it is in few parts.
+    private bool TryPaintAll(RectF64 seen, double price)
+    {
+        if (!_hasBackdrops)
+        {
+            return true;
+        }
+        var parts = GetParts(seen);
+        if (parts.Width * parts.Height > MaxPartsOfSmall)
+        {
+            return false;
+        }
+        for (var y = parts.Top; y < parts.Bottom; y++)
+        {
+            foreach (ref var part in _painted.AsSpan(y * PartsPerSide + parts.Left, parts.Width))
+            {
+                part += PaintedAgain * price;
+            }
+        }
+        return true;
+    }
+
+    // Remembers something that has been paid. In no part, it costs more than all of it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Paint(RectF64 seen, double pixel, double price)
+    {
+        var parts = GetParts(seen);
+        for (var y = parts.Top; y < parts.Bottom; y++)
+        {
+            var height = GetLength(seen.Top, seen.Bottom, y, _part.Height);
+            for (var x = parts.Left; x < parts.Right; x++)
+            {
+                var width = GetLength(seen.Left, seen.Right, x, _part.Width);
+                _painted[y * PartsPerSide + x] += WorkPrices.HiddenCommand + PaintedAgain * Math.Min(WorkPrices.GetArea(width, height, pixel).Total, price);
+            }
+        }
+
+        // The first part and the last one have no end
+        static double GetLength(double start, double end, int index, double length)
+            => (index == PartsPerSide - 1 ? end : Math.Min(end, (index + 1) * length)) - (index == 0 ? start : Math.Max(start, index * length));
+    }
+
+    // What a backdrop paints again.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryPayBelow(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, in Space space, RectF64 seen)
+    {
+        // In a layer with a filter, it can have larger pixels: see PictureContent.GetReachBelow
+        var reach = content.GetReachOfBackdrop(command, matrix);
+        var (around, room) = (new SizeF64(-2 * space.Target.Left, -2 * space.Target.Top), RoomOfBackdrop);
+        var parts = GetParts(seen.Inflate(new InsetsF64(reach.Width + around.Width + room, reach.Height + around.Height + room)));
+        var sum = 0.0;
+        for (var y = parts.Top; y < parts.Bottom; y++)
+        {
+            foreach (var part in _painted.AsSpan(y * PartsPerSide + parts.Left, parts.Width))
+            {
+                sum += part;
+            }
+        }
+        return TryPay(sum);
+    }
+
+    private Rect32 GetParts(RectF64 pixels)
+    {
+        return new(GetIndex(pixels.Left / _part.Width), GetIndex(pixels.Top / _part.Height), GetIndex(pixels.Right / _part.Width) + 1, GetIndex(pixels.Bottom / _part.Height) + 1);
+
+        static int GetIndex(double part) => (int)Math.Clamp(part, 0, PartsPerSide - 1);
+    }
+}

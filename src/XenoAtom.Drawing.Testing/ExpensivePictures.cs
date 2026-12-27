@@ -30,6 +30,9 @@ public static class ExpensivePictures
 {
     private static readonly Color s_glass = Color.FromSrgb(40, 120, 200).WithAlpha(0.02);
 
+    // Small things that are all in one place.
+    private static readonly Size32 s_pile = new(160, 80);
+
     /// <summary>Gets all of them.</summary>
     public static IReadOnlyList<ExpensivePicture> All { get; } =
     [
@@ -42,11 +45,28 @@ public static class ExpensivePictures
 
         // Pixels of shapes
         new("rectangles", 1_000_000, 16, (count, size) => Record(count, size, static (recorder, i, size) => recorder.FillRect(GetAll(size), s_glass)), PixelsOfOne: 1),
+        new("rectangles over a gradient", 1_000_000, 16, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => recorder.FillRect(GetAll(size), s_glass)), PixelsOfOne: 1),
         new("ellipses", 1_000_000, 16, (count, size) => Record(count, size, static (recorder, i, size) => recorder.FillEllipse(GetAll(size), s_glass)), PixelsOfOne: Math.PI / 4),
         new("linear gradients", 1_000_000, 16, (count, size) => Record(count, size, static (recorder, i, size) => recorder.FillRect(GetAll(size), CreateLinear(i, size))), PixelsOfOne: 1),
         new("radial gradients", 1_000_000, 16, (count, size) => Record(count, size, static (recorder, i, size) => recorder.FillRect(GetAll(size), CreateRadial(i, size))), PixelsOfOne: 1),
         new("small gradients", 1_000_000, 1000, (count, size) => Record(count, size, static (recorder, i, size) => recorder.FillRect(GetSmall(i, size, 8), CreateLinear(i, size)))),
         new("shadows", 500_000, 16, (count, size) => Record(count, size, static (recorder, i, size) => recorder.DrawShadow(new RoundedRectF64(GetAll(size), 40), new Shadow { Color = s_glass, Blur = 100 })), PixelsOfOne: 1),
+
+        // Lines that touch many cells of pixels, and only have a few in each
+        new("thin rectangles", 1_000_000, 1000, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => recorder.FillRect(GetThin(i, size), s_glass))),
+        new("thin rounded rectangles", 1_000_000, 1000, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => recorder.FillRoundedRect(new RoundedRectF64(GetThin(i, size), 0.4), s_glass))),
+        new("thin gradients", 1_000_000, 1000, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => recorder.FillRect(GetThin(i, size), CreateLinear(i, size)))),
+        new("thin images", 1_000_000, 1000, CreateThinImages),
+        new("thin columns", 1_000_000, 1000, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => recorder.FillRect(GetThinColumn(i, size), s_glass))),
+        new("thin shadows", 1_000_000, 100, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => recorder.DrawShadow(new RoundedRectF64(GetThin(i, size), 0), new Shadow { Color = s_glass, Blur = 0.1 }))),
+        new("thin layers", 1_000_000, 100, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Opacity = 0.5 });
+            recorder.FillRect(GetThinColumn(i, size), s_glass);
+        })),
+        new("thin columns in clips", 1_000_000, 100, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => DrawInClips(recorder, i, size, 1, isOut: false))),
+        new("thin columns in 32 clips", 100_000, 10, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => DrawInClips(recorder, i, size, 32, isOut: false))),
+        new("thin columns around 32 clips", 100_000, 10, (count, size) => CreateOverGradient(count, size, static (recorder, i, size) => DrawInClips(recorder, i, size, 32, isOut: true))),
 
         // Edges
         new("dashes", 1_000_000, 4000, (count, size) => CreateDashes(count, size, 200_000)),
@@ -86,6 +106,7 @@ public static class ExpensivePictures
         new("seamless layer", 100_000, 16, CreateSeamless, PixelsOfOne: 1),
         new("planes", 10_000, 4, (count, size) => CreatePlanes(count, size, default), PixelsOfOne: 1),
         new("coarse planes", 1_000_000, 16, (count, size) => CreatePlanes(count, size, new() { Scale = 0.01 }), PixelsOfOne: 1),
+        new("pile of planes", 100_000, 16, (count, size) => CreatePlanes(count, s_pile, default)),
         new("spaces", 1000, 1, (count, size) => CreateSpaces(count, size, planes: 8, size.Height), PixelsOfOne: 8),
         new("small spaces", 10_000, 1, (count, size) => CreateSpaces(count, size, planes: 50, 50)),
 
@@ -93,6 +114,7 @@ public static class ExpensivePictures
         new("blurs", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Blur = 500 }), PixelsOfOne: 1),
         new("small blurs", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Blur = 8 }), PixelsOfOne: 1),
         new("backdrops", 10_000, 4, CreateBackdrops, PixelsOfOne: 1),
+        new("pile of backdrops", 100_000, 16, (count, size) => CreatePileOfBackdrops(count)),
         new("convolutions", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = CreateConvolution(32) }), PixelsOfOne: 1),
         new("small convolutions", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Filter = CreateConvolution(8) }), PixelsOfOne: 1),
         new("noise", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = new NoiseFilter(new(0.1, 0.1)) { OctaveCount = 12 } }), PixelsOfOne: 1),
@@ -120,6 +142,48 @@ public static class ExpensivePictures
     {
         var place = GetPlace(index, size, length);
         return new(place.X, place.Y, place.X + length, place.Y + length);
+    }
+
+    private static RectF64 GetThin(int index, Size32 size)
+    {
+        var top = GetPlace(index, size, 1).Y;
+        return new(0, top, size.Width, top + 1);
+    }
+
+    private static RectF64 GetThinColumn(int index, Size32 size)
+    {
+        var left = GetPlace(index, size, 1).X;
+        return new(left, 0, left + 1, size.Height);
+    }
+
+    // Over it, no cell has one color, so each thing changes all its pixels
+    private static Picture CreateOverGradient(int count, Size32 size, Action<PictureRecorder, int, Size32> draw)
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(GetAll(size), CreateLinear(0, size));
+        for (var i = 1; i < count; i++)
+        {
+            draw(recorder, i, size);
+        }
+        return recorder.Finish();
+    }
+
+    private static void DrawInClips(PictureRecorder recorder, int index, Size32 size, int count, bool isOut)
+    {
+        if (count == 0)
+        {
+            recorder.FillRect(GetThinColumn(index, size), s_glass);
+            return;
+        }
+        var radius = 1 + count * 0.5 + index % 7;
+        using var clip = isOut ? recorder.ClipOut(new RoundedRectF64(GetSmall(index + count, size, 10), radius)) : recorder.Clip(new RoundedRectF64(GetAll(size), radius));
+        DrawInClips(recorder, index, size, count - 1, isOut);
+    }
+
+    private static Picture CreateThinImages(int count, Size32 size)
+    {
+        var image = CreateBitmap(new(256, 256), 1);
+        return CreateOverGradient(count, size, (recorder, i, size) => recorder.DrawImage(image, GetThin(i, size), new ImageOptions { Opacity = 0.1 }));
     }
 
     private static Picture Record(int count, Size32 size, Action<PictureRecorder, int, Size32> draw)
@@ -430,6 +494,13 @@ public static class ExpensivePictures
         }
         return recorder.Finish();
     }
+
+    // Each backdrop reads more pixels than it hides. So all glass below it is there again for the next one.
+    private static Picture CreatePileOfBackdrops(int count) => Record(count, s_pile, static (recorder, i, size) =>
+    {
+        recorder.FillRect(GetAll(size), s_glass);
+        recorder.DrawBackdrop(new RoundedRectF64(GetAll(size).Inflate(-20), 20), new Backdrop { Blur = 3 });
+    });
 
     private static ConvolutionFilter CreateConvolution(int length)
     {

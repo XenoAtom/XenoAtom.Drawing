@@ -77,11 +77,12 @@ public sealed class WorkLimiterTests
         Assert.IsLessThan(count * 50_000_000L, low);
         var left = GetCount(draw, count, low / 10);
         Assert.IsGreaterThanOrEqualTo((count / 10 - 1) * one, left);
-        Assert.IsLessThanOrEqualTo((count / 10 + 1) * one, left);
+        var isPile = PictureWork.Get(Record(draw)).HasBackdrops; // Each backdrop costs more than the one below it. So the first ones are cheap
+        Assert.IsLessThanOrEqualTo((isPile ? count / 3 : count / 10 + 1) * one, left);
 
         // A renderer says why.
         var recorder = new PictureRecorder();
-        recorder.Draw(Repeat(draw, 20), Matrix3x2F64.Identity, low / 10);
+        recorder.Draw(Repeat(draw, count), Matrix3x2F64.Identity, low / 10);
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.Work }, new BitmapRenderer().Render(new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), recorder));
     }
 
@@ -282,6 +283,60 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(10)]
+    public void ABackdrop_PaysForWhatIsBelowIt(double scale)
+    {
+        // Without a GPU, it paints all of that again.
+        const int count = 50;
+        var rect = new RectF64(4, 4, 8, 7);
+        var matrix = Matrix3x2F64.CreateScale(scale);
+        var area = rect.Width * rect.Height * scale * scale;
+        var rects = Repeat(recorder => recorder.FillRect(rect, Colors.Red), count);
+        var backdrop = Record(recorder => DrawBackdrop(recorder, matrix));
+        var alone = GetSmallestLimit(backdrop);
+        Action<PictureRecorder>[] ways =
+        [
+            recorder =>
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    recorder.FillRect(matrix.TransformBounds(rect), Colors.Red);
+                }
+            },
+            recorder => recorder.Draw(rects, matrix),
+            recorder => recorder.Draw(rects, matrix, 1L << 40),
+            recorder => DrawInLayer(recorder, new() { Opacity = 0.5 }),
+            recorder => DrawInLayer(recorder, new() { BlendMode = BlendMode.Multiply }),
+        ];
+        foreach (var (way, draw) in ways.Index())
+        {
+            var below = GetSmallestLimit(Record(draw));
+            Assert.IsGreaterThan(below + alone + count * area, GetSmallestLimit(Record(recorder => DrawBoth(recorder, draw, backdrop, 0))), $"{way}");
+            Assert.AreEqual(below + alone, GetSmallestLimit(Record(recorder => DrawBoth(recorder, draw, backdrop, 120))), WorkPrices.Command * 2, $"{way}, beside each other");
+        }
+
+        // It is the same in an image
+        var picture = Record(recorder => DrawBoth(recorder, ways[0], backdrop, 0));
+        var image = new PictureImage(picture, new(0, 0, 200, 200), new(200, 200));
+        Assert.IsGreaterThan(GetSmallestLimit(picture), GetSmallestLimit(Record(recorder => recorder.DrawImage(image, s_rect))));
+
+        void DrawInLayer(PictureRecorder recorder, LayerOptions options)
+        {
+            using var layer = recorder.Layer(options, matrix);
+            recorder.Draw(rects);
+        }
+
+        void DrawBackdrop(PictureRecorder recorder, Matrix3x2F64 matrix) => recorder.DrawBackdrop(matrix.TransformBounds(rect), new Backdrop { Blur = 1 });
+
+        static void DrawBoth(PictureRecorder recorder, Action<PictureRecorder> draw, Picture backdrop, double way)
+        {
+            draw(recorder);
+            recorder.Draw(backdrop, Matrix3x2F64.CreateTranslation(way, way));
+        }
+    }
+
+    [TestMethod]
     public void APlane_PaysForItsPageAndForWhatItCovers()
     {
         // A page with few pixels can cover the whole target.
@@ -413,6 +468,145 @@ public sealed class WorkLimiterTests
         {
             Assert.AreEqual(GetCount(picture, (long)(limit * part), out var isCutByOne, isExact: true), GetCount(picture, (long)(limit * part), out var isCut), $"{part}");
             Assert.AreEqual(isCutByOne, isCut);
+        }
+    }
+
+    [TestMethod]
+    public void AClipThatHidesItsInside_IsPaidWhereItIs()
+    {
+        // As the shadow around a box: it has no end, but it has edges as a path. On a long page, most of them are far away.
+        var near = GetSmallestLimit(CreatePage(1));
+        var far = GetSmallestLimit(CreatePage(1001)) - near;
+        Assert.IsGreaterThan(WorkPrices.Command + 2 * 100 * WorkPrices.EdgePixel, near);
+        Assert.AreEqual(1000 * 2 * WorkPrices.HiddenCommand, far);
+
+        static Picture CreatePage(int count) => Record(recorder =>
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var box = new RoundedRectF64(new RectF64(50, 50 + i * 1000, 100, 100 + i * 1000), 4);
+                using var clip = recorder.ClipOut(box);
+                recorder.DrawShadow(box, new Shadow { Color = Colors.Black, Blur = 5 });
+            }
+        });
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ThingsBesideTheWindow_AreHiddenOneByOneAndTogether(bool isPicture)
+    {
+        // The pixels that a filter shows beside the bounds do not get smaller with the picture. So a group of commands must not say that nobody sees them.
+        const double scale = 0.05;
+        var filter = new LayerOptions { Filter = new OffsetFilter(new SizeF64(3, 3)) };
+        for (var distance = 0.0; distance < 16; distance += 0.5)
+        {
+            var layer = Record(recorder => DrawFiltered(recorder));
+            var picture = Record(recorder =>
+            {
+                recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+                for (var i = 0; i < 4 * WorkBlocks.Length; i++)
+                {
+                    if (isPicture)
+                    {
+                        recorder.Draw(layer);
+                    }
+                    else
+                    {
+                        DrawFiltered(recorder);
+                    }
+                }
+            });
+            var page = Record(recorder => recorder.Draw(picture, Matrix3x2F64.CreateScale(scale)));
+            var limit = GetSmallestLimit(page);
+            for (var frame = 0; frame < 3; frame++)
+            {
+                GetCount(page, limit, out var isCut);
+                Assert.IsFalse(isCut, $"{distance} pixels, frame {frame}");
+                GetCount(page, limit - 1, out isCut);
+                Assert.IsTrue(isCut, $"{distance} pixels, frame {frame}");
+            }
+
+            void DrawFiltered(PictureRecorder recorder)
+            {
+                using var layer = recorder.Layer(filter);
+                recorder.FillRect(new(0, (200 + distance) / scale, 1000, (220 + distance) / scale), Colors.Red);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1.0)]
+    [DataRow(0.05)]
+    public void ALongPage_IsCutAtTheSameCommand_InEachFrame(double scale)
+    {
+        // Most of it is above and below the window. The first frame looks at each command, and the next ones only at the groups that can be seen. Some commands have
+        // pixels beside their bounds, whatever the scale is. With a backdrop, a picture keeps no price.
+        var random = new Random(5);
+        var filter = new LayerOptions { Filter = new OffsetFilter(new SizeF64(3, 3)) };
+        var small = Record(recorder => DrawFiltered(recorder, new(0, 0, 60, 8)));
+        for (var page = 0; page < 40; page++)
+        {
+            var picture = Record(recorder =>
+            {
+                var step = 10 / scale;
+                for (var i = 0; i < 12 * WorkBlocks.Length; i++)
+                {
+                    var rect = new RectF64(random.Next(100), i * 0.1 * step, 150, (i + random.NextDouble() * 3) * 0.1 * step + 1);
+                    switch (random.Next(page % 2 == 0 ? 4 : 40))
+                    {
+                        case 0:
+                            DrawInClip(recorder, rect.Inflate(random.Next(-3, 30)), recorder => recorder.FillRect(rect, Colors.Red));
+                            break;
+                        case 1:
+                            DrawFiltered(recorder, rect);
+                            break;
+                        case 2:
+                            recorder.Draw(small, Matrix3x2F64.CreateTranslation(rect.Left, rect.Top), random.Next(2) == 0 ? 1L << 40 : 20_000);
+                            break;
+                        case 3:
+                            recorder.DrawBackdrop(rect, new Backdrop { Blur = 2 });
+                            break;
+                        default:
+                            recorder.FillRect(rect, Colors.Red);
+                            break;
+                    }
+                }
+            });
+            var matrix = Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateTranslation(0, -random.Next(700) - random.NextDouble());
+            var (exact, limiter) = (new WorkLimiter { IsExact = true }, new WorkLimiter());
+            var (low, high) = (1L, 1L << 50);
+            while (low < high)
+            {
+                var middle = low + (high - low) / 2;
+                (low, high) = GetLook(exact, middle).IsCut ? (middle + 1, high) : (low, middle);
+            }
+            foreach (var part in (double[])[0.01, 0.3, 0.7, 0.99, 1 - 1e-6, 1, 1 + 1e-7, 1.1])
+            {
+                var limit = Math.Max(1, (long)(low * part));
+                var expected = GetLook(exact, limit);
+                for (var frame = 0; frame < 3; frame++)
+                {
+                    Assert.AreEqual(expected, GetLook(limiter, limit), $"Page {page}, {part} of {low}, frame {frame}");
+                }
+            }
+
+            (int Commands, int Clips, bool IsCut) GetLook(WorkLimiter limiter, long limit)
+            {
+                var recorder = new PictureRecorder();
+                recorder.Draw(picture, matrix, limit);
+                var content = limiter.Limit(recorder.Content, Matrix3x2F64.Identity, s_size, new FrameSlots());
+                var rest = content.Commands.IsEmpty ? default : content.GetPicture(content.Commands[0]).Content;
+                var look = (rest.Commands.Length, rest.Clips.Length, (content.Effects & PictureEffects.IsCut) != 0);
+                limiter.Clear();
+                return look;
+            }
+        }
+
+        void DrawFiltered(PictureRecorder recorder, RectF64 rect)
+        {
+            using var layer = recorder.Layer(filter);
+            recorder.FillRect(rect, Colors.Blue);
         }
     }
 

@@ -135,6 +135,7 @@ internal sealed partial class WorkLimiter
         _patterns.Clear();
         (_slots, _effects, _isLimited, _isEstimate, _left, _small, _visitsLeft) = (slots, PictureEffects.None, false, false, double.PositiveInfinity, double.PositiveInfinity, MaxVisits);
         (_payer, _payerCount) = (0, 0);
+        (_part, _hasBackdrops) = (new((double)size.Width / PartsPerSide, (double)size.Height / PartsPerSide), false);
         var all = new RectF64(0, 0, size.Width, size.Height);
         return matrix.IsFinite ? Walk(content, -1, new(matrix, all, all), Modes.Cuts, ref overlay) : Rest.GetAll(content, 0);
     }
@@ -153,13 +154,14 @@ internal sealed partial class WorkLimiter
         }
 
         var firstShape = _clipShapes.Count;
-        var blocks = _isEstimate && layer != RunOfSpace ? PictureWork.Get(content.Owner!).GetBlocks(content, layer) : null;
+        var blocks = isPaid && !IsExact && layer != RunOfSpace ? PictureWork.Get(content.Owner!).GetBlocks(content, layer, isOnlyForNextFrames: !_isEstimate) : null;
         var (clipsPaid, clipsUsed) = (0, 0);
         var commands = content.Commands;
         for (var i = 0; i < commands.Length; i++)
         {
-            if (blocks is not null && i % WorkBlocks.Length == 0 && TryPayBlock(content, blocks[i], Math.Min(WorkBlocks.Length, commands.Length - i), space, ref clipsPaid))
+            if (blocks is not null && i % WorkBlocks.Length == 0 && TryPayBlock(content, blocks[i], commands.Slice(i, Math.Min(WorkBlocks.Length, commands.Length - i)), space, ref clipsPaid))
             {
+                clipsUsed = Math.Max(clipsUsed, blocks[i].ClipCount);
                 i += WorkBlocks.Length - 1;
                 continue;
             }
@@ -267,7 +269,7 @@ internal sealed partial class WorkLimiter
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                return TakePicture(content, command, inner, visible.Contains(bounds), modes, ref overlay, ref changed);
+                return TakePicture(content, command, inner, seen, visible.Contains(bounds), modes, ref overlay, ref changed);
             case PictureCommandKind.Layer:
                 return TakeLayer(content, command, space, inner, modes, ref overlay, ref changed);
             case PictureCommandKind.Plane:
@@ -278,6 +280,10 @@ internal sealed partial class WorkLimiter
 
         if (isPaid)
         {
+            if (_hasBackdrops && command.Kind is PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer && !TryPayBelow(content, command, inner.Matrix, space, seen))
+            {
+                return Step.Stop;
+            }
             var shapes = command.Clip == 0 ? 0 : _clipShapes[firstShape + command.Clip - 1];
             if (!TryPayCommand(content, command, inner.Matrix, shapes, space, seen, visible.Contains(bounds)) || (command.HasSource && !TryPayImage(content, command)))
             {
@@ -287,18 +293,18 @@ internal sealed partial class WorkLimiter
         return content.GetGraphWithPictures(command) is { } graph ? TakePicturesOfFilter(content, command, graph, space, inner.Matrix, modes) : Step.Keep;
     }
 
-    private Step TakePicture(in PictureContent content, in PictureCommand command, in Space inner, bool isComplete, Modes modes, ref PictureLayers? overlay, ref PictureCommand changed)
+    private Step TakePicture(in PictureContent content, in PictureCommand command, in Space inner, RectF64 seen, bool isComplete, Modes modes, ref PictureLayers? overlay, ref PictureCommand changed)
     {
         var picture = content.GetPicture(command);
         if (command.MaxWork > 0)
         {
-            return TakeLimited(picture, command, inner, modes, content, ref overlay, ref changed);
+            return TakeLimited(picture, command, inner, seen, modes, content, ref overlay, ref changed);
         }
         var hasLimits = (picture.Effects & PictureEffects.HasLimits) != 0;
         if ((modes & Modes.Pays) != 0)
         {
             var price = WorkPrices.Command + PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
-            if (!hasLimits && (price <= _small || (isComplete && !picture.HasImages)) && TryPay(price))
+            if (!hasLimits && (price <= _small || (isComplete && !picture.HasImages)) && price <= _left && TryPaintAll(seen, price) && TryPay(price))
             {
                 return Step.Keep;
             }
@@ -313,28 +319,29 @@ internal sealed partial class WorkLimiter
     }
 
     // A picture with a limit. It gets the smaller one of its own limit and of what is left of the one around it.
-    private Step TakeLimited(Picture picture, in PictureCommand command, in Space inner, Modes modes, in PictureContent content, ref PictureLayers? overlay, ref PictureCommand changed)
+    private Step TakeLimited(Picture picture, in PictureCommand command, in Space inner, RectF64 seen, Modes modes, in PictureContent content, ref PictureLayers? overlay, ref PictureCommand changed)
     {
         var isPaid = (modes & Modes.Pays) != 0;
         if (isPaid && !TryPay(WorkPrices.LimitedPicture))
         {
             return Step.Stop;
         }
-        var price = PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
+        var work = PictureWork.Get(picture);
+        var price = work.Total.Transform(inner.Matrix).Total;
         if (_isEstimate)
         {
             return TryPay(price < command.MaxWork ? price : command.MaxWork) ? Step.Keep : Step.Stop;
         }
 
-        var (left, small, isLimited, payer) = (_left, _small, _isLimited, _payer);
+        var (left, small, isLimited, payer, hasBackdrops) = (_left, _small, _isLimited, _payer, _hasBackdrops);
         var limit = Math.Min(left, command.MaxWork);
         (_isLimited, _small) = (true, Math.Min(small, command.MaxWork * PartOfSmall));
         Rest rest;
         PictureLayers? innerOverlay = null;
-        if ((isPaid || !IsExact) && (price <= limit * SurelyFits || (!isPaid && IsSureToFit(picture, inner, limit))))
+        if ((isPaid || !IsExact) && ((price <= limit * SurelyFits && TryPaintAll(seen, price)) || (!isPaid && !work.HasBackdrops && IsSureToFit(picture, inner, limit))))
         {
             // Another one in it can still have a smaller limit. For an image, nobody has to know: the price is not larger with it.
-            _left = double.PositiveInfinity;
+            (_left, _hasBackdrops) = (double.PositiveInfinity, false);
             rest = (picture.Effects & PictureEffects.HasLimits) != 0 && (modes & (Modes.Cuts | Modes.IsStrict)) != 0
                 ? Walk(picture.Content, -1, inner, modes & ~Modes.Pays, ref innerOverlay)
                 : Rest.GetAll(picture.Content, _changes.Count);
@@ -342,10 +349,11 @@ internal sealed partial class WorkLimiter
         else
         {
             (_left, _payer) = (limit, ++_payerCount);
+            BeginBackdrops(work);
             rest = Walk(picture.Content, -1, inner, modes | Modes.Pays, ref innerOverlay);
             price = limit - _left;
         }
-        (_left, _small, _isLimited, _payer) = (isPaid ? left - price : left, small, isLimited, payer);
+        (_left, _small, _isLimited, _payer, _hasBackdrops) = (isPaid ? left - price : left, small, isLimited, payer, hasBackdrops);
 
         // If the limit around it is the smaller one, nothing after this picture fits either
         var reason = rest.Reason == Reasons.Limit && command.MaxWork <= left ? Reasons.OwnLimit : rest.Reason;
@@ -400,17 +408,22 @@ internal sealed partial class WorkLimiter
         var (style, isPaid) = (layer.Style, (modes & Modes.Pays) != 0);
         var reach = (SizeF64)content.GetReach(layer, inner.Matrix);
         var around = new Space(inner.Matrix, VisibleImageFinder.GetVisibleInLayer(content, layer, style.Effects, inner.Matrix, inner.Visible), inner.Target.Inflate(new InsetsF64(reach.Width, reach.Height)));
+        var seen = default(RectF64);
         if (isPaid)
         {
             var isMoved = content.IsOnlyMoved(command);
-            var seen = style.BlendMode.ReachesOut()
+            seen = style.BlendMode.ReachesOut()
                 ? inner.Visible // It changes all of them, whatever is in the layer
                 : RectF64.Intersect(around.Visible, content.GetBoundsInPixels(layer, inner.Matrix).Inflate(Room + Math.Max(reach.Width, reach.Height)));
             var price = CommandWork.GetLayer(content, command).Transform(inner.Matrix).Total;
-            price = isMoved ? price : GetSmaller(price, CommandWork.GetLayerAlone(content, style) + seen.Width * seen.Height * WorkPrices.GetLayerPixel(content, style));
+            price = isMoved ? price : GetSmaller(price, CommandWork.GetLayerAlone(content, style) + WorkPrices.GetArea(seen, WorkPrices.GetLayerPixel(content, style)).Total);
             if (!TryPay(price))
             {
                 return Step.Stop;
+            }
+            if (_hasBackdrops)
+            {
+                Paint(seen, WorkPrices.GetModePixel(style.BlendMode), price);
             }
         }
         if (content.GetGraphWithPictures(command) is { } graph && TakePicturesOfFilter(content, command, graph, space, inner.Matrix, modes) is not Step.Keep and var step)
@@ -420,7 +433,8 @@ internal sealed partial class WorkLimiter
 
         var layerContent = content.GetContent(layer);
         if (isPaid && (content.Effects & PictureEffects.HasLimits) == 0 && !content.HasImages && around.Visible.Contains(layer.GetContentInPixels(inner.Matrix))
-            && TryPay(PictureWork.Get(content.Owner!).GetLayer(command.Shape).Transform(inner.Matrix).Total))
+            && PictureWork.Get(content.Owner!).GetLayer(command.Shape).Transform(inner.Matrix).Total is var priceOfContent && priceOfContent <= _left
+            && TryPaintAll(seen, priceOfContent) && TryPay(priceOfContent))
         {
             return Step.Keep;
         }
