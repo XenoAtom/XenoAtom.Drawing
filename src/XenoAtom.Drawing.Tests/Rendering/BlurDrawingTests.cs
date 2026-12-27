@@ -457,6 +457,63 @@ public sealed class BlurDrawingTests
         }
     }
 
+    /// <summary>The pictures of some blurs are small, but making one takes much more.</summary>
+    [TestMethod]
+    public void APileOfLargeBlurs_IsNotDividedForNothing()
+    {
+        var size = new Size32(512, 512);
+        for (var i = 0; i < 50; i++)
+        {
+            _recorder.FillRect(new(0, 0, 256, 256), Color.FromSrgb((byte)(i * 4), 120, 200, 60));
+            _recorder.DrawBackdrop(new RectF64(0, 0, 256, 256), new Backdrop { Blur = 20 });
+        }
+        var renderer = new BitmapRenderer(CellLimits.Default with { SurfacePixels = 1 << 18 });
+        Render(renderer, default, size);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
+        Assert.IsLessThanOrEqualTo(4, CellLimits.Default.Divisions - renderer.DivisionsLeft);
+    }
+
+    /// <summary>The upper half of a row of piles needs as much as all of it, and so does the lower one. The left half needs less.</summary>
+    [TestMethod]
+    public void ARowOfPiles_IsDividedWhereItHelps()
+    {
+        var size = new Size32(512, 512);
+        for (var i = 0; i < 80; i++)
+        {
+            var place = RectF64.FromSize(16 + i / 10 * 64, 224, 32, 64);
+            _recorder.FillRect(place.Inflate(-4), Color.FromSrgb((byte)(i * 3), 120, 200, 100));
+            _recorder.DrawBackdrop(place, new Backdrop { Blur = 3 });
+        }
+        var expected = Render(_renderer, default, size);
+        var actual = Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 1 << 18 }), default, size);
+        Assert.IsTrue(_result.IsComplete, $"{_result}");
+        CheckEqual(expected, actual, "In parts", size.Width);
+    }
+
+    /// <summary>A frame that is not divided because of its backdrops can still have too many shapes, and these have a place in smaller parts.</summary>
+    [TestMethod]
+    public void ShapesBesideAPileOfBackdrops_AreComplete()
+    {
+        var size = new Size32(512, 128);
+        for (var i = 0; i < 200; i++)
+        {
+            _recorder.FillRect(new(230, 20, 290, 80), Color.FromSrgb((byte)i, 120, 200, 60));
+            _recorder.DrawBackdrop(new RectF64(236, 26, 284, 74), new Backdrop { Blur = 3 });
+        }
+        for (var i = 0; i < 1000; i++)
+        {
+            _recorder.FillRect(RectF64.FromSize(320 + i % 40 * 4.5, 4 + i / 40 * 4.5, 3, 3), Color.FromSrgb((byte)i, 20, 90));
+        }
+        var expected = Render(_renderer, default, size);
+        var actual = Render(new BitmapRenderer(CellLimits.Default with { SurfacePixels = 1 << 18, Items = 1100 }), default, size);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
+        for (var y = 0; y < size.Height; y++)
+        {
+            var (start, count) = ((y * size.Width + 304) * 4, (size.Width - 304) * 4);
+            CheckEqual(expected.AsSpan(start, count).ToArray(), actual.AsSpan(start, count).ToArray(), $"Row {y}", size.Width - 304);
+        }
+    }
+
     [TestMethod]
     public void LittleMemory_GivesTheSamePixelsOfGraphs()
     {

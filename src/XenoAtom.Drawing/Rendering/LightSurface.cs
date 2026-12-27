@@ -59,12 +59,20 @@ internal sealed class LightSurfaces(int maxPixels)
     /// </summary>
     public long Capacity => _capacity;
 
+    /// <summary>
+    /// Gets or sets how many pixels can be in use, until the next frame begins. A picture with a limit leaves some of them for others: see <see cref="PictureReserve"/>.
+    /// </summary>
+    public long MaxUsedPixels { get; set; } = maxPixels;
+
+    /// <summary>Gets for how many pixels the surfaces count that are in use.</summary>
+    public long UsedPixels => _usedPixels;
+
     /// <summary>Begins a frame. Surfaces that did not come back, because of an exception, are forgotten.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void Begin(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
-        (_usedPixels, _capacity) = (0, 0);
+        (_usedPixels, _capacity, MaxUsedPixels) = (0, 0, maxPixels);
         for (var i = _free.Count - 1; i >= 0; i--)
         {
             if (_clock.IsOld(_free[i].LastUse, MaxIdleFrames))
@@ -78,16 +86,12 @@ internal sealed class LightSurfaces(int maxPixels)
         }
     }
 
-    /// <summary>Gets whether some surfaces have a place beside the ones that are in use.</summary>
-    /// <param name="count">What <see cref="GetCount"/> says for all of them together.</param>
-    public bool HasRoom(long count) => _usedPixels + count <= maxPixels;
-
     /// <summary>Gets a surface, or null if there is no place for it. This only depends on the ones that are in use, and not on earlier frames.</summary>
     /// <param name="pixels">Its pixels. There is at least one.</param>
     public LightSurface? TryRent(Rect32 pixels)
     {
         var count = GetCount(pixels);
-        if ((long)pixels.Width * pixels.Height > MaxPixelsOfOne || _usedPixels + count > maxPixels)
+        if ((long)pixels.Width * pixels.Height > MaxPixelsOfOne || _usedPixels + count > MaxUsedPixels)
         {
             return null;
         }

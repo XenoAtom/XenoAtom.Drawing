@@ -52,6 +52,9 @@ internal struct CellBackdrop
     /// <summary>The pixels that it reads.</summary>
     public Rect32 Source;
 
+    /// <summary>How many pixels all surfaces can have while it is drawn: see <see cref="LightSurfaces.MaxUsedPixels"/>.</summary>
+    public long MaxUsedPixels;
+
     /// <summary>The index of its picture in <see cref="CellFrame.Blurs"/>.</summary>
     public int Blur;
 
@@ -219,6 +222,7 @@ internal sealed partial class CellFrame
         {
             Cut = cut, LayerCount = layerCount, IsInSeamlessLayer = isSeamless, OpenLayer = _openLayer, WaitingLayer = -1, FirstRowBelow = -1,
             Matrix = transform * Matrix3x2F64.CreateTranslation(-_options.Way.Width, -_options.Way.Height), View = _options.Blurs.View,
+            MaxUsedPixels = _shared.Surfaces.MaxUsedPixels,
         };
     }
 
@@ -259,11 +263,11 @@ internal sealed partial class CellFrame
         return view;
     }
 
-    // Adds what all backdrops read to the pixels that are needed. Returns for how many pixels their pictures count. If it is kept, each backdrop then only has the
-    // pixels that are needed.
-    private long FindNeededPixels(in PictureContent content, ref Rect32 view, bool isKept)
+    // Adds what all backdrops read to the pixels that are needed. If they are kept, each backdrop then only has the ones that are needed. Returns how many pixels all
+    // backdrops change, and how many pixels of surfaces are missing for their pictures. Without other surfaces, 0 or less means that they have a place.
+    private (long Changed, long Missing) FindNeededPixels(in PictureContent content, ref Rect32 view, bool isKept)
     {
-        var count = 0L;
+        var (changed, missing) = (0L, long.MinValue / 2);
         for (var i = _allBackdrops.Count - 1; i >= 0; i--)
         {
             ref var backdrop = ref _allBackdrops.UnsafeGetRefAt(i);
@@ -271,12 +275,14 @@ internal sealed partial class CellFrame
             backdrop.Pixels = Rect32.Intersect(pixels, view);
             if (!backdrop.Pixels.IsEmpty)
             {
-                count += TryFindSource(backdrop, content, out var source) ? CountPictures(backdrop, source).Last : 0;
+                var (most, last) = TryFindSource(backdrop, content, out var source) ? CountPictures(backdrop, source) : default;
+                missing = Math.Max(most - backdrop.MaxUsedPixels, last + missing); // The next ones need theirs beside the last picture of this one
+                changed += (long)backdrop.Pixels.Width * backdrop.Pixels.Height;
                 view = source.IsEmpty ? view : Rect32.Union(view, GetCells(source, _options.Visible));
             }
             backdrop.Pixels = isKept ? backdrop.Pixels : pixels;
         }
-        return count;
+        return (changed, missing);
     }
 
     /// <summary>
@@ -287,9 +293,10 @@ internal sealed partial class CellFrame
     /// <param name="view">Its view.</param>
     /// <param name="first">The first half of the view.</param>
     /// <param name="second">The second half.</param>
-    /// <returns>Whether both halves have enough surfaces, or need clearly fewer.</returns>
+    /// <returns>Whether both halves have enough surfaces, or their backdrops change clearly fewer pixels.</returns>
     public bool HelpsToDivide(in PictureContent content, Rect32 view, Rect32 first, Rect32 second)
     {
+        var used = _shared.Surfaces.UsedPixels;
         _backdropWalk = BackdropWalk.Find;
         AddAll(content, view, isLeftOut: true);
         var isKnown = _backdropWalk != BackdropWalk.None;
@@ -299,13 +306,13 @@ internal sealed partial class CellFrame
             return false; // Too many of them. Then each half needs everything
         }
         var (all, one, other) = (FindNeededPixels(content, ref view, isKept: false), FindNeededPixels(content, ref first, isKept: false), FindNeededPixels(content, ref second, isKept: false));
-        return _shared.Surfaces.HasRoom(Math.Max(one, other)) || one + other < all + all / 2;
+        return used + Math.Max(one.Missing, other.Missing) <= 0 || one.Changed + other.Changed < all.Changed + all.Changed / 2;
     }
 
     // Counts the pictures of a backdrop like LightSurfaces, after TryFindSource: the most that are in use together, at least, and the last one.
     private (long Most, long Last) CountPictures(in CellBackdrop backdrop, Rect32 source)
     {
-        var most = LightSurfaces.GetCount(source);
+        var most = (long)source.Width * source.Height > _shared.Surfaces.MaxPixelsOfOne ? long.MaxValue / 2 : LightSurfaces.GetCount(source);
         if (backdrop.HasGraph)
         {
             var result = LightSurfaces.GetCount(_plan!.LastStep.Pixels);
@@ -453,9 +460,9 @@ internal sealed partial class CellFrame
         _reducedBy |= backdrop.HasGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
 
         // It is better to know now that they have no place than after some of them are drawn. A layer that waits for a backdrop has another picture in the end.
-        HasTooManyBackdrops |= !_shared.Surfaces.HasRoom(_pixelsOfBackdrops + most);
-        _pixelsOfBackdrops += backdrop.WaitingLayer < 0 ? last : 0;
-        LacksMemory |= HasTooManyBackdrops || (long)backdrop.Source.Width * backdrop.Source.Height > _shared.Surfaces.MaxPixelsOfOne;
+        var hasRoom = _shared.Surfaces.UsedPixels + _pixelsOfBackdrops + most <= backdrop.MaxUsedPixels;
+        (HasTooManyBackdrops, LacksMemory) = (HasTooManyBackdrops || !hasRoom, LacksMemory || !hasRoom);
+        _pixelsOfBackdrops += hasRoom && backdrop.WaitingLayer < 0 ? last : 0;
         Backdrops.Add(backdrop);
         Blurs.Add(default);
         return filter with { Blur = Blurs.Count };
@@ -493,6 +500,8 @@ internal sealed partial class CellFrame
         {
             return true; // There was no place for its rows
         }
+        var maxPixels = _shared.Surfaces.MaxUsedPixels;
+        _shared.Surfaces.MaxUsedPixels = backdrop.MaxUsedPixels;
         var hasRoom = TryDrawBelow(backdrop, index, content, previous, out var picture);
         if (backdrop.WaitingLayer >= 0)
         {
@@ -504,7 +513,8 @@ internal sealed partial class CellFrame
             picture = layer;
         }
         Blurs.UnsafeGetRefAt(backdrop.Blur) = picture;
-        LacksMemory |= !hasRoom;
+        (HasTooManyBackdrops, LacksMemory) = (HasTooManyBackdrops || !hasRoom, LacksMemory || !hasRoom);
+        _shared.Surfaces.MaxUsedPixels = maxPixels;
         return hasRoom;
     }
 

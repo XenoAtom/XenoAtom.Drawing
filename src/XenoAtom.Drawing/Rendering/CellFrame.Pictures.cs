@@ -30,10 +30,12 @@ partial class CellFrame
         var (commands, clips, blurredPixels) = (PictureReserve.Take(ref _commandsLeft), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
         var (maxItems, maxClips, number, paints, glyphs) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture(), Glyphs.BeginPicture());
         (_maxItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxClips, Clips.Count));
+        var (surfaces, maxPixels) = (_shared.Surfaces, _shared.Surfaces.MaxUsedPixels);
+        surfaces.MaxUsedPixels = PictureReserve.GetMax(maxPixels, surfaces.UsedPixels + _pixelsOfBackdrops);
         _batch.Picture = _clipBatch.Picture = number == 0 ? ++_pictureCount : number;
         Add(picture.Content, transform, clip);
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(_commandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
-        (_maxClips, _batch.Picture, _clipBatch.Picture) = (maxClips, number, number);
+        (_maxClips, _batch.Picture, _clipBatch.Picture, surfaces.MaxUsedPixels) = (maxClips, number, number, maxPixels);
 
         // A part of a frame that is full has to stay so: it is divided, and then nothing is missing.
         if (_isLimited || !IsFull)
