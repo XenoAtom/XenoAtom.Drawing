@@ -999,6 +999,36 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    public void AClipThatNobodyUses_IsAChange()
+    {
+        // It draws nothing, but it costs something. So another thing can fit without it.
+        var (with, without) = (CreatePage(hasUnusedClip: true), CreatePage(hasUnusedClip: false));
+        var limit = GetSmallestLimit(without);
+        Assert.IsGreaterThan(limit, GetSmallestLimit(with));
+        var history = new RedrawHistory();
+        var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        foreach (var (page, isCut) in ((Picture, bool)[])[(with, true), (without, false)])
+        {
+            var frame = Record(recorder => recorder.Draw(page, Matrix3x2F64.Identity, limit));
+            history.Update(frame, new RenderOptions());
+            Assert.IsTrue(history.HasChanges(s_size));
+            var result = new BitmapRenderer().Render(target, frame);
+            Assert.AreEqual(isCut ? RenderLimitKinds.Work : RenderLimitKinds.None, result.OmittedBy);
+            history.EndFrame(result);
+        }
+
+        static Picture CreatePage(bool hasUnusedClip) => Record(recorder =>
+        {
+            if (hasUnusedClip)
+            {
+                using var unused = recorder.Clip(new RectF64(10, 10, 90, 90));
+            }
+            using var clip = recorder.Clip(new RectF64(10, 10, 90, 90));
+            recorder.FillRect(s_rect, Colors.Red);
+        });
+    }
+
+    [TestMethod]
     public void AVeryDeepChain_IsNoException()
     {
         // Each picture shows the one before it as an image, much deeper than a stack has room for.

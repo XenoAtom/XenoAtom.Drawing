@@ -595,11 +595,21 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private bool HasSameCommands(in PictureContent before, in PictureContent after, int depth, bool checkImages)
     {
         if (depth >= MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || before.Commands.Length != after.Commands.Length
-            || before.Effects != after.Effects || before.ClipReach != after.ClipReach)
+            || before.Effects != after.Effects || before.ClipReach != after.ClipReach || before.Clips.Length != after.Clips.Length
+            || (_visitsLeft -= after.Clips.Length) < 0)
         {
             return false;
         }
         var pair = new Pair { Before = before, After = after, Matrix = default, Visible = default, Depth = depth, ChangesLeft = 0 };
+        for (var i = 1; i <= after.Clips.Length; i++)
+        {
+            // Also a clip that no command uses has a price
+            ref readonly var clip = ref after.GetClip(i);
+            if (clip.Parent != before.GetClip(i).Parent || !HasSameClipAlone(pair, before.GetClip(i), clip))
+            {
+                return false;
+            }
+        }
         for (var i = 0; i < after.Commands.Length; i++)
         {
             if (--_visitsLeft < 0)
@@ -926,25 +936,33 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 ref readonly var first = ref pair.Before.GetClip(before);
                 ref readonly var second = ref pair.After.GetClip(after);
-                if (first.Bounds.IsEmpty || second.Bounds.IsEmpty)
-                {
-                    // Nothing can be seen through it, and it may have no shape.
-                    return first.Bounds.IsEmpty && second.Bounds.IsEmpty;
-                }
-                if (first.Kind != second.Kind)
+                if (!HasSameClipAlone(pair, first, second))
                 {
                     return false;
                 }
-                // One that hides nothing has no shape either.
-                if (first.Kind != PictureClipKind.None && (first.FillRule != second.FillRule || !HasSameTransform(pair, first.Transform, second.Transform)
-                    || !HasSameShape(pair, first.ShapeKind, first.Shape, second.ShapeKind, second.Shape)))
+                if (first.Bounds.IsEmpty)
                 {
-                    return false;
+                    return true; // Nothing can be seen through it
                 }
                 (before, after) = (first.Parent, second.Parent);
             }
             return before == after;
         }
+    }
+
+    // Without the clips around them.
+    private bool HasSameClipAlone(in Pair pair, in PictureClip first, in PictureClip second)
+    {
+        if (first.Bounds.IsEmpty || second.Bounds.IsEmpty)
+        {
+            // It may have no shape
+            return first.Bounds.IsEmpty && second.Bounds.IsEmpty;
+        }
+
+        // One that hides nothing has no shape either.
+        return first.Kind == second.Kind
+            && (first.Kind == PictureClipKind.None || (first.FillRule == second.FillRule && HasSameTransform(pair, first.Transform, second.Transform)
+                && HasSameShape(pair, first.ShapeKind, first.Shape, second.ShapeKind, second.Shape)));
     }
 
     private void AddBounds(in Pair pair, in PictureContent content, in PictureCommand command)
