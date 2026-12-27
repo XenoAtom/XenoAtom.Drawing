@@ -27,7 +27,7 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
-        var (inner, hasMargin, back) = (matrix.TransformBounds(layer.Bounds), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
+        var (inner, hasMargin, back) = (layer.GetContentInPixels(matrix), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
         if (_planCount == _plans.Count)
         {
             _plans.Add(new());

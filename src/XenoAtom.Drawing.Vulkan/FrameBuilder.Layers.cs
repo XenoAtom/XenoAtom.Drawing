@@ -91,7 +91,7 @@ internal sealed partial class FrameBuilder
         }
         else if (layer.Style.BlendMode == BlendMode.SourceOver)
         {
-            AddLayer(content.GetContent(layer), layer.Bounds, command.Opacity, layer.Style.IsSeamless, transform, clip);
+            AddLayer(content.GetContent(layer), layer.GetContentInPixels(transform), command.Opacity, layer.Style.IsSeamless, transform, clip);
         }
         else
         {
@@ -99,9 +99,10 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    private void AddLayer(in PictureContent content, RectF64 outerBounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
+    // The bounds are in pixels.
+    private void AddLayer(in PictureContent content, RectF64 bounds, float opacity, bool isSeamless, in Matrix3x2F64 transform, int clip)
     {
-        var pixels = GetPixelsOfLayer(outerBounds, content.Effects, transform, clip);
+        var pixels = GetPixelsOfLayer(bounds, content.Effects, clip);
         if (!pixels.IsEmpty && opacity >= Paint.MinAlpha)
         {
             AddLayerWithPage(content, new() { Opacity = opacity, IsSeamless = isSeamless, Pixels = pixels, Area = pixels }, transform, clip);

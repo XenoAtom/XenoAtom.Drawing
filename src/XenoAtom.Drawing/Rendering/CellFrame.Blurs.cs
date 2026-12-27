@@ -281,7 +281,7 @@ internal sealed partial class CellFrame
     // Finds the steps for some pixels, and the first one, which is the content. Returns false if nothing can be seen.
     private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, out FilterStep first, out bool hasBlur)
     {
-        var (bounds, hasMargin) = (matrix.TransformBounds(layer.InnerBounds), HasBackdrop(content));
+        var (bounds, hasMargin) = (layer.GetContentInPixels(matrix), HasBackdrop(content));
         bool isVisible;
         if (layer.Steps.HasGraph)
         {
@@ -305,15 +305,16 @@ internal sealed partial class CellFrame
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
+        var toPixels = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
         return _options with
         {
-            Matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height),
+            Matrix = toPixels,
             Visible = new(0, 0, all.Right + way.Width, all.Bottom + way.Height),
             Cut = all.Offset(way),
             Way = way,
             DitheredBits = 0, // Only the last target gets a pattern
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
-            SeamlessBounds = layer.IsSeamless ? layer.InnerBounds : null,
+            SeamlessBounds = layer.IsSeamless ? layer.GetContentInPixels(toPixels) : null,
             Blurs = _options.Blurs with { View = view },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,
