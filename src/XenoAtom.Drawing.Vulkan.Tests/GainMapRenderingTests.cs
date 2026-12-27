@@ -1728,6 +1728,31 @@ public sealed class GainMapRenderingTests
         AssertHalfClose(3.0, OutputColorReference.ReadRaw(bmp, 12, 4).R, "Vulkan ImagePattern MaxHeadroom=3.0");
         AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, 20, 4).R, "Vulkan DrawImage MaxHeadroom=6.0 at H=4");
         Assert.AreEqual(3, renderer.ImageCache.Pages.Count(static p => p.IsGainMap), "Three distinct effective weights in one frame must get three applied pages.");
+
+        // HDR-base (BaseHeadroom=4, AlternateHeadroom=1) without Output.Headroom starts at BaseHeadroom (4) and MaxHeadroom only lowers:
+        // null, 1000, 4 -> base (1.0); 2 -> halfway (0.5); 1 -> SDR alternate (0.25).
+        var hdrBaseGm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 4,
+            AlternateHeadroom = 1,
+        });
+        double?[] hdrCaps = [null, 1000.0, 4.0, 2.0, 1.0];
+        double[] hdrExpected = [1.0, 1.0, 1.0, 0.5, 0.25];
+        var recHdr = new PictureRecorder();
+        for (var i = 0; i < hdrCaps.Length; i++)
+        {
+            recHdr.DrawImage(hdrBaseGm, new(i * 4, 0, i * 4 + 4, 4), new ImageOptions { MaxHeadroom = hdrCaps[i], Filter = ImageFilter.Nearest });
+        }
+        using var hdrTarget = new GpuTarget(20, 4, format: PixelFormat.R16_G16_B16_A16_Float);
+        var hdrPixels = hdrTarget.Draw<ulong>(c => renderer.Render(c, hdrTarget.Framebuffer, recHdr, new() { Background = Colors.Black }));
+        var hdrBmp = new Bitmap(new(20, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(hdrPixels.AsSpan()).ToArray());
+        for (var i = 0; i < hdrCaps.Length; i++)
+        {
+            AssertHalfClose(hdrExpected[i], OutputColorReference.ReadRaw(hdrBmp, i * 4 + 2, 2).R, $"Vulkan HDR base without Headroom, MaxHeadroom={hdrCaps[i]?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"}");
+        }
     }
 
     [TestMethod]

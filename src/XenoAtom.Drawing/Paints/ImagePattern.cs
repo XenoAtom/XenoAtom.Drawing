@@ -90,9 +90,10 @@ public sealed class ImagePattern : PaintSource
     }
 
     /// <summary>
-    /// Gets the largest headroom allowed for this pattern (as CSS <c>dynamic-range-limit</c>), or <c>null</c> to use the headroom of <see cref="OutputColor.Headroom"/>.
-    /// This only lowers the effective headroom: for a <see cref="GainMapImage"/> it uses <c>min(Headroom ?? 1, MaxHeadroom ?? ∞)</c>, and for PQ/HLG roll-off it uses
-    /// <c>min(Headroom ?? ∞, MaxHeadroom ?? ∞)</c>.
+    /// Gets the largest headroom allowed for this pattern (as CSS <c>dynamic-range-limit</c>), or <c>null</c> to apply no per-pattern cap.
+    /// Starts from what is shown without it and only lowers: for a <see cref="GainMapImage"/> it uses
+    /// <c>min(Headroom ?? BaseHeadroom, MaxHeadroom ?? ∞)</c>, and for PQ/HLG roll-off it uses <c>min(Headroom ?? ∞, MaxHeadroom ?? ∞)</c>.
+    /// It changes nothing for an image without a gain map or a known peak luminance, and nothing inside a <see cref="PictureImage"/>, whose draws have their own.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not finite or less than 1.</exception>
     public double? MaxHeadroom

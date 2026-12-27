@@ -1106,7 +1106,8 @@ public sealed class GainMapRenderingTests
         var actualNull = target.ToBitmap();
         AssertHalfClose(1.0, OutputColorReference.ReadRaw(actualNull, 6, 2).R, "Output.Headroom=null with MaxHeadroom=3.0 must stay at base (1.0)");
 
-        // HDR-base (BaseHeadroom=4, AlternateHeadroom=1) with Output.Headroom=null and MaxHeadroom=1.0 rolls down to SDR (0.25x).
+        // HDR-base (BaseHeadroom=4, AlternateHeadroom=1) without Output.Headroom starts at BaseHeadroom (4) and MaxHeadroom only lowers from there:
+        // null, 1000, 4 -> base (1.0); 2 -> halfway (2^(-1) = 0.5); 1 -> SDR alternate (2^(-2) = 0.25).
         var hdrBaseGm = new GainMapImage(baseBmp, mapBmp, new()
         {
             Red = new(0, 2, 1, 0, 0),
@@ -1115,10 +1116,20 @@ public sealed class GainMapRenderingTests
             BaseHeadroom = 4,
             AlternateHeadroom = 1,
         });
+        double?[] hdrCaps = [null, 1000.0, 4.0, 2.0, 1.0];
+        double[] hdrExpected = [1.0, 1.0, 1.0, 0.5, 0.25];
+        var hdrTarget = new WritableBitmap(new(20, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
         var recHdr = new PictureRecorder();
-        recHdr.DrawImage(hdrBaseGm, new(0, 0, 4, 4), new ImageOptions { MaxHeadroom = 1.0, Filter = ImageFilter.Nearest });
-        renderer.Render(target, recHdr, new() { Background = Drawing.Colors.Black });
-        AssertHalfClose(0.25, OutputColorReference.ReadRaw(target.ToBitmap(), 2, 2).R, "HDR base with MaxHeadroom=1.0 rolls down to SDR");
+        for (var i = 0; i < hdrCaps.Length; i++)
+        {
+            recHdr.DrawImage(hdrBaseGm, new(i * 4, 0, i * 4 + 4, 4), new ImageOptions { MaxHeadroom = hdrCaps[i], Filter = ImageFilter.Nearest });
+        }
+        renderer.Render(hdrTarget, recHdr, new() { Background = Drawing.Colors.Black });
+        var hdrActual = hdrTarget.ToBitmap();
+        for (var i = 0; i < hdrCaps.Length; i++)
+        {
+            AssertHalfClose(hdrExpected[i], OutputColorReference.ReadRaw(hdrActual, i * 4 + 2, 2).R, $"CPU HDR base without Headroom, MaxHeadroom={hdrCaps[i]?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "null"}");
+        }
     }
 
     [TestMethod]

@@ -136,11 +136,17 @@ internal static class GainMapFormula
     internal const double MaxHalfValue = 65504.0;
 
     /// <summary>
-    /// Computes the effective headroom for a gain map. Without an output headroom, the base rendition is shown (1).
-    /// <paramref name="maxHeadroom"/> only lowers the effective headroom.
+    /// Computes the effective headroom for a gain map: starts from <paramref name="outputHeadroom"/> (or <paramref name="baseHeadroom"/> when unset),
+    /// and lowers to <paramref name="maxHeadroom"/> when set.
     /// </summary>
-    public static double GetEffectiveGainMapHeadroom(double? outputHeadroom, double? maxHeadroom)
-        => Math.Min(outputHeadroom ?? 1.0, maxHeadroom ?? double.PositiveInfinity);
+    public static double GetEffectiveGainMapHeadroom(double? outputHeadroom, double? maxHeadroom, double baseHeadroom)
+        => Math.Min(outputHeadroom ?? baseHeadroom, maxHeadroom ?? double.PositiveInfinity);
+
+    /// <summary>
+    /// Computes the signed gain map weight in [-1, 1] for <paramref name="metadata"/> given <paramref name="outputHeadroom"/> and <paramref name="maxHeadroom"/>.
+    /// </summary>
+    public static double GetWeight(double? outputHeadroom, double? maxHeadroom, in GainMapMetadata metadata)
+        => GetWeight(GetEffectiveGainMapHeadroom(outputHeadroom, maxHeadroom, metadata.BaseHeadroom), metadata.BaseHeadroom, metadata.AlternateHeadroom);
 
     /// <summary>
     /// Computes the effective headroom for PQ/HLG highlight roll-off. Without either value, returns positive infinity (no roll-off).

@@ -223,14 +223,10 @@ internal sealed partial class CellFrame
 
     private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetGainMapLevels(GainMapImage gainMap, double? maxHeadroom)
     {
-        if (_options.Headroom is not null || maxHeadroom is not null)
+        var weight = GainMapFormula.GetWeight(_options.Headroom, maxHeadroom, gainMap.Metadata);
+        if (weight != 0.0)
         {
-            var headroom = GainMapFormula.GetEffectiveGainMapHeadroom(_options.Headroom, maxHeadroom);
-            var weight = GainMapFormula.GetWeight(headroom, gainMap.Metadata.BaseHeadroom, gainMap.Metadata.AlternateHeadroom);
-            if (weight != 0.0)
-            {
-                return (_shared.Images.Get(gainMap, weight), gainMap.Base.Size, ImageColors.Extended);
-            }
+            return (_shared.Images.Get(gainMap, weight), gainMap.Base.Size, ImageColors.Extended);
         }
         return (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors);
     }

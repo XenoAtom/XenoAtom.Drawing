@@ -116,11 +116,16 @@ public sealed class GainMapTests
         Assert.AreEqual(0.0, GainMapReference.GetWeight(16.0, 16.0, near16), 1e-12);
         Assert.AreEqual(1.0, GainMapReference.GetWeight(near16, 16.0, near16), 1e-12);
 
-        // MaxHeadroom only lowers effective headroom
-        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null), 1e-12);
-        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 4.0), 1e-12);
-        Assert.AreEqual(2.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 2.0), 1e-12);
-        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 8.0), 1e-12);
+        // MaxHeadroom starts from what is shown without it (Headroom ?? BaseHeadroom) and only lowers
+        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null, baseHeadroom: 1.0), 1e-12);
+        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 4.0, baseHeadroom: 1.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, null, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 1000.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 4.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(2.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 2.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(1.0, GainMapFormula.GetEffectiveGainMapHeadroom(null, 1.0, baseHeadroom: 4.0), 1e-12);
+        Assert.AreEqual(2.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 2.0, baseHeadroom: 1.0), 1e-12);
+        Assert.AreEqual(4.0, GainMapFormula.GetEffectiveGainMapHeadroom(4.0, 8.0, baseHeadroom: 1.0), 1e-12);
 
         Assert.IsTrue(double.IsPositiveInfinity(GainMapFormula.GetEffectiveRollOffHeadroom(null, null)));
         Assert.AreEqual(2.0, GainMapFormula.GetEffectiveRollOffHeadroom(null, 2.0), 1e-12);

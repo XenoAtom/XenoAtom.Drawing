@@ -470,14 +470,7 @@ internal sealed partial class FrameBuilder
     }
 
     private double GetGainMapWeight(GainMapImage source, double? maxHeadroom)
-    {
-        if (_headroom is null && maxHeadroom is null)
-        {
-            return 0.0;
-        }
-        var h = GainMapFormula.GetEffectiveGainMapHeadroom(_headroom, maxHeadroom);
-        return GainMapFormula.GetWeight(h, source.Metadata.BaseHeadroom, source.Metadata.AlternateHeadroom);
-    }
+        => GainMapFormula.GetWeight(_headroom, maxHeadroom, source.Metadata);
 
     private int GetVideo(VideoImage video, bool skipGainMap, double? maxHeadroom)
     {
