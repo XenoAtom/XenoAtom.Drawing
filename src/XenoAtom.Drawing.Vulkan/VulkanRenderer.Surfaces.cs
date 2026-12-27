@@ -118,13 +118,14 @@ public sealed partial class VulkanRenderer
         public SurfaceTexture Create(Size32 size, SurfaceOptions options)
         {
             var encoded = options.BlendSpace.IsEncoded();
-            var format = encoded ? PixelFormat.R8_G8_B8_A8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm_SRgb;
+            var format = options.IsFloat16 ? PixelFormat.R16_G16_B16_A16_Float
+                : encoded ? PixelFormat.R8_G8_B8_A8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm_SRgb;
             var target = new WorkingTarget(device, (uint)size.Width, (uint)size.Height, format, hasDepth: false);
             try
             {
                 // Even with full alpha, a UNorm texture needs the sampler to decode the numbers of sRGB.
                 var alpha = encoded ? BitmapAlpha.PremultipliedEncoded : BitmapAlpha.PremultipliedLinear;
-                var pixels = new SurfaceTexture(this, target, options.IsOpaque, alpha, new());
+                var pixels = new SurfaceTexture(this, target, options.IsOpaque, alpha, SurfaceView.GetImageColors(options), new());
                 lock (_lock)
                 {
                     _targets.Add(target);
@@ -169,8 +170,8 @@ public sealed partial class VulkanRenderer
         }
     }
 
-    internal sealed class SurfaceTexture(SurfaceStore store, WorkingTarget target, bool isOpaque, BitmapAlpha alpha, SurfaceReaders readers)
-        : SurfacePixels(new TextureImage(target.Texture, alpha) { SurfaceReaders = readers })
+    internal sealed class SurfaceTexture(SurfaceStore store, WorkingTarget target, bool isOpaque, BitmapAlpha alpha, ImageColors colors, SurfaceReaders readers)
+        : SurfacePixels(new TextureImage(target.Texture, alpha) { SurfaceReaders = readers, SurfaceColors = colors })
     {
         public WorkingTarget Target { get; } = target;
         internal override bool IsOpaque => isOpaque;

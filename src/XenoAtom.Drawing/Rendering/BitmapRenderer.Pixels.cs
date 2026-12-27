@@ -51,7 +51,7 @@ public sealed partial class BitmapRenderer
             }
 
             protected override void Copy(in SurfaceTransfer transfer, Span<byte> pixels, int stride)
-                => transfer.Read(_pixels, transfer.RowLength, pixels, stride);
+                => transfer.Read(_pixels, transfer.StorageRowLength, pixels, stride);
 
             protected override void Release() => _pixels = [];
         }

@@ -99,7 +99,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly ResourceLayout _convertLayout;
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels, BlendSpace BlendSpace, bool IsClipped), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
     private readonly Dictionary<(OutputDescription Output, bool HasBackground), PipelineSet<Pipeline>> _convertPipelines = [];
-    private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[4]; // Linear/Encoded x Clipped/Unclipped
+    private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[6]; // BlendSpace x Clipped/Unclipped
     private OutputPass? _outputPass;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
@@ -805,7 +805,7 @@ public sealed partial class VulkanRenderer : IDisposable
                     {
                         continue;
                     }
-                    GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null);
+                    GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null, _frame.BlendSpace.IsDisplayP3());
                     if (use.Mode == BlendMode.Plus)
                     {
                         GetLimitPipeline(target.OutputDescription);
@@ -1021,7 +1021,7 @@ public sealed partial class VulkanRenderer : IDisposable
                         DrawWith(effects, batch, first, end);
                         return;
                     }
-                    SetPipeline(GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null), hasImages: true, batch);
+                    SetPipeline(GetBlendPipeline(use, target.OutputDescription, keepsAlpha && pass.Page is null, _frame.BlendSpace.IsDisplayP3()), hasImages: true, batch);
                     if (use.Way == BlendWay.Copy)
                     {
                         commands.SetGraphicsResources(2, _layerTargets.GetCopy(target.ColorTargets[0].Target.Format) ?? _noAtlas);
@@ -1218,7 +1218,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private Pipelines GetItem(PipelineSet<Pipelines> pipelines, int content) => HasExactPipelines ? pipelines.GetExact(content) : pipelines.Get(content);
 
     private PipelineSet<Pipelines> GetSeamlessPipelines(BlendSpace blendSpace, bool isClipped)
-        => _seamlessPipelines[(blendSpace.IsEncoded() ? 1 : 0) | (isClipped ? 0 : 2)] ??= CreateSeamlessPipelines(LayerTargets.Output, blendSpace, isClipped);
+        => _seamlessPipelines[(int)blendSpace * 2 + (isClipped ? 0 : 1)] ??= CreateSeamlessPipelines(LayerTargets.Output, blendSpace, isClipped);
 
     private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output, BlendSpace blendSpace, bool isClipped)
     {
@@ -1306,7 +1306,9 @@ public sealed partial class VulkanRenderer : IDisposable
     private static SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped) =>
     [
         new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.AllPaints), new(2, content >= FrameContent.Effects),
-        new(4, content >= FrameContent.AllPaints), new(5, (blendSpace.IsEncoded() ? 1u : 0u) + (isClipped ? 0u : 3u)), new(7, content >= FrameContent.Clips),
+        new(4, content >= FrameContent.AllPaints),
+        new(5, blendSpace switch { BlendSpace.Linear => isClipped ? 0u : 3u, BlendSpace.EncodedSrgb => isClipped ? 1u : 4u, _ => isClipped ? 5u : 6u }),
+        new(7, content >= FrameContent.Clips),
     ];
 
     // What the shapes have. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel

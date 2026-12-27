@@ -287,7 +287,8 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
     /// <param name="next">If two levels have separate arrays, the second one.</param>
     /// <param name="keepGray">Whether the copies of a gray bitmap also use one byte per pixel.</param>
     /// <param name="isFloat">Whether to write half floats even for an 8-bit source format.</param>
-    public void Reduce(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Rect32 area, int level, int count, int maxLevel, Span<byte> result, int rowWidth = 0, Span<byte> next = default, bool keepGray = false, bool isFloat = false)
+    /// <param name="isEncodedFloat">Whether half-float pixels store encoded products of an encoded float surface.</param>
+    public void Reduce(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Rect32 area, int level, int count, int maxLevel, Span<byte> result, int rowWidth = 0, Span<byte> next = default, bool keepGray = false, bool isFloat = false, bool isEncodedFloat = false)
     {
         rowWidth = rowWidth == 0 ? size.Width : rowWidth;
         ArgumentOutOfRangeException.ThrowIfLessThan(rowWidth, size.Width);
@@ -318,7 +319,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         {
             _job = new()
             {
-                Source = source, Target = target, Next = second, Output = output, Size = size, RowWidth = rowWidth, Format = format, Alpha = alpha, Area = area, Level = level, Count = count, Tile = tile, Columns = columns, HasWholeNumbers = hasWholeNumbers,
+                Source = source, Target = target, Next = second, Output = output, Size = size, RowWidth = rowWidth, Format = format, Alpha = alpha, Area = area, Level = level, Count = count, Tile = tile, Columns = columns, HasWholeNumbers = hasWholeNumbers, IsEncodedFloat = isEncodedFloat,
             };
             try
             {
@@ -368,6 +369,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         public Size32 Tile;
         public int Columns;
         public bool HasWholeNumbers;
+        public bool IsEncodedFloat;
         public bool IsRaw;
         public int WriteFirstLevel;
         public int SplitLevel;
@@ -569,7 +571,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             for (var y = _part.Top; y < _part.Bottom; y++)
             {
                 var row = y;
-                ImageShrinker.ReadRow(GetSource(y), _job.Format, _job.Alpha, _levels[0].Floats);
+                ImageShrinker.ReadRow(GetSource(y), _job.Format, _job.Alpha, _levels[0].Floats, _job.IsEncodedFloat);
                 for (var level = 0; level < _job.Level + _job.Count - 1; level++)
                 {
                     var (sums, upper) = (_levels[level], (row & 1) == 0);

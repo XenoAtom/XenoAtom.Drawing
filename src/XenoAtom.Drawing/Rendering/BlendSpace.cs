@@ -21,6 +21,12 @@ public enum BlendSpace
     /// as there. Half of white over black is <c>#808080</c>, which has a fifth of the light.
     /// </summary>
     EncodedSrgb,
+
+    /// <summary>
+    /// The encoded numbers of Display P3, with the curve of sRGB and the primaries of Display P3. Matches an HTML canvas with
+    /// <c>colorSpace: "display-p3"</c>.
+    /// </summary>
+    EncodedDisplayP3,
 }
 
 internal static class BlendSpaceExtensions
@@ -29,5 +35,31 @@ internal static class BlendSpaceExtensions
     public static bool IsEncoded(this BlendSpace space) => space != BlendSpace.Linear;
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static BlendSpace Normalize(this BlendSpace space) => space == BlendSpace.EncodedSrgb ? space : BlendSpace.Linear;
+    public static bool IsDisplayP3(this BlendSpace space) => space == BlendSpace.EncodedDisplayP3;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlendSpace Normalize(this BlendSpace space)
+        => space is BlendSpace.EncodedSrgb or BlendSpace.EncodedDisplayP3 ? space : BlendSpace.Linear;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ColorSpace ToColorSpace(this BlendSpace space) => space switch
+    {
+        BlendSpace.EncodedSrgb => ColorSpace.EncodedSrgb,
+        BlendSpace.EncodedDisplayP3 => ColorSpace.DisplayP3,
+        _ => ColorSpace.Linear,
+    };
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static GpuPaintTarget ToTargetFlag(this BlendSpace space) => space switch
+    {
+        BlendSpace.EncodedSrgb => GpuPaintTarget.Encoded,
+        BlendSpace.EncodedDisplayP3 => GpuPaintTarget.Encoded | GpuPaintTarget.DisplayP3,
+        _ => GpuPaintTarget.None,
+    };
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static BlendSpace GetBlendSpace(this GpuPaintTarget target)
+        => (target & GpuPaintTarget.Encoded) == 0 ? BlendSpace.Linear
+            : (target & GpuPaintTarget.DisplayP3) != 0 ? BlendSpace.EncodedDisplayP3
+            : BlendSpace.EncodedSrgb;
 }

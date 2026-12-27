@@ -743,9 +743,20 @@ internal sealed partial class CellFrame
     /// <param name="color">The color.</param>
     /// <param name="blendSpace">What the cells mix.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector4 GetValues(Color color, BlendSpace blendSpace, bool isClipped)
     {
         var values = color.ToLinear();
+        if (blendSpace.IsDisplayP3())
+        {
+            var (red, green, blue) = ColorSpaces.FromLinear(ColorSpace.DisplayP3, values.X, values.Y, values.Z);
+            values = new((float)red, (float)green, (float)blue, values.W);
+            if (isClipped)
+            {
+                values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
+            }
+            return new(values.AsVector3() * values.W, values.W);
+        }
         if (isClipped)
         {
             values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);

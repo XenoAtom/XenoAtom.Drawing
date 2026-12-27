@@ -96,18 +96,30 @@ public sealed partial class VulkanRenderer
         {
             Add(GetSeamlessPipelines(mixing.BlendSpace, mixing.IsClipped), allShapes);
         }
-        foreach (var mode in finder.Modes)
+        var targetIsDisplayP3 = knownPlan?.BlendSpace.IsDisplayP3() ?? options.BlendSpace.Normalize().IsDisplayP3();
+        foreach (var (mode, isDisplayP3) in finder.Modes)
         {
-            AddMode(mode, LayerTargets.Output, keepsAlpha: false);
-            if (hasModes)
+            AddMode(mode, LayerTargets.Output, keepsAlpha: false, isDisplayP3);
+            if (hasModes && isDisplayP3 == targetIsDisplayP3)
             {
-                AddMode(mode, output, keepsAlpha);
+                AddMode(mode, output, keepsAlpha, isDisplayP3);
             }
         }
         if (finder.HasPlanes)
         {
-            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false), 0);
-            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false), 0);
+            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false, isDisplayP3: false), 0);
+            if (!targetIsDisplayP3)
+            {
+                Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false, isDisplayP3: false), 0);
+            }
+        }
+        if (finder.HasDisplayP3Planes)
+        {
+            Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false, isDisplayP3: true), 0);
+            if (targetIsDisplayP3)
+            {
+                Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false, isDisplayP3: true), 0);
+            }
         }
         foreach (var way in finder.FilterWays)
         {
@@ -146,9 +158,9 @@ public sealed partial class VulkanRenderer
             }
         }
 
-        void AddMode(BlendMode mode, OutputDescription output, bool keepsAlpha)
+        void AddMode(BlendMode mode, OutputDescription output, bool keepsAlpha, bool isDisplayP3)
         {
-            Add(GetBlendPipelines(BlendUse.GetWay(mode, HasSecondColor), mode, output, keepsAlpha), 0);
+            Add(GetBlendPipelines(BlendUse.GetWay(mode, HasSecondColor), mode, output, keepsAlpha, isDisplayP3), 0);
             if (mode == BlendMode.Plus)
             {
                 Add(GetLimitPipelines(output), 0);

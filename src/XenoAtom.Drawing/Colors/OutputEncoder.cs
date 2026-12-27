@@ -17,16 +17,19 @@ internal sealed class OutputPlan
     public double WhiteLevel { get; private set; }
     public double? Headroom { get; private set; }
 
-    /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
-    public bool IsClipped => Primaries == ColorPrimaries.Srgb && Curve == OutputCurve.Srgb;
+    /// <summary>Gets whether colors are clipped to the working space before blending.</summary>
+    public bool IsClipped(BlendSpace blendSpace)
+        => Curve == OutputCurve.Srgb && (Primaries == ColorPrimaries.Srgb || (blendSpace.IsDisplayP3() && Primaries == ColorPrimaries.DisplayP3));
 
     /// <summary>Gets whether the target uses the sRGB curve in 8 or 10 bits and needs dithering against bands.</summary>
     public int GetDitheredBits(BitmapFormat format)
         => Curve == OutputCurve.Srgb ? GetDefaultDitheredBits(format) : 0;
 
-    /// <summary>Gets whether colors are clipped to sRGB for the default output of a format.</summary>
-    public static bool IsDefaultClipped(BitmapFormat format)
-        => format is not (BitmapFormat.RgbaF16Linear or BitmapFormat.Rgba8DisplayP3);
+    /// <summary>Gets whether colors are clipped to the working space before blending for the default output of a format.</summary>
+    public static bool IsDefaultClipped(BitmapFormat format, BlendSpace blendSpace = BlendSpace.Linear)
+        => blendSpace.IsDisplayP3()
+            ? format != BitmapFormat.RgbaF16Linear
+            : format is not (BitmapFormat.RgbaF16Linear or BitmapFormat.Rgba8DisplayP3);
 
     /// <summary>Gets the dithered bit depth for the default output of a format.</summary>
     public static int GetDefaultDitheredBits(BitmapFormat format) => format switch
@@ -115,11 +118,16 @@ internal static class OutputEncoder
     public static void Write(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, OutputPlan plan, BlendSpace blendSpace)
     {
         var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        var keepsDisplayP3 = blendSpace.IsDisplayP3() && plan.Primaries == ColorPrimaries.DisplayP3;
         if (blendSpace.IsEncoded())
         {
             foreach (ref var color in source)
             {
                 color = ColorKernels.Decode(color).WithElement(3, color[3]);
+            }
+            if (blendSpace.IsDisplayP3() && !keepsDisplayP3)
+            {
+                ColorKernels.FromDisplayP3(source);
             }
         }
 
@@ -133,7 +141,10 @@ internal static class OutputEncoder
                     color = Color.FromLinear(color.ToPremultiplied());
                 }
             }
-            ApplyPrimaries(source, plan.Primaries);
+            if (!keepsDisplayP3)
+            {
+                ApplyPrimaries(source, plan.Primaries);
+            }
             CleanAfterMatrix(source);
             ColorKernels.Write(colors, format.WithSrgbPrimaries, alpha == BitmapAlpha.PremultipliedLinear ? BitmapAlpha.Straight : alpha, row);
             return;
@@ -141,7 +152,7 @@ internal static class OutputEncoder
 
         // Clean NaN before matrices so one bad channel does not poison others, and again after matrices because (+inf, -inf) creates NaN.
         CleanAll(source);
-        if (plan.Primaries != ColorPrimaries.Srgb)
+        if (plan.Primaries != ColorPrimaries.Srgb && !keepsDisplayP3)
         {
             ApplyPrimaries(source, plan.Primaries);
             CleanAfterMatrix(source);
@@ -212,10 +223,14 @@ internal static class OutputEncoder
     public static void Read(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, OutputPlan plan, BlendSpace blendSpace)
     {
         var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        var keepsDisplayP3 = blendSpace.IsDisplayP3() && plan.Primaries == ColorPrimaries.DisplayP3;
         if (plan.Curve == OutputCurve.Srgb && format != BitmapFormat.RgbaF16Linear)
         {
             ColorKernels.Read(row, format.WithSrgbPrimaries, alpha, colors);
-            ApplyInversePrimaries(result, plan.Primaries);
+            if (!keepsDisplayP3)
+            {
+                ApplyInversePrimaries(result, plan.Primaries);
+            }
         }
         else
         {
@@ -236,11 +251,18 @@ internal static class OutputEncoder
                     color = (color * invScale).WithElement(3, color[3]);
                 }
             }
-            ApplyInversePrimaries(result, plan.Primaries);
+            if (!keepsDisplayP3)
+            {
+                ApplyInversePrimaries(result, plan.Primaries);
+            }
         }
 
         if (blendSpace.IsEncoded())
         {
+            if (blendSpace.IsDisplayP3() && !keepsDisplayP3)
+            {
+                ColorKernels.ToDisplayP3(result);
+            }
             foreach (ref var color in result)
             {
                 color = ColorKernels.EncodeSrgb(color).WithElement(3, color[3]);

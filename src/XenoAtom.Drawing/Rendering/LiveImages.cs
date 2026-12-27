@@ -360,7 +360,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
                 reader.Pixels.CopyTo(_pixels);
                 _revision = reader.Revision;
             }
-            Levels = new(new(_pixels, bitmap.Size, bitmap.Format, bitmap.Alpha), isLive: true);
+            Levels = new(new(_pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, bitmap.IsEncodedFloat), isLive: true);
         }
 
         public ImagePyramid Levels { get; }

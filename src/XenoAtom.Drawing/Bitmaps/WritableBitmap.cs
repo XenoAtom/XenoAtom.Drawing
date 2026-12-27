@@ -93,8 +93,14 @@ public sealed class WritableBitmap : ImageSource
 
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
+    /// <summary>Gets whether an internal <see cref="DrawingSurface"/> stores encoded half floats in this bitmap.</summary>
+    internal bool IsEncodedFloat { get; init; }
+
+    /// <summary>Gets the colors of an internal <see cref="DrawingSurface"/>, or null for ordinary bitmaps.</summary>
+    internal ImageColors? SurfaceColors { get; init; }
+
     /// <inheritdoc />
-    internal override ImageColors Colors => Format.Colors;
+    internal override ImageColors Colors => SurfaceColors ?? Format.Colors;
 
     /// <summary>Gets the number of bytes of a row, which is also the distance to the next one.</summary>
     public int Stride { get; }

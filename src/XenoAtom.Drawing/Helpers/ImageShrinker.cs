@@ -14,7 +14,8 @@ namespace XenoAtom.Drawing.Helpers;
 /// <param name="Size">The width and the height.</param>
 /// <param name="Format">The format of the pixels.</param>
 /// <param name="Alpha">What their alpha means.</param>
-internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFormat Format, BitmapAlpha Alpha)
+/// <param name="IsEncodedFloat">Whether half-float pixels store encoded products of an encoded float surface.</param>
+internal readonly record struct ImagePixels(byte[] Bytes, Size32 Size, BitmapFormat Format, BitmapAlpha Alpha, bool IsEncodedFloat = false)
 {
     /// <summary>Gets the number of bytes of a pixel.</summary>
     public int BytesPerPixel { get; } = Format.BytesPerPixel;
@@ -39,8 +40,9 @@ internal static class ImageShrinker
     /// <param name="alpha">What their alpha means.</param>
     /// <param name="memory">Gets the result if it is long enough. Otherwise, the result has a new array.</param>
     /// <param name="isFloat">Whether to write half floats even for an 8-bit source format.</param>
+    /// <param name="isEncodedFloat">Whether half-float pixels store encoded products of an encoded float surface.</param>
     /// <returns>The smaller image. Its colors are multiplied by their alpha if it has one.</returns>
-    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null, bool isFloat = false)
+    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null, bool isFloat = false, bool isEncodedFloat = false)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
         // Half of a long gray line can still have more pixels than an array of four bytes per pixel can hold.
@@ -70,7 +72,7 @@ internal static class ImageShrinker
                     var share = GetShare(y, i, size.Height);
                     if (share > 0)
                     {
-                        ReadRow(pixels.Slice((2 * y + i) * stride + 2 * start * pixelSize, count * pixelSize), format, alpha, colors);
+                        ReadRow(pixels.Slice((2 * y + i) * stride + 2 * start * pixelSize, count * pixelSize), format, alpha, colors, isEncodedFloat);
                         for (var x = 0; x < colors.Length; x++)
                         {
                             sums[x] += colors[x].AsVector128() * share;
@@ -92,7 +94,8 @@ internal static class ImageShrinker
     /// <param name="format">Their format.</param>
     /// <param name="alpha">What their alpha means.</param>
     /// <param name="colors">Gets the colors, one for each pixel.</param>
-    public static void ReadRow(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Vector4> colors)
+    /// <param name="isEncodedFloat">Whether half-float pixels store encoded products of an encoded float surface.</param>
+    public static void ReadRow(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Vector4> colors, bool isEncodedFloat = false)
     {
         if (alpha == BitmapAlpha.Opaque && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3)
         {
@@ -106,6 +109,18 @@ internal static class ImageShrinker
         ColorKernels.Read(row, format.WithSrgbPrimaries, isEncodedProduct ? alpha : BitmapAlpha.Straight, MemoryMarshal.Cast<Vector4, Color>(colors));
         if (format == BitmapFormat.RgbaF16Linear)
         {
+            if (isEncodedFloat)
+            {
+                foreach (ref var color in colors)
+                {
+                    var clean = Clean(color.AsVector128(), alpha);
+                    var opacity = clean.GetElement(3);
+                    color = opacity > 0
+                        ? (VectorMath.DecodeSrgb(clean / opacity) * opacity).WithElement(3, opacity).AsVector4()
+                        : default;
+                }
+                return;
+            }
             foreach (ref var color in colors)
             {
                 color = Clean(color.AsVector128(), alpha).AsVector4();

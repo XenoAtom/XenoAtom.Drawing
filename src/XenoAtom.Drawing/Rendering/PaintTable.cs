@@ -74,12 +74,12 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
         _hasNoPlace = false;
         (HasGradients, HasRarePaints) = (false, false);
         _firstTaps.Clear();
-        Target = (blendSpace.IsEncoded() ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
+        Target = blendSpace.ToTargetFlag() | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
 
     /// <summary>Gets the colors of a gradient as the numbers of the <see cref="Target"/>.</summary>
-    public GradientPieces GetPieces(Gradient gradient) => Pieces.GetPieces(gradient, (Target & GpuPaintTarget.Encoded) != 0 ? BlendSpace.EncodedSrgb : BlendSpace.Linear);
+    public GradientPieces GetPieces(Gradient gradient) => Pieces.GetPieces(gradient, Target.GetBlendSpace());
 
     /// <summary>Adds a paint.</summary>
     /// <param name="source">What has the colors. It is visible.</param>

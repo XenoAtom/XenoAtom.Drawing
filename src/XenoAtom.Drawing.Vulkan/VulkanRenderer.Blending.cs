@@ -14,7 +14,7 @@ public sealed partial class VulkanRenderer
     // More copies than this for a pass become one of all pixels around them.
     private const int MaxCopiesPerPass = 16;
 
-    private readonly Dictionary<(OutputDescription Output, BlendWay Way, BlendMode Mode, bool KeepsAlpha), PipelineSet<Pipeline>> _blendPipelines = [];
+    private readonly Dictionary<(OutputDescription Output, BlendWay Way, BlendMode Mode, bool KeepsAlpha, bool IsDisplayP3), PipelineSet<Pipeline>> _blendPipelines = [];
     private readonly Dictionary<OutputDescription, PipelineSet<Pipeline>> _limitPipelines = [];
 
     /// <summary>Gets or sets whether the GPU mixes some modes with two colors of a shader. Tests set it to false.</summary>
@@ -24,30 +24,30 @@ public sealed partial class VulkanRenderer
         set => _frame.HasSecondColor = value && _blendedShaders.Length > 0;
     }
 
-    private Pipeline GetBlendPipeline(in BlendUse use, OutputDescription output, bool keepsAlpha)
+    private Pipeline GetBlendPipeline(in BlendUse use, OutputDescription output, bool keepsAlpha, bool isDisplayP3)
     {
-        return use.Way >= BlendWay.Filter ? _filterPipelines.GetExact(use.Way - BlendWay.Filter) : GetBlendPipelines(use.Way, use.Mode, output, keepsAlpha).GetExact(0);
+        return use.Way >= BlendWay.Filter ? _filterPipelines.GetExact(use.Way - BlendWay.Filter) : GetBlendPipelines(use.Way, use.Mode, output, keepsAlpha, isDisplayP3).GetExact(0);
     }
 
-    private PipelineSet<Pipeline> GetBlendPipelines(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha)
+    private PipelineSet<Pipeline> GetBlendPipelines(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha, bool isDisplayP3)
     {
         // The working target starts with alpha one. Leave it there even when a mode erases part of the color.
         keepsAlpha &= !mode.KeepsOpaque();
-        var key = (output, way, way == BlendWay.Copy ? default : mode, keepsAlpha);
+        var key = (output, way, way == BlendWay.Copy ? default : mode, keepsAlpha, isDisplayP3);
         if (!_blendPipelines.TryGetValue(key, out var pipelines))
         {
-            pipelines = CreateSet(way, mode, output, keepsAlpha);
+            pipelines = CreateSet(way, mode, output, keepsAlpha, isDisplayP3);
             _blendPipelines.Add(key, pipelines);
         }
         return pipelines;
 
         // With a copy, the shader has the final color, also for the pixels of a tile that the shape does not cover.
-        PipelineSet<Pipeline> CreateSet(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha) => new(_ => way switch
+        PipelineSet<Pipeline> CreateSet(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha, bool isDisplayP3) => new(_ => way switch
         {
-            BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha),
-            BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha),
-            BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
-            _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
+            BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
+            BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha, isDisplayP3 ? [new(0, true)] : null),
+            BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
+            _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
         }, 1);
     }
 
@@ -67,7 +67,7 @@ public sealed partial class VulkanRenderer
             => new(_ => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.One, BlendFunction.Minimum), _limitShaders, [_layout], sizeof(float)), 1);
     }
 
-    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize, bool keepsAlpha = false)
+    private Pipeline CreateBlendPipeline(OutputDescription output, BlendAttachmentDescription? blend, Shader[] shaders, ResourceLayout[] layouts, uint constantsSize, bool keepsAlpha = false, SpecializationConstant[]? constants = null)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for other threads
         var attachment = blend ?? BlendAttachmentDescription.OverrideBlend;
@@ -78,7 +78,8 @@ public sealed partial class VulkanRenderer
         return _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
             new BlendStateDescription(RgbaFloat.Black, attachment),
             output.DepthAttachment is null ? DepthStencilStateDescription.Disabled : new(true, false, ComparisonKind.Greater),
-            RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip, new ShaderSetDescription([], shaders), layouts, output)
+            RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
+            constants is null ? new ShaderSetDescription([], shaders) : new ShaderSetDescription([], shaders, constants), layouts, output)
         {
             PushConstantRanges = constantsSize == 0 ? [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())]
                 : [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>()), new(ShaderStages.Fragment, (uint)Unsafe.SizeOf<GpuConstants>(), constantsSize)],

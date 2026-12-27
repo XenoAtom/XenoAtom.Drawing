@@ -179,10 +179,10 @@ internal sealed partial class CellFrame
             return;
         }
 
-        // In an EncodedSrgb frame, shapes inside the plane blended in encoded sRGB; decode rows to linear light for mipmaps and sampling.
+        // In an encoded frame, shapes inside the plane blended in encoded space; decode rows to linear sRGB light for mipmaps and sampling.
         if (_options.BlendSpace.IsEncoded())
         {
-            DecodeEncodedSurface(baseSurface, pagePlan.ContentWidth, pagePlan.ContentHeight);
+            DecodeEncodedSurface(baseSurface, pagePlan.ContentWidth, pagePlan.ContentHeight, _options.BlendSpace);
         }
 
         // Repeat the last drawn column/row into any alignment padding so 2^k mipmap halving keeps exact 2x2 weights without an edge halo.
@@ -229,11 +229,11 @@ internal sealed partial class CellFrame
         }, CellItemKind.Tiles, tileResult, polyPixels, clip);
     }
 
-    private static void DecodeEncodedSurface(LightSurface surface, int contentWidth, int contentHeight)
+    private static void DecodeEncodedSurface(LightSurface surface, int contentWidth, int contentHeight, BlendSpace blendSpace)
     {
         for (var y = 0; y < contentHeight; y++)
         {
-            FilterKernels.DecodeRow(surface.GetRow(y)[..contentWidth]);
+            FilterKernels.DecodeRow(surface.GetRow(y)[..contentWidth], blendSpace);
         }
     }
 

@@ -416,7 +416,7 @@ public sealed class SurfacePixelTests
         // Check the argument without having to make a texture of four gigabytes.
         var size = new Size32(32768, 32768);
         var exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
-            SurfaceTransfer.Create(size, new(Point32.Zero, size), Rgba, Straight, BitmapAlpha.PremultipliedLinear));
+            SurfaceTransfer.Create(size, new(Point32.Zero, size), Rgba, Straight, default, BitmapAlpha.PremultipliedLinear));
         Assert.AreEqual("area", exception.ParamName);
     }
 

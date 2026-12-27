@@ -27,6 +27,8 @@ const uint OperationCurves = 11;
 const uint OperationBlend = 12;
 const uint OperationArithmetic = 13;
 const uint OperationTurn = 14;
+const uint OperationEncodeDisplayP3 = 15;
+const uint OperationDecodeDisplayP3 = 16;
 
 // The kinds of ColorCurveKind. A line is the default.
 const uint CurvePower = 2;
@@ -101,6 +103,12 @@ vec4 ConvertColor(vec4 color, bool isEncoded)
 {
     vec3 light = color.a < MinAlpha ? vec3(0) : color.rgb / color.a;
     return vec4((isEncoded ? Encode(light) : Decode(light)) * color.a, color.a);
+}
+
+vec4 ConvertDisplayP3(vec4 color, bool isEncoded)
+{
+    vec3 light = color.a < MinAlpha ? vec3(0) : color.rgb / color.a;
+    return vec4((isEncoded ? Encode(SrgbToDisplayP3 * light) : DisplayP3ToSrgb * Decode(light)) * color.a, color.a);
 }
 
 // One of the values of a table. Each item has four.
@@ -202,6 +210,12 @@ void main()
                 break;
             case OperationDecode:
                 color = ConvertColor(color, false);
+                break;
+            case OperationEncodeDisplayP3:
+                color = ConvertDisplayP3(color, true);
+                break;
+            case OperationDecodeDisplayP3:
+                color = ConvertDisplayP3(color, false);
                 break;
             case OperationTint:
                 color = numbers * color.a;

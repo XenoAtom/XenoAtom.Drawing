@@ -13,6 +13,7 @@ internal enum ColorConversion
     None = 0,
     ToSrgb = 1,
     ToLinear = 2,
+    ToLinearFromP3 = 3,
 }
 
 /// <summary>How a picture gets into a target with some format.</summary>
@@ -84,6 +85,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         var output = options.Output;
         var blendSpace = options.BlendSpace.Normalize();
         var isEncoded = blendSpace.IsEncoded();
+        var isDisplayP3 = blendSpace.IsDisplayP3();
         if (isSurface && isEncoded)
         {
             // A pattern could round a product up where alpha rounds to zero. The next recording would see that color.
@@ -91,6 +93,12 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         }
         var primaries = output.Primaries == ColorPrimaries.Automatic ? ColorPrimaries.Srgb : output.Primaries;
         var curve = output.Curve == OutputCurve.Automatic ? (kind == Kind.Float ? OutputCurve.Linear : OutputCurve.Srgb) : output.Curve;
+
+        if (isSurface)
+        {
+            plan = new(null, ColorConversion.None, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            return true;
+        }
 
         if (!output.IsDefault)
         {
@@ -111,24 +119,40 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         }
 
         var effectiveHeadroom = GainMapFormula.GetTargetHeadroom(output.Headroom, curve);
-        var isDefaultPath = (kind != Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb)
-            || (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null);
-        if (isDefaultPath)
+        if (isDisplayP3)
         {
-            // Each kind of target mixes the numbers that it has, and an sRGB format mixes light.
-            var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
-            if (isDirect && (!options.IsPrecise || kind == Kind.Float))
+            if (kind == Kind.Normalized && primaries == ColorPrimaries.DisplayP3 && curve == OutputCurve.Srgb && output.Headroom is null)
             {
-                plan = new(null, ColorConversion.None, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                plan = new(options.IsPrecise ? LayerTargets.Format : null, ColorConversion.None, blendSpace, IsClipped: true) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                return true;
             }
-            else
+            if (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null)
             {
-                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                plan = new(LayerTargets.Format, ColorConversion.ToLinearFromP3, blendSpace, IsClipped: false) { DitheredBits = 0, EffectiveHeadroom = effectiveHeadroom };
+                return true;
             }
-            return true;
+        }
+        else
+        {
+            var isDefaultPath = (kind != Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb)
+                || (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null);
+            if (isDefaultPath)
+            {
+                // Each kind of target mixes the numbers that it has, and an sRGB format mixes light.
+                var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
+                if (isDirect && (!options.IsPrecise || kind == Kind.Float))
+                {
+                    plan = new(null, ColorConversion.None, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                }
+                else
+                {
+                    plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, blendSpace, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
+                }
+                return true;
+            }
         }
 
-        var isClipped = primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb;
+        var isClipped = curve == OutputCurve.Srgb && (primaries == ColorPrimaries.Srgb || (isDisplayP3 && primaries == ColorPrimaries.DisplayP3));
         var workingFormat = format == PixelFormat.R32_G32_B32_A32_Float ? PixelFormat.R32_G32_B32_A32_Float : LayerTargets.Format;
         plan = new(workingFormat, ColorConversion.None, blendSpace, isClipped)
         {
@@ -146,7 +170,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     {
         var color = framebuffer.ColorTargets[0];
         var texture = color.Target;
-        if (Conversion != ColorConversion.None || (texture.Usage & TextureUsage.Sampled) == 0 || texture.Kind != TextureKind.Texture2D
+        if (Conversion != ColorConversion.None || UsesOutputPass || (texture.Usage & TextureUsage.Sampled) == 0 || texture.Kind != TextureKind.Texture2D
             || texture.ArrayLayers != 1 || texture.MipLevels != 1 || (texture.Usage & TextureUsage.Cubemap) != 0 || texture.Format != color.Format)
         {
             throw new ArgumentException("ContinuesTarget needs a sampleable 2D color target with one layer and one level, in the format of the blend space.", nameof(framebuffer));

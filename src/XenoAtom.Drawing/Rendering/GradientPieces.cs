@@ -334,7 +334,7 @@ internal sealed class GradientPieces
             var (start, end) = (gradient.Stops[index], gradient.Stops[index + 1]);
             ColorComponents.Match(ref from, ref to, gradient.HueDirection, isFromRounded || _isLastRounded);
             Way = new(gradient, blendSpace, from, to, start.Offset, end.Offset, start.MiddleOffset, MaxPlace);
-            _isSimple = Way.IsLine && _space is ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.Oklab;
+            _isSimple = Way.IsLine && _space is ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.DisplayP3 or ColorSpace.Oklab;
             (_from, _to) = (GetValue(from), GetValue(to));
 
             static Vector4 GetValue(in ColorComponents color)
@@ -393,7 +393,7 @@ internal sealed class GradientPieces
             }
 
             // The numbers of the target grow evenly, also if a color only fades. And in Oklab with the same alpha, light is a polynomial of degree 3.
-            var isExact = _isSimple && (_space == (blendSpace.IsEncoded() ? ColorSpace.EncodedSrgb : ColorSpace.Linear) || Math.Min(_from.W, _to.W) < Paint.MinAlpha
+            var isExact = _isSimple && (_space == blendSpace.ToColorSpace() || Math.Min(_from.W, _to.W) < Paint.MinAlpha
                 || (_space == ColorSpace.Oklab && !blendSpace.IsEncoded() && _from.W == _to.W));
             _splits = isExact ? 0 : Math.Clamp(MaxCount / gradient.Stops.Length, 1, _isSimple ? MaxPiecesOfStops : MaxPiecesOfRareWays) - 1;
 
@@ -506,7 +506,7 @@ internal sealed class GradientPieces
         {
             alpha = Mix(from.W, to.W);
             Vector128<float> red = Mix(from.X, to.X), green = Mix(from.Y, to.Y), blue = Mix(from.Z, to.Z);
-            if (_space == (blendSpace.IsEncoded() ? ColorSpace.EncodedSrgb : ColorSpace.Linear))
+            if (_space == blendSpace.ToColorSpace())
             {
                 return new(red, green, blue);
             }
@@ -523,18 +523,34 @@ internal sealed class GradientPieces
                 green = mediumCone * 2.6097574f - longCone * 1.2684380f - shortCone * 0.34131938f;
                 blue = shortCone * 1.7076147f - longCone * 0.0041960761f - mediumCone * 0.70341861f;
             }
+            else if (_space is ColorSpace.EncodedSrgb or ColorSpace.DisplayP3)
+            {
+                (red, green, blue) = (VectorMath.DecodeSrgb(red), VectorMath.DecodeSrgb(green), VectorMath.DecodeSrgb(blue));
+                if (_space == ColorSpace.DisplayP3)
+                {
+                    ApplyMatrix(ColorSpaceMatrix.DisplayP3ToSrgb, ref red, ref green, ref blue);
+                }
+            }
+            if (blendSpace.IsDisplayP3())
+            {
+                ApplyMatrix(ColorSpaceMatrix.SrgbToDisplayP3, ref red, ref green, ref blue);
+            }
             if (blendSpace.IsEncoded())
             {
                 (red, green, blue) = (VectorMath.EncodeSrgb(red), VectorMath.EncodeSrgb(green), VectorMath.EncodeSrgb(blue));
-            }
-            else if (_space == ColorSpace.EncodedSrgb)
-            {
-                (red, green, blue) = (VectorMath.DecodeSrgb(red), VectorMath.DecodeSrgb(green), VectorMath.DecodeSrgb(blue));
             }
             var factor = alpha & isVisible;
             return new(red * factor, green * factor, blue * factor);
 
             Vector128<float> Mix(float first, float last) => (Vector128<float>.One - shares) * first + shares * last;
+
+            static void ApplyMatrix(in ColorSpaceMatrix m, ref Vector128<float> r, ref Vector128<float> g, ref Vector128<float> b)
+            {
+                (r, g, b) = (
+                    r * (float)m.Column0.X + g * (float)m.Column1.X + b * (float)m.Column2.X,
+                    r * (float)m.Column0.Y + g * (float)m.Column1.Y + b * (float)m.Column2.Y,
+                    r * (float)m.Column0.Z + g * (float)m.Column1.Z + b * (float)m.Column2.Z);
+            }
         }
     }
 }

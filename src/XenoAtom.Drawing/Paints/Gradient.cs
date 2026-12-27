@@ -33,6 +33,7 @@ public abstract class Gradient : PaintSource
     private readonly bool _isOpaque;
     private GradientPieces? _lightPieces;
     private GradientPieces? _encodedPieces;
+    private GradientPieces? _displayP3Pieces;
 
     private protected Gradient(ReadOnlySpan<GradientStop> stops)
     {
@@ -152,12 +153,25 @@ public abstract class Gradient : PaintSource
 
     /// <summary>Gets the colors as the numbers of a target, if a renderer has already computed them. <see cref="GradientPiecesCache"/> does it.</summary>
     /// <param name="blendSpace">What the target mixes.</param>
-    internal GradientPieces? GetPieces(BlendSpace blendSpace) => Volatile.Read(ref (blendSpace.IsEncoded() ? ref _encodedPieces : ref _lightPieces));
+    internal GradientPieces? GetPieces(BlendSpace blendSpace) => Volatile.Read(ref GetPiecesField(blendSpace));
 
     /// <summary>Keeps the colors for the next frames. Several threads can draw the same gradient: the first pieces stay, and all of them have the same colors.</summary>
     /// <returns>The ones that the gradient has.</returns>
     internal GradientPieces KeepPieces(BlendSpace blendSpace, GradientPieces pieces)
-        => Interlocked.CompareExchange(ref (blendSpace.IsEncoded() ? ref _encodedPieces : ref _lightPieces), pieces, null) ?? pieces;
+        => Interlocked.CompareExchange(ref GetPiecesField(blendSpace), pieces, null) ?? pieces;
+
+    private ref GradientPieces? GetPiecesField(BlendSpace blendSpace)
+    {
+        switch (blendSpace)
+        {
+            case BlendSpace.EncodedSrgb:
+                return ref _encodedPieces;
+            case BlendSpace.EncodedDisplayP3:
+                return ref _displayP3Pieces;
+            default:
+                return ref _lightPieces;
+        }
+    }
 
     /// <inheritdoc />
     internal override bool IsVisible => _isVisible && Transform.IsFinite;

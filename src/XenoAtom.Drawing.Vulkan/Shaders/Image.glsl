@@ -38,12 +38,6 @@ const uint FlagWindow = 0x00008000u;
 const uint FlagEncodedAlpha = 0x40000000u;
 const uint FlagDecodedAlpha = 0x80000000u;
 
-// From the linear light of Display P3 to the one of sRGB, column by column.
-const mat3 DisplayP3ToSrgb = mat3(
-    1.2249401762805598, -0.0420569547096881, -0.0196375545903344,
-    -0.2249401762805598, 1.0420569547096881, -0.0786360455506319,
-    0, 0, 1.0982736001409663);
-
 struct Image
 {
     vec4 Matrix;     // From pixels to the ones of the largest level: the two columns. With tiles, a place counts from First
@@ -152,8 +146,12 @@ vec4 ReadTexel(Image image, ImageLevel level, ivec2 pixel)
     if (HasEncodedAlpha(image))
     {
         vec3 numbers = (image.Flags & FlagDecodedAlpha) != 0 ? Encode(color.rgb) : color.rgb;
-        // A view can take the alpha from a ten-bit channel.
-        color.rgb = color.a > 0 ? Decode(min(numbers, color.a) / color.a) * color.a : vec3(0);
+        // A view can take the alpha from a ten-bit channel. Float surfaces keep values outside [0, alpha].
+        if ((image.Flags & FlagExtendedRange) == 0)
+        {
+            numbers = min(numbers, color.a);
+        }
+        color.rgb = color.a > 0 ? Decode(numbers / color.a) * color.a : vec3(0);
     }
     return color;
 }
@@ -258,9 +256,16 @@ vec4 GetColorOfImage(Image image, vec2 pixel)
     {
         return Stops[image.Level >> BitsOfLevel].Color * color.a;
     }
-    if (HasRarePaints && (image.Flags & FlagDisplayP3) != 0)
+    if (!IsDisplayP3())
     {
-        color.rgb = DisplayP3ToSrgb * color.rgb;
+        if (HasRarePaints && (image.Flags & FlagDisplayP3) != 0)
+        {
+            color.rgb = DisplayP3ToSrgb * color.rgb;
+        }
+    }
+    else if (!HasRarePaints || (image.Flags & FlagDisplayP3) == 0)
+    {
+        color.rgb = SrgbToDisplayP3 * color.rgb;
     }
     return ToTarget(color, image.Flags);
 }

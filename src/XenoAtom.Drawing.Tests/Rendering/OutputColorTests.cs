@@ -152,20 +152,10 @@ public sealed class OutputColorTests
                 renderer.Render(target, recorder, options);
                 var bitmap = target.ToBitmap();
 
+                var isClipped = curve == OutputCurve.Srgb && (primaries == ColorPrimaries.Srgb || (blendSpace == BlendSpace.EncodedDisplayP3 && primaries == ColorPrimaries.DisplayP3));
                 for (var i = 0; i < width; i++)
                 {
-                    var c = s_testColors[i];
-                    // Composited over opaque black background in working space.
-                    double lr, lg, lb;
-                    if (blendSpace == BlendSpace.EncodedSrgb)
-                    {
-                        var (er, eg, eb) = c.ToSrgbF32();
-                        (lr, lg, lb) = (DecodeMirrored(er * c.A), DecodeMirrored(eg * c.A), DecodeMirrored(eb * c.A));
-                    }
-                    else
-                    {
-                        (lr, lg, lb) = (c.R * c.A, c.G * c.A, c.B * c.A);
-                    }
+                    var (lr, lg, lb) = OutputColorReference.CompositeOverBlack(s_testColors[i], blendSpace, isClipped);
                     var expected = OutputColorReference.Convert(lr, lg, lb, 1.0, primaries, curve, whiteLevel, headroom,
                         isPremultiplied: alpha == BitmapAlpha.PremultipliedLinear, isOpaque: true);
                     var actual = OutputColorReference.ReadRaw(bitmap, i, 0);
@@ -524,13 +514,6 @@ public sealed class OutputColorTests
         }
         Assert.IsLessThan(maxError, worstPq, $"PQ worst error {worstPq:G5} >= {maxError:G5}");
         Assert.IsLessThan(maxError, worstHlg, $"HLG worst error {worstHlg:G5} >= {maxError:G5}");
-    }
-
-    private static double DecodeMirrored(double value)
-    {
-        var abs = Math.Abs(value);
-        var linear = abs <= 0.04045 ? abs / 12.92 : Math.Pow((abs + 0.055) / 1.055, 2.4);
-        return Math.CopySign(linear, value);
     }
 
     private static void AssertClose((double R, double G, double B, double A) expected, (double R, double G, double B, double A) actual, BitmapFormat format, string message)

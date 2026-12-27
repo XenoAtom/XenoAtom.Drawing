@@ -97,19 +97,10 @@ public sealed class OutputColorRenderingTests
                 cpuBitmap = cpuTarget.ToBitmap();
             }
 
+            var isClipped = curve == OutputCurve.Srgb && (primaries == ColorPrimaries.Srgb || (blendSpace == BlendSpace.EncodedDisplayP3 && primaries == ColorPrimaries.DisplayP3));
             for (var i = 0; i < width; i++)
             {
-                var c = s_testColors[i];
-                double lr, lg, lb;
-                if (blendSpace == BlendSpace.EncodedSrgb)
-                {
-                    var (er, eg, eb) = c.ToSrgbF32();
-                    (lr, lg, lb) = (DecodeMirrored(er * c.A), DecodeMirrored(eg * c.A), DecodeMirrored(eb * c.A));
-                }
-                else
-                {
-                    (lr, lg, lb) = (c.R * c.A, c.G * c.A, c.B * c.A);
-                }
+                var (lr, lg, lb) = OutputColorReference.CompositeOverBlack(s_testColors[i], blendSpace, isClipped);
 
                 var expected = OutputColorReference.Convert(lr, lg, lb, 1.0, primaries, curve, whiteLevel, headroom,
                     isPremultiplied: false, isOpaque: true, isHardwareSrgb: isHardwareSrgb, isUnsignedFloat: isUnsignedFloat);
@@ -480,13 +471,6 @@ public sealed class OutputColorRenderingTests
         static float ToSingle(uint bits, int fraction) => (float)BitConverter.UInt16BitsToHalf((ushort)(bits << (10 - fraction)));
     }
 
-    private static double DecodeMirrored(double value)
-    {
-        var abs = Math.Abs(value);
-        var linear = abs <= 0.04045 ? abs / 12.92 : Math.Pow((abs + 0.055) / 1.055, 2.4);
-        return Math.CopySign(linear, value);
-    }
-
     private static void AssertClose((double R, double G, double B, double A) expected, (double R, double G, double B, double A) actual, PixelFormat format, OutputCurve curve, BlendSpace blendSpace, string message)
     {
         if (curve is OutputCurve.Pq or OutputCurve.Hlg)
@@ -507,7 +491,7 @@ public sealed class OutputColorRenderingTests
             double expR = Decode(expected.R), expG = Decode(expected.G), expB = Decode(expected.B);
             double actR = Decode(actual.R), actG = Decode(actual.G), actB = Decode(actual.B);
             var maxLight = Math.Max(expR, Math.Max(expG, expB));
-            var fp16Scale = blendSpace == BlendSpace.EncodedSrgb ? 2.5 : 1.0;
+            var fp16Scale = blendSpace.IsEncoded() ? 2.5 : 1.0;
             CheckLight(expected.R, expR, actR, "R");
             CheckLight(expected.G, expG, actG, "G");
             CheckLight(expected.B, expB, actB, "B");

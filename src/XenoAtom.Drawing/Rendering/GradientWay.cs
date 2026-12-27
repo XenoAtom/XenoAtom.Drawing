@@ -158,12 +158,13 @@ internal readonly struct GradientWay
         }
         var (divisor, hueIndex) = (_isMultiplied ? alpha : 1, ColorSpaces.GetHueIndex(_space));
         var (first, second, third) = (value[0] / (hueIndex == 0 ? 1 : divisor), value[1] / divisor, value[2] / (hueIndex == 2 ? 1 : divisor));
-        if (_space != ColorSpace.EncodedSrgb || !_blendSpace.IsEncoded())
+        var targetSpace = _blendSpace.ToColorSpace();
+        if (_space != targetSpace)
         {
             (first, second, third) = ColorSpaces.ToLinear(_space, first, second, third);
             if (_blendSpace.IsEncoded())
             {
-                (first, second, third) = ColorSpaces.ToSrgb(first, second, third);
+                (first, second, third) = ColorSpaces.FromLinear(targetSpace, first, second, third);
             }
         }
         return new(Limit(first * alpha), Limit(second * alpha), Limit(third * alpha), (float)alpha);

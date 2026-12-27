@@ -76,7 +76,7 @@ public sealed partial class VulkanRenderer
             }
             else
             {
-                if (_packedImages.Count > 0 && _packedImages[0].BlendSpace != image.BlendSpace)
+                if (_packedImages.Count > 0 && (_packedImages[0].BlendSpace?.Normalize() ?? options.BlendSpace.Normalize()) != (image.BlendSpace?.Normalize() ?? options.BlendSpace.Normalize()))
                 {
                     DrawPack(commands, framebuffer, options, headroom); // One pass mixes in one way
                 }

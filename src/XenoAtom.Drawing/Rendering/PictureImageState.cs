@@ -29,7 +29,7 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, long turn, bool canBeKept, double? headroom = null)
     {
         var info = slots.GetInfo(image);
-        var look = new Look(info.FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted, info.DependsOnHeadroom ? headroom : null);
+        var look = new Look(info.FollowsFrame ? options.BlendSpace.Normalize() : null, options.TextWeightCorrection, options.IsSmallTextFitted, info.DependsOnHeadroom ? headroom : null);
         var isSame = HasPixels && canBeKept && _look == look && !CanLackLess(turn);
         (_look, _turn) = (look, turn);
         HasPixels = false; // If an exception ends the comparison, nobody knows what has changed
@@ -62,7 +62,7 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     {
         Transform = transform,
         Background = default(Color),
-        BlendSpace = image.BlendSpace ?? options.BlendSpace,
+        BlendSpace = (image.BlendSpace ?? options.BlendSpace).Normalize(),
         TextWeightCorrection = options.TextWeightCorrection,
         IsSmallTextFitted = options.IsSmallTextFitted,
     };

@@ -746,21 +746,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="isClipped">Whether it only has numbers from 0 to 1.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // Each new color comes here. A call took 2 % more instructions for a frame of small shapes.
-    public static Vector4 GetValues(Color color, BlendSpace blendSpace, bool isClipped)
-    {
-        var values = color.ToLinear();
-        if (isClipped)
-        {
-            // The GPU would do it too late, after the color is multiplied by the share of a pixel.
-            values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
-        }
-        if (blendSpace.IsEncoded())
-        {
-            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
-            values = new(red, green, blue, values.W);
-        }
-        return new(values.AsVector3() * values.W, values.W);
-    }
+    public static Vector4 GetValues(Color color, BlendSpace blendSpace, bool isClipped) => CellFrame.GetValues(color, blendSpace, isClipped);
 
     // Whole pixels, from the origin of their draw.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

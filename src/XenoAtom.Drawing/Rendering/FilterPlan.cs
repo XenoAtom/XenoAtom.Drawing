@@ -66,6 +66,12 @@ internal enum FilterOperation
     /// </summary>
     Turn,
 
+    /// <summary>Turns linear sRGB light into the encoded numbers of Display P3.</summary>
+    EncodeDisplayP3,
+
+    /// <summary>Turns the encoded numbers of Display P3 into linear sRGB light.</summary>
+    DecodeDisplayP3,
+
     /// <summary>
     /// Puts the largest numbers of some pixels of a picture on the stack, all in the same row or column. The item has how far away the first and the last one are, how
     /// many pixels are from one to the next, and twice the picture, as <see cref="Read"/>, with 1 more if they are in a column. If the last step is shorter, nothing is
@@ -1531,7 +1537,21 @@ internal sealed class FilterPlan
     }
 
     private Value Convert(Value value, BlendSpace blendSpace)
-        => value.Space == blendSpace ? value : Add(value, new() { Kind = blendSpace.IsEncoded() ? FilterOperation.Encode : FilterOperation.Decode }) with { Space = blendSpace };
+    {
+        if (value.Space == blendSpace)
+        {
+            return value;
+        }
+        if (value.Space.IsEncoded())
+        {
+            value = Add(value, new() { Kind = value.Space.IsDisplayP3() ? FilterOperation.DecodeDisplayP3 : FilterOperation.Decode }) with { Space = BlendSpace.Linear };
+        }
+        if (blendSpace.IsEncoded())
+        {
+            value = Add(value, new() { Kind = blendSpace.IsDisplayP3() ? FilterOperation.EncodeDisplayP3 : FilterOperation.Encode }) with { Space = blendSpace };
+        }
+        return value;
+    }
 
     private static Rect32 GetExtent(FilterExtent extent, Rect32 below, Rect32 above, Rect32 everywhere) => extent switch
     {

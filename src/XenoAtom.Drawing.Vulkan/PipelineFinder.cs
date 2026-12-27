@@ -21,8 +21,8 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets the same for the shapes of seamless layers.</summary>
     public HashSet<ColorMixing> SeamlessLayers { get; } = [];
 
-    /// <summary>Gets the modes other than <see cref="BlendMode.SourceOver"/>.</summary>
-    public HashSet<BlendMode> Modes { get; } = [];
+    /// <summary>Gets the modes other than <see cref="BlendMode.SourceOver"/>, with whether they run in Display P3.</summary>
+    public HashSet<(BlendMode Mode, bool IsDisplayP3)> Modes { get; } = [];
 
     /// <summary>Gets the ways from <see cref="BlendWay.Filter"/> on that the steps of filters need.</summary>
     public HashSet<BlendWay> FilterWays { get; } = [];
@@ -32,8 +32,11 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// </summary>
     public bool HasConvertedPage { get; private set; }
 
-    /// <summary>Gets whether there is a plane with a page of its own.</summary>
+    /// <summary>Gets whether there is a plane with a page of its own, drawn into a linear or sRGB target.</summary>
     public bool HasPlanes { get; private set; }
+
+    /// <summary>Gets whether there is a plane with a page of its own, drawn into a Display P3 target.</summary>
+    public bool HasDisplayP3Planes { get; private set; }
 
     /// <summary>Gets whether there is a video.</summary>
     public bool HasVideos { get; private set; }
@@ -94,7 +97,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     AddPlane(picture, content, content.GetPlane(command), mixing);
                     break;
                 case PictureCommandKind.Backdrop:
-                    Modes.Add(BlendMode.Source); // It replaces what is below it
+                    Modes.Add((BlendMode.Source, mixing.BlendSpace.IsDisplayP3())); // It replaces what is below it
                     goto case PictureCommandKind.BackdropOfLayer;
                 case PictureCommandKind.BackdropOfLayer:
                     FilterWays.Add(BlendWay.Filter); // It reads a copy, and never the pixels that it changes
@@ -119,7 +122,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         }
         if (style.BlendMode != BlendMode.SourceOver)
         {
-            Modes.Add(style.BlendMode);
+            Modes.Add((style.BlendMode, mixing.BlendSpace.IsDisplayP3()));
         }
         AddFilter(content, style.Filter, mixing);
     }
@@ -130,7 +133,14 @@ internal sealed class PipelineFinder(FrameSlots slots)
         var effects = content.GetPlaneLayer(plane).Style.Effects;
         if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
         {
-            HasPlanes = true;
+            if (mixing.BlendSpace.IsDisplayP3())
+            {
+                HasDisplayP3Planes = true;
+            }
+            else
+            {
+                HasPlanes = true;
+            }
             mixing = AddPage(mixing.BlendSpace, effects);
         }
         else if ((effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
