@@ -111,17 +111,46 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     /// </remarks>
     public LayerFilter? Filter { get; init; }
 
+    /// <summary>
+    /// Gets the last step of a graph that changes what lies below the layer, as <c>backdrop-filter</c> of CSS does. The default is <c>null</c>: there is none. It
+    /// needs a <see cref="BackdropArea"/>. If a number of a step is infinite or <c>NaN</c>, nothing of the layer is drawn.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// <see cref="LayerFilter.Source"/> is what the picture has drawn below the layer, or the layer around it. With <see cref="RenderOptions.ContinuesTarget"/> and
+    /// no layer around it, it also has the old target pixels. The result is the first thing in the layer, below all that is drawn in it. So the
+    /// <see cref="Filter"/>, the <see cref="Opacity"/>, the <see cref="BlendMode"/>, a mask in the layer and the clip around it change both together, once.
+    /// </para>
+    /// <para>
+    /// With <see cref="LayerFilter.Source"/> itself, the layer is a group that changes nothing, as with <see cref="IsCutOnce"/>. <c>DrawBackdrop</c> is for glass
+    /// that is no group with what is drawn on it.
+    /// </para>
+    /// </remarks>
+    public LayerFilter? BackdropFilter { get; init; }
+
+    /// <summary>
+    /// Gets the rectangle with round corners in which <see cref="BackdropFilter"/> changes something, in the space of the layer. The default is <c>null</c>.
+    /// Without a <see cref="BackdropFilter"/>, it has no effect.
+    /// </summary>
+    /// <remarks>
+    /// The steps only see what is below the rectangle, and not what is beside it. Its edges are the ones that <see cref="BlurFilter.Edges"/> names, and its round
+    /// corners cut the result. If a matrix turns the layer, the steps see all pixels of a straight rectangle around it. Where the target ends in the rectangle, or
+    /// a clip cuts the layer around it, the last pixels are repeated, because nothing is behind them.
+    /// </remarks>
+    public RoundedRectF64? BackdropArea { get; init; }
+
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
         => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce && Blur.Equals(other.Blur)
            && Nullable.Equals(ColorMatrix, other.ColorMatrix) && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor)
-           && ReferenceEquals(Filter, other.Filter);
+           && ReferenceEquals(Filter, other.Filter) && ReferenceEquals(BackdropFilter, other.BackdropFilter) && Nullable.Equals(BackdropArea, other.BackdropArea);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is LayerOptions other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter);
+    public override int GetHashCode()
+        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

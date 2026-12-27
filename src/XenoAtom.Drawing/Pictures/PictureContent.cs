@@ -58,9 +58,16 @@ internal enum PictureCommandKind
 
     /// <summary>
     /// A filter for what is below, which has neither a color nor a stroke: 6 numbers, a rectangle around what changes, the standard deviation of a blur,
-    /// and the index of a matrix as in <see cref="PictureLayerFilter"/>. A clip around it has its shape.
+    /// and the index of a matrix or of a graph as in <see cref="PictureLayerFilter"/>. A clip around it has its shape. The result of a graph is drawn over what is
+    /// below, and the one of the short form replaces it.
     /// </summary>
     Backdrop,
+
+    /// <summary>
+    /// The same with a graph, for what is below the layer that this command is in: its <see cref="LayerOptions.BackdropFilter"/>. It is always the first command
+    /// of the layer. If the layer is no group, it is not there, and this is a <see cref="Backdrop"/>.
+    /// </summary>
+    BackdropOfLayer,
 }
 
 internal static class PictureCommandKinds
@@ -72,10 +79,10 @@ internal static class PictureCommandKinds
 /// <summary>One call of a recorder.</summary>
 internal readonly struct PictureCommand
 {
-    // The kind in the lowest 4 bits, then the rule, the filter or the options of glyphs.
+    // The kind in the lowest 5 bits, then the rule, the filter or the options of glyphs.
     private readonly uint _kind;
 
-    private const uint IsGray = 1 << 4, IsExact = 1 << 5;
+    private const uint IsGray = 1 << 5, IsExact = 1 << 6;
 
     public readonly int Shape;
     public readonly int Stroke;
@@ -96,7 +103,7 @@ internal readonly struct PictureCommand
     /// <param name="color">Its color. An alpha above 1 counts as 1.</param>
     public PictureCommand(PictureCommandKind kind, FillRule fillRule, int shape, int stroke, int transform, int clip, Color color)
     {
-        _kind = (uint)kind | ((uint)(fillRule == FillRule.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero) << 4);
+        _kind = (uint)kind | ((uint)(fillRule == FillRule.EvenOdd ? FillRule.EvenOdd : FillRule.NonZero) << 5);
         Shape = shape;
         Stroke = stroke;
         Transform = transform;
@@ -117,7 +124,7 @@ internal readonly struct PictureCommand
     /// </summary>
     public PictureCommand(PictureCommandKind kind, ImageFilter filter, int shape, int transform, int clip, int image, float opacity)
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
-        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 4;
+        => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Cubic ? filter : ImageFilter.LinearMipmap) << 5;
 
     /// <summary>Creates a command that draws a layer: its index, its opacity, its matrix, and the clip around it.</summary>
     public PictureCommand(int layer, float opacity, int transform, int clip)
@@ -142,21 +149,21 @@ internal readonly struct PictureCommand
     private PictureCommand(in PictureCommand command, uint kind, int shape)
         : this(command, kind) => Shape = shape;
 
-    public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0xF);
+    public PictureCommandKind Kind => (PictureCommandKind)(_kind & 0x1F);
 
     /// <summary>Whether this draws glyphs, from an object or from a copy: see <see cref="PictureContent.GetRun"/>.</summary>
     public bool HasGlyphs => Kind is PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy;
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop);
+    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer);
 
-    public FillRule FillRule => (FillRule)(_kind >> 4);
+    public FillRule FillRule => (FillRule)(_kind >> 5);
 
     /// <summary>Whether this draws an image. Then <see cref="Source"/> is an <see cref="ImageSource"/>, and there is no rule and no stroke.</summary>
     public bool IsImage => Kind is PictureCommandKind.Image or PictureCommandKind.ImageInParts;
 
     /// <summary>The filter of an image.</summary>
-    public ImageFilter Filter => (ImageFilter)(_kind >> 4);
+    public ImageFilter Filter => (ImageFilter)(_kind >> 5);
 
     /// <summary>How glyphs are drawn.</summary>
     public GlyphOptions GlyphOptions => new() { IsGray = (_kind & IsGray) != 0, IsExact = (_kind & IsExact) != 0 };
@@ -194,6 +201,9 @@ internal readonly struct PictureCommand
 
     /// <summary>Gets the same command for glyphs, drawn in another way.</summary>
     public PictureCommand WithGlyphOptions(GlyphOptions options) => new(this, (uint)Kind | (options.IsGray ? IsGray : 0) | (options.IsExact ? IsExact : 0));
+
+    /// <summary>Gets the same command with another kind that needs the same numbers.</summary>
+    public PictureCommand WithKind(PictureCommandKind kind) => new(this, (uint)kind);
 
     /// <summary>Gets the same command with another clip.</summary>
     /// <param name="clip">The index of the clip, starting with 1, or 0 for none.</param>
@@ -283,6 +293,9 @@ internal readonly ref struct PictureContent
     public required ReadOnlySpan<Stroke> Strokes { get; init; }
     public required ReadOnlySpan<object> Objects { get; init; }
 
+    /// <summary>The finished picture that has all these lists, or null for a recorder.</summary>
+    public Picture? Owner { get; init; }
+
     /// <summary>The layers, or null for a finished picture without one.</summary>
     public required PictureLayers? Layers { get; init; }
 
@@ -369,6 +382,16 @@ internal readonly ref struct PictureContent
     /// <summary>Gets what a backdrop does.</summary>
     public PictureLayerFilter GetBackdrop(int shape) => new(Numbers[shape + 4], (int)Numbers[shape + 5], null);
 
+    /// <summary>Gets the command that has the <see cref="LayerOptions.BackdropFilter"/> of a layer.</summary>
+    /// <param name="layer">The layer.</param>
+    /// <param name="backdrop">Gets the command.</param>
+    /// <returns>Whether the layer has one.</returns>
+    public bool TryGetBackdropOfLayer(in PictureLayer layer, out PictureCommand backdrop)
+    {
+        backdrop = layer.CommandCount > 0 ? Layers!.Commands[layer.FirstCommand] : default;
+        return layer.CommandCount > 0 && backdrop.Kind == PictureCommandKind.BackdropOfLayer;
+    }
+
     /// <summary>Gets the matrix of a filter that has one.</summary>
     public ColorMatrix GetColorMatrix(in PictureLayerFilter filter) => new(Numbers.Slice(filter.Matrix - 1, ColorMatrix.Length));
 
@@ -390,16 +413,59 @@ internal readonly ref struct PictureContent
         return filter.HasGraph ? GetRect(filter.FirstNumberOfGraph + 1) : filter.GetBounds(layer.Bounds);
     }
 
+    /// <summary>Gets what is in this picture because of a layer.</summary>
+    public PictureEffects GetOuterEffects(in PictureLayer layer)
+    {
+        var style = layer.Style;
+        return style.OuterEffects | (style.Filter.HasGraph && GetFilterGraph(style.Filter, out _).LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None);
+    }
+
     /// <summary>
     /// Gets how many pixels beside a pixel a renderer can read for the filter of a layer: to the left and to the right, and up and down. A change of a pixel can
     /// be seen as far away.
     /// </summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix)
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, layer.ClipReach, layer.Style.Effects, matrix);
+
+    /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
+    /// <param name="filter">The filter.</param>
+    /// <param name="bounds">The bounds of what it changes.</param>
+    /// <param name="clipReach">How far outside of them its pixels can be.</param>
+    /// <param name="effects">What is in that.</param>
+    /// <param name="matrix">Moves both to pixels.</param>
+    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, ClipReach clipReach, PictureEffects effects, in Matrix3x2F64 matrix)
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds, clipReach, effects) : filter.GetReach(matrix);
+
+    /// <summary>Gets how many pixels beside a pixel a renderer can read for a backdrop. There are none for one that only changes single colors.</summary>
+    /// <param name="command">The command of the backdrop.</param>
+    /// <param name="matrix">Moves it to pixels.</param>
+    public Size32 GetReachOfBackdrop(in PictureCommand command, in Matrix3x2F64 matrix)
     {
-        var filter = layer.Style.Filter;
-        return filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, layer.GetContentInPixels(matrix).Size) : filter.GetReach(matrix);
+        var filter = GetBackdrop(command.Shape);
+        return filter.HasGraph ? FilterPlan.GetReachOfBackdrop(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(GetRect(command.Shape))) : filter.GetReach(matrix);
+    }
+
+    /// <summary>
+    /// Gets how many pixels beside a pixel of a finished layer a renderer can read below it for its <see cref="LayerOptions.BackdropFilter"/>. A change of a pixel
+    /// there can be seen as far away.
+    /// </summary>
+    /// <param name="layer">The layer.</param>
+    /// <param name="backdrop">The command of the backdrop.</param>
+    /// <param name="matrix">Moves the layer to pixels.</param>
+    public Size32 GetReachBelow(in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 matrix)
+    {
+        // The backdrop can get larger pixels because the content of the layer has some. Each of them reads less far than the filter of the layer.
+        var (reach, reachOfLayer) = (GetReachOfBackdrop(backdrop, matrix), GetReach(layer, matrix));
+        return new(reach.Width + 2 * reachOfLayer.Width, reach.Height + 2 * reachOfLayer.Height);
+    }
+
+    /// <summary>Gets the pixels of a finished layer that can show something of what lies below it, because of its <see cref="LayerOptions.BackdropFilter"/>.</summary>
+    /// <inheritdoc cref="GetReachBelow"/>
+    public RectF64 GetPixelsWithBackdrop(in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 matrix)
+    {
+        var reach = GetReach(layer, matrix);
+        return matrix.TransformBounds(GetRect(backdrop.Shape)).Inflate(new InsetsF64(reach.Width + 1, reach.Height + 1));
     }
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
@@ -457,7 +523,7 @@ internal readonly ref struct PictureContent
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
                 return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
-                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop:
+                or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);
                 break;
             default:
@@ -472,10 +538,11 @@ internal readonly ref struct PictureContent
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds);
     }
 
-    /// <summary>Gets a rectangle around all pixels that a finished layer can change, with its filter.</summary>
+    /// <summary>Gets a rectangle around all pixels that a finished layer can change, with its filter, unless its mode reaches out.</summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public RectF64 GetBoundsInPixels(in PictureLayer layer, in Matrix3x2F64 matrix) => matrix.TransformBounds(layer.ClipReach.AddTo(GetOuterBounds(layer), matrix));
+    public RectF64 GetBoundsInPixels(in PictureLayer layer, in Matrix3x2F64 matrix)
+        => GetOuterEffects(layer).GetPixels(layer.ClipReach.GetPixels(GetOuterBounds(layer), matrix));
 
     /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>
     /// <param name="command">The command.</param>
@@ -488,7 +555,7 @@ internal readonly ref struct PictureContent
         {
             return visible;
         }
-        var pixels = matrix.TransformBounds(ClipReach.AddTo(clip, matrix)); // The clips around it have cut its bounds too
+        var pixels = ClipReach.GetPixels(clip, matrix); // The clips around it have cut its bounds too
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
     }
 

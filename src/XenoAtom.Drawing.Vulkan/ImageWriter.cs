@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -28,8 +29,11 @@ internal sealed class ImageWriter : IDisposable
     private readonly CommandBuffer _commands;
     private readonly Pipeline[] _pipelines;
 
-    // The first one reads the pixels, and each other one makes a level.
+    // The first one reads the pixels of the largest level, and each other one makes a level.
     private readonly List<Pass> _passes = [];
+
+    // For levels that the processor makes: each one reads the pixels of a level.
+    private readonly List<Pass> _levelPasses = [];
 
     /// <summary>Creates a writer.</summary>
     /// <param name="device">The device.</param>
@@ -169,26 +173,31 @@ internal sealed class ImageWriter : IDisposable
         {
             pass.Clear();
         }
-    }
-
-    private Pass GetPass(int level)
-    {
-        while (_passes.Count <= level)
+        foreach (var pass in _levelPasses)
         {
-            _passes.Add(new());
+            pass.Clear();
         }
-        return _passes[level];
     }
 
-    private void Dispatch(CommandBuffer commands, int level, ImageTexture texture, BindableResource source)
+    private Pass GetPass(int level) => GetPass(_passes, level);
+
+    private static Pass GetPass(List<Pass> passes, int level)
     {
-        var pass = GetPass(level);
+        while (passes.Count <= level)
+        {
+            passes.Add(new());
+        }
+        return passes[level];
+    }
+
+    private void Dispatch(CommandBuffer commands, Pass pass, int level, ImageTexture texture, BindableResource source, bool readsBuffer)
+    {
         if (pass.Blocks.Count == 0)
         {
             return;
         }
 
-        commands.SetPipeline(_pipelines[(level == 0 ? 0 : 2) + (texture.IsFloat ? 1 : 0)]);
+        commands.SetPipeline(_pipelines[(readsBuffer ? 0 : 2) + (texture.IsFloat ? 1 : 0)]);
         var jobs = commands.WriteTransient<GpuImageJob>(pass.Jobs.AsSpan());
         for (ReadOnlySpan<GpuImageBlock> blocks = pass.Blocks.AsSpan(); !blocks.IsEmpty; blocks = blocks[Math.Min(blocks.Length, MaxBlocksPerDispatch)..])
         {
@@ -248,11 +257,24 @@ internal sealed class ImageWriter : IDisposable
 
         private readonly bool HasOwnCommands => _commands == _writer._commands;
 
-        /// <summary>Copies the largest level of another texture with the same size and format.</summary>
-        public readonly void CopyPixels(ImageTexture source)
+        /// <summary>Copies pixels from another texture, at the same levels.</summary>
+        /// <param name="source">A texture of the same format.</param>
+        /// <param name="area">The pixels in its largest level.</param>
+        /// <param name="place">Where the first one goes. Both corners are whole pixels in each level.</param>
+        /// <param name="levels">The number of levels to copy.</param>
+        public readonly void CopyPixels(ImageTexture source, Rect32 area, Point32 place, int levels)
         {
-            Debug.Assert(source.Size == _texture.Size && source.IsFloat == _texture.IsFloat);
-            _commands.CopyTexture(source.Texture, 0, 0, 0, 0, 0, _texture.Texture, 0, 0, 0, 0, 0, (uint)source.Size.Width, (uint)source.Size.Height, 1, 1);
+            Debug.Assert(source != _texture && source.IsFloat == _texture.IsFloat);
+            source.Readers.Add(_commands.CurrentRecording);
+            var size = source.Size;
+            for (var level = 0; level < levels; level++)
+            {
+                _commands.CopyTexture(source.Texture, (uint)area.Left, (uint)area.Top, 0, (uint)level, 0,
+                    _texture.Texture, (uint)(place.X >> level), (uint)(place.Y >> level), 0, (uint)level, 0, (uint)area.Width, (uint)area.Height, 1, 1);
+                // A window has room for whole squares. The levels of a small copy round down instead.
+                size = GetNextSize(size);
+                area = Rect32.Intersect(ImageReducer.GetPixels(area, 1), new(Point32.Zero, size));
+            }
         }
 
         /// <summary>Copies pixels of a bitmap, which can change afterwards.</summary>
@@ -293,6 +315,33 @@ internal sealed class ImageWriter : IDisposable
             _length += target.Length;
         }
 
+        /// <summary>Adds an area of some levels, whose pixels the caller writes before <see cref="Submit"/>. They have the format of the texture.</summary>
+        /// <param name="format">The format of the pixels.</param>
+        /// <param name="alpha">What their alpha means: <see cref="BitmapAlpha.Opaque"/> or <see cref="BitmapAlpha.PremultipliedLinear"/>.</param>
+        /// <param name="area">The pixels of the first level. They begin at multiples of the pixels of the last one.</param>
+        /// <param name="level">The first level.</param>
+        /// <param name="count">The number of levels.</param>
+        /// <returns>Where to write the pixels: one level after the other, and no gap between the rows. Do not read it, because this is slow.</returns>
+        public Span<byte> AddLevels(BitmapFormat format, BitmapAlpha alpha, Rect32 area, int level, int count)
+        {
+            Debug.Assert(!area.IsEmpty && format.NeedsFloat == _texture.IsFloat && format.BytesPerPixel >= sizeof(uint));
+            var first = _length;
+            for (var i = level; i < level + count; i++)
+            {
+                GetPass(_writer._levelPasses, i).Add(new()
+                {
+                    Area = GpuImage.Pack(area.Left, area.Top),
+                    AreaEnd = GpuImage.Pack(area.Right, area.Bottom),
+                    First = (uint)_length / sizeof(uint),
+                    Stride = (uint)GetStride(format, area.Width) / sizeof(uint),
+                    Kind = (uint)format | (uint)alpha << 16,
+                }, area.Size);
+                _length += (int)GetLength(format, area.Size);
+                area = ImageReducer.GetPixels(area, 1);
+            }
+            return _pixels[first.._length];
+        }
+
         /// <summary>Makes the smaller levels of an image, after all pixels of the largest one are written.</summary>
         /// <param name="size">The size of the image.</param>
         /// <param name="area">The pixels that have changed. The others of the smaller levels stay.</param>
@@ -323,10 +372,14 @@ internal sealed class ImageWriter : IDisposable
         /// <summary>Lets the GPU do the work: before all commands that are submitted later, or here in the commands of somebody else.</summary>
         public readonly void Submit()
         {
-            _writer.Dispatch(_commands, 0, _texture, _buffer);
+            for (var level = 0; level < _writer._levelPasses.Count; level++)
+            {
+                _writer.Dispatch(_commands, _writer._levelPasses[level], level, _texture, _buffer, readsBuffer: true);
+            }
+            _writer.Dispatch(_commands, _writer.GetPass(0), 0, _texture, _buffer, readsBuffer: true);
             for (var level = 1; level < _texture.Levels; level++)
             {
-                _writer.Dispatch(_commands, level, _texture, _texture.GetSource(level - 1));
+                _writer.Dispatch(_commands, _writer.GetPass(level), level, _texture, _texture.GetSource(level - 1), readsBuffer: false);
             }
             _texture.Readers.Add(_commands.CurrentRecording);
             if (HasOwnCommands)

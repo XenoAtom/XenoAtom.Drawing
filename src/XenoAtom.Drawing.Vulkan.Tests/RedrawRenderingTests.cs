@@ -29,6 +29,8 @@ public sealed class RedrawRenderingTests
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Pictures, 10, true)]
     [DataRow(RandomSceneParts.Backdrops | RandomSceneParts.Filters | RandomSceneParts.Layers, 8, false)]
     [DataRow(RandomSceneParts.All | RandomSceneParts.FilterGraphs, 6, false)]
+    [DataRow(RandomSceneParts.LayerBackdrops | RandomSceneParts.Layers, 10, true)]
+    [DataRow(RandomSceneParts.All | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops, 6, false)]
     [DataRow(RandomSceneParts.All, 6, false)]
     [DataRow(RandomSceneParts.All, 6, true)]
     public void OnlyPixelsInTheArea_Change(RandomSceneParts parts, int count, bool hasDepth)
@@ -67,7 +69,7 @@ public sealed class RedrawRenderingTests
                 Assert.AreEqual(new RenderResult
                 {
                     OmittedBy = parts.HasFlag(RandomSceneParts.Slots) ? result.OmittedBy & RenderLimitKinds.Nesting : RenderLimitKinds.None,
-                    ReducedBy = parts.HasFlag(RandomSceneParts.FilterGraphs) ? result.ReducedBy & RenderLimitKinds.LayerPixels : RenderLimitKinds.None,
+                    ReducedBy = (parts & (RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops)) != 0 ? result.ReducedBy & RenderLimitKinds.LayerPixels : RenderLimitKinds.None,
                 }, result);
                 Assert.IsFalse(renderer.IsAtlasFull);
                 if (before is not null && !area.IsEverything)
@@ -96,7 +98,7 @@ public sealed class RedrawRenderingTests
         Console.WriteLine($"{partial} of 132 frames are partial. Of their pixels, {inAreas * 100.0 / partial / (Width * Height):F1} % are in the area, and {changed * 100.0 / partial / (Width * Height):F1} % change.");
 
         // The first mode that reaches out of its layer changes everything, and so does the first backdrop.
-        var least = (parts & (RandomSceneParts.Modes | RandomSceneParts.LongPaths)) != 0 ? 30 : (parts & RandomSceneParts.Backdrops) != 0 ? 80 : 100;
+        var least = (parts & (RandomSceneParts.Modes | RandomSceneParts.LongPaths)) != 0 ? 30 : (parts & (RandomSceneParts.Backdrops | RandomSceneParts.LayerBackdrops)) != 0 ? 80 : 100;
         Assert.IsGreaterThan(least, partial);
 
         // One of the images of a window, which are shown in turns.

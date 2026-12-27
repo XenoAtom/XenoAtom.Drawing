@@ -10,6 +10,9 @@ namespace XenoAtom.Drawing;
 /// <summary>How a layer is drawn.</summary>
 internal struct CellLayer
 {
+    /// <summary>The index of the layer in its picture.</summary>
+    public int Index;
+
     public float Opacity;
     public BlendMode BlendMode;
     public CellFilter Filter;
@@ -26,12 +29,11 @@ internal struct CellLayer
     /// <summary>How far outside of them its pixels can be.</summary>
     public ClipReach ClipReach;
 
+    /// <summary>Whether it shows what is below it, with a <see cref="LayerOptions.BackdropFilter"/>.</summary>
+    public bool HasBackdrop;
+
     /// <summary>Gets whether it has a blur or a graph, for which its content needs a picture.</summary>
     public readonly bool HasSteps => Steps.Deviation > 0 || Steps.HasGraph;
-
-    /// <summary>With such steps, gets a rectangle around all pixels that show something of it before them.</summary>
-    /// <param name="matrix">Moves the layer to pixels.</param>
-    public readonly RectF64 GetContentInPixels(in Matrix3x2F64 matrix) => matrix.TransformBounds(ClipReach.AddTo(InnerBounds, matrix));
 }
 
 // The layers. The items of one are between two others: its start, and its end, which is the finished layer. So the painter can give each cell of it
@@ -84,10 +86,13 @@ internal sealed partial class CellFrame
             }
             return;
         }
+        var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
+        _below = hasBackdrop ? GetBelow(transform) : null;
         var options = new CellLayer
         {
+            Index = command.Shape,
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
-            Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach,
+            Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop,
         };
         AddLayer(content.GetContent(layer), bounds, options, transform, clip);
     }
@@ -95,7 +100,7 @@ internal sealed partial class CellFrame
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
         => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null) { IsLuminanceMask = filter.IsLuminanceMask };
 
-    // Adds what is in a layer, and how the finished layer is drawn. Its bounds are in pixels.
+    // Adds what is in a layer, and how the finished layer is drawn. The bounds are the ones of the finished layer, in pixels.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
     {
         // All decisions are the same ones in each part of a frame, except which items there are. The first cells of a picture that is blurred can begin before
@@ -143,7 +148,7 @@ internal sealed partial class CellFrame
             var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
             if (hasSteps)
             {
-                if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, out var hasBlur))
+                if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, visible, out var hasBlur))
                 {
                     Items.UnsafeSetCount(start);
                     return;
@@ -178,6 +183,7 @@ internal sealed partial class CellFrame
             BlendMode = mode,
             IsOpaque = isOpaque,
             HasPattern = hasPattern,
+            HasBackdrop = layer.HasBackdrop,
             // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture after some steps has no edges.
             ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || hasSteps),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
@@ -200,40 +206,6 @@ internal sealed partial class CellFrame
     // for the GPU has the same rule.
     private bool HasPattern(BlendMode mode)
         => (_paints.Target & GpuPaintTarget.Dithered) != 0 && mode is <= BlendMode.Multiply or BlendMode.Screen or BlendMode.Exclusion;
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddBackdrop(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
-    {
-        var filter = content.GetBackdrop(command.Shape);
-        var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), Clips[clip].Rect);
-        if (bounds.IsEmpty || filter == default)
-        {
-            return;
-        }
-
-        // The first cell of a picture that is blurred can begin before its pixels. A backdrop there would have nothing to read, and nobody sees it.
-        var pixels = Rect32.Intersect(Rect32.Intersect(bounds.RoundOut(), Clips[clip].Pixels), _cut);
-        if (pixels.IsEmpty)
-        {
-            return;
-        }
-        var isBlurred = filter.Deviation > 0;
-        var backdrop = new CellBackdrop { Pixels = pixels, Cut = _cut, Ellipse = BlurEllipse.Create(filter.Deviation, transform) };
-        if ((isBlurred && !TryGetNeededPixels(ref backdrop)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
-        {
-            return;
-        }
-        HasBackdrops = true;
-        var colors = CreateFilter(content, filter);
-        var item = new CellItem { Kind = CellItemKind.Backdrop, Color = new(0, 0, 0, 1), BlendMode = BlendMode.Source, HasPattern = isBlurred && HasPattern(BlendMode.Source) };
-        AddWholePixels(item, pixels, pixels, isBlurred ? AddBlur(backdrop, colors) : colors, clip);
-        if (isBlurred)
-        {
-            // All of its pixels decide what its clip does, but the picture only has the ones that are needed.
-            ref var added = ref Items.UnsafeGetRefAt(Items.Count - 1);
-            added.Pixels = Rect32.Intersect(added.Pixels, backdrop.Pixels);
-        }
-    }
 
     // Adds an item that is a rectangle of whole pixels, which only its clip cuts.
     private void AddWholePixels(CellItem item, RectF64 rect, Rect32 pixels, in CellFilter filter, int clip)

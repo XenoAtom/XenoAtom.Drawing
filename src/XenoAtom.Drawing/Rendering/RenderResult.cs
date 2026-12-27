@@ -72,14 +72,16 @@ public enum RenderLimitKinds
     SeamlessLayers = 32,
 
     /// <summary>
-    /// With a GPU, an image that is larger than a texture can be. It is drawn from a smaller copy, which is less sharp. A later version can draw it sharp.
-    /// Or a <see cref="PictureImage"/> with too many pixels, which every renderer draws with fewer.
+    /// A <see cref="PictureImage"/> with too many pixels, which is drawn with fewer. Or an image that is drawn from a smaller copy, which is less sharp. With a
+    /// GPU, this is one that is larger than a texture can be, as a pattern or in nine parts, or that is seen in too many parts of a frame. Without a GPU, it is
+    /// one with more than 65,535 pixels in one direction.
     /// </summary>
     ImageSize = 64,
 
     /// <summary>
     /// With a GPU, no memory for an image or a layer, or too many new glyphs in one frame. They are omitted. If there is only no memory for the smaller copies of
-    /// an image, it is drawn without them. The next frame that draws them tries again: see <see cref="RedrawHistory.EndFrame(RenderResult)"/>.
+    /// an image, it is drawn without them, and a very large image is less sharp. The next frame that draws them tries again: see
+    /// <see cref="RedrawHistory.EndFrame(RenderResult)"/>.
     /// </summary>
     Memory = 128,
 }

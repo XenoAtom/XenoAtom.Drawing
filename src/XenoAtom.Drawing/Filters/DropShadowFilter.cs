@@ -39,7 +39,7 @@ public sealed class DropShadowFilter(SizeF64 offset, SizeF64 blur, Color color) 
 
     /// <summary>Gets the picture that gets a shadow. The default is <see cref="LayerFilter.Source"/>.</summary>
     /// <exception cref="ArgumentNullException">The value is null.</exception>
-    /// <exception cref="ArgumentException">The graph would have more than 256 steps.</exception>
+    /// <exception cref="ArgumentException">The graph would have more than 256 steps, or more than 1,024 inputs.</exception>
     public LayerFilter Input
     {
         get => InputOrSource;

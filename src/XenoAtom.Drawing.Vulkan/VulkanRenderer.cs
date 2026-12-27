@@ -115,8 +115,9 @@ public sealed partial class VulkanRenderer : IDisposable
     {
     }
 
-    /// <summary>Creates a renderer for a test, with little place for edges and for tiles, few textures in a draw call, or small buffers.</summary>
-    internal VulkanRenderer(GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0, uint maxBufferSize = uint.MaxValue)
+    /// <summary>Creates a renderer for a test, with little place for edges, for tiles and for images, few textures in a draw call, or small buffers.</summary>
+    internal VulkanRenderer(
+        GraphicsDevice device, int minEdgeCapacity, int minAtlasCapacity, int maxTextures = 0, uint maxBufferSize = uint.MaxValue, int maxImageSize = int.MaxValue, long maxImageBytes = ImageCache.DefaultMaxBytes)
     {
         ArgumentNullException.ThrowIfNull(device);
         _device = device;
@@ -130,7 +131,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _atlas = AtlasStore.IsSupported(device) ? _objects.Add(new AtlasStore(device, minAtlasCapacity)) : null;
             _cache.ResetAtlas(_atlas is null ? 0 : minAtlasCapacity);
             _noAtlas = _objects.Add(device.CreateTexture(TextureDescription.Texture2D(1, 1, 1, 1, PixelFormat.R8_UNorm, TextureUsage.Sampled)));
-            _images = new((int)device.Adapter.Limits.MaxTextureSize) { MaxPictureSize = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, ushort.MaxValue) };
+            _images = new((int)Math.Min(device.Adapter.Limits.MaxTextureSize, maxImageSize), maxImageBytes) { MaxPictureSize = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, ushort.MaxValue) };
             _imageStore = _objects.Add(new ImageStore(device));
             _imageArray = _objects.Add(new ImageArray(device, _noAtlas, ResourcesWithImages, maxTextures));
             _frame = new(_cache, _maxBufferSize, _images, _imageArray.MaxTextures, device);
@@ -336,6 +337,7 @@ public sealed partial class VulkanRenderer : IDisposable
         TrimPictures();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
+        _imageStore.Trim();
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
@@ -538,22 +540,22 @@ public sealed partial class VulkanRenderer : IDisposable
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _images.EndFrame();
-        _imageStore.Upload(_images, commands, isPicture: commands == _pictureCommands);
-        var (failedImages, hasFailedLevels) = (0, _images.HasFailedLevels);
-        while (true)
+        for (var failures = (0, 0, false); ;)
         {
+            _imageStore.Upload(_images, commands, isPicture: commands == _pictureCommands);
             if (_frame.HasVideos)
             {
                 _imageStore.PrepareVideos(_images, _frameSlots, commands.CurrentRecording);
             }
-            if (_images.FailedImages == failedImages && !hasFailedLevels)
+            var newFailures = (_images.FailedImages, _images.FailedWindows, _images.HasFailedLevels);
+            if (newFailures == failures)
             {
                 break;
             }
 
-            // There is no memory for some, so the frame is drawn without them, or without their smaller levels. This can leave room for another draw of a video,
-            // which needs more levels of it.
-            (failedImages, hasFailedLevels) = (_images.FailedImages, false);
+            // There is no memory for some, so the frame is drawn without them, or without their smaller levels. A part of a large image comes from a smaller copy.
+            // This can leave room for another draw of a video, which needs more levels of it.
+            failures = newFailures;
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
         _frame.Layers.Complete(_frame.Draws.Count);

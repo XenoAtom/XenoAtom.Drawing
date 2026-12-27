@@ -42,8 +42,7 @@ internal sealed partial class FrameBuilder
         var isEmpty = true;
         if (!visible.IsEmpty && opacity >= Paint.MinAlpha)
         {
-            var target = Layers.TargetSize;
-            var limits = new FilterLimits(_view, Math.Max(2L * target.Width * target.Height, FilterPlan.MinMaxPixels), _maxLength);
+            var limits = GetLimits(_view);
             var use = new LayerUse { Opacity = opacity, Mode = mode, Group = Layers.AddGroup(), Pixels = pixels, Area = mode.ReachesOut() ? area : pixels };
             if (layer.Style.Filter.HasGraph)
             {
@@ -60,20 +59,22 @@ internal sealed partial class FrameBuilder
         }
     }
 
+    private FilterLimits GetLimits(Size32 view) => new(view, Math.Max(2L * Layers.TargetSize.Width * Layers.TargetSize.Height, FilterPlan.MinMaxPixels), _maxLength);
+
     // Draws the short form of a filter, which also counts as a blur without one. The matrix moves the layer to the pixels of the target, not to the ones of
     // the page. Says whether the content is empty.
     private void AddBlur(in PictureContent content, in PictureLayer layer, in LayerUse use, Rect32 visible, in FilterLimits limits, in Matrix3x2F64 matrix, int clip, out bool isEmpty)
     {
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
-        var (inner, hasMargin, ellipse) = (layer.GetContentInPixels(matrix), HasBackdrop(layer.Style.Effects), BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var (inner, effects, ellipse) = (layer.ClipReach.GetPixels(layer.Bounds, matrix), layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
         var allPixels = default(Rect32);
-        if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, hasMargin, use.Pixels.Offset(back), ellipse, limits, ref _steps))
+        if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
         {
             allPixels = _steps[_steps.Count - 1].Pixels;
             _steps.UnsafeSetCount(firstStep);
         }
-        if (BlurPlan.TryAddSteps(inner, hasMargin, visible.Offset(back), ellipse, limits, ref _steps))
+        if (BlurPlan.TryAddSteps(inner, effects, visible.Offset(back), ellipse, limits, ref _steps))
         {
             _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
             AddPlaces();
@@ -121,10 +122,11 @@ internal sealed partial class FrameBuilder
         FinishSteps(content, layer.Style.Filter, use, firstStep, begun, isVisible, hasSlowChanges: count > 1 || (layer.Style.Effects & PictureEffects.HasSlowChanges) != 0, clip);
     }
 
-    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target.
+    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says how many can be visible.
     private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
+        _below.Halvings = (step.HalvingsX, step.HalvingsY);
         AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
     }
 
@@ -265,15 +267,16 @@ internal sealed partial class FrameBuilder
         page.HasFilter = true;
     }
 
-    // How a draw reads a step. Its place is moved in its own page, and 2^n of its pixels are one of the step, or 2^-n if they are larger.
-    private static GpuFilter CreateFilter(in FilterStep before, Size32 wayBefore, int halvingsX, int halvingsY, Size32 way)
+    // How a draw reads a step. Its place is moved in its own page, and 2^n of its pixels are one of the step, or 2^-n if they are larger. Both ways can be so long
+    // that a shader has no exact numbers for them, but not for what is left of them.
+    private static GpuFilter CreateFilter(in FilterStep before, Size32 wayBefore, int halvingsX, int halvingsY, SizeF64 way)
     {
-        var (scaleX, scaleY) = (MathF.ScaleB(1, -halvingsX), MathF.ScaleB(1, -halvingsY));
+        var (scaleX, scaleY) = (Math.ScaleB(1, -halvingsX), Math.ScaleB(1, -halvingsY));
         var (limits, border) = (before.Pixels.Offset(wayBefore), before.RepeatsEdge ? 0.5f : -0.5f);
         return new()
         {
-            Scale = new(scaleX, scaleY),
-            Offset = new(wayBefore.Width - way.Width * scaleX, wayBefore.Height - way.Height * scaleY),
+            Scale = new((float)scaleX, (float)scaleY),
+            Offset = new((float)(wayBefore.Width - way.Width * scaleX), (float)(wayBefore.Height - way.Height * scaleY)),
             Limits = new(limits.Left + border, limits.Top + border, limits.Right - border, limits.Bottom - border),
             Flags = (uint)GpuPaintKind.FilteredLayer,
         };

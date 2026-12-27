@@ -60,6 +60,9 @@ public sealed class RedrawFilterTests
         var area = GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Blue));
         CheckArea([new(500, 300, 550 + s_reach, 350 + s_reach)], area, s_reach + 45);
 
+        // Between two pixels, a picture that moves is in one more than its bounds.
+        CheckArea([new(540, 300, 562, 310)], GetArea(RecordBetweenPixels(Colors.Red), RecordBetweenPixels(Colors.Blue)), 45);
+
         // Another number changes the whole layer, and so does another graph, also if its steps have the same numbers.
         var reach = (int)Math.Ceiling(Blur / 2 * PictureLayerFilter.ReachOfBlur);
         Rect32 all = new(400, 200, 830 + reach, 640 + reach);
@@ -72,6 +75,15 @@ public sealed class RedrawFilterTests
 
         // Changes that give the numbers of the steps are none.
         Assert.IsTrue(GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Red, new FilterChange(gray, s_gray))).IsEmpty);
+
+        Picture RecordBetweenPixels(Color color)
+        {
+            using (recorder.Layer(new LayerOptions { Filter = new OffsetFilter(new(40.5, 0)) }))
+            {
+                recorder.FillRect(new(500.5, 300, 520.5, 310), color);
+            }
+            return recorder.Finish();
+        }
 
         Picture Record(LayerFilter filter, Color color, params ReadOnlySpan<FilterChange> changes)
         {
@@ -160,6 +172,70 @@ public sealed class RedrawFilterTests
                 recorder.FillRect(new(480, 300, 490, 310), inside);
                 recorder.FillRect(new(700, 300, 710, 310), Colors.Gold);
                 recorder.DrawBackdrop(new RectF64(485, 100, 700, 800), new Backdrop { Blur = Blur });
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AChangeBelowALayer_IsSeenInItsBackdrop(bool isGroup)
+    {
+        // The area has the pixels from 500 to 700, and the steps never see what is beside it.
+        var recorder = new PictureRecorder();
+        var blur = new BlurFilter(Blur);
+        Assert.IsTrue(GetArea(Record(blur, 520, Colors.Red), Record(blur, 520, Colors.Red)).IsEmpty);
+        CheckArea([new(500, 300 - s_reach, 530 + s_reach, 310 + s_reach)], GetArea(Record(blur, 520, Colors.Red), Record(blur, 520, Colors.Blue)));
+        CheckArea([new(400, 300, 410, 310)], GetArea(Record(blur, 400, Colors.Red), Record(blur, 400, Colors.Blue)));
+        var gray = new ColorMatrixFilter(s_gray);
+        CheckArea([new(520, 300, 530, 310)], GetArea(Record(gray, 520, Colors.Red), Record(gray, 520, Colors.Blue)));
+
+        // With repeated edges, the first pixels are read for the last ones.
+        var repeated = new BlurFilter(Blur) { Edges = ImageTile.Repeat };
+        CheckArea([new(501, 300 - s_reach, 700, 310 + s_reach)], GetArea(Record(repeated, 501, Colors.Red), Record(repeated, 501, Colors.Blue)), 700);
+
+        // The comparison does not know whether a change was above or below the backdrop, so it can also include the reach of the blur.
+        CheckArea([new(600, 400, 610, 410)], GetArea(Record(blur, 520, Colors.Red), Record(blur, 520, Colors.Red, Colors.Blue)), s_reach + 3);
+        CheckArea([new(500, 100, 700, 800)], GetArea(Record(blur, 520, Colors.Red), Record(blur, 520, Colors.Red, null, new FilterChange(blur, 21))));
+        CheckArea([new(500, 100, 700, 800)], GetArea(Record(blur, 520, Colors.Red), Record(new BlurFilter(Blur), 520, Colors.Red)));
+
+        // The filter of the layer brings all of that farther, up to where a blurred layer ends.
+        var outer = (int)Math.Ceiling(Blur / 2 * PictureLayerFilter.ReachOfBlur);
+        CheckArea([new(500 - outer, 300 - 2 * s_reach, 530 + 2 * s_reach, 310 + 2 * s_reach)], GetArea(Record(blur, 520, Colors.Red, blur: Blur), Record(blur, 520, Colors.Blue, blur: Blur)), s_reach + 8);
+
+        Picture Record(LayerFilter filter, double left, Color below, Color? inside = null, FilterChange? change = null, double blur = 0)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            recorder.FillRect(new(left, 300, left + 10, 310), below);
+            using (recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new RectF64(500, 100, 700, 800), IsCutOnce = isGroup, Blur = blur }, change is { } changed ? [changed] : []))
+            {
+                recorder.FillRect(new(600, 400, 610, 410), inside ?? Colors.Gold);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    /// <summary>A layer shows what is below it in its backdrop, and another backdrop in the layer brings this farther.</summary>
+    [TestMethod]
+    public void AChangeBelowALayer_IsSeenInTheBackdropsInIt()
+    {
+        var recorder = new PictureRecorder();
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1));
+        CheckArea([new(680 - s_reach, 300 - s_reach, 690 + s_reach, 310 + s_reach)], GetArea(Record(680, Colors.Red, Blur), Record(680, Colors.Blue, Blur)));
+        CheckArea([new(520, 300, 530, 310)], GetArea(Record(520, Colors.Red, 0), Record(520, Colors.Blue, 0)));
+
+        // The layer never sees what is beside the area of its backdrop.
+        CheckArea([new(400, 300, 410, 310)], GetArea(Record(400, Colors.Red, Blur), Record(400, Colors.Blue, Blur)));
+        CheckArea([new(850, 300, 860, 310)], GetArea(Record(850, Colors.Red, Blur), Record(850, Colors.Blue, Blur)));
+
+        Picture Record(double left, Color below, double blur)
+        {
+            recorder.FillRect(s_view, Colors.White);
+            recorder.FillRect(new(left, 300, left + 10, 310), below);
+            using (recorder.Layer(new LayerOptions { BackdropFilter = inversion, BackdropArea = new RectF64(500, 100, 700, 800), Opacity = 0.5 }))
+            {
+                recorder.DrawBackdrop(new RectF64(500, 100, 900, 800), new Backdrop { Blur = blur, ColorMatrix = s_gray });
             }
             return recorder.Finish();
         }
@@ -390,6 +466,40 @@ public sealed class RedrawFilterTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AreaToDraw_HasWhatTheBackdropsOfLayersRead(bool isGroup)
+    {
+        // Two that touch each other. Each one is drawn completely, but nothing beside its area.
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_view, Colors.White);
+        for (var i = 0; i < 2; i++)
+        {
+            using var layer = recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(Blur), BackdropArea = new RectF64(500 + i * 90, 100, 600 + i * 90, 300), IsCutOnce = isGroup });
+        }
+        using (recorder.Layer(new LayerOptions { BackdropFilter = new ColorMatrixFilter(s_gray), BackdropArea = new RectF64(0, 500, 2000, 600), IsCutOnce = isGroup }))
+        {
+        }
+        var picture = recorder.Finish();
+        Check(new(0, 0, 10, 10), new(0, 0, 10, 10));
+        Check(new(0, 500, 10, 510), new(0, 500, 10, 510));
+        Check(new(480, 100, 490, 110), new(480, 100, 490, 110));
+        Check(new(510, 290, 511, 291), new(500, 100, 690, 300));
+        Check(new(650, 290, 651, 291), new(500, 100, 690, 300));
+
+        // The blur of the layer reads the backdrop for the pixels beside it.
+        using (recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(Blur), BackdropArea = new RectF64(500, 100, 600, 300), Blur = Blur }))
+        {
+        }
+        picture = recorder.Finish();
+        Check(new(490, 200, 491, 201), new(500, 100, 600, 300), 12);
+        Check(new(400, 200, 401, 201), new(400, 200, 401, 201));
+
+        void Check(Rect32 area, Rect32 expected, int more = 3)
+            => CheckArea([expected], BackdropArea.GetAreaToDraw(picture.Content, Matrix3x2F64.Identity, area, s_view), more);
+    }
+
+    [TestMethod]
     public void Frames_AllocateNothing()
     {
         var recorder = new PictureRecorder();
@@ -425,6 +535,9 @@ public sealed class RedrawFilterTests
             using (recorder.Layer(new LayerOptions { Filter = shadow }, [new(shadow, new(5, 5), Blur, color)]))
             {
                 recorder.FillRect(new(480, 300, 490, 310), color);
+            }
+            using (recorder.Layer(new LayerOptions { BackdropFilter = shadow, BackdropArea = new RectF64(470, 100, 700, 800), Opacity = 0.5 }))
+            {
             }
             recorder.DrawBackdrop(new RectF64(480, 100, 700, 800), new Backdrop { Blur = Blur });
             return recorder.Finish();

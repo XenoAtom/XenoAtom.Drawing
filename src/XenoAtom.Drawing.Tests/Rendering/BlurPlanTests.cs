@@ -251,7 +251,7 @@ public sealed class BlurPlanTests
             steps.Clear();
             steps.Add(default);
             var limits = new FilterLimits(target, Math.Max(2L * target.Width * target.Height, 1 << 20), 16384);
-            var isVisible = BlurPlan.TryAddSteps(content, hasMargin: i % 2 == 0, visible, ellipse, limits, ref steps);
+            var isVisible = BlurPlan.TryAddSteps(content, i % 2 == 0 ? PictureEffects.HasBackdrop : PictureEffects.None, visible, ellipse, limits, ref steps);
             Assert.AreEqual(isVisible, steps.Count > 1);
             Assert.IsLessThan(30, steps.Count);
             for (var j = 1; j < steps.Count; j++)
@@ -283,8 +283,8 @@ public sealed class BlurPlanTests
             var visible = new Rect32(left, top, left + 1 + random.NextInt(target.Width - left), top + 1 + random.NextInt(target.Height - top));
             steps.Clear();
             part.Clear();
-            Assert.IsTrue(BlurPlan.TryAddSteps(content, hasMargin: false, new(0, 0, target.Width, target.Height), ellipse, limits, ref steps));
-            if (!BlurPlan.TryAddSteps(content, hasMargin: false, visible, ellipse, limits, ref part))
+            Assert.IsTrue(BlurPlan.TryAddSteps(content, PictureEffects.None, new(0, 0, target.Width, target.Height), ellipse, limits, ref steps));
+            if (!BlurPlan.TryAddSteps(content, PictureEffects.None, visible, ellipse, limits, ref part))
             {
                 continue; // Nothing of the content reaches this part
             }
@@ -326,7 +326,7 @@ public sealed class BlurPlanTests
             // Also if the content is drawn smaller.
             steps.Clear();
             var view = new Rect32(300, 300, 301, 301);
-            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), hasMargin: false, view, new(deviation, deviation), new(new(600, 600), 1 << 14, 4096), ref steps))
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, view, new(deviation, deviation), new(new(600, 600), 1 << 14, 4096), ref steps))
             {
                 var content = steps[steps.Count - 1];
                 Assert.IsLessThanOrEqualTo(reach, 300 - (content.Pixels.Left << content.HalvingsX));
@@ -359,7 +359,7 @@ public sealed class BlurPlanTests
 
             // Also if the content is drawn smaller.
             steps.Clear();
-            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), hasMargin: false, visible, ellipse, new(new(600, 600), 1 << 14, 4096), ref steps))
+            if (BlurPlan.TryAddSteps(new(-1e6, -1e6, 1e6, 1e6), PictureEffects.None, visible, ellipse, new(new(600, 600), 1 << 14, 4096), ref steps))
             {
                 Check(steps[steps.Count - 1]);
             }
@@ -401,7 +401,7 @@ public sealed class BlurPlanTests
         {
             BlurPlan.AddStepsOfBackdrop(visible, ellipse, content, ref steps);
         }
-        else if (!BlurPlan.TryAddSteps(content, hasMargin: false, visible, ellipse, s_limits, ref steps))
+        else if (!BlurPlan.TryAddSteps(content, PictureEffects.None, visible, ellipse, s_limits, ref steps))
         {
             return result;
         }

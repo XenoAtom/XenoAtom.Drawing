@@ -86,6 +86,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     {
         KeepLastFrame();
         _frame++;
+        _images.BeginBuild();
         Solids.Clear();
         Instances.Clear();
         Draws.Clear();
@@ -233,7 +234,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // Of a large map or a long page, most is outside of the window. The methods behind this question are large, so it does not get there.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsOutside(RectF64 bounds, int clip) => RectF64.Intersect(bounds.Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty;
+    private bool IsOutside(RectF64 bounds, int clip) => !bounds.Inflate(RoomOfGlyphs).IntersectsWith(_clips[clip].Rect);
 
     // A rectangle around what is neither a plain shape nor a path that is an object.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -269,14 +270,19 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
-    // Whether it also changes pixels outside of its bounds. The content knows whether to ask, and most have nothing that does.
+    // Whether something whose bounds are outside of a clip changes pixels in it. The content knows whether to ask, and most have nothing that does.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool ReachesOut(in PictureContent content, in PictureCommand command) => command.Kind switch
+    private bool ReachesClip(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        PictureCommandKind.Picture => (((Picture)content.Objects[command.Shape]).Effects & PictureEffects.ReachesOut) != 0,
-        PictureCommandKind.Layer => content.GetLayer(command).Style.BlendMode.ReachesOut(),
-        _ => false,
-    };
+        var effects = command.Kind switch
+        {
+            PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).Effects,
+            PictureCommandKind.Layer => content.GetOuterEffects(content.GetLayer(command)),
+            _ => PictureEffects.None,
+        };
+        return (effects & PictureEffects.ReachesOut) != 0
+            || ((effects & PictureEffects.LeavesBounds) != 0 && !IsOutside(effects.GetPixels(transform.TransformBounds(GetBounds(content, command, transform))), clip));
+    }
 
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
@@ -295,7 +301,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip) && !((content.Effects & PictureEffects.ReachesOut) != 0 && ReachesOut(content, command)))
+        if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip)
+            && !((content.Effects & (PictureEffects.ReachesOut | PictureEffects.LeavesBounds)) != 0 && ReachesClip(content, command, transform, clip)))
         {
             return;
         }
@@ -319,6 +326,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
             case PictureCommandKind.Backdrop:
                 AddBackdrop(content, command, transform, clip);
+                break;
+            case PictureCommandKind.BackdropOfLayer:
+                AddBackdropOfLayer(content, command, transform, clip);
                 break;
             default:
                 AddImageShape(content, command, transform, clip);
@@ -679,10 +689,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             if (index < 0)
             {
                 AddLimit(RenderLimitKinds.Shapes);
-                return default; // Nothing: its colors have no place
             }
         }
-        return new(index, _way.Width, _way.Height, -command.Opacity);
+        return index < 0 ? default : new(index, _way.Width, _way.Height, -command.Opacity);
     }
 
     // What the target gets, multiplied by the alpha.

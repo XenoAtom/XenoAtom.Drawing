@@ -63,6 +63,10 @@ internal sealed partial class CellFrame
             }
             ImagePaints.Cut(_paints.Paints[first..], innerContent, part, new(Point32.Zero, levels.Size, levels.LevelCount, colors), valid);
         }
+        else if (levels.Size != levels.ImageSize)
+        {
+            _reducedBy |= RenderLimitKinds.ImageSize; // No pixel of the smaller copy only covers valid ones
+        }
         return true;
     }
 
@@ -142,7 +146,12 @@ internal sealed partial class CellFrame
             {
                 ref var part = ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
                 part.Texture = (uint)image;
-                _images[image].Prepare((int)part.Level + (part.NextShare > 0 ? 1 : 0));
+                var levels = _images[image];
+                levels.Prepare((int)part.Level + (part.NextShare > 0 ? 1 : 0));
+                if (levels.Size != levels.ImageSize && part.EnlargesCopy(levels.Size, levels.ImageSize))
+                {
+                    _reducedBy |= RenderLimitKinds.ImageSize;
+                }
             }
             _paints.Add(paint);
         }

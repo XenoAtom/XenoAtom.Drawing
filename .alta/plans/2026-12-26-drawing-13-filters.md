@@ -85,7 +85,7 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 
 - **`Blur`, `ColorMatrix` and `TintColor` stay** as the short form of the most common graph. An animated blur then allocates nothing. Both forms at once throw an `ArgumentException`. `DrawBackdrop` stays in the same sense, for a backdrop without a group.
 - **A step cuts the colors that it calculates itself to 0 to 1:** matrix, curves, `arithmetic`, convolution, light and blend. Source, blur, offset, crop, merge, tile, morphology, displacement and the picture of a shadow keep what they get, so a photo in Display P3 is not duller below a shadow. For colors of sRGB this gives the pixels of the specification. The short form cuts nothing, and its docs say so.
-- **The filtered backdrop is the first thing in its layer.** So `Filter`, `Opacity`, `BlendMode`, a mask in the layer and the clip around it apply to it and to the content once. `BackdropFilter` without a `BackdropArea` throws, and an area without a filter has no effect.
+- **The filtered backdrop is the first thing in its layer.** So `Filter`, `Opacity`, `BlendMode`, a mask in the layer and the clip around it apply to it and to the content once. In a seamless layer it has the samples of this layer, so a background with the same border hides it completely. `BackdropFilter` without a `BackdropArea` throws, and an area without a filter has no effect.
 - **`IsOpenToBackdrops`** is for `isolation: isolate` and round corners with `overflow: hidden`, which are layers for us but do not end what a backdrop sees. It counts only in a layer without an opacity, a filter, a backdrop filter and a blend mode.
 - **If a number is not finite, nothing of the layer is drawn**, as in the short form.
 - **Steps that change single colors have no pass of their own.** Matrices, tables, offsets, floods and the change of the space become a list that one draw runs for each pixel, also at the end of a blur.
@@ -103,10 +103,14 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 
 - [ ] The types with their moving numbers, their equality, `RedrawHistory`, and how far each step reads around a pixel.
 - [x] Chains: steps that change colors in one draw, with their space and the cut to 0 to 1.
+  - The five scenes, which have no filter, need between 0.006 % less and 0.023 % more instructions.
 - [x] A drop shadow that draws its content once. Two lengths of a blur.
-- [ ] The edges of a blur: none, clamp, mirror, repeat.
-- [ ] Regions, offset, flood, merge, blend, composite with `arithmetic`, tables and powers. With these, nearly all filters of real pages work.
-- [ ] The backdrop as part of a layer: opacity, mask, clip and blend mode apply to the backdrop and the element once. The blur mirrors at the border, which is a choice. A backdrop without a group effect costs what it costs today. `IsOpenToBackdrops` comes last, on its own. Panels share one copy only if nothing that one of them reads was drawn between them. What a rotated layer reads outside of its border can move into it.
+- [x] The edges of a blur: none, clamp, mirror, repeat.
+- [x] Regions, offset, flood, merge, blend, composite with `arithmetic`, tables and powers. With these, nearly all filters of real pages work.
+- [x] The backdrop as part of a layer: opacity, mask, clip and blend mode apply to the backdrop and the element once. The blur mirrors at the border, which is a choice. A backdrop without a group effect costs what it costs today. Panels share one copy only if nothing that one of them reads was drawn between them. What a rotated layer reads outside of its border can move into it.
+  - The five scenes have no such layer. They need between 0.019 % less and 0.011 % more instructions, and no picture of the Gallery changes.
+  - With `ContinuesTarget`, the backdrop of a layer at the root sees the old pixels, as `DrawBackdrop` does.
+- [ ] `IsOpenToBackdrops`.
 - [ ] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
 - [ ] All of it without a GPU, with threads and `Vector128`.
 - [ ] `PrepareAsync`. A measurement decides whether it also takes a `BlendMode`: only if the first frame with one costs more than 4 ms with a cold cache of the driver.

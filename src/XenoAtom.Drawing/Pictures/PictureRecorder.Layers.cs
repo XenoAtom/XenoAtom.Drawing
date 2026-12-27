@@ -55,7 +55,10 @@ public sealed partial class PictureRecorder
     /// </remarks>
     /// <param name="options">How it is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
-    /// <exception cref="ArgumentException">The options have a <see cref="LayerOptions.Filter"/> and a short form of one.</exception>
+    /// <exception cref="ArgumentException">
+    /// The options have a <see cref="LayerOptions.Filter"/> and a short form of one, or a <see cref="LayerOptions.BackdropFilter"/> without a
+    /// <see cref="LayerOptions.BackdropArea"/>.
+    /// </exception>
     [OverloadResolutionPriority(1)] // So that new() { Opacity = 0.5 } means these options, and not a number.
     public RecordingScope Layer(in LayerOptions options) => Layer(options, Matrix3x2F64.Identity);
 
@@ -74,37 +77,48 @@ public sealed partial class PictureRecorder
     /// <param name="options">How it is drawn.</param>
     /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
-    /// <exception cref="ArgumentException">The options have a <see cref="LayerOptions.Filter"/> and a short form of one.</exception>
+    /// <exception cref="ArgumentException">
+    /// The options have a <see cref="LayerOptions.Filter"/> and a short form of one, or a <see cref="LayerOptions.BackdropFilter"/> without a
+    /// <see cref="LayerOptions.BackdropArea"/>.
+    /// </exception>
     public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform) => Layer(options, transform, []);
 
-    /// <summary>Starts a layer with a space of its own, whose <see cref="LayerOptions.Filter"/> gets other numbers.</summary>
+    /// <summary>Starts a layer with a space of its own, whose filters get other numbers.</summary>
     /// <remarks>
-    /// The numbers of the filter are in the space of the layer, as its shapes. The recorder copies the changes. If several ones are for the same step, the last
-    /// one counts.
+    /// The numbers of the filters are in the space of the layer, as its shapes. The recorder copies the changes. If several ones are for the same step, the last
+    /// one counts. A step that is in the <see cref="LayerOptions.Filter"/> and in the <see cref="LayerOptions.BackdropFilter"/> changes in both.
     /// </remarks>
     /// <param name="options">How it is drawn.</param>
     /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
     /// <param name="changes">The new numbers of some steps. The others keep their own ones.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
     /// <exception cref="ArgumentException">
-    /// A change is for a step that the filter does not have, or the options have a <see cref="LayerOptions.Filter"/> and a short form of one.
+    /// A change is for a step that no filter of the layer has, or the options have a <see cref="LayerOptions.Filter"/> and a short form of one, or a
+    /// <see cref="LayerOptions.BackdropFilter"/> without a <see cref="LayerOptions.BackdropArea"/>.
     /// </exception>
     public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform, ReadOnlySpan<FilterChange> changes)
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
+        var areaBelow = options.BackdropFilter is null ? default : options.BackdropArea.GetValueOrDefault();
         var data = GetDataCounts();
-        if (!TryAddFilter(options, changes, out var filter))
+        if (!TryAddFilter(options, changes, out var filter, out var filterBelow))
         {
             opacity = 0;
         }
+        if (opacity > 0 && filterBelow.HasGraph && !GetFilledBounds(filterBelow, s_farthest).IsEmpty)
+        {
+            // It is not in the layer, so it also stays if this one is empty.
+            AddTransparent(transform.TransformBounds(areaBelow.Rect));
+            data = data with { Numbers = _numbers.Count };
+        }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
-        var effects = options.IsCutOnce || options.Filter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
+        var effects = options.IsCutOnce || options.Filter == LayerFilter.Source || options.BackdropFilter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
         if (filter.HasGraph)
         {
-            var numbers = GetNumbersOfGraph(filter, out var graph);
+            GetNumbersOfGraph(filter, out var graph);
             effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
-            fillsEmpty = !graph.GetBounds(default, s_farthest, numbers).IsEmpty;
+            fillsEmpty = !GetFilledBounds(filter, s_farthest).IsEmpty;
         }
         var area = fillsEmpty && transform.TryInvert(out var toLayer) ? RectF64.Intersect(toLayer.TransformBounds(GetClipBounds()), s_farthest) : default; // Of the clips around the layer
         _openLayers.Add(new()
@@ -114,9 +128,13 @@ public sealed partial class PictureRecorder
         });
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, default, effects);
+        if (filterBelow.HasGraph)
+        {
+            AddBackdropOfLayer(areaBelow, filterBelow);
+        }
         if (fillsEmpty)
         {
-            AddTransparent(area);
+            AddTransparent(filter.HasGraph ? GetFilledBounds(filter, area) : area);
         }
         return new(this, _recording, _layer, 0);
     }
@@ -132,14 +150,20 @@ public sealed partial class PictureRecorder
         _effects |= isCutOnce ? PictureEffects.IsCutOnce : PictureEffects.None;
     }
 
-    // Returns whether something of the layer can be seen through it.
-    private bool TryAddFilter(in LayerOptions options, ReadOnlySpan<FilterChange> changes, out PictureLayerFilter filter)
+    // Adds what changes the layer, and what is below it. Returns whether something of the layer can be seen through it.
+    private bool TryAddFilter(in LayerOptions options, ReadOnlySpan<FilterChange> changes, out PictureLayerFilter filter, out PictureLayerFilter filterBelow)
+    {
+        if (options.Filter is not null || options.BackdropFilter is not null || changes.Length > 0)
+        {
+            return TryAddGraphs(options, changes, out filter, out filterBelow);
+        }
+        filterBelow = default;
+        return TryAddShortFilter(options, out filter);
+    }
+
+    private bool TryAddShortFilter(in LayerOptions options, out PictureLayerFilter filter)
     {
         filter = default;
-        if (options.Filter is not null || changes.Length > 0)
-        {
-            return TryAddGraph(options, changes, out filter);
-        }
         if (!double.IsFinite(options.Blur) || options.ColorMatrix is { IsFinite: false } || options.TintColor is { IsFinite: false } or { A: < Paint.MinAlpha })
         {
             return false;
@@ -233,10 +257,13 @@ public sealed partial class PictureRecorder
             && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds));
         if (hasContent)
         {
-            _effects |= style.OuterEffects;
+            var hasBackdrop = commands[0].Kind == PictureCommandKind.BackdropOfLayer;
+            _effects |= style.OuterEffects | (hasBackdrop ? GetEffectsOfBackdrop(commands[0], style.Filter) : PictureEffects.None);
             _clipReach = ClipReach.Union(_clipReach, clipReach.Transform(open.Transform));
             if (style.Filter.HasGraph)
             {
+                GetNumbersOfGraph(style.Filter, out var graph);
+                _effects |= graph.LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None;
                 SetOuterBounds(style.Filter, outerBounds);
             }
             if (isAlone)
@@ -253,8 +280,16 @@ public sealed partial class PictureRecorder
                     MoveContent(commands, clips, open.Transform);
                 }
             }
-            if (isAlone || (open.Opacity >= 1 && style.ChangesNothing && open.Transform.IsIdentity))
+            if (isAlone || (open.Opacity >= 1 && style.ChangesNothing && (hasBackdrop || open.Transform.IsIdentity)))
             {
+                if (hasBackdrop)
+                {
+                    commands[0] = commands[0].WithKind(PictureCommandKind.Backdrop);
+                    if (!open.Transform.IsIdentity)
+                    {
+                        MoveContent(commands, clips, open.Transform);
+                    }
+                }
                 RemoveLayer(open.Command, firstClip);
                 return;
             }

@@ -54,6 +54,11 @@ internal readonly record struct ClipReach(float XX, float XY, float YX, float YY
         return new((float)(m11 * xx + m21 * yx), (float)(m11 * xy + m21 * yy), (float)(m12 * xx + m22 * yx), (float)(m12 * xy + m22 * yy));
     }
 
+    /// <summary>Gets a rectangle around all pixels that show something of the content. What steps in it show beside its bounds comes on top of that.</summary>
+    /// <param name="bounds">The bounds of the content.</param>
+    /// <param name="matrix">Moves the content to pixels.</param>
+    public RectF64 GetPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.TransformBounds(AddTo(bounds, matrix));
+
     /// <summary>Adds the reach to the bounds of the content.</summary>
     /// <param name="bounds">The bounds.</param>
     /// <param name="matrix">Moves the content to pixels.</param>

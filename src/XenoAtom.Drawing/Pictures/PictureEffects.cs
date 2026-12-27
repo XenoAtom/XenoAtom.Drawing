@@ -9,11 +9,11 @@ namespace XenoAtom.Drawing;
 /// a layer in it that does this for its own content does not count.
 /// </summary>
 [Flags]
-internal enum PictureEffects : byte
+internal enum PictureEffects : ushort
 {
     None = 0,
 
-    /// <summary>It has a layer with another mode than <see cref="BlendMode.SourceOver"/>, or a <see cref="Backdrop"/>.</summary>
+    /// <summary>It has a layer with another mode than <see cref="BlendMode.SourceOver"/>, or a backdrop: a <see cref="Backdrop"/>, or the one of a layer.</summary>
     Blends = 1,
 
     /// <summary>One of these modes also changes the pixels where the layer is empty, so the bounds do not say what changes.</summary>
@@ -22,7 +22,7 @@ internal enum PictureEffects : byte
     /// <summary>Its layer stays, also if its shapes give the same picture without it: a clip around it has to cut them once, and not each one.</summary>
     IsCutOnce = 4,
 
-    /// <summary>It has a <see cref="Backdrop"/>, which also sees the pixels beside what was drawn.</summary>
+    /// <summary>It has a backdrop, which also sees the pixels beside what was drawn.</summary>
     HasBackdrop = 8,
 
     /// <summary>
@@ -31,19 +31,36 @@ internal enum PictureEffects : byte
     /// </summary>
     HasSlowChanges = 16,
 
-    /// <summary>It has a <see cref="Backdrop"/> with a blur, also in its layers. Who draws only a part of it needs more than this part.</summary>
+    /// <summary>It has a backdrop that reads the pixels beside its own ones, also in its layers. Who draws only a part of it needs more than this part.</summary>
     HasBlurredBackdrop = 32,
 
     /// <summary>A picture in it, or in one of its layers, was too deep to be recorded. It changes nothing, but a renderer says so.</summary>
     LacksPicture = 64,
 
+    /// <summary>
+    /// It has a filter that can show a few pixels more than its bounds, also in its layers. Between two pixels, a picture that moves has a mix of both, and
+    /// only a renderer knows where the pixels are.
+    /// </summary>
+    LeavesBounds = 128,
+
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>
 internal static class PictureEffectsExtensions
 {
+    // A step that moves or turns its picture shows at most two more, with a small part of the color. This is enough for the usual filters, and no limit for all of
+    // them: a long chain of moves by a part of a pixel spreads farther if the steps between them need a picture. What is farther away is cut here, always at the
+    // same pixels, whatever part of a frame is drawn.
+    private const int PixelsBesideBounds = 4;
+
+    /// <summary>Gets the pixels that something with these effects can change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
+    /// <param name="effects">The effects.</param>
+    /// <param name="bounds">Its bounds, in pixels.</param>
+    public static RectF64 GetPixels(this PictureEffects effects, RectF64 bounds)
+        => (effects & PictureEffects.LeavesBounds) == 0 || bounds.IsEmpty ? bounds : bounds.Inflate(PixelsBesideBounds);
+
     /// <summary>
     /// A blend mode or a backdrop interrupts the samples of an entire seamless layer. A shared edge far from the mode can change
     /// when the mode comes into view. Draw the whole layer in a part of a frame, and include it all when its content changes.

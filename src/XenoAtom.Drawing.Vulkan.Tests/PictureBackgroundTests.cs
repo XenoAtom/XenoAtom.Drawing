@@ -219,6 +219,7 @@ public sealed class PictureBackgroundTests
     [DataRow(RandomSceneParts.Gradients | RandomSceneParts.Shadows | RandomSceneParts.Clips, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.Text | RandomSceneParts.Images | RandomSceneParts.Pictures, false, PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(RandomSceneParts.Layers | RandomSceneParts.Seamless | RandomSceneParts.Filters | RandomSceneParts.Text, true, PixelFormat.B8_G8_R8_A8_UNorm)]
+    [DataRow(RandomSceneParts.LayerBackdrops | RandomSceneParts.Seamless, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, true, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(RandomSceneParts.All, false, PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     public void PictureOverIt_IsAsOverAShape(RandomSceneParts parts, bool hasDepth, PixelFormat format)

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Testing.Filters;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
 
@@ -271,6 +272,7 @@ public sealed class ReuseTests
         BlendMode[] modes = [BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay, BlendMode.DestinationIn, BlendMode.Luminosity]; // Each way to mix, and one that removes
         var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = inversion };
+        var all = RandomFilters.CreateAllSteps(out var offset, out var flood, out var mix);
         var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
         var wave = new PathBuilder();
         var commands = target.Commands;
@@ -360,6 +362,11 @@ public sealed class ReuseTests
                     using var layer = recorder.Layer(new LayerOptions { Filter = shadow, BlendMode = modes[i % 2] },
                         [new(shadow, new(i, frame % 7), 1 + i * 9 + frame % 50 * 0.1, Colors.Teal), new(inversion, ColorMatrix.CreateInversion(frame % 10 * 0.1))]);
                     recorder.Fill(s_paths[i], Colors.Red, matrix);
+                }
+                var turn = frame % 2 == 0 ? matrix : Matrix3x2F64.CreateRotation(0.1 + frame % 50 * 0.01);
+                using (recorder.Layer(new LayerOptions { Filter = all }, turn, [new(offset, new(frame % 50, 2.5)), new(flood, new RectF64(10, frame % 50, 90, 80)), new(mix, 0.1, 0.5, frame % 50 * 0.02, 0)]))
+                {
+                    recorder.Fill(s_paths[6], Colors.Red);
                 }
                 foreach (var mode in modes)
                 {

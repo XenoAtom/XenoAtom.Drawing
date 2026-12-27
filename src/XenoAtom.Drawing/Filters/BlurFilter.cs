@@ -26,14 +26,28 @@ public sealed class BlurFilter(SizeF64 blur) : LayerFilter
 
     /// <summary>Gets what is blurred. The default is <see cref="LayerFilter.Source"/>.</summary>
     /// <exception cref="ArgumentNullException">The value is null.</exception>
-    /// <exception cref="ArgumentException">The graph would have more than 256 steps.</exception>
+    /// <exception cref="ArgumentException">The graph would have more than 256 steps, or more than 1,024 inputs.</exception>
     public LayerFilter Input
     {
         get => InputOrSource;
         init => InputOrSource = value;
     }
 
+    /// <summary>
+    /// Gets what is beside the area of the input, as <c>edgeMode</c> of SVG. The default is <see cref="ImageTile.None"/>: nothing, so the picture fades at its
+    /// edge. A value that does not exist counts as this one.
+    /// </summary>
+    /// <remarks>
+    /// The area is the <see cref="LayerFilter.Region"/> of the input. A <see cref="ColorMatrixFilter"/>, a <see cref="ColorCurveFilter"/> and a blur with edges
+    /// that have none use the one of their own input. An input without an area has no edge, so this property has no effect then. The result ends at the same
+    /// area, unless the blur has a region itself. What lies below a layer has its <see cref="LayerOptions.BackdropArea"/> through all steps of the
+    /// <see cref="LayerOptions.BackdropFilter"/>. The <c>blur()</c> of a <c>backdrop-filter</c> in CSS needs <see cref="ImageTile.Mirror"/>.
+    /// </remarks>
+    public ImageTile Edges { get; init; } = ImageTile.None;
+
     internal override FilterNodeKind Kind => FilterNodeKind.Blur;
+
+    internal override ImageTile EdgesOfInput => Edges;
 
     internal override int NumberCount => 2;
 

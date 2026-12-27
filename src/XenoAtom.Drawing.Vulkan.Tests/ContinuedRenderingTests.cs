@@ -55,10 +55,13 @@ public sealed class ContinuedRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Cpu)]
-    [DataRow(PainterKind.Gpu)]
-    [DataRow(PainterKind.GpuWithDepth)]
-    public void AFirstBackdrop_ReadsBeyondThePixelsItChanges(PainterKind kind)
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.Cpu, true)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    public void AFirstBackdrop_ReadsBeyondThePixelsItChanges(PainterKind kind, bool isOfLayer)
     {
         using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
@@ -66,21 +69,21 @@ public sealed class ContinuedRenderingTests
         recorder.FillRect(red, Colors.Red);
         Check(painter, painter.Draw(recorder, s_continue), i => i % Width < red.Right ? new(1, 0, 0, 1) : default);
 
-        // Every red pixel is outside the backdrop. Even a row with no earlier draws has something to blur.
-        var area = new Rect32(16, 3, 25, 21);
+        // Every red pixel is outside the backdrop. Even a row with no earlier draws has something to blur. The one of a layer only reads its own area.
+        var area = new Rect32(isOfLayer ? 9 : 16, 3, 25, 21);
         var before = new Vector4[Width * Height];
         for (var y = 0; y < Height; y++)
         {
             before.AsSpan(y * Width, red.Width).Fill(new(1, 0, 0, 1));
         }
-        var blurred = BlurReference.Blur(before, Width, s_view, area, new(3, 3), ImageTile.Clamp);
+        var blurred = BlurReference.Blur(before, Width, isOfLayer ? area : s_view, area, new(3, 3), ImageTile.Clamp);
         recorder.Clear();
-        recorder.DrawBackdrop((RectF64)area, new Backdrop { Blur = 6 });
+        AddBackdrop(recorder, area, 6, isOfLayer);
         var result = painter.DrawOver(recorder, s_continue);
         Check(painter, result, i =>
         {
             var (x, y) = (i % Width, i / Width);
-            return area.Contains(new Point32(x, y)) ? blurred[(y - area.Top) * area.Width + x - area.Left] : before[i];
+            return area.Contains(new Point32(x, y)) ? GetResult(blurred[(y - area.Top) * area.Width + x - area.Left], before[i], isOfLayer) : before[i];
         }, 1.2 / 255);
         for (var i = 0; i < result.Length; i++)
         {
@@ -167,7 +170,7 @@ public sealed class ContinuedRenderingTests
                 var y = random.Next(9);
                 var rect = RectF64.FromSize(x + 0.5, y + 0.25, 16, 11);
                 var color = Color.FromSrgb((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(32, 256));
-                switch (random.Next(6))
+                switch (random.Next(8))
                 {
                     case 0:
                         call.FillEllipse(rect, color);
@@ -180,6 +183,16 @@ public sealed class ContinuedRenderingTests
                         break;
                     case 3:
                         call.DrawBackdrop(rect, new Backdrop { Blur = random.Next(1, 7) });
+                        break;
+                    case 6:
+                        AddBackdrop(call, rect, random.Next(1, 7), isOfLayer: true);
+                        break;
+                    case 7:
+                        // The layer waits for its backdrop, because its own filter changes both.
+                        using (call.Layer(new LayerOptions { BackdropFilter = new BlurFilter(random.Next(1, 4)), BackdropArea = rect, Filter = new DropShadowFilter(new(2, 3), 1, color) }))
+                        {
+                            call.FillEllipse(rect, color.WithAlpha(0.5));
+                        }
                         break;
                     case 4:
                         using (call.Clip(new RoundedRectF64(rect, 3)))
@@ -395,9 +408,11 @@ public sealed class ContinuedRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm)]
-    [DataRow(PixelFormat.R32_G32_B32_A32_Float)]
-    public void AFirstBlurAndHardwareBlending_KeepTheFormatOfTheFrame(PixelFormat format)
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, false)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, false)]
+    [DataRow(PixelFormat.R16_G16_B16_A16_UNorm, true)]
+    [DataRow(PixelFormat.R32_G32_B32_A32_Float, true)]
+    public void AFirstBlurAndHardwareBlending_KeepTheFormatOfTheFrame(PixelFormat format, bool isOfLayer)
     {
         using var target = new GpuTarget(Width, Height, format: format);
         using var rented = RendererPool.Rent(out var renderer, maxTextures: 1);
@@ -407,7 +422,7 @@ public sealed class ContinuedRenderingTests
         var before = Draw(clear: true);
         var expected = BlurReference.Blur(before, Width, s_view, s_view, new(3, 3), ImageTile.Clamp);
         recorder.Clear();
-        recorder.DrawBackdrop((RectF64)s_view, new Backdrop { Blur = 6 });
+        AddBackdrop(recorder, s_view, 6, isOfLayer);
         using (recorder.Layer(new LayerOptions { BlendMode = BlendMode.DestinationOut }))
         {
             recorder.FillRect(s_view, Colors.Black.WithAlpha(0.5));
@@ -416,7 +431,7 @@ public sealed class ContinuedRenderingTests
         Assert.AreEqual(format, renderer.Layers.FramePage.Target!.Texture.Format);
         for (var i = 0; i < actual.Length; i++)
         {
-            Assert.IsLessThanOrEqualTo(0.005, Vector4D.GetError(expected[i] * 0.5, actual[i]), $"Pixel {i}");
+            Assert.IsLessThanOrEqualTo(0.005, Vector4D.GetError(GetResult(expected[i], before[i], isOfLayer) * 0.5, actual[i]), $"Pixel {i}");
         }
 
         Vector4[] Draw(bool clear)
@@ -433,16 +448,27 @@ public sealed class ContinuedRenderingTests
     }
 
     [TestMethod]
-    [DataRow(0)]
-    [DataRow(4)]
-    [DataRow(40)]
-    public void ABackdrop_OnlyFiltersBetweenPixelsOfHalfPrecisionPages(int blur)
+    [DataRow(0, false)]
+    [DataRow(4, false)]
+    [DataRow(40, false)]
+    [DataRow(4, true)]
+    [DataRow(40, true)]
+    public void ABackdrop_OnlyFiltersBetweenPixelsOfHalfPrecisionPages(int blur, bool isOfLayer)
     {
         using var rented = RendererPool.Rent(out var renderer);
         using var half = new GpuTarget(Width, Height, format: PixelFormat.R16_G16_B16_A16_Float);
         using var wide = new GpuTarget(Width, Height);
         var recorder = new PictureRecorder();
-        recorder.DrawBackdrop((RectF64)s_view, new Backdrop { Blur = blur, ColorMatrix = ColorMatrix.CreateBrightness(0.5) });
+        if (isOfLayer)
+        {
+            using (recorder.Layer(new LayerOptions { BackdropFilter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) { Input = new BlurFilter(blur) { Edges = ImageTile.Clamp } }, BackdropArea = (RectF64)s_view }))
+            {
+            }
+        }
+        else
+        {
+            recorder.DrawBackdrop((RectF64)s_view, new Backdrop { Blur = blur, ColorMatrix = ColorMatrix.CreateBrightness(0.5) });
+        }
         half.Draw<ulong>(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, half.Framebuffer, recorder, s_continue)), RgbaFloat.White);
         var passes = renderer.Layers.Passes.Length;
         var pixels = wide.Draw(commands => Assert.AreEqual(default(RenderResult), renderer.Render(commands, wide.Framebuffer, recorder, s_continue)), RgbaFloat.White);
@@ -654,6 +680,7 @@ public sealed class ContinuedRenderingTests
             recorder.FillRect(s_view, Colors.Red);
         }
         recorder.DrawBackdrop(new RectF64(2, 0, 20, Height), new Backdrop { Blur = 3 });
+        AddBackdrop(recorder, new(12, 0, 30, Height), 3, isOfLayer: true);
         if (gpu)
         {
             using var target = new GpuTarget(Width, Height, true);
@@ -692,6 +719,21 @@ public sealed class ContinuedRenderingTests
             Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
         }
     }
+
+    private static void AddBackdrop(PictureRecorder recorder, RectF64 area, double blur, bool isOfLayer)
+    {
+        if (!isOfLayer)
+        {
+            recorder.DrawBackdrop(area, new Backdrop { Blur = blur });
+            return;
+        }
+        using (recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(blur) { Edges = ImageTile.Clamp }, BackdropArea = area }))
+        {
+        }
+    }
+
+    // A backdrop replaces what is there. The one of a layer is drawn over it.
+    private static Vector4D GetResult(Vector4D backdrop, Vector4D before, bool isOfLayer) => isOfLayer ? backdrop + before * (1 - backdrop.W) : backdrop;
 
     private static void Check(TestPainter painter, Vector4[] pixels, Func<int, Vector4D> expected, double tolerance = 0)
     {

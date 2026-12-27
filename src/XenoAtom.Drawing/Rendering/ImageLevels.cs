@@ -24,8 +24,8 @@ internal readonly struct ImageLevels
     /// <summary>The largest width and height of an image that shares a texture with others.</summary>
     public const int MaxSharedSize = 256;
 
-    // How far the level to read is before the one with the size of the target: half a level is a factor of 1.4.
-    private const double Bias = 0.5;
+    /// <summary>How far the level to read is before the one with the size of the target: half a level is a factor of 1.4.</summary>
+    public const double Bias = 0.5;
 
     /// <summary>The larger of the two levels.</summary>
     public readonly int Level;
@@ -43,13 +43,17 @@ internal readonly struct ImageLevels
     /// <param name="size">The size of the image in its largest level.</param>
     /// <param name="source">The part of the image to show, in pixels of the largest level. It is not empty.</param>
     /// <param name="wanted">The level, with the share of the next one behind the point, see <see cref="GetLevel"/>.</param>
-    public ImageLevels(Size32 size, RectF64 source, double wanted)
+    /// <param name="hasPartialPixels">
+    /// Whether a pixel of the level n always has 2^n × 2^n of the image. Only the last ones have fewer, where the image ends. Without this, the pixels are
+    /// stretched to the image.
+    /// </param>
+    public ImageLevels(Size32 size, RectF64 source, double wanted, bool hasPartialPixels = false)
     {
         NextPixels = Pixels = GetPixels(size, source);
         while (wanted > Level) // Not for an image at its own size, the most frequent one
         {
-            var nextSize = GetNextSize(size);
-            var next = GetNextPixels(Pixels, size, nextSize);
+            var nextSize = hasPartialPixels ? new((int)(((long)size.Width + 1) / 2), (int)(((long)size.Height + 1) / 2)) : GetNextSize(size);
+            var next = hasPartialPixels ? GetHalvedPixels(Pixels, size, 1) : GetNextPixels(Pixels, size, nextSize);
             if (next.IsEmpty)
             {
                 return;
@@ -71,7 +75,8 @@ internal readonly struct ImageLevels
     /// <param name="source">The part of the image to show, in pixels of the largest level. It is not empty.</param>
     /// <param name="scale">How many pixels of the image are in one pixel of the target.</param>
     /// <param name="isAligned">Whether the scale is 1, 2, 4 and so on, and the pixels of the target cover squares of the image that begin at a multiple of it.</param>
-    public static double GetLevel(Size32 size, int levels, RectF64 source, double scale, bool isAligned)
+    /// <param name="bias">See <see cref="Bias"/>. It is less if the memory for a level is limited.</param>
+    public static double GetLevel(Size32 size, int levels, RectF64 source, double scale, bool isAligned, double bias = Bias)
     {
         // NaN and what is not smaller than the image take the largest level.
         if (!(scale > 1))
@@ -89,7 +94,7 @@ internal readonly struct ImageLevels
                 return level;
             }
         }
-        return Math.Clamp(level - Bias, 0, levels - 1);
+        return Math.Clamp(level - bias, 0, levels - 1);
     }
 
     /// <summary>Gets whether an image shares a texture with others on a GPU. Then it has fewer levels, also in a renderer without one.</summary>
@@ -130,9 +135,34 @@ internal readonly struct ImageLevels
         return pixels.IsEmpty ? Rect32.Empty : pixels;
     }
 
-    // An edge can be within a pixel, which then belongs to the source. Outside, the border of the image goes on.
-    private static Rect32 GetPixels(Size32 size, RectF64 source)
+    /// <summary>Finds the pixels of a level that only cover some pixels of an image, if a pixel of the level n always has 2^n × 2^n of the image.</summary>
+    /// <param name="pixels">The pixels of the image.</param>
+    /// <param name="size">The size of the image.</param>
+    /// <param name="level">The level.</param>
+    /// <returns>The pixels, which can be empty.</returns>
+    public static Rect32 GetHalvedPixels(Rect32 pixels, Size32 size, int level)
     {
+        var last = (1L << level) - 1;
+        var (left, top) = ((int)((pixels.Left + last) >> level), (int)((pixels.Top + last) >> level));
+        var (right, bottom) = (GetEnd(pixels.Right, size.Width), GetEnd(pixels.Bottom, size.Height));
+        return left < right && top < bottom ? new(left, top, right, bottom) : Rect32.Empty;
+
+        // The last pixel can have less of the image.
+        int GetEnd(int end, int length) => (int)((end + (end == length ? last : 0)) >> level);
+    }
+
+    /// <summary>Finds the pixels of an image that a part of it touches. Outside of the image, these are the ones of its border.</summary>
+    /// <param name="size">The size of the image.</param>
+    /// <param name="source">The part. It is not empty.</param>
+    /// <returns>The pixels. There is at least one.</returns>
+    public static Rect32 GetPixels(Size32 size, RectF64 source)
+    {
+        // RoundOut stops at a billion. An image with one byte per pixel can have twice as many columns or rows.
+        if ((size.Width | size.Height) >= 1 << 30)
+        {
+            var part = ImagePaints.Cut(source, new(Point32.Zero, size));
+            return new((int)part.Left, (int)part.Top, (int)part.Right, (int)part.Bottom);
+        }
         var outer = source.RoundOut();
         var (left, top) = (Math.Clamp(outer.Left, 0, size.Width - 1), Math.Clamp(outer.Top, 0, size.Height - 1));
         return new(left, top, Math.Clamp(outer.Right, left + 1, size.Width), Math.Clamp(outer.Bottom, top + 1, size.Height));
