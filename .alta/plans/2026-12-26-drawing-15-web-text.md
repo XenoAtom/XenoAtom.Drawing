@@ -1,6 +1,6 @@
 ---
 title: "Drawing 15: text for a web engine"
-status: in-progress
+status: blocked
 created: 2026-12-26
 summary: The parts below TextLayout as a public API - shaping, analysis, fallback - and what web pages add - WOFF and WOFF2, synthetic styles, changed metrics, gaps in underlines, vertical text, and words of Thai, Lao, Khmer and Burmese.
 ---

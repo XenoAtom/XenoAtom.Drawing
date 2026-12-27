@@ -1,6 +1,6 @@
 ---
 title: "Drawing 16: images, animations and video of the web"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: A decoder that takes files in parts and gives several frames, an image whose content can be replaced, the formats GIF, APNG, WebP, BMP and ICO, all ICC profiles, and video frames in YUV.
 ---
@@ -78,7 +78,8 @@ public sealed class ImageSlot : ImageSource
 - [x] **Video:** `VideoImage` with planes of 8, 10 and 12 bits, the matrices of BT.601, 709 and 2020, both ranges and the places of the chroma. The formulas of [H.273](https://www.itu.int/rec/T-REC-H.273) in `double` are the reference. `VideoConverter` is the same conversion for bitmaps, without a GPU.
 - [x] **Speed of the converter without a GPU**, before the page of the Gallery. A frame of 1920 × 1080 pixels as NV12 took 1.20 ms on one thread, and 0.32 ms with vImage of macOS. [Where the factor of four comes from](#times): vImage does less, and whole numbers are faster than floats.
 - [x] **[Previews without a GPU](#previews-without-a-gpu).** Make the levels of a very large bitmap directly from the original pixels.
-- [ ] **A page of the Gallery for images that arrive and change:** a slot while its file arrives, an animation and a video in a slot. It comes last, because each picture of the docs goes into the history once.
+- [x] **[Images that arrive and change](../../doc/gallery.md#images-that-arrive-and-change)** in the Gallery. JPEG rows fill three slots over small previews. Three shapes share one animated GIF, and a video plays in its own slot. The page records the picture once.
+- [x] **[Scrolling through photos](#scrolling-through-photos).** A bitmap can take over a texture that leaves the cache in the same frame.
 - [x] Limits for the frames of an animation together, and [a check with damaged files](#damaged-files) for each decoder, on ARM64 and x64.
 
 **Tests** from [web-platform-tests](https://github.com/web-platform-tests/wpt) (`png`, `css-images`), PngSuite and the files of the reference decoders. The license of each set is read before a file comes into the repository.
@@ -240,6 +241,33 @@ For the first three images the draw reads levels 2 and 3. Skipping level 1 saves
 | Map | -0.001 % | 0.000 % |
 | Board | +0.029 % | +0.015 % |
 | Icons | +0.001 % | 0.000 % |
+
+## Scrolling through photos
+
+A frame that brings a photo into view often pushes another one out of the [image budget](../../doc/memory.md#what-is-kept). If their sizes, formats, alpha and levels match, the renderer can write the new pixels into the old texture. Only a whole, fixed bitmap on a page of its own can give or take a texture. No spare texture stays in the cache for a later frame.
+
+A recording counts as a reader when it binds the texture. A command buffer that the program submits late, or can submit again, keeps its pixels. In a test with two targets, the window drew only the changed area and the other target submitted its frames late. The window saw 19 changes of owner in 100 frames. Both targets gave the same pixels as a complete redraw.
+
+On an Apple M4 Pro with .NET 11 and PGO off, a list of 48 opaque RGBA8 photos showed three at a time, each 320 pixels wide. The cache held five. Each frame brought one photo back. After 144 warm-up frames, each run of 480 frames created 480 textures on `23d76268` and none with reuse.
+
+Times in microseconds per frame, from recording the picture to the end of the command buffer, then including submission and the wait for the GPU. Each column gives the median of four alternating runs for each build. The bytes are managed allocations on the thread that draws.
+
+| Photo | Levels | Texture | Record, median | Record, 95th percentile | With wait, median | With wait, 95th percentile | Bytes per frame |
+| :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: |
+| 400 × 200 | 1 | New | 109.3 | 150.7 | 317.5 | 375.6 | 1,104 |
+| 400 × 200 | 1 | Reused | 87.1 | 110.3 | 289.8 | 333.9 | 0 |
+| 960 × 640 | 10 | New | 251.9 | 293.3 | 445.5 | 728.3 | 2,976 |
+| 960 × 640 | 10 | Reused | 173.4 | 207.9 | 360.8 | 555.6 | 0 |
+
+Change in instructions against `23d76268` for the five scenes, with PGO off. The caret used 30,176 instructions instead of 30,175. Allocations were unchanged.
+
+| Scene | Vulkan, building the frame | CPU, drawing the frame |
+| :--- | ---: | ---: |
+| Dashboard | -0.001 % | +0.010 % |
+| Moving shapes | -0.001 % | 0.000 % |
+| Map | 0.000 % | +0.029 % |
+| Board | +0.006 % | +0.008 % |
+| Icons | -0.001 % | +0.017 % |
 
 ## Postponed
 
