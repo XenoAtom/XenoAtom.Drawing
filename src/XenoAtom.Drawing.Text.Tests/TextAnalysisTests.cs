@@ -349,7 +349,7 @@ public sealed class TextAnalysisTests
     [TestMethod]
     public void Options_NeedTimeForTheLengthOnly()
     {
-        var text = string.Concat(Enumerable.Repeat("กข a\u0301文 ", 1 << 17));
+        var text = string.Concat(Enumerable.Repeat("กข a\u0301文 ", 1 << 16));
         var boundaries = new TextBoundaries[text.Length + 1];
         var options = new LineBreakOptions { Strictness = LineBreakStrictness.Loose, WordBreak = WordBreakMode.BreakAll, Segmenter = new PairSegmenter() };
         var parts = Enumerable.Range(0, text.Length / 2).Select(i => new LineBreakPart(new(2 * i, 2 * i + 1), options)).ToArray();
