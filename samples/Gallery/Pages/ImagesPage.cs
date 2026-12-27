@@ -7,7 +7,7 @@ namespace Gallery.Pages;
 /// <summary>Bitmaps: as they are, transparent, turned, in parts, larger and smaller, in nine parts, and with pixels that the program writes.</summary>
 internal sealed class ImagesPage : Page
 {
-    private readonly WritableBitmap[] _day = LoadFrames("day.gif");
+    private readonly WritableBitmap[] _day = SampleImages.LoadFrames("day.gif");
     private readonly Bitmap _bubble = CreateBubble();
     private readonly WritableBitmap _plot = CreatePlot();
     private readonly Picture _captions = Captions.Create("Images", "`DrawImage` draws a bitmap in any place and size, whole or in parts",
@@ -70,20 +70,6 @@ internal sealed class ImagesPage : Page
         recorder.DrawImage(_bubble, RectF64.FromSize(506, 348, 62, 80), parts with { NineSlicePixelsPerUnit = 1 });
 
         recorder.DrawImage(_plot, RectF64.FromSize(610, 296, 146, 138));
-    }
-
-    /// <summary>Decodes all frames of an animation.</summary>
-    private static WritableBitmap[] LoadFrames(string name)
-    {
-        using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Images", name)), isComplete: true);
-        var frames = new WritableBitmap[decoder.FrameCount];
-        for (var i = 0; i < frames.Length; i++)
-        {
-            frames[i] = decoder.CreateTarget();
-            decoder.Decode(i, frames[i]);
-        }
-        return frames;
     }
 
     /// <summary>Draws a small image without a GPU.</summary>

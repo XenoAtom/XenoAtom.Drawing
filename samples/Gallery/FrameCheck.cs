@@ -94,7 +94,7 @@ internal static class FrameCheck
         var result = true;
         foreach (var (name, create) in pages)
         {
-            var page = create();
+            using var page = create();
             var rounds = new List<long>();
             var length = page.IsAnimated ? FramesOfAnimation : FramesOfPage;
             do
