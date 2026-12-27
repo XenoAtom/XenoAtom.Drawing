@@ -123,11 +123,17 @@ internal static class VisibleImageFinder
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var finiteTarget = RectF64.Intersect(target, new RectF64(-1e9, -1e9, 1e9, 1e9));
         var combined = plane.Transform * (Matrix4x4F64)transform;
+        var planeContent = content.GetContent(layer);
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
-            return plane.Options.IsBackHidden && isBackFacing
-                ? true
-                : TryFind(content.GetContent(layer), flat2D, visible, target, visitor, findsAll, depth, ref visitsLeft);
+            if (plane.Options.IsBackHidden && isBackFacing)
+            {
+                return true;
+            }
+            if (!isBackFacing || (planeContent.Effects & PictureEffects.HasPlanes) == 0)
+            {
+                return TryFind(planeContent, flat2D, visible, target, visitor, findsAll, depth, ref visitsLeft);
+            }
         }
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, combined, plane.Options, finiteTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out var vertCount, out var pagePlan))
@@ -167,7 +173,8 @@ internal static class VisibleImageFinder
                     ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                     ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
                     if (plane.Options.Scale is null && (planeLayer.Style.Effects & PictureEffects.HasBackdrop) != 0
-                        && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing))
+                        && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing)
+                        && (!isBackFacing || (planeLayer.Style.Effects & PictureEffects.HasPlanes) == 0))
                     {
                         if (plane.Options.IsBackHidden && isBackFacing)
                         {

@@ -306,23 +306,28 @@ internal sealed partial class FrameBuilder
         // A filter can turn mirrored pixels back at its end. In these, the front of a plane looks like its back.
         var isMirrored = _planeToTarget.Determinant < 0;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform),
+        // unless flipped with nested planes inside (where a page keeps the outer flip from reversing inner IsBackHidden).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2D, out var isFlatBackFacing))
         {
-            if (plane.Options.IsBackHidden && isFlatBackFacing != isMirrored)
+            var isTargetBackFacing = isFlatBackFacing != isMirrored;
+            if (plane.Options.IsBackHidden && isTargetBackFacing)
             {
                 return;
             }
             var flatContent = content.GetContent(layer);
-            if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
+            if (!isTargetBackFacing || (flatContent.Effects & PictureEffects.HasPlanes) == 0)
             {
-                Add(flatContent, flat2D, clip);
+                if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
+                {
+                    Add(flatContent, flat2D, clip);
+                }
+                else
+                {
+                    AddLayer(flatContent, layer.GetContentInPixels(flat2D), 1f, isSeamless: false, flat2D, clip);
+                }
+                return;
             }
-            else
-            {
-                AddLayer(flatContent, layer.GetContentInPixels(flat2D), 1f, isSeamless: false, flat2D, clip);
-            }
-            return;
         }
 
         if (PreparedPlanes is null)

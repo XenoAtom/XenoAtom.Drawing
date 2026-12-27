@@ -141,7 +141,8 @@ internal sealed class SpacePlans
                 ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                 ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
                 var combined = plane.Transform * (Matrix4x4F64)transform;
-                if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
+                if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing)
+                    && (!(isBackFacing ^ isPlaneMirrored) || (planeLayer.Style.Effects & PictureEffects.HasPlanes) == 0))
                 {
                     if (plane.Options.IsBackHidden && (isBackFacing ^ isPlaneMirrored))
                     {

@@ -206,19 +206,24 @@ public sealed partial class VulkanRenderer
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
 
-        // Non-perspective planes without Scale draw directly as isolated sharp layers (no page rasterized).
+        // Non-perspective planes without Scale draw directly as isolated sharp layers (no page rasterized),
+        // unless flipped with nested planes inside (a page keeps the outer flip from reversing inner IsBackHidden).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
-            if (!plane.Options.IsBackHidden || !isBackFacing)
+            if (plane.Options.IsBackHidden && isBackFacing)
             {
-                var flatContent = content.GetContent(layer);
+                return;
+            }
+            var flatContent = content.GetContent(layer);
+            if (!isBackFacing || (flatContent.Effects & PictureEffects.HasPlanes) == 0)
+            {
                 if ((flatContent.Effects & PictureEffects.HasPlanes) != 0)
                 {
                     var flatVisible = RectF64.Intersect(visible, layer.GetContentInPixels(flat2D).Inflate(1));
                     PreparePlanesInContent(context, flatContent, flat2D, flatVisible, fullTarget, reachAround, areaToDraw, depth + 1, isSharp, needsAllLevels, ref visitsLeft, ref pixelsLeft);
                 }
+                return;
             }
-            return;
         }
 
         var hasExisting = _preparedPlanes.Planes.TryFindExact(context.TargetId, content.Layers, command.Shape, transform, out var existingIndex, out var existing);

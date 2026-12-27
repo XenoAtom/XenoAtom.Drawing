@@ -111,12 +111,12 @@ public sealed partial class PictureRecorder
         {
             FlushSpaceRun(ref _openSpaces.UnsafeGetRefAt(-_openLayers[_openLayers.Count - 1].Plane - 1));
         }
-        else if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(planeTransform, out var flatMatrix, out _))
+        else if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(GetProjection(planeTransform, transform), out var flatMatrix, out var isBackFacing) && !isBackFacing)
         {
-            // Outside of a space, a non-perspective plane without an explicit Scale and without IsBackHidden stays a sharp layer
-            // with no intermediate page. When IsBackHidden is true, keep it as a Plane so facing is checked with the enclosing
-            // transform (including reflections in RenderOptions.Transform or outer layers), still drawing sharp with no page.
-            return flatMatrix.IsFinite ? Layer(default, transform.IsIdentity ? flatMatrix : flatMatrix * transform) : Layer(0);
+            // Outside of a space, a front-facing non-perspective plane without an explicit Scale and without IsBackHidden stays a
+            // sharp layer with no intermediate page. When IsBackHidden is true, or when the plane is flipped (negative determinant),
+            // keep it as a Plane so facing is checked with any enclosing transform and nested planes keep their own flattening boundary.
+            return flatMatrix.IsFinite ? Layer(default, flatMatrix) : Layer(0);
         }
 
         var data = GetDataCounts();

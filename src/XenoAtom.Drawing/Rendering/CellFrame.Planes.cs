@@ -61,33 +61,38 @@ internal sealed partial class CellFrame
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn).
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn),
+        // unless flipped with nested planes inside (where a page keeps the outer flip from reversing inner IsBackHidden).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
-            if (plane.Options.IsBackHidden && isBackFacing != _options.IsMirrored)
+            var isTargetBackFacing = isBackFacing != _options.IsMirrored;
+            if (plane.Options.IsBackHidden && isTargetBackFacing)
             {
                 return;
             }
             var flatContent = content.GetContent(layer);
-            var flatBounds = layer.GetContentInPixels(flat2D);
-            if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
+            if (!isTargetBackFacing || (flatContent.Effects & PictureEffects.HasPlanes) == 0)
             {
-                if (!RectF64.Intersect(flatBounds, Clips[clip].Rect).IsEmpty)
+                var flatBounds = layer.GetContentInPixels(flat2D);
+                if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
                 {
-                    Add(flatContent, flat2D, clip);
+                    if (!RectF64.Intersect(flatBounds, Clips[clip].Rect).IsEmpty)
+                    {
+                        Add(flatContent, flat2D, clip);
+                    }
                 }
-            }
-            else
-            {
-                AddLayer(flatContent, flatBounds, new CellLayer
+                else
                 {
-                    Opacity = 1f,
-                    BlendMode = BlendMode.SourceOver,
-                    InnerBounds = layer.Bounds,
-                    ClipReach = layer.ClipReach,
-                }, flat2D, clip);
+                    AddLayer(flatContent, flatBounds, new CellLayer
+                    {
+                        Opacity = 1f,
+                        BlendMode = BlendMode.SourceOver,
+                        InnerBounds = layer.Bounds,
+                        ClipReach = layer.ClipReach,
+                    }, flat2D, clip);
+                }
+                return;
             }
-            return;
         }
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
