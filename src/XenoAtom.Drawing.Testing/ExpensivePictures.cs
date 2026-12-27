@@ -90,7 +90,9 @@ public static class ExpensivePictures
         new("new gain maps", 512, 4, (count, size) => CreateNewGainMaps(count, size, 1024)),
         new("headrooms of a photo", 1000, 4, (count, size) => CreateHeadrooms(count, size, 1024)),
         new("windows of a photo", 1000, 4, CreateWindows),
+        new("parts of large images", 32, 1, CreatePartsOfLargeImages),
         new("picture images", 1000, 1, CreatePictureImages),
+        new("images of one picture", 100_000, 16, CreateImagesOfOnePicture),
 
         // Images with hardly any pixels
         new("tiny images", 1_000_000, 1000, (count, size) => Record(count, size, static (recorder, i, size) => recorder.DrawImage(CreateBitmap(new(2, 2), (uint)i), GetSmall(i, size, 4)))),
@@ -115,6 +117,8 @@ public static class ExpensivePictures
         new("small blurs", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Blur = 8 }), PixelsOfOne: 1),
         new("backdrops", 10_000, 4, CreateBackdrops, PixelsOfOne: 1),
         new("pile of backdrops", 100_000, 16, (count, size) => CreatePileOfBackdrops(count)),
+        new("backdrops beside a pile", 100_000, 16, CreateBackdropsBesidePile),
+        new("backdrops over glyphs", 100_000, 16, CreateBackdropsOverGlyphs),
         new("pile of backdrops in layers", 100_000, 16, (count, size) => CreatePileOfBackdropsInLayers(count)),
         new("backdrops over another picture", 100_000, 16, CreateBackdropsOverAnother),
         new("convolutions", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = CreateConvolution(32) }), PixelsOfOne: 1),
@@ -407,6 +411,24 @@ public static class ExpensivePictures
         });
     }
 
+    // Hardly any pixel of them is drawn, but with fewer pixels than it has.
+    private static Picture CreatePartsOfLargeImages(int count, Size32 size) => Record(count, size, static (recorder, i, size) =>
+    {
+        var image = Bitmap.Create(new(8200, 8200), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, (byte)i, static (pixels, value) => pixels.Fill(value));
+        recorder.DrawImage(image, GetSmall(i, size, 16), new ImageOptions { Source = new RectF64(0, 0, 32, 32) });
+    });
+
+    // Its limit leaves out what is in the picture. Something in it can still be an image whose pixels change.
+    private static Picture CreateImagesOfOnePicture(int count, Size32 size)
+    {
+        var (image, all) = (new PictureImage(Record(1, size, static (recorder, _, _) => recorder.FillRect(new(0, 0, 4, 4), s_glass)), new(0, 0, 4, 4), new(4, 4)), new RectF64(0, 0, 4, 4));
+        var inner = Record(10_000, size, (recorder, _, _) => recorder.DrawImage(image, all));
+        var recorder = new PictureRecorder();
+        recorder.Draw(inner, Matrix3x2F64.Identity, 1);
+        var picture = recorder.Finish();
+        return Record(count, size, (recorder, i, size) => recorder.DrawImage(new PictureImage(picture, all, new(1, 1)), GetSmall(i, size, 4)));
+    }
+
     private static Picture CreatePictureImages(int count, Size32 size) => Record(count, size, static (recorder, i, size) =>
     {
         var inner = new PictureRecorder();
@@ -503,6 +525,42 @@ public static class ExpensivePictures
         recorder.FillRect(GetAll(size), s_glass);
         recorder.DrawBackdrop(new RoundedRectF64(GetAll(size).Inflate(-20), 20), new Backdrop { Blur = 3 });
     });
+
+    // Nothing is below the backdrops, but much is in the same rows of pixels.
+    private static Picture CreateBackdropsBesidePile(int count, Size32 size)
+    {
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 100_000; i++)
+        {
+            recorder.FillRect(new(size.Width - 20, 4, size.Width - 12, 12), s_glass);
+        }
+        AddSmallBackdrops(recorder, count);
+        return recorder.Finish();
+    }
+
+    // All glyphs are at one place.
+    private static Picture CreateBackdropsOverGlyphs(int count, Size32 size)
+    {
+        var (glyphs, places) = (new uint[1000], new PointF64[1000]);
+        Array.Fill(glyphs, 1u);
+        Array.Fill(places, new PointF64(2, 14));
+        var run = new GlyphRun(new InventedFont().Add(1, CreateStar(new(300, 300), 300, 1)), 16, glyphs, places);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 100; i++)
+        {
+            recorder.DrawGlyphs(run, s_glass);
+        }
+        AddSmallBackdrops(recorder, count);
+        return recorder.Finish();
+    }
+
+    private static void AddSmallBackdrops(PictureRecorder recorder, int count)
+    {
+        for (var i = 0; i < count; i++)
+        {
+            recorder.DrawBackdrop(new RectF64(4, 4, 12, 12), new Backdrop { Blur = 1 });
+        }
+    }
 
     // Each backdrop only sees its own layer.
     private static Picture CreatePileOfBackdropsInLayers(int count) => Record(count, s_pile, static (recorder, i, size) =>

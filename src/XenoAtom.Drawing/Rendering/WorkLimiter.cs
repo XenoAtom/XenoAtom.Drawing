@@ -46,6 +46,9 @@ internal sealed partial class WorkLimiter
     // A little more than a renderer moves a glyph or an edge, so that it never sees what counts as hidden here.
     private const double Room = 4;
 
+    // Without a GPU, a target ends with a whole cell of 16 pixels. A renderer looks into the pictures and layers that are there, although nobody sees them.
+    private const double RestOfCell = 15;
+
     private readonly List<Picture> _pictures = [];
     private readonly List<PictureLayers> _layers = [];
     private int _pictureCount;
@@ -137,6 +140,7 @@ internal sealed partial class WorkLimiter
         (_slots, _effects, _isLimited, _isEstimate, _left, _small, _visitsLeft) = (slots, PictureEffects.None, false, false, double.PositiveInfinity, double.PositiveInfinity, MaxVisits);
         (_payer, _payerCount) = (0, 0);
         (_part, _hasBackdrops) = (new((double)size.Width / PartsPerSide, (double)size.Height / PartsPerSide), false);
+        _look = WorkPrices.ItemInRow * (_part.Height / CellSize + 2); // A part can begin and end in the middle of a row of cells
         var all = new RectF64(0, 0, size.Width, size.Height);
         return matrix.IsFinite ? WalkAlone(content, -1, new(matrix, all, all), Modes.Cuts, ref overlay) : Rest.GetAll(content, 0);
     }
@@ -228,6 +232,11 @@ internal sealed partial class WorkLimiter
         return rest;
     }
 
+    // Whether a renderer can look into something at a place
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsNear(RectF64 bounds, RectF64 visible)
+        => !RectF64.Intersect(new(bounds.Left - RestOfCell, bounds.Top - RestOfCell, bounds.Right, bounds.Bottom), visible).IsEmpty;
+
     // Whether there can be a limit in something whose price nobody asks for.
     private static bool HasLimit(in PictureContent content, in PictureCommand command)
     {
@@ -262,7 +271,7 @@ internal sealed partial class WorkLimiter
         var visible = content.GetVisible(command, space.Matrix, space.Visible);
         var bounds = content.GetBoundsInPixels(command, space.Matrix).Inflate(Room);
         var seen = RectF64.Intersect(bounds, visible);
-        if (seen.IsEmpty)
+        if (seen.IsEmpty && !(command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Space && IsNear(bounds, visible)))
         {
             return TryPay(WorkPrices.HiddenCommand) ? Step.Keep : Step.Stop;
         }
@@ -286,7 +295,7 @@ internal sealed partial class WorkLimiter
                 return Step.Stop;
             }
             var shapes = command.Clip == 0 ? 0 : _clipShapes[firstShape + command.Clip - 1];
-            if (!TryPayCommand(content, command, inner.Matrix, shapes, space, seen, visible.Contains(bounds)) || (command.HasSource && !TryPayImage(content, command)))
+            if (!TryPayCommand(content, command, inner.Matrix, shapes, space, seen, visible.Contains(bounds)) || (command.HasSource && !TryPayImage(content, command, inner.Matrix)))
             {
                 return Step.Stop;
             }

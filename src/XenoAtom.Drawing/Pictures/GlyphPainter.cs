@@ -184,10 +184,10 @@ internal sealed class GlyphPainter : IGlyphPainter
             if (bitmap.Format == GlyphBitmapFormat.File)
             {
                 size = BitmapCodecs.Find(bitmap.Data) is { } codec && codec.TryReadInfo(bitmap.Data, out var info) ? info.StoredSize : default;
-            }
-            if (size.Width > s_options.MaxWidth || size.Height > s_options.MaxHeight)
-            {
-                return; // Nobody decodes it
+                if (size.Width > s_options.MaxWidth || size.Height > s_options.MaxHeight)
+                {
+                    return; // Nobody decodes it
+                }
             }
             PixelsOfBitmaps += WorkPrices.GetPixelCount(size);
             image = s_empty;

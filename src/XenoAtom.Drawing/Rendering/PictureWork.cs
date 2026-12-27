@@ -20,6 +20,7 @@ internal sealed class PictureWork
 
     private readonly Work[] _layers;
     private readonly (WorkBlocks? Blocks, bool IsWalked)[] _blocks;
+    private double _look = -1;
 
     private PictureWork(Work total, Work[] layers)
     {
@@ -96,6 +97,55 @@ internal sealed class PictureWork
             layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images); // The ones in it come before it
         }
         return picture.Work = new(GetWork(content, layers, ref images), layers);
+    }
+
+    /// <summary>Gets what it costs to look for all images in a picture that is drawn as an image, and in the pictures of these images: see <see cref="WorkPrices.LiveCommand"/>.</summary>
+    /// <param name="picture">A picture that is not cut.</param>
+    public static double GetLook(Picture picture)
+    {
+        if (!picture.HasLiveImages)
+        {
+            return 0;
+        }
+        var work = Get(picture);
+        if (work._look >= 0)
+        {
+            return work._look;
+        }
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return work._look = double.PositiveInfinity;
+        }
+
+        // The same picture or image can be there several times. Then it counts each time, although a renderer looks at it once.
+        var content = picture.Content;
+        var sum = GetSum(content);
+        for (var i = 0; i < content.Layers?.Layers.Count; i++)
+        {
+            sum += GetSum(content.GetContent(content.GetLayer(i)));
+        }
+        return work._look = sum;
+
+        static double GetSum(in PictureContent content)
+        {
+            var sum = content.Commands.Length * WorkPrices.LiveCommand;
+            foreach (ref readonly var command in content.Commands)
+            {
+                foreach (var inner in content.GetGraphWithPictures(command) is { } graph ? graph.Pictures : [])
+                {
+                    sum += GetLook(inner);
+                }
+                if (command.Kind == PictureCommandKind.Picture)
+                {
+                    sum += GetLook(content.GetPicture(command));
+                }
+                else if (LiveImageFinder.GetImage(content, command) is PictureImage image)
+                {
+                    sum += GetLook(image.Picture);
+                }
+            }
+            return sum;
+        }
     }
 
     private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<(long Image, double Headroom)> images)
@@ -212,7 +262,7 @@ internal sealed class PictureWork
     private static double GetImage(ImageSource image) => image switch
     {
         { IsSlot: true } => double.PositiveInfinity, // Only a frame knows what it shows
-        PictureImage picture => WorkPrices.GetImage(picture) + Get(picture.Picture).Total.Transform(picture.GetMatrix(picture.PixelSize)).Total,
+        PictureImage picture => WorkPrices.GetImage(picture) + GetLook(picture.Picture) + Get(picture.Picture).Total.Transform(picture.GetMatrix(picture.PixelSize)).Total,
         _ => (long)image.Size.Width * image.Size.Height > WorkPrices.MaxPixelsOfWholeImage ? double.PositiveInfinity : WorkPrices.GetImage(image), // Each draw pays for its part
     };
 }

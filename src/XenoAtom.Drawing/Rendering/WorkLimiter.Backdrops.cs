@@ -12,6 +12,8 @@ namespace XenoAtom.Drawing;
 partial class WorkLimiter
 {
     private const int PartsPerSide = 16;
+    private const int PartsPerRow = PartsPerSide + 1;
+    private const int CellSize = 16;
     private const int MaxPartsOfSmall = 4;
 
     // Below a backdrop, a renderer paints each pixel. Otherwise, it finds one color for a cell that nothing divides.
@@ -22,9 +24,10 @@ partial class WorkLimiter
 
     // The target in 16 x 16 parts, and what it costs to paint again what the pictures with a limit have in each of them until now. What a program draws itself does not
     // count. What is outside of the target belongs to the parts at its edges. The pages of planes have other pixels, but nothing gets cheaper if they count in these
-    // parts too.
-    private readonly double[] _painted = new double[PartsPerSide * PartsPerSide];
+    // parts too. The last number of each row of parts is what it costs to look at all that is in the row.
+    private readonly double[] _painted = new double[PartsPerRow * PartsPerSide];
     private SizeF64 _part;
+    private double _look;
 
     // Whether there is a backdrop that has to pay. Without one, nobody counts what is in the parts.
     private bool _hasBackdrops;
@@ -70,10 +73,11 @@ partial class WorkLimiter
         }
         for (var y = parts.Top; y < parts.Bottom; y++)
         {
-            foreach (ref var part in _painted.AsSpan(y * PartsPerSide + parts.Left, parts.Width))
+            foreach (ref var part in _painted.AsSpan(y * PartsPerRow + parts.Left, parts.Width))
             {
                 part += PaintedAgain * price;
             }
+            _painted[y * PartsPerRow + PartsPerSide] += price / WorkPrices.Command * _look; // It has no more things than this
         }
         return true;
     }
@@ -89,13 +93,49 @@ partial class WorkLimiter
             for (var x = parts.Left; x < parts.Right; x++)
             {
                 var width = GetLength(seen.Left, seen.Right, x, _part.Width);
-                _painted[y * PartsPerSide + x] += WorkPrices.HiddenCommand + PaintedAgain * Math.Min(WorkPrices.GetArea(width, height, pixel).Total, price);
+                _painted[y * PartsPerRow + x] += WorkPrices.HiddenCommand + PaintedAgain * Math.Min(WorkPrices.GetArea(width, height, pixel).Total, price);
             }
+            _painted[y * PartsPerRow + PartsPerSide] += _look;
         }
 
         // The first part and the last one have no end
         static double GetLength(double start, double end, int index, double length)
             => (index == PartsPerSide - 1 ? end : Math.Min(end, (index + 1) * length)) - (index == 0 ? start : Math.Max(start, index * length));
+    }
+
+    // The same for glyphs, which can all be at the same place. Each one is painted again where it is.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void PaintGlyphs(GlyphRun run, in Matrix3x2F64 matrix, RectF64 seen, bool isComplete, double price)
+    {
+        var reach = run.ReachOfGlyphs * run.Size * Work.GetScale(matrix) + Room;
+        var window = seen.Inflate(reach);
+        var count = run.Count;
+        if (!isComplete)
+        {
+            count = 0;
+            foreach (var position in run.Positions)
+            {
+                count += window.Contains(matrix.Transform(position)) ? 1 : 0;
+            }
+        }
+        var one = PaintedAgain * price / Math.Max(count, 1);
+        foreach (var position in run.Positions)
+        {
+            var place = matrix.Transform(position);
+            if (!isComplete && !window.Contains(place))
+            {
+                continue;
+            }
+            var parts = GetParts(new RectF64(place, place).Inflate(reach));
+            for (var y = parts.Top; y < parts.Bottom; y++)
+            {
+                foreach (ref var part in _painted.AsSpan(y * PartsPerRow + parts.Left, parts.Width))
+                {
+                    part += one;
+                }
+                _painted[y * PartsPerRow + PartsPerSide] += _look;
+            }
+        }
     }
 
     // What a backdrop paints again.
@@ -109,10 +149,11 @@ partial class WorkLimiter
         var sum = 0.0;
         for (var y = parts.Top; y < parts.Bottom; y++)
         {
-            foreach (var part in _painted.AsSpan(y * PartsPerSide + parts.Left, parts.Width))
+            foreach (var part in _painted.AsSpan(y * PartsPerRow + parts.Left, parts.Width))
             {
                 sum += part;
             }
+            sum += _painted[y * PartsPerRow + PartsPerSide];
         }
         return TryPay(sum);
     }

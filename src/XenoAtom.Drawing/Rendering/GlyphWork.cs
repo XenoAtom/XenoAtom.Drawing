@@ -32,8 +32,8 @@ internal static class GlyphWork
     // Most runs have only simple glyphs.
     private static readonly object s_simple = new();
 
-    // A run with a glyph that nobody has read. It does not keep this.
-    private static readonly object s_unknown = Work.Endless;
+    // A run with a glyph that nobody could read for free
+    private static readonly object s_unread = new();
 
     /// <summary>Gets what a run costs more than a run of simple glyphs with the same size. The run keeps it.</summary>
     /// <param name="run">The run.</param>
@@ -42,28 +42,46 @@ internal static class GlyphWork
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryGet(GlyphRun run, out Work work)
     {
-        var known = run.WorkOfGlyphs ?? Find(run, Matrix3x2F64.Identity, double.PositiveInfinity, isPaid: false) ?? s_unknown;
-        work = known is Work value ? value : default;
+        var known = run.WorkOfGlyphs ?? Find(run, Matrix3x2F64.Identity, double.PositiveInfinity, isPaid: false);
+        work = known is Work value ? value : Work.Endless;
         return known != s_simple;
     }
 
-    /// <summary>Reads the glyphs of a run, one after the other, as long as somebody can pay for them. Then <see cref="TryGet"/> knows their price.</summary>
+    /// <summary>The same after <see cref="TryRead"/>, also for glyphs that somebody has paid for.</summary>
+    /// <param name="run">The run.</param>
+    /// <param name="work">Gets the price in the space of the run.</param>
+    /// <returns><c>false</c> if all its glyphs are simple.</returns>
+    public static bool TryGetRead(GlyphRun run, out Work work)
+    {
+        if (run.WorkOfGlyphs is PaidWork paid)
+        {
+            work = paid.Work;
+            return true;
+        }
+        return TryGet(run, out work);
+    }
+
+    /// <summary>
+    /// Reads the glyphs of a run, one after the other, as long as somebody can pay for them. Then <see cref="TryGetRead"/> knows their price. <see cref="TryGet"/> still does
+    /// not, so that a picture has the same price each time it is recorded.
+    /// </summary>
     /// <param name="run">The run.</param>
     /// <param name="matrix">Moves the run to pixels.</param>
     /// <param name="left">How much work is left.</param>
     /// <returns><c>false</c> if they cost more.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool TryRead(GlyphRun run, in Matrix3x2F64 matrix, double left) => run.WorkOfGlyphs is not null || Find(run, matrix, left, isPaid: true) is not null;
+    public static bool TryRead(GlyphRun run, in Matrix3x2F64 matrix, double left)
+        => (run.WorkOfGlyphs ?? Find(run, Matrix3x2F64.Identity, double.PositiveInfinity, isPaid: false)) != s_unread || Find(run, matrix, left, isPaid: true) != s_unread;
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static object? Find(GlyphRun run, in Matrix3x2F64 matrix, double left, bool isPaid)
+    private static object Find(GlyphRun run, in Matrix3x2F64 matrix, double left, bool isPaid)
     {
         var (source, sum) = (s_sources.GetOrCreateValue(run.Source), default(Work));
         foreach (var glyph in run.Glyphs)
         {
             if (!source.TryGet(run.Source, glyph, isPaid, out var work))
             {
-                return null;
+                return run.WorkOfGlyphs = s_unread;
             }
             if (work == default)
             {
@@ -74,13 +92,18 @@ internal static class GlyphWork
             // The frame decides with the price of the whole command, which can have other roundings. What costs twice as much as there is never fits.
             if (isPaid && !(GetWork(sum, run.Size).Transform(matrix).Total <= 2 * left))
             {
-                return null;
+                return s_unread;
             }
         }
-        return run.WorkOfGlyphs = sum == default ? s_simple : GetWork(sum, run.Size);
+        return run.WorkOfGlyphs = isPaid ? new PaidWork(GetWork(sum, run.Size)) : sum == default ? s_simple : GetWork(sum, run.Size);
     }
 
     private static Work GetWork(in Work sum, double size) => new(sum.Things, sum.Lengths * size, sum.Areas * size * size);
+
+    private sealed class PaidWork(Work work)
+    {
+        public Work Work { get; } = work;
+    }
 
     /// <summary>What is known of the glyphs of a source.</summary>
     [SuppressMessage("Performance", "CA1812", Justification = "The table creates it.")]
@@ -90,19 +113,21 @@ internal static class GlyphWork
         private const int MaxCount = 1 << 16;
 
         private readonly Lock _lock = new();
-        private UnsafeDictionary<uint, Work> _glyphs = new();
+        private UnsafeDictionary<uint, (Work Work, bool IsPaid)> _glyphs = new();
         private double _freeWork = MaxFreeWork;
 
         public bool TryGet(GlyphSource source, uint glyph, bool isPaid, out Work work)
         {
             lock (_lock)
             {
-                if (_glyphs.TryGetValue(glyph, out work))
+                if (_glyphs.TryGetValue(glyph, out var known))
                 {
-                    return true;
+                    work = known.Work;
+                    return isPaid || !known.IsPaid; // It is not free later, or the price of a picture would change
                 }
                 if (!isPaid && !(_freeWork > 0))
                 {
+                    work = default;
                     return false;
                 }
             }
@@ -115,7 +140,7 @@ internal static class GlyphWork
                 {
                     _glyphs.Clear();
                 }
-                _glyphs[glyph] = work;
+                _glyphs[glyph] = (work, isPaid);
                 _freeWork -= isPaid ? 0 : work.Things;
             }
             return true;
