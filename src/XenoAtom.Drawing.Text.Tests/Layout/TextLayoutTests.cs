@@ -1392,6 +1392,27 @@ public sealed class TextLayoutTests
         return new TextStyle(new Font(FontFace.Load(FontBuilder.WithTable(data, "GDEF", carets)), 1000));
     }
 
+    [TestMethod]
+    public void LinesAndRuns_HaveValueEquality()
+    {
+        var layout = Build("hello\nworld", s_latin);
+        var line0 = layout.Lines[0];
+        var line1 = layout.Lines[1];
+        Assert.IsTrue(line0 == layout.Lines[0]);
+        Assert.IsFalse(line0 != layout.Lines[0]);
+        Assert.AreEqual(line0.GetHashCode(), layout.Lines[0].GetHashCode());
+        Assert.IsTrue(line0 != line1);
+        Assert.IsTrue(line0 != default);
+
+        var run0 = layout.Runs[0];
+        var run1 = layout.Runs[1];
+        Assert.IsTrue(run0 == layout.Runs[0]);
+        Assert.IsFalse(run0 != layout.Runs[0]);
+        Assert.AreEqual(run0.GetHashCode(), layout.Runs[0].GetHashCode());
+        Assert.IsTrue(run0 != run1);
+        Assert.IsTrue(run0 != default);
+    }
+
     private static void AssertTexts(string[] expected, string[] actual) =>
         Assert.AreEqual(LayoutFormatter.Escape(string.Join('|', expected)), LayoutFormatter.Escape(string.Join('|', actual)));
 

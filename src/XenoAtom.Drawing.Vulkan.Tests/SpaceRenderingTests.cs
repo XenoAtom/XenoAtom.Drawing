@@ -1082,11 +1082,11 @@ public sealed class SpaceRenderingTests
             var encodedColors = new Vector4D[colors.Length];
             for (var i = 0; i < colors.Length; i++)
             {
-                var (sr, sg, sb) = colors[i].ToSrgbF32();
+                var (sr, sg, sb) = colors[i].ToEncodedSrgb();
                 var a = (double)colors[i].A;
                 encodedColors[i] = new Vector4D(sr * a, sg * a, sb * a, a);
             }
-            var (br, bgc, bb) = background.ToSrgbF32();
+            var (br, bgc, bb) = background.ToEncodedSrgb();
             var encodedBg = new Vector4D(br, bgc, bb, 1.0);
 
             var hits = new List<ReferencePlaneHit>(planes.Length);
@@ -1117,7 +1117,7 @@ public sealed class SpaceRenderingTests
                         }
                     }
                     var enc = sum * invSamples;
-                    var lin = Color.FromSrgbF32((float)enc.X, (float)enc.Y, (float)enc.Z, (float)enc.W).ToLinear();
+                    var lin = Color.FromEncodedSrgb(enc.X, enc.Y, enc.Z, enc.W).ToLinear();
                     refPixels[y, x] = new Vector4D(lin.X, lin.Y, lin.Z, lin.W);
                 }
             }

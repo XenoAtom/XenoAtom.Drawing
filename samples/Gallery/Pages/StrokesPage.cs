@@ -114,7 +114,7 @@ internal sealed class StrokesPage : Page
         {
             var radius = 5 + i * 5.0;
             x += i % 2 == 0 ? -2 * radius : 2 * radius;
-            path.ArcTo(new SizeF64(radius, radius), 0, isLargeArc: false, SweepDirection.Clockwise, new(x, 0));
+            path.ArcTo(new SizeF64(radius, radius), 0, ArcSize.Small, SweepDirection.Clockwise, new(x, 0));
         }
         return path.Build();
     }

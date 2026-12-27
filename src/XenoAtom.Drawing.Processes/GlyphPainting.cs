@@ -192,7 +192,7 @@ internal sealed class GlyphCommand(GlyphOp op)
                 painter.FillSweep(First, Start, End, new GlyphColorLine(Stops, Spread));
                 break;
             case GlyphOp.Bitmap:
-                painter.DrawBitmap(Size == default ? GlyphBitmap.FromFile(Data, Bounds) : GlyphBitmap.FromPixels(Data, Size, Bounds));
+                painter.DrawBitmap(Size == default ? GlyphBitmap.FromFile(Data, Bounds) : GlyphBitmap.FromBgra8PremultipliedEncoded(Data, Size, Bounds));
                 break;
         }
     }
@@ -273,7 +273,7 @@ public sealed partial class PictureLoader
                     break;
                 case GlyphOp.Bitmap:
                     command.Bounds = input.Rect();
-                    var format = (GlyphBitmapFormat)input.Tag((int)GlyphBitmapFormat.Bgra8PremultipliedSrgb);
+                    var format = (GlyphBitmapFormat)input.Tag((int)GlyphBitmapFormat.Bgra8PremultipliedEncoded);
                     if (format != GlyphBitmapFormat.File)
                     {
                         command.Size = input.Dimensions();

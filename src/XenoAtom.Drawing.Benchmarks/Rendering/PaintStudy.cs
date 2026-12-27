@@ -157,7 +157,7 @@ internal static class PaintStudy
                             var expected = GradientReference.GetColor(gradient, toGradient.Transform(point + new SizeF64((k % 3 - 1) * 0.002, (k / 3 - 1) * 0.002)));
                             if (interpolation == ColorSpace.EncodedSrgb && expected.W > 0)
                             {
-                                var (red, green, blue) = Color.FromPremultiplied(expected).ToSrgbF32();
+                                var (red, green, blue) = Color.FromPremultiplied(expected).ToEncodedSrgb();
                                 expected = new Vector4(red, green, blue, 1) * expected.W;
                             }
                             var difference = Vector4.Abs(color - expected);
@@ -180,7 +180,7 @@ internal static class PaintStudy
         for (var i = 0; i < stops.Length; i++)
         {
             offset = i == 0 ? 0 : i == stops.Length - 1 ? 1 : random.Next(offset, 1);
-            stops[i] = new(offset, Color.FromSrgbF32((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1)));
+            stops[i] = new(offset, Color.FromEncodedSrgb(random.Next(0, 1), random.Next(0, 1), random.Next(0, 1)));
         }
         PointF64 from = new(random.Next(0, 160), random.Next(0, 120)), to = new(random.Next(0, 160), random.Next(0, 120));
         var transform = Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateScale(random.Next(0.5, 2), random.Next(0.5, 2)) * Matrix3x2F64.CreateTranslation(random.Next(0, 60), random.Next(0, 60));

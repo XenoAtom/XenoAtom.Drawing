@@ -15,7 +15,7 @@ public sealed class ColorProfileTests
     [TestMethod]
     public void Cicp_SameAsTheColorsOfThePrimitives()
     {
-        AssertSame(ColorProfile.FromCicp(1, 13), (red, green, blue) => Color.FromSrgbF32((float)red, (float)green, (float)blue), 2e-6);
+        AssertSame(ColorProfile.FromCicp(1, 13), (red, green, blue) => Color.FromEncodedSrgb(red, green, blue), 2e-6);
         AssertSame(ColorProfile.DisplayP3, Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(12, 13), Color.FromDisplayP3, 2e-6);
         AssertSame(ColorProfile.FromCicp(9, 14), Color.FromRec2020, 2e-6);

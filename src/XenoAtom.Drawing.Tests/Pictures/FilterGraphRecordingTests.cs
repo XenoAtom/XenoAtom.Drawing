@@ -78,7 +78,7 @@ public sealed class FilterGraphRecordingTests
 
         Assert.AreEqual("map", Assert.ThrowsExactly<ArgumentNullException>(() => new DisplacementFilter(null!, 1)).ParamName);
         Assert.AreEqual("kernel", Assert.ThrowsExactly<ArgumentException>(() => new ConvolutionFilter(3, 2, 1, 2, 3)).ParamName);
-        foreach (var (columns, rows, name) in ((int, int, string)[])[(0, 1, "columns"), (ConvolutionFilter.MaxLength + 1, 1, "columns"), (1, -1, "rows"), (1, ConvolutionFilter.MaxLength + 1, "rows")])
+        foreach (var (columns, rows, name) in ((int, int, string)[])[(0, 1, "columns"), (ConvolutionFilter.MaxSide + 1, 1, "columns"), (1, -1, "rows"), (1, ConvolutionFilter.MaxSide + 1, "rows")])
         {
             Assert.AreEqual(name, Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ConvolutionFilter(columns, rows)).ParamName);
         }

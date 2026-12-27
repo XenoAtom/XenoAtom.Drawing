@@ -5,7 +5,7 @@
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>A line of a <see cref="TextLayout"/>.</summary>
-public readonly struct TextLine
+public readonly record struct TextLine
 {
     /// <summary>Gets the text of the line, with the spaces and the line break at its end. The lines of a layout have the whole text, also what is not shown.</summary>
     public TextRange Range { get; internal init; }

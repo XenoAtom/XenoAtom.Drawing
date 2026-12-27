@@ -214,12 +214,12 @@ public sealed class WebFilterTests
                     recorder.FillRect(Rect(200, 0, 100, 200), Colors.Black);
                 }),
             new("svg-shorthand-hue-rotate-001",
-                recorder => Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)), recorder => recorder.FillRect(box, Color.FromSrgbF32(0.7179f, 0.2882f, 0))),
+                recorder => Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)), recorder => recorder.FillRect(box, Color.FromEncodedSrgb(0.7179, 0.2882, 0))),
                 recorder => recorder.FillRect(box, Colors.Green)),
             new("svg-multiple-filter-functions",
                 recorder =>
                 {
-                    var brown = Color.FromSrgbF32(0.7179f, 0.2882f, 0);
+                    var brown = Color.FromEncodedSrgb(0.7179, 0.2882, 0);
                     var left = new FloodFilter(brown) { Region = Rect(0, 0, 50, 100) };
                     var both = new MergeFilter(left, new FloodFilter(brown) { Region = Rect(50, 0, 50, 100) });
                     Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)) { Input = both }, recorder => recorder.FillRect(box, Colors.Red));
@@ -1018,14 +1018,14 @@ public sealed class WebFilterTests
 
     private static void DrawSquares(PictureRecorder recorder, float page, Vector3 square)
     {
-        recorder.FillRect(Rect(50, 50, 200, 200), Color.FromSrgbF32(page, page, page));
-        recorder.FillRect(Rect(100, 100, 100, 100), Color.FromSrgbF32(square.X, square.Y, square.Z));
+        recorder.FillRect(Rect(50, 50, 200, 200), Color.FromEncodedSrgb(page, page, page));
+        recorder.FillRect(Rect(100, 100, 100, 100), Color.FromEncodedSrgb(square.X, square.Y, square.Z));
         recorder.FillRect(Rect(125, 125, 50, 50), Colors.Green);
     }
 
     private static GeometryPath CreateHeart()
         => new PathBuilder().MoveTo(new(0.5, 1)).CubicTo(new(0.5, 1), new(0, 0.7), new(0, 0.3))
-            .ArcTo(new(0.25, 0.25), 1, isLargeArc: true, SweepDirection.Clockwise, new(0.5, 0.3)).ArcTo(new(0.25, 0.25), 1, isLargeArc: true, SweepDirection.Clockwise, new(1, 0.3))
+            .ArcTo(new(0.25, 0.25), 1, ArcSize.Large, SweepDirection.Clockwise, new(0.5, 0.3)).ArcTo(new(0.25, 0.25), 1, ArcSize.Large, SweepDirection.Clockwise, new(1, 0.3))
             .CubicTo(new(1, 0.7), new(0.5, 1), new(0.5, 1)).Close().Build();
 
     private static Matrix3x2F64 CreateSquareMatrix() => Matrix3x2F64.CreateScale(200, 200) * Matrix3x2F64.CreateTranslation(50, 100);

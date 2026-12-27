@@ -208,7 +208,7 @@ public sealed class GlyphPainterTests
         {
             (pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 3]) = ((byte)i, 255, (byte)(i >> 8));
         }
-        var source = new PaintedSource(target => target.DrawBitmap(GlyphBitmap.FromPixels(pixels, new(256, 256), new(0, -1, 1, 0))));
+        var source = new PaintedSource(target => target.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded(pixels, new(256, 256), new(0, -1, 1, 0))));
         Assert.IsTrue(new GlyphPainter().TryRecord(source, 0, Colors.Black, out var picture));
         var image = (Bitmap)picture.Content.GetImage(picture.Content.Commands[0]);
         Assert.AreEqual((BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded), (image.Format, image.Alpha));
@@ -280,7 +280,7 @@ public sealed class GlyphPainterTests
 
         public override bool TryPaint(uint glyph, IGlyphPainter painter)
         {
-            painter.DrawBitmap(isFile ? GlyphBitmap.FromFile(data, GetBounds(glyph)) : GlyphBitmap.FromPixels(data, new(2, 1), GetBounds(glyph)));
+            painter.DrawBitmap(isFile ? GlyphBitmap.FromFile(data, GetBounds(glyph)) : GlyphBitmap.FromBgra8PremultipliedEncoded(data, new(2, 1), GetBounds(glyph)));
             return true;
         }
     }

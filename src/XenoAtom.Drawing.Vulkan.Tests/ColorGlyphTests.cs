@@ -560,7 +560,7 @@ public sealed class ColorGlyphTests
 
         public override bool TryPaint(uint glyph, IGlyphPainter painter)
         {
-            painter.DrawBitmap(isFile ? GlyphBitmap.FromFile(data, GetBounds(glyph)) : GlyphBitmap.FromPixels(data, new(1, 1), GetBounds(glyph)));
+            painter.DrawBitmap(isFile ? GlyphBitmap.FromFile(data, GetBounds(glyph)) : GlyphBitmap.FromBgra8PremultipliedEncoded(data, new(1, 1), GetBounds(glyph)));
             return true;
         }
 

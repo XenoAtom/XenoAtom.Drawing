@@ -175,7 +175,7 @@ public sealed class ShapeRenderingTests
     public void ShapesWithoutAFormula_AreDrawnAsPaths(PainterKind kind)
     {
         // The lines of a curve can be this far away from it.
-        const double error = PathFlattener.DefaultTolerance;
+        var error = PathFlattener.DefaultTolerance;
         var white = Color.FromLinear(1, 1, 1);
         Check(error, white, kind, random => (CreateEllipse(random, 40, 20), new Stroke(4), Matrix3x2F64.Identity));
         Check(0.02, white, kind, random => (CreateRect(random, 10, 30), new Stroke(6) { Join = LineJoin.Bevel }, Matrix3x2F64.Identity));

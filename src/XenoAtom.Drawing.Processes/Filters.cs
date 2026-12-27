@@ -388,7 +388,7 @@ public sealed partial class PictureLoader
             {
                 Region = area, Space = space,
             },
-            Step.Convolution => new ConvolutionFilter(input.Int(), input.Int(), ReadNumbers(ref input, ConvolutionFilter.MaxLength * ConvolutionFilter.MaxLength))
+            Step.Convolution => new ConvolutionFilter(input.Int(), input.Int(), ReadNumbers(ref input, ConvolutionFilter.MaxSide * ConvolutionFilter.MaxSide))
             {
                 Region = area, Space = space,
                 Input = Read<LayerFilter>(ref input),

@@ -28,11 +28,13 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 public static class PathFlattener
 {
+    internal const double DefaultToleranceValue = 0.1;
+
     /// <summary>
-    /// The tolerance for a path that is drawn at the scale of its matrix, in pixels. Curves are then a tenth of a pixel away from their lines
+    /// Gets the tolerance for a path that is drawn at the scale of its matrix, in pixels. Curves are then a tenth of a pixel away from their lines
     /// at most, which nobody sees.
     /// </summary>
-    public const double DefaultTolerance = 0.1;
+    public static double DefaultTolerance => DefaultToleranceValue;
 
     // The docs of this class say the number.
     internal const int MaxLinesPerCurve = 1 << 16;

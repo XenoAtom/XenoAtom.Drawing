@@ -316,7 +316,7 @@ public sealed class PictureImageTests
                 var (seed, area, size) = (random.Next(), new RectF64(0, 0, 100 + random.Next(100), 150), new Size32(random.Next(20, 100), random.Next(20, 100)));
                 Picture CreateLevel(List<ImageSource> sources) => Record(recorder =>
                 {
-                    recorder.FillEllipse(new(seed % 50, 10, 120, 100), Color.FromSrgbF32(seed % 7 / 7f, 0.5f, 0.3f, 0.7f));
+                    recorder.FillEllipse(new(seed % 50, 10, 120, 100), Color.FromEncodedSrgb(seed % 7 / 7.0, 0.5, 0.3, 0.7));
                     if (sources.Count > 0)
                     {
                         DrawImages(recorder, new(seed), [.. sources], 3);
@@ -599,7 +599,7 @@ public sealed class PictureImageTests
         for (var i = 0; i < 6; i++)
         {
             var rect = RectF64.FromSize(random.NextDouble() * 70, random.NextDouble() * 70, 5 + random.NextDouble() * 50, 5 + random.NextDouble() * 50);
-            var color = Color.FromSrgbF32(random.NextSingle(), random.NextSingle(), random.NextSingle(), random.Next(2) == 0 ? 1 : 0.6f);
+            var color = Color.FromEncodedSrgb(random.NextSingle(), random.NextSingle(), random.NextSingle(), random.Next(2) == 0 ? 1 : 0.6);
             switch (random.Next(4))
             {
                 case 0:

@@ -38,8 +38,8 @@ public sealed class ResourceTests
         Assert.IsTrue(r.MoveNext());
         var loaded = r.Glyphs;
         Assert.AreNotSame(font, loaded.Source);
-        Assert.AreEqual(font.CapHeight, loaded.Source.CapHeight);
-        Assert.AreEqual(font.XHeight, loaded.Source.XHeight);
+        Assert.AreEqual(font.CapHeightEm, loaded.Source.CapHeightEm);
+        Assert.AreEqual(font.XHeightEm, loaded.Source.XHeightEm);
         Assert.AreEqual(run.Text, loaded.Text);
         Assert.AreEqual(run.IsVertical, loaded.IsVertical);
         Assert.IsTrue(run.Clusters.SequenceEqual(loaded.Clusters));
@@ -292,9 +292,9 @@ public sealed class ResourceTests
         public int Outlines;
         public int Paintings;
 
-        public override double XHeight => 0.5;
+        public override double XHeightEm => 0.5;
 
-        public override double CapHeight => 0.75;
+        public override double CapHeightEm => 0.75;
 
         public GeometryPath Clip { get; } = new PathBuilder().AddRect(new(0, -1, 1, 0)).Build();
 
@@ -326,7 +326,7 @@ public sealed class ResourceTests
             painter.PushGroup();
             var line = new GlyphColorLine([new(0, GlyphColor.FromText(1)), new(1, new GlyphColor(Colors.Blue))], GradientSpread.Pad);
             painter.FillLinear(new(0, 0), new(1, 0), line);
-            painter.DrawBitmap(GlyphBitmap.FromPixels([0, 255, 0, 255], new(1, 1), new(0, -1, 0.5, 0)));
+            painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded([0, 255, 0, 255], new(1, 1), new(0, -1, 0.5, 0)));
             if (glyph == 4)
             {
                 var png = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [80]).Encode(PngEncodeOptions.Default);

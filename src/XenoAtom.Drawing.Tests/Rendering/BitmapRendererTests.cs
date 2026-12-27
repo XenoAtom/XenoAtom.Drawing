@@ -458,7 +458,7 @@ public sealed class BitmapRendererTests
         for (var i = 0; i < 60; i++)
         {
             var left = random.Next(0, 90);
-            var color = Color.FromSrgbF32((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(3) == 0 ? 1 : (float)random.Next(0, 1));
+            var color = Color.FromEncodedSrgb(random.Next(0, 1), random.Next(0, 1), random.Next(0, 1), random.NextInt(3) == 0 ? 1 : random.Next(0, 1));
             _recorder.FillEllipse(new(left - 12, i - 5, left + 12, i + 15), color);
         }
         var below = TestImages.CreateSmooth(new Random(3), size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);

@@ -142,14 +142,14 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="r">Red, from 0 to 1. Numbers outside of it are colors of a wider gamut.</param>
     /// <param name="g">Green, from 0 to 1.</param>
     /// <param name="b">Blue, from 0 to 1.</param>
-    public static Color FromSrgbF32(float r, float g, float b) => FromSrgbF32(r, g, b, 1);
+    public static Color FromEncodedSrgb(double r, double g, double b) => FromEncodedSrgb(r, g, b, 1);
 
     /// <summary>Creates a color from the encoded numbers of sRGB.</summary>
     /// <param name="r">Red, from 0 to 1. Numbers outside of it are colors of a wider gamut.</param>
     /// <param name="g">Green, from 0 to 1.</param>
     /// <param name="b">Blue, from 0 to 1.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromSrgbF32(float r, float g, float b, float alpha) => FromValues(ColorSpaces.FromSrgb(r, g, b), alpha);
+    public static Color FromEncodedSrgb(double r, double g, double b, double alpha) => FromValues(ColorSpaces.FromSrgb(r, g, b), alpha);
 
     /// <summary>Creates an opaque color from the encoded numbers of Display P3, the gamut of many screens.</summary>
     /// <param name="r">Red, from 0 to 1.</param>
@@ -231,7 +231,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     public Vector4 ToPremultiplied() => (_values * A).WithElement(3, A).AsVector4();
 
     /// <summary>Returns the encoded numbers of sRGB. They are between 0 and 1, except for a color of a wider gamut.</summary>
-    public (float Red, float Green, float Blue) ToSrgbF32()
+    public (float Red, float Green, float Blue) ToEncodedSrgb()
     {
         var (r, g, b) = ColorSpaces.ToSrgb(R, G, B);
         return ((float)r, (float)g, (float)b);

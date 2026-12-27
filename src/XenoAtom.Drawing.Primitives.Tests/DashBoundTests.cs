@@ -74,7 +74,7 @@ public sealed class DashBoundTests
     public void TheBound_CoversTheLinesOfRoundCaps()
     {
         const double units = 2048;
-        const double tolerance = PathFlattener.DefaultTolerance;
+        var tolerance = PathFlattener.DefaultTolerance;
         foreach (var target in new[] { 32.0, 64.0, 128.0, 1024.0, 16384.0, 64000.0 })
         foreach (var x in new[] { 1.0, 0.25, 1.0000000000000002, Math.PI, 1e-100, 1e100 })
         foreach (var y in new[] { 1.0, 1e-8, 1e-15, 1e-16, 1e-17, 1e-30 })

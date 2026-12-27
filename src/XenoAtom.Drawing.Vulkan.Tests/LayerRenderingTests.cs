@@ -274,7 +274,7 @@ public sealed class LayerRenderingTests
         void Fill(PictureRecorder recorder, Vector4D[] pixels, RectF64 rect, RectF64 clip, Color color)
         {
             recorder.FillRect(rect, color);
-            var (red, green, blue) = color.ToSrgbF32();
+            var (red, green, blue) = color.ToEncodedSrgb();
             var linear = color.ToLinear();
             var source = isEncoded ? new Vector4D(red, green, blue, 1) * color.A : new Vector4D(linear.X, linear.Y, linear.Z, 1) * color.A;
             var visible = RectF64.Intersect(rect, clip);

@@ -95,8 +95,8 @@ public sealed class GlyphTests
     [TestMethod]
     public void Source_DoesNotHaveToKnowItsHeights()
     {
-        Assert.AreEqual(0, s_icons.XHeight);
-        Assert.AreEqual(0, s_icons.CapHeight);
+        Assert.AreEqual(0, s_icons.XHeightEm);
+        Assert.AreEqual(0, s_icons.CapHeightEm);
     }
 
     [TestMethod]
@@ -562,7 +562,7 @@ public sealed class GlyphTests
     public void Bitmap_InsideTheLastPixel_CannotRoundPastTheBuffer()
     {
         var painter = new ReferenceGlyphPainter(new(0, 0, 1, 1), Matrix3x2F64.Identity, s_text);
-        painter.DrawBitmap(GlyphBitmap.FromPixels([0, 0, 255, 255], new(1, 1), new(-1e20, -1e20, 1, 1)));
+        painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded([0, 0, 255, 255], new(1, 1), new(-1e20, -1e20, 1, 1)));
         AssertColor(s_red, painter[0, 0]);
     }
 
@@ -580,9 +580,27 @@ public sealed class GlyphTests
         AssertColor(default, picture[20, -20]);
         AssertColor(Color.FromLinear(1, 1, 1, 128 / 255f), picture[60, -20]);
 
-        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromPixels(new byte[15], new Size32(2, 2), default));
-        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromPixels([], new Size32(0, 5), default));
-        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromPixels([], new Size32(1 << 16, 1 << 16), default));
+        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromBgra8PremultipliedEncoded(new byte[15], new Size32(2, 2), default));
+        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromBgra8PremultipliedEncoded([], new Size32(0, 5), default));
+        Assert.ThrowsExactly<ArgumentException>(() => GlyphBitmap.FromBgra8PremultipliedEncoded([], new Size32(1 << 16, 1 << 16), default));
+    }
+
+    [TestMethod]
+    public void GlyphColorStop_HasValueEquality()
+    {
+        var a = new GlyphColorStop(0.5, new GlyphColor(s_red));
+        var b = new GlyphColorStop(0.5, new GlyphColor(s_red));
+        var c = new GlyphColorStop(0.75, new GlyphColor(s_red));
+        var d = new GlyphColorStop(0.5, GlyphColor.FromText(0.5));
+        Assert.IsTrue(a == b);
+        Assert.IsFalse(a != b);
+        Assert.AreEqual(a.GetHashCode(), b.GetHashCode());
+        Assert.IsTrue(a != c);
+        Assert.IsTrue(a != d);
+        var nan = new GlyphColorStop(double.NaN, new GlyphColor(s_red));
+        var nanCopy = new GlyphColorStop(double.NaN, new GlyphColor(s_red));
+        Assert.IsTrue(nan == nanCopy);
+        Assert.AreEqual(nan.GetHashCode(), nanCopy.GetHashCode());
     }
 
     // The example of doc/glyphs.md. Change both together.

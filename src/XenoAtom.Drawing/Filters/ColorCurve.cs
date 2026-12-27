@@ -10,8 +10,10 @@ namespace XenoAtom.Drawing;
 /// <remarks>The numbers and the results are from 0 to 1. A curve with an infinite number or <c>NaN</c> draws nothing of the layer.</remarks>
 public readonly struct ColorCurve : IEquatable<ColorCurve>
 {
-    /// <summary>The most values of a table.</summary>
-    public const int MaxValueCount = 1024;
+    internal const int MaxValueCountValue = 1024;
+
+    /// <summary>Gets the most values of a table.</summary>
+    public static int MaxValueCount => MaxValueCountValue;
 
     // A color on the way through the steps is a little beside its exact number. If it is so near below a step, it counts as on it.
     internal const double NearStep = 1.0 / 2048;

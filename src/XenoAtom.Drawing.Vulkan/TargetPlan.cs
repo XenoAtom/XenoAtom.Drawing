@@ -186,7 +186,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         {
             var isSrgb = GetKind(format) == Kind.Srgb;
             color = Vector4.Round(Vector4.Clamp(isSrgb ? ToSrgb(color) : color, Vector4.Zero, Vector4.One) * steps) / steps;
-            return isSrgb ? Color.FromSrgbF32(color.X, color.Y, color.Z, color.W).ToLinear() : color;
+            return isSrgb ? Color.FromEncodedSrgb(color.X, color.Y, color.Z, color.W).ToLinear() : color;
         }
         switch (format)
         {
@@ -231,7 +231,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
 
     private static Vector4 ToSrgb(Vector4 color)
     {
-        var (red, green, blue) = Color.FromLinear(color.X, color.Y, color.Z).ToSrgbF32();
+        var (red, green, blue) = Color.FromLinear(color.X, color.Y, color.Z).ToEncodedSrgb();
         return new(red, green, blue, color.W);
     }
 

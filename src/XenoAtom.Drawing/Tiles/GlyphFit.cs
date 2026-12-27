@@ -48,7 +48,7 @@ internal readonly struct GlyphFit
     /// <summary>Creates what fits the glyphs of a font.</summary>
     /// <param name="source">What gives the glyphs.</param>
     /// <param name="size">The size of the font in pixels.</param>
-    public GlyphFit(GlyphSource source, double size) : this(source.XHeight, source.CapHeight, size)
+    public GlyphFit(GlyphSource source, double size) : this(source.XHeightEm, source.CapHeightEm, size)
     {
     }
 

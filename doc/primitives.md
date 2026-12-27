@@ -69,7 +69,7 @@ var (x, y, z, w) = cardTransform.Transform(new PointF64(300, 200));
 ## Colors
 
 - **`Colors.Teal`, `Color.Parse("#336699")` and `Color.FromSrgb(0x33, 0x66, 0x99)`** take the usual numbers of a color.
-- **`Color.FromLinear` takes linear light**, and `R`, `G` and `B` of a `Color` are linear light too: 0.5 is half of the light, which is `#bcbcbc` and not `#808080`. `Color.FromSrgbF32` takes the usual numbers from 0 to 1.
+- **`Color.FromLinear` takes linear light**, and `R`, `G` and `B` of a `Color` are linear light too: 0.5 is half of the light, which is `#bcbcbc` and not `#808080`. `Color.FromEncodedSrgb` takes the usual numbers from 0 to 1.
 - **`WithAlpha(0.5)`** makes a color transparent. A `Color` is not multiplied by its alpha. `ToPremultiplied` and `FromPremultiplied` convert.
 - `Color.Lerp` mixes in linear light. With `ColorSpace.EncodedSrgb`, it mixes as CSS does with `#rrggbb` colors, and with `ColorSpace.Oklab` in steps that look equal. In a space with a hue, such as `ColorSpace.Hsl`, a `HueDirection` says which way it goes around the circle of colors.
 - **`ColorComponents`** has the numbers of a color in any `ColorSpace`, as CSS writes them. Each of them can be missing, as `none`. `ConvertTo` and `Lerp` have the rules of CSS for this, and the docs of `ColorSpace` list the numbers with their ranges.

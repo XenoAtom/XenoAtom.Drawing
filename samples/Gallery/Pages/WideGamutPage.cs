@@ -56,7 +56,7 @@ internal sealed class WideGamutPage : Page
             var bottomRect = RectF64.FromSize(x, 142, 68, 45);
 
             recorder.FillRoundedRect(new RoundedRectF64(topRect, topLeft: 8, topRight: 8, bottomRight: 0, bottomLeft: 0), Color.FromDisplayP3(r, g, b));
-            recorder.FillRoundedRect(new RoundedRectF64(bottomRect, topLeft: 0, topRight: 0, bottomRight: 8, bottomLeft: 8), Color.FromSrgbF32((float)r, (float)g, (float)b));
+            recorder.FillRoundedRect(new RoundedRectF64(bottomRect, topLeft: 0, topRight: 0, bottomRight: 8, bottomLeft: 8), Color.FromEncodedSrgb(r, g, b));
             recorder.StrokeLine(new(x, 141.5), new(x + 68, 141.5), new Stroke(1), Colors.White.WithAlpha(0.75));
 
             if (i == 0)

@@ -1021,7 +1021,7 @@ public sealed class PaintingTests
             {
                 pixels[i] = i % 4 == 3 ? pixels[i] : (byte)(pixels[i] * pixels[i | 3] / 255);
             }
-            painter.DrawBitmap(GlyphBitmap.FromPixels(pixels, file.Size, bitmap.Bounds));
+            painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded(pixels, file.Size, bitmap.Bounds));
         }
     }
 

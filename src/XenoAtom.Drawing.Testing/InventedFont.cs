@@ -26,10 +26,10 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
     public (double X, double H) Heights { get; init; }
 
     /// <inheritdoc />
-    public override double XHeight => Heights.X / UnitsPerEm;
+    public override double XHeightEm => Heights.X / UnitsPerEm;
 
     /// <inheritdoc />
-    public override double CapHeight => Heights.H / UnitsPerEm;
+    public override double CapHeightEm => Heights.H / UnitsPerEm;
 
     /// <summary>Gets how many paintings were asked for so far.</summary>
     public int PaintingCount { get; private set; }
@@ -90,7 +90,7 @@ public sealed class InventedFont(params Color[] palette) : GlyphSource
         PaintingCount++;
         if (_bitmaps.TryGetValue(glyph, out var bitmap))
         {
-            painter.DrawBitmap(GlyphBitmap.FromPixels(bitmap.Pixels, bitmap.Size, s_toGlyph.TransformBounds(bitmap.Bounds)));
+            painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded(bitmap.Pixels, bitmap.Size, s_toGlyph.TransformBounds(bitmap.Bounds)));
             return true;
         }
         if (!_paints.TryGetValue(glyph, out var paint))

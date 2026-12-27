@@ -36,7 +36,7 @@ public static class RandomFilters
             {
                 0 when maxBlur > 0 => new BlurFilter(NextBlur()) { Input = filter, Space = space, Edges = (ImageTile)(int)(next() * 4) }, // In a layer, they have no effect
                 0 or 1 or 2 => new ColorMatrixFilter(NextMatrix()) { Input = filter, Space = space },
-                _ => new DropShadowFilter(new(NextOffset(), NextOffset()), NextBlur(), Color.FromSrgbF32((float)next(), (float)next(), (float)next(), (float)(0.3 + 0.7 * next()))) { Input = filter, Space = space },
+                _ => new DropShadowFilter(new(NextOffset(), NextOffset()), NextBlur(), Color.FromEncodedSrgb(next(), next(), next(), 0.3 + 0.7 * next())) { Input = filter, Space = space },
             };
         }
         return filter;
@@ -178,7 +178,7 @@ public static class RandomFilters
         };
     }
 
-    private static Color NextColor(Func<double> next) => Color.FromSrgbF32((float)next(), (float)next(), (float)next(), (float)(0.3 + 0.7 * next()));
+    private static Color NextColor(Func<double> next) => Color.FromEncodedSrgb(next(), next(), next(), 0.3 + 0.7 * next());
 
     /// <summary>Creates a graph with each kind of step, whose region, offset, color and mix can change.</summary>
     /// <param name="offset">Gets a step that others read.</param>

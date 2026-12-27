@@ -578,7 +578,7 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(picture);
         _effects |= picture.Depth < Picture.MaxDepth ? picture.Effects & PictureEffects.LacksPicture : PictureEffects.LacksPicture;
-        if (picture.Depth is > 0 and < Picture.MaxDepth
+        if (picture.Depth is > 0 and < Picture.MaxDepthValue
             && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
         {
             _commands.Add(new(AddObject(picture), maxWork, AddTransform(transform), _clip));

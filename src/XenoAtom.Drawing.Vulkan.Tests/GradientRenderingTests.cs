@@ -548,7 +548,7 @@ public sealed class GradientRenderingTests
 
         static Vector3 Encode(Vector3 light)
         {
-            var (red, green, blue) = Color.FromLinear(light.X, light.Y, light.Z).ToSrgbF32();
+            var (red, green, blue) = Color.FromLinear(light.X, light.Y, light.Z).ToEncodedSrgb();
             return new(red, green, blue);
         }
     }

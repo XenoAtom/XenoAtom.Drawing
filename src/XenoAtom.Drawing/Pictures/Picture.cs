@@ -25,10 +25,12 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("{_commands.Length} commands, Bounds = {Bounds}")]
 public sealed partial class Picture
 {
+    internal const int MaxDepthValue = 64;
+
     /// <summary>
-    /// How deep pictures can be in each other: a picture of shapes only has a depth of 1. Deeper ones are not drawn.
+    /// Gets how deep pictures can be in each other: a picture of shapes only has a depth of 1. Deeper ones are not drawn.
     /// </summary>
-    public const int MaxDepth = 64;
+    public static int MaxDepth => MaxDepthValue;
 
     private readonly PictureCommand[] _commands;
     private readonly double[] _numbers;

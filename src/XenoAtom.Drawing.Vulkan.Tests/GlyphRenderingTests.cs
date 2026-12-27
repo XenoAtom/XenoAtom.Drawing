@@ -607,7 +607,7 @@ public sealed class GlyphRenderingTests
 
     private sealed class WrongHeight : GlyphSource
     {
-        public override double XHeight => throw new NotSupportedException();
+        public override double XHeightEm => throw new NotSupportedException();
 
         public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
 
