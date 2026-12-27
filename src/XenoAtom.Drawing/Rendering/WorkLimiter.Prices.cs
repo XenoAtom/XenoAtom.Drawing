@@ -68,6 +68,10 @@ partial class WorkLimiter
     {
         while (paid < count)
         {
+            if (paid % WorkBlocks.Length == 0)
+            {
+                Cancellation?.Check();
+            }
             ref readonly var clip = ref content.Clips[paid];
             if (!TryPayClip(content, clip, space))
             {
@@ -157,6 +161,10 @@ partial class WorkLimiter
             return false;
         }
         var look = CommandWork.GetLook(content, command);
+        if (look > 0)
+        {
+            Cancellation?.Check(); // A path or a run can have millions of points
+        }
         if (look > 0 && (!TryPay(look) || (command.Kind == PictureCommandKind.Glyphs && !GlyphWork.TryRead(Unsafe.As<GlyphRun>(content.Objects[command.Shape]), matrix, _left))))
         {
             return false;
@@ -364,11 +372,11 @@ partial class WorkLimiter
     private bool TryPayPicture(PictureImage image)
     {
         var (matrix, all) = (image.GetMatrix(image.PixelSize), new RectF64(0, 0, image.PixelSize.Width, image.PixelSize.Height));
-        if (!TryPay(PictureWork.GetLook(image.Picture)))
+        if (!TryPay(PictureWork.GetLook(image.Picture, Cancellation)))
         {
             return false;
         }
-        if (TryPay(PictureWork.Get(image.Picture).Total.Transform(matrix).Total))
+        if (TryPay(GetWork(image.Picture).Total.Transform(matrix).Total))
         {
             return true;
         }

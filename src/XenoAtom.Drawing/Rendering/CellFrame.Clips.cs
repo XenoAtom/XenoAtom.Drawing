@@ -123,6 +123,10 @@ internal sealed partial class CellFrame
         firstClip = _clipIndices.Count;
         foreach (ref readonly var clip in content.Clips)
         {
+            if ((_clipIndices.Count & (FrameCancellation.Interval - 1)) == 0)
+            {
+                Cancellation?.Check();
+            }
             // Each copy of a picture has to look at them again.
             var count = content.GetPathCount(clip);
             if (_clipsLeft < count)

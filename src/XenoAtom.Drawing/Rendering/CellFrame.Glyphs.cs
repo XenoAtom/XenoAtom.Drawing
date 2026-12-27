@@ -92,12 +92,12 @@ internal sealed partial class CellFrame
     // Copies of a picture can draw the same run again and again, so each glyph counts as a command.
     private bool TryTakeGlyph()
     {
-        if (_commandsLeft == 0)
+        if (_commandsBeforeCheck == 0 && !RefillCommands())
         {
             AddLimit(RenderLimitKinds.Shapes);
             return false;
         }
-        _commandsLeft--;
+        _commandsBeforeCheck--;
         return true;
     }
 

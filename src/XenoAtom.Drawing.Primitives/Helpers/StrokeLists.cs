@@ -34,6 +34,7 @@ internal sealed class StrokeLists
 
     private const int LargeCount = 1 << 14;
 
+    public Action? Check;
     private StrokeLists? _next;
     private int _largestCount;
     private int _unusedCount;
@@ -93,6 +94,7 @@ internal sealed class StrokeLists
     /// <summary>Gives the lists back to the thread.</summary>
     public void Return()
     {
+        Check = null;
         Clear();
         DashEnds.Clear();
         var capacity = Math.Max(Math.Max(Parts.Capacity, DashEnds.Capacity), Math.Max(Left.Capacity, Right.Capacity));

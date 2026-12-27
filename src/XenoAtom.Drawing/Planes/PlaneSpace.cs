@@ -70,6 +70,8 @@ internal sealed class PlaneSpace
     /// <summary>Gets whether splitting was skipped or cut short by <see cref="MaxSplitPlanes"/> or <see cref="MaxPieces"/>.</summary>
     public bool WasSplitLimited { get; private set; }
 
+    public FrameCancellation? Cancellation { get; set; }
+
     /// <summary>Gets the resulting convex pieces in back-to-front painter's order.</summary>
     public ReadOnlySpan<PlanePiece> Pieces => _output.AsSpan();
 
@@ -152,6 +154,10 @@ internal sealed class PlaneSpace
         var inputs = _inputs.AsSpan();
         for (var i = 0; i < inputs.Length; i++)
         {
+            if ((i & 255) == 255)
+            {
+                Cancellation?.Check();
+            }
             TryClipPlane(inputs[i], target, out _);
         }
 
@@ -244,8 +250,13 @@ internal sealed class PlaneSpace
         _bspStack.Clear();
         _bspStack.Add(new BspFrame(rootStart, rootCount, 0, false));
 
+        var visited = 0;
         while (_bspStack.Count > 0)
         {
+            if ((++visited & 63) == 0)
+            {
+                Cancellation?.Check();
+            }
             var top = _bspStack.Count - 1;
             var frame = _bspStack[top];
             _bspStack.RemoveAt(top);

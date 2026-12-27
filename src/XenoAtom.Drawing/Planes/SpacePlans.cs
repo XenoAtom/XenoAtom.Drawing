@@ -64,6 +64,8 @@ internal readonly record struct SpacePlan(
 internal sealed class SpacePlans
 {
     private readonly PlaneSpace _planeSpace = new();
+
+    public FrameCancellation? Cancellation { set => _planeSpace.Cancellation = value; }
     private UnsafeDictionary<SpacePlanKey, SpacePlan> _cache = new();
 
     /// <summary>Flat storage for all child plans across all spaces built in this frame.</summary>

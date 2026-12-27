@@ -69,12 +69,18 @@ internal sealed class TileJoiner
     /// <summary>Adds the tiles of all shapes together to a list, row by row.</summary>
     /// <param name="fillRule">The rule of all tiles that have edges.</param>
     /// <param name="result">The list.</param>
-    public void Join(FillRule fillRule, TileList result)
+    /// <param name="cancellation">How to stop joining a large clip.</param>
+    public void Join(FillRule fillRule, TileList result, FrameCancellation? cancellation = null)
     {
         var first = result.Spans.Count;
-        _spans.AsSpan().SortNumbers();
+        _spans.AsSpan().SortNumbers(cancellation);
+        var count = 0;
         foreach (var key in _spans.AsSpan())
         {
+            if ((++count & (FrameCancellation.Interval - 1)) == 0)
+            {
+                cancellation?.Check();
+            }
             var span = _parts.Spans[(int)(uint)key];
             if (result.Spans.Count > first)
             {
@@ -90,10 +96,14 @@ internal sealed class TileJoiner
 
         var spans = result.Spans.AsSpan()[first..];
         var tiles = _tiles.AsSpan();
-        tiles.SortNumbers();
+        tiles.SortNumbers(cancellation);
         int end;
         for (var i = 0; i < tiles.Length; i = end)
         {
+            if ((++count & 255) == 0)
+            {
+                cancellation?.Check();
+            }
             var cell = (uint)(tiles[i] >> 32);
             end = i + 1;
             while (end < tiles.Length && (uint)(tiles[end] >> 32) == cell)
@@ -106,13 +116,13 @@ internal sealed class TileJoiner
             }
             if (spans.IsEmpty || GetCell(spans[0].Row, spans[0].Column) > cell)
             {
-                AddTile(tiles[i..end], fillRule, result);
+                AddTile(tiles[i..end], fillRule, result, cancellation);
             }
         }
     }
 
     // Adds the tile that the shapes have in a cell.
-    private void AddTile(ReadOnlySpan<ulong> keys, FillRule fillRule, TileList result)
+    private void AddTile(ReadOnlySpan<ulong> keys, FillRule fillRule, TileList result, FrameCancellation? cancellation)
     {
         ref readonly var tile = ref GetTile(keys[0], out var tileRule);
         var firstEdge = result.Edges.Count;
@@ -126,7 +136,7 @@ internal sealed class TileJoiner
             return;
         }
         result.Edges.UnsafeSetCount(firstEdge + TileCoverage.EdgesPerTile);
-        JoinPixels(keys, MemoryMarshal.AsBytes(result.Edges.AsSpan()[firstEdge..]));
+        JoinPixels(keys, MemoryMarshal.AsBytes(result.Edges.AsSpan()[firstEdge..]), cancellation);
         result.Tiles.Add(new(tile.Column, tile.Row, 0, TileFlags.HasCoverage, firstEdge, 0, TileBox.All));
     }
 
@@ -137,14 +147,19 @@ internal sealed class TileJoiner
     }
 
     [SkipLocalsInit]
-    private void JoinPixels(ReadOnlySpan<ulong> keys, Span<byte> coverage)
+    private void JoinPixels(ReadOnlySpan<ulong> keys, Span<byte> coverage, FrameCancellation? cancellation)
     {
         Span<ushort> masks = stackalloc ushort[PixelCount], nextMasks = stackalloc ushort[PixelCount];
         Span<byte> next = stackalloc byte[PixelCount];
         // Join the sampled shapes first, so that a dense shape elsewhere in the tile cannot open a seam between them.
         var (hasSamples, hasCoverage) = (false, false);
+        var count = 0;
         foreach (var key in keys)
         {
+            if ((++count & 255) == 0)
+            {
+                cancellation?.Check();
+            }
             ref readonly var tile = ref GetTile(key, out var fillRule);
             if ((tile.Flags & TileFlags.HasCoverage) != 0)
             {
@@ -178,6 +193,10 @@ internal sealed class TileJoiner
         }
         foreach (var key in keys)
         {
+            if ((++count & 255) == 0)
+            {
+                cancellation?.Check();
+            }
             ref readonly var tile = ref GetTile(key, out _);
             if ((tile.Flags & TileFlags.HasCoverage) == 0)
             {

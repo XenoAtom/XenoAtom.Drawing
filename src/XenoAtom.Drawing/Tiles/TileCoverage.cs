@@ -44,10 +44,11 @@ internal static class TileCoverage
     /// <param name="winding">The winding number in the upper left corner.</param>
     /// <param name="fillRule">What is inside.</param>
     /// <param name="flags">Whether something overlaps.</param>
-    public static void Replace(TileList tiles, int firstEdge, int winding, FillRule fillRule, TileFlags flags)
+    /// <param name="cancellation">How to stop work on a tile with many edges.</param>
+    public static void Replace(TileList tiles, int firstEdge, int winding, FillRule fillRule, TileFlags flags, FrameCancellation? cancellation = null)
     {
         Span<byte> coverage = stackalloc byte[TileSize * TileSize];
-        Compute(tiles.Edges.AsSpan()[firstEdge..], winding, fillRule, flags, coverage);
+        Compute(tiles.Edges.AsSpan()[firstEdge..], winding, fillRule, flags, coverage, cancellation);
         tiles.Edges.UnsafeSetCount(firstEdge + EdgesPerTile);
         coverage.CopyTo(MemoryMarshal.AsBytes(tiles.Edges.AsSpan()[firstEdge..]));
     }
@@ -58,17 +59,22 @@ internal static class TileCoverage
     /// <param name="fillRule">What is inside.</param>
     /// <param name="flags">Whether something overlaps.</param>
     /// <param name="coverage">Gets the coverage of the 256 pixels, row by row.</param>
+    /// <param name="cancellation">How to stop work on a tile with many edges.</param>
     [SkipLocalsInit]
-    public static void Compute(ReadOnlySpan<TileEdge> edges, int winding, FillRule fillRule, TileFlags flags, Span<byte> coverage)
+    public static void Compute(ReadOnlySpan<TileEdge> edges, int winding, FillRule fillRule, TileFlags flags, Span<byte> coverage, FrameCancellation? cancellation = null)
     {
         // For each pixel, the area that it has more than its left neighbor. The last column takes what begins behind the tile.
         Span<float> areas = stackalloc float[TileSize * Stride];
         Span<PixelEdges> inside = stackalloc PixelEdges[TileSize * Stride];
         areas.Clear();
         inside.Clear();
-        foreach (var edge in edges)
+        for (var i = 0; i < edges.Length; i++)
         {
-            AddArea(edge, areas, inside);
+            if ((i & (FrameCancellation.Interval - 1)) == FrameCancellation.Interval - 1)
+            {
+                cancellation?.Check();
+            }
+            AddArea(edges[i], areas, inside);
         }
 
         // The same for the winding number at each sample.
@@ -78,9 +84,13 @@ internal static class TileCoverage
         if (hasSamples)
         {
             samples.Clear();
-            foreach (ref readonly var edge in edges)
+            for (var i = 0; i < edges.Length; i++)
             {
-                SampledEdge.AddTo(ref firstSample, edge, 0, TileSize);
+                if ((i & (FrameCancellation.Interval - 1)) == FrameCancellation.Interval - 1)
+                {
+                    cancellation?.Check();
+                }
+                SampledEdge.AddTo(ref firstSample, edges[i], 0, TileSize);
             }
         }
 

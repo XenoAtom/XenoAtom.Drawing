@@ -1,0 +1,365 @@
+using XenoAtom.Drawing.Testing;
+
+namespace XenoAtom.Drawing.Tests.Rendering;
+
+using Colors = XenoAtom.Drawing.Colors;
+
+[TestClass]
+public sealed class FrameCancellationTests
+{
+    private const int Width = 96;
+    private const int Height = 64;
+    private const int Stride = Width * 4;
+    private const BitmapFormat Format = BitmapFormat.Rgba8Srgb;
+    private static readonly Size32 s_size = new(Width, Height);
+    private static readonly Rect32 s_area = new(5, 6, Width - 3, Height - 4);
+    private static readonly RenderOptions s_options = new() { Background = Colors.White, Area = s_area };
+
+    [TestMethod]
+    public void AlreadyCancelledLeavesTheTargetAndHistoryAlone()
+    {
+        var bitmap = new WritableBitmap(s_size, Format, BitmapAlpha.Straight);
+        var revision = bitmap.Revision;
+        var pixels = new byte[Stride * Height];
+        var renderer = new BitmapRenderer();
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_area, Colors.Red);
+        var picture = recorder.Finish();
+        var token = new CancellationToken(canceled: true);
+        var history = new RedrawHistory();
+        history.Update(picture, s_options);
+        var options = s_options with { Area = history.GetArea(s_size, 1), History = history };
+        Check(() => renderer.Render(bitmap, picture, options, token));
+        Check(() => renderer.Render(bitmap, recorder, s_options, token));
+        Check(() => renderer.Render(Span(pixels), picture, s_options, token));
+        Check(() => renderer.Render(Span(pixels), recorder, s_options, token));
+        Assert.AreEqual(revision, bitmap.Revision);
+        CollectionAssert.AreEqual(new byte[pixels.Length], pixels);
+        Assert.IsTrue(history.HasChanges(s_size));
+        history.EndFrame(renderer.Render(bitmap, picture, options, CancellationToken.None));
+        Assert.IsFalse(history.HasChanges(s_size));
+
+        void Check(Action draw) => Assert.AreEqual(token, Assert.ThrowsExactly<OperationCanceledException>(draw).CancellationToken);
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void StopAtEveryCheckAndReuseTheRenderer(int threads)
+    {
+        var picture = CreatePicture();
+        var expected = new byte[Stride * Height];
+        Array.Fill(expected, (byte)37);
+        var result = new BitmapRenderer { MaxThreads = 1 }.Render(Span(expected), picture, s_options);
+        var pixels = new byte[expected.Length];
+        using var active = new CancellationTokenSource();
+        for (var stop = 1; ; stop++)
+        {
+            using var source = new CancellationTokenSource();
+            var left = stop;
+            var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = threads };
+            renderer.OnCancellationCheck = () =>
+            {
+                if (Interlocked.Decrement(ref left) == 0)
+                {
+                    source.Cancel();
+                }
+            };
+            Array.Fill(pixels, (byte)37);
+            try
+            {
+                var complete = renderer.Render(Span(pixels), picture, s_options, source.Token);
+                Assert.IsFalse(source.IsCancellationRequested);
+                Assert.IsGreaterThan(20, stop);
+                Assert.AreEqual(result, complete);
+                CollectionAssert.AreEqual(expected, pixels);
+                break;
+            }
+            catch (OperationCanceledException error)
+            {
+                Assert.AreEqual(source.Token, error.CancellationToken);
+                Assert.IsTrue(source.IsCancellationRequested);
+            }
+            renderer.OnCancellationCheck = null;
+            for (var y = 0; y < Height; y++)
+            {
+                var row = pixels.AsSpan(y * Stride, Stride);
+                if (y >= s_area.Top && y < s_area.Bottom)
+                {
+                    Assert.IsFalse(row[..(4 * s_area.Left)].ContainsAnyExcept((byte)37));
+                    row = row[(4 * s_area.Right)..];
+                }
+                Assert.IsFalse(row.ContainsAnyExcept((byte)37));
+            }
+
+            Assert.AreEqual(result, renderer.Render(Span(pixels), picture, s_options));
+            CollectionAssert.AreEqual(expected, pixels, $"After check {stop}");
+            CheckSteady(renderer, picture, pixels, expected, active.Token);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(1)]
+    [DataRow(4)]
+    public void RandomStopsOnOneRendererLeaveEveryNextFrameIntact(int threads)
+    {
+        var random = new Random(19);
+        var renderer = new BitmapRenderer(CellLimits.Default, costPerHelper: 1) { MaxThreads = threads };
+        var pixels = new byte[Stride * Height];
+        var expected = new byte[pixels.Length];
+        var picture = CreatePicture();
+        using var active = new CancellationTokenSource();
+        var checks = 0;
+        renderer.OnCancellationCheck = () => Interlocked.Increment(ref checks);
+        renderer.Render(Span(pixels), picture, s_options, active.Token);
+        checks = 0;
+        renderer.Render(Span(pixels), picture, s_options, active.Token);
+        var count = checks;
+        var target = new WritableBitmap(s_size, Format, BitmapAlpha.Straight);
+        var recorder = new PictureRecorder();
+        recorder.Draw(picture);
+        for (var i = 0; i < 100; i++)
+        {
+            using var source = new CancellationTokenSource();
+            var left = random.Next(1, count + 1);
+            renderer.OnCancellationCheck = () =>
+            {
+                if (Interlocked.Decrement(ref left) == 0)
+                {
+                    source.Cancel();
+                }
+            };
+            var error = Assert.ThrowsExactly<OperationCanceledException>(() => renderer.Render(target, recorder, s_options, source.Token));
+            Assert.AreEqual(source.Token, error.CancellationToken);
+            renderer.OnCancellationCheck = null;
+            var result = new BitmapRenderer { MaxThreads = 1 }.Render(Span(expected), picture, s_options);
+            Assert.AreEqual(result, renderer.Render(target, recorder, s_options));
+            using var reader = target.LockRead();
+            Assert.IsTrue(reader.Pixels.SequenceEqual(expected), $"Stop {i}");
+            CheckSteady(renderer, picture, pixels, expected, active.Token);
+        }
+    }
+
+    private static void CheckSteady(BitmapRenderer renderer, Picture picture, byte[] pixels, byte[] expected, CancellationToken token)
+    {
+        // Let the caller draw every row once. Otherwise a helper can get the largest row in every warmup.
+        var threads = renderer.MaxThreads;
+        renderer.MaxThreads = 1;
+        renderer.Render(Span(pixels), picture, s_options, token);
+        renderer.MaxThreads = threads;
+        renderer.Render(Span(pixels), picture, s_options, token);
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var frame = 0; frame < 3; frame++)
+        {
+            renderer.Render(Span(pixels), picture, s_options, token);
+        }
+        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        CollectionAssert.AreEqual(expected, pixels);
+    }
+
+    [TestMethod]
+    public void StopDuringPreparationOfOneLongPath()
+    {
+        var picture = ExpensivePictures.Find("short edges")!.Create(1_000_000, s_size);
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        using var stop = new CancellationTokenSource();
+        var checks = 0;
+        renderer.OnCancellationCheck = () =>
+        {
+            if (++checks == 10)
+            {
+                stop.Cancel();
+            }
+        };
+        var bitmap = new WritableBitmap(s_size, Format, BitmapAlpha.Straight);
+        var revision = bitmap.Revision;
+        Assert.ThrowsExactly<OperationCanceledException>(() => renderer.Render(bitmap, picture, s_options, stop.Token));
+        Assert.AreEqual(revision, bitmap.Revision);
+        var next = ExpensivePictures.Find("short edges")!.Create(200, s_size);
+        renderer.Render(bitmap, next, s_options);
+        var expected = new WritableBitmap(s_size, Format, BitmapAlpha.Straight);
+        new BitmapRenderer().Render(expected, next, s_options);
+        CollectionAssert.AreEqual(expected.ToBitmap().Pixels.ToArray(), bitmap.ToBitmap().Pixels.ToArray());
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AStopWhileALimitCutsALongPicture_LeavesTheSameCutForTheNextFrame(bool isKnown)
+    {
+        // A page that is known has prices for whole blocks of commands. A new one is measured first.
+        const int count = 40_000;
+        var limit = (long)(PictureWork.Get(CreateCommands()).Total.Total / 2);
+        var (known, shared, slots) = (CreatePage(limit), new CellShared(CellLimits.Default), new FrameSlots());
+        var expected = GetCount(new WorkLimiter(), known);
+        Assert.IsTrue(expected is > count / 4 and < count * 3 / 4, $"{expected}");
+        GetCount(new WorkLimiter(), known); // The second frame finds the blocks
+
+        for (var stop = 2; ; stop += 37)
+        {
+            var page = isKnown ? known : CreatePage(limit);
+            using var source = new CancellationTokenSource();
+            var checks = 0;
+            shared.OnCancellationCheck = () =>
+            {
+                if (++checks == stop)
+                {
+                    source.Cancel();
+                }
+            };
+            var isStopped = false;
+            using (shared.BeginCancellation(source.Token))
+            {
+                try
+                {
+                    GetCount(shared.Limiter, page);
+                }
+                catch (OperationCanceledException)
+                {
+                    isStopped = true;
+                }
+            }
+            Assert.AreEqual(source.IsCancellationRequested, isStopped);
+            Assert.IsNull(shared.Limiter.Cancellation);
+            Assert.AreEqual(expected, GetCount(shared.Limiter, page), $"After check {stop}");
+            if (!isStopped)
+            {
+                Assert.IsGreaterThan(expected / WorkBlocks.Length, checks);
+                break;
+            }
+        }
+
+        int GetCount(WorkLimiter limiter, Picture page)
+        {
+            try
+            {
+                var cut = limiter.Limit(page.Content, Matrix3x2F64.Identity, s_size, slots);
+                return cut.GetPicture(cut.Commands[0]).Content.Commands.Length;
+            }
+            finally
+            {
+                limiter.Clear();
+            }
+        }
+
+        static Picture CreatePage(long limit)
+        {
+            var recorder = new PictureRecorder();
+            recorder.Draw(CreateCommands(), Matrix3x2F64.Identity, limit);
+            return recorder.Finish();
+        }
+
+        static Picture CreateCommands()
+        {
+            var recorder = new PictureRecorder();
+            for (var i = 0; i < count; i++)
+            {
+                recorder.FillRect(new RectF64(i % 90, i % 60, i % 90 + 3, i % 60 + 3), Colors.Teal);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void InterruptedSplitGroupDropsItsPendingPlanes()
+    {
+        var picture = ExpensivePictures.Find("spaces")!.Create(1, s_size);
+        var shared = new CellShared(CellLimits.Default);
+        var frame = new CellFrame(CellLimits.Default, shared);
+        var view = new Rect32(Point32.Zero, s_size);
+        for (var i = 0; i < 10; i++)
+        {
+            using var source = new CancellationTokenSource();
+            using var cancellation = shared.BeginCancellation(source.Token);
+            shared.OnCancellationCheck = () =>
+            {
+                if (frame.PendingPlanes > 0)
+                {
+                    source.Cancel();
+                }
+            };
+            shared.Begin(picture.Content, view, view, default);
+            Assert.ThrowsExactly<OperationCanceledException>(() => frame.TryBuildCells(picture.Content, Matrix3x2F64.Identity, view, view, false, true, 8, default, false));
+            frame.Clear();
+            shared.EndFrame();
+            Assert.AreEqual(0, frame.PendingPlanes);
+        }
+    }
+
+    [TestMethod]
+    public void InterruptedCopiesAndLevelsAreMadeAgain()
+    {
+        var bitmap = new WritableBitmap(new(256, 192), Format, BitmapAlpha.Straight);
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, s_area, new ImageOptions { Filter = ImageFilter.LinearMipmap });
+        var image = new PictureImage(recorder.Finish(), s_area, s_size);
+        recorder.Clear();
+        recorder.DrawImage(image, s_area);
+        var font = new InventedFont().Add(1, new PathBuilder().AddEllipse(new(50, 0, 450, 540)).Build());
+        recorder.DrawGlyphs(new GlyphSpan(font, 15, [1u], [new(20, 20)]), Colors.Blue);
+        recorder.Fill(new PathBuilder().AddEllipse(new(5, 5, 10, 10)), Colors.Red);
+        var pixels = new byte[Stride * Height];
+        var expected = new byte[pixels.Length];
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var changed = new byte[bitmap.Stride * bitmap.Height];
+        for (var stop = 1; ; stop++)
+        {
+            Array.Fill(changed, (byte)(100 + stop % 155));
+            bitmap.Write(new Rect32(Point32.Zero, bitmap.Size), changed, bitmap.Stride);
+            var left = stop;
+            using var source = new CancellationTokenSource();
+            renderer.OnCancellationCheck = () =>
+            {
+                if (--left == 0)
+                {
+                    source.Cancel();
+                }
+            };
+            try
+            {
+                renderer.Render(Span(pixels), recorder, s_options, source.Token);
+                Assert.IsFalse(source.IsCancellationRequested);
+                Assert.IsGreaterThan(10, stop);
+                break;
+            }
+            catch (OperationCanceledException error)
+            {
+                Assert.AreEqual(source.Token, error.CancellationToken);
+            }
+            renderer.OnCancellationCheck = null;
+            renderer.Render(Span(pixels), recorder, s_options);
+            new BitmapRenderer().Render(Span(expected), recorder, s_options);
+            CollectionAssert.AreEqual(expected, pixels, $"After check {stop}");
+        }
+    }
+
+    private static BitmapSpan Span(byte[] pixels) => new(pixels, s_size, Stride, Format, BitmapAlpha.Straight);
+
+    private static Picture CreatePicture()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillEllipse(s_area, Colors.Teal);
+        var image = new PictureImage(recorder.Finish(), s_area, s_size);
+        recorder.Clear();
+        recorder.DrawImage(image, s_area);
+        recorder.DrawImage(image, new(8, 8, 76, 48), new ImageOptions { NineSliceCenter = new RectF64(16, 16, 64, 32) });
+        recorder.StrokeLine(new(5, 6), new(63, 39), new Stroke(2) { Dashes = [2, 1] }, Colors.White);
+        recorder.DrawShadow(new(s_area, 5), new Shadow { Color = Colors.Black, Blur = 2 });
+        using (recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(2), BackdropArea = new RoundedRectF64(s_area, 0), Opacity = 0.8 }))
+        {
+            recorder.FillRoundedRect(new(s_area, 2, 4, 6, 8), Colors.Teal);
+        }
+        using (recorder.Layer(new LayerOptions { Filter = new DropShadowFilter(new(1, 2), 1, Colors.Black) }))
+        {
+            recorder.FillRoundedRect(new(s_area, 5), Colors.Coral);
+        }
+        foreach (var name in new[] { "small rectangles", "new paths", "clips by paths", "glyphs", "tiny writable images", "tiny gain maps",
+            "layers", "blend modes", "seamless layer", "planes", "spaces", "small blurs", "backdrops" })
+        {
+            var count = name == "small rectangles" ? 4100 : 1;
+            recorder.Draw(ExpensivePictures.Find(name)!.Create(count, s_size));
+        }
+        recorder.Draw(ExpensivePictures.Find("small rectangles")!.Create(200, s_size), Matrix3x2F64.Identity, maxWork: 1_000_000);
+        return recorder.Finish();
+    }
+}

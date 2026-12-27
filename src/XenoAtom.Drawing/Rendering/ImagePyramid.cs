@@ -173,7 +173,7 @@ internal sealed class ImagePyramid
                 if (!Ready(i))
                 {
                     ref readonly var source = ref _levels[i - 1];
-                    _levels[i] = ImageShrinker.Halve(source.Bytes, source.Size, source.Format, source.Alpha, _levels[i].Bytes, isEncodedFloat: source.IsEncodedFloat);
+                    _levels[i] = ImageShrinker.Halve(source.Bytes, source.Size, source.Format, source.Alpha, _levels[i].Bytes, isEncodedFloat: source.IsEncodedFloat, cancellation: reducer.Cancellation);
                     _ready |= 1u << i;
                 }
             }
@@ -299,7 +299,7 @@ internal sealed class ImagePyramid
                     if ((_floatBaseReady & (1u << i)) == 0)
                     {
                         ref readonly var prev = ref _floatBaseLevels[i - 1];
-                        _floatBaseLevels[i] = ImageShrinker.Halve(prev.Bytes, prev.Size, prev.Format, prev.Alpha, isFloat: true);
+                        _floatBaseLevels[i] = ImageShrinker.Halve(prev.Bytes, prev.Size, prev.Format, prev.Alpha, isFloat: true, cancellation: reducer.Cancellation);
                         _floatBaseReady |= 1u << i;
                     }
                 }

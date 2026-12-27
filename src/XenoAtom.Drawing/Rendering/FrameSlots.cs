@@ -80,6 +80,7 @@ internal sealed class FrameSlots
     private UnsafeDictionary<long, SlotContent> _contents = new();
     private UnsafeList<(long Id, SlotState State)> _path = new();
     private UnsafeDictionary<long, long> _revisions = new();
+    public FrameCancellation? Cancellation { get; set; }
     private PictureImageGraph? _pictures; // Most programs have no picture image
 
     /// <summary>Gets the image that a command draws, also in a pattern, or null if it draws none.</summary>
@@ -153,12 +154,27 @@ internal sealed class FrameSlots
                 {
                     break;
                 }
+                if ((_path.Count & (FrameCancellation.Interval - 1)) == 0)
+                {
+                    Cancellation?.Check();
+                }
                 _path.Add((next.Id, default)); // Both lists have a place before the slot is read, so nobody can lose what it gives
                 _contents.Add(next.Id, new() { IsCyclic = true });
                 var state = next.ReadSlot();
                 _path.UnsafeGetRefAt(_path.Count - 1).State = state;
                 content = state.Content;
             }
+            while (_path.Count > 0)
+            {
+                if ((_path.Count & (FrameCancellation.Interval - 1)) == 0)
+                {
+                    Cancellation?.Check();
+                }
+                var (id, state) = _path.RemoveLast();
+                result = Combine(state, result);
+                _contents[id] = result;
+            }
+            return result;
         }
         catch
         {
@@ -171,14 +187,6 @@ internal sealed class FrameSlots
             }
             throw;
         }
-
-        while (_path.Count > 0)
-        {
-            var (id, state) = _path.RemoveLast();
-            result = Combine(state, result);
-            _contents[id] = result;
-        }
-        return result;
     }
 
     // What a slot shows of its content, which can be a slot itself.

@@ -102,6 +102,7 @@ internal sealed class BlurRows(int costPerHelper) : SharedWork(maxHelpers: 0, co
         var end = Math.Min(first + RowsPerChunk, pixels.Bottom);
         if (_plan is { } plan)
         {
+            _filters[worker].Cancellation = Cancellation;
             _filters[worker].Draw(plan, plan.Passes[_pass], _source, _second, _target, first, end);
         }
         else

@@ -39,8 +39,14 @@ internal interface IPictureImagePixels
 /// <param name="limiter">What cuts the pictures of the images that have a limit in them. Who draws the steps clears it after the frame.</param>
 internal sealed class PictureImagePlan(WorkLimiter limiter) : IVisibleImageVisitor
 {
-    private static readonly Comparison<PictureImageStep> s_comparison = static (left, right)
-        => left.HasTexture != right.HasTexture ? left.HasTexture.CompareTo(right.HasTexture) : left.Level != right.Level ? left.Level.CompareTo(right.Level) : left.Order.CompareTo(right.Order);
+    private readonly struct StepOrder(FrameCancellation? cancellation) : IComparerByRef<PictureImageStep>
+    {
+        public bool LessThan(in PictureImageStep left, in PictureImageStep right)
+        {
+            cancellation?.Check();
+            return left.HasTexture != right.HasTexture ? !left.HasTexture : left.Level != right.Level ? left.Level < right.Level : left.Order < right.Order;
+        }
+    }
 
     private static long s_lastTurn;
 
@@ -85,7 +91,8 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : IVisibleImageVisit
         }
         if (_steps.Count > 1)
         {
-            _steps.AsSpan().Sort(s_comparison);
+            var order = new StepOrder(slots.Cancellation);
+            _steps.AsSpan().SortByRef(in order);
         }
     }
 
@@ -108,7 +115,7 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : IVisibleImageVisit
     private void Search(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target)
     {
         var visitsLeft = VisibleImageFinder.MaxVisits;
-        if (!VisibleImageFinder.TryFind(content, matrix, visible, target, this, findsAll: false, ref visitsLeft))
+        if (!VisibleImageFinder.TryFind(content, matrix, visible, target, this, findsAll: false, ref visitsLeft, _slots!.Cancellation))
         {
             OmittedBy |= visitsLeft < 0 ? RenderLimitKinds.Shapes : RenderLimitKinds.Nesting;
         }

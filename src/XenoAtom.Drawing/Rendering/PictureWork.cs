@@ -39,8 +39,9 @@ internal sealed class PictureWork
     /// <param name="content">The picture, or a layer of it.</param>
     /// <param name="command">The command.</param>
     /// <param name="clipShapes">How many shapes its clip has.</param>
+    /// <param name="cancellation">What can stop the frame that asks.</param>
     /// <returns>The price in the space of the content.</returns>
-    public Work GetWork(in PictureContent content, in PictureCommand command, int clipShapes) => Find(content, command, clipShapes, _layers);
+    public Work GetWork(in PictureContent content, in PictureCommand command, int clipShapes, FrameCancellation? cancellation) => Find(content, command, clipShapes, _layers, cancellation);
 
     /// <summary>Gets the blocks of the picture or of a layer, or null if there are too few commands.</summary>
     /// <param name="content">The picture or the layer.</param>
@@ -49,7 +50,8 @@ internal sealed class PictureWork
     /// Whether a frame looks at the commands anyway. Then the first one gets no blocks: to find them takes as long, and a picture that is recorded in each frame never
     /// uses them again.
     /// </param>
-    public WorkBlocks? GetBlocks(in PictureContent content, int layer, bool isOnlyForNextFrames)
+    /// <param name="cancellation">What can stop the frame that asks.</param>
+    public WorkBlocks? GetBlocks(in PictureContent content, int layer, bool isOnlyForNextFrames, FrameCancellation? cancellation)
     {
         if (content.Commands.Length <= WorkBlocks.Length)
         {
@@ -61,12 +63,13 @@ internal sealed class PictureWork
             entry.IsWalked = true;
             return null;
         }
-        return entry.Blocks ??= new(content, this);
+        return entry.Blocks ??= new(content, this, cancellation);
     }
 
     /// <summary>Gets what a picture costs.</summary>
     /// <param name="picture">A picture that is not cut.</param>
-    public static PictureWork Get(Picture picture)
+    /// <param name="cancellation">What can stop the frame that asks. Then the picture keeps nothing.</param>
+    public static PictureWork Get(Picture picture, FrameCancellation? cancellation = null)
     {
         if (picture.Work is { } known)
         {
@@ -94,20 +97,21 @@ internal sealed class PictureWork
                 spaces = spaces[1..];
                 continue;
             }
-            layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images); // The ones in it come before it
+            layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images, cancellation); // The ones in it come before it
         }
-        return picture.Work = new(GetWork(content, layers, ref images), layers);
+        return picture.Work = new(GetWork(content, layers, ref images, cancellation), layers);
     }
 
     /// <summary>Gets what it costs to look for all images in a picture that is drawn as an image, and in the pictures of these images: see <see cref="WorkPrices.LiveCommand"/>.</summary>
     /// <param name="picture">A picture that is not cut.</param>
-    public static double GetLook(Picture picture)
+    /// <param name="cancellation">What can stop the frame that asks. Then the picture keeps nothing.</param>
+    public static double GetLook(Picture picture, FrameCancellation? cancellation)
     {
         if (!picture.HasLiveImages)
         {
             return 0;
         }
-        var work = Get(picture);
+        var work = Get(picture, cancellation);
         if (work._look >= 0)
         {
             return work._look;
@@ -119,62 +123,76 @@ internal sealed class PictureWork
 
         // The same picture or image can be there several times. Then it counts each time, although a renderer looks at it once.
         var content = picture.Content;
-        var sum = GetSum(content);
+        var sum = GetSum(content, cancellation);
         for (var i = 0; i < content.Layers?.Layers.Count; i++)
         {
-            sum += GetSum(content.GetContent(content.GetLayer(i)));
+            sum += GetSum(content.GetContent(content.GetLayer(i)), cancellation);
         }
         return work._look = sum;
 
-        static double GetSum(in PictureContent content)
+        static double GetSum(in PictureContent content, FrameCancellation? cancellation)
         {
             var sum = content.Commands.Length * WorkPrices.LiveCommand;
-            foreach (ref readonly var command in content.Commands)
+            for (var i = 0; i < content.Commands.Length; i++)
             {
+                if (i % FrameCancellation.Interval == 0)
+                {
+                    cancellation?.Check();
+                }
+                ref readonly var command = ref content.Commands[i];
                 foreach (var inner in content.GetGraphWithPictures(command) is { } graph ? graph.Pictures : [])
                 {
-                    sum += GetLook(inner);
+                    sum += GetLook(inner, cancellation);
                 }
                 if (command.Kind == PictureCommandKind.Picture)
                 {
-                    sum += GetLook(content.GetPicture(command));
+                    sum += GetLook(content.GetPicture(command), cancellation);
                 }
                 else if (LiveImageFinder.GetImage(content, command) is PictureImage image)
                 {
-                    sum += GetLook(image.Picture);
+                    sum += GetLook(image.Picture, cancellation);
                 }
             }
             return sum;
         }
     }
 
-    private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<(long Image, double Headroom)> images)
+    private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<(long Image, double Headroom)> images, FrameCancellation? cancellation)
     {
         using var buffer = new PooledBuffer<byte>(content.Clips.Length);
         var shapes = buffer.Span;
         var sum = default(Work);
         for (var i = 0; i < content.Clips.Length; i++)
         {
+            if (i % FrameCancellation.Interval == 0)
+            {
+                cancellation?.Check();
+            }
             shapes[i] = CommandWork.GetClipShapes(content, i, shapes);
             sum += CommandWork.GetClip(content, content.Clips[i]);
         }
         var last = -1; // Many commands that follow each other often have the same source, and most pages draw a few images again and again
         Span<long> recent = stackalloc long[RecentImages];
         var sumOfImages = 0.0;
-        foreach (ref readonly var command in content.Commands)
+        for (var rest = content.Commands; !rest.IsEmpty; rest = rest[Math.Min(FrameCancellation.Interval, rest.Length)..])
         {
-            sum += Find(content, command, command.Clip == 0 ? 0 : shapes[command.Clip - 1], layers);
-            if (command.HasSource && (command.Source != last || command.HasMaxHeadroom))
+            cancellation?.Check();
+            foreach (ref readonly var command in rest[..Math.Min(FrameCancellation.Interval, rest.Length)])
             {
-                last = command.HasMaxHeadroom ? -1 : command.Source;
-                sumOfImages += GetImage(content, command, recent, ref images);
+                sum += Find(content, command, command.Clip == 0 ? 0 : shapes[command.Clip - 1], layers, cancellation);
+                if (command.HasSource && (command.Source != last || command.HasMaxHeadroom))
+                {
+                    last = command.HasMaxHeadroom ? -1 : command.Source;
+                    sumOfImages += GetImage(content, command, recent, ref images, cancellation);
+                }
             }
         }
         return sum + new Work(sumOfImages, 0, 0);
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static double GetImage(in PictureContent content, in PictureCommand command, Span<long> recent, ref UnsafeHashSet<(long Image, double Headroom)> images)
+    private static double GetImage(
+        in PictureContent content, in PictureCommand command, Span<long> recent, ref UnsafeHashSet<(long Image, double Headroom)> images, FrameCancellation? cancellation)
     {
         if (FrameSlots.GetImage(content, command) is not { } image)
         {
@@ -189,13 +207,13 @@ internal sealed class PictureWork
             }
             paid = image.Id;
         }
-        var price = images.Add((image.Id, WorkPrices.GetHeadroom(content, command, image))) ? GetImage(image) : 0;
+        var price = images.Add((image.Id, WorkPrices.GetHeadroom(content, command, image))) ? GetImage(image, cancellation) : 0;
         return command.IsImage ? price : price + WorkPrices.GetPart((ImagePattern)content.GetSource(command));
     }
 
     // The loops above are only as fast as this one: a picture that is recorded in each frame goes through it each time.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Work Find(in PictureContent content, in PictureCommand command, int clipShapes, Work[] layers)
+    private static Work Find(in PictureContent content, in PictureCommand command, int clipShapes, Work[] layers, FrameCancellation? cancellation)
     {
         Work work;
         var pixel = 0.0;
@@ -209,20 +227,20 @@ internal sealed class PictureWork
         }
         else
         {
-            work = FindOther(content, command, clipShapes, layers, out pixel);
+            work = FindOther(content, command, clipShapes, layers, cancellation, out pixel);
         }
         return CommandWork.MoveToContent(content, command, work, pixel);
     }
 
     // What has others in it has no price for a pixel: a clip hides pixels of the command, but not of the pictures that its filter draws.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Work FindOther(in PictureContent content, in PictureCommand command, int clipShapes, Work[] layers, out double pixel)
+    private static Work FindOther(in PictureContent content, in PictureCommand command, int clipShapes, Work[] layers, FrameCancellation? cancellation, out double pixel)
     {
         pixel = 0;
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                var work = Get(content.GetPicture(command)).Total;
+                var work = Get(content.GetPicture(command), cancellation).Total;
                 if (command.MaxWork == 0)
                 {
                     return new Work(WorkPrices.Command, 0, 0) + work;
@@ -253,10 +271,10 @@ internal sealed class PictureWork
         return sum;
     }
 
-    private static double GetImage(ImageSource image) => image switch
+    private static double GetImage(ImageSource image, FrameCancellation? cancellation) => image switch
     {
         { IsSlot: true } => double.PositiveInfinity, // Only a frame knows what it shows
-        PictureImage picture => WorkPrices.GetImage(picture) + GetLook(picture.Picture) + Get(picture.Picture).Total.Transform(picture.GetMatrix(picture.PixelSize)).Total,
+        PictureImage picture => WorkPrices.GetImage(picture) + GetLook(picture.Picture, cancellation) + Get(picture.Picture, cancellation).Total.Transform(picture.GetMatrix(picture.PixelSize)).Total,
         _ => (long)image.Size.Width * image.Size.Height > WorkPrices.MaxPixelsOfWholeImage ? double.PositiveInfinity : WorkPrices.GetImage(image), // Each draw pays for its part
     };
 }
@@ -275,7 +293,8 @@ internal sealed class WorkBlocks
     /// <summary>Finds the blocks of a content.</summary>
     /// <param name="content">A picture or a layer.</param>
     /// <param name="work">What the picture costs.</param>
-    public WorkBlocks(in PictureContent content, PictureWork work)
+    /// <param name="cancellation">What can stop the frame that asks.</param>
+    public WorkBlocks(in PictureContent content, PictureWork work, FrameCancellation? cancellation)
     {
         using var shapes = new PooledBuffer<byte>(content.Clips.Length);
         for (var i = 0; i < content.Clips.Length; i++)
@@ -286,6 +305,10 @@ internal sealed class WorkBlocks
         var clip = 0;
         for (var i = 0; i < _blocks.Length; i++)
         {
+            if (i % Length == 0)
+            {
+                cancellation?.Check();
+            }
             var (sum, bounds, isWalked, hasPlace) = (default(Work), default(RectF64), false, true);
             foreach (ref readonly var command in content.Commands.Slice(i * Length, Math.Min(Length, content.Commands.Length - i * Length)))
             {
@@ -297,7 +320,7 @@ internal sealed class WorkBlocks
                 bounds = RectF64.Union(bounds, place);
                 isWalked |= IsWalked(content, command);
                 hasPlace &= place.IsFinite && HasPlace(content, command);
-                sum += work.GetWork(content, command, command.Clip == 0 ? 0 : shapes.Span[command.Clip - 1]);
+                sum += work.GetWork(content, command, command.Clip == 0 ? 0 : shapes.Span[command.Clip - 1], cancellation);
             }
             _blocks[i] = new(bounds, sum, clip, isWalked || !hasPlace || !double.IsFinite(sum.Total), hasPlace);
         }

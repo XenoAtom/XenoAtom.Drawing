@@ -101,6 +101,8 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
     private double _bottom;
     private int _firstSpan;
 
+    public FrameCancellation? Cancellation { get; set; }
+
     /// <summary>Starts a shape.</summary>
     /// <param name="columns">The width of the view in tiles.</param>
     /// <param name="rows">The height of the view in tiles.</param>
@@ -475,6 +477,10 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         _firstSpan = result.Spans.Count;
         for (var row = 0; row <= _rows; row++)
         {
+            if ((row & 15) == 15)
+            {
+                Cancellation?.Check();
+            }
             var (winding, column) = (0, 0);
             for (var word = 0; word < _words; word++)
             {
@@ -609,7 +615,8 @@ internal sealed class TileBuilder(int maxEdgesPerTile = TileBuilder.MaxEdgesPerT
         var box = winding == 0 ? GetBox(MemoryMarshal.CreateReadOnlySpan(ref firstEdge, count), isRightEmpty: !isRightCrossed && (rightWinding & mask) == 0) : TileBox.All;
         if (count > maxEdgesPerTile)
         {
-            TileCoverage.Replace(result, first, winding, fillRule, flags);
+            Cancellation?.Check();
+            TileCoverage.Replace(result, first, winding, fillRule, flags, Cancellation);
             (count, flags, winding, box) = (0, TileFlags.HasCoverage, 0, TileBox.All);
         }
         result.Tiles.Add(new(column, row, winding, flags, first, count, box));

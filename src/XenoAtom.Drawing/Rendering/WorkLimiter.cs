@@ -67,6 +67,9 @@ internal sealed partial class WorkLimiter
     /// <summary>Whether it looks at the commands one by one, also if a picture surely fits. The result is the same, only slower: tests compare both.</summary>
     public bool IsExact { get; init; }
 
+    /// <summary>Gets or sets what can stop the search for the limits. It is not there for a renderer that uses the GPU.</summary>
+    public FrameCancellation? Cancellation { get; set; }
+
     private FrameSlots? _slots;
     private PictureEffects _effects;
     private bool _isLimited;
@@ -159,16 +162,20 @@ internal sealed partial class WorkLimiter
         }
 
         var firstShape = _clipShapes.Count;
-        var blocks = isPaid && !IsExact && layer != RunOfSpace ? PictureWork.Get(content.Owner!).GetBlocks(content, layer, isOnlyForNextFrames: !_isEstimate) : null;
+        var blocks = isPaid && !IsExact && layer != RunOfSpace ? GetWork(content.Owner!).GetBlocks(content, layer, isOnlyForNextFrames: !_isEstimate, Cancellation) : null;
         var (clipsPaid, clipsUsed) = (0, 0);
         var commands = content.Commands;
         for (var i = 0; i < commands.Length; i++)
         {
-            if (blocks is not null && i % WorkBlocks.Length == 0 && TryPayBlock(content, blocks[i], commands.Slice(i, Math.Min(WorkBlocks.Length, commands.Length - i)), space, ref clipsPaid))
+            if (i % WorkBlocks.Length == 0)
             {
-                clipsUsed = Math.Max(clipsUsed, blocks[i].ClipCount);
-                i += WorkBlocks.Length - 1;
-                continue;
+                Cancellation?.Check();
+                if (blocks is not null && TryPayBlock(content, blocks[i], commands.Slice(i, Math.Min(WorkBlocks.Length, commands.Length - i)), space, ref clipsPaid))
+                {
+                    clipsUsed = Math.Max(clipsUsed, blocks[i].ClipCount);
+                    i += WorkBlocks.Length - 1;
+                    continue;
+                }
             }
 
             ref readonly var command = ref commands[i];
@@ -231,6 +238,8 @@ internal sealed partial class WorkLimiter
         _clipShapes.UnsafeSetCount(firstShape);
         return rest;
     }
+
+    private PictureWork GetWork(Picture picture) => PictureWork.Get(picture, Cancellation);
 
     // Whether a renderer can look into something at a place
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -313,7 +322,7 @@ internal sealed partial class WorkLimiter
         var hasLimits = (picture.Effects & PictureEffects.HasLimits) != 0;
         if ((modes & Modes.Pays) != 0)
         {
-            var price = WorkPrices.Command + PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
+            var price = WorkPrices.Command + GetWork(picture).Total.Transform(inner.Matrix).Total;
             if (!hasLimits && (price <= _small || (isComplete && !picture.HasImages)) && price <= _left && TryPaintAll(seen, price) && TryPay(price))
             {
                 return Step.Keep;
@@ -336,7 +345,7 @@ internal sealed partial class WorkLimiter
         {
             return Step.Stop;
         }
-        var price = PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
+        var price = GetWork(picture).Total.Transform(inner.Matrix).Total;
         if (_isEstimate)
         {
             return TryPay(price < command.MaxWork ? price : command.MaxWork) ? Step.Keep : Step.Stop;
@@ -443,7 +452,7 @@ internal sealed partial class WorkLimiter
 
         var layerContent = content.GetContent(layer);
         if (isPaid && (content.Effects & PictureEffects.HasLimits) == 0 && !content.HasImages && around.Visible.Contains(layer.GetContentInPixels(inner.Matrix))
-            && PictureWork.Get(content.Owner!).GetLayer(command.Shape).Transform(inner.Matrix).Total is var priceOfContent && priceOfContent <= _left
+            && GetWork(content.Owner!).GetLayer(command.Shape).Transform(inner.Matrix).Total is var priceOfContent && priceOfContent <= _left
             && TryPaintAll(seen, priceOfContent) && TryPay(priceOfContent))
         {
             return Step.Keep;

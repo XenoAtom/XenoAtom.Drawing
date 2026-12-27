@@ -51,7 +51,7 @@ namespace XenoAtom.Drawing;
 /// </para>
 /// <para>
 /// The time grows with the number of pixels that all shapes cover together, and a small picture can draw others very often. A program that draws
-/// the pictures of somebody else has to limit them itself.
+/// the pictures of somebody else can limit their work and pass a <see cref="CancellationToken"/> to stop a long frame.
 /// </para>
 /// </remarks>
 public sealed partial class BitmapRenderer
@@ -62,6 +62,9 @@ public sealed partial class BitmapRenderer
     private CellRenderer _renderer;
     private ListUse _listUse;
     private OutputPlan? _outputPlan;
+
+    // Tests cancel at each check in turn.
+    internal Action? OnCancellationCheck { set => _shared.OnCancellationCheck = value; }
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -143,6 +146,21 @@ public sealed partial class BitmapRenderer
         return Render(target, picture.Content, options, options.GetSlots(picture));
     }
 
+    /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/summary|/returns|/exception"/>
+    /// <param name="target">Where to draw.</param>
+    /// <param name="picture">What to draw.</param>
+    /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
+    /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// </exception>
+    public RenderResult Render(WritableBitmap target, Picture picture, in RenderOptions options, CancellationToken cancellationToken)
+    {
+        using var scope = _shared.BeginCancellation(cancellationToken);
+        return Render(target, picture, options);
+    }
+
     /// <summary>Draws a picture over pixels that belong to somebody else.</summary>
     /// <param name="target">Where to draw.</param>
     /// <param name="picture">What to draw.</param>
@@ -171,6 +189,21 @@ public sealed partial class BitmapRenderer
         return Render(target, picture.Content, options, options.GetSlots(picture));
     }
 
+    /// <inheritdoc cref="Render(BitmapSpan, Picture, in RenderOptions)" path="/summary|/returns|/exception"/>
+    /// <param name="target">Where to draw.</param>
+    /// <param name="picture">What to draw.</param>
+    /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
+    /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// </exception>
+    public RenderResult Render(BitmapSpan target, Picture picture, in RenderOptions options, CancellationToken cancellationToken)
+    {
+        using var scope = _shared.BeginCancellation(cancellationToken);
+        return Render(target, picture, options);
+    }
+
     /// <summary>Draws what is in a recorder over the pixels of a bitmap.</summary>
     /// <inheritdoc cref="Render(WritableBitmap, Picture, in RenderOptions)" path="/remarks" />
     /// <param name="target">Where to draw.</param>
@@ -195,6 +228,21 @@ public sealed partial class BitmapRenderer
     {
         ArgumentNullException.ThrowIfNull(recorder);
         return Render(target, recorder.Content, options, options.GetSlots(recorder));
+    }
+
+    /// <inheritdoc cref="Render(WritableBitmap, PictureRecorder, in RenderOptions)" path="/summary|/returns|/exception"/>
+    /// <param name="target">Where to draw.</param>
+    /// <param name="recorder">What to draw. It can record again after this call.</param>
+    /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
+    /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// </exception>
+    public RenderResult Render(WritableBitmap target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken)
+    {
+        using var scope = _shared.BeginCancellation(cancellationToken);
+        return Render(target, recorder, options);
     }
 
     /// <summary>Draws what is in a recorder over pixels that belong to somebody else.</summary>
@@ -225,6 +273,21 @@ public sealed partial class BitmapRenderer
         return Render(target, recorder.Content, options, options.GetSlots(recorder));
     }
 
+    /// <inheritdoc cref="Render(BitmapSpan, PictureRecorder, in RenderOptions)" path="/summary|/returns|/exception"/>
+    /// <param name="target">Where to draw.</param>
+    /// <param name="recorder">What to draw. It can record again after this call.</param>
+    /// <param name="options">How to draw it.</param>
+    /// <param name="cancellationToken">Stops preparation and drawing. Code supplied by the caller can still run to completion.</param>
+    /// <exception cref="OperationCanceledException">
+    /// Cancellation was requested. An already cancelled token changes nothing. Otherwise the area can be partly drawn.
+    /// Draw it again with its background, or discard the canvas with <see cref="RenderOptions.ContinuesTarget"/>.
+    /// </exception>
+    public RenderResult Render(BitmapSpan target, PictureRecorder recorder, in RenderOptions options, CancellationToken cancellationToken)
+    {
+        using var scope = _shared.BeginCancellation(cancellationToken);
+        return Render(target, recorder, options);
+    }
+
     private RenderResult RenderAll(WritableBitmap target, in PictureContent content, in RenderOptions options, FrameSlots? slots)
     {
         var all = new Rect32(Point32.Zero, target.Size);
@@ -238,7 +301,7 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots, headroom);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation), options, extent, slots, headroom);
             DrawPictureImages(options, headroom);
             var pixels = GetBounds(area);
             if (area.Count > 1 || ReadsBackdrop(content, options))
@@ -288,7 +351,7 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots, headroom);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all, _shared.Cancellation), options, extent, slots, headroom);
             DrawPictureImages(options, headroom);
             Draw(content, all, area, target, options, output, headroom);
             return _renderer.Result.Add(content.Effects);
@@ -321,7 +384,7 @@ public sealed partial class BitmapRenderer
     {
         _renderer.Frame.Clear();
         _renderer.Result = default;
-        _shared.Images.EndFrame();
+        _shared.EndFrame();
         _shared.Limiter.Clear();
         if (_listUse.EndFrame(_shared.TakeListSize(), extent))
         {

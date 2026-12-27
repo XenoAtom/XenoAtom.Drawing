@@ -157,10 +157,12 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var finder = _finders[_finderCount++];
         try
         {
+            finder.Cancellation = Slots.Cancellation;
             return finder.TryFind(content, this, ref visitsLeft);
         }
         finally
         {
+            finder.Cancellation = null;
             _finderCount--;
         }
     }
@@ -182,7 +184,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     {
         // With other effects, a picture can have another way through a target of its own, which rounds each pixel in another way. The ones that are also
         // in layers only change the look of a layer, which is compared with its style.
-        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || --_visitsLeft < 0
+        if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || !TryVisit()
             || ((before.Effects ^ after.Effects) & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
             return false;
@@ -297,10 +299,19 @@ internal sealed class PictureComparer : ILiveImageVisitor
         return true;
     }
 
+    private bool TryVisit()
+    {
+        if ((_visitsLeft & (FrameCancellation.Interval - 1)) == 0)
+        {
+            Slots.Cancellation?.Check();
+        }
+        return --_visitsLeft >= 0;
+    }
+
     // These commands are the same, apart from what is in a layer and from the pixels of images.
     private bool TryKeep(ref Pair pair, int first, int second)
     {
-        if (--_visitsLeft < 0)
+        if (!TryVisit())
         {
             return false;
         }
@@ -611,7 +622,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         for (var i = 0; i < after.Commands.Length; i++)
         {
-            if (--_visitsLeft < 0)
+            if (!TryVisit())
             {
                 return false;
             }
@@ -730,7 +741,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         foreach (ref readonly var command in content.Commands)
         {
-            if (--_visitsLeft < 0)
+            if (!TryVisit())
             {
                 return false;
             }

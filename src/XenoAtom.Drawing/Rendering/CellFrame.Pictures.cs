@@ -27,12 +27,16 @@ partial class CellFrame
             Add(picture.Content, transform, clip);
             return;
         }
-        var (commands, clips, blurredPixels) = (PictureReserve.Take(ref _commandsLeft), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
+        Cancellation?.Check();
+        var left = CommandsLeft;
+        var (commands, clips, blurredPixels) = (PictureReserve.Take(ref left), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
+        CommandsLeft = left;
         var (maxItems, maxClips, number, paints, glyphs) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture(), Glyphs.BeginPicture());
         (_maxItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxClips, Clips.Count));
         _batch.Picture = _clipBatch.Picture = number == 0 ? ++_pictureCount : number;
         Add(picture.Content, transform, clip);
-        (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(_commandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
+        Cancellation?.Check();
+        (CommandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(CommandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
         (_maxClips, _batch.Picture, _clipBatch.Picture) = (maxClips, number, number);
 
         // A part of a frame that is full has to stay so: it is divided, and then nothing is missing.

@@ -23,8 +23,13 @@ internal sealed partial class CellPainter
     {
         int left = (_firstColumn + column) * TileSize, top = row * TileSize;
         var (hasRows, hasColumns) = (target.IsBitmap, target.IsBitmap);
+        var count = 0;
         for (var i = first; i >= 0 && (hasRows || hasColumns); i = _entries[i].Next)
         {
+            if ((++count & (FrameCancellation.Interval - 1)) == 0)
+            {
+                frame.Cancellation?.Check();
+            }
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             if (entry.IsCut || item.Paint != 0)
@@ -78,8 +83,13 @@ internal sealed partial class CellPainter
     private void DrawLines(CellFrame frame, int left, int top, int first, Vector4 ground, TileBox pixels)
     {
         TileBlendKernels.Fill(_cell, ground, pixels);
+        var count = 0;
         for (var i = first; i >= 0; i = _entries[i].Next)
         {
+            if ((++count & (FrameCancellation.Interval - 1)) == 0)
+            {
+                frame.Cancellation?.Check();
+            }
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             var box = GetBox(item.Pixels, left, top);

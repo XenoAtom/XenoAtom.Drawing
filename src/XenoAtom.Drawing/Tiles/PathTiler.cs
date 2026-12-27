@@ -19,6 +19,12 @@ namespace XenoAtom.Drawing;
 /// </param>
 internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTile, bool hasSharedGrid = false)
 {
+    public FrameCancellation? Cancellation
+    {
+        get => _builder.Cancellation;
+        set => _builder.Cancellation = value;
+    }
+
     private readonly TileBuilder _builder = new(maxEdgesPerTile);
     private SharpTileBuilder? _sharpBuilder;
     private PathBuilder? _pathOfPen;
@@ -48,7 +54,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
-        PathFlattener.Flatten(path, matrix * toUnits, Tolerance, unitView, ref sink);
+        PathFlattener.Flatten(path.Verbs, path.Points, matrix * toUnits, Tolerance, unitView, ref sink, Cancellation?.CheckPath);
         return _builder.End(fillRule, IsConvex(path, bounds), result);
     }
 
@@ -71,7 +77,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
-        PathFlattener.Flatten(verbs, points, matrix * toUnits, Tolerance, unitView, ref sink);
+        PathFlattener.Flatten(verbs, points, matrix * toUnits, Tolerance, unitView, ref sink, Cancellation?.CheckPath);
         return _builder.End(fillRule, isConvex, result);
     }
 
@@ -118,7 +124,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
                 return !isTooLarge;
             }
             var sink = new Sink(_builder);
-            PathFlattener.Flatten(path.Verbs, path.Points, matrix * toUnits, Tolerance, unitView, ref sink);
+            PathFlattener.Flatten(path.Verbs, path.Points, matrix * toUnits, Tolerance, unitView, ref sink, Cancellation?.CheckPath);
             if (!_builder.End(fillRule, path.Object is { } single && IsConvex(single, bounds), result))
             {
                 return false;
@@ -149,7 +155,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
             return !isTooLarge;
         }
         var sink = new Sink(_builder);
-        PathFlattener.Flatten(outline, matrix * toUnits, GetGlyphTolerance(matrix) * TileBuilder.UnitsPerPixel, unitView, ref sink);
+        PathFlattener.Flatten(outline.Verbs, outline.Points, matrix * toUnits, GetGlyphTolerance(matrix) * TileBuilder.UnitsPerPixel, unitView, ref sink, Cancellation?.CheckPath);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
     }
 
@@ -224,7 +230,7 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
             }
         }
         var sink = new Sink(_builder);
-        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink, whole, offset);
+        HasTooManyDashes = !PathStroker.Stroke(verbs, points, stroke, matrix * toUnits, Tolerance, unitView, ref sink, whole, offset, Cancellation?.CheckPath);
         return _builder.End(FillRule.NonZero, isConvex: false, result);
     }
 
@@ -259,8 +265,8 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
         {
             var grid = Rect32.FromSize(origin.X, origin.Y, columns * TileBuilder.TileSize, rows * TileBuilder.TileSize);
             sink.Begin(origin, columns, grid);
-            PathFlattener.Flatten(verbs, points, matrix, SharpEdges.Tolerance, grid, ref sink);
-            return sink.End(fillRule, result);
+            PathFlattener.Flatten(verbs, points, matrix, SharpEdges.Tolerance, grid, ref sink, Cancellation?.CheckPath);
+            return sink.End(fillRule, result, Cancellation);
         }
         sink.Begin(origin, columns, view);
 
@@ -271,8 +277,8 @@ internal sealed class PathTiler(int maxEdgesPerTile = TileBuilder.MaxEdgesPerTil
             verbs = path.Verbs;
             points = path.Points;
         }
-        HasTooManyDashes = !PathStroker.Stroke(verbs, points, pen, matrix, SharpEdges.Tolerance, view, ref sink, dashView);
-        return sink.End(FillRule.NonZero, result);
+        HasTooManyDashes = !PathStroker.Stroke(verbs, points, pen, matrix, SharpEdges.Tolerance, view, ref sink, dashView, check: Cancellation?.CheckPath);
+        return sink.End(FillRule.NonZero, result, Cancellation);
     }
 
     private const double Tolerance = PathFlattener.DefaultTolerance * TileBuilder.UnitsPerPixel;

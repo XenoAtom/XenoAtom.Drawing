@@ -93,6 +93,8 @@ internal sealed class TileBatch : SharedWork
     /// <summary>Gets the number of shapes.</summary>
     public int Count => _jobs.Count;
 
+    internal int WorkerCount => _workers.Length;
+
     /// <summary>Gets whether one of the shapes has <see cref="TileBatchResult.HasTooManyLines"/>, after <see cref="Run"/>.</summary>
     public bool HasTooManyLines { get; private set; }
 
@@ -150,6 +152,10 @@ internal sealed class TileBatch : SharedWork
         var (first, count, pointCount, bounds) = (_parts.Count, content.GetPathCount(clip), 0, default(RectF64));
         for (var i = 0; i < count; i++)
         {
+            if ((i & (FrameCancellation.Interval - 1)) == 0)
+            {
+                Cancellation?.Check();
+            }
             var (path, fillRule, transform) = content.GetPath(clip.Shape, i);
             var toPixels = transform * matrix;
             var pathBounds = toPixels.TransformBounds(path.Bounds);
@@ -220,7 +226,7 @@ internal sealed class TileBatch : SharedWork
         {
             length = job.Path.MaxContourLength;
         }
-        if (!DashWalker.MayReachLimit(job.Stroke.GetValueOrDefault(), length, job.Matrix))
+        if (!DashWalker.MayReachLimit(job.Stroke.GetValueOrDefault(), length, job.Matrix, Cancellation?.CheckPath))
         {
             return false;
         }
@@ -317,6 +323,11 @@ internal sealed class TileBatch : SharedWork
         catch
         {
             Clear();
+            // A path may have stopped with occupied tiles. A late helper still needs its worker number.
+            for (var i = 0; i < _workers.Length; i++)
+            {
+                _workers[i] = new(this, i, _maxEdgesPerTile, _hasSharedGrid);
+            }
             throw;
         }
     }
@@ -331,6 +342,7 @@ internal sealed class TileBatch : SharedWork
 
     protected override void Work(int chunk, int worker)
     {
+        _workers[worker].SetCancellation(Cancellation);
         var jobs = _jobs.AsSpan();
         foreach (ref var job in jobs[_chunks[chunk]..(chunk + 1 < _chunks.Count ? _chunks[chunk + 1] : jobs.Length)])
         {
@@ -370,7 +382,16 @@ internal sealed class TileBatch : SharedWork
     {
         var job = _jobs[index];
         job.View = pixels;
-        return _workers[0].GetCover(job); // The one of the calling thread
+        _workers[0].SetCancellation(Cancellation);
+        try
+        {
+            return _workers[0].GetCover(job);
+        }
+        catch
+        {
+            _workers[0] = new(this, 0, _maxEdgesPerTile, _hasSharedGrid);
+            throw;
+        }
     }
 
     /// <summary>Forgets all shapes and their tiles.</summary>
@@ -465,12 +486,15 @@ internal sealed class TileBatch : SharedWork
 
         public readonly TileList Tiles = new();
 
+        public void SetCancellation(FrameCancellation? cancellation) => _tiler.Cancellation = cancellation;
+
         /// <inheritdoc cref="TileBuilder.TakeListSize" />
         public long TakeListSize() => _tiler.TakeListSize() + _joiner.TakeListSize();
 
         // A later chunk may have used the last edges first. Now only the calling thread works.
         public void ApplyLimit()
         {
+            SetCancellation(batch.Cancellation);
             batch._edgeCount = batch._firstEdge;
             (batch.HasTooManyLines, batch.HasTooManyDashes) = (false, false);
             foreach (ref var job in batch._jobs.AsSpan())
@@ -618,15 +642,21 @@ internal sealed class TileBatch : SharedWork
         {
             origin = default;
             _joiner.Begin();
-            foreach (ref readonly var part in batch._parts.AsSpan().Slice(job.FirstPart, job.PartCount))
+            var parts = batch._parts.AsSpan().Slice(job.FirstPart, job.PartCount);
+            for (var i = 0; i < parts.Length; i++)
             {
+                if ((i & 255) == 0)
+                {
+                    batch.Cancellation?.Check();
+                }
+                ref readonly var part = ref parts[i];
                 var isAdded = _tiler.TryAddPart(part.Path, part.FillRule, part.Matrix, part.Bounds, job.View, job.IsSharp, _joiner.Parts, out origin);
                 if (!isAdded || !_joiner.TryEndShape(part.FillRule))
                 {
                     return false;
                 }
             }
-            _joiner.Join(job.FillRule, Tiles);
+            _joiner.Join(job.FillRule, Tiles, batch.Cancellation);
             return true;
         }
     }

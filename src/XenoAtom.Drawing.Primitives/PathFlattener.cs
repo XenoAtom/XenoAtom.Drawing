@@ -113,7 +113,7 @@ public static class PathFlattener
     }
 
     [SkipLocalsInit]
-    internal static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    internal static void Flatten<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink, Action? check = null) where TSink : ILineSink, allows ref struct
     {
         CheckTolerance(tolerance);
         var bounds = RectF64.FromPoints(points);
@@ -126,8 +126,14 @@ public static class PathFlattener
         Unsafe.SkipInit(out writer);
         writer.Initialize(tolerance, view);
         var index = 0;
+        var nextCheck = 4095;
         for (var i = 0; i < verbs.Length; i++)
         {
+            if (i >= nextCheck)
+            {
+                check?.Invoke();
+                nextCheck = i + 4096;
+            }
             switch (verbs[i])
             {
                 case PathVerb.Move:
@@ -137,7 +143,7 @@ public static class PathFlattener
 
                 case PathVerb.Line:
                     var count = VerbHelper.CountLines(verbs, i);
-                    writer.AddLines(ref sink, points.Slice(index, count), transform);
+                    writer.AddLines(ref sink, points.Slice(index, count), transform, check);
                     index += count;
                     i += count - 1;
                     break;
@@ -204,7 +210,7 @@ public static class PathFlattener
             }
         }
 
-        public void AddLines<TSink>(ref TSink sink, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform) where TSink : ILineSink, allows ref struct
+        public void AddLines<TSink>(ref TSink sink, ReadOnlySpan<PointF64> points, in Matrix3x2F64 transform, Action? check) where TSink : ILineSink, allows ref struct
         {
             while (true)
             {
@@ -216,6 +222,7 @@ public static class PathFlattener
                     break;
                 }
                 Flush(ref sink);
+                check?.Invoke();
                 points = points[count..];
             }
             _last = _buffer[_count - 1];

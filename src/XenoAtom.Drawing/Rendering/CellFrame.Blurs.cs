@@ -133,7 +133,7 @@ internal sealed partial class CellFrame
         }
         if (readsContent)
         {
-            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            (CommandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame.CommandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
         }
         isWaiting &= isVisible;
         if (isWaiting)
@@ -216,12 +216,12 @@ internal sealed partial class CellFrame
             }
             options.MaxBlurredPixels = _blurredPixelsLeft;
             DrawContent(GetPicture(graph, _plan.Passes[i]), options, null, default);
-            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
-            if (_commandsLeft <= 0)
+            (CommandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame.CommandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            if (CommandsLeft <= 0)
             {
                 AddLimit(RenderLimitKinds.Shapes); // Nothing that is only counted says it
             }
-            if (_commandsLeft <= 0 || _inner.Result.OmittedBy != RenderLimitKinds.None)
+            if (CommandsLeft <= 0 || _inner.Result.OmittedBy != RenderLimitKinds.None)
             {
                 return false;
             }
@@ -370,7 +370,7 @@ internal sealed partial class CellFrame
             SeamlessBounds = null,
             HasSharpEdges = _isSharp,
             Blurs = _options.Blurs with { View = view },
-            MaxCommands = _commandsLeft,
+            MaxCommands = CommandsLeft,
             MaxClips = _clipsLeft,
             MaxLayers = _options.MaxLayers - _layerCount - 1,
         };

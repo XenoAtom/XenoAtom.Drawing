@@ -19,6 +19,8 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal sealed partial class FilterKernels
 {
+    public FrameCancellation? Cancellation { get; set; }
+
     // A GPU knows as many places between two pixels.
     private const float PlacesPerPixel = 256;
 
@@ -67,6 +69,7 @@ internal sealed partial class FilterKernels
         }
         for (var y = firstRow; y < endRow; y++)
         {
+            Cancellation?.Check();
             Compute(plan, pass, program, first, second, left, y, width).CopyTo(target.GetRow(y));
         }
     }
@@ -91,6 +94,7 @@ internal sealed partial class FilterKernels
             }
             for (var y = firstRow; y < endRow; y++)
             {
+                Cancellation?.Check();
                 var colors = Compute(plan, pass, program, first, second, left, FilterTiles.GetPixel(y, area.Top, area.Bottom, pass.Tile), right - left);
                 var row = target.GetRow(y);
                 for (var x = from; x < to; x++)

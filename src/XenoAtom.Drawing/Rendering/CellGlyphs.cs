@@ -121,6 +121,19 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
     /// <summary>Gets the number of images whose bytes are not there yet.</summary>
     public int WaitingCount => _waiting.Count;
 
+    public FrameCancellation? Cancellation { set => _batch.Cancellation = value; }
+
+    public void DiscardWaiting()
+    {
+        _bytes.UnsafeSetCount(_waiting[0].FirstByte - Room);
+        foreach (ref readonly var image in _waiting.AsSpan())
+        {
+            _glyphs[image.Index].FirstByte = -1;
+        }
+        _waiting.Clear();
+        _batch.Clear();
+    }
+
     /// <summary>Gets about how many bytes the images take.</summary>
     public long Size => _bytes.Count + (long)(_glyphs.Count + _strikes.Count) * SizeOfEntry;
 
@@ -302,7 +315,7 @@ internal sealed class CellGlyphs(int maxSize, GlyphPaintings paintings, int cost
         }
         catch
         {
-            Clear(); // Nobody knows which images are complete
+            DiscardWaiting();
             throw;
         }
         _waiting.Clear();

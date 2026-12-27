@@ -15,6 +15,8 @@ internal sealed partial class CellFrame
     private UnsafeList<(int PlaneIndex, int BuiltMaxLevel)> _spaceRasterizedPlanes = new();
     private int _spaceDepth;
 
+    internal int PendingPlanes => _spaceRasterizedPlanes.Count;
+
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddSpace(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
@@ -31,6 +33,7 @@ internal sealed partial class CellFrame
             return;
         }
 
+        Cancellation?.Check();
         ref readonly var space = ref content.GetSpace(command);
         ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
         var spaceContent = content.GetContent(spaceLayer);

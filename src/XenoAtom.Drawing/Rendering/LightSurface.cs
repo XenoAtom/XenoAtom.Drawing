@@ -21,6 +21,9 @@ internal sealed class LightSurface(int capacity)
     /// <summary>Gets for how many pixels it has memory.</summary>
     public int Capacity => _colors.Length;
 
+    // Its place among the surfaces that have to come back, even if a pass stops halfway.
+    internal int Index;
+
     /// <summary>Gets when a frame needed it.</summary>
     public FrameUse LastUse { get; private set; }
 
@@ -45,6 +48,7 @@ internal sealed class LightSurfaces(int maxPixels)
     private const int MinCapacity = 1 << 12;
 
     private UnsafeList<LightSurface> _free = new();
+    private UnsafeList<LightSurface> _rented = new();
     private long _usedPixels;
 
     // For how many pixels all surfaces have memory, with the ones that are in use.
@@ -59,10 +63,11 @@ internal sealed class LightSurfaces(int maxPixels)
     /// </summary>
     public long Capacity => _capacity;
 
-    /// <summary>Begins a frame. Surfaces that did not come back, because of an exception, are forgotten.</summary>
+    /// <summary>Begins a frame. Old surfaces leave the pool.</summary>
     /// <param name="extent">How much of its target it draws.</param>
     public void Begin(FrameExtent extent = FrameExtent.Complete)
     {
+        EndFrame();
         _clock.Begin(extent);
         (_usedPixels, _capacity) = (0, 0);
         for (var i = _free.Count - 1; i >= 0; i--)
@@ -102,6 +107,8 @@ internal sealed class LightSurfaces(int maxPixels)
             }
         }
         surface ??= Create(capacity);
+        surface.Index = _rented.Count;
+        _rented.Add(surface);
         surface.Begin(pixels, _clock.Use(surface.LastUse));
         return surface;
     }
@@ -116,8 +123,23 @@ internal sealed class LightSurfaces(int maxPixels)
     /// <summary>Takes a surface back.</summary>
     public void Return(LightSurface surface)
     {
+        var last = _rented.RemoveLast();
+        if (last != surface)
+        {
+            last.Index = surface.Index;
+            _rented[last.Index] = last;
+        }
         _usedPixels -= GetCount(surface.Pixels);
         _free.Add(surface);
+    }
+
+    /// <summary>Returns the surfaces of passes interrupted before they could give their result to the frame.</summary>
+    public void EndFrame()
+    {
+        while (_rented.Count > 0)
+        {
+            Return(_rented[_rented.Count - 1]);
+        }
     }
 
     private static long GetCount(Rect32 pixels) => Math.Max((long)pixels.Width * pixels.Height, MinCapacity);

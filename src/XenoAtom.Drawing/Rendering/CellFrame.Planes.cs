@@ -156,7 +156,7 @@ internal sealed partial class CellFrame
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
             SeamlessBounds = null,
             Blurs = _options.Blurs with { View = contentRect.Size },
-            MaxCommands = _commandsLeft,
+            MaxCommands = CommandsLeft,
             MaxClips = _clipsLeft,
             MaxBlurredPixels = _blurredPixelsLeft,
             MaxLayers = _options.MaxLayers - _layerCount - 1,
@@ -167,7 +167,7 @@ internal sealed partial class CellFrame
             // Unlike GPU (where partial frames skip ordinary layers outside Area), all bands of a multi-band CPU frame
             // must make identical budget decisions; a surface-less pass counts commands, clips, blurs, filters, and nested planes.
             DrawContent(planeContent, pageOptions, surface: null, default);
-            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            (CommandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame.CommandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
             return false;
         }
 
@@ -179,7 +179,7 @@ internal sealed partial class CellFrame
         }
 
         var hasContent = DrawContent(planeContent, pageOptions, baseSurface, default);
-        (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+        (CommandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame.CommandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
         if (!hasContent)
         {
             _shared.Surfaces.Return(baseSurface);

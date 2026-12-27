@@ -110,6 +110,10 @@ internal sealed partial class FilterKernels
             var column = i % columns;
             if (column == 0)
             {
+                if (pixels.Length > 4096)
+                {
+                    Cancellation?.Check();
+                }
                 ReadRowOrNothing(surface, left + (long)firstColumn, y + (long)firstRow + i / columns, source);
                 if (preservesAlpha)
                 {

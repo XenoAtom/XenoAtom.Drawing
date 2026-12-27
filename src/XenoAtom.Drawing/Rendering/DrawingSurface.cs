@@ -51,6 +51,7 @@ public sealed partial class DrawingSurface : IDisposable
     public ImageSource View => _view;
 
     /// <summary>Draws the recording once over the old pixels. The recorder keeps its content. Open scopes draw as if they ended here.</summary>
+    /// <remarks>For cancellable drawing, use a separate bitmap with a <see cref="BitmapRenderer"/> and a <see cref="CancellationToken"/>.</remarks>
     /// <param name="recorder">What to draw.</param>
     /// <returns>What the renderer omitted or reduced. If anything was omitted, nothing was drawn.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
@@ -66,7 +67,7 @@ public sealed partial class DrawingSurface : IDisposable
 
     /// <summary>Draws a picture once over the old pixels.</summary>
     /// <param name="picture">What to draw.</param>
-    /// <inheritdoc cref="Render(PictureRecorder)" path="/returns|/exception[not(@cref='T:System.ArgumentNullException')]" />
+    /// <inheritdoc cref="Render(PictureRecorder)" path="/remarks|/returns|/exception[not(@cref='T:System.ArgumentNullException')]" />
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     public RenderResult Render(Picture picture)
     {

@@ -122,7 +122,7 @@ public static class PathStroker
     /// <summary>Gives the outline of a stroke to a sink, without most of what is outside of a view.</summary>
     /// <returns><c>false</c> if a contour is solid because it has too many dashes.</returns>
     internal static bool Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 transform, double tolerance,
-        RectF64 view, ref TSink sink, in RectF64 dashView = default, SizeF64 offset = default) where TSink : ILineSink, allows ref struct
+        RectF64 view, ref TSink sink, in RectF64 dashView = default, SizeF64 offset = default, Action? check = null) where TSink : ILineSink, allows ref struct
     {
         PathFlattener.CheckTolerance(tolerance);
         if (!StrokeSpace.TryCreate(points, stroke, transform, tolerance, out var space, out var bounds))
@@ -133,6 +133,7 @@ public static class PathStroker
         var lists = StrokeLists.Rent();
         try
         {
+            lists.Check = check;
             ref var whole = ref lists.View;
             if (!dashView.IsEmpty)
             {
@@ -167,11 +168,19 @@ public static class PathStroker
             var pointIndex = 0;
             for (var i = 0; i < verbs.Length;)
             {
+                if ((i & 4095) == 4095)
+                {
+                    check?.Invoke();
+                }
                 // The contour: a move, the segments, and perhaps its end.
                 int first = i++, firstPoint = pointIndex++;
                 var isClosed = false;
                 while (!isClosed && i < verbs.Length && verbs[i] != PathVerb.Move)
                 {
+                    if ((i & 4095) == 4095)
+                    {
+                        check?.Invoke();
+                    }
                     isClosed = verbs[i] == PathVerb.Close;
                     pointIndex += verbs[i++] switch { PathVerb.Line => 1, PathVerb.Quadratic => 2, PathVerb.Cubic => 3, _ => 0 };
                 }
@@ -186,14 +195,14 @@ public static class PathStroker
                 }
 
                 outline.Begin(space.Before.Transform(contourPoints[0]), isClosed);
-                AddSegments(contour, contourPoints, space, ref outline);
+                AddSegments(contour, contourPoints, space, ref outline, check);
                 if (!isClosed)
                 {
                     outline.EndOpen(space.Across);
                 }
                 else if (!outline.EndClosed(space.Across))
                 {
-                    AddSegments(contour, contourPoints, space, ref outline);
+                    AddSegments(contour, contourPoints, space, ref outline, check);
                 }
                 outline.Write(space, ref sink);
             }
@@ -205,11 +214,16 @@ public static class PathStroker
         }
     }
 
-    private static void AddSegments(ReadOnlySpan<PathVerb> contour, ReadOnlySpan<PointF64> points, in StrokeSpace space, ref StrokeOutline outline)
+    private static void AddSegments(ReadOnlySpan<PathVerb> contour, ReadOnlySpan<PointF64> points, in StrokeSpace space, ref StrokeOutline outline, Action? check)
     {
         var segments = new StrokeSegments(contour, points, space.Before, outline.Shortest2);
+        var count = 0;
         while (!outline.IsDone && segments.MoveNext())
         {
+            if ((++count & 4095) == 0)
+            {
+                check?.Invoke();
+            }
             if (segments.Current.IsCurve)
             {
                 outline.AddCurve(segments.Current.Curve);

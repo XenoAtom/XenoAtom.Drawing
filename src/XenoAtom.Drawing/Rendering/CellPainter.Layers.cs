@@ -202,8 +202,13 @@ internal sealed partial class CellPainter
         {
             target.ReadBelow(_firstColumn + column, row, level.GetPixels(), _below);
         }
+        var entries = 0;
         for (var i = _first[column]; i >= 0; i = _entries[i].Next)
         {
+            if ((++entries & 255) == 0)
+            {
+                frame.Cancellation?.Check();
+            }
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             switch (item.Kind)

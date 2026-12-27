@@ -44,6 +44,28 @@ public sealed class TileBatchTests
     }
 
     [TestMethod]
+    public void SmallerBatchAfterCancellationKeepsAPlaceForLateHelpers()
+    {
+        var path = CreatePath(new(1));
+        var batch = new TileBatch(TileBuilder.MaxEdgesPerTile, 7, costPerHelper: 1);
+        var shared = new CellShared(CellLimits.Default);
+        using var source = new CancellationTokenSource();
+        using var cancellation = shared.BeginCancellation(source.Token);
+        batch.Cancellation = cancellation;
+        for (var i = 0; i < 500; i++)
+        {
+            batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
+        }
+        source.Cancel();
+        Assert.ThrowsExactly<OperationCanceledException>(() => batch.Run());
+        batch.Cancellation = null;
+        batch.MaxHelpers = 0;
+        batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, s_view);
+        batch.Run();
+        Assert.AreEqual(8, batch.WorkerCount);
+    }
+
+    [TestMethod]
     public void SharedGrid_IsTheOneOfATiler()
     {
         var random = new RandomNumbers(5);
