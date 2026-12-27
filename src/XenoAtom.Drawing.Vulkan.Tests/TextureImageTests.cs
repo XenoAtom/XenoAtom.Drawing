@@ -304,7 +304,7 @@ public sealed class TextureImageTests
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     public void PixelsMultipliedAfterEncoding_AreThoseOfTheBitmap(PixelFormat format)
     {
-        // A page with WebGL has such pixels, in a format without sRGB. The format changes nothing here. With each filter and tile, turned or not.
+        // A page with WebGL has such pixels, in a format without sRGB. The format changes nothing here. With each filter and tile, turned or not, and as a tint.
         var random = new Random(5);
         var bytes = TestImages.CreateRandom(random, new(20, 14), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var bitmap = bytes.ConvertTo(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
@@ -317,7 +317,7 @@ public sealed class TextureImageTests
             for (var i = 0; i < 6; i++)
             {
                 var matrix = i % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(0.3, new(30, 20));
-                var options = new ImageOptions { Filter = filter, Opacity = i >= 4 ? 0.5 : 1 };
+                var options = new ImageOptions { Filter = filter, TintColor = i == 4 ? Colors.Teal : null, Opacity = i == 5 ? 0.5 : 1 };
                 var (expected, pixels) = (Draw(bitmap), Draw(image));
                 for (var j = 0; j < pixels.Length; j++)
                 {

@@ -27,7 +27,12 @@ public enum RandomSceneParts
     /// <summary>Half of the paths come as a <see cref="PathBuilder"/>, whose points the recorder copies. Nothing else changes, also no pixel.</summary>
     Copies = 16384,
 
-    All = 4095 | Copies,
+    /// <summary>Images and patterns with a tint, a part of the image, or sharp squares. Nothing else of a scene with <see cref="Images"/> changes.</summary>
+    RareImages = 262144,
+
+    AnyImages = Images | RareImages,
+
+    All = 4095 | Copies | RareImages,
 
     /// <summary>Images whose content changes, besides those of <see cref="Images"/>. They are not in <see cref="All"/>, so that its scenes stay the same.</summary>
     Slots = 4096,
@@ -216,11 +221,15 @@ internal sealed class RandomScene
 
     private Paint NextPaint(PointF64 center, double size)
     {
-        if (Has(RandomSceneParts.Images) && _random.Next(5) == 0)
+        if (Has(RandomSceneParts.AnyImages) && _random.Next(5) == 0)
         {
             Use(RandomSceneParts.Images);
-            return new ImagePattern(_images[_random.Next(_images.Length)])
+            var image = _images[_random.Next(_images.Length)];
+            var isRare = IsRare(center, out var number, out var part, image);
+            return new ImagePattern(image)
             {
+                Source = isRare && number % 3 != 0 ? part : null,
+                Filter = isRare && number % 3 != 1 ? ImageFilter.Pixelated : ImageFilter.LinearMipmap,
                 Transform = Matrix3x2F64.CreateScale(Next(0.2, 3)) * Matrix3x2F64.CreateTranslation(center.X, center.Y),
                 TileX = (ImageTile)_random.Next(3),
                 TileY = (ImageTile)_random.Next(3),
@@ -252,6 +261,20 @@ internal sealed class RandomScene
             1 => new RadialGradient(center, Next(1, size), stops) { Spread = spread, Interpolation = space, HueDirection = direction, IsAlphaSeparate = isSeparate },
             _ => new SweepGradient(center, kind % 7, stops) { Spread = spread, Interpolation = space, HueDirection = direction, IsAlphaSeparate = isSeparate },
         };
+    }
+
+    // From 0 to 95. This is not one of the random numbers, so that all shapes of a scene stay the same with a new part.
+    private static int GetNumber(PointF64 center) => (int)Math.Abs(center.X * 83 % 96);
+
+    // Every second image is a rare one.
+    private bool IsRare(PointF64 center, out int number, out RectF64 part, ImageSource image)
+    {
+        number = GetNumber(center);
+        part = new(image.Size.Width * 0.2, image.Size.Height * 0.1, image.Size.Width * 0.7, image.Size.Height * 0.8);
+        part = number % 4 < 2 ? part.RoundOut() : part;
+        var isRare = Has(RandomSceneParts.RareImages) && number >= 48;
+        Use(RandomSceneParts.RareImages, isRare);
+        return isRare;
     }
 
     // Around a point, so that the object stays near its place.
@@ -396,7 +419,7 @@ internal sealed class RandomScene
             return _random.Next(3) == 0 ? DrawFill(longPath, rule, paint, matrix) : DrawStroke(longPath, longStroke, paint, matrix);
         }
         var kind = _random.Next(14);
-        if (kind is 9 or 10 && !Has(RandomSceneParts.Text | RandomSceneParts.TextLooks) || kind is 11 or 12 && !Has(RandomSceneParts.Images) || kind == 13 && !Has(RandomSceneParts.Shadows))
+        if (kind is 9 or 10 && !Has(RandomSceneParts.Text | RandomSceneParts.TextLooks) || kind is 11 or 12 && !Has(RandomSceneParts.AnyImages) || kind == 13 && !Has(RandomSceneParts.Shadows))
         {
             kind = _random.Next(9);
         }
@@ -436,6 +459,16 @@ internal sealed class RandomScene
                 Use(RandomSceneParts.Images);
                 var image = _images[_random.Next(_images.Length)];
                 var options = new ImageOptions { Opacity = _random.Next(2) == 0 ? 1 : 0.6f, Filter = (ImageFilter)_random.Next(2), NineSliceCenter = _random.Next(3) == 0 ? new(2, 2, 4, 3) : null };
+                if (IsRare(center, out var number, out var part, image))
+                {
+                    options = options with
+                    {
+                        TintColor = number % 3 == 0 ? null : Color.FromSrgb((byte)(number * 2), 120, (byte)(200 - number)).WithAlpha(number % 5 == 0 ? 0.5f : 1),
+                        Source = number % 4 == 0 || options.NineSliceCenter is not null ? null : part,
+                        ReadsBesideSource = number % 8 < 4,
+                        Filter = number % 3 == 1 ? options.Filter : ImageFilter.Pixelated,
+                    };
+                }
                 return recorder => recorder.DrawImage(image, rect, options, matrix);
             default:
                 Use(RandomSceneParts.Shadows);

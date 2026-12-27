@@ -64,14 +64,20 @@ public sealed class ImageSlotTests
             }
 
             var source = new RectF64(random.Next(-3, size.Width / 2 + 1), random.Next(-3, size.Height / 2 + 1), random.Next(size.Width / 2 + 1, size.Width + 3), random.Next(size.Height / 2 + 1, size.Height + 3));
-            var options = new ImageOptions { Filter = (ImageFilter)random.Next(Enum.GetValues<ImageFilter>().Length), Opacity = random.Next(2) == 0 ? 1 : 0.6, Source = random.Next(2) == 0 ? null : source };
+            var options = new ImageOptions { Filter = (ImageFilter)random.Next(Enum.GetValues<ImageFilter>().Length), Opacity = random.Next(2) == 0 ? 1 : 0.6, Source = random.Next(2) == 0 ? null : source, ReadsBesideSource = i % 4 < 2, TintColor = i % 3 == 0 ? Colors.Teal : null };
             var destination = RectF64.FromSize(random.Next(100) / 2.0, random.Next(80) / 2.0, random.Next(20, 160), random.Next(20, 120));
             var matrix = random.Next(2) == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(random.NextDouble(), new(100, 75));
-            var pattern = new[] { new ImagePattern(slot), new ImagePattern(content) { Transform = Matrix3x2F64.CreateScale(1 / scale) } };
+            var tile = (ImageTile)(i % 4);
+            RectF64? part = i % 2 == 0 ? null : source;
+            var pattern = new[]
+            {
+                new ImagePattern(slot) { Source = part, TileX = tile },
+                new ImagePattern(content) { Source = part is null ? null : Scale(source), TileX = tile, Transform = Matrix3x2F64.CreateScale(1 / scale) },
+            };
 
             var expected = Draw(recorder =>
             {
-                recorder.DrawImage(content, destination, options with { Source = options.Source is null ? null : new(source.Left * scale, source.Top * scale, source.Right * scale, source.Bottom * scale) }, matrix);
+                recorder.DrawImage(content, destination, options with { Source = options.Source is null ? null : Scale(source) }, matrix);
                 recorder.FillEllipse(new(100, 80, 190, 140), pattern[1]);
             });
             var actual = Draw(recorder =>
@@ -80,6 +86,8 @@ public sealed class ImageSlotTests
                 recorder.FillEllipse(new(100, 80, 190, 140), pattern[0]);
             });
             AssertSame(expected, actual, $"Image {i}, {options.Filter}, scale {scale}");
+
+            RectF64 Scale(RectF64 rect) => new(rect.Left * scale, rect.Top * scale, rect.Right * scale, rect.Bottom * scale);
         }
     }
 
@@ -375,6 +383,34 @@ public sealed class ImageSlotTests
             history.EndFrame();
             return area;
         }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void NewRowsInATintedSlot_UseTheLevelOfThePixelsRead(bool readsBeside)
+    {
+        var bitmap = new WritableBitmap(new(512, 512), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var slot = new ImageSlot(bitmap.Size);
+        var picture = Record(recorder =>
+        {
+            // The first object of the picture is not the image of the slot.
+            recorder.FillRect(new(0, 0, 256, 256), new LinearGradient(default, new(256, 0), Colors.Red, Colors.Blue));
+            recorder.DrawImage(slot, new(0, 0, 256, 256), new() { Filter = ImageFilter.Pixelated, TintColor = Colors.Teal, ReadsBesideSource = readsBeside });
+        });
+        var history = new RedrawHistory();
+        slot.SetContent(bitmap, new(0, 0, 512, 256));
+        history.Update(picture, s_options);
+        history.GetArea(new(256, 256), 1);
+        history.EndFrame();
+        slot.SetContent(bitmap, new(0, 0, 512, 257));
+        history.Update(picture, s_options);
+        var area = history.GetArea(new(256, 256), 1);
+        Assert.AreEqual(1, area.Count);
+        Assert.IsTrue(area[0].Contains(new Rect32(0, 128, 256, 129)));
+        // At half size, an odd source height changes the level unless the filter reads the whole image.
+        Assert.AreEqual(!readsBeside, area[0].Contains(new Rect32(0, 0, 256, 256)));
+        history.EndFrame();
     }
 
     [TestMethod]

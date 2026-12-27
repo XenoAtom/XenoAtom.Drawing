@@ -478,7 +478,7 @@ public sealed class RedrawHistoryTests
         var path = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(50, 0)).LineTo(new(0, 50)).Close().Build();
         var gradient = new LinearGradient(new(0, 0), new(100, 0), Colors.Red, Colors.Blue);
         var bitmap = new Bitmap(new(2, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[8]);
-        var pattern = new ImagePattern(bitmap);
+        var pattern = new ImagePattern(bitmap) { Source = new RectF64(0, 0, 1, 1), TileX = ImageTile.Repeat };
         var recorder = new PictureRecorder();
         Record();
         var kept = recorder.Finish();
@@ -515,6 +515,8 @@ public sealed class RedrawHistoryTests
             {
                 recorder.DrawImage(bitmap, new(0, 0, 200, 100));
                 recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { NineSliceCenter = new(1, 0, 2, 1), Opacity = 0.5f });
+                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { NineSliceCenter = new(1, 0, 2, 1), TintColor = Colors.Red });
+                recorder.DrawImage(bitmap, new(0, 0, 200, 100), new() { Source = new(1, 0, 2, 1), ReadsBesideSource = true, TintColor = Colors.Teal });
                 using (recorder.Layer(new LayerOptions { Opacity = 0.5f, BlendMode = BlendMode.Multiply }))
                 {
                     recorder.FillRect(new(0, 0, 50, 50), Colors.Red);
@@ -678,6 +680,14 @@ public sealed class RedrawHistoryTests
         Check("rule", new(498, 298, 602, 382), r => r.Fill(s_star, FillRule.EvenOdd, Colors.Red, Move(500, 300)), r => r.Fill(s_star, FillRule.NonZero, Colors.Red, Move(500, 300)));
         Check("clip", new(500, 300, 550, 400), r => Clip(r, new(500, 300, 540, 400)), r => Clip(r, new(500, 300, 550, 400)));
         Check("order", new(498, 298, 602, 402), r => { r.FillRect(rect, Colors.Red); r.FillEllipse(rect, Colors.Blue); }, r => { r.FillEllipse(rect, Colors.Blue); r.FillRect(rect, Colors.Red); });
+
+        // The options of an image
+        var bitmap = new Bitmap(new(2, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[8]);
+        ImageOptions[] images = [default, new() { TintColor = Colors.Red }, new() { TintColor = Colors.Blue }, new() { TintColor = Colors.Blue, ReadsBesideSource = true }, new() { Filter = ImageFilter.Pixelated }];
+        for (var i = 1; i < images.Length; i++)
+        {
+            Check($"image {i}", new(498, 298, 602, 402), r => r.DrawImage(bitmap, rect, images[i - 1]), r => r.DrawImage(bitmap, rect, images[i]));
+        }
 
         // A stroke reaches beyond its path, and its matrix makes it wider.
         Check("stroke", new(488, 288, 612, 412), r => r.StrokeRect(rect, new Stroke(20), Colors.Red), r => r.StrokeRect(rect, new Stroke(20), Colors.Blue));

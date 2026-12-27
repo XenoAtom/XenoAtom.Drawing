@@ -50,7 +50,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     /// <summary>Gets what the shaders read. Only <see cref="Add(in GpuPaint)"/> adds to it.</summary>
     public Span<GpuPaint> Paints => _paints.AsSpan();
 
-    /// <summary>The <see cref="GradientPieces"/> of the gradients, and the numbers of shadows and filters.</summary>
+    /// <summary>The <see cref="GradientPieces"/> of the gradients, and the numbers of shadows, filters and tints.</summary>
     public UnsafeList<GpuGradientStop> Stops = new();
 
     /// <summary>Gets whether there is no place for another paint.</summary>
@@ -58,6 +58,9 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
 
     /// <summary>Gets whether there is a place for an image in nine parts.</summary>
     public bool HasPlaceForParts => _paints.Count <= _maxCount - PaintsOfParts;
+
+    /// <summary>Gets whether there is a stop for another tint.</summary>
+    public bool HasPlaceForTint => Stops.Count < _maxStops;
 
     /// <summary>Starts with an empty table.</summary>
     /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
@@ -131,6 +134,24 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
             Start = color,
             End = new(halfSize, 0, 0),
         });
+    }
+
+    /// <summary>Adds the color of an image that has only one: <see cref="GpuImage.SetTint"/>.</summary>
+    /// <param name="color">What the target gets where the image is opaque.</param>
+    /// <param name="stop">The index of its stop.</param>
+    /// <returns>Whether there is a place for it.</returns>
+    public bool TryAddTint(Vector4 color, out int stop)
+    {
+        stop = Stops.Count;
+        if (!HasPlaceForTint)
+        {
+            _hasNoPlace = true;
+            return false;
+        }
+        // A window or nine parts can get their tint after their paints have been added.
+        HasRarePaints = true;
+        Stops.Add(new(color, 0));
+        return true;
     }
 
     private GpuPaint Create(LinearGradient gradient, in Matrix3x2F64 matrix)

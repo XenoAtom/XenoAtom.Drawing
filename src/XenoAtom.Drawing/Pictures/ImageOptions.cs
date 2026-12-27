@@ -13,6 +13,9 @@ namespace XenoAtom.Drawing;
 /// // One picture of a sheet
 /// recorder.DrawImage(sheet, new RectF64(10, 10, 42, 42), new ImageOptions { Source = new RectF64(64, 0, 96, 32) });
 ///
+/// // An icon in the color of the text
+/// recorder.DrawImage(icon, new RectF64(50, 10, 82, 42), new ImageOptions { TintColor = Colors.Teal });
+///
 /// // A button of any size, whose corners keep theirs. The image was made for a display with a scale of 2.
 /// recorder.DrawImage(button, new RectF64(20, 60, 180, 100), new ImageOptions { NineSliceCenter = new RectF64(16, 16, 48, 48), NineSlicePixelsPerUnit = 2 });
 /// </code>
@@ -24,9 +27,16 @@ public readonly struct ImageOptions : IEquatable<ImageOptions>
 
     /// <summary>
     /// Gets the part of the image to draw, in its pixels. By default, this is the whole image. The filter reads only pixels that touch the part,
-    /// in the copy that the renderer draws. Outside of the image, its border goes on.
+    /// in the copy that the renderer draws, unless <see cref="ReadsBesideSource"/> is set. Outside of the image, its border goes on.
+    /// An empty part or one with an infinite number or a <c>NaN</c> draws nothing.
     /// </summary>
     public RectF64? Source { get; init; }
+
+    /// <summary>
+    /// Gets whether the filter may also read the pixels around <see cref="Source"/>, as <c>drawImage</c> of a canvas does. The default is <c>false</c>, so that a
+    /// picture of a sheet never shows its neighbors. Several parts that together show one image need <c>true</c>, or there can be lines between them.
+    /// </summary>
+    public bool ReadsBesideSource { get; init; }
 
     /// <summary>
     /// Gets the middle of an image that is split in nine parts, in its pixels. By default, it is not split.
@@ -61,16 +71,27 @@ public readonly struct ImageOptions : IEquatable<ImageOptions>
         init => _opacity = value;
     }
 
+    /// <summary>
+    /// Gets the one color that all pixels of the image get, for an icon in the color of the text beside it. Only their alpha stays, and multiplies the one of the
+    /// color. An alpha above 1 counts as 1. If a number is infinite or <c>NaN</c>, nothing is drawn. The default is <c>null</c>: they keep their colors.
+    /// </summary>
+    /// <remarks><see cref="LayerOptions.TintColor"/> does the same for a layer, which takes more time.</remarks>
+    public Color? TintColor { get; init; }
+
+    /// <summary>Gets whether a part of an image has pixels, and numbers to compute with.</summary>
+    internal static bool IsUsable(RectF64 rect) => !rect.IsEmpty && rect.IsFinite && rect.Size.IsFinite; // The size of finite edges can be infinite
+
     /// <inheritdoc />
     public bool Equals(ImageOptions other)
         => Nullable.Equals(Source, other.Source) && Nullable.Equals(NineSliceCenter, other.NineSliceCenter)
-           && NineSlicePixelsPerUnit.Equals(other.NineSlicePixelsPerUnit) && Filter == other.Filter && Opacity.Equals(other.Opacity);
+           && NineSlicePixelsPerUnit.Equals(other.NineSlicePixelsPerUnit) && Filter == other.Filter && Opacity.Equals(other.Opacity)
+           && ReadsBesideSource == other.ReadsBesideSource && Nullable.Equals(TintColor, other.TintColor);
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is ImageOptions other && Equals(other);
 
     /// <inheritdoc />
-    public override int GetHashCode() => HashCode.Combine(Source, NineSliceCenter, NineSlicePixelsPerUnit, (int)Filter, Opacity);
+    public override int GetHashCode() => HashCode.Combine(Source, NineSliceCenter, NineSlicePixelsPerUnit, (int)Filter, Opacity, ReadsBesideSource, TintColor);
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

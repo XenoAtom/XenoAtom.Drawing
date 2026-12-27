@@ -317,12 +317,12 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
 #ifdef IS_AREA
         // Not the variable of all other images: with it, the compiler thinks that each pixel of an area can have another image, and reads it for each one.
         uint indexOfPart = parts.FirstStop + part.x + part.y * 3;
-        return ToTarget(ReadImage(Images[indexOfPart], pixel), Images[indexOfPart].Flags);
+        return GetColorOfImage(Images[indexOfPart], pixel);
 #else
         index = parts.FirstStop + part.x + part.y * 3;
 #endif
     }
-    return ToTarget(ReadImage(Images[index], pixel), Images[index].Flags);
+    return GetColorOfImage(Images[index], pixel);
 }
 #endif
 
