@@ -64,7 +64,7 @@ internal static class VisibleImageFinder
                 bool isComplete;
                 if (command.Kind == PictureCommandKind.Picture)
                 {
-                    isComplete = TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = TryFind(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
                 }
                 else if (command.Kind == PictureCommandKind.Layer)
                 {

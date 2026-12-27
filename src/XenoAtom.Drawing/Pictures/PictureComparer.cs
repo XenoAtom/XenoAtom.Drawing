@@ -303,7 +303,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         if (after.Kind == PictureCommandKind.Picture)
         {
-            return !((Picture)pair.After.Objects[after.Shape]).HasLiveImages || TryCompareContent(ref pair, before, after);
+            return !pair.After.GetPicture(after).HasLiveImages || TryCompareContent(ref pair, before, after);
         }
         if (pair.After.GetGraphWithPictures(after) is { } graph && HasChangedImage(graph))
         {
@@ -336,7 +336,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             var matrix = pair.After.GetTransform(after.Transform) * pair.Matrix;
             var isSame = before.Kind == PictureCommandKind.Layer
                 ? TryCompareLayers(pair, pair.Before.GetLayer(before), pair.After.GetLayer(after), matrix, visible)
-                : TryCompare(((Picture)pair.Before.Objects[before.Shape]).Content, ((Picture)pair.After.Objects[after.Shape]).Content, matrix, visible, pair.Depth + 1);
+                : TryCompare(pair.Before.GetPicture(before).Content, pair.After.GetPicture(after).Content, matrix, visible, pair.Depth + 1);
             if (!isSame)
             {
                 AddBounds(pair, pair.Before, before);
@@ -353,7 +353,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
 
     private static bool HasLiveImagesInside(in PictureContent content, in PictureCommand command) => command.Kind switch
     {
-        PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).HasLiveImages,
+        PictureCommandKind.Picture => content.GetPicture(command).HasLiveImages,
         PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => content.HasLiveImages,
         _ => false,
     };
@@ -514,7 +514,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             var inner = content.GetVisible(command, matrix, visible);
             if (command.Kind == PictureCommandKind.Picture || isOpen)
             {
-                if (!TryAddBackdrops(isOpen ? content.GetContent(content.GetLayer(command)) : ((Picture)content.Objects[command.Shape]).Content, transform, inner, depth + 1))
+                if (!TryAddBackdrops(isOpen ? content.GetContent(content.GetLayer(command)) : content.GetPicture(command).Content, transform, inner, depth + 1))
                 {
                     return false;
                 }

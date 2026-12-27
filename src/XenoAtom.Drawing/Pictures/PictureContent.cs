@@ -101,8 +101,12 @@ internal readonly struct PictureCommand
     public readonly int Transform;
     public readonly int Clip;
 
+    // A float has all integers of this length. Three of them have a limit.
+    private const int BitsOfWork = 21;
+    private const long MaskOfWork = (1 << BitsOfWork) - 1;
+
     // Not a Color, which is aligned like a vector and would leave a gap. A negative alpha marks a paint with a source: it is the opacity, and
-    // the bits of the first number are the index of the source.
+    // the bits of the first number are the index of the source. A picture has its limit in the first three numbers.
     private readonly Vector4 _color;
 
     /// <summary>Creates a command whose paint is a color.</summary>
@@ -144,6 +148,15 @@ internal readonly struct PictureCommand
         : this(PictureCommandKind.Layer, FillRule.NonZero, layer, 0, transform, clip, Color.FromLinear(new(0, 0, 0, opacity)))
     {
     }
+
+    /// <summary>Creates a command that draws a picture.</summary>
+    /// <param name="picture">The index of the picture among the objects.</param>
+    /// <param name="maxWork">Its <see cref="MaxWork"/>.</param>
+    /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
+    /// <param name="clip">The index of its clip, starting with 1, or 0 for none.</param>
+    public PictureCommand(int picture, long maxWork, int transform, int clip)
+        : this(PictureCommandKind.Picture, FillRule.NonZero, picture, 0, transform, clip, default(Color))
+        => _color = new(maxWork & MaskOfWork, (maxWork >> BitsOfWork) & MaskOfWork, maxWork >> (2 * BitsOfWork), 0);
 
     private PictureCommand(in PictureCommand command, float alpha, int transform, int clip)
     {
@@ -196,6 +209,9 @@ internal readonly struct PictureCommand
     /// <summary>The index of the source in the objects of the picture, if there is one.</summary>
     public int Source => BitConverter.SingleToInt32Bits(_color.X);
 
+    /// <summary>What a picture may cost at most, or 0 without a limit. Only for a <see cref="PictureCommandKind.Picture"/>.</summary>
+    public long MaxWork => (long)_color.X | ((long)_color.Y << BitsOfWork) | ((long)_color.Z << (2 * BitsOfWork));
+
     /// <summary>The opacity of the paint or of the layer, or the alpha of the color.</summary>
     public float Opacity => Math.Abs(_color.W);
 
@@ -220,6 +236,10 @@ internal readonly struct PictureCommand
 
     /// <summary>Gets the same command for glyphs, drawn in another way.</summary>
     public PictureCommand WithGlyphOptions(GlyphOptions options) => new(this, (uint)Kind | (options.IsGray ? IsGray : 0) | (options.IsExact ? IsExact : 0));
+
+    /// <summary>Gets the same command for a picture, a layer or a plane that is cut.</summary>
+    /// <param name="index">The complement of its index in <see cref="PictureLayers.Cuts"/>.</param>
+    public PictureCommand WithCut(int index) => new(this, _kind, index);
 
     /// <summary>Gets the same command with another kind that needs the same numbers.</summary>
     public PictureCommand WithKind(PictureCommandKind kind) => new(this, (uint)kind);
@@ -333,14 +353,24 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the paths that a recorder has copied, or null for a finished picture.</summary>
     public PicturePaths? Paths => Layers?.Paths;
 
+    /// <summary>Gets the picture that a command draws.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Picture GetPicture(in PictureCommand command) => command.Shape >= 0 ? (Picture)Objects[command.Shape] : Layers!.Cuts!.Pictures[~command.Shape];
+
     /// <summary>Gets the layer that a command draws.</summary>
-    public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
+    public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref GetLayer(command.Shape);
+
+    /// <summary>Gets a layer.</summary>
+    /// <param name="index">Its index in <see cref="PictureLayers.Layers"/>, or the complement of the one in <see cref="PictureLayers.Cuts"/>.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ref readonly PictureLayer GetLayer(int index) => ref index >= 0 ? ref Layers!.Layers.UnsafeGetRefAt(index) : ref Layers!.Cuts!.Layers.UnsafeGetRefAt(~index);
 
     /// <summary>Gets the plane that a command draws.</summary>
-    public ref readonly PicturePlane GetPlane(in PictureCommand command) => ref Layers!.Planes!.Planes.UnsafeGetRefAt(command.Shape);
+    public ref readonly PicturePlane GetPlane(in PictureCommand command)
+        => ref command.Shape >= 0 ? ref Layers!.Planes!.Planes.UnsafeGetRefAt(command.Shape) : ref Layers!.Cuts!.Planes.UnsafeGetRefAt(~command.Shape);
 
     /// <summary>Gets the inner layer of a plane.</summary>
-    public ref readonly PictureLayer GetPlaneLayer(in PicturePlane plane) => ref Layers!.Layers.UnsafeGetRefAt(plane.LayerIndex);
+    public ref readonly PictureLayer GetPlaneLayer(in PicturePlane plane) => ref GetLayer(plane.LayerIndex);
 
     /// <summary>
     /// Gets whether the shapes in a layer go directly to what is around it, because it only has a matrix or sharp edges for them. Without these, the recorder
@@ -351,11 +381,14 @@ internal readonly ref struct PictureContent
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
     public PictureContent GetContent(in PictureLayer layer) => this with
     {
-        Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
-        Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
+        Commands = GetCommands(layer),
+        Clips = Layers!.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
         Effects = layer.Style.Effects,
         ClipReach = layer.ClipReach,
     };
+
+    private ReadOnlySpan<PictureCommand> GetCommands(in PictureLayer layer)
+        => layer.FirstCommand >= 0 ? Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount) : Layers!.Cuts!.Commands.AsSpan().Slice(~layer.FirstCommand, layer.CommandCount);
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];
 
@@ -441,7 +474,7 @@ internal readonly ref struct PictureContent
     /// <returns>Whether the layer has one.</returns>
     public bool TryGetBackdropOfLayer(in PictureLayer layer, out PictureCommand backdrop)
     {
-        backdrop = layer.CommandCount > 0 ? Layers!.Commands[layer.FirstCommand] : default;
+        backdrop = layer.CommandCount > 0 ? GetCommands(layer)[0] : default;
         return layer.CommandCount > 0 && backdrop.Kind == PictureCommandKind.BackdropOfLayer;
     }
 
@@ -607,8 +640,8 @@ internal readonly ref struct PictureContent
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 bounds = GetGlyphBounds(command);
                 break;
-            case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                return ((Picture)Objects[command.Shape]).GetBoundsInPixels(GetTransform(command.Transform) * matrix);
+            case PictureCommandKind.Picture when (GetPicture(command).Effects & PictureEffects.ReachesOut) == 0:
+                return GetPicture(command).GetBoundsInPixels(GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Layer when !GetLayer(command).Style.ReachesOut:
                 return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Plane:

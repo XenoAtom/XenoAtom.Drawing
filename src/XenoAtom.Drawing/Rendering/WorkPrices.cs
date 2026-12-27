@@ -1,0 +1,242 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>
+/// The price of everything that a picture can have, for <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. A new kind of command, paint, filter
+/// or image needs a price here. Without one, its method throws, and a test finds it.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The unit is a pixel that is filled once with one color. The prices come from measurements with a GPU and without: for each kind of work, a picture that is as slow
+/// as possible. So they say what something costs at worst, and not what it costs in most frames, where a renderer still has the edges, the glyphs and the images
+/// of the last frame. A frame then has the same price with an empty cache and with a full one.
+/// </para>
+/// <para>
+/// The same prices count for both renderers, although a GPU fills pixels faster and has more to do for each command. Otherwise a picture would be cut at
+/// different places.
+/// </para>
+/// </remarks>
+internal static class WorkPrices
+{
+    /// <summary>Each command, and each shape of a clip.</summary>
+    public const double Command = 8192;
+
+    /// <summary>A command or a clip that cannot be seen. A renderer still has to look at it.</summary>
+    public const double HiddenCommand = 1024;
+
+    /// <summary>A picture with a limit of its own. If it is cut, the frame needs new lists for it.</summary>
+    public const double LimitedPicture = 65536;
+
+    /// <summary>A layer, a backdrop or a plane, whose pixels are on a surface of their own.</summary>
+    public const double Group = 32768;
+
+    /// <summary>A step of a filter, which is a pass of its own on such a surface.</summary>
+    public const double FilterStep = 32768;
+
+    /// <summary>A line or a curve of a path.</summary>
+    public const double Edge = 1024;
+
+    /// <summary>A pixel of the length of an edge.</summary>
+    public const double EdgePixel = 512;
+
+    /// <summary>How many edges a stroke makes of one: two sides, and its joins or caps.</summary>
+    public const double EdgesOfStroke = 4;
+
+    /// <summary>A dash of a stroke.</summary>
+    public const double Dash = 32768;
+
+    /// <summary>A length in the pattern of a stroke with dashes.</summary>
+    public const double DashLength = 64;
+
+    /// <summary>A glyph with an outline of a normal size.</summary>
+    public const double Glyph = 8192;
+
+    /// <summary>A pixel of the size of a glyph, for its edges.</summary>
+    public const double GlyphPixel = 1024;
+
+    /// <summary>A glyph that cannot be seen, in a run that can.</summary>
+    public const double HiddenGlyph = 64;
+
+    /// <summary>A gradient, and each of its stops.</summary>
+    public const double Gradient = 8192, GradientStop = 1024;
+
+    /// <summary>A pixel that is read from an image. Each image is read once.</summary>
+    public const double ImagePixel = 16;
+
+    /// <summary>A pixel in one shape of a clip that is not a simple rectangle.</summary>
+    public const double ClipPixel = 4;
+
+    /// <summary>A pixel of the page of a plane.</summary>
+    public const double PlanePixel = 64;
+
+    /// <summary>A pixel of a blur.</summary>
+    public const double BlurPixel = 64;
+
+    /// <summary>A pixel whose color a filter changes on its own.</summary>
+    public const double ColorPixel = 4;
+
+    /// <summary>Gets the price of a pixel of a shape with one color.</summary>
+    /// <param name="kind">The shape, of a command or of a clip.</param>
+    /// <returns>The price, or 0 for a command that only has others in it.</returns>
+    public static double GetShapePixel(PictureCommandKind kind) => kind switch
+    {
+        PictureCommandKind.Rect or PictureCommandKind.Image or PictureCommandKind.ImageInParts => 1,
+        PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse or PictureCommandKind.Line => 4,
+        PictureCommandKind.Path or PictureCommandKind.PathCopy or PictureCommandKind.Paths => 4,
+        PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy => 4,
+        PictureCommandKind.Shadow => 16,
+        PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => 4,
+        PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane => 0,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "This kind of command has no price."),
+    };
+
+    /// <summary>Gets what a pixel costs more with a paint than with one color.</summary>
+    /// <param name="source">The source of the paint.</param>
+    public static double GetPaintPixel(PaintSource source) => source switch
+    {
+        LinearGradient or RadialGradient or SweepGradient => 15,
+        ImagePattern pattern => GetImagePixel(pattern.Filter),
+        _ => throw new ArgumentOutOfRangeException(nameof(source), source.GetType(), "This paint has no price."),
+    };
+
+    /// <summary>Gets what a paint costs once.</summary>
+    /// <param name="source">The source of the paint.</param>
+    public static double GetPaint(PaintSource source) => source is Gradient gradient ? Gradient + gradient.Stops.Length * GradientStop : Command;
+
+    /// <summary>
+    /// How many pixels an image can have that is read as a whole. A renderer only reads the parts that it draws of a larger one, so each draw pays for its own.
+    /// </summary>
+    public const long MaxPixelsOfWholeImage = 1 << 26;
+
+    /// <summary>Gets what a pixel costs more with an image than with one color.</summary>
+    /// <param name="filter">How the image is read.</param>
+    public static double GetImagePixel(ImageFilter filter) => filter switch
+    {
+        ImageFilter.LinearMipmap or ImageFilter.Linear or ImageFilter.Nearest or ImageFilter.Pixelated => 15,
+        ImageFilter.Cubic => 47,
+        _ => throw new ArgumentOutOfRangeException(nameof(filter), filter, "This filter of images has no price."),
+    };
+
+    /// <summary>Gets the price of a pixel of a finished layer, with its filter.</summary>
+    /// <param name="content">What has the layer.</param>
+    /// <param name="style">How the layer is drawn.</param>
+    public static double GetLayerPixel(in PictureContent content, in PictureLayerStyle style)
+        => (style.BlendMode == BlendMode.SourceOver ? 4 : 8) + (style.Filter == default ? 0 : GetFilterPixel(content, style.Filter));
+
+    /// <summary>Gets the price of a pixel of a filter, without the pictures that it draws.</summary>
+    /// <param name="content">What has the filter.</param>
+    /// <param name="filter">The filter of a layer or of a backdrop.</param>
+    public static double GetFilterPixel(in PictureContent content, in PictureLayerFilter filter)
+    {
+        if (!filter.HasGraph)
+        {
+            return (filter.Deviation > 0 ? BlurPixel : 0) + (filter.Matrix > 0 ? ColorPixel : 0) + (filter.IsLuminanceMask ? ColorPixel : 0) + (filter.Color is null ? 0 : ColorPixel);
+        }
+        return content.GetFilterGraph(filter, out _).PricePerPixel;
+    }
+
+    /// <summary>Gets what the steps of a filter cost, whatever their size.</summary>
+    /// <param name="content">What has the filter.</param>
+    /// <param name="filter">The filter of a layer or of a backdrop.</param>
+    public static double GetFilterSteps(in PictureContent content, in PictureLayerFilter filter)
+        => filter == default ? 0 : filter.HasGraph ? content.GetFilterGraph(filter, out _).Nodes.Length * FilterStep : filter.Deviation > 0 ? 2 * FilterStep : 0;
+
+    /// <summary>Gets the price of a pixel of all steps of a filter. The graph keeps it.</summary>
+    /// <param name="graph">The filter.</param>
+    public static double GetGraphPixel(FilterGraph graph)
+    {
+        var price = 0.0;
+        foreach (ref readonly var node in graph.Nodes)
+        {
+            price += GetStepPixel(node);
+        }
+        return price;
+    }
+
+    /// <summary>Gets the price of a pixel of a step of a filter.</summary>
+    /// <param name="node">The step.</param>
+    public static double GetStepPixel(in FilterNode node) => node.Kind switch
+    {
+        FilterNodeKind.Source or FilterNodeKind.Crop => 1,
+        FilterNodeKind.ColorMatrix or FilterNodeKind.Curves or FilterNodeKind.Offset or FilterNodeKind.Flood or FilterNodeKind.Picture => ColorPixel,
+        FilterNodeKind.Merge => ColorPixel * Math.Max(1, node.InputCount),
+        FilterNodeKind.Blend or FilterNodeKind.Arithmetic or FilterNodeKind.Tile => 8,
+        FilterNodeKind.Displacement => 32,
+        FilterNodeKind.Blur or FilterNodeKind.DropShadow => BlurPixel,
+        FilterNodeKind.Light => 128,
+        FilterNodeKind.Morphology => 512,
+        FilterNodeKind.Convolution => node.Step is ConvolutionFilter filter ? 4.0 * filter.Columns * filter.Rows : 4,
+        FilterNodeKind.Noise => node.Step is NoiseFilter filter ? 32.0 * filter.OctaveCount : 32,
+        _ => throw new ArgumentOutOfRangeException(nameof(node), node.Kind, "This step of a filter has no price."),
+    };
+
+    /// <summary>Gets the price of the pixels that are read from an image, once in a frame.</summary>
+    /// <param name="image">An image that is neither a slot nor a <see cref="PictureImage"/>.</param>
+    public static double GetImage(ImageSource image) => (double)image.Size.Width * image.Size.Height * ImagePixel;
+
+    /// <summary>Gets the price of an area whose pixels all have the same price, in its own space.</summary>
+    /// <param name="bounds">The area.</param>
+    /// <param name="pixel">The price of a pixel.</param>
+    /// <returns>The price. Also a narrow area touches a pixel all along its sides.</returns>
+    public static Work GetArea(RectF64 bounds, double pixel) => new(pixel, (bounds.Width + bounds.Height) * pixel, bounds.Width * bounds.Height * pixel);
+
+    /// <summary>Gets the price of a path that is filled.</summary>
+    /// <param name="size">How much there is of the path.</param>
+    /// <param name="bounds">Its bounds.</param>
+    /// <param name="pixel">The price of a pixel.</param>
+    public static Work GetFill(in PathSize size, RectF64 bounds, double pixel)
+        => GetArea(bounds, pixel) + new Work(size.EdgeCount * Edge, size.Length * EdgePixel, 0);
+
+    /// <summary>Gets the price of a path that has a stroke.</summary>
+    /// <param name="size">How much there is of the path.</param>
+    /// <param name="stroke">The stroke.</param>
+    /// <param name="pixel">The price of a pixel.</param>
+    /// <param name="dashes">How many dashes it has: see <see cref="GetDashCount"/>.</param>
+    public static Work GetStroke(in PathSize size, in Stroke stroke, double pixel, double dashes)
+    {
+        var corners = size.EdgeCount * stroke.Width * GetCornerLength(stroke);
+        return new(
+            pixel + size.EdgeCount * (EdgesOfStroke * Edge) + dashes * Dash,
+            size.Length * 2 * (EdgePixel + pixel) + corners * EdgePixel,
+            (size.Length + corners) * stroke.Width * pixel);
+    }
+
+    /// <summary>Gets the price of the part of a stroke that can be seen.</summary>
+    /// <param name="size">How much there is of the path. All its edges count.</param>
+    /// <param name="stroke">The stroke.</param>
+    /// <param name="scale">How much longer the matrix makes a line, at most.</param>
+    /// <param name="visible">How much of the path can be seen: its length in pixels, and in the space of the path.</param>
+    /// <param name="seen">The pixels in which it can be seen.</param>
+    /// <param name="pixel">The price of a pixel.</param>
+    public static double GetVisibleStroke(in PathSize size, in Stroke stroke, double scale, (double Pixels, double Length) visible, RectF64 seen, double pixel)
+    {
+        var width = stroke.Width * scale;
+        var corners = size.EdgeCount * Math.Min(width * GetCornerLength(stroke), 2 * (seen.Width + seen.Height));
+        return pixel + size.EdgeCount * (EdgesOfStroke * Edge) + GetDashCount(size with { Length = visible.Length }, stroke) * Dash
+            + visible.Pixels * 2 * (EdgePixel + pixel) + corners * EdgePixel
+            + Math.Min((visible.Pixels + corners) * width, seen.Width * seen.Height) * pixel;
+    }
+
+    // A round join or a miter is about as long as the line is wide. Each edge has one, and two ends.
+    private static double GetCornerLength(in Stroke stroke) => stroke.Join == LineJoin.Miter ? Math.Max(2, stroke.MiterLimit) : 2;
+
+    /// <summary>Gets how many dashes a stroke has on a path, at most.</summary>
+    /// <param name="size">How much there is of the path.</param>
+    /// <param name="stroke">The stroke.</param>
+    public static double GetDashCount(in PathSize size, in Stroke stroke)
+    {
+        var dashes = stroke.Dashes;
+        var sum = 0.0;
+        foreach (var dash in dashes)
+        {
+            sum += dash;
+        }
+        // A renderer draws a line without dashes if a contour would have more of them. A dash is a length and the gap after it.
+        return dashes.IsEmpty ? 0 : Math.Min(sum > 0 ? size.Length / sum * dashes.Length * 0.5 + size.ContourCount : 0, (double)size.ContourCount * DashWalker.MaxDashesPerContour);
+    }
+}

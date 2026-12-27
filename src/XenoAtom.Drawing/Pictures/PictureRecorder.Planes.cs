@@ -91,7 +91,7 @@ public sealed partial class PictureRecorder
         if (hasContent)
         {
             // Blend modes and backdrops end at the plane boundary (CSS stacking context and backdrop root).
-            _effects |= PictureEffects.HasPlanes | (innerEffects & (PictureEffects.HasSlowChanges | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
+            _effects |= PictureEffects.HasPlanes | (innerEffects & (PictureEffects.HasSlowChanges | PictureEffects.LacksPicture | PictureEffects.LeavesBounds | PictureEffects.HasLimits));
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, innerEffects, default);
             var layerIndex = _layers.Add(content, commands, clips, clipReach, layerStyle);
             var planeIndex = _layers.AddPlane(layerIndex, openPlane.Transform, openPlane.Options);

@@ -33,7 +33,7 @@ internal static class PictureBackground
                     ? command.Color
                     : null;
             }
-            content = ((Picture)content.Objects[command.Shape]).Content;
+            content = content.GetPicture(command).Content;
         }
         return null;
     }
