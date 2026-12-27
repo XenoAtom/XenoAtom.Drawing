@@ -255,7 +255,7 @@ partial class WorkLimiter
         }
         var size = run.Size * scale;
         var glyph = WorkPrices.Glyph + Math.Min(size, seen.Width + seen.Height) * WorkPrices.GlyphPixel + Math.Min(size * size, seen.Width * seen.Height) * pixel;
-        return run.Count * WorkPrices.HiddenGlyph + count * glyph + (GlyphWork.TryGetRead(run, out var more) ? more.Transform(matrix).Total : 0);
+        return (run.Count - count) * WorkPrices.HiddenGlyph + count * glyph + (GlyphWork.TryGetRead(run, out var more) ? more.Transform(matrix).Total : 0);
     }
 
     // Gets the page of a plane with perspective, which is as large in both renderers, and what it costs to draw it and to show it. It is 0 if nobody can see it.
