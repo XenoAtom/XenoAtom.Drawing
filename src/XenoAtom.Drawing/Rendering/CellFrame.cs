@@ -340,7 +340,7 @@ internal sealed partial class CellFrame
         }
         if (_options.SeamlessBounds is { } bounds)
         {
-            AddLayer(content, bounds, new() { Opacity = 1, IsSeamless = true }, _options.Matrix, Everything);
+            AddLayer(content, content.Effects.GetPixels(PictureContent.GetBoundsInPixels(bounds, _options.Matrix)), new() { Opacity = 1, IsSeamless = true }, _options.Matrix, Everything);
         }
         else
         {
@@ -372,7 +372,8 @@ internal sealed partial class CellFrame
         + (long)Unsafe.SizeOf<CellRowItem>() * RowItems.Count + (long)Unsafe.SizeOf<CellGlyphPlace>() * GlyphPlaces.Count + (long)Unsafe.SizeOf<CellClip>() * Clips.Count
         + (long)Unsafe.SizeOf<CellShape>() * ClipShapes.Count + (long)Unsafe.SizeOf<CellTileClip>() * TileClips.Count
         + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count
-        + (long)Unsafe.SizeOf<CellBackdrop>() * (Backdrops.Count + _allBackdrops.Count) + (long)Unsafe.SizeOf<WaitingLayer>() * _waitingLayers.Count;
+        + (long)Unsafe.SizeOf<CellBackdrop>() * (Backdrops.Count + _allBackdrops.Count) + (long)Unsafe.SizeOf<WaitingLayer>() * _waitingLayers.Count
+        + (_plan?.ListSize ?? 0);
 
     private void ClearItems()
     {
@@ -485,7 +486,7 @@ internal sealed partial class CellFrame
             {
                 // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
                 var picture = (Picture)content.Objects[command.Shape];
-                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), Clips[clip].Rect).IsEmpty)
+                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.Effects.GetPixels(transform.TransformBounds(picture.OuterBounds)), Clips[clip].Rect).IsEmpty)
                 {
                     Add(picture.Content, transform, clip);
                 }

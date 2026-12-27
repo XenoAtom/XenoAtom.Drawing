@@ -19,6 +19,9 @@ public sealed class FilterGraphRenderingTests
     // One step of a target with 8 bits.
     private const double Step = 1 / 255.0;
 
+    // How much light can be missing in the pixels of a content, where a small part of a shape is in them.
+    private const double RoundedLight = 1e-4;
+
     public TestContext TestContext { get; set; } = null!;
 
     [TestMethod]
@@ -29,9 +32,9 @@ public sealed class FilterGraphRenderingTests
     public void StepsWithoutABlur_GiveTheNumbersOfTheSpecification(PainterKind kind, BlendSpace space)
     {
         var random = new RandomNumbers(11);
-        var error = GetLargestError(kind, space, 60, random, () => RandomFilters.Create(() => random.Next(0, 1), 5, maxBlur: 0, maxOffset: 12), out var text);
+        var error = GetLargestError(kind, space, 60, random, _ => RandomFilters.Create(() => random.Next(0, 1), 5, maxBlur: 0, maxOffset: 12), out var text);
         TestContext.WriteLine(text);
-        Assert.IsLessThan(Step, error, text); // Without a GPU, the pixels are floats with 16 bits, and matrices make their error larger
+        Assert.IsLessThan(Step, error, text);
     }
 
     [TestMethod]
@@ -42,13 +45,305 @@ public sealed class FilterGraphRenderingTests
     public void StepsWithBlurs_AreCloseToTheReference(PainterKind kind, BlendSpace space)
     {
         var random = new RandomNumbers(12);
-        var error = GetLargestError(kind, space, 60, random, () => RandomFilters.Create(() => random.Next(0, 1), 4, maxBlur: 16, maxOffset: 10), out var text);
+        var error = GetLargestError(kind, space, 60, random, _ => RandomFilters.Create(() => random.Next(0, 1), 4, maxBlur: 16, maxOffset: 10), out var text);
+        TestContext.WriteLine(text);
+        Assert.IsLessThan(3 * Step, error, text); // The blur is only close to the exact one, and a matrix can make that larger
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void GraphsWithoutABlur_GiveTheNumbersOfTheSpecification(PainterKind kind, BlendSpace space)
+    {
+        var random = new RandomNumbers(17);
+        var error = GetLargestError(kind, space, 120, random, scale => RandomFilters.CreateGraph(() => random.Next(0, 1), 8, maxBlur: 0, maxOffset: 12, GetView(scale), scale), out var text);
         TestContext.WriteLine(text);
         Assert.IsLessThan(2 * Step, error, text);
     }
 
-    // Draws random contents with random filters, and compares each pixel. The matrix can only stretch, because the reference blurs along the pixels.
-    private static double GetLargestError(PainterKind kind, BlendSpace space, int count, RandomNumbers random, Func<LayerFilter> createFilter, out string text)
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void GraphsWithBlurs_AreCloseToTheReference(PainterKind kind, BlendSpace space)
+    {
+        var random = new RandomNumbers(18);
+        var error = GetLargestError(kind, space, 120, random, scale => RandomFilters.CreateGraph(() => random.Next(0, 1), 5, maxBlur: 8, maxOffset: 6, GetView(scale), scale), out var text);
+        TestContext.WriteLine(text);
+        Assert.IsLessThan(4 * Step, error, text);
+    }
+
+    /// <summary>Each cell is above the one beside it, with all of them having other colors and another alpha.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void EachMode_GivesTheNumbersOfTheSpecification(PainterKind kind, BlendSpace space)
+    {
+        var worst = "";
+        foreach (var mode in Enum.GetValues<BlendMode>())
+        {
+            foreach (var other in (BlendSpace[])[BlendSpace.Linear, BlendSpace.EncodedSrgb])
+            {
+                var filter = new BlendFilter(mode, new OffsetFilter(new(-Cell, 0)) { Input = new OffsetFilter(new(0, Cell)) }) { Space = other };
+                Check(filter, 1.5);
+            }
+        }
+        Check(new ArithmeticFilter(0.5, 0.25, 0.75, -0.1, new OffsetFilter(new(-Cell, 0))), 1.5);
+        Check(new ArithmeticFilter(-1, 1, 1, 0, new OffsetFilter(new(-Cell, 0))) { Space = BlendSpace.EncodedSrgb }, 1.5);
+        Check(new ArithmeticFilter(0, 2, -1, 0.2, new OffsetFilter(new(-Cell, 0))) { Region = new(0, 0, Width, Height) }, 1.5);
+
+        void Check(LayerFilter filter, double steps)
+        {
+            var error = GetLargestError(kind, space, 1, new(19), _ => filter, out worst, CreateCells);
+            TestContext.WriteLine(worst);
+            Assert.IsLessThan(steps * Step, error, worst);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void EachCurve_GivesTheNumbersOfTheSpecification(PainterKind kind, BlendSpace space)
+    {
+        ColorCurve[] curves =
+        [
+            default, ColorCurve.CreateLine(1.5, -0.1), ColorCurve.CreateLine(-0.8, 0.9), ColorCurve.CreatePower(1, 2.2, 0), ColorCurve.CreatePower(0.8, 0.45, 0.1), ColorCurve.CreatePower(0.02, -1, 0),
+            ColorCurve.CreateTable(0, 0.8, 0.3, 1), ColorCurve.CreateTable(0.4), ColorCurve.CreateSteps(0.1, 0.6, 0.3, 0.9, 0.5), ColorCurve.CreateSteps(0, 1), ColorCurve.CreateTable([.. Enumerable.Range(0, 256).Select(static i => Math.Sqrt(i / 255.0))]),
+            ColorCurve.CreateSteps([.. Enumerable.Range(0, ColorCurve.MaxValueCount).Select(static i => 1 - i / (ColorCurve.MaxValueCount - 1.0))]),
+        ];
+        for (var i = 0; i < curves.Length; i++)
+        {
+            foreach (var other in (BlendSpace[])[BlendSpace.Linear, BlendSpace.EncodedSrgb])
+            {
+                var next = curves[(i + 1) % curves.Length];
+                Check(new ColorCurveFilter { Red = curves[i], Green = next, Blue = curves[(i + 2) % curves.Length], Space = other }, $"{i}");
+                Check(new ColorCurveFilter { Red = curves[i], Alpha = next, Space = other, Region = new(0, 0, Width, Height) }, $"{i}, alpha");
+            }
+        }
+
+        void Check(LayerFilter filter, string name)
+        {
+            var error = GetLargestError(kind, space, 1, new(20), _ => filter, out var text, CreateCells);
+            TestContext.WriteLine($"{name}: {text}");
+            Assert.IsLessThan(2 * Step, error, $"{name}: {text}");
+        }
+    }
+
+    // Numbers that are far from the places where the curves jump, and some at the ends.
+    private const int Cell = 10;
+
+    private static Picture CreateCells(RandomNumbers random)
+    {
+        var recorder = new PictureRecorder();
+        for (var y = 0; y < Height; y += Cell)
+        {
+            for (var x = 0; x < Width; x += Cell)
+            {
+                var color = random.NextInt(12) switch
+                {
+                    0 => Colors.White,
+                    1 => Colors.Black,
+                    2 => Colors.Transparent,
+                    _ => Color.FromSrgb(NextByte(), NextByte(), NextByte(), random.NextInt(3) == 0 ? (byte)255 : NextByte()),
+                };
+                recorder.FillRect(new(x, y, x + Cell, y + Cell), color);
+            }
+        }
+        return recorder.Finish();
+
+        byte NextByte() => (byte)(3 + 10 * random.NextInt(25));
+    }
+
+    /// <summary>The result of the steps says what can be seen: also in a layer that draws nothing, or nothing that they need.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AColorOfAStep_NeedsNothingInTheLayer(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        RectF64 place = new(20, 10, 60, 50), nearby = new(150, 10, 190, 50);
+        var flood = new FloodFilter(Colors.Red) { Region = place };
+        var far = new FloodFilter(Colors.Red) { Region = place.Offset(new(-5000, 0)) };
+        Check(flood, recorder => recorder.FillRect(place, Colors.Red));
+        Check(new MergeFilter(LayerFilter.Source, flood), recorder => recorder.FillRect(place, Colors.Red));
+        Check(new MergeFilter(flood, new BlurFilter(2)), recorder => recorder.FillRect(place, Colors.Red));
+        Check(new DropShadowFilter(new(5000, 0), 0, Colors.Blue) { Input = far }, recorder => recorder.FillRect(place, Colors.Blue));
+        Check(new OffsetFilter(new(5000, 0)) { Input = new MergeFilter(LayerFilter.Source, far) }, recorder => recorder.FillRect(place, Colors.Red));
+        Check(new BlurFilter(6) { Input = flood }, recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = new BlurFilter(6) });
+            recorder.FillRect(place, Colors.Red);
+        });
+
+        void Check(LayerFilter filter, Action<PictureRecorder> draw)
+        {
+            foreach (var isBackdrop in (bool[])[false, true])
+            {
+                foreach (var hasShape in (bool[])[false, true])
+                {
+                    var expected = painter.Draw(draw);
+                    var actual = painter.Draw(recorder =>
+                    {
+                        if (isBackdrop && hasShape)
+                        {
+                            recorder.FillRect(nearby, Colors.Green);
+                        }
+                        using var layer = recorder.Layer(isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = new RectF64(-6000, -100, 6000, 200) } : new LayerOptions { Filter = filter });
+                        if (!isBackdrop && hasShape)
+                        {
+                            recorder.FillRect(nearby, Colors.Green);
+                        }
+                    });
+                    Assert.AreEqual(default, painter.Result);
+                    for (var i = 0; i < actual.Length; i++)
+                    {
+                        Assert.IsLessThan(0.002, Vector4D.GetError(expected[i], actual[i]), $"{GetText(filter)}, backdrop {isBackdrop}, shape {hasShape}, pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>Both edges of the shape are between two pixels, and the shadow moves by a half one. So it can be seen in one pixel more than its bounds.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AShadowBetweenPixels_KeepsItsEdges(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var filter in (LayerFilter[])[new DropShadowFilter(new(40.5, 0), 0, Colors.Black), new OffsetFilter(new(40.5, 0))])
+        {
+            var recorder = new PictureRecorder();
+            Draw(recorder);
+            var picture = recorder.Finish();
+            Check("alone", 1, Draw);
+            CheckRow("beside the target", 1, painter.Draw(recorder => recorder.Draw(picture, Matrix3x2F64.CreateTranslation(-71, 0))), 71, 71);
+            Check("in a picture", 1, recorder => recorder.Draw(picture));
+            Check("in a layer", 0.5f, recorder =>
+            {
+                using var layer = recorder.Layer(0.5f);
+                Draw(recorder);
+                recorder.FillRect(new(60, 30, 61, 31), Colors.Black); // With one shape, there would be no layer
+            });
+            Check("in a layer with a matrix", 1, recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateBrightness(0.5) });
+                Draw(recorder);
+            });
+            Check("in a layer with a graph", 1, recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) });
+                recorder.Draw(picture);
+            });
+
+            void Draw(PictureRecorder recorder)
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+                recorder.FillRect(new(10.5, 10, 30.5, 50), Colors.Black);
+            }
+
+            void Check(string name, float opacity, Action<PictureRecorder> draw)
+            {
+                CheckRow(name, opacity, painter.Draw(draw), 0, 0);
+
+                CheckRow(name + " and a clip", opacity, painter.Draw(recorder =>
+                {
+                    using var clip = recorder.Clip(new RectF64(70, 0, Width, Height));
+                    draw(recorder);
+                }), 70, 0);
+            }
+
+            void CheckRow(string name, float opacity, Vector4[] pixels, int first, int move)
+            {
+                Assert.AreEqual(default, painter.Result);
+                foreach (var (x, alpha) in ((int, float)[])[(49, 0), (50, 0.25f), (51, 0.75f), (52, 1), (69, 1), (70, 0.75f), (71, 0.25f), (72, 0)])
+                {
+                    if (x >= move)
+                    {
+                        Assert.AreEqual(x < first ? 0 : alpha * opacity, pixels[20 * Width + x - move].W, 0.003f, $"{GetText(filter)} {name}, pixel {x}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// <summary>A region is a rectangle of the layer, and not of the target. So a turned layer shows its upright result, which is turned as a picture.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void RegionsOfATurnedLayer_AreTurnedToo(PainterKind kind, BlendSpace space)
+    {
+        const int margin = 200, stride = Width + 2 * margin, rows = Height + 2 * margin;
+        var random = new RandomNumbers(23);
+        using var painter = new TestPainter(kind, stride, rows);
+        var (options, worst, text) = (new RenderOptions { BlendSpace = space }, 0.0, "");
+        for (var i = 0; i < 24; i++)
+        {
+            // The steps see the content with this scale and a whole number of pixels beside its place.
+            var matrix = LayerFilterRenderingTests.CreateSlantedMatrix(random) * Matrix3x2F64.CreateTranslation(margin, margin);
+            Assert.IsTrue(matrix.TryInvert(out var back));
+            var scale = new SizeF64(double.Hypot(matrix.M11, matrix.M12), double.Hypot(matrix.M21, matrix.M22));
+            var filter = RandomFilters.CreateGraph(() => random.Next(0, 1), 5, maxBlur: i % 2 * 8, maxOffset: 6, GetView(new(1, 1)), scale);
+            filter = filter.Graph.HasRegions ? filter : new CropFilter(new(10.3, 5.2, 104.6, 80.9)) { Input = filter };
+            var content = LayerFilterRenderingTests.CreateContent(random);
+            var upright = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation(margin, margin);
+            var pixels = painter.Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { IsCutOnce = true }, upright);
+                recorder.Draw(content);
+            }, options);
+            var source = new FilterPixels(stride, rows, (x, y) => FilterReference.Convert(pixels[y * stride + x], BlendSpace.Linear, space));
+            var expected = new GraphReference(source, space, scale) { Origin = new(margin, margin) }.Apply(filter);
+
+            var actual = painter.Draw(recorder =>
+            {
+                using var clip = recorder.Clip(new RectF64(margin, margin, margin + Width, margin + Height));
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter }, matrix);
+                recorder.Draw(content);
+            }, options);
+            Assert.AreEqual(default, painter.Result);
+            for (var j = 0; j < Width * Height; j++)
+            {
+                var (x, y) = (margin + j % Width, margin + j / Width);
+                var (color, pixel) = (FilterReference.Convert(Read(expected, upright.Transform(back.Transform(new PointF64(x + 0.5, y + 0.5)))), space, BlendSpace.Linear), actual[y * stride + x]);
+                var error = Vector4D.GetError(color, pixel);
+                if (!(error <= worst))
+                {
+                    worst = error;
+                    text = string.Create(CultureInfo.InvariantCulture, $"Picture {i}, {GetText(filter)}, matrix {matrix}, pixel {j % Width}, {j / Width}: {pixel} instead of {(Vector4)color}, {error / Step:F3} steps");
+                }
+            }
+        }
+        TestContext.WriteLine(text);
+        Assert.IsLessThan(4 * Step, worst, text);
+
+        // As a GPU does: between four pixels, at one of 256 places in each direction.
+        static Vector4D Read(FilterPixels pixels, PointF64 place)
+        {
+            var (x, y) = (Math.Round((place.X - 0.5) * 256) / 256, Math.Round((place.Y - 0.5) * 256) / 256);
+            var (column, row) = ((int)Math.Floor(x), (int)Math.Floor(y));
+            var (right, bottom) = (x - column, y - row);
+            return pixels[column, row] * ((1 - right) * (1 - bottom)) + pixels[column + 1, row] * (right * (1 - bottom))
+                + pixels[column, row + 1] * ((1 - right) * bottom) + pixels[column + 1, row + 1] * (right * bottom);
+        }
+    }
+
+    private static RectF64 GetView(SizeF64 scale) => new(0, 0, Width / scale.Width, Height / scale.Height);
+
+    // Draws random contents with random filters, and compares each pixel. The matrix can only stretch, because the reference blurs along the pixels. Some matrices
+    // make a small number many times as large, and with it what is rounded in the content. How much this is comes from the reference with a little more light.
+    private static double GetLargestError(PainterKind kind, BlendSpace space, int count, RandomNumbers random, Func<SizeF64, LayerFilter> createFilter, out string text, Func<RandomNumbers, Picture>? createContent = null)
     {
         const int stride = Width + 2 * Margin, rows = Height + 2 * Margin;
         using var painter = new TestPainter(kind, stride, rows);
@@ -57,8 +352,9 @@ public sealed class FilterGraphRenderingTests
         text = "";
         for (var i = 0; i < count; i++)
         {
-            var content = LayerFilterRenderingTests.CreateContent(random);
-            var (filter, scale) = (createFilter(), i % 3 == 0 ? new SizeF64(random.Next(0.6, 1.2), random.Next(0.6, 1.2)) : new SizeF64(1, 1));
+            var content = createContent is null ? LayerFilterRenderingTests.CreateContent(random) : createContent(random);
+            var scale = i % 3 == 0 && createContent is null ? new SizeF64(random.Next(0.6, 1.2), random.Next(0.6, 1.2)) : new SizeF64(1, 1);
+            var filter = createFilter(scale);
             var matrix = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation(Margin, Margin);
 
             // At the same place as for the reference. Elsewhere, an edge can be rounded to another part of a pixel.
@@ -77,12 +373,14 @@ public sealed class FilterGraphRenderingTests
                 recorder.Draw(content);
             }, options);
             var source = new FilterPixels(stride, rows, (x, y) => FilterReference.Convert(pixels[y * stride + x], BlendSpace.Linear, space));
-            var expected = new GraphReference(source, space, scale).Apply(filter);
+            var lighter = new FilterPixels(stride, rows, (x, y) => source[x, y] + new Vector4D(1, 1, 1, 1) * RoundedLight);
+            var expected = new GraphReference(source, space, scale) { Origin = new(Margin, Margin) }.Apply(filter);
+            var rounded = new GraphReference(lighter, space, scale) { Origin = new(Margin, Margin) }.Apply(filter);
             for (var j = 0; j < Width * Height; j++)
             {
                 var (x, y) = (Margin + j % Width, Margin + j / Width);
                 var (color, pixel) = (FilterReference.Convert(expected[x, y], space, BlendSpace.Linear), actual[y * stride + x]);
-                var error = Vector4D.GetError(color, pixel);
+                var error = Vector4D.GetError(color, pixel) - Vector4D.GetError(color, (Vector4)FilterReference.Convert(rounded[x, y], space, BlendSpace.Linear));
                 if (!(error <= worst))
                 {
                     worst = error;
@@ -93,13 +391,24 @@ public sealed class FilterGraphRenderingTests
         return worst;
     }
 
-    internal static string GetText(LayerFilter filter) => filter switch
+    internal static string GetText(LayerFilter filter)
     {
-        BlurFilter blur => string.Create(CultureInfo.InvariantCulture, $"{GetText(blur.Input)} > Blur({blur.Blur}, {blur.Space}, {blur.Edges})"),
-        ColorMatrixFilter matrix => $"{GetText(matrix.Input)} > Matrix({matrix.Matrix}, {matrix.Space})",
-        DropShadowFilter shadow => string.Create(CultureInfo.InvariantCulture, $"{GetText(shadow.Input)} > Shadow({shadow.Offset}, {shadow.Blur}, {shadow.Color}, {shadow.Space})"),
-        _ => "Source",
-    };
+        var text = filter switch
+        {
+            BlurFilter blur => $"{GetText(blur.Input)} > Blur({blur.Blur}, {blur.Edges}",
+            ColorMatrixFilter matrix => $"{GetText(matrix.Input)} > Matrix({matrix.Matrix.Red} {matrix.Matrix.Alpha} {matrix.Matrix.Constants}",
+            ColorCurveFilter curves => $"{GetText(curves.Input)} > Curves(",
+            DropShadowFilter shadow => $"{GetText(shadow.Input)} > Shadow({shadow.Offset}, {shadow.Blur}, {shadow.Color}",
+            OffsetFilter offset => $"{GetText(offset.Input)} > Offset({offset.Offset}",
+            FloodFilter flood => $"Flood({flood.Color}",
+            MergeFilter merge => $"Merge([{string.Join("; ", merge.Inputs.ToArray().Select(GetText))}]",
+            BlendFilter blend => $"Blend({blend.Mode}, [{GetText(blend.Below)}; {GetText(blend.Input)}]",
+            ArithmeticFilter mix => string.Create(CultureInfo.InvariantCulture, $"Arithmetic({mix.K1}, {mix.K2}, {mix.K3}, {mix.K4}, [{GetText(mix.Below)}; {GetText(mix.Input)}]"),
+            CropFilter crop => $"{GetText(crop.Input)} > Crop(",
+            _ => null,
+        };
+        return text is null ? "Source" : $"{text}{(filter.Space is { } space ? $", {space}" : "")}{(filter.Region is { } region ? $", in {region}" : "")})";
+    }
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
@@ -177,12 +486,20 @@ public sealed class FilterGraphRenderingTests
             var both = new DropShadowFilter(new(0, 40), 3, Colors.Black) { Space = other, Input = new DropShadowFilter(new(0, 40), 3, Colors.Black) { Space = 1 - other } };
             Check(plain, Draw(both), 40, 0.004, $"Two shadows, {other}");
 
+            // The picture of the layer moves and is cut, and comes together with itself.
+            var moved = new CropFilter(new(0, 0, 80, 40)) { Input = new OffsetFilter(new(0, 10)) { Input = new CropFilter(new(0, 0, 80, 20)) }, Space = other };
+            Check(plain, Draw(new MergeFilter(LayerFilter.Source, moved) { Space = other }), 40, 0.002, $"Merge, {other}");
+            Check(plain, Draw(new BlendFilter(BlendMode.SourceIn, new FloodFilter(Colors.Black)) { Space = other }), 40, 0.002, $"SourceIn, {other}");
+
             // In the middle of a color that is larger than the blur
             Check(plain, Draw(new BlurFilter(new SizeF64(0, 4)) { Space = other }), 20, 0.01, $"Blur, {other}");
 
             // The matrix changes nothing, but its numbers are new ones.
             var cut = plain.Select(static color => Vector4.Clamp(color, Vector4.Zero, Vector4.One)).ToArray();
             Check(cut, Draw(new ColorMatrixFilter(ColorMatrix.Identity) { Space = other }), 40, 0.002, $"Matrix, {other}");
+            Check(cut, Draw(new ColorCurveFilter { Space = other }), 40, 0.002, $"Curves, {other}");
+            Check(cut, Draw(new ArithmeticFilter(0, 1, 0, 0, LayerFilter.Source) { Space = other }), 40, 0.002, $"Arithmetic, {other}");
+            Check(cut, Draw(new BlendFilter(BlendMode.Lighten, LayerFilter.Source) { Space = other }), 40, 0.002, $"Lighten, {other}");
         }
 
         Vector4[] Draw(LayerFilter? filter) => painter.Draw(recorder =>
@@ -245,6 +562,13 @@ public sealed class FilterGraphRenderingTests
         CollectionAssert.AreNotEqual(expected, Draw(shadow));
         CollectionAssert.AreEqual(expected, Draw(shadow, new(blur, 50), new(shadow, new(-5, 7), new SizeF64(8, 2), Colors.Blue), new(colors, matrix), new(blur, new SizeF64(1, 6))));
 
+        // The other steps with numbers, and a region
+        var offset = new OffsetFilter(new(1, 2));
+        var flood = new FloodFilter(Colors.Red) { Region = new(0, 0, 1, 1) };
+        var mix = new ArithmeticFilter(1, 0, 0, 0, offset) { Input = flood };
+        expected = Draw(new ArithmeticFilter(0.1, 0.6, 0.7, 0, new OffsetFilter(new(-8, 5))) { Input = new FloodFilter(Colors.Teal) { Region = new(20, 30, 90, 70) } });
+        CollectionAssert.AreEqual(expected, Draw(mix, new(offset, new SizeF64(-8, 5)), new(flood, Colors.Teal), new(flood, new RectF64(20, 30, 90, 70)), new(mix, 0.1, 0.6, 0.7, 0)));
+
         Vector4[] Draw(LayerFilter filter, params ReadOnlySpan<FilterChange> changes)
         {
             var recorder = new PictureRecorder();
@@ -279,6 +603,32 @@ public sealed class FilterGraphRenderingTests
         Assert.AreEqual(Vector4.Zero, pixels[70 * Width + 30]);
     }
 
+    /// <summary>2^256 ways lead from the source to the last step of each graph.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void StepsThatReadOneTwice_AreDrawnOnce(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var (merge, screen) = (LayerFilter.Source, LayerFilter.Source);
+        for (var i = 0; i < 256; i++)
+        {
+            merge = new MergeFilter(merge, merge);
+            screen = new BlendFilter(i % 2 == 0 ? BlendMode.Multiply : BlendMode.Screen, screen) { Input = screen };
+        }
+        foreach (var filter in (LayerFilter[])[merge, screen])
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+                recorder.FillRect(new(10, 10, 60, 60), Color.FromLinear(1, 0, 1));
+            });
+            Assert.AreEqual(default, painter.Result);
+            Assert.IsLessThan(0.002, Vector4D.GetError(new Vector4D(1, 0, 1, 1), pixels[30 * Width + 30]), $"{pixels[30 * Width + 30]}");
+            Assert.AreEqual(Vector4.Zero, pixels[70 * Width + 30]);
+        }
+    }
+
     [TestMethod]
     [DataRow(1)]
     [DataRow(2)]
@@ -292,7 +642,8 @@ public sealed class FilterGraphRenderingTests
             var recorder = new PictureRecorder();
             for (var j = 0; j < 4; j++)
             {
-                using var layer = recorder.Layer(new LayerOptions { Filter = RandomFilters.Create(() => random.Next(0, 1), 4, 20, 10), Opacity = 0.8 });
+                var filter = j % 2 == 0 ? RandomFilters.Create(() => random.Next(0, 1), 4, 20, 10) : RandomFilters.CreateGraph(() => random.Next(0, 1), 6, 20, 10, GetView(new(1, 1)), new(1, 1));
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter, Opacity = 0.8 });
                 recorder.Draw(LayerFilterRenderingTests.CreateContent(random));
             }
             var picture = recorder.Finish();

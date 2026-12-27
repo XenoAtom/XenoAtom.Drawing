@@ -105,7 +105,7 @@ public sealed partial class PictureRecorder
         {
             opacity = 0;
         }
-        if (opacity > 0 && filterBelow.HasGraph && FillsEmpty(filterBelow))
+        if (opacity > 0 && filterBelow.HasGraph && !GetFilledBounds(filterBelow, s_farthest).IsEmpty)
         {
             // It is not in the layer, so it also stays if this one is empty.
             AddTransparent(transform.TransformBounds(areaBelow.Rect));
@@ -118,7 +118,7 @@ public sealed partial class PictureRecorder
         {
             GetNumbersOfGraph(filter, out var graph);
             effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
-            fillsEmpty = FillsEmpty(filter);
+            fillsEmpty = !GetFilledBounds(filter, s_farthest).IsEmpty;
         }
         var area = fillsEmpty && transform.TryInvert(out var toLayer) ? RectF64.Intersect(toLayer.TransformBounds(GetClipBounds()), s_farthest) : default; // Of the clips around the layer
         _openLayers.Add(new()
@@ -134,7 +134,7 @@ public sealed partial class PictureRecorder
         }
         if (fillsEmpty)
         {
-            AddTransparent(area);
+            AddTransparent(filter.HasGraph ? GetFilledBounds(filter, area) : area);
         }
         return new(this, _recording, _layer, 0);
     }
@@ -261,6 +261,8 @@ public sealed partial class PictureRecorder
             _effects |= style.OuterEffects | (hasBackdrop ? GetEffectsOfBackdrop(commands[0], style.Filter) : PictureEffects.None);
             if (style.Filter.HasGraph)
             {
+                GetNumbersOfGraph(style.Filter, out var graph);
+                _effects |= graph.LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None;
                 SetOuterBounds(style.Filter, outerBounds);
             }
             if (isAlone)

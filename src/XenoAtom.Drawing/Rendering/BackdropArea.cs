@@ -88,7 +88,7 @@ internal static class BackdropArea
                 case PictureCommandKind.Layer:
                     ref readonly var layer = ref content.GetLayer(command);
                     SizeF64 blur = content.GetReach(layer, transform);
-                    var outer = RectF64.Intersect(inner, PictureContent.GetBoundsInPixels(content.GetOuterBounds(layer), transform).Inflate(1));
+                    var outer = RectF64.Intersect(inner, content.GetOuterPixels(layer, transform).Inflate(1));
                     if (content.TryGetBackdropOfLayer(layer, out var backdrop))
                     {
                         AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform),

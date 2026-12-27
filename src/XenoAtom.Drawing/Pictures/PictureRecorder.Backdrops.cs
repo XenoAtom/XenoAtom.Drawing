@@ -70,6 +70,6 @@ public sealed partial class PictureRecorder
     private PictureEffects GetEffectsOfBackdrop(in PictureCommand backdrop, in PictureLayerFilter filter)
     {
         GetNumbersOfGraph(new(0, (int)_numbers[backdrop.Shape + 5], null), out var graph);
-        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.Blurs || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
+        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.ReadsNeighbors || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
     }
 }

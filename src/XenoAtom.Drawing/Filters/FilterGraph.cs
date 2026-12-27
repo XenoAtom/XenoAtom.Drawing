@@ -12,28 +12,81 @@ internal enum FilterNodeKind : byte
     /// <summary><see cref="LayerFilter.Source"/>. It has no numbers.</summary>
     Source,
 
+    /// <summary>A <see cref="CropFilter"/>. It only has its region.</summary>
+    Crop,
+
     /// <summary>A <see cref="BlurFilter"/>: its two lengths.</summary>
     Blur,
+
+    /// <summary>A <see cref="DropShadowFilter"/>: its offset, its two lengths and its color.</summary>
+    DropShadow,
 
     /// <summary>A <see cref="ColorMatrixFilter"/>: the numbers of its matrix.</summary>
     ColorMatrix,
 
-    /// <summary>A <see cref="DropShadowFilter"/>: its offset, its two lengths and its color.</summary>
-    DropShadow,
+    /// <summary>A <see cref="ColorCurveFilter"/>. It has no numbers that change.</summary>
+    Curves,
+
+    /// <summary>An <see cref="OffsetFilter"/>: its offset.</summary>
+    Offset,
+
+    /// <summary>A <see cref="FloodFilter"/>: its color in linear light.</summary>
+    Flood,
+
+    /// <summary>A <see cref="MergeFilter"/>. It has no numbers.</summary>
+    Merge,
+
+    /// <summary>A <see cref="BlendFilter"/>. It has no numbers that change.</summary>
+    Blend,
+
+    /// <summary>An <see cref="ArithmeticFilter"/>: its four factors.</summary>
+    Arithmetic,
+}
+
+/// <summary>Where two pictures give a color when they are mixed.</summary>
+internal enum FilterExtent
+{
+    /// <summary>Nowhere.</summary>
+    None,
+
+    /// <summary>Where the upper one has a color.</summary>
+    Above,
+
+    /// <summary>Where the lower one has a color.</summary>
+    Below,
+
+    /// <summary>Where one of them has a color.</summary>
+    Any,
+
+    /// <summary>Where both have a color.</summary>
+    Both,
+
+    /// <summary>Also where none of them has a color.</summary>
+    Everywhere,
 }
 
 /// <summary>A step of a <see cref="FilterGraph"/>.</summary>
+/// <param name="Step">The step itself, for all that cannot change.</param>
 /// <param name="Kind">What it does.</param>
-/// <param name="Space">The numbers that it mixes, or null for the ones of the frame.</param>
-/// <param name="Input">The index of the step that it reads, which is less than its own one.</param>
-/// <param name="FirstNumber">Where its numbers begin, among the ones of the graph.</param>
-/// <param name="Edges">What it reads beside the area of its input.</param>
-internal readonly record struct FilterNode(FilterNodeKind Kind, BlendSpace? Space, int Input, int FirstNumber, ImageTile Edges);
+/// <param name="Space">Which numbers it works with, or null for the ones of the frame.</param>
+/// <param name="FirstInput">The index of its first input in <see cref="FilterGraph.Inputs"/>.</param>
+/// <param name="InputCount">How many it has.</param>
+/// <param name="FirstNumber">The index of its first number. The four of its region are behind its own ones.</param>
+/// <param name="RegionNumber">The index of the first one of its region, or -1 if it has none.</param>
+/// <param name="Edges">What a step with neighbors sees beside the area of its input.</param>
+/// <param name="IsShared">Whether it is read more than once.</param>
+internal readonly record struct FilterNode(
+    LayerFilter Step, FilterNodeKind Kind, BlendSpace? Space, int FirstInput, int InputCount, int FirstNumber, int RegionNumber, ImageTile Edges, bool IsShared)
+{
+    /// <summary>Gets whether its result ends at a rectangle.</summary>
+    public bool HasRegion => RegionNumber >= 0;
+}
 
-/// <summary>The steps of a <see cref="LayerFilter"/> in the order in which they are drawn. It never changes, and has no numbers of a frame.</summary>
+/// <summary>The steps up to a <see cref="LayerFilter"/> as a list, which the renderers go through. It never changes.</summary>
 internal sealed class FilterGraph
 {
     private readonly FilterNode[] _nodes;
+    private readonly int[] _inputs;
     private readonly double[] _numbers;
 
     // The index of each step. Many changes for one layer then need no walk over all steps for each of them.
@@ -43,37 +96,49 @@ internal sealed class FilterGraph
     /// <param name="last">Its last step.</param>
     public FilterGraph(LayerFilter last)
     {
-        var steps = new UnsafeList<LayerFilter>();
-        for (var step = last; step.Kind != FilterNodeKind.Source; step = step.InputOrSource)
-        {
-            steps.Add(step);
-        }
-        steps.Add(LayerFilter.Source);
-        steps.AsSpan().Reverse();
-        (_nodes, var count, var hasPicture) = (new FilterNode[steps.Count], 0, false);
+        const int numbersOfRegion = 4;
+        var steps = new List<LayerFilter>();
+        last.TryGetSteps(steps, out var inputCount); // A step cannot be made if the graph would be too large
+        (_nodes, _inputs) = (new FilterNode[steps.Count], new int[inputCount]);
+        var (count, input) = (0, 0);
         for (var i = 0; i < _nodes.Length; i++)
         {
             var step = steps[i];
             var edges = step.EdgesOfInput is >= ImageTile.Clamp and <= ImageTile.Mirror and var tile ? tile : ImageTile.None;
-            _nodes[i] = new(step.Kind, step.Space is { } space ? space == BlendSpace.EncodedSrgb ? space : BlendSpace.Linear : null, Math.Max(i - 1, 0), count, edges);
+            BlendSpace? space = step.Space is { } value ? value == BlendSpace.EncodedSrgb ? value : BlendSpace.Linear : null;
+            var end = count + step.NumberCount;
+            _nodes[i] = new(step, step.Kind, space, input, step.InputCount, count, step.Region is null ? -1 : end, edges, false);
+            count = step.Region is null ? end : end + numbersOfRegion;
             _indices.Add(new(step), i);
-            count += step.NumberCount;
+            for (var j = 0; j < step.InputCount; j++)
+            {
+                _indices.TryGetValue(new(step.GetInput(j)), out var index);
+                _inputs[input++] = index;
+            }
             Blurs |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow;
-            (HasEdges, Repeats) = (HasEdges || edges != ImageTile.None, Repeats || edges == ImageTile.Repeat);
-
-            // Each step before it that only changes colors has at most two operations.
-            RepeatsPicture |= edges == ImageTile.Repeat && (hasPicture || i > FilterPlan.MaxOperations / 2);
-            hasPicture |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow;
+            ReadsNeighbors |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow or FilterNodeKind.Offset;
+            HasRegions |= step.Region is not null;
+            LeavesBounds |= step.Region is not null || step.Kind is FilterNodeKind.DropShadow or FilterNodeKind.Offset;
+            IsFinite &= step.IsFinite;
         }
         _numbers = new double[count];
-        for (var i = 0; i < _nodes.Length; i++)
+        foreach (ref var node in _nodes.AsSpan())
         {
-            steps[i].CopyNumbers(_numbers.AsSpan(_nodes[i].FirstNumber, steps[i].NumberCount));
+            node = node with { IsShared = _inputs.AsSpan().Count(_indices[new(node.Step)]) > 1 };
+            node.Step.CopyNumbers(_numbers.AsSpan(node.FirstNumber, node.Step.NumberCount));
+            if (node.Step.Region is { } region)
+            {
+                var numbers = _numbers.AsSpan(node.RegionNumber);
+                (numbers[0], numbers[1], numbers[2], numbers[3]) = (region.Left, region.Top, region.Right, region.Bottom);
+            }
         }
     }
 
-    /// <summary>Gets the steps. Each one comes after what it reads, and the last one gives the result.</summary>
+    /// <summary>Gets the steps. The first one is the source, each one comes after what it reads, and the last one gives the result.</summary>
     public ReadOnlySpan<FilterNode> Nodes => _nodes;
+
+    /// <summary>Gets the indices of the steps that others read. For each one, the lowest picture is the first.</summary>
+    public ReadOnlySpan<int> Inputs => _inputs;
 
     /// <summary>Gets the numbers of the steps, for a layer without a <see cref="FilterChange"/>.</summary>
     public ReadOnlySpan<double> Numbers => _numbers;
@@ -81,14 +146,17 @@ internal sealed class FilterGraph
     /// <summary>Gets whether it has a step that makes a slow change of a hard edge.</summary>
     public bool Blurs { get; }
 
-    /// <summary>Gets whether a step reads more than nothing beside the area of a backdrop.</summary>
-    public bool HasEdges { get; }
+    /// <summary>Gets whether a pixel of the result can depend on other pixels than itself.</summary>
+    public bool ReadsNeighbors { get; }
 
-    /// <summary>Gets whether a step can read the last pixels of such an area for the first ones.</summary>
-    public bool Repeats { get; }
+    /// <summary>Gets whether a step has a <see cref="LayerFilter.Region"/>.</summary>
+    public bool HasRegions { get; }
 
-    /// <summary>Gets whether such a step can read the picture of another step, and not only what is below the layer.</summary>
-    public bool RepeatsPicture { get; }
+    /// <summary>Gets whether it can show a few pixels beside the bounds of the result: where it moves a picture, or turns one with regions.</summary>
+    public bool LeavesBounds { get; }
+
+    /// <summary>Gets whether all numbers that cannot change are finite.</summary>
+    public bool IsFinite { get; } = true;
 
     /// <summary>Replaces some numbers.</summary>
     /// <param name="change">The change.</param>
@@ -100,14 +168,28 @@ internal sealed class FilterGraph
         {
             return false;
         }
-        change.Numbers.CopyTo(numbers[_nodes[index].FirstNumber..]);
+        ref readonly var node = ref _nodes[index];
+        change.Numbers.CopyTo(numbers[(change.IsRegion ? node.RegionNumber : node.FirstNumber)..]);
         return true;
     }
+
+    /// <summary>Gets the steps that a step reads: the lowest picture first.</summary>
+    /// <param name="node">The step.</param>
+    public ReadOnlySpan<int> GetInputs(in FilterNode node) => _inputs.AsSpan(node.FirstInput, node.InputCount);
 
     /// <summary>Gets the numbers of a step.</summary>
     /// <param name="node">The step.</param>
     /// <param name="numbers">The numbers of the graph.</param>
-    public static ReadOnlySpan<double> GetNumbers(in FilterNode node, ReadOnlySpan<double> numbers) => numbers[node.FirstNumber..];
+    public static ReadOnlySpan<double> GetNumbers(scoped in FilterNode node, ReadOnlySpan<double> numbers) => numbers[node.FirstNumber..];
+
+    /// <summary>Gets the region of a step that has one, in the space of the layer.</summary>
+    /// <param name="node">The step.</param>
+    /// <param name="numbers">The numbers of the graph.</param>
+    public static RectF64 GetRegion(in FilterNode node, ReadOnlySpan<double> numbers)
+    {
+        numbers = numbers.Slice(node.RegionNumber, 4);
+        return new(numbers[0], numbers[1], numbers[2], numbers[3]);
+    }
 
     /// <summary>Gets the standard deviations of a blur or of a shadow, in the space of the layer.</summary>
     /// <param name="node">The step.</param>
@@ -118,34 +200,117 @@ internal sealed class FilterGraph
         return new(Math.Max(numbers[0], 0) * 0.5, Math.Max(numbers[1], 0) * 0.5);
     }
 
+    /// <summary>Gets where the two pictures of a step give a color.</summary>
+    /// <param name="node">The step: one that mixes two pictures.</param>
+    /// <param name="numbers">The numbers of the graph.</param>
+    public static FilterExtent GetExtent(in FilterNode node, ReadOnlySpan<double> numbers)
+    {
+        if (node.Kind != FilterNodeKind.Arithmetic)
+        {
+            return GetExtent(((BlendFilter)node.Step).Mode);
+        }
+        numbers = GetNumbers(node, numbers);
+        return (numbers[0] != 0, numbers[1] != 0, numbers[2] != 0) switch
+        {
+            _ when numbers[3] > 0 => FilterExtent.Everywhere,
+            (_, true, true) => FilterExtent.Any,
+            (_, true, false) => FilterExtent.Above,
+            (_, false, true) => FilterExtent.Below,
+            (true, false, false) => FilterExtent.Both,
+            _ => FilterExtent.None,
+        };
+    }
+
+    /// <summary>Gets where two pictures give a color with a mode.</summary>
+    /// <param name="mode">The mode.</param>
+    public static FilterExtent GetExtent(BlendMode mode) => mode switch
+    {
+        BlendMode.Clear => FilterExtent.None,
+        BlendMode.Source or BlendMode.SourceOut or BlendMode.DestinationAtop => FilterExtent.Above,
+        BlendMode.Destination or BlendMode.DestinationOut or BlendMode.SourceAtop => FilterExtent.Below,
+        BlendMode.SourceIn or BlendMode.DestinationIn => FilterExtent.Both,
+        _ => FilterExtent.Any,
+    };
+
+    /// <summary>Gets whether a curve gives a color to pixels without one.</summary>
+    /// <param name="node">The step: a <see cref="FilterNodeKind.Curves"/>.</param>
+    public static bool FillsEmpty(in FilterNode node) => ((ColorCurveFilter)node.Step).Alpha.GetValue(0) > 0;
+
     /// <summary>Gets where something can be seen after the last step, in the space of the layer.</summary>
     /// <param name="source">Where the layer has something. It can be empty.</param>
     /// <param name="everything">The bounds of all that can be seen there, for a step that also gives a color to pixels without one.</param>
     /// <param name="numbers">The numbers of the graph.</param>
     public RectF64 GetBounds(RectF64 source, RectF64 everything, ReadOnlySpan<double> numbers)
     {
-        var bounds = source;
-        foreach (ref readonly var node in Nodes)
+        // Such a step has no end, also after another one has moved it. So what can be seen only cuts the result.
+        var endless = new RectF64(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        Span<NodeBounds> nodes = stackalloc NodeBounds[_nodes.Length];
+        for (var i = 0; i < _nodes.Length; i++)
         {
+            ref readonly var node = ref _nodes[i];
+            var inputs = GetInputs(node);
+            var first = inputs.IsEmpty ? default : nodes[inputs[0]];
+            var (bounds, area) = (first.Bounds, default(RectF64?));
             switch (node.Kind)
             {
+                case FilterNodeKind.Source:
+                    bounds = source;
+                    break;
+                case FilterNodeKind.Blur when node.Edges != ImageTile.None && first.HasArea:
+                    (bounds, area) = (bounds.IsEmpty ? default : node.HasRegion ? endless : first.Area, first.Area);
+                    break;
                 case FilterNodeKind.Blur:
                     bounds = Blur(bounds, GetDeviations(node, numbers));
-                    break;
-                case FilterNodeKind.ColorMatrix when new ColorMatrix(GetNumbers(node, numbers)[..ColorMatrix.Length]).FillsEmpty:
-                    bounds = RectF64.Union(bounds, everything);
                     break;
                 case FilterNodeKind.DropShadow:
                     var offset = new SizeF64(numbers[node.FirstNumber], numbers[node.FirstNumber + 1]);
                     bounds = bounds.IsEmpty ? bounds : RectF64.Union(bounds, Blur(bounds, GetDeviations(node, numbers)).Offset(offset));
                     break;
+                case FilterNodeKind.ColorMatrix or FilterNodeKind.Curves:
+                    var fillsEmpty = node.Kind == FilterNodeKind.Curves ? FillsEmpty(node) : new ColorMatrix(GetNumbers(node, numbers)[..ColorMatrix.Length]).FillsEmpty;
+                    (bounds, area) = (fillsEmpty ? endless : bounds, first.HasArea ? first.Area : null);
+                    break;
+                case FilterNodeKind.Offset:
+                    bounds = bounds.IsEmpty ? bounds : bounds.Offset(new(numbers[node.FirstNumber], numbers[node.FirstNumber + 1]));
+                    break;
+                case FilterNodeKind.Flood:
+                    bounds = numbers[node.FirstNumber + 3] >= Paint.MinAlpha ? endless : default;
+                    break;
+                case FilterNodeKind.Merge:
+                    foreach (var input in inputs)
+                    {
+                        bounds = RectF64.Union(bounds, nodes[input].Bounds);
+                    }
+                    break;
+                case FilterNodeKind.Blend or FilterNodeKind.Arithmetic:
+                    var above = nodes[inputs[1]].Bounds;
+                    bounds = GetExtent(node, numbers) switch
+                    {
+                        FilterExtent.None => default,
+                        FilterExtent.Above => above,
+                        FilterExtent.Below => bounds,
+                        FilterExtent.Any => RectF64.Union(bounds, above),
+                        FilterExtent.Both => RectF64.Intersect(bounds, above),
+                        _ => endless,
+                    };
+                    break;
             }
+            if (node.HasRegion)
+            {
+                var region = GetRegion(node, numbers);
+                (bounds, area) = (RectF64.Intersect(bounds, region), region);
+            }
+            nodes[i] = new(bounds, area.GetValueOrDefault(), area is not null);
         }
-        return bounds;
+        var result = nodes[^1].Bounds;
+        return result.IsFinite ? result : RectF64.Intersect(result, everything);
 
         static RectF64 Blur(RectF64 bounds, SizeF64 deviations)
             => bounds.IsEmpty ? bounds : bounds.Inflate(new InsetsF64(deviations.Width * PictureLayerFilter.ReachOfBlur, deviations.Height * PictureLayerFilter.ReachOfBlur));
     }
+
+    // Where a step has a color, and the area whose edge others can see.
+    private readonly record struct NodeBounds(RectF64 Bounds, RectF64 Area, bool HasArea);
 
     // Each step is only equal to itself.
     private readonly record struct StepKey(LayerFilter Step);

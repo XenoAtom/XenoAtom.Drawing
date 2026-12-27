@@ -80,22 +80,24 @@ public sealed partial class PictureRecorder
     {
         if (filter.HasGraph)
         {
-            foreach (var number in GetNumbersOfGraph(filter, out _))
+            var numbers = GetNumbersOfGraph(filter, out var graph);
+            foreach (var number in numbers)
             {
                 if (!double.IsFinite(number))
                 {
                     return false;
                 }
             }
+            return graph.IsFinite;
         }
         return true;
     }
 
-    // Whether a step gives a color to pixels that have none.
-    private bool FillsEmpty(in PictureLayerFilter filter)
+    // Where the steps give a color to pixels that have none. This is empty for most filters.
+    private RectF64 GetFilledBounds(in PictureLayerFilter filter, RectF64 everything)
     {
         var numbers = GetNumbersOfGraph(filter, out var graph);
-        return !graph.GetBounds(default, s_farthest, numbers).IsEmpty;
+        return graph.GetBounds(default, everything, numbers);
     }
 
     private Span<double> GetNumbersOfGraph(in PictureLayerFilter filter, out FilterGraph graph)

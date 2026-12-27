@@ -36,7 +36,7 @@ internal sealed partial class FrameBuilder
     private void AddFilteredLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(PictureContent.GetBoundsInPixels(content.GetOuterBounds(layer), transform), _clips[clip].Rect);
+        var bounds = RectF64.Intersect(content.GetOuterPixels(layer, transform), _clips[clip].Rect);
         var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
         var visible = GetVisible(pixels);
         var isEmpty = true;
@@ -67,14 +67,14 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
-        var (inner, hasMargin, ellipse) = (PictureContent.GetBoundsInPixels(layer.Bounds, matrix), HasBackdrop(layer.Style.Effects), BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var (inner, effects, ellipse) = (PictureContent.GetBoundsInPixels(layer.Bounds, matrix), layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
         var allPixels = default(Rect32);
-        if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, hasMargin, use.Pixels.Offset(back), ellipse, limits, ref _steps))
+        if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
         {
             allPixels = _steps[_steps.Count - 1].Pixels;
             _steps.UnsafeSetCount(firstStep);
         }
-        if (BlurPlan.TryAddSteps(inner, hasMargin, visible.Offset(back), ellipse, limits, ref _steps))
+        if (BlurPlan.TryAddSteps(inner, effects, visible.Offset(back), ellipse, limits, ref _steps))
         {
             _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
             AddPlaces();
@@ -122,7 +122,7 @@ internal sealed partial class FrameBuilder
         FinishSteps(content, layer.Style.Filter, use, firstStep, begun, isVisible, hasSlowChanges: count > 1 || (layer.Style.Effects & PictureEffects.HasSlowChanges) != 0, clip);
     }
 
-    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target.
+    // Draws what is in the layer into the picture of the first step, which can have larger pixels than the target. The view says how many can be visible.
     private void AddContentOfSteps(in PictureContent content, in PictureLayer layer, in FilterStep step, in FilterPlace place, in Matrix3x2F64 transform, Size32 view)
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);

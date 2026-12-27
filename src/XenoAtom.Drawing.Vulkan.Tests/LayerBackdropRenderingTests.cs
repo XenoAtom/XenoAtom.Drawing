@@ -19,6 +19,9 @@ public sealed class LayerBackdropRenderingTests
     // One step of a target with 8 bits.
     private const double Step = 1 / 255.0;
 
+    // A number of 16 bits and its alpha are both rounded by half of this.
+    private const double Rounding = 1 / 1024.0;
+
     private static readonly RectF64 s_view = new(0, 0, Width, Height);
     private static readonly RoundedRectF64 s_panel = new(new(30, 20, 130, 90), 12);
 
@@ -60,9 +63,15 @@ public sealed class LayerBackdropRenderingTests
                 var matrix = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * (j == 2 ? Matrix3x2F64.CreateTranslation(random.Next(-20, 20), random.Next(-20, 20)) : Matrix3x2F64.Identity);
                 var rect = new RoundedRectF64(RectF64.FromPoints(new(random.Next(-40, 80), random.Next(-40, 60)), new(random.Next(80, 200), random.Next(60, 160))), random.Next(0, 25));
                 var mode = j == 1 && place != "SeamlessLayer" ? (BlendMode)random.NextInt((int)BlendMode.Luminosity + 1) : BlendMode.SourceOver;
+                LayerFilter filter;
+                do
+                {
+                    filter = RandomFilters.CreateAny(() => random.Next(0, 1), 3, maxBlur: i % 4 == 0 ? 90 : 20, maxOffset: 12, rect.Rect, scale);
+                }
+                while (place == "SeamlessLayer" && !ReadsSource(filter.Graph)); // AFloodInASeamlessLayer_IsAShape compares these, whose samples stay
                 var layer = new LayerOptions
                 {
-                    BackdropFilter = RandomFilters.Create(() => random.Next(0, 1), 3, maxBlur: i % 4 == 0 ? 90 : 20, maxOffset: 12), BackdropArea = rect,
+                    BackdropFilter = filter, BackdropArea = rect,
                     IsCutOnce = random.NextInt(2) == 0, Opacity = j == 1 ? random.Next(0.3, 1) : 1, BlendMode = mode,
                 };
                 var isGroup = layer.IsCutOnce || j == 1;
@@ -88,19 +97,27 @@ public sealed class LayerBackdropRenderingTests
                     recorder.Draw(content);
                 }, options), space);
 
-                // Without a GPU, only the cells with a panel lose the samples of what is below it. Beside it, the samples of two edges in a pixel know where they cross.
+                // The samples of two edges in a pixel know where they cross. They are lost where a panel reads what is below it: with a GPU everywhere, and without one in
+                // the cells of the panel.
                 var withSamples = hasSamples && kind == PainterKind.Cpu ? DrawAll([.. actions[..^1], recorder => recorder.Draw(content, matrix)]) : null;
                 var area = matrix.TransformBounds(rect.Rect).RoundOut();
                 var source = new FilterPixels(area.Width, area.Height, (x, y) => before.Get(area.Left + x, area.Top + y, drawn, ImageTile.Clamp));
-                var result = new GraphReference(source, space, scale, isArea: true).Apply(layer.BackdropFilter!);
+                var result = new GraphReference(source, space, scale, isArea: true) { Origin = new(matrix.M31 - area.Left, matrix.M32 - area.Top) }.Apply(filter);
                 for (var k = 0; k < actual.Length; k++)
                 {
                     var (x, y) = (k % Width, k / Width);
-                    var expected = before[x, y];
+                    var (expected, group) = (before[x, y], default(Vector4D));
                     if (drawn.Contains(new Point32(x, y)))
                     {
-                        var group = above[x, y] + result[x - area.Left, y - area.Top] * coverage[k].W * (1 - above[x, y].W);
-                        expected = ReferenceBlender.Blend(group * layer.Opacity, expected, mode);
+                        group = (above[x, y] + result[x - area.Left, y - area.Top] * coverage[k].W * (1 - above[x, y].W)) * layer.Opacity;
+                        expected = ReferenceBlender.Blend(group, expected, mode);
+                        if (mode is BlendMode.ColorBurn or BlendMode.ColorDodge)
+                        {
+                            // They divide by a number that can be nearly 0. So how the target has rounded the color below decides a lot.
+                            var (color, rest) = (before[x, y] with { W = 0 }, new Vector4D(0, 0, 0, before[x, y].W));
+                            var (low, high) = (ReferenceBlender.Blend(group, color * (1 - Rounding) + rest, mode), ReferenceBlender.Blend(group, color * (1 + Rounding) + rest, mode));
+                            expected = GetNearest(FilterReference.Convert(actual[k], BlendSpace.Linear, space), low, high);
+                        }
                     }
                     expected = FilterReference.Convert(expected, space, BlendSpace.Linear);
                     if (withSamples is not null && coverage[k].W == 0 && Vector4.Distance(withSamples[k], actual[k]) < Vector4.Distance((Vector4)expected, actual[k]))
@@ -108,7 +125,7 @@ public sealed class LayerBackdropRenderingTests
                         expected = withSamples[k];
                     }
                     Compare(ref (mode >= BlendMode.Hue ? ref worstOfHues : ref worst), expected, actual[k],
-                        () => string.Create(CultureInfo.InvariantCulture, $"Picture {i}, panel {j} {rect} in {drawn}, scale {scale}, {FilterGraphRenderingTests.GetText(layer.BackdropFilter!)}, group: {isGroup}, {mode}, pixel {x}, {y}"));
+                        () => string.Create(CultureInfo.InvariantCulture, $"Picture {i}, panel {j} {rect} in {drawn}, scale {scale}, {FilterGraphRenderingTests.GetText(filter)}, group: {isGroup}, {mode}, pixel {x}, {y} with {group} over {before[x, y]}, coverage {coverage[k].W}, content {above[x, y]}"));
                 }
             }
 
@@ -151,9 +168,9 @@ public sealed class LayerBackdropRenderingTests
             var scale = i % 3 == 0 ? new SizeF64(random.Next(0.6, 1.2), random.Next(0.6, 1.2)) : new SizeF64(1, 1);
             var matrix = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * move;
             var rect = new RoundedRectF64(RectF64.FromPoints(new(random.Next(-40, 80), random.Next(-40, 60)), new(random.Next(80, 200), random.Next(60, 160))), random.Next(0, 25));
-            var layer = new LayerOptions { BackdropFilter = RandomFilters.Create(() => random.Next(0, 1), 2, 20, 12), BackdropArea = rect, Opacity = i % 4 == 0 ? 1 : 0.7 };
+            var layer = new LayerOptions { BackdropFilter = RandomFilters.CreateAny(() => random.Next(0, 1), 2, 20, 12, rect.Rect, scale), BackdropArea = rect, Opacity = i % 4 == 0 ? 1 : 0.7 };
             var blur = random.Next(1, 12);
-            layer = i % 4 == 1 ? layer with { Blur = blur } : layer with { Filter = RandomFilters.Create(() => random.Next(0, 1), 3, 8, 8) };
+            layer = i % 4 == 1 ? layer with { Blur = blur } : layer with { Filter = RandomFilters.CreateAny(() => random.Next(0, 1), 3, 8, 8, rect.Rect, scale) };
             var before = GetPixels(painter.Draw(DrawBelow, options), space);
             var actual = painter.Draw(recorder =>
             {
@@ -175,9 +192,9 @@ public sealed class LayerBackdropRenderingTests
             }, options), space);
             var area = matrix.TransformBounds(rect.Rect).RoundOut();
             var source = new FilterPixels(area.Width, area.Height, (x, y) => before.Get(area.Left + x, area.Top + y, before.Area, ImageTile.Clamp));
-            var result = new GraphReference(source, space, scale, isArea: true).Apply(layer.BackdropFilter!);
+            var result = new GraphReference(source, space, scale, isArea: true) { Origin = new(matrix.M31 - area.Left, matrix.M32 - area.Top) }.Apply(layer.BackdropFilter!);
             var group = new FilterPixels(stride, rows, (x, y) => above[x, y] + result[x - area.Left, y - area.Top] * coverage[y * stride + x].W * (1 - above[x, y].W));
-            group = new GraphReference(group, space, scale).Apply(layer.Filter ?? new BlurFilter(blur));
+            group = new GraphReference(group, space, scale) { Origin = new(matrix.M31, matrix.M32) }.Apply(layer.Filter ?? new BlurFilter(blur));
             for (var k = 0; k < Width * Height; k++)
             {
                 var (x, y) = (Margin + k % Width, Margin + k / Width);
@@ -197,6 +214,16 @@ public sealed class LayerBackdropRenderingTests
         }
         TestContext.WriteLine(worst.Text);
         Assert.IsLessThan(4 * Step, worst.Error, worst.Text);
+    }
+
+    // The first node is always the source.
+    private static bool ReadsSource(FilterGraph graph) => graph.Nodes.Length == 1 || graph.Nodes.ToArray().Any(node => graph.GetInputs(node).Contains(0));
+
+    private static Vector4D GetNearest(Vector4D color, Vector4D first, Vector4D second)
+    {
+        return new(Get(color.X, first.X, second.X), Get(color.Y, first.Y, second.Y), Get(color.Z, first.Z, second.Z), Get(color.W, first.W, second.W));
+
+        static double Get(double value, double first, double second) => Math.Clamp(value, Math.Min(first, second), Math.Max(first, second));
     }
 
     [TestMethod]
@@ -242,9 +269,11 @@ public sealed class LayerBackdropRenderingTests
     {
         using var painter = new TestPainter(kind, Width, Height);
         var below = LayerFilterRenderingTests.CreateContent(new(28));
-        foreach (var edges in (ImageTile[])[ImageTile.Clamp, ImageTile.Mirror])
+        foreach (var edges in (ImageTile[])[ImageTile.Clamp, ImageTile.Repeat, ImageTile.Mirror])
         {
-            var filter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Input = new BlurFilter(8) { Edges = edges } };
+            // The blur reads the target itself, or what other steps make of its colors.
+            var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(0.5)) { Input = new CropFilter(new(0, 0, 500_000_000, 500_000_000)) };
+            var filter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Input = new BlurFilter(8) { Edges = edges, Input = gray } };
             CheckEqual(Draw(2 * Width, 2 * Height), Draw(400_000_000, 300_000_000), 0.004, $"{edges}");
             Assert.AreEqual(default, painter.Result);
 
@@ -341,6 +370,37 @@ public sealed class LayerBackdropRenderingTests
         });
     }
 
+    /// <summary>A panel that reads nothing leaves the samples of a seamless layer as they are. So it looks like a shape with its color.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void AFloodInASeamlessLayer_IsAShape(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(29);
+        for (var i = 0; i < 12; i++)
+        {
+            var (below, content) = (LayerFilterRenderingTests.CreateContent(random), LayerFilterRenderingTests.CreateContent(random));
+            var matrix = i % 2 == 0 ? Matrix3x2F64.Identity : LayerFilterRenderingTests.CreateSlantedMatrix(random);
+            var color = Color.FromLinear(random.Next(0, 1), random.Next(0, 1), random.Next(0, 1), i % 3 == 0 ? 1 : random.Next(0.2, 1));
+            var expected = Draw(recorder => recorder.FillRoundedRect(s_panel, color, matrix));
+            var actual = Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { BackdropFilter = new FloodFilter(color), BackdropArea = s_panel }, matrix);
+            });
+            CheckEqual(expected, actual, 0.004, $"Picture {i}, {matrix}");
+
+            Vector4[] Draw(Action<PictureRecorder> draw) => painter.Draw(recorder =>
+            {
+                recorder.FillRect(s_view, Colors.SlateGray);
+                using var layer = recorder.Layer(new LayerOptions { IsSeamless = true });
+                recorder.Draw(below);
+                draw(recorder);
+                recorder.Draw(content);
+            });
+        }
+    }
+
     /// <summary>A layer that fills everything can be in another one. Neither gets larger pixels, and a panel in them is not left out.</summary>
     [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
@@ -380,7 +440,7 @@ public sealed class LayerBackdropRenderingTests
         {
             var (below, content) = (LayerFilterRenderingTests.CreateContent(random), LayerFilterRenderingTests.CreateContent(random));
             var matrix = i % 4 == 0 ? Matrix3x2F64.Identity : LayerFilterRenderingTests.CreateSlantedMatrix(random);
-            var options = new LayerOptions { BackdropFilter = RandomFilters.Create(() => random.Next(0, 1), 3, 20, 12), BackdropArea = s_panel };
+            var options = new LayerOptions { BackdropFilter = RandomFilters.CreateAny(() => random.Next(0, 1), 3, 20, 12, s_panel.Rect, new(1, 1)), BackdropArea = s_panel };
             var expected = Draw(options with { IsCutOnce = true });
             Assert.IsFalse(expected.AsSpan().SequenceEqual(Draw(new() { IsCutOnce = true })), $"Picture {i} shows no backdrop");
             CheckEqual(expected, Draw(options), 0.004, $"Picture {i}, {matrix}");
@@ -564,7 +624,7 @@ public sealed class LayerBackdropRenderingTests
                 recorder.Draw(LayerFilterRenderingTests.CreateContent(random));
                 using var layer = recorder.Layer(new LayerOptions
                 {
-                    BackdropFilter = RandomFilters.Create(() => random.Next(0, 1), 4, 20, 10), BackdropArea = s_panel, Opacity = 0.8, Blur = j == 2 ? 5 : 0,
+                    BackdropFilter = RandomFilters.CreateAny(() => random.Next(0, 1), 4, 20, 10, s_panel.Rect, new(1, 1)), BackdropArea = s_panel, Opacity = 0.8, Blur = j == 2 ? 5 : 0,
                 }, Matrix3x2F64.CreateTranslation(j * 9, j * 7));
                 recorder.Draw(LayerFilterRenderingTests.CreateContent(random));
             }

@@ -253,14 +253,19 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
     }
 
-    // Whether it also changes pixels outside of its bounds. The content knows whether to ask, and most have nothing that does.
+    // Whether something whose bounds are outside of a clip changes pixels in it. The content knows whether to ask, and most have nothing that does.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool ReachesOut(in PictureContent content, in PictureCommand command) => command.Kind switch
+    private bool ReachesClip(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        PictureCommandKind.Picture => (((Picture)content.Objects[command.Shape]).Effects & PictureEffects.ReachesOut) != 0,
-        PictureCommandKind.Layer => content.GetLayer(command).Style.BlendMode.ReachesOut(),
-        _ => false,
-    };
+        var effects = command.Kind switch
+        {
+            PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).Effects,
+            PictureCommandKind.Layer => content.GetOuterEffects(content.GetLayer(command)),
+            _ => PictureEffects.None,
+        };
+        return (effects & PictureEffects.ReachesOut) != 0
+            || ((effects & PictureEffects.LeavesBounds) != 0 && !IsOutside(effects.GetPixels(transform.TransformBounds(GetBounds(content, command, transform))), clip));
+    }
 
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
@@ -269,7 +274,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
-        else if (!RectF64.Intersect(transform.TransformBounds(picture.OuterBounds), _clips[clip].Rect).IsEmpty)
+        else if (!RectF64.Intersect(picture.Effects.GetPixels(transform.TransformBounds(picture.OuterBounds)), _clips[clip].Rect).IsEmpty)
         {
             Add(picture.Content, transform, clip);
         }
@@ -278,7 +283,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip) && !((content.Effects & PictureEffects.ReachesOut) != 0 && ReachesOut(content, command)))
+        if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip)
+            && !((content.Effects & (PictureEffects.ReachesOut | PictureEffects.LeavesBounds)) != 0 && ReachesClip(content, command, transform, clip)))
         {
             return;
         }

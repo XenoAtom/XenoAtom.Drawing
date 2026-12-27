@@ -19,6 +19,9 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal sealed class FilterKernels
 {
+    // What 0 has with an exponent below 0. This times the factor of a curve is still finite.
+    private const float LargestPower = 1e10f;
+
     // The stack: what is read, and what is mixed with it. A row has room for a multiple of four pixels.
     private UnsafeList<Vector4> _colors = new();
     private UnsafeList<Vector4> _others = new();
@@ -69,7 +72,7 @@ internal sealed class FilterKernels
     // Each pixel gets the color of another one, which is in the area. The program has the area for a shader, but its numbers are not exact for a wide bitmap.
     private void DrawTiled(FilterPlan plan, in FilterPass pass, ReadOnlySpan<GpuGradientStop> program, LightSurface? first, LightSurface? second, LightSurface target, int firstRow, int endRow)
     {
-        var (pixels, area) = (target.Pixels, FilterTiles.GetNearArea(pass.Step.Pixels, plan.Area, pass.Tile));
+        var (pixels, area) = (target.Pixels, FilterTiles.GetNearArea(pass.Step.Pixels, pass.TileArea, pass.Tile));
         var (start, end) = (area.Left, area.Right);
         _columns.UnsafeSetCount(pixels.Width);
         var columns = _columns.AsSpan();
@@ -104,7 +107,7 @@ internal sealed class FilterKernels
         _colors.UnsafeSetCount(length);
         _others.UnsafeSetCount(length);
         Span<Vector4> below = _colors.AsSpan(), top = _others.AsSpan();
-        var count = 0;
+        var (count, turn) = (0, default(Matrix3x2));
         for (var i = 0; i < program.Length; i++)
         {
             ref readonly var item = ref program[i];
@@ -118,6 +121,11 @@ internal sealed class FilterKernels
                     if (item.Color.X >= 2 || surface is null)
                     {
                         pixels.Clear();
+                    }
+                    else if (pass.IsTurned)
+                    {
+                        ReadTurned(surface, plan.Passes[read.Pass].Step.RepeatsEdge, turn, left, y, pixels[..width]);
+                        pixels[width..].Clear();
                     }
                     else
                     {
@@ -140,6 +148,29 @@ internal sealed class FilterKernels
                     {
                         pixel = item.Color * pixel.W;
                     }
+                    break;
+                case FilterOperation.Flood:
+                    (count++ == 0 ? below : top).Fill(item.Color);
+                    break;
+                case FilterOperation.Cut:
+                    Cut(item.Color, left, y, pixels);
+                    break;
+                case FilterOperation.Curves:
+                    var itemCount = (int)item.Color.X;
+                    ApplyCurves(program.Slice(i, itemCount), pixels);
+                    i += itemCount - 1;
+                    break;
+                case FilterOperation.Blend:
+                    count--;
+                    LayerKernels.Blend((BlendMode)item.Color.X, below, top);
+                    break;
+                case FilterOperation.Arithmetic:
+                    count--;
+                    MixWithFactors(item.Color, below, top);
+                    break;
+                case FilterOperation.Turn:
+                    var move = program[++i].Color;
+                    turn = new(item.Color.X, item.Color.Y, item.Color.Z, item.Color.W, move.X, move.Y);
                     break;
                 case FilterOperation.Over:
                     count--;
@@ -193,6 +224,28 @@ internal sealed class FilterKernels
         }
     }
 
+    // Reads the places that a matrix gives for the pixels of a row. Each one is between four pixels.
+    private static void ReadTurned(LightSurface surface, bool repeatsEdge, in Matrix3x2 matrix, int left, int y, Span<Vector4> pixels)
+    {
+        const float placesPerPixel = 256; // As many as a GPU has
+        var area = surface.Pixels;
+        for (var x = 0; x < pixels.Length; x++)
+        {
+            var place = Vector2.Transform(new(left + x + 0.5f, y + 0.5f), matrix) - new Vector2(area.Left + 0.5f, area.Top + 0.5f);
+            place = Vector2.Round(place * placesPerPixel) / placesPerPixel;
+            var (first, share) = (new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y)), place - new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y)));
+            var (column, row) = ((int)first.X, (int)first.Y);
+            var above = Vector4.Lerp(Get(column, row), Get(column + 1, row), share.X);
+            pixels[x] = Vector4.Lerp(above, Vector4.Lerp(Get(column, row + 1), Get(column + 1, row + 1), share.X), share.Y);
+        }
+
+        Vector4 Get(int column, int row)
+        {
+            var isInside = (uint)column < (uint)area.Width && (uint)row < (uint)area.Height;
+            return !isInside && !repeatsEdge ? default : surface.GetRow(area.Top + Math.Clamp(row, 0, area.Height - 1))[Math.Clamp(column, 0, area.Width - 1)];
+        }
+    }
+
     // What is beyond the picture is transparent, or as its last pixel.
     private static void ReadRow(LightSurface surface, bool repeatsEdge, long left, long y, Span<Vector4> pixels)
     {
@@ -216,6 +269,95 @@ internal sealed class FilterKernels
         for (nint i = 0; i < pixels.Length; i += 4)
         {
             LayerKernels.ApplyMatrix(matrix, Load(ref first, i), isClipped: true).CopyTo(ref Unsafe.Add(ref first, i));
+        }
+    }
+
+    // Leaves nothing beside a rectangle.
+    private static void Cut(Vector4 rectangle, int left, int y, Span<Vector4> pixels)
+    {
+        if (y < rectangle.Y || y >= rectangle.W)
+        {
+            pixels.Clear();
+            return;
+        }
+        pixels[..Math.Clamp((int)rectangle.X - left, 0, pixels.Length)].Clear();
+        pixels[Math.Clamp((int)rectangle.Z - left, 0, pixels.Length)..].Clear();
+    }
+
+    // Each of the four numbers has its curve. As with a matrix, the color of a pixel below one step of 8 bits counts in proportion if the curves show it.
+    private static void ApplyCurves(ReadOnlySpan<GpuGradientStop> items, Span<Vector4> pixels)
+    {
+        ref var first = ref MemoryMarshal.GetReference(pixels);
+        var fullShare = Vector128.Create(items[0].Color.Y != 0 ? 0 : 1f);
+        for (nint i = 0; i < pixels.Length; i += 4)
+        {
+            var light = Divide(Load(ref first, i), out _, out var hasColor);
+            var share = Vector128.Max(Vector128.Min(light.Alpha * 255, Vector128<float>.One), fullShare) & hasColor;
+            new PixelColors(light.Red * share, light.Green * share, light.Blue * share, light.Alpha).CopyTo(ref Unsafe.Add(ref first, i));
+        }
+        var numbers = MemoryMarshal.Cast<Vector4, float>(pixels);
+        for (var channel = 0; channel < 4; channel++)
+        {
+            ApplyCurve(items, items[channel + 1].Color, numbers[channel..]);
+        }
+        foreach (ref var pixel in pixels)
+        {
+            pixel = pixel with { W = 1 } * pixel.W;
+        }
+    }
+
+    // Changes each fourth number.
+    private static void ApplyCurve(ReadOnlySpan<GpuGradientStop> items, Vector4 curve, Span<float> numbers)
+    {
+        switch ((ColorCurveKind)curve.X)
+        {
+            case ColorCurveKind.Power:
+                const int stride = 16; // Four pixels
+                for (var i = 0; i < numbers.Length; i += stride)
+                {
+                    var number = Vector128.Create(numbers[i], numbers[i + 4], numbers[i + 8], numbers[i + 12]);
+                    var isPositive = Vector128.GreaterThan(number, Vector128<float>.Zero);
+                    var power = Vector128.ConditionalSelect(isPositive, VectorMath.Pow(Vector128.Min(number, Vector128<float>.One), curve.Z), Vector128.Create(curve.Z > 0 ? 0 : LargestPower));
+                    var value = Vector128.Min(Vector128.Max(power * curve.Y + Vector128.Create(curve.W), Vector128<float>.Zero), Vector128<float>.One);
+                    (numbers[i], numbers[i + 4], numbers[i + 8], numbers[i + 12]) = (value[0], value[1], value[2], value[3]);
+                }
+                break;
+            case ColorCurveKind.Table or ColorCurveKind.Steps:
+                var values = MemoryMarshal.Cast<GpuGradientStop, float>(items[(int)curve.Z..]);
+                var (last, isTable) = ((int)curve.Y - 1, (ColorCurveKind)curve.X == ColorCurveKind.Table);
+                for (var i = 0; i < numbers.Length; i += 4)
+                {
+                    var number = Math.Clamp(numbers[i], 0, 1);
+                    numbers[i] = Math.Clamp(isTable ? GetFromTable(values, last, number) : Get(values, Math.Min((int)((number + (float)ColorCurve.NearStep) * curve.Y), last)), 0, 1);
+                }
+                break;
+            default:
+                for (var i = 0; i < numbers.Length; i += 4)
+                {
+                    numbers[i] = Math.Clamp(Math.Clamp(numbers[i], 0, 1) * curve.Y + curve.Z, 0, 1);
+                }
+                break;
+        }
+
+        static float GetFromTable(ReadOnlySpan<float> values, int last, float number)
+        {
+            var place = number * last;
+            var index = Math.Min((int)place, Math.Max(last - 1, 0));
+            var value = Get(values, index);
+            return value + (place - index) * (Get(values, Math.Min(index + 1, last)) - value);
+        }
+
+        // An item has four values, and a number that says what it is.
+        static float Get(ReadOnlySpan<float> values, int index) => values[index / 4 * (Unsafe.SizeOf<GpuGradientStop>() / sizeof(float)) + index % 4];
+    }
+
+    private static void MixWithFactors(Vector4 factors, Span<Vector4> below, ReadOnlySpan<Vector4> top)
+    {
+        for (var x = 0; x < below.Length; x++)
+        {
+            var mixed = top[x] * below[x] * factors.X + top[x] * factors.Y + below[x] * factors.Z + new Vector4(factors.W);
+            var alpha = Math.Clamp(mixed.W, 0, 1);
+            below[x] = Vector4.Clamp(mixed, Vector4.Zero, new(alpha));
         }
     }
 

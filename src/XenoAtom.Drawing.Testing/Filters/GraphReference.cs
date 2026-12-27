@@ -16,6 +16,12 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
     // Of a place between two pixels, a renderer knows 8 bits.
     private const double PlacesPerPixel = 256;
 
+    // The results of the steps. Several ones can read the same one.
+    private readonly Dictionary<LayerFilter, StepResult> _results = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>Gets the place of the origin of the layer in the picture, in pixels. Only a <see cref="LayerFilter.Region"/> depends on it.</summary>
+    public PointF64 Origin { get; init; }
+
     /// <summary>Gets the picture after the last step, in the numbers of the frame.</summary>
     /// <param name="filter">The last step.</param>
     public FilterPixels Apply(LayerFilter filter) => Convert(GetResult(filter), space);
@@ -41,57 +47,152 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
             => Math.Clamp(color.X * row.X + color.Y * row.Y + color.Z * row.Z + color.W * row.W + constant, 0, 1);
     }
 
-    private (FilterPixels Pixels, BlendSpace Space) GetResult(LayerFilter step)
+    private StepResult GetResult(LayerFilter step)
+    {
+        if (_results.TryGetValue(step, out var result))
+        {
+            return result;
+        }
+        result = Compute(step);
+        if (step.Region is { } region)
+        {
+            var pixels = GetPixels(region);
+            result = Settle(result);
+            result = result with { Pixels = Cut(result.Pixels, pixels), Area = isArea ? Rect32.Intersect(pixels, source.Area) : pixels };
+        }
+        result = isArea ? result with { Area = result.Area ?? source.Area } : result;
+        _results.Add(step, result);
+        return result;
+    }
+
+    private StepResult Compute(LayerFilter step)
     {
         var spaceOfStep = step.Space ?? space;
         switch (step)
         {
+            case CropFilter crop:
+                return GetResult(crop.Input);
             case BlurFilter blur:
-                return (Blur(Convert(GetResult(blur.Input), spaceOfStep), blur.Blur, isArea ? blur.Edges : ImageTile.None), spaceOfStep);
+                var input = GetResult(blur.Input);
+                if (blur.Edges == ImageTile.None || input.Area is not { } area)
+                {
+                    var moved = input.Space == spaceOfStep ? input : new(Convert(input, spaceOfStep), spaceOfStep); // A picture can be blurred before it moves
+                    return moved with { Pixels = Blur(moved.Pixels, blur.Blur, ImageTile.None, moved.Pixels.Area), Area = null };
+                }
+                var blurred = Blur(Convert(input, spaceOfStep), blur.Blur, blur.Edges, area);
+                return new(blur.Region is null ? Cut(blurred, area) : blurred, spaceOfStep) { Area = area };
             case ColorMatrixFilter filter:
-                return (Convert(GetResult(filter.Input), spaceOfStep).Change(color => ApplyMatrix(color, filter.Matrix)), spaceOfStep);
+                input = GetResult(filter.Input);
+                return new(Convert(input, spaceOfStep).Change(color => ApplyMatrix(color, filter.Matrix)), spaceOfStep) { Area = input.Area };
+            case ColorCurveFilter curves:
+                input = GetResult(curves.Input);
+                return new(Convert(input, spaceOfStep).Change(color => ApplyCurves(color, curves)), spaceOfStep) { Area = input.Area };
             case DropShadowFilter shadow:
-                var input = Convert(GetResult(shadow.Input), spaceOfStep);
-                var (light, x, y) = (shadow.Color.ToLinear(), Round(shadow.Offset.Width * scale.Width), Round(shadow.Offset.Height * scale.Height));
-                Vector4D color = new(Encode(light.X) * light.W, Encode(light.Y) * light.W, Encode(light.Z) * light.W, light.W);
+                input = GetResult(shadow.Input);
+                var (above, tint) = (Convert(input, spaceOfStep), GetColor(shadow.Color, spaceOfStep));
+                var (x, y) = (input.ShiftX + Round(shadow.Offset.Width * scale.Width), input.ShiftY + Round(shadow.Offset.Height * scale.Height));
 
                 // The blur also reaches what is beside the picture, and the shadow can move from there into it.
                 var (moreX, moreY) = ((int)Math.Ceiling(Math.Abs(x)) + 1, (int)Math.Ceiling(Math.Abs(y)) + 1);
-                var blurred = Blur(new(input.Width + 2 * moreX, input.Height + 2 * moreY, (column, row) => input[column - moreX, row - moreY]), shadow.Blur, ImageTile.None);
-                return (new(input.Width, input.Height, (column, row) =>
+                var larger = new FilterPixels(above.Width + 2 * moreX, above.Height + 2 * moreY, (column, row) => input.Pixels[column - moreX, row - moreY]);
+                var below = Blur(larger, shadow.Blur, ImageTile.None, larger.Area);
+                return new(new(above.Width, above.Height, (column, row) =>
+                    ReferenceBlender.Blend(above[column, row], tint * GetColor(below, column - x + moreX, row - y + moreY).W, BlendMode.SourceOver)), spaceOfStep);
+            case OffsetFilter offset:
+                input = GetResult(offset.Input);
+                return input with { ShiftX = input.ShiftX + Round(offset.Offset.Width * scale.Width), ShiftY = input.ShiftY + Round(offset.Offset.Height * scale.Height), Area = null };
+            case FloodFilter flood:
+                var fill = GetColor(flood.Color, spaceOfStep);
+                return new(new(source.Width, source.Height, (_, _) => fill), spaceOfStep);
+            case MergeFilter merge:
+                var merged = new FilterPixels(source.Width, source.Height, (_, _) => default);
+                foreach (var next in merge.Inputs)
                 {
-                    var (alpha, above) = (GetAlpha(blurred, column - x + moreX, row - y + moreY), input[column, row]);
-                    return above + color * alpha * (1 - above.W);
+                    merged = Mix(merged, Convert(GetResult(next), spaceOfStep), (lower, upper) => ReferenceBlender.Blend(upper, lower, BlendMode.SourceOver));
+                }
+                return new(merged, spaceOfStep) { Area = merge.Inputs.Length == 1 ? GetResult(merge.Inputs[0]).Area : null };
+            case BlendFilter blend:
+                return new(Mix(Convert(GetResult(blend.Below), spaceOfStep), Convert(GetResult(blend.Input), spaceOfStep), (lower, upper) =>
+                {
+                    var color = ReferenceBlender.Blend(upper, lower, blend.Mode);
+                    return blend.Mode >= BlendMode.Plus ? FilterReference.Cut(color) : color;
                 }), spaceOfStep);
+            case ArithmeticFilter mix:
+                return new(Mix(Convert(GetResult(mix.Below), spaceOfStep), Convert(GetResult(mix.Input), spaceOfStep),
+                    (lower, upper) => FilterReference.Cut(FilterReference.ApplyArithmetic(upper, lower, mix.K1, mix.K2, mix.K3, mix.K4))), spaceOfStep);
             default:
-                return (source, space);
+                return new(source, space);
         }
-
-        double Encode(double value) => spaceOfStep == BlendSpace.EncodedSrgb ? FilterReference.Encode(value) : value;
 
         static double Round(double offset) => Math.Round(offset * PlacesPerPixel) / PlacesPerPixel;
     }
 
+    // The whole pixels that a region touches. What is beside one by less than 1/2048 is on it.
+    private Rect32 GetPixels(RectF64 region)
+    {
+        return region.IsEmpty ? default : new RectF64(Get(region.Left, scale.Width, Origin.X), Get(region.Top, scale.Height, Origin.Y), Get(region.Right, scale.Width, Origin.X), Get(region.Bottom, scale.Height, Origin.Y)).RoundOut();
+
+        static double Get(double value, double scale, double origin) => Math.Round((value * scale + origin) * 1024) / 1024;
+    }
+
+    private static Vector4D ApplyCurves(Vector4D color, ColorCurveFilter curves)
+    {
+        // As with a matrix, the color of a pixel that nobody can see counts in proportion if the curves show it.
+        var share = curves.Alpha.GetValue(0) > 0 ? Math.Min(color.W * 255, 1) : 1;
+        return FilterReference.ApplyCurves(new(color.X * share, color.Y * share, color.Z * share, color.W), curves.Red.GetValue, curves.Green.GetValue, curves.Blue.GetValue, curves.Alpha.GetValue);
+    }
+
+    private static Vector4D GetColor(Color color, BlendSpace space)
+    {
+        var light = color.ToLinear();
+        return FilterReference.Convert(new(light.X * light.W, light.Y * light.W, light.Z * light.W, light.W), BlendSpace.Linear, space);
+    }
+
+    private static FilterPixels Cut(FilterPixels pixels, Rect32 area) => new(pixels.Width, pixels.Height, (x, y) => area.Contains(new Point32(x, y)) ? pixels[x, y] : default);
+
+    private static FilterPixels Mix(FilterPixels below, FilterPixels above, Func<Vector4D, Vector4D, Vector4D> mix) => new(below.Width, below.Height, (x, y) => mix(below[x, y], above[x, y]));
+
     // Between two pixels, it is a mix of both.
-    private static double GetAlpha(FilterPixels pixels, double x, double y)
+    private static Vector4D GetColor(FilterPixels pixels, double x, double y)
     {
         var (column, row) = ((int)Math.Floor(x), (int)Math.Floor(y));
         var (shareX, shareY) = (x - column, y - row);
-        return (pixels[column, row].W * (1 - shareX) + pixels[column + 1, row].W * shareX) * (1 - shareY)
-            + (pixels[column, row + 1].W * (1 - shareX) + pixels[column + 1, row + 1].W * shareX) * shareY;
+        return (pixels[column, row] * (1 - shareX) + pixels[column + 1, row] * shareX) * (1 - shareY)
+            + (pixels[column, row + 1] * (1 - shareX) + pixels[column + 1, row + 1] * shareX) * shareY;
     }
 
-    private FilterPixels Blur(FilterPixels pixels, SizeF64 blur, ImageTile edges)
+    private FilterPixels Blur(FilterPixels pixels, SizeF64 blur, ImageTile edges, Rect32 area)
     {
-        var colors = new Vector4[pixels.Width * pixels.Height];
+        // The area can go on beyond the picture, which then needs as many pixels.
+        var seen = Rect32.Union(area, pixels.Area);
+        var colors = new Vector4[seen.Width * seen.Height];
         for (var i = 0; i < colors.Length; i++)
         {
-            colors[i] = (Vector4)pixels[i % pixels.Width, i / pixels.Width];
+            colors[i] = (Vector4)pixels[seen.Left + i % seen.Width, seen.Top + i / seen.Width];
         }
-        var result = BlurReference.Blur(colors, pixels.Width, pixels.Area, pixels.Area, new(blur.Width / 2 * scale.Width, blur.Height / 2 * scale.Height), edges);
+        var offset = new Size32(-seen.Left, -seen.Top);
+        var result = BlurReference.Blur(colors, seen.Width, area.Offset(offset), pixels.Area.Offset(offset), new(blur.Width / 2 * scale.Width, blur.Height / 2 * scale.Height), edges);
         return new(pixels.Width, pixels.Height, (x, y) => result[y * pixels.Width + x]);
     }
 
-    private static FilterPixels Convert((FilterPixels Pixels, BlendSpace Space) result, BlendSpace space)
-        => result.Space == space ? result.Pixels : result.Pixels.Change(color => FilterReference.Convert(color, result.Space, space));
+    // Draws a picture at the place to which it has moved.
+    private static StepResult Settle(StepResult result) => result.ShiftX == 0 && result.ShiftY == 0 ? result
+        : result with { Pixels = new(result.Pixels.Width, result.Pixels.Height, (x, y) => GetColor(result.Pixels, x - result.ShiftX, y - result.ShiftY)), ShiftX = 0, ShiftY = 0 };
+
+    private static FilterPixels Convert(StepResult result, BlendSpace space)
+    {
+        result = Settle(result);
+        return result.Space == space ? result.Pixels : result.Pixels.Change(color => FilterReference.Convert(color, result.Space, space));
+    }
+
+    /// <summary>The result of a step. Several offsets in a row are one move, so it is not drawn before another step reads it.</summary>
+    private sealed record StepResult(FilterPixels Pixels, BlendSpace Space)
+    {
+        /// <summary>The area whose edges a blur can see.</summary>
+        public Rect32? Area { get; init; }
+
+        public double ShiftX { get; init; }
+
+        public double ShiftY { get; init; }
+    }
 }

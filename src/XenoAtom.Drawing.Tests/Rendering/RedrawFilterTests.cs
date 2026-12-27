@@ -60,6 +60,9 @@ public sealed class RedrawFilterTests
         var area = GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Blue));
         CheckArea([new(500, 300, 550 + s_reach, 350 + s_reach)], area, s_reach + 45);
 
+        // Between two pixels, a picture that moves is in one more than its bounds.
+        CheckArea([new(540, 300, 562, 310)], GetArea(RecordBetweenPixels(Colors.Red), RecordBetweenPixels(Colors.Blue)), 45);
+
         // Another number changes the whole layer, and so does another graph, also if its steps have the same numbers.
         var reach = (int)Math.Ceiling(Blur / 2 * PictureLayerFilter.ReachOfBlur);
         Rect32 all = new(400, 200, 830 + reach, 640 + reach);
@@ -72,6 +75,15 @@ public sealed class RedrawFilterTests
 
         // Changes that give the numbers of the steps are none.
         Assert.IsTrue(GetArea(Record(shadow, Colors.Red), Record(shadow, Colors.Red, new FilterChange(gray, s_gray))).IsEmpty);
+
+        Picture RecordBetweenPixels(Color color)
+        {
+            using (recorder.Layer(new LayerOptions { Filter = new OffsetFilter(new(40.5, 0)) }))
+            {
+                recorder.FillRect(new(500.5, 300, 520.5, 310), color);
+            }
+            return recorder.Finish();
+        }
 
         Picture Record(LayerFilter filter, Color color, params ReadOnlySpan<FilterChange> changes)
         {

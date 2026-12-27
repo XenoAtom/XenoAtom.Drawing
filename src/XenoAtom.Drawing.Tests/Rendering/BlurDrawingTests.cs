@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Testing.Filters;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
 
@@ -451,6 +452,7 @@ public sealed class BlurDrawingTests
         var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
         var blur = new BlurFilter(5) { Input = inversion };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = blur };
+        var all = RandomFilters.CreateAllSteps(out var offset, out var flood, out var mix);
         var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
         Assert.AreEqual(0, AllocatedBytes.Count(() => Draw(20), () => Draw(20)));
 
@@ -474,6 +476,11 @@ public sealed class BlurDrawingTests
                 using (_recorder.Layer(new LayerOptions { Filter = shadow }, [new(inversion, ColorMatrix.CreateInversion(frame * 0.05)), new(shadow, new(frame, 3), frame * 0.5, Colors.Teal)]))
                 {
                     _recorder.FillRect(new(150, 40, 250, 100), Colors.Gold);
+                }
+                var turn = frame % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(0.1 + frame * 0.01);
+                using (_recorder.Layer(new LayerOptions { Filter = all }, turn, [new(offset, new(frame, 2.5)), new(flood, new RectF64(10, frame, 90, 80)), new(mix, 0.1, 0.5, frame * 0.02, 0)]))
+                {
+                    _recorder.FillEllipse(new(20 + frame, 20, 120 + frame, 90), Colors.Red);
                 }
                 _renderer.Render(target, _recorder);
             }

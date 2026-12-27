@@ -158,7 +158,7 @@ internal sealed partial class CellFrame
             // A step can still make a color itself.
             _shared.Surfaces.Return(surface);
             surface = null;
-            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(_options.Blurs.MaxLength))
+            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out _), _options.Blurs.MaxLength))
             {
                 return true;
             }
@@ -185,30 +185,31 @@ internal sealed partial class CellFrame
     // Finds the steps for some pixels, and the first one, which is the content. It has no pixels if a graph reads nothing of it. Returns false if nothing can be seen.
     private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, out FilterStep first, out bool hasBlur)
     {
-        var (bounds, hasMargin) = (PictureContent.GetBoundsInPixels(layer.InnerBounds, matrix), HasBackdrop(content));
         bool isVisible;
         if (layer.Steps.HasGraph)
         {
             _plan ??= new();
             var graph = content.GetFilterGraph(layer.Steps, out var numbers);
-            isVisible = _plan.TryBuild(graph, numbers, bounds, hasMargin, visible, matrix, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+            var canTurn = content.Commands is not [{ Kind: PictureCommandKind.BackdropOfLayer }, ..];
+            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, content.Effects, visible, matrix, canTurn, _options.Blurs, _options.IsEncoded, _options.IsClipped);
             _shared.AddListSize(_plan.ListSize);
             (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
             return isVisible;
         }
         _steps.Clear();
-        isVisible = BlurPlan.TryAddSteps(bounds, hasMargin, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
+        isVisible = BlurPlan.TryAddSteps(PictureContent.GetBoundsInPixels(layer.InnerBounds, matrix), content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
         (first, hasBlur) = (isVisible ? _steps[_steps.Count - 1] : default, _steps.Count > 1);
         return isVisible;
     }
 
     // How the content of a layer with steps is drawn: into the pixels of the first one, which can be larger than the ones of the target.
-    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
+    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
     {
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
+        matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         return _options with
         {
             Matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height),

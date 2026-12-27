@@ -26,9 +26,12 @@ public static class FilterReference
     public static double Decode(double value)
         => Math.CopySign(Math.Abs(value) <= 0.04045 ? Math.Abs(value) / 12.92 : Math.Pow((Math.Abs(value) + 0.055) / 1.055, 2.4), value);
 
-    /// <summary>Gets the number of sRGB of linear light.</summary>
+    /// <summary>Gets the number of sRGB of linear light. It is exactly 1 for 1, where some modes have a jump.</summary>
     public static double Encode(double value)
-        => Math.CopySign(Math.Abs(value) <= 0.0031308 ? Math.Abs(value) * 12.92 : 1.055 * Math.Pow(Math.Abs(value), 1 / 2.4) - 0.055, value);
+    {
+        var power = Math.Pow(Math.Abs(value), 1 / 2.4);
+        return Math.CopySign(Math.Abs(value) <= 0.0031308 ? Math.Abs(value) * 12.92 : power + 0.055 * (power - 1), value);
+    }
 
     /// <summary>Changes red, green and blue without their alpha.</summary>
     public static Vector4D ChangeLight(Vector4D color, Func<double, double> change)

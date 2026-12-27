@@ -407,6 +407,18 @@ internal readonly ref struct PictureContent
         return filter.HasGraph ? GetRect(filter.FirstNumberOfGraph + 1) : filter.GetBounds(layer.Bounds);
     }
 
+    /// <summary>Gets the pixels that a finished layer can change, unless its mode reaches out.</summary>
+    /// <param name="layer">The layer.</param>
+    /// <param name="matrix">Moves the layer to pixels.</param>
+    public RectF64 GetOuterPixels(in PictureLayer layer, in Matrix3x2F64 matrix) => GetOuterEffects(layer).GetPixels(GetBoundsInPixels(GetOuterBounds(layer), matrix));
+
+    /// <summary>Gets what is in this picture because of a layer.</summary>
+    public PictureEffects GetOuterEffects(in PictureLayer layer)
+    {
+        var style = layer.Style;
+        return style.OuterEffects | (style.Filter.HasGraph && GetFilterGraph(style.Filter, out _).LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None);
+    }
+
     /// <summary>
     /// Gets how many pixels beside a pixel a renderer can read for the filter of a layer: to the left and to the right, and up and down. A change of a pixel can
     /// be seen as far away.
@@ -420,7 +432,7 @@ internal readonly ref struct PictureContent
     /// <param name="bounds">The bounds of what it changes.</param>
     /// <param name="matrix">Moves both to pixels.</param>
     public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, GetBoundsInPixels(bounds, matrix).Size) : filter.GetReach(matrix);
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds) : filter.GetReach(matrix);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a backdrop. There are none for one that only changes single colors.</summary>
     /// <param name="command">The command of the backdrop.</param>
@@ -428,7 +440,7 @@ internal readonly ref struct PictureContent
     public Size32 GetReachOfBackdrop(in PictureCommand command, in Matrix3x2F64 matrix)
     {
         var filter = GetBackdrop(command.Shape);
-        return filter.HasGraph ? FilterPlan.GetReachOfBackdrop(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(GetRect(command.Shape)).Size) : filter.GetReach(matrix);
+        return filter.HasGraph ? FilterPlan.GetReachOfBackdrop(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(GetRect(command.Shape))) : filter.GetReach(matrix);
     }
 
     /// <summary>
@@ -489,9 +501,10 @@ internal readonly ref struct PictureContent
                 bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                return GetBoundsInPixels(((Picture)Objects[command.Shape]).OuterBounds, GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
+                var (picture, toPixels) = ((Picture)Objects[command.Shape], GetTransform(command.Transform) * matrix);
+                return picture.Effects.GetPixels(GetBoundsInPixels(picture.OuterBounds, toPixels)).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                return GetBoundsInPixels(GetOuterBounds(GetLayer(command)), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
+                return GetOuterPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);

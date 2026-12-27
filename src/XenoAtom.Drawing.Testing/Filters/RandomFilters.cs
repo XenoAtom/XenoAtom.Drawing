@@ -29,18 +29,128 @@ public static class RandomFilters
         }
         return filter;
 
-        // Often the same length in both directions, and sometimes none
-        SizeF64 NextBlur()
-        {
-            var (width, height) = (NextLength(), NextLength());
-            return next() < 0.6 ? new(width, width) : new(width, height);
-        }
-
-        double NextLength() => maxBlur == 0 || next() < 0.15 ? 0 : Math.Exp(next() * Math.Log(maxBlur + 1)) - 0.5;
+        SizeF64 NextBlur() => RandomFilters.NextBlur(next, maxBlur);
 
         double NextOffset() => next() < 0.5 ? Math.Round((next() * 2 - 1) * maxOffset) : (next() * 2 - 1) * maxOffset;
 
-        ColorMatrix NextMatrix() => (int)(next() * 9) switch
+        ColorMatrix NextMatrix() => RandomFilters.NextMatrix(next);
+    }
+
+    /// <summary>Creates a graph whose steps can read any of the steps before them, and can have a region.</summary>
+    /// <param name="next">Gives numbers from 0 to 1.</param>
+    /// <param name="maxSteps">The most steps. There is at least one.</param>
+    /// <param name="maxBlur">The most that a step blurs, or 0 for no blurs.</param>
+    /// <param name="maxOffset">How far a picture can move.</param>
+    /// <param name="area">Where the regions are.</param>
+    /// <param name="scale">How many pixels a unit of the layer has. Most offsets and regions are whole pixels then.</param>
+    public static LayerFilter CreateGraph(Func<double> next, int maxSteps, double maxBlur, double maxOffset, RectF64 area, SizeF64 scale)
+    {
+        var (steps, hasPart) = (new List<LayerFilter> { LayerFilter.Source }, false);
+        for (var count = 1 + (int)(next() * maxSteps); count > 0; count--)
+        {
+            BlendSpace? space = (int)(next() * 3) switch { 0 => BlendSpace.Linear, 1 => BlendSpace.EncodedSrgb, _ => null };
+            RectF64? region = next() < 0.4 ? NextRegion() : null;
+            steps.Add((int)(next() * 14) switch
+            {
+                0 or 1 when maxBlur > 0 => new BlurFilter(NextBlur(next, maxBlur)) { Input = NextInput(), Space = space, Region = region, Edges = (ImageTile)(int)(next() * 4) },
+                2 when maxBlur > 0 => new DropShadowFilter(NextOffset(), NextBlur(next, maxBlur), NextColor()) { Input = NextInput(), Space = space, Region = region },
+                0 or 1 or 3 => new ColorMatrixFilter(NextMatrix(next)) { Input = NextInput(), Space = space, Region = region },
+                2 or 4 => new ColorCurveFilter { Input = NextInput(), Space = space, Region = region, Red = NextCurve(), Green = NextCurve(), Alpha = next() < 0.5 ? default : NextCurve() },
+                5 or 6 => new OffsetFilter(NextOffset()) { Input = NextInput(), Space = space, Region = region },
+                7 => new FloodFilter(NextColor()) { Space = space, Region = region },
+                8 or 9 => new MergeFilter([.. Enumerable.Range(0, 1 + (int)(next() * 4)).Select(_ => NextInput())]) { Space = space, Region = region },
+                10 or 11 => new BlendFilter(s_modes[(int)(next() * s_modes.Length)], NextInput()) { Input = NextInput(), Space = space, Region = region },
+                12 => new ArithmeticFilter(NextNumber(0, 1), NextNumber(-0.4, 1), NextNumber(-0.4, 1), next() < 0.5 ? 0 : NextNumber(-0.1, 0.1), NextInput()) { Input = NextInput(), Space = space, Region = region },
+                _ => new CropFilter(NextRegion()) { Input = NextInput(), Space = space },
+            });
+        }
+        return steps[^1];
+
+        // Often the last step, or the result would only have few of them
+        LayerFilter NextInput() => next() < 0.6 ? steps[^1] : steps[(int)(next() * steps.Count)];
+
+        double NextNumber(double from, double to) => from + next() * (to - from);
+
+        Color NextColor() => Color.FromSrgbF32((float)next(), (float)next(), (float)next(), (float)(0.3 + 0.7 * next()));
+
+        // Lines and tables that are not much steeper than the one that changes nothing, or the smallest error before them would become a large one
+        ColorCurve NextCurve() => (int)(next() * 4) switch
+        {
+            0 => ColorCurve.CreateLine(0.5 + next() * 0.8, next() * 0.3 - 0.15),
+            1 => ColorCurve.CreatePower(1, 0.7 + next() * 1.3, 0),
+            2 => ColorCurve.CreateTable(next() * 0.2, 0.3 + next() * 0.4, 0.8 + next() * 0.2),
+            _ => ColorCurve.CreateTable(1, next(), 0),
+        };
+
+        // Only one step moves by a part of a pixel. Two such moves in a row are one, and it depends on what is between them whether they are in a row.
+        SizeF64 NextOffset()
+        {
+            var isPart = !hasPart && next() < 0.3;
+            hasPart |= isPart;
+            var (x, y) = ((next() * 2 - 1) * maxOffset, (next() * 2 - 1) * maxOffset);
+            return isPart ? new(x, y) : new(Math.Round(x) / scale.Width, Math.Round(y) / scale.Height);
+        }
+
+        RectF64 NextRegion()
+        {
+            var (left, right) = NextSides(area.Left, area.Right, scale.Width);
+            var (top, bottom) = NextSides(area.Top, area.Bottom, scale.Height);
+            return next() < 0.03 ? new(right, top, left, bottom) : new(left, top, right, bottom); // Sometimes an empty one
+        }
+
+        // Often both sides are near the ones of the area
+        (double First, double End) NextSides(double first, double end, double scale)
+        {
+            var (length, share) = (end - first, next() < 0.5 ? 0.2 : 0.7);
+            (first, end) = (first + (next() * share - 0.1) * length, end - (next() * share - 0.1) * length);
+            (first, end) = first < end ? (first, end) : (end, first + 1);
+            return next() < 0.5 ? (Math.Round(first * scale) / scale, Math.Round(end * scale) / scale) : (first, end);
+        }
+    }
+
+    /// <summary>Creates a graph with each kind of step, whose region, offset, color and mix can change.</summary>
+    /// <param name="offset">Gets a step that others read.</param>
+    /// <param name="flood">Gets a step with a region.</param>
+    /// <param name="mix">Gets the step before the last one.</param>
+    public static LayerFilter CreateAllSteps(out OffsetFilter offset, out FloodFilter flood, out ArithmeticFilter mix)
+    {
+        var curves = new ColorCurveFilter { Red = ColorCurve.CreateTable(1, 0.4, 0), Blue = ColorCurve.CreatePower(1, 1.5, 0), Alpha = ColorCurve.CreateSteps(0, 0.5, 1) };
+        offset = new(new(4, 3)) { Input = new BlurFilter(5) { Input = curves, Edges = ImageTile.Mirror, Region = new(5, 5, 200, 110) } };
+        flood = new(Colors.Gold) { Region = new(10, 10, 90, 80) };
+        mix = new(0.2, 0.7, 0.3, 0, below: offset) { Input = new BlendFilter(BlendMode.SourceIn, below: offset) { Input = flood }, Space = BlendSpace.EncodedSrgb };
+        return new MergeFilter(new BlendFilter(BlendMode.Multiply, below: mix), new DropShadowFilter(new(2, 2), 4, Colors.Black) { Input = new CropFilter(new(20, 20, 140, 90)) }, mix);
+    }
+
+    /// <summary>Creates a chain of steps, or a graph with all kinds of them, which is as frequent.</summary>
+    /// <param name="next">Gives numbers from 0 to 1.</param>
+    /// <param name="maxSteps">The most steps. There is at least one.</param>
+    /// <param name="maxBlur">The most that a step blurs, or 0 for no blurs.</param>
+    /// <param name="maxOffset">How far a picture can move.</param>
+    /// <param name="area">Where the regions are.</param>
+    /// <param name="scale">How many pixels a unit of the layer has.</param>
+    public static LayerFilter CreateAny(Func<double> next, int maxSteps, double maxBlur, double maxOffset, RectF64 area, SizeF64 scale)
+        => next() < 0.5 ? Create(next, maxSteps, maxBlur, maxOffset) : CreateGraph(next, maxSteps, maxBlur, maxOffset, area, scale);
+
+    // The ones that do not make a small error large.
+    private static readonly BlendMode[] s_modes =
+    [
+        BlendMode.SourceOver, BlendMode.Clear, BlendMode.Source, BlendMode.Destination, BlendMode.DestinationOver, BlendMode.SourceIn, BlendMode.DestinationIn, BlendMode.SourceOut,
+        BlendMode.DestinationOut, BlendMode.SourceAtop, BlendMode.DestinationAtop, BlendMode.Xor, BlendMode.Plus, BlendMode.Multiply, BlendMode.Screen, BlendMode.Darken,
+        BlendMode.Lighten, BlendMode.Difference, BlendMode.Exclusion,
+    ];
+
+    // Often the same length in both directions, and sometimes none
+    private static SizeF64 NextBlur(Func<double> next, double maxBlur)
+    {
+        var (width, height) = (NextLength(), NextLength());
+        return next() < 0.6 ? new(width, width) : new(width, height);
+
+        double NextLength() => maxBlur == 0 || next() < 0.15 ? 0 : Math.Exp(next() * Math.Log(maxBlur + 1)) - 0.5;
+    }
+
+    private static ColorMatrix NextMatrix(Func<double> next)
+    {
+        return (int)(next() * 9) switch
         {
             0 => ColorMatrix.CreateBrightness(0.5 + next() * 0.8),
             1 => ColorMatrix.CreateContrast(0.4 + next()),

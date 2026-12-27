@@ -310,11 +310,11 @@ internal sealed class RandomScene
         };
         if (Has(RandomSceneParts.FilterGraphs) && _random.Next(3) != 0)
         {
-            group.Options = group.Options with { Blur = 0, ColorMatrix = null, Filter = RandomFilters.Create(_random.NextDouble, 4, 30, 15) };
+            group.Options = group.Options with { Blur = 0, ColorMatrix = null, Filter = RandomFilters.CreateAny(_random.NextDouble, 4, 30, 15, NextRect(center, 120), new(1, 1)) };
         }
         if (Has(RandomSceneParts.LayerBackdrops) && _random.Next(3) != 0)
         {
-            group.Options = group.Options with { BackdropFilter = RandomFilters.Create(_random.NextDouble, 3, 30, 15), BackdropArea = new(NextRect(center, 80), Next(0, 20)) };
+            group.Options = group.Options with { BackdropFilter = RandomFilters.CreateAny(_random.NextDouble, 3, 30, 15, NextRect(center, 120), new(1, 1)), BackdropArea = new(NextRect(center, 80), Next(0, 20)) };
         }
         if (group.Kind == GroupKind.Layer)
         {

@@ -12,9 +12,11 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// <para>
 /// <see cref="PictureRecorder.Layer(in LayerOptions, ReadOnlySpan{FilterChange})"/> copies them, so a graph can stay while a blur or a color moves in each
-/// frame, and nothing is allocated. If several changes are for the same step, the last one counts.
+/// frame, and nothing is allocated. If several changes are for the same numbers of a step, the last one counts.
 /// </para>
-/// <para>What cannot change this way are the steps themselves, what they read, and their <see cref="LayerFilter.Space"/>. This needs another graph.</para>
+/// <para>
+/// What cannot change this way are the steps themselves, what they read, their <see cref="LayerFilter.Space"/>, and curves. This needs another graph.
+/// </para>
 /// </remarks>
 /// <example>
 /// A blur that grows, with a time from 0 to 1:
@@ -31,6 +33,23 @@ public readonly struct FilterChange : IEquatable<FilterChange>
 {
     private readonly LayerFilter? _step;
     private readonly NumberArray _numbers;
+    private readonly bool _isRegion;
+
+    /// <summary>Gives a step another <see cref="LayerFilter.Region"/>.</summary>
+    /// <param name="step">The step. It has a region.</param>
+    /// <param name="region">Where it has a result, in the space of the layer.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    /// <exception cref="ArgumentException">The step has no region.</exception>
+    public FilterChange(LayerFilter step, RectF64 region)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (step.Region is null)
+        {
+            throw new ArgumentException("A change can only move a region that the step already has.", nameof(step));
+        }
+        (_step, _isRegion) = (step, true);
+        (_numbers[0], _numbers[1], _numbers[2], _numbers[3]) = (region.Left, region.Top, region.Right, region.Bottom);
+    }
 
     /// <summary>Gives a blur another length, which is the same in all directions.</summary>
     /// <param name="step">The step.</param>
@@ -85,16 +104,55 @@ public readonly struct FilterChange : IEquatable<FilterChange>
         DropShadowFilter.CopyNumbers(offset, blur, color, _numbers);
     }
 
+    /// <summary>Gives a step another offset.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="offset">How far the picture moves, in the space of the layer.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(OffsetFilter step, SizeF64 offset)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        (_numbers[0], _numbers[1]) = (offset.Width, offset.Height);
+    }
+
+    /// <summary>Gives a step another color.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="color">The color.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(FloodFilter step, Color color)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        FloodFilter.CopyNumbers(color, _numbers);
+    }
+
+    /// <summary>Gives a step another formula.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="k1">The factor of the product of both pictures.</param>
+    /// <param name="k2">The factor of <see cref="ArithmeticFilter.Input"/>.</param>
+    /// <param name="k3">The factor of <see cref="ArithmeticFilter.Below"/>.</param>
+    /// <param name="k4">What is added to all pixels.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(ArithmeticFilter step, double k1, double k2, double k3, double k4)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        (_numbers[0], _numbers[1], _numbers[2], _numbers[3]) = (k1, k2, k3, k4);
+    }
+
     /// <summary>Gets the step that gets other numbers, or <see langword="null"/> for the default value, which is no change.</summary>
     public LayerFilter? Step => _step;
 
-    /// <summary>The numbers in the order of <see cref="LayerFilter.CopyNumbers"/>.</summary>
+    /// <summary>Whether the numbers are the ones of its <see cref="LayerFilter.Region"/>.</summary>
+    internal bool IsRegion => _isRegion;
+
+    /// <summary>The numbers in the order of <see cref="LayerFilter.CopyNumbers"/>, or the edges of a region.</summary>
     [UnscopedRef]
-    internal ReadOnlySpan<double> Numbers => ((ReadOnlySpan<double>)_numbers)[..(_step?.NumberCount ?? 0)];
+    internal ReadOnlySpan<double> Numbers => ((ReadOnlySpan<double>)_numbers)[..(_isRegion ? 4 : _step?.NumberCount ?? 0)];
 
     /// <inheritdoc />
     public bool Equals(FilterChange other)
-        => ReferenceEquals(_step, other._step) && MemoryMarshal.Cast<double, long>(Numbers).SequenceEqual(MemoryMarshal.Cast<double, long>(other.Numbers));
+        => ReferenceEquals(_step, other._step) && _isRegion == other._isRegion && MemoryMarshal.Cast<double, long>(Numbers).SequenceEqual(MemoryMarshal.Cast<double, long>(other.Numbers));
 
     /// <inheritdoc />
     public override bool Equals([NotNullWhen(true)] object? obj) => obj is FilterChange other && Equals(other);

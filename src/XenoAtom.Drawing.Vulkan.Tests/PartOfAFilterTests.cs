@@ -163,14 +163,14 @@ public sealed class PartOfAFilterTests
                     }
                     break;
                 case 4:
-                    var graph = RandomFilters.Create(() => random.Next(0, 1), 4, 60, 30);
+                    var graph = RandomFilters.CreateAny(() => random.Next(0, 1), 4, 60, 30, CreateRect(random, kind), new(1, 1));
                     using (recorder.Layer(new LayerOptions { Filter = graph, Opacity = 0.8f }, CreateMatrix(random, kind)))
                     {
                         AddObjects(recorder, random, kind, depth + 1);
                     }
                     break;
                 case 5:
-                    var below = RandomFilters.Create(() => random.Next(0, 1), 3, 40, 20);
+                    var below = RandomFilters.CreateAny(() => random.Next(0, 1), 3, 40, 20, CreateRect(random, kind), new(1, 1));
                     using (recorder.Layer(new LayerOptions { BackdropFilter = below, BackdropArea = new(CreateRect(random, kind), 12), Opacity = random.NextInt(2) == 0 ? 1 : 0.8, Blur = random.NextInt(3) == 0 ? 9 : 0 }, CreateMatrix(random, kind)))
                     {
                         AddObjects(recorder, random, kind, depth + 1);

@@ -9,7 +9,7 @@ namespace XenoAtom.Drawing;
 /// a layer in it that does this for its own content does not count.
 /// </summary>
 [Flags]
-internal enum PictureEffects : byte
+internal enum PictureEffects : ushort
 {
     None = 0,
 
@@ -37,13 +37,28 @@ internal enum PictureEffects : byte
     /// <summary>A picture in it, or in one of its layers, was too deep to be recorded. It changes nothing, but a renderer says so.</summary>
     LacksPicture = 64,
 
+    /// <summary>
+    /// It has a filter that can show a few pixels more than its bounds, also in its layers. Between two pixels, a picture that moves has a mix of both, and
+    /// only a renderer knows where the pixels are.
+    /// </summary>
+    LeavesBounds = 128,
+
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>
 internal static class PictureEffectsExtensions
 {
+    // Each step that moves or turns its picture shows at most two more.
+    private const int PixelsBesideBounds = 4;
+
+    /// <summary>Gets the pixels that something with these effects can change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
+    /// <param name="effects">The effects.</param>
+    /// <param name="bounds">Its bounds, in pixels.</param>
+    public static RectF64 GetPixels(this PictureEffects effects, RectF64 bounds)
+        => (effects & PictureEffects.LeavesBounds) == 0 || bounds.IsEmpty ? bounds : bounds.Inflate(PixelsBesideBounds);
+
     /// <summary>
     /// A blend mode or a backdrop interrupts the samples of an entire seamless layer. A shared edge far from the mode can change
     /// when the mode comes into view. Draw the whole layer in a part of a frame, and include it all when its content changes.

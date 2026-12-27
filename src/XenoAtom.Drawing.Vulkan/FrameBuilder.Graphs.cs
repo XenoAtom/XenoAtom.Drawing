@@ -30,18 +30,18 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
-        var (inner, hasMargin, back) = (PictureContent.GetBoundsInPixels(layer.Bounds, matrix), HasBackdrop(layer.Style.Effects), new Size32(-_way.Width, -_way.Height));
+        var (effects, canTurn, back) = (layer.Style.Effects, !content.TryGetBackdropOfLayer(layer, out _), new Size32(-_way.Width, -_way.Height));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         var allPixels = default(Rect32);
-        if (visible != use.Pixels && plan.TryBuild(graph, numbers, inner, hasMargin, use.Pixels.Offset(back), matrix, limits, IsEncoded, _isClipped))
+        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, effects, use.Pixels.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
         {
             allPixels = plan.Passes[0].Step.Pixels;
         }
-        if (plan.TryBuild(graph, numbers, inner, hasMargin, visible.Offset(back), matrix, limits, IsEncoded, _isClipped))
+        if (plan.TryBuild(graph, numbers, layer.Bounds, effects, visible.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
         {
             plan.Passes[0].Step.AllPixels = allPixels;
             AddPlacesOfPasses(plan);
-            AddPasses(content, layer, use, plan, firstPass, matrix, clip, out isEmpty);
+            AddPasses(content, layer, use, plan, graph, firstPass, clip, out isEmpty);
             RemovePlacesOfPasses(firstPass, openPlanSize);
         }
         _planCount--;
@@ -88,7 +88,7 @@ internal sealed partial class FrameBuilder
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         if (plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
-            && TryFinishBelow(plan, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
+            && TryFinishBelow(plan, graph, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
             AddPlacesOfPasses(plan);
@@ -129,7 +129,7 @@ internal sealed partial class FrameBuilder
     }
 
     // Finishes what lies below a layer, if its graph reads it. Returns false if nothing can be seen, or if there is no room.
-    private bool TryFinishBelow(FilterPlan plan, in LayerBelow below, out bool needsCopy)
+    private bool TryFinishBelow(FilterPlan plan, FilterGraph graph, in LayerBelow below, out bool needsCopy)
     {
         needsCopy = false;
         if (!plan.ReadsContent)
@@ -138,11 +138,11 @@ internal sealed partial class FrameBuilder
         }
         var isFinished = TryFinishBelow(plan.Passes[0].Step.Pixels.Offset(below.Way), below.Level, out var isEmpty);
         needsCopy = !isEmpty && NeedsCopy(below.Level);
-        return isEmpty ? plan.TryLeaveOutContent(_maxLength) : isFinished;
+        return isEmpty ? plan.TryLeaveOutContent(graph, _maxLength) : isFinished;
     }
 
     // Draws the passes, if there is a place for all of them, and shows the last one.
-    private void AddPasses(in PictureContent content, in PictureLayer layer, in LayerUse use, FilterPlan plan, int firstPass, in Matrix3x2F64 transform, int clip, out bool isEmpty)
+    private void AddPasses(in PictureContent content, in PictureLayer layer, in LayerUse use, FilterPlan plan, FilterGraph graph, int firstPass, int clip, out bool isEmpty)
     {
         isEmpty = false;
         var count = plan.Passes.Length;
@@ -157,10 +157,10 @@ internal sealed partial class FrameBuilder
             {
                 return;
             }
-            AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, transform, plan.ContentView);
+            AddContentOfSteps(content, layer, plan.FirstStep, _passes[firstPass].Place, plan.ContentMatrix, plan.ContentView);
             var hasContent = Layers.HasDraws(Draws.Count);
             _passes[firstPass].Result = Layers.EndResult(Draws.Count);
-            isEmpty = !hasContent && !plan.TryLeaveOutContent(_maxLength); // A step can still make a color itself
+            isEmpty = !hasContent && !plan.TryLeaveOutContent(graph, _maxLength); // A step can still make a color itself
         }
         if (!isEmpty && TryDrawPasses(plan, firstPass, use.Group) && (use.Mode == BlendMode.SourceOver || TryBeginBlending(use.Mode, use.Area, Layers.Level)))
         {
@@ -252,12 +252,9 @@ internal sealed partial class FrameBuilder
         // Its paint has the program and the first picture, and the next one the second picture.
         LayerPage? firstPage = null, secondPage = null;
         var (first, second) = (Create(pass.First, ref firstPage), Create(pass.Second, ref secondPage));
+        first.Step = pass.IsTurned ? Vector2.One : first.Step;
         (first.FirstStop, first.Count) = ((uint)Paints.AddProgram(plan.Program.Slice(pass.FirstItem, pass.ItemCount)), (uint)pass.ItemCount);
-        if (pass.Tile != ImageTile.None)
-        {
-            ref var area = ref Paints.Stops.UnsafeGetRefAt((int)first.FirstStop); // It is in the page too
-            area = new(area.Color + new Vector4(place.Way.Width, place.Way.Height, place.Way.Width, place.Way.Height), area.Offset);
-        }
+        FilterPlan.MoveProgram(Paints.Stops.AsSpan().Slice((int)first.FirstStop, pass.ItemCount), place.Way);
         var paint = Paints.Add(first);
         Paints.Add(second);
         if (firstPage is not null)
