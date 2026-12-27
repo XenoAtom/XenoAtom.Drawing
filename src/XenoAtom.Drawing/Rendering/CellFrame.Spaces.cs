@@ -19,7 +19,7 @@ internal sealed partial class CellFrame
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddSpace(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (!HasPlace())
+        if (!_isLeftOut && !HasPlace()) // What is left out still counts
         {
             AddLimitOf(content, command, transform, clip);
             return;
@@ -189,8 +189,9 @@ internal sealed partial class CellFrame
                 {
                     continue;
                 }
-                var needsDraw = !_isLeftOut && IsVisible(polyPixels, pieceClip);
-                if (!TryRasterizePlanePage(planeContent, childState.Plan, needsDraw, isClipped: false, out var planeIndex, out var builtMaxLevel))
+                var pixels = TryGetHomography(spaceContent, children, piece, childState, transform, childState.PolyBounds, out var homography)
+                    ? Rect32.Intersect(polyPixels, Clips[pieceClip].Pixels) : default;
+                if (!TryRasterizePlanePage(planeContent, childState.Plan, homography, pixels, isClipped: false, out var planeIndex, out var builtMaxLevel))
                 {
                     continue;
                 }
@@ -260,8 +261,9 @@ internal sealed partial class CellFrame
                 childContent = content.GetSpaceChildContent(space, childDesc);
             }
 
-            var childNeedsDraw = !_isLeftOut && groupInView && IsVisible(childState.PolyBounds.RoundOut(), outerClip);
-            if (TryRasterizePlanePage(childContent, childState.Plan, childNeedsDraw, isClipped: childState.IsConstantW && _options.IsClipped, out var planeIndex, out var builtMaxLevel))
+            var pixels = TryGetHomography(spaceContent, children, piece, childState, transform, childState.PolyBounds, out var homography) && groupInView
+                ? Rect32.Intersect(childState.PolyBounds.RoundOut(), Clips[outerClip].Pixels) : default;
+            if (TryRasterizePlanePage(childContent, childState.Plan, homography, pixels, isClipped: childState.IsConstantW && _options.IsClipped, out var planeIndex, out var builtMaxLevel))
             {
                 _spaceRasterizedPlanes[slot] = (planeIndex, builtMaxLevel);
             }
@@ -366,13 +368,6 @@ internal sealed partial class CellFrame
             return;
         }
 
-        var srcVerts = _shared.Spaces.Vertices.AsSpan().Slice(piece.VertexStart, piece.VertexCount);
-        _spacePieceVerts.Clear();
-        for (var i = 0; i < srcVerts.Length; i++)
-        {
-            _spacePieceVerts.Add(new PointF64(srcVerts[i].X, srcVerts[i].Y));
-        }
-
         var polyBounds = piece.Bounds;
         var polyPixels = polyBounds.RoundOut();
         if (RectF64.Intersect(polyBounds, Clips[pieceClip].Rect).IsEmpty || !IsVisible(polyPixels, pieceClip))
@@ -380,7 +375,24 @@ internal sealed partial class CellFrame
             return;
         }
 
-        PlaneHomography homography;
+        if (TryGetHomography(spaceContent, children, piece, childState, transform, polyBounds, out var homography))
+        {
+            EmitPlanePolygon(_spacePieceVerts.AsSpan(), polyBounds, polyPixels, homography, new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight), planeIndex, builtMaxLevel, pieceClip, isInSplitGroup);
+        }
+    }
+
+    // Where the target pixels are in the page of a child. The bounds are the ones of the child, or of the piece of it. The vertices of the piece are in _spacePieceVerts afterwards.
+    private bool TryGetHomography(
+        in PictureContent spaceContent, ReadOnlySpan<PictureSpaceChild> children, in PlanePiece piece, in SpaceChildPlan childState, in Matrix3x2F64 transform, RectF64 bounds,
+        out PlaneHomography homography)
+    {
+        var srcVerts = _shared.Spaces.Vertices.AsSpan().Slice(piece.VertexStart, piece.VertexCount);
+        _spacePieceVerts.Clear();
+        for (var i = 0; i < srcVerts.Length; i++)
+        {
+            _spacePieceVerts.Add(new PointF64(srcVerts[i].X, srcVerts[i].Y));
+        }
+
         if (childState.IsConstantW)
         {
             var scaleX = (double)childState.Plan.ContentWidth / childState.PageBox.Width;
@@ -390,22 +402,12 @@ internal sealed partial class CellFrame
                 H10: 0f, H11: (float)scaleY, H12: 0f,
                 H20: 0f, H21: 0f, H22: 1f,
                 OriginX: childState.PageBox.Left, OriginY: childState.PageBox.Top);
-        }
-        else
-        {
-            ref readonly var childDesc = ref children[piece.PlaneId];
-            ref readonly var childCmd = ref spaceContent.Commands[childDesc.FirstCommand];
-            ref readonly var plane = ref spaceContent.GetPlane(childCmd);
-            var combined = plane.Transform * (Matrix4x4F64)transform;
-            var originX = Math.Floor(polyBounds.Left);
-            var originY = Math.Floor(polyBounds.Top);
-            PlaneMath.ComputePolygonCentroid(_spacePieceVerts.AsSpan(), out var refX, out var refY);
-            if (!PlaneMath.TryComputeInverseHomography(childState.Plan.PageToLocal, combined, originX, originY, refX, refY, out homography))
-            {
-                return;
-            }
+            return true;
         }
 
-        EmitPlanePolygon(_spacePieceVerts.AsSpan(), polyBounds, polyPixels, homography, new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight), planeIndex, builtMaxLevel, pieceClip, isInSplitGroup);
+        ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[children[piece.PlaneId].FirstCommand]);
+        var combined = plane.Transform * (Matrix4x4F64)transform;
+        PlaneMath.ComputePolygonCentroid(_spacePieceVerts.AsSpan(), out var refX, out var refY);
+        return PlaneMath.TryComputeInverseHomography(childState.Plan.PageToLocal, combined, Math.Floor(bounds.Left), Math.Floor(bounds.Top), refX, refY, out homography);
     }
 }

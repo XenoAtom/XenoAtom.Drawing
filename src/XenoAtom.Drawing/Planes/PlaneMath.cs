@@ -650,6 +650,50 @@ internal static class PlaneMath
             && float.IsFinite(homography.H20) && float.IsFinite(homography.H21) && float.IsFinite(homography.H22);
     }
 
+    /// <summary>
+    /// Gets the part of a page that target pixels read, with what all of its levels need. It begins and ends at multiples of <c>2^MaxLevel</c>, so each level of it has
+    /// the same pixels as the level of the whole page.
+    /// </summary>
+    /// <param name="plan">The page.</param>
+    /// <param name="homography">Where a target pixel is in the page.</param>
+    /// <param name="pixels">The target pixels. The plane does not need to cover all of them.</param>
+    public static Rect32 GetPageRegion(in PlanePagePlan plan, in PlaneHomography homography, Rect32 pixels)
+    {
+        // The corners have the smallest and the largest place, if the horizon is not between them. Close to it, float is not exact enough to say where a pixel is.
+        const double MinShareOfW = 1.0 / 1024;
+        const double RelativeError = 1.0 / (1 << 21);
+        double left = double.PositiveInfinity, top = double.PositiveInfinity, right = double.NegativeInfinity, bottom = double.NegativeInfinity;
+        for (var i = 0; i < 4; i++)
+        {
+            var x = ((i & 1) == 0 ? pixels.Left : pixels.Right) - (double)homography.OriginX;
+            var y = ((i & 2) == 0 ? pixels.Top : pixels.Bottom) - (double)homography.OriginY;
+            double u0 = homography.H00 * x, u1 = homography.H10 * y, u2 = homography.H20;
+            double v0 = homography.H01 * x, v1 = homography.H11 * y, v2 = homography.H21;
+            double w0 = homography.H02 * x, w1 = homography.H12 * y, w2 = homography.H22;
+            var (w, sizeOfW) = (w0 + w1 + w2, Math.Abs(w0) + Math.Abs(w1) + Math.Abs(w2));
+            if (!(w > sizeOfW * MinShareOfW))
+            {
+                return new(0, 0, plan.PageWidth, plan.PageHeight);
+            }
+            var (u, v) = ((u0 + u1 + u2) / w, (v0 + v1 + v2) / w);
+            var errorOfU = (Math.Abs(u0) + Math.Abs(u1) + Math.Abs(u2) + Math.Abs(u) * sizeOfW) / w * RelativeError;
+            var errorOfV = (Math.Abs(v0) + Math.Abs(v1) + Math.Abs(v2) + Math.Abs(v) * sizeOfW) / w * RelativeError;
+            (left, right) = (Math.Min(left, u - errorOfU), Math.Max(right, u + errorOfU));
+            (top, bottom) = (Math.Min(top, v - errorOfV), Math.Max(bottom, v + errorOfV));
+        }
+        var (first, last) = GetRange(left, right, plan.ContentWidth, plan.PageWidth, 1 << plan.MaxLevel);
+        var (firstRow, lastRow) = GetRange(top, bottom, plan.ContentHeight, plan.PageHeight, 1 << plan.MaxLevel);
+        return new(first, firstRow, last, lastRow);
+
+        // A place beside the page reads its last pixels. The ones after the content are copies of the last one in it. Each level mixes a pixel with the next one.
+        static (int First, int End) GetRange(double from, double to, int contentLength, int length, int step)
+        {
+            var first = (int)Math.Clamp(from, 0, contentLength - 1);
+            var last = (int)Math.Clamp(to, 0, length - 1);
+            return (Math.Max((first & -step) - step, 0), Math.Min((last & -step) + 2 * step, length));
+        }
+    }
+
     /// <summary>Computes the axis-aligned bounding box of a non-empty polygon.</summary>
     public static RectF64 ComputePolygonBounds(ReadOnlySpan<PointF64> vertices)
     {
