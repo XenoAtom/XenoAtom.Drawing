@@ -78,7 +78,7 @@ internal static class WorkPrices
     /// A command in a picture that is drawn as an image, if there can be other images in it whose pixels change. A renderer looks for them in all commands, also in the ones
     /// that nobody sees or that a limit cuts, and compares them with the last frame.
     /// </summary>
-    public const double LiveCommand = 256;
+    public const double LiveCommand = 1024;
 
     /// <summary>An image that shares a texture with others on a GPU. It needs a place there, and its pixels are copied on their own.</summary>
     public const double SmallImage = 8192;
