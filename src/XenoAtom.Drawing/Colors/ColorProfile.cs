@@ -191,7 +191,7 @@ public sealed class ColorProfile : IEquatable<ColorProfile>
     }
 
     /// <summary>Returns whether another profile describes the same colors.</summary>
-    /// <remarks>Two profiles from <see cref="FromCicp"/> are equal when they have the same codes. Two profiles from <see cref="FromIcc"/> are equal when they come from the same bytes.</remarks>
+    /// <remarks>Two profiles from <see cref="FromCicp"/> are equal when they have the same codes. Two profiles from <see cref="FromIcc"/> up to 8 MiB are equal when they come from the same bytes; profiles longer than 8 MiB are all treated as the same unsupported profile.</remarks>
     public bool Equals(ColorProfile? other)
     {
         if (ReferenceEquals(this, other))

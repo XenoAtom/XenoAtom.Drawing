@@ -162,6 +162,7 @@ public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, Cance
     {
         throw new BitmapDecodeException(BitmapDecodeError.Damaged, "The file ends too early.");
     }
+    options.ThrowIfTooLarge(info.StoredSize, 0);
     options.ThrowIfTooLarge(info.StoredSize, info.StoredSize, 4L * info.StoredSize.Width * info.StoredSize.Height);
     byte[] pixels = DecodePixels(data, cancellationToken);      // red, green, blue, alpha
     return options.CreateBitmap(info, info.StoredSize, pixels, stride: info.StoredSize.Width * 4);

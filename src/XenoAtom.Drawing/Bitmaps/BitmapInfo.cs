@@ -154,7 +154,12 @@ public sealed class BitmapInfo
     {
         try
         {
-            return TryReadPrefix(data, out info);
+            if (TryReadPrefix(data, out info))
+            {
+                return true;
+            }
+            info = null;
+            return false;
         }
         catch (BitmapDecodeException)
         {

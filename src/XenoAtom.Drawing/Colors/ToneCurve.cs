@@ -2,19 +2,26 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>What the numbers of a channel mean: the way from a stored value, from 0 to 1, to linear light.</summary>
-internal sealed class ToneCurve
+internal sealed class ToneCurve : IEquatable<ToneCurve>
 {
     // The values with 8 and with 10 bits, and between which linear light each one stays the same. Only files with a profile need them.
     private static (double Value, double Low, double High)[]? s_srgbLimits;
 
     private readonly Func<double, double> _function;
+    private readonly double _gamma;
     private float[]? _table8;
     private float[]? _table16;
 
-    private ToneCurve(Func<double, double> function) => _function = function;
+    private ToneCurve(Func<double, double> function, double gamma = double.NaN)
+    {
+        _function = function;
+        _gamma = gamma;
+    }
 
     public static ToneCurve Srgb { get; } = new(DecodeSrgb);
 
@@ -90,7 +97,16 @@ internal sealed class ToneCurve
     /// <summary>Gets the linear light of all values with 16 bits.</summary>
     public ReadOnlySpan<float> Table16 => _table16 ??= CreateTable(65536);
 
-    public static ToneCurve CreateGamma(double gamma) => new(value => Math.Pow(value, gamma));
+    public static ToneCurve CreateGamma(double gamma) => new(value => Math.Pow(value, gamma), gamma);
+
+    /// <inheritdoc />
+    public bool Equals(ToneCurve? other) => ReferenceEquals(this, other) || other is not null && _gamma == other._gamma;
+
+    /// <inheritdoc />
+    public override bool Equals(object? obj) => obj is ToneCurve other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => double.IsNaN(_gamma) ? RuntimeHelpers.GetHashCode(this) : _gamma.GetHashCode();
 
     /// <summary>Creates a curve of an ICC profile: a power above a point, and a line below it.</summary>
     public static ToneCurve CreateParametric(double gamma, double a, double b, double c, double d, double e, double f)

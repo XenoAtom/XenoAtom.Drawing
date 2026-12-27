@@ -27,8 +27,14 @@ public readonly ref struct BitmapSpan
     /// have.
     /// </exception>
     public BitmapSpan(Size32 size, BitmapFormat format, BitmapAlpha alpha, Span<byte> pixels)
-        : this(size, format, alpha, pixels, BitmapMemory.GetStride(size, format, alpha))
     {
+        var stride = BitmapMemory.GetStride(size, format, alpha);
+        BitmapMemory.CheckSource<byte>(pixels, stride, size, stride, nameof(pixels));
+        Pixels = pixels;
+        Size = size;
+        Stride = stride;
+        Format = format;
+        Alpha = alpha;
     }
 
     /// <summary>Creates a view on pixels that can have a gap after each row.</summary>

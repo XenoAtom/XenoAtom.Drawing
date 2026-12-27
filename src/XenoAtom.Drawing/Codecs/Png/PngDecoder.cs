@@ -38,6 +38,7 @@ internal static class PngDecoder
     /// <exception cref="BitmapDecodeException">The image is over a limit.</exception>
     public static void CheckLimits(PngHeader header, BitmapDecodeOptions options, bool isAnimated)
     {
+        options.ThrowIfTooLarge(header.Size, 0);
         var interlacedLength = header.IsInterlaced ? PngInterlacedSource.GetMemory(header) : 0;
         options.ThrowIfTooLarge(header.Size, header.Size, interlacedLength + (isAnimated ? Animation.GetMemory(header.Size) : 0));
         if (interlacedLength > Array.MaxLength)

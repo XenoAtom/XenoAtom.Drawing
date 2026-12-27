@@ -439,6 +439,16 @@ public sealed class ColorProfileTests
         Assert.AreNotEqual(icc1, icc3);
         Assert.AreNotEqual(icc1, pq1);
         Assert.IsFalse(icc1.Equals(null));
+
+        var gammaPng = PngTests.InsertChunk(CreatePng(BitmapFormat.Rgba8Srgb), "gAMA"u8, [0, 0, 0xC3, 0x50]);
+        var gamma1 = BitmapInfo.Read(gammaPng).Profile;
+        var gamma2 = BitmapInfo.Read(gammaPng).Profile;
+        var gammaOther = BitmapInfo.Read(PngTests.InsertChunk(CreatePng(BitmapFormat.Rgba8Srgb), "gAMA"u8, [0, 0, 0x9C, 0x40])).Profile;
+        Assert.AreEqual(gamma1, gamma2);
+        Assert.IsTrue(gamma1 == gamma2);
+        Assert.AreEqual(gamma1.GetHashCode(), gamma2.GetHashCode());
+        Assert.AreEqual(new VideoFormat { Profile = gamma1 }, new VideoFormat { Profile = gamma2 });
+        Assert.AreNotEqual(gamma1, gammaOther);
     }
 
     [TestMethod]

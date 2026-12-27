@@ -249,6 +249,8 @@ public sealed class BitmapFileTests
         Assert.AreSame(codec, BitmapCodecs.All[0]);
         Assert.AreSame(codec, BitmapCodecs.Find(file));
         Assert.AreEqual(new Size32(3, 1), BitmapInfo.Read(file).Size);
+        Assert.IsFalse(BitmapInfo.TryRead("TEST\x03"u8, out var partialInfo));
+        Assert.IsNull(partialInfo);
         CollectionAssert.AreEqual(new byte[] { 10, 20, 30 }, Bitmap.Decode(file, new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb }).Pixels.ToArray());
 
         // It cannot write, and says so.
@@ -270,8 +272,14 @@ public sealed class BitmapFileTests
 
         public bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
         {
-            info = data.Length < 6 ? null : new() { Codec = this, StoredSize = new(data[4], data[5]) };
-            return info is not null;
+            if (data.Length < 6)
+            {
+                // Populate a partial info on length 5 to verify BitmapInfo.TryRead clears it when returning false.
+                info = data.Length == 5 ? new() { Codec = this, StoredSize = new(data[4], 1) } : null;
+                return false;
+            }
+            info = new() { Codec = this, StoredSize = new(data[4], data[5]) };
+            return true;
         }
 
         public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
@@ -385,6 +393,15 @@ public sealed class BitmapFileTests
         BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(20, 4), huge.Height);
         BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(29, 4), Crc32.Compute(png.AsSpan(12, 17)));
 
+        // Valid interlaced 16-bit RGBA PNG header with 2^30 x 2^30 (where width * height * 8 wraps signed long to long.MinValue)
+        var interlacedPng = s_bitmap.Encode(PngEncodeOptions.Default);
+        BinaryPrimitives.WriteInt32BigEndian(interlacedPng.AsSpan(16, 4), 1 << 30);
+        BinaryPrimitives.WriteInt32BigEndian(interlacedPng.AsSpan(20, 4), 1 << 30);
+        interlacedPng[24] = 16; // bit depth
+        interlacedPng[25] = 6;  // RGBA
+        interlacedPng[28] = 1;  // Adam7 interlaced
+        BinaryPrimitives.WriteUInt32BigEndian(interlacedPng.AsSpan(29, 4), Crc32.Compute(interlacedPng.AsSpan(12, 17)));
+
         // Valid BMP header (BITMAPINFOHEADER) with 1_073_741_824 x 2_147_483_647
         var bmp = new byte[54];
         bmp[0] = (byte)'B';
@@ -397,7 +414,14 @@ public sealed class BitmapFileTests
         BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(26, 2), 1);
         BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(28, 2), 24);
 
-        foreach (var (codec, file) in new (IBitmapCodec, byte[])[] { (BitmapCodecs.Png, png), (BitmapCodecs.Bmp, bmp) })
+        var hugeInfo = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = huge };
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
+        {
+            var options = new BitmapDecodeOptions { Format = format, MaxBytes = long.MaxValue };
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => options.CreateBitmap(hugeInfo, huge, ReadOnlySpan<byte>.Empty, 0)).Error);
+        }
+
+        foreach (var (codec, file) in new (IBitmapCodec, byte[])[] { (BitmapCodecs.Png, png), (BitmapCodecs.Png, interlacedPng), (BitmapCodecs.Bmp, bmp) })
         {
             foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
             {

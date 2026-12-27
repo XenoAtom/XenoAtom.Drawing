@@ -179,7 +179,7 @@ public sealed class BitmapDecodeOptions
         ArgumentNullException.ThrowIfNull(info);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
-        ThrowIfTooLarge(size, RowWriter.GetMemory(size, Format));
+        ThrowIfTooLarge(size, size, 0);
         var rowLength = size.Width * layout.Channels;
         BitmapMemory.CheckSource(pixels, stride, size, rowLength, nameof(pixels), strideName);
 
