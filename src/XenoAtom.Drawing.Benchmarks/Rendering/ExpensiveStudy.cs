@@ -35,8 +35,8 @@ internal static class ExpensiveStudy
     private static readonly TimeSpan s_maxTimeOfFull = TimeSpan.FromSeconds(10);
     private static readonly Size32 s_size = new(1920, 1080);
 
-    // A photo for a bright screen then needs its gain map. Nothing else changes with it.
-    private static readonly RenderOptions s_options = new() { Background = Colors.White, Output = new() { Headroom = 1 } };
+    // The screen has no limit for its headroom, so that each draw of a photo can have one of its own.
+    private static readonly RenderOptions s_options = new() { Background = Colors.White };
 
     private enum Mode
     {

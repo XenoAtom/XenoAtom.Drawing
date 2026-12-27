@@ -310,7 +310,7 @@ public static class ExpensivePictures
 
     private static Picture CreateNewImages(int count, Size32 size) => Record(count, size, static (recorder, i, size) => recorder.DrawImage(CreateBitmap(new(1024, 1024), (uint)i), GetSmall(i, size, 100)));
 
-    // The photos are for a bright screen, and a normal one needs their maps.
+    // The photos are for a bright screen, and each draw wants the colors of a normal one, which need the map.
     private static Picture CreateNewGainMaps(int count, Size32 size, int length)
     {
         var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
@@ -318,7 +318,7 @@ public static class ExpensivePictures
         return Record(count, size, (recorder, i, size) =>
         {
             var photo = new GainMapImage(CreateBitmap(new(length, length), (uint)i), CreateBitmap(new(length, length), ~(uint)i, BitmapAlpha.Opaque), metadata);
-            recorder.DrawImage(photo, GetSmall(i, size, 100));
+            recorder.DrawImage(photo, GetSmall(i, size, 100), new ImageOptions { MaxHeadroom = 1 });
         });
     }
 
