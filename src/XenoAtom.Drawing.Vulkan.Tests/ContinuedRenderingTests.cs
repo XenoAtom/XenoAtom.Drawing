@@ -54,6 +54,31 @@ public sealed class ContinuedRenderingTests
         });
     }
 
+    /// <summary>A backdrop that only changes colors reads the old pixels too, also the one of a layer.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Cpu, false)]
+    [DataRow(PainterKind.Gpu, false)]
+    [DataRow(PainterKind.GpuWithDepth, false)]
+    [DataRow(PainterKind.Cpu, true)]
+    [DataRow(PainterKind.Gpu, true)]
+    [DataRow(PainterKind.GpuWithDepth, true)]
+    public void ABackdropWithoutABlur_ReadsTheOldPixels(PainterKind kind, bool isOfLayer)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var matrix = ColorMatrix.CreateInversion(1);
+        var recorder = new PictureRecorder();
+        if (isOfLayer)
+        {
+            var filter = new ColorMatrixFilter(matrix) { Space = BlendSpace.Linear };
+            recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new(s_view, 0) }).Dispose();
+        }
+        else
+        {
+            recorder.DrawBackdrop((RectF64)s_view, new Backdrop { ColorMatrix = matrix });
+        }
+        Check(painter, painter.Draw(recorder, s_continue, new(1, 0, 0.25f, 1)), static _ => new(0, 1, 0.75, 1));
+    }
+
     [TestMethod]
     [DataRow(PainterKind.Cpu, false)]
     [DataRow(PainterKind.Gpu, false)]

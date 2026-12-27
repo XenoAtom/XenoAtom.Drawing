@@ -344,7 +344,7 @@ public sealed partial class BitmapRenderer
         var frameOptions = GetFrameOptions(all, target.Format, options);
         if (ReadsBackdrop(content, options))
         {
-            // The first pass of a blur reads the old pixels before any row writes. A later part can also read what an earlier one has replaced.
+            // The picture of a backdrop has the old pixels, and is made before any row writes. A later part can also read what an earlier one has replaced.
             var cells = GetCells(target, all, options);
             if (_renderer.TryBuild(content, frameOptions, all, cells))
             {
@@ -367,7 +367,7 @@ public sealed partial class BitmapRenderer
     }
 
     private static bool ReadsBackdrop(in PictureContent content, in RenderOptions options)
-        => options.ContinuesTarget && (content.Effects & (PictureEffects.HasBackdrop | PictureEffects.HasBlurredBackdrop)) == (PictureEffects.HasBackdrop | PictureEffects.HasBlurredBackdrop);
+        => options.ContinuesTarget && (content.Effects & PictureEffects.HasBackdrop) != 0;
 
     private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options)
     {
