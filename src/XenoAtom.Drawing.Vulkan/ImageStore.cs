@@ -167,6 +167,18 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
     }
 
+    /// <summary>Generates mip levels <c>1..levels-1</c> of a plane page texture on <paramref name="commands"/> using <c>ImageReduce16</c>.</summary>
+    public void GenerateMipmaps(CommandBuffer commands, ImageTexture texture, Size32 size, int levels)
+    {
+        if (levels <= 1)
+        {
+            return;
+        }
+        using var batch = _writer.Begin(texture, commands);
+        batch.AddLevels(size, new(Point32.Zero, size), Point32.Zero, levels);
+        batch.Submit();
+    }
+
     /// <summary>Gets a texture for the pixels of a picture image, which are drawn next. If it is not a shared one, no recording reads it.</summary>
     /// <param name="page">The page of the image. Whoever draws the pixels gives it the texture then.</param>
     /// <returns>The texture, or null if there is no memory for it.</returns>

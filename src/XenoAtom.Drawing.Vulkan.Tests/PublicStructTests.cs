@@ -270,6 +270,7 @@ public sealed class PublicStructTests
             new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, IsCutOnce = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source,
                 BackdropFilter = new BlurFilter(2), BackdropArea = rect },
             new Paint(color),
+            new PlaneOptions { IsBackHidden = true, Scale = 2 },
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
             new RenderOptions

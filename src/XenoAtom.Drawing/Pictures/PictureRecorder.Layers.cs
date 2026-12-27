@@ -244,6 +244,11 @@ public sealed partial class PictureRecorder
     private void EndLayer()
     {
         var open = _openLayers.RemoveLast();
+        if (open.Plane > 0)
+        {
+            EndPlane(open);
+            return;
+        }
         var (firstClip, content, clipReach, style) = (_firstClip, OuterBounds, GetClipReach(_firstClip), open.Style with { Effects = _effects });
         var (bounds, outerBounds) = (GetFilteredBounds(open, _bounds), GetFilteredBounds(open, content));
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.ClipReach, open.Style.Effects);
@@ -318,7 +323,7 @@ public sealed partial class PictureRecorder
     private PictureRuns CopiedRuns => _layers.Runs!;
 
     private DataCounts GetDataCounts() => new(
-        _numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, CopiedPaths.Count, CopiedRuns.Count, _source, _layers.Layers.Count, _depth, _hasImages,
+        _numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, CopiedPaths.Count, CopiedRuns.Count, _source, _layers.Layers.Count, _layers.PlanesCount, _depth, _hasImages,
         _hasLiveImages);
 
     // Forgets what only the commands of a layer needed that is not drawn. So it keeps no image alive, and no later picture is too deep because of it.
@@ -334,6 +339,7 @@ public sealed partial class PictureRecorder
         CopiedRuns.RemoveFrom(counts.Runs);
         (_source, _depth, _hasImages, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasImages, counts.HasLiveImages);
         _layers.RemoveFrom(counts.Layers);
+        _layers.RemovePlanesFrom(counts.Planes);
     }
 
     // Moves the content of a layer from its space to the one around it.
@@ -403,6 +409,7 @@ public sealed partial class PictureRecorder
         PictureLayers.Append(ref _strokes, other._strokes.AsSpan());
         PictureLayers.Append(ref _objects, other._objects.AsSpan());
         PictureLayers.Append(ref _openLayers, other._openLayers.AsSpan());
+        PictureLayers.Append(ref _openPlanes, other._openPlanes.AsSpan());
         _layers.Append(other._layers);
         (_bounds, _glyphBounds, _clipReach, _effects, _depth) = (other._bounds, other._glyphBounds, other._clipReach, other._effects, other._depth);
         (_hasImages, _hasLiveImages) = (other._hasImages, other._hasLiveImages);
@@ -416,7 +423,11 @@ public sealed partial class PictureRecorder
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            bounds = bounds.IsEmpty ? default : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
+            bounds = bounds.IsEmpty
+                ? default
+                : open.Plane > 0
+                    ? PlaneMath.GetProjectedBounds(bounds, _openPlanes[open.Plane - 1].Transform, s_farthest)
+                    : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
             bounds = bounds.IsFinite ? bounds : default; // At its end, nothing of the layer is drawn
             bounds = RectF64.Union(open.Bounds, open.Clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[open.FirstClip + open.Clip - 1].Bounds));
         }
@@ -425,7 +436,7 @@ public sealed partial class PictureRecorder
 
     // How much of each kind there is in the recorder, and what this means for the picture.
     private readonly record struct DataCounts(
-        int Numbers, int Transforms, int Strokes, int Objects, int Paths, int Runs, int Source, int Layers, int Depth, bool HasImages, bool HasLiveImages);
+        int Numbers, int Transforms, int Strokes, int Objects, int Paths, int Runs, int Source, int Layers, int Planes, int Depth, bool HasImages, bool HasLiveImages);
 
     private struct OpenLayer
     {
@@ -444,6 +455,9 @@ public sealed partial class PictureRecorder
         public int Layer;
         public int FirstClip;
         public int Clip;
+
+        /// <summary>1-based index into <see cref="_openPlanes"/> if this open scope is a plane, or 0 for a layer.</summary>
+        public int Plane;
 
         /// <summary>The bounds of what was recorded around it.</summary>
         public RectF64 Bounds;

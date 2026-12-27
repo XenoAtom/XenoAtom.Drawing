@@ -591,6 +591,10 @@ internal sealed partial class CellPainter
             case GpuPaintKind.FilteredLayer:
                 BlurKernels.ReadCell(frame.Blurs[(int)Unsafe.BitCast<GpuPaint, GpuFilter>(paint).Texture], left - frame.Way.Width, top - frame.Way.Height, box, colors);
                 break;
+            case GpuPaintKind.Plane:
+                var planePaint = Unsafe.BitCast<GpuPaint, GpuPlanePaint>(paint);
+                _sampler.ComputePlane(planePaint, frame.GetPlaneLevels((int)planePaint.Texture), item.Color.W, left, top, box, colors);
+                break;
             case GpuPaintKind.Shadow or GpuPaintKind.InnerShadow:
                 ShadowKernels.Compute(paint, frame.Paints.Stops.AsSpan(), item.Color.W, left, top, box, colors);
                 break;

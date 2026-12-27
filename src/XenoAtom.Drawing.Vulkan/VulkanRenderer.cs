@@ -157,6 +157,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _targets = _objects.Add(new WorkingTargets(device));
             _layerTargets = _objects.Add(new LayerTargets(device));
             _pictureTargets = _objects.Add(new LayerTargets(device));
+            _planeTargets = _objects.Add(new PlaneTargets(device));
             _pictureCommands = _objects.Add(device.CreateCommandBuffer());
             _seamlessLayout = CreateLayout(s_seamlessResources);
             _layout = CreateLayout(s_resources);
@@ -335,6 +336,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _targets.Clear();
         _layerTargets.Clear();
         TrimPictures();
+        TrimPlanes();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
         _imageStore.Trim();
@@ -456,16 +458,37 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _targets.BeginFrame(extent);
         _pictureTargets.BeginFrame(extent);
+        _planeTargets.BeginFrame(extent);
+        _preparedPlanes.Clear();
         _images.BeginFrame();
         PictureDraws = 0;
         if (content.HasLiveImages)
         {
             DrawPictures(commands, framebuffer, content, areaToDraw, options);
         }
+        var planePixelsUsed = 0L;
+        if ((content.Effects & PictureEffects.HasPlanes) != 0)
+        {
+            var maxPixels = LayerPlan.GetMaxPixels(view.Size);
+            var pixelsLeft = maxPixels;
+            PreparePlanes(commands, framebuffer, content, view, options, ref pixelsLeft);
+            planePixelsUsed = maxPixels - pixelsLeft;
+        }
+        _frame.PreparedPlanes = _preparedPlanes.Items.Count > 0 ? _preparedPlanes : null;
+        _frame.PlanePixelsUsed = planePixelsUsed;
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
-        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer), content, options, area, areaToDraw);
+        RenderResult result;
+        try
+        {
+            result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer), content, options, area, areaToDraw);
+        }
+        finally
+        {
+            _frame.PreparedPlanes = null;
+            _frame.PlanePixelsUsed = 0;
+        }
         _hasFailed = false;
         return result;
     }

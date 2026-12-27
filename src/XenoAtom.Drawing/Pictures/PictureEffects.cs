@@ -43,8 +43,11 @@ internal enum PictureEffects : ushort
     /// </summary>
     LeavesBounds = 128,
 
+    /// <summary>It has a plane with perspective, also in its layers. Pictures without planes skip all plane setup.</summary>
+    HasPlanes = 256,
+
     /// <summary>What a layer does not keep to itself.</summary>
-    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds,
+    AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds | HasPlanes,
 }
 
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>

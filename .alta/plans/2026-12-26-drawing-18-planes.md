@@ -79,7 +79,7 @@ Machine code instructions (body only, excluding frame saves/restores; ARM64 from
 
 - [x] `Matrix4x4F64`, with the machine code and benchmarks as for the other values.
 - [x] The exact reference: a ray for each of 16 × 16 samples of a pixel against all planes, in `double`.
-- [ ] One plane, with a GPU: cut, page, paint. The derivatives come from the formula and not from neighbors, so parts of a frame give the same pixels.
+- [x] One plane, with a GPU: cut, page, paint. The derivatives come from the formula and not from neighbors, so parts of a frame give the same pixels.
 - [x] The space: cut and sort. Planes in the same place keep their order. Random and degenerate planes never hang.
 - [ ] The same without a GPU.
 - [ ] The same frame drawn first, again, after `Trim` and in parts gives the same pixels.

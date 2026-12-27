@@ -155,7 +155,28 @@ public sealed partial class VulkanRenderer
                 return false;
             }
             PixelArea view = new Rect32(Point32.Zero, size);
-            var result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer), content, frameOptions, view, view);
+            var planePixelsUsed = 0L;
+            if ((content.Effects & PictureEffects.HasPlanes) != 0)
+            {
+                var maxPixels = LayerPlan.GetMaxPixels(size);
+                var pixelsLeft = maxPixels;
+                PreparePlanes(commands, framebuffer, content, view[0], frameOptions, ref pixelsLeft);
+                planePixelsUsed = maxPixels - pixelsLeft;
+            }
+            var savedPlanes = _frame.PreparedPlanes;
+            var savedUsed = _frame.PlanePixelsUsed;
+            _frame.PreparedPlanes = _preparedPlanes.Items.Count > 0 ? _preparedPlanes : null;
+            _frame.PlanePixelsUsed = planePixelsUsed;
+            RenderResult result;
+            try
+            {
+                result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer), content, frameOptions, view, view);
+            }
+            finally
+            {
+                _frame.PreparedPlanes = savedPlanes;
+                _frame.PlanePixelsUsed = savedUsed;
+            }
             PictureDraws++;
             if (isPack && result != default)
             {

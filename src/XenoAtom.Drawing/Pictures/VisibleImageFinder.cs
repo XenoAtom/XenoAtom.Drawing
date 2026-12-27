@@ -46,13 +46,23 @@ internal static class VisibleImageFinder
             {
                 return false;
             }
-            if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer)
+            if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane)
             {
                 var transform = content.GetTransform(command.Transform) * matrix;
                 var inner = content.GetVisible(command, matrix, visible);
-                var isComplete = command.Kind == PictureCommandKind.Picture
-                    ? TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, findsAll, depth + 1, ref visitsLeft)
-                    : TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content, content.GetLayer(command), transform, inner), visitor, findsAll, depth + 1, ref visitsLeft);
+                bool isComplete;
+                if (command.Kind == PictureCommandKind.Picture)
+                {
+                    isComplete = TryFind(((Picture)content.Objects[command.Shape]).Content, transform, inner, visitor, findsAll, depth + 1, ref visitsLeft);
+                }
+                else if (command.Kind == PictureCommandKind.Layer)
+                {
+                    isComplete = TryFind(content.GetContent(content.GetLayer(command)), transform, GetVisibleInLayer(content, content.GetLayer(command), transform, inner), visitor, findsAll, depth + 1, ref visitsLeft);
+                }
+                else
+                {
+                    isComplete = TryFindInPlane(content, command, transform, inner, visitor, findsAll, depth + 1, ref visitsLeft);
+                }
                 if (!isComplete)
                 {
                     return false;
@@ -65,6 +75,25 @@ internal static class VisibleImageFinder
             }
         }
         return true;
+    }
+
+    // Images inside a plane are drawn into the plane's page, so their scale is the scale of that page.
+    private static bool TryFindInPlane(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    {
+        if (visible.IsEmpty)
+        {
+            return true;
+        }
+        ref readonly var plane = ref content.GetPlane(command);
+        ref readonly var layer = ref content.GetPlaneLayer(plane);
+        var finiteTarget = RectF64.Intersect(visible, new RectF64(-1e9, -1e9, 1e9, 1e9));
+        var combined = plane.Transform * (Matrix4x4F64)transform;
+        Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, combined, plane.Options, finiteTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out _, out var pagePlan))
+        {
+            return true;
+        }
+        return TryFind(content.GetContent(layer), pagePlan.ContentToPage, new RectF64(0, 0, pagePlan.PageWidth, pagePlan.PageHeight), visitor, findsAll, depth, ref visitsLeft);
     }
 
     // The filter of a layer brings the colors of what is beside the visible pixels into them.

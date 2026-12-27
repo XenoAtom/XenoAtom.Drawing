@@ -68,6 +68,9 @@ internal enum PictureCommandKind
     /// of the layer. If the layer is no group, it is not there, and this is a <see cref="Backdrop"/>.
     /// </summary>
     BackdropOfLayer,
+
+    /// <summary>A flat picture shown with perspective: an index in <see cref="PicturePlanes"/>.</summary>
+    Plane,
 }
 
 internal static class PictureCommandKinds
@@ -155,7 +158,7 @@ internal readonly struct PictureCommand
     public bool HasGlyphs => Kind is PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy;
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer);
+    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer or PictureCommandKind.Plane);
 
     public FillRule FillRule => (FillRule)(_kind >> 5);
 
@@ -316,6 +319,12 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref Layers!.Layers.UnsafeGetRefAt(command.Shape);
+
+    /// <summary>Gets the plane that a command draws.</summary>
+    public ref readonly PicturePlane GetPlane(in PictureCommand command) => ref Layers!.Planes!.Planes.UnsafeGetRefAt(command.Shape);
+
+    /// <summary>Gets the inner layer of a plane.</summary>
+    public ref readonly PictureLayer GetPlaneLayer(in PicturePlane plane) => ref Layers!.Layers.UnsafeGetRefAt(plane.LayerIndex);
 
     /// <summary>
     /// Gets whether the shapes in a layer are drawn as if there was no layer, because it only has a matrix for them. Without a matrix, the recorder makes no
@@ -507,6 +516,9 @@ internal readonly ref struct PictureContent
                 return ((Picture)Objects[command.Shape]).GetBoundsInPixels(GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
                 return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
+            case PictureCommandKind.Plane:
+                ref readonly var plane = ref GetPlane(command);
+                return PlaneMath.GetProjectedBoundsInPixels(GetPlaneLayer(plane).Bounds, GetPlaneLayer(plane).ClipReach, plane.Transform, GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);

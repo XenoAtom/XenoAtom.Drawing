@@ -197,10 +197,16 @@ internal sealed class LayerPlan
         }
         _pageSize = target;
         // The steps of a blur are as large as its reach, however small the target is
-        _pixelsLeft = Math.Max((long)target.Width * target.Height * MaxTargetsPerFrame, CellFrameOptions.MinBlurredPixels);
+        _pixelsLeft = GetMaxPixels(target);
         (HasSeamlessLayers, OmittedBy) = (false, RenderLimitKinds.None);
         Open(null, 0, isSeamless: false);
     }
+
+    /// <summary>Gets the shared layer and plane pixel budget for a target.</summary>
+    public static long GetMaxPixels(Size32 target) => Math.Max((long)target.Width * target.Height * MaxTargetsPerFrame, CellFrameOptions.MinBlurredPixels);
+
+    /// <summary>Counts pixels already consumed by plane pages against the shared layer pixel budget.</summary>
+    public void ReservePixels(long pixels) => _pixelsLeft = Math.Max(0, _pixelsLeft - pixels);
 
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>

@@ -1,0 +1,891 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+/// <summary>
+/// The planned page of a visible plane: its visible pixel slice locked to the content grid, whole-pixel scale, mip level count,
+/// and exact affine maps between plane local coordinates and page pixels.
+/// </summary>
+internal readonly record struct PlanePagePlan(
+    RectF64 ContentBounds,
+    RectF64 VisibleLocal,
+    double ScaleX,
+    double ScaleY,
+    long GridOffsetX,
+    long GridOffsetY,
+    int PageWidth,
+    int PageHeight,
+    int MaxLevel,
+    Matrix3x2F64 ContentToPage,
+    Matrix3x2F64 PageToLocal,
+    bool IsScaleReduced,
+    bool IsBackFacing);
+
+/// <summary>
+/// A 3×3 inverse homography from rebased target pixel coordinates <c>(x - OriginX, y - OriginY, 1)</c>
+/// to page pixel homogeneous coordinates <c>(qu, qv, qw)</c>, normalized for float precision.
+/// </summary>
+internal readonly record struct PlaneHomography(
+    float H00, float H01, float H02,
+    float H10, float H11, float H12,
+    float H20, float H21, float H22,
+    float OriginX, float OriginY);
+
+/// <summary>
+/// Pure geometry and scale math shared by both renderers and the recorder: clipping a plane to <c>w &gt; 0</c> and a target,
+/// deriving the visible grid-locked page box and whole-pixel scale, computing the rebased 3×3 inverse homography, and projecting bounds.
+/// All methods are stateless and allocate nothing.
+/// </summary>
+internal static class PlaneMath
+{
+    /// <summary>The maximum number of pixels in a single plane page (16 M, matching <see cref="PictureImage"/>).</summary>
+    public const long MaxPagePixels = 16_777_216;
+
+    /// <summary>The maximum width or height of a plane page in pixels.</summary>
+    public const int DefaultMaxSide = 16_384;
+
+    /// <summary>The maximum number of vertices produced when clipping a rectangle against 5 half-planes (4 + 5 = 9).</summary>
+    public const int MaxClippedVertices = 16;
+
+    private const double MinWRatio = 1e-9;
+    private const double SingularTolerance = 1.0 / (1L << 48);
+    private const long MaxGridPixels = 1L << 30;
+    private const int MaxMipShift = 14;
+
+    /// <summary>Computes the projected bounding rectangle of <paramref name="bounds"/> in picture space.</summary>
+    /// <param name="bounds">The local bounds on the plane at <c>z = 0</c>.</param>
+    /// <param name="transform">The 4×4 matrix from plane coordinates to picture coordinates.</param>
+    /// <param name="crossingWFallback">The rectangle returned when some corners have <c>w &gt; 0</c> and others have <c>w &lt;= 0</c>.</param>
+    /// <returns>The projected bounds, <see cref="RectF64.Empty"/> if behind the viewer or invalid, or <paramref name="crossingWFallback"/> if crossing <c>w = 0</c>.</returns>
+    public static RectF64 GetProjectedBounds(RectF64 bounds, in Matrix4x4F64 transform, RectF64 crossingWFallback)
+    {
+        if (!bounds.IsFinite || bounds.IsEmpty || !transform.IsFinite)
+        {
+            return default;
+        }
+
+        var m = NormalizeMatrix(transform);
+        var (x0, y0, _, w0) = m.Transform(new PointF64(bounds.Left, bounds.Top));
+        var (x1, y1, _, w1) = m.Transform(new PointF64(bounds.Right, bounds.Top));
+        var (x2, y2, _, w2) = m.Transform(new PointF64(bounds.Right, bounds.Bottom));
+        var (x3, y3, _, w3) = m.Transform(new PointF64(bounds.Left, bounds.Bottom));
+        if (!IsAllFinite(w0, w1, w2, w3))
+        {
+            return default;
+        }
+        if (w0 <= 0 && w1 <= 0 && w2 <= 0 && w3 <= 0)
+        {
+            return default;
+        }
+        if (w0 <= 0 || w1 <= 0 || w2 <= 0 || w3 <= 0)
+        {
+            return crossingWFallback;
+        }
+
+        double px0 = x0 / w0, py0 = y0 / w0;
+        double px1 = x1 / w1, py1 = y1 / w1;
+        double px2 = x2 / w2, py2 = y2 / w2;
+        double px3 = x3 / w3, py3 = y3 / w3;
+        if (!IsAllFinite(px0, py0, px1, py1) || !IsAllFinite(px2, py2, px3, py3))
+        {
+            return crossingWFallback;
+        }
+
+        var minX = Math.Min(Math.Min(px0, px1), Math.Min(px2, px3));
+        var maxX = Math.Max(Math.Max(px0, px1), Math.Max(px2, px3));
+        var minY = Math.Min(Math.Min(py0, py1), Math.Min(py2, py3));
+        var maxY = Math.Max(Math.Max(py0, py1), Math.Max(py2, py3));
+        return RectF64.Intersect(new RectF64(minX, minY, maxX, maxY), crossingWFallback);
+    }
+
+    /// <summary>Computes a conservative pixel bounding rectangle for a plane command under a 2D picture-to-pixel transform.</summary>
+    public static RectF64 GetProjectedBoundsInPixels(RectF64 localBounds, ClipReach clipReach, in Matrix4x4F64 planeTransform, in Matrix3x2F64 frameMatrix)
+    {
+        if (!localBounds.IsFinite || localBounds.IsEmpty || !planeTransform.IsFinite || !frameMatrix.IsFinite)
+        {
+            return default;
+        }
+
+        // Expand slightly for any turned clips inside the plane when estimating bounds.
+        var expanded = clipReach.XX == 0 ? localBounds : localBounds.Inflate(2);
+        var combined = planeTransform * (Matrix4x4F64)frameMatrix;
+        var everything = new RectF64(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        var projected = GetProjectedBounds(expanded, combined, everything);
+        return projected.IsEmpty ? default : projected.IsFinite ? projected.Inflate(PictureContent.RoomOfGlyphs) : everything;
+    }
+
+    /// <summary>
+    /// Clips a plane against <c>w &gt; 0</c> and <paramref name="fullTarget"/>, and computes its visible grid-locked page plan.
+    /// Uses <paramref name="fullTarget"/> (never <see cref="RenderOptions.Area"/>) so partial frames produce identical pages and pixels.
+    /// </summary>
+    public static bool TryPlanPage(
+        RectF64 contentBounds,
+        ClipReach clipReach,
+        in Matrix4x4F64 transform,
+        in PlaneOptions options,
+        RectF64 fullTarget,
+        int maxSide,
+        long maxPixels,
+        Span<PointF64> targetVertices,
+        out int vertexCount,
+        out PlanePagePlan plan)
+    {
+        vertexCount = 0;
+        plan = default;
+
+        if (!contentBounds.IsFinite || contentBounds.IsEmpty || !transform.IsFinite || !IsValidTarget(fullTarget)
+            || maxSide < 1 || maxPixels < 1 || targetVertices.Length < MaxClippedVertices)
+        {
+            return false;
+        }
+
+        var m = NormalizeMatrix(transform);
+        Span<PointF64> localVertices = stackalloc PointF64[MaxClippedVertices];
+        if (!TryClipNormalized(contentBounds, m, fullTarget, localVertices, targetVertices, out vertexCount, out var isBackFacing))
+        {
+            return false;
+        }
+
+        if (options.IsBackHidden && isBackFacing)
+        {
+            return false;
+        }
+
+        double sx, sy;
+        if (options.Scale is { } explicitScale)
+        {
+            if (!(explicitScale > 0 && double.IsFinite(explicitScale)))
+            {
+                return false;
+            }
+            sx = explicitScale;
+            sy = explicitScale;
+        }
+        else if (!TryComputeMaxScale(m, localVertices[..vertexCount], targetVertices[..vertexCount], out sx, out sy))
+        {
+            return false;
+        }
+
+        // Account for turned clips inside the plane's content using ClipReach.AddTo with the page's scale matrix.
+        var effectiveBounds = clipReach.AddTo(contentBounds, Matrix3x2F64.CreateScale(sx, sy));
+        if (!effectiveBounds.IsFinite || effectiveBounds.IsEmpty)
+        {
+            return false;
+        }
+
+        if (effectiveBounds != contentBounds)
+        {
+            if (!TryClipNormalized(effectiveBounds, m, fullTarget, localVertices, targetVertices, out vertexCount, out isBackFacing))
+            {
+                return false;
+            }
+            if (options.IsBackHidden && isBackFacing)
+            {
+                return false;
+            }
+            if (options.Scale is null && !TryComputeMaxScale(m, localVertices[..vertexCount], targetVertices[..vertexCount], out sx, out sy))
+            {
+                return false;
+            }
+        }
+
+        var bw = effectiveBounds.Width;
+        var bh = effectiveBounds.Height;
+        if (!(bw > 0 && bh > 0 && double.IsFinite(bw) && double.IsFinite(bh)))
+        {
+            return false;
+        }
+
+        // Compute the visible box in plane coordinates from the target-clipped local polygon.
+        var visibleLocal = ComputeBoundingBox(localVertices[..vertexCount], effectiveBounds);
+
+        // Round the content size up to whole pixels and derive the exact scale so content and polygon both end on whole pixels.
+        var totalW = ClampPositiveCeiling(bw * sx, MaxGridPixels);
+        var totalH = ClampPositiveCeiling(bh * sy, MaxGridPixels);
+        var alignedSx = totalW / bw;
+        var alignedSy = totalH / bh;
+        if (!double.IsFinite(alignedSx) || !double.IsFinite(alignedSy) || alignedSx <= 0 || alignedSy <= 0)
+        {
+            return false;
+        }
+
+        var maxSideAllowed = Math.Min(maxSide, DefaultMaxSide);
+        var maxPixelsAllowed = Math.Min(maxPixels, MaxPagePixels);
+        var isReduced = false;
+
+        ComputeVisiblePageBox(
+            effectiveBounds, visibleLocal, totalW, totalH, alignedSx, alignedSy, m,
+            localVertices[..vertexCount], targetVertices[..vertexCount],
+            out var px0, out var py0, out var px1, out var py1, out var maxLevel);
+
+        var pageW = px1 - px0;
+        var pageH = py1 - py0;
+
+        // If the visible slice still exceeds maxSide or maxPixels, scale both axes proportionally while keeping whole content pixels.
+        if (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed)
+        {
+            isReduced = true;
+            for (var attempt = 0; attempt < 8 && (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed); attempt++)
+            {
+                var factor = 1.0;
+                if (pageW > maxSideAllowed)
+                {
+                    factor = Math.Min(factor, (double)maxSideAllowed / pageW);
+                }
+                if (pageH > maxSideAllowed)
+                {
+                    factor = Math.Min(factor, (double)maxSideAllowed / pageH);
+                }
+                var area = (double)pageW * pageH;
+                if (area * factor * factor > maxPixelsAllowed)
+                {
+                    factor = Math.Min(factor, Math.Sqrt(maxPixelsAllowed / area));
+                }
+                if (attempt > 0)
+                {
+                    factor *= 0.95;
+                }
+
+                var nextW = Math.Max(1L, (long)Math.Floor(totalW * factor));
+                var nextH = Math.Max(1L, (long)Math.Floor(totalH * factor));
+                if (nextW == totalW && nextH == totalH)
+                {
+                    nextW = Math.Max(1L, totalW - 1);
+                    nextH = Math.Max(1L, totalH - 1);
+                }
+                totalW = nextW;
+                totalH = nextH;
+                alignedSx = totalW / bw;
+                alignedSy = totalH / bh;
+
+                ComputeVisiblePageBox(
+                    effectiveBounds, visibleLocal, totalW, totalH, alignedSx, alignedSy, m,
+                    localVertices[..vertexCount], targetVertices[..vertexCount],
+                    out px0, out py0, out px1, out py1, out maxLevel);
+                pageW = px1 - px0;
+                pageH = py1 - py0;
+            }
+
+            // Final hard clamp if extreme alignment still exceeded limits.
+            if (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed)
+            {
+                var factor = Math.Min(
+                    Math.Min((double)maxSideAllowed / pageW, (double)maxSideAllowed / pageH),
+                    Math.Sqrt(maxPixelsAllowed / ((double)pageW * pageH)));
+                totalW = Math.Max(1L, (long)Math.Floor(totalW * factor * 0.9));
+                totalH = Math.Max(1L, (long)Math.Floor(totalH * factor * 0.9));
+                alignedSx = totalW / bw;
+                alignedSy = totalH / bh;
+                px0 = 0;
+                py0 = 0;
+                px1 = Math.Clamp(totalW, 1, maxSideAllowed);
+                py1 = Math.Clamp(totalH, 1, maxSideAllowed);
+                pageW = px1 - px0;
+                pageH = py1 - py0;
+                maxLevel = Math.Min(maxLevel, ImageLevels.GetCount(new Size32((int)pageW, (int)pageH), isShared: false) - 1);
+            }
+        }
+
+        var finalW = (int)pageW;
+        var finalH = (int)pageH;
+        var availableLevels = ImageLevels.GetCount(new Size32(finalW, finalH), isShared: false);
+        maxLevel = Math.Clamp(maxLevel, 0, availableLevels - 1);
+
+        var contentToPage = new Matrix3x2F64(
+            alignedSx, 0,
+            0, alignedSy,
+            -effectiveBounds.Left * alignedSx - px0,
+            -effectiveBounds.Top * alignedSy - py0);
+
+        var invSx = 1.0 / alignedSx;
+        var invSy = 1.0 / alignedSy;
+        var pageToLocal = new Matrix3x2F64(
+            invSx, 0,
+            0, invSy,
+            effectiveBounds.Left + px0 * invSx,
+            effectiveBounds.Top + py0 * invSy);
+
+        plan = new PlanePagePlan(
+            effectiveBounds,
+            visibleLocal,
+            alignedSx,
+            alignedSy,
+            px0,
+            py0,
+            finalW,
+            finalH,
+            maxLevel,
+            contentToPage,
+            pageToLocal,
+            isReduced,
+            isBackFacing);
+        return true;
+    }
+
+    /// <summary>
+    /// Clips a plane rectangle against <c>w &gt; 0</c> and <paramref name="target"/> without allocating.
+    /// </summary>
+    public static bool TryClipPolygon(
+        RectF64 bounds,
+        in Matrix4x4F64 transform,
+        RectF64 target,
+        Span<PointF64> targetVertices,
+        out int vertexCount,
+        out bool isBackFacing)
+    {
+        vertexCount = 0;
+        isBackFacing = false;
+        if (!bounds.IsFinite || bounds.IsEmpty || !transform.IsFinite || !IsValidTarget(target) || targetVertices.Length < MaxClippedVertices)
+        {
+            return false;
+        }
+
+        Span<PointF64> localVertices = stackalloc PointF64[MaxClippedVertices];
+        return TryClipNormalized(bounds, NormalizeMatrix(transform), target, localVertices, targetVertices, out vertexCount, out isBackFacing);
+    }
+
+    /// <summary>
+    /// Computes the normalized 3×3 inverse homography from rebased target coordinates <c>(x - originX, y - originY, 1)</c>
+    /// to page pixel coordinates <c>(pu, pv)</c>, choosing its sign so <c>qw &gt; 0</c> at <c>(refTargetX, refTargetY)</c>.
+    /// </summary>
+    public static bool TryComputeInverseHomography(
+        in Matrix3x2F64 pageToLocal,
+        in Matrix4x4F64 transform,
+        double originX,
+        double originY,
+        double refTargetX,
+        double refTargetY,
+        out PlaneHomography homography)
+    {
+        homography = default;
+        if (!pageToLocal.IsFinite || !transform.IsFinite || !IsAllFinite(originX, originY, refTargetX, refTargetY))
+        {
+            return false;
+        }
+
+        // Compose page pixels -> local plane -> target homogeneous coordinates.
+        var m = NormalizeMatrix((Matrix4x4F64)pageToLocal * transform);
+
+        // Rebase target coordinates by (-originX, -originY) before inverting so float evaluation stays near zero.
+        double h00 = m.M11 - originX * m.M14, h01 = m.M12 - originY * m.M14, h02 = m.M14;
+        double h10 = m.M21 - originX * m.M24, h11 = m.M22 - originY * m.M24, h12 = m.M24;
+        double h20 = m.M41 - originX * m.M44, h21 = m.M42 - originY * m.M44, h22 = m.M44;
+
+        // Scale each row of H by a power of two before taking cofactors to avoid overflow/underflow.
+        var r0 = MaxAbs3(h00, h01, h02);
+        var r1 = MaxAbs3(h10, h11, h12);
+        var r2 = MaxAbs3(h20, h21, h22);
+        if (r0 == 0 || r1 == 0 || r2 == 0 || !IsAllFinite(r0, r1, r2, 0))
+        {
+            return false;
+        }
+
+        var s0 = InvPowerOfTwo(r0);
+        var s1 = InvPowerOfTwo(r1);
+        var s2 = InvPowerOfTwo(r2);
+        h00 *= s0; h01 *= s0; h02 *= s0;
+        h10 *= s1; h11 *= s1; h12 *= s1;
+        h20 *= s2; h21 *= s2; h22 *= s2;
+
+        // Adjugate of row-scaled H: rows of H_inv correspond to columns of H's cofactor matrix,
+        // and columns of H_inv are scaled back by (s0, s1, s2).
+        double c00 = h11 * h22 - h12 * h21;
+        double c01 = h12 * h20 - h10 * h22;
+        double c02 = h10 * h21 - h11 * h20;
+
+        double c10 = h02 * h21 - h01 * h22;
+        double c11 = h00 * h22 - h02 * h20;
+        double c12 = h01 * h20 - h00 * h21;
+
+        double c20 = h01 * h12 - h02 * h11;
+        double c21 = h02 * h10 - h00 * h12;
+        double c22 = h00 * h11 - h01 * h10;
+
+        var det = h00 * c00 + h01 * c01 + h02 * c02;
+        var perm = Math.Abs(h00) * (Math.Abs(h11 * h22) + Math.Abs(h12 * h21))
+            + Math.Abs(h01) * (Math.Abs(h12 * h20) + Math.Abs(h10 * h22))
+            + Math.Abs(h02) * (Math.Abs(h10 * h21) + Math.Abs(h11 * h20));
+        if (!(Math.Abs(det) > perm * SingularTolerance) || !double.IsFinite(det))
+        {
+            return false;
+        }
+
+        // Undo the row scaling (which scales columns of the inverse: col 0 by s0, col 1 by s1, col 2 by s2).
+        // Because H_inv is homogeneous, shift exponents relative to max(s0, s1, s2) so products stay in range.
+        var maxS = MaxAbs3(s0, s1, s2);
+        var invMaxS = 1.0 / maxS;
+        double k0 = s0 * invMaxS, k1 = s1 * invMaxS, k2 = s2 * invMaxS;
+
+        double i00 = c00 * k0, i01 = c10 * k1, i02 = c20 * k2;
+        double i10 = c01 * k0, i11 = c11 * k1, i12 = c21 * k2;
+        double i20 = c02 * k0, i21 = c12 * k1, i22 = c22 * k2;
+
+        // Normalize all 9 entries to O(1) so float conversion never overflows or underflows.
+        var maxInv = Math.Max(MaxAbs3(i00, i01, i02), Math.Max(MaxAbs3(i10, i11, i12), MaxAbs3(i20, i21, i22)));
+        if (!(maxInv > 0 && double.IsFinite(maxInv)))
+        {
+            return false;
+        }
+
+        var norm = InvPowerOfTwo(maxInv);
+        var refDx = refTargetX - originX;
+        var refDy = refTargetY - originY;
+        var refQw = i02 * refDx + i12 * refDy + i22;
+        if (refQw < 0)
+        {
+            norm = -norm;
+        }
+
+        i00 *= norm; i01 *= norm; i02 *= norm;
+        i10 *= norm; i11 *= norm; i12 *= norm;
+        i20 *= norm; i21 *= norm; i22 *= norm;
+
+        homography = new PlaneHomography(
+            (float)i00, (float)i01, (float)i02,
+            (float)i10, (float)i11, (float)i12,
+            (float)i20, (float)i21, (float)i22,
+            (float)originX, (float)originY);
+        return float.IsFinite(homography.H00) && float.IsFinite(homography.H01) && float.IsFinite(homography.H02)
+            && float.IsFinite(homography.H10) && float.IsFinite(homography.H11) && float.IsFinite(homography.H12)
+            && float.IsFinite(homography.H20) && float.IsFinite(homography.H21) && float.IsFinite(homography.H22);
+    }
+
+    /// <summary>
+    /// Computes the mipmap level using <see cref="ImageLevels"/>'s rule (<c>log2(rho) - 0.5</c>, clamped to <c>[0, maxLevel]</c>).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float ComputeLod(float rho, int maxLevel)
+        => rho > 1f && maxLevel > 0 ? Math.Clamp(MathF.Log2(rho) - 0.5f, 0f, maxLevel) : 0f;
+
+    private static void ComputeVisiblePageBox(
+        RectF64 effectiveBounds,
+        RectF64 visibleLocal,
+        long totalW,
+        long totalH,
+        double sx,
+        double sy,
+        in Matrix4x4F64 m,
+        ReadOnlySpan<PointF64> localVertices,
+        ReadOnlySpan<PointF64> targetVertices,
+        out long px0,
+        out long py0,
+        out long px1,
+        out long py1,
+        out int maxLevel)
+    {
+        // Find the largest minification rho (page pixels per target pixel) across the clipped polygon vertices.
+        var maxRho = 0.0;
+        for (var i = 0; i < localVertices.Length; i++)
+        {
+            var (_, _, _, w) = m.Transform(localVertices[i]);
+            if (w <= 0 || !double.IsFinite(w))
+            {
+                continue;
+            }
+            var invW = 1.0 / w;
+            var tx = targetVertices[i].X;
+            var ty = targetVertices[i].Y;
+            // Forward Jacobian from page pixels (pu, pv) to target pixels (x, y).
+            var a = (m.M11 - tx * m.M14) * invW / sx;
+            var c = (m.M12 - ty * m.M14) * invW / sx;
+            var b = (m.M21 - tx * m.M24) * invW / sy;
+            var d = (m.M22 - ty * m.M24) * invW / sy;
+            var det = Math.Abs(a * d - b * c);
+            if (det > 0 && double.IsFinite(det))
+            {
+                var rhoX = double.Hypot(d, c) / det;
+                var rhoY = double.Hypot(b, a) / det;
+                var rho = Math.Max(rhoX, rhoY);
+                if (double.IsFinite(rho) && rho > maxRho)
+                {
+                    maxRho = rho;
+                }
+            }
+        }
+
+        // Highest mip level that ImageLevels's rule (log2(rho) - 0.5) can read on the visible polygon.
+        var wantedLod = maxRho > 1.0 ? Math.Max(0.0, Math.Log2(maxRho) - 0.5) : 0.0;
+        var k = Math.Clamp((int)Math.Ceiling(wantedLod), 0, MaxMipShift);
+        var step = 1L << k;
+
+        var gx0 = (visibleLocal.Left - effectiveBounds.Left) * sx;
+        var gx1 = (visibleLocal.Right - effectiveBounds.Left) * sx;
+        var gy0 = (visibleLocal.Top - effectiveBounds.Top) * sy;
+        var gy1 = (visibleLocal.Bottom - effectiveBounds.Top) * sy;
+
+        // Lock the page start to a multiple of 2^k from the content origin so moving the visible box never shakes text or mipmaps.
+        // Add one texel at level k on sides that were clipped so bilinear filtering never clamps prematurely inside the target.
+        px0 = visibleLocal.Left <= effectiveBounds.Left ? 0 : Math.Max(0L, ((long)Math.Floor(gx0) - step) & ~(step - 1));
+        px1 = visibleLocal.Right >= effectiveBounds.Right ? totalW : Math.Min(totalW, ((long)Math.Ceiling(gx1) + step + step - 1) & ~(step - 1));
+        py0 = visibleLocal.Top <= effectiveBounds.Top ? 0 : Math.Max(0L, ((long)Math.Floor(gy0) - step) & ~(step - 1));
+        py1 = visibleLocal.Bottom >= effectiveBounds.Bottom ? totalH : Math.Min(totalH, ((long)Math.Ceiling(gy1) + step + step - 1) & ~(step - 1));
+
+        if (px1 <= px0)
+        {
+            px0 = Math.Clamp(px0, 0, Math.Max(0, totalW - 1));
+            px1 = Math.Min(totalW, px0 + 1);
+        }
+        if (py1 <= py0)
+        {
+            py0 = Math.Clamp(py0, 0, Math.Max(0, totalH - 1));
+            py1 = Math.Min(totalH, py0 + 1);
+        }
+
+        maxLevel = k;
+    }
+
+    private static bool TryComputeMaxScale(in Matrix4x4F64 m, ReadOnlySpan<PointF64> localVertices, ReadOnlySpan<PointF64> targetVertices, out double sx, out double sy)
+    {
+        sx = 0;
+        sy = 0;
+        for (var i = 0; i < localVertices.Length; i++)
+        {
+            var (_, _, _, w) = m.Transform(localVertices[i]);
+            if (w <= 0 || !double.IsFinite(w))
+            {
+                return false;
+            }
+            var invW = 1.0 / w;
+            var tx = targetVertices[i].X;
+            var ty = targetVertices[i].Y;
+            var dux = (m.M11 - tx * m.M14) * invW;
+            var duy = (m.M12 - ty * m.M14) * invW;
+            var dvx = (m.M21 - tx * m.M24) * invW;
+            var dvy = (m.M22 - ty * m.M24) * invW;
+            var su = double.Hypot(dux, duy);
+            var sv = double.Hypot(dvx, dvy);
+            if (!double.IsFinite(su) || !double.IsFinite(sv))
+            {
+                return false;
+            }
+            if (su > sx) sx = su;
+            if (sv > sy) sy = sv;
+        }
+        return sx > 0 && sy > 0;
+    }
+
+    private static RectF64 ComputeBoundingBox(ReadOnlySpan<PointF64> points, RectF64 clampBounds)
+    {
+        double minX = points[0].X, maxX = points[0].X, minY = points[0].Y, maxY = points[0].Y;
+        for (var i = 1; i < points.Length; i++)
+        {
+            var p = points[i];
+            if (p.X < minX) minX = p.X;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.Y > maxY) maxY = p.Y;
+        }
+        return new(
+            Math.Clamp(minX, clampBounds.Left, clampBounds.Right),
+            Math.Clamp(minY, clampBounds.Top, clampBounds.Bottom),
+            Math.Clamp(maxX, clampBounds.Left, clampBounds.Right),
+            Math.Clamp(maxY, clampBounds.Top, clampBounds.Bottom));
+    }
+
+    private static bool TryClipNormalized(
+        RectF64 b,
+        in Matrix4x4F64 m,
+        RectF64 target,
+        Span<PointF64> localOut,
+        Span<PointF64> targetOut,
+        out int count,
+        out bool isBackFacing)
+    {
+        count = 0;
+        isBackFacing = false;
+
+        var w0 = EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top);
+        var w1 = EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top);
+        var w2 = EvalLine(m.M14, m.M24, m.M44, b.Right, b.Bottom);
+        var w3 = EvalLine(m.M14, m.M24, m.M44, b.Left, b.Bottom);
+        if (!IsAllFinite(w0, w1, w2, w3))
+        {
+            return false;
+        }
+        if (w0 <= 0 && w1 <= 0 && w2 <= 0 && w3 <= 0)
+        {
+            return false;
+        }
+
+        var maxW = MaxAbs4(w0, w1, w2, w3);
+        if (maxW == 0)
+        {
+            return false;
+        }
+        var wMin = Math.Max(maxW * MinWRatio, double.Epsilon);
+
+        Span<LocalVertex> bufA = stackalloc LocalVertex[MaxClippedVertices];
+        Span<LocalVertex> bufB = stackalloc LocalVertex[MaxClippedVertices];
+        bufA[0] = new(b.Left, b.Top, 0, 1, -b.Top);
+        bufA[1] = new(b.Right, b.Top, 1, 0, -b.Right);
+        bufA[2] = new(b.Right, b.Bottom, 0, 1, -b.Bottom);
+        bufA[3] = new(b.Left, b.Bottom, 1, 0, -b.Left);
+        var n = 4;
+
+        if ((n = ClipLocal(bufA[..n], bufB, m.M14, m.M24, m.M44 - wMin)) < 3) return false;
+        if ((n = ClipLocal(bufB[..n], bufA, m.M11 - target.Left * m.M14, m.M21 - target.Left * m.M24, m.M41 - target.Left * m.M44)) < 3) return false;
+        if ((n = ClipLocal(bufA[..n], bufB, target.Right * m.M14 - m.M11, target.Right * m.M24 - m.M21, target.Right * m.M44 - m.M41)) < 3) return false;
+        if ((n = ClipLocal(bufB[..n], bufA, m.M12 - target.Top * m.M14, m.M22 - target.Top * m.M24, m.M42 - target.Top * m.M44)) < 3) return false;
+        if ((n = ClipLocal(bufA[..n], bufB, target.Bottom * m.M14 - m.M12, target.Bottom * m.M24 - m.M22, target.Bottom * m.M44 - m.M42)) < 3) return false;
+
+        var write = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var u = Math.Clamp(bufB[i].U, b.Left, b.Right);
+            var v = Math.Clamp(bufB[i].V, b.Top, b.Bottom);
+            var (hx, hy, _, hw) = m.Transform(new PointF64(u, v));
+            if (!IsAllFinite(hx, hy, hw, 0) || hw <= 0)
+            {
+                return false;
+            }
+            var px = hx / hw;
+            var py = hy / hw;
+            if (!double.IsFinite(px) || !double.IsFinite(py))
+            {
+                return false;
+            }
+            px = Math.Clamp(px, target.Left, target.Right);
+            py = Math.Clamp(py, target.Top, target.Bottom);
+
+            if (write > 0 && targetOut[write - 1].X == px && targetOut[write - 1].Y == py)
+            {
+                continue;
+            }
+            localOut[write] = new(u, v);
+            targetOut[write] = new(px, py);
+            write++;
+        }
+
+        while (write > 1 && targetOut[write - 1].X == targetOut[0].X && targetOut[write - 1].Y == targetOut[0].Y)
+        {
+            write--;
+        }
+
+        if (write < 3)
+        {
+            return false;
+        }
+
+        var ox = targetOut[0].X;
+        var oy = targetOut[0].Y;
+        var twoArea = 0.0;
+        for (var i = 1; i + 1 < write; i++)
+        {
+            twoArea += (targetOut[i].X - ox) * (targetOut[i + 1].Y - oy) - (targetOut[i].Y - oy) * (targetOut[i + 1].X - ox);
+        }
+        if (!double.IsFinite(twoArea) || twoArea == 0)
+        {
+            return false;
+        }
+
+        count = write;
+        isBackFacing = twoArea < 0;
+        return true;
+    }
+
+    private static int ClipLocal(ReadOnlySpan<LocalVertex> input, Span<LocalVertex> output, double ca, double cb, double cc)
+    {
+        var count = input.Length;
+        if (count < 3 || !double.IsFinite(ca) || !double.IsFinite(cb) || !double.IsFinite(cc))
+        {
+            return 0;
+        }
+
+        var maxLine = MaxAbs3(ca, cb, cc);
+        if (maxLine == 0)
+        {
+            input.CopyTo(output);
+            return count;
+        }
+
+        var scale = InvPowerOfTwo(maxLine);
+        ca *= scale;
+        cb *= scale;
+        cc *= scale;
+
+        if (ca == 0 && cb == 0)
+        {
+            if (cc < 0)
+            {
+                return 0;
+            }
+            input.CopyTo(output);
+            return count;
+        }
+
+        var prev = input[count - 1];
+        var prevDist = EvalLine(ca, cb, cc, prev.U, prev.V);
+        if (!double.IsFinite(prevDist))
+        {
+            return 0;
+        }
+        var prevInside = prevDist >= 0;
+        var write = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            var curr = input[i];
+            var currDist = EvalLine(ca, cb, cc, curr.U, curr.V);
+            if (!double.IsFinite(currDist))
+            {
+                return 0;
+            }
+            var currInside = currDist >= 0;
+
+            if (prevInside != currInside)
+            {
+                IntersectLocalEdge(prev, prevDist, curr, currDist, ca, cb, cc, out var iu, out var iv);
+                output[write++] = prevInside
+                    ? new LocalVertex(iu, iv, ca, cb, cc)
+                    : new LocalVertex(iu, iv, prev.EdgeA, prev.EdgeB, prev.EdgeC);
+            }
+            if (currInside)
+            {
+                output[write++] = curr;
+            }
+
+            prev = curr;
+            prevDist = currDist;
+            prevInside = currInside;
+        }
+
+        return write;
+    }
+
+    private static void IntersectLocalEdge(
+        in LocalVertex a, double da,
+        in LocalVertex b, double db,
+        double ca, double cb, double cc,
+        out double u, out double v)
+    {
+        if (TrySolveLineIntersection(a.EdgeA, a.EdgeB, a.EdgeC, ca, cb, cc, out u, out v))
+        {
+            u = Math.Clamp(u, Math.Min(a.U, b.U), Math.Max(a.U, b.U));
+            v = Math.Clamp(v, Math.Min(a.V, b.V), Math.Max(a.V, b.V));
+            return;
+        }
+
+        if (Math.Abs(da) <= Math.Abs(db))
+        {
+            var denom = da - db;
+            var t = denom == 0 ? 0.5 : Math.Clamp(da / denom, 0.0, 1.0);
+            u = a.U + (b.U - a.U) * t;
+            v = a.V + (b.V - a.V) * t;
+        }
+        else
+        {
+            var denom = db - da;
+            var t = denom == 0 ? 0.5 : Math.Clamp(db / denom, 0.0, 1.0);
+            u = b.U + (a.U - b.U) * t;
+            v = b.V + (a.V - b.V) * t;
+        }
+    }
+
+    private static bool TrySolveLineIntersection(double a1, double b1, double c1, double a2, double b2, double c2, out double u, out double v)
+    {
+        u = v = 0;
+        var r1 = Math.Max(Math.Abs(a1), Math.Abs(b1));
+        var r2 = Math.Max(Math.Abs(a2), Math.Abs(b2));
+        if (r1 == 0 || r2 == 0)
+        {
+            return false;
+        }
+
+        var e1 = Math.Clamp(Math.ILogB(r1), -1022, 1022);
+        var e2 = Math.Clamp(Math.ILogB(r2), -1022, 1022);
+        double m11 = Math.ScaleB(a1, -e1), m12 = Math.ScaleB(b1, -e1);
+        double m21 = Math.ScaleB(a2, -e2), m22 = Math.ScaleB(b2, -e2);
+
+        var p = m11 * m22;
+        var q = m12 * m21;
+        var det = p - q;
+        if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * SingularTolerance))
+        {
+            return false;
+        }
+
+        double rhs1 = -c1, rhs2 = -c2;
+        if (rhs1 == 0 && rhs2 == 0)
+        {
+            return true;
+        }
+
+        var er1 = rhs1 == 0 ? int.MinValue : Math.ILogB(rhs1) - e1;
+        var er2 = rhs2 == 0 ? int.MinValue : Math.ILogB(rhs2) - e2;
+        var commonExp = Math.Max(er1, er2);
+        var k1 = rhs1 == 0 ? 0 : Math.ScaleB(rhs1, -(e1 + commonExp));
+        var k2 = rhs2 == 0 ? 0 : Math.ScaleB(rhs2, -(e2 + commonExp));
+
+        u = Math.ScaleB((k1 * m22 - m12 * k2) / det, commonExp);
+        v = Math.ScaleB((m11 * k2 - k1 * m21) / det, commonExp);
+        return double.IsFinite(u) && double.IsFinite(v);
+    }
+
+    private static Matrix4x4F64 NormalizeMatrix(in Matrix4x4F64 m)
+    {
+        var max = Math.Max(
+            Math.Max(MaxAbs4(m.M11, m.M12, m.M13, m.M14), MaxAbs4(m.M21, m.M22, m.M23, m.M24)),
+            Math.Max(MaxAbs4(m.M31, m.M32, m.M33, m.M34), MaxAbs4(m.M41, m.M42, m.M43, m.M44)));
+        if (max == 0 || (max >= Math.ScaleB(1.0, -500) && max <= Math.ScaleB(1.0, 500)))
+        {
+            return m;
+        }
+
+        var scale = InvPowerOfTwo(max);
+        return new(
+            m.M11 * scale, m.M12 * scale, m.M13 * scale, m.M14 * scale,
+            m.M21 * scale, m.M22 * scale, m.M23 * scale, m.M24 * scale,
+            m.M31 * scale, m.M32 * scale, m.M33 * scale, m.M34 * scale,
+            m.M41 * scale, m.M42 * scale, m.M43 * scale, m.M44 * scale);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long ClampPositiveCeiling(double value, long max)
+        => !(value > 1) ? 1 : value >= max ? max : (long)Math.Ceiling(value);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double EvalLine(double a, double b, double c, double u, double v)
+    {
+        var au = a * u;
+        var bv = b * v;
+        double absAu = Math.Abs(au), absBv = Math.Abs(bv), absC = Math.Abs(c);
+        if (absC <= absAu && absC <= absBv)
+        {
+            return (au + bv) + c;
+        }
+        if (absBv <= absAu)
+        {
+            return (au + c) + bv;
+        }
+        return (bv + c) + au;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsValidTarget(RectF64 target)
+        => target.IsFinite && !target.IsEmpty && double.IsFinite(target.Right - target.Left) && double.IsFinite(target.Bottom - target.Top);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsAllFinite(double a, double b, double c, double d)
+        => double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(d);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double MaxAbs3(double a, double b, double c)
+        => Math.Max(Math.Abs(a), Math.Max(Math.Abs(b), Math.Abs(c)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double MaxAbs4(double a, double b, double c, double d)
+        => Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double InvPowerOfTwo(double value)
+    {
+        var exponent = Math.Clamp(Math.ILogB(value), -1022, 1022);
+        return BitConverter.Int64BitsToDouble((long)(1023 - exponent) << 52);
+    }
+
+    private readonly record struct LocalVertex(double U, double V, double EdgeA, double EdgeB, double EdgeC);
+}
