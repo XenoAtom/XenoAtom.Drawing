@@ -1,8 +1,10 @@
+using System.Buffers;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using Gallery;
 using ReadPicture;
 using XenoAtom.Drawing.Benchmarks.Scenes;
+using XenoAtom.Drawing.Processes;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -422,14 +424,174 @@ public sealed class PictureReplayTests
         Check(original, new(32, 32), target, renderer, default, nameof(ATransformedIntersectionCanGiveAnotherBox));
     }
 
+    private static Picture Transfer(Picture picture)
+    {
+        var images = new List<ImageSource>();
+        var writer = new PictureWriter
+        {
+            GetImageId = image =>
+            {
+                images.Add(image);
+                return (ulong)images.Count;
+            },
+        };
+        var loader = new PictureLoader { GetImage = id => images[checked((int)id - 1)] };
+        var buffer = new ArrayBufferWriter<byte>();
+        writer.Write(picture, buffer);
+        if (!loader.TryLoad(buffer.WrittenSpan, out var loaded, out var error))
+        {
+            throw new InvalidDataException(error);
+        }
+        return loaded;
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void StillWebPageKeepsTheSamePicture(bool change)
+    {
+        const int Frames = 60 * 3600;
+        var scene = new Benchmarks.Scenes.Web.WebArticleScene();
+        var canvas = new RecorderCanvas();
+        scene.Load(canvas);
+        scene.Draw(canvas, default);
+        var pixel = new WritableBitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        if (change)
+        {
+            canvas.Recorder.DrawImage(pixel, new RectF64(0, 0, 4, 4));
+        }
+        var page = canvas.Recorder.Finish();
+        var writer = new PictureWriter();
+        var loader = new PictureLoader();
+        var buffer = new ArrayBufferWriter<byte>();
+        writer.Write(page, buffer);
+        if (!loader.TryLoad(buffer.WrittenSpan, out var first, out var error))
+        {
+            throw new InvalidDataException(error);
+        }
+        WritableBitmap? remote = null;
+        if (change)
+        {
+            var reader = first.Read();
+            while (reader.MoveNext())
+            {
+                if (reader.Kind == PictureItemKind.Image && reader.Image is WritableBitmap live)
+                {
+                    remote = live;
+                }
+            }
+            Assert.IsNotNull(remote);
+            pixel.Write(new(0, 0, 1, 1), [255], 1);
+            buffer.ResetWrittenCount();
+            writer.Write(page, buffer);
+            if (!loader.TryLoad(buffer.WrittenSpan, out _, out error))
+            {
+                Assert.Fail(error);
+            }
+        }
+
+        long writeBytes = 0, loadBytes = 0, initial = 0;
+        for (var i = 1; i <= Frames; i++)
+        {
+            var edit = change && i % 250 == 0;
+            if (edit)
+            {
+                using var write = pixel.LockWrite();
+                write.GetRow(0)[0] = unchecked((byte)(i / 250));
+            }
+            buffer.ResetWrittenCount();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            writer.Write(page, buffer);
+            var between = GC.GetAllocatedBytesForCurrentThread();
+            if (!loader.TryLoad(buffer.WrittenSpan, out var copy, out var reason))
+            {
+                Assert.Fail(reason);
+            }
+            var after = GC.GetAllocatedBytesForCurrentThread();
+            if (copy != first)
+            {
+                Assert.Fail("A still frame returned a different picture.");
+            }
+            if (!edit && buffer.WrittenCount != 29)
+            {
+                Assert.Fail("Unexpected data on a still frame.");
+            }
+            if (edit && remote is not null)
+            {
+                using var read = remote.LockRead();
+                Assert.AreEqual(unchecked((byte)(i / 250)), read.Pixels[0]);
+            }
+            writeBytes += between - before;
+            loadBytes += after - between;
+            if (i == 1000)
+            {
+                initial = GC.GetTotalMemory(true);
+            }
+        }
+        var final = GC.GetTotalMemory(true);
+        GC.KeepAlive(page);
+        GC.KeepAlive(buffer);
+        GC.KeepAlive(writer);
+        GC.KeepAlive(loader);
+        Console.WriteLine(FormattableString.Invariant($"frames={Frames} changes={(change ? Frames / 250 : 0)} writerBytes={writeBytes} loaderBytes={loadBytes} heap1000={initial} heapEnd={final}"));
+        Assert.AreEqual(0L, writeBytes);
+        Assert.AreEqual(0L, loadBytes);
+    }
+
+    [TestMethod]
+    public void ScrollingAnImportedPictureKeepsEdgesAndTextures()
+    {
+        using var target = new GpuTarget(256, 256);
+        using var rented = RendererPool.Rent(out var renderer);
+        renderer.ForgetTiles();
+        var writer = new PictureWriter();
+        var loader = new PictureLoader();
+        var output = new ArrayBufferWriter<byte>();
+        var recorder = new PictureRecorder();
+        var path = new PathBuilder().AddPolygon(new(8, 8), new(156, 105), new(162, 162), new(2, 145)).Build();
+        var gradient = new LinearGradient(new(0, 0), new(150, 100), Colors.Red, Colors.Blue);
+        var image = new Bitmap(new(32, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[32 * 32]);
+        recorder.Fill(path, gradient);
+        recorder.DrawImage(image, new(175, 0, 240, 65));
+        var panel = recorder.Finish();
+        var first = Draw(0);
+        Assert.IsGreaterThan(0, renderer.NewEdgeCount);
+        var textures = renderer.ImageCache.Pages.SelectMany(static page => page.Textures).ToArray();
+        Assert.IsGreaterThan(0, textures.Length);
+        var second = Draw(7);
+        Assert.AreSame(first, second);
+        Assert.AreEqual(0, renderer.NewEdgeCount);
+        CollectionAssert.AreEqual(textures, renderer.ImageCache.Pages.SelectMany(static page => page.Textures).ToArray());
+
+        Picture Draw(int scroll)
+        {
+            recorder.Draw(panel, Matrix3x2F64.CreateTranslation(0, scroll));
+            output.ResetWrittenCount();
+            writer.Write(recorder.Finish(), output);
+            if (!loader.TryLoad(output.WrittenSpan, out var frame, out var error))
+            {
+                throw new InvalidDataException(error);
+            }
+            target.Draw(commands => renderer.Render(commands, target.Framebuffer, frame, default(RenderOptions)));
+            var reader = frame.Read();
+            Assert.IsTrue(reader.MoveNext());
+            return reader.Picture;
+        }
+    }
+
     internal static void Check(Picture picture, Size32 size, GpuTarget? target, VulkanRenderer renderer, RenderOptions options, string name)
     {
         var (copy, again, reduced, turned, gridChanged) = CheckRecordings(picture, options.Transform, name);
         var compareEdges = reduced && picture.Content.Layers?.Planes is null;
+        var loaded = Transfer(picture);
+        var loadedAgain = Transfer(loaded);
         var bounds = copy.GetBoundsInPixels(options.Transform).RoundOut();
         var checkOutside = turned && !bounds.Contains(new Rect32(Point32.Zero, size));
         var replay = copy.ToBitmap(size.Width, size.Height, options);
         var repeated = again.ToBitmap(size.Width, size.Height, options);
+        var imported = loaded.ToBitmap(size.Width, size.Height, options);
+        Assert.IsTrue(replay.Pixels.SequenceEqual(imported.Pixels), $"{name}, CPU on load");
+        Assert.IsTrue(imported.Pixels.SequenceEqual(loadedAgain.ToBitmap(size.Width, size.Height, options).Pixels), $"{name}, CPU on second load");
         Assert.IsTrue(replay.Pixels.SequenceEqual(repeated.Pixels), $"{name}, CPU on second replay");
         // A plane page fits its content bounds. A different box gives a different sampling grid for the same commands.
         if (!gridChanged)
@@ -456,6 +618,9 @@ public sealed class PictureReplayTests
 
         var after = Render(copy);
         var last = Render(again);
+        var remote = Render(loaded);
+        Assert.IsTrue(MemoryMarshal.AsBytes(after.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(remote.AsSpan())), $"{name}, Vulkan on load");
+        Assert.IsTrue(MemoryMarshal.AsBytes(remote.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(Render(loadedAgain).AsSpan())), $"{name}, Vulkan on second load");
         Assert.IsTrue(MemoryMarshal.AsBytes(after.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(last.AsSpan())), $"{name}, Vulkan on second replay");
         if (!gridChanged)
         {

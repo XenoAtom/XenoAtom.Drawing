@@ -133,7 +133,27 @@ public sealed partial class Bitmap : ImageSource
     /// Only kept for <see cref="BitmapFormat.RgbaF16Linear"/>, because the other formats end at normal white. Used by HDR highlight roll-off when
     /// rendering to a screen with lower headroom.
     /// </summary>
-    public double? PeakLuminance { get; }
+    /// <exception cref="ArgumentOutOfRangeException">The peak is not finite or is not greater than zero.</exception>
+    /// <exception cref="ArgumentException">A peak is given for a format other than <see cref="BitmapFormat.RgbaF16Linear"/>.</exception>
+    public double? PeakLuminance
+    {
+        get;
+        init
+        {
+            if (value is { } peak)
+            {
+                if (!(peak > 0 && double.IsFinite(peak)))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "The peak luminance must be a finite number greater than 0.");
+                }
+                if (Format != BitmapFormat.RgbaF16Linear)
+                {
+                    throw new ArgumentException("Only a bitmap in RgbaF16Linear can have a peak luminance.", nameof(value));
+                }
+            }
+            field = value;
+        }
+    }
 
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 

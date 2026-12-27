@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\Library.props" />
+
+  <PropertyGroup>
+    <Description>Send pictures between processes of the same build and reuse their resources across frames.</Description>
+    <PackageTags>graphics;2d;vector;drawing;ipc</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Processes.Tests" />
+  </ItemGroup>
+
+  <!-- Separate applications can trim the same package differently. Keep its identity before trimming. -->
+  <Target Name="WritePictureBuild" BeforeTargets="CoreCompile" DependsOnTargets="InitializeSourceControlInformation">
+    <PropertyGroup>
+      <_BuildFile>$(IntermediateOutputPath)PictureBuild.g.cs</_BuildFile>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(_BuildFile)" Overwrite="true" WriteOnlyWhenDifferent="true"
+                      Lines="namespace XenoAtom.Drawing.Processes%3B internal static class PictureBuild { internal const string Name = &quot;$(PackageVersion)+$(SourceRevisionId)&quot;%3B }" />
+    <ItemGroup>
+      <Compile Include="$(_BuildFile)" />
+      <FileWrites Include="$(_BuildFile)" />
+    </ItemGroup>
+  </Target>
+</Project>

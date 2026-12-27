@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Vulkan\XenoAtom.Drawing.Vulkan.csproj" />
+    <ProjectReference Include="..\XenoAtom.Drawing.Processes\XenoAtom.Drawing.Processes.csproj" />
     <ProjectReference Include="..\..\samples\Gallery\Gallery.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
 

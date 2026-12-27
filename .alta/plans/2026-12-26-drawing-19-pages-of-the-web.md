@@ -71,8 +71,26 @@ public ref struct PictureReader // from Picture.Read()
 - [x] [`RecordingScope Mark(int id)`](../../doc/reading.md#marks) for links, tags and tools. `Mark` and `EndMark` give the same identifier. Both can be skipped. Empty marks disappear, even inside discarded layers.
   - A separate table keeps the boundaries. A layer that folds records how its commands and clips move. `Finish` applies the moves in opening order, once per layer and boundary. Neither renderer nor redraw history sees the marks.
   - The allocation test records and reads 2,048 marks per frame for 100 frames with 0 B allocated after warmup. The replay sample keeps marks in their scopes, including inside planes and sharp edges.
-- [ ] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
+- [x] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
   - `GlyphRotation.FromDirection` keeps the sine and cosine of a unit direction. The test compares the bits for a million random angles, a million directions and angles near the axes.
+  - The writer sends glyphs as outlines and painting calls, without fonts. The loader owns one object for each id. The two tables keep unused entries for 120 messages or 64 MiB, oldest out first. The default loader budget is 512 MiB. HDR bitmaps carry their peak and both kinds of image draw keep their headroom cap.
+  - `ResourceTablesAgreeAfterEveryMessage` compares id, kind, byte charge and age for active and idle resources after each of 3,000 frames. A refusal drops the tables. The loader checks room for a layer that folds around many clips before closing the layer, including the matrices of a union.
+  - The path builder needs room only while building a path. Hiragino Sans GB and STHeiti Light, each in a fresh process, gave 20,992 and 20,923 distinct glyphs for the supported characters in U+4E00 to U+9FFF. Loading one run kept 72,049,344 and 96,112,432 managed bytes. At the observed mean outline size plus 1,024 bytes per glyph, 512 MiB holds about 129,000 and 101,000 such glyphs before other resources. Charging the full builder per glyph would have allowed only 27,100 and 20,100.
+  - Six runs of `ChangedMessagesAreRefusedOrDraw`, 10 seconds each with seeds 319, 211, 7823, 10151, 12713 and 3671. Of 4,515,686 messages, 960,182 drew and 3,555,504 were refused. The longest case including earlier messages and a draw took 358.271 ms. Sampling the whole process every 128 cases gave at most 197,296,128 bytes resident and 99,254,272 bytes of growth.
+  - The 8 MiB test allocated 5,804,376 bytes across the initial load, an accepted image change and a refused change. On the Web article, 216,000 still frames allocated 0 B on each side. The managed heap at frames 1,000 and 216,000 was 83,890,112 and 83,880,528 bytes. Changing one pixel every 250 frames gave 864 updates, 0 B allocated on each side and 83,946,432 and 83,914,656 bytes. Only message numbers age entries.
+  - The replay tests compare the pixels of a loaded frame with a replay on CPU and Vulkan, then load it again. A scroll keeps the same picture and textures and produces no new edges. An osx-arm64 NativeAOT program loaded and drew ten frames without a build warning.
+  - On an M4 Pro, Release, .NET 11 without tiering. Medians of 31 trials after two warmups, fresh pair and tile cache, reused buffer. Record covers the root after setup. Build covers CPU preparation for Vulkan. Transport excluded. Each cell gives **bytes · write / load / record / build** in microseconds. The scroll is seven pixels. The six still frames each allocated 0 B over 1,000 calls.
+
+  | Scene | First | Still | Scroll |
+  |---|---|---|---|
+  | Article | 23,502,359 · 992 / 2288 / 1 / 300 | 29 · 0.024 / 0.018 / 0 / 61.1 | 1,451 · 10 / 6.33 / 1.83 / 5.71 |
+  | Shop | 31,599,676 · 1053 / 1487 / 12.1 / 311 | 29 · 0.022 / 0.017 / 0 / 74.7 | 39,099 · 51.5 / 32.9 / 15.1 / 29.3 |
+  | Tables | 483,125 · 351 / 209 / 2.79 / 388 | 29 · 0.023 / 0.017 / 0 / 127 | 16,712 · 16.6 / 16.1 / 3.04 / 51.5 |
+  | Feed | 42,489,600 · 1293 / 3164 / 1.58 / 306 | 29 · 0.023 / 0.018 / 0 / 62.5 | 2,879 · 16.5 / 8.79 / 4.08 / 25 |
+  | Animations | 9,765,585 · 335 / 444 / 5.58 / 240 | 29 · 0.024 / 0.018 / 0 / 52 | 14,669 · 18.8 / 12.9 / 5.88 / 18.4 |
+  | Game | 6,178,053 · 309 / 353 / 24.6 / 268 | 29 · 0.022 / 0.017 / 0 / 90.4 | 81,425 · 81.6 / 47.2 / 25.8 / 50.1 |
+
+  - Milliseconds to load per decimal MB, median of 11 trials after two warmups. Repeated picture draws took 5.19, marks 3.84, nested layers 3.18, small definitions 1.54, nested clips 1.20, folding layers 0.54 and one long gradient 0.51. Each used 10,000 items except the gradient with 40,000 stops.
 
 The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../doc/known-issues.md#what-can-be-added).
 

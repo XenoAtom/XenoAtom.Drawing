@@ -7,6 +7,30 @@ namespace XenoAtom.Drawing.Tests.Bitmaps;
 public sealed class BitmapTests
 {
     [TestMethod]
+    public void PeakLuminance_RequiresLinearHalvesAndAPositiveFinitePeak()
+    {
+        static Bitmap Create(BitmapFormat format, double? peak)
+            => new(new Size32(1, 1), format, BitmapAlpha.Opaque, new byte[8]) { PeakLuminance = peak };
+
+        foreach (var format in Enum.GetValues<BitmapFormat>())
+        {
+            Assert.IsFalse(Create(format, null).IsLive);
+            if (format != BitmapFormat.RgbaF16Linear)
+            {
+                Assert.ThrowsExactly<ArgumentException>(() => Create(format, 1000));
+            }
+        }
+        foreach (var peak in new[] { -1d, 0, double.NaN, double.NegativeInfinity, double.PositiveInfinity })
+        {
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Create(BitmapFormat.RgbaF16Linear, peak));
+        }
+        var bitmap = Create(BitmapFormat.RgbaF16Linear, 1000);
+        Assert.AreEqual(1000d, bitmap.PeakLuminance);
+        Assert.IsTrue(bitmap.IsLive);
+        Assert.IsTrue(bitmap.DependsOnHeadroom);
+    }
+
+    [TestMethod]
     public void Parts_AreSharedWithinBothLimits()
     {
         var bitmap = TestImages.CreateSmooth(new Random(1), new(20, 10), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
