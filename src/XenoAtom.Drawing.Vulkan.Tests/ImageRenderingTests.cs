@@ -976,8 +976,9 @@ public sealed class ImageRenderingTests
             using var bytes = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
             foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
-                // The encoded number of 0.25 is 0.537. The numbers are multiplied by the alpha after that.
-                var expected = new ColorRgba8(128, 68, 0, 128);
+                // The encoded number of 0.25 is 0.537. The numbers are multiplied by the alpha after that. Display P3 has the light (3.33, 0.375, -0.82), which is cut to
+                // (1, 0.375, 0). The green of that in sRGB is 0.348, with the number 0.626.
+                var expected = new ColorRgba8(128, (byte)(blendSpace == BlendSpace.EncodedDisplayP3 ? 80 : 68), 0, 128);
                 foreach (var pixel in bytes.Draw<ColorRgba8>(commands => renderer.Render(commands, bytes.Framebuffer, recorder, new() { BlendSpace = blendSpace })))
                 {
                     Assert.IsTrue(Math.Abs(pixel.R - expected.R) <= 1 && Math.Abs(pixel.G - expected.G) <= 1 && pixel.B == 0 && Math.Abs(pixel.A - expected.A) <= 1, $"{filter}, {blendSpace}: {pixel} and not {expected}");

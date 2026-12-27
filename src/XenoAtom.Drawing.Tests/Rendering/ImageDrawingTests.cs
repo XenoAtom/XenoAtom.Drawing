@@ -154,11 +154,15 @@ public sealed class ImageDrawingTests
                     _recorder.DrawImage(bitmap, RectF64.FromSize(16, 5, 150, 97));
                     _renderer.Render(target, _recorder, new() { BlendSpace = blendSpace });
                     var pixels = target.ToBitmap();
+
+                    // The tolerance is for the curve of the blend space. After the one of Display P3, the primaries change, and the numbers in a row of that matrix are
+                    // together at most 1.45.
+                    var share = blendSpace == BlendSpace.EncodedDisplayP3 ? 1.45 : 0;
                     for (var y = 0; y < bitmap.Height; y++)
                     {
                         for (var x = 0; x < bitmap.Width; x++)
                         {
-                            ColorReference.AssertNearest(ColorReference.Read(bitmap, x, y), pixels, x + 16, y + 5, $"{format} into {targetFormat}, {blendSpace}", tolerance: 0.02);
+                            ColorReference.AssertNearest(ColorReference.Read(bitmap, x, y), pixels, x + 16, y + 5, $"{format} into {targetFormat}, {blendSpace}", tolerance: 0.02, share);
                         }
                     }
                 }

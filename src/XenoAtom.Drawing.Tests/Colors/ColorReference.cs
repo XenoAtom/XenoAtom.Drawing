@@ -77,7 +77,8 @@ internal static class ColorReference
     /// <param name="y">The row of the pixel.</param>
     /// <param name="message">What to say when it is another one.</param>
     /// <param name="tolerance">How far the result may be beside the middle between two numbers. 1 is the distance of two numbers.</param>
-    public static void AssertNearest(ReadOnlySpan<double> color, Bitmap bitmap, int x, int y, string message, double tolerance = 0.005)
+    /// <param name="share">For half floats, how many times the tolerance of the largest component is also the one of the others.</param>
+    public static void AssertNearest(ReadOnlySpan<double> color, Bitmap bitmap, int x, int y, string message, double tolerance = 0.005, double share = 0)
     {
         var (red, green, blue, alpha) = (color[0], color[1], color[2], bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color[3]);
         if (IsMultipliedLight(bitmap))
@@ -112,7 +113,8 @@ internal static class ColorReference
                 break;
             default:
                 // In a change of primaries a small component can be the difference of two large ones. The alpha is independent.
-                var error = Math.ScaleB(Math.Max(Math.Max(Math.Abs(red), Math.Abs(green)), Math.Abs(blue)), -23);
+                var largest = Math.Max(Math.Max(Math.Abs(red), Math.Abs(green)), Math.Abs(blue));
+                var error = Math.ScaleB(largest, -23) + share * tolerance * GetDistance(largest);
                 CheckHalf(red, pixel, error);
                 CheckHalf(green, pixel[2..], error);
                 CheckHalf(blue, pixel[4..], error);
@@ -126,12 +128,13 @@ internal static class ColorReference
             Assert.IsLessThanOrEqualTo(0.5 + tolerance, Math.Abs(expected - stored), $"{message}: {stored} instead of {expected} at {x}, {y}");
         }
 
-        // The distance of two numbers depends on how large they are.
         void CheckHalf(double expected, ReadOnlySpan<byte> data, double error)
         {
             var stored = (double)BinaryPrimitives.ReadHalfLittleEndian(data);
-            var distance = Math.Max(Math.ScaleB(1, Math.ILogB(Math.Max(Math.Abs(expected), 1e-10)) - 10), Math.ScaleB(1, -24));
-            Assert.IsLessThanOrEqualTo((0.5 + tolerance) * distance + error, Math.Abs(expected - stored), $"{message}: {stored} instead of {expected} at {x}, {y}");
+            Assert.IsLessThanOrEqualTo((0.5 + tolerance) * GetDistance(expected) + error, Math.Abs(expected - stored), $"{message}: {stored} instead of {expected} at {x}, {y}");
         }
+
+        // The distance of two numbers depends on how large they are.
+        static double GetDistance(double number) => Math.Max(Math.ScaleB(1, Math.ILogB(Math.Max(Math.Abs(number), 1e-10)) - 10), Math.ScaleB(1, -24));
     }
 }

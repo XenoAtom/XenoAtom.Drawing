@@ -303,7 +303,7 @@ public sealed class PublicStructTests
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             surface.BeginRead(new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
-            new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true },
+            new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true, IsFloat16 = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3, PeakLuminance = 1000 },
             new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
