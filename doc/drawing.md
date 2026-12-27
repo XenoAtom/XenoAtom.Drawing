@@ -202,6 +202,8 @@ A picture that is drawn very often, or a large one that turns or grows, can be [
 
 Pictures can be 64 deep in each other (`Picture.MaxDepth`). A deeper one is not drawn, and the [result of each frame](rendering.md#when-something-is-missing) with this picture says so.
 
+A picture that comes from somebody else can be made to be slow. `Draw` takes [a limit for its work](rendering.md#pictures-of-strangers).
+
 **A frame that changes each time needs no `Picture`.** All renderers also take the recorder itself. Keep it, and empty it with `Clear` for the next frame. It keeps its memory, so later frames allocate nothing. A [`RedrawHistory`](redraw.md) finds out what has to be drawn again:
 
 ```csharp

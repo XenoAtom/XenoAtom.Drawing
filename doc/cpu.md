@@ -36,7 +36,7 @@ The target is a [`WritableBitmap`](images.md#pixels-that-change), or a `BitmapSp
 - **Without one,** the picture is drawn over what is there. Pixels that it does not touch are neither read nor written.
 - **With an `Area`,** only its pixels are written, and they are the ones of a complete frame. A [`RedrawHistory`](redraw.md) finds what has changed. A new bitmap is transparent outside of the area.
 
-A picture can be drawn into a bitmap that it shows: the renderer copies the pixels of each `WritableBitmap` before it draws anything. Only one thread at a time can use a renderer.
+A picture can be drawn into a bitmap that it shows: the renderer copies the pixels of each `WritableBitmap` that have changed before it draws anything, also of one that cannot be seen. Only one thread at a time can use a renderer.
 
 ## Threads
 
@@ -63,14 +63,16 @@ A path is cut into cells again in each frame, also if the same object comes back
 
 The names in brackets are the kinds of limits in the [`RenderResult`](rendering.md#when-something-is-missing) of a frame that lacks something.
 
-- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example (`Shapes`), or a blur (`LayerPixels`).
+- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example (`Shapes`), or a blur (`LayerPixels`). So are the last ones of many backdrops above each other: smaller parts would not help, because each of them reads nearly the whole pile.
 - **What a renderer keeps** for the next frame is in [Memory](memory.md#what-is-kept).
-- **A picture** is drawn up to its first 4,194,304 commands (`Shapes`). What is in more than 64 clips or 64 layers is not drawn (`Nesting`).
+- **A picture** is drawn up to its first 4,194,304 commands (`Shapes`). A `PictureImage` that only comes after them is missing too, because the renderer draws the images first. What is in more than 64 clips or 64 layers is not drawn (`Nesting`).
 - **An image** has up to 65,535 pixels in one direction. A larger one is drawn from a smaller copy, and is less sharp (`ImageSize`). For a [preview of a very large bitmap](images.md#very-large-images) the renderer can skip the levels between the bitmap and the ones the draw reads.
 - **A [`PictureImage`](images.md#a-picture-as-an-image)** has up to 16,777,216 pixels, and 65,535 in one direction. A larger one is drawn with fewer (`ImageSize`).
 - **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. A pixel of a [`ConvolutionFilter`](effects.md#several-steps) with more than 64 factors counts once for every 64 of them. The layers and backdrops after that are left out (`LayerPixels`).
 
-A small picture can draw others very often. Give a picture of a stranger a work limit with `PictureRecorder.Draw(picture, matrix, maxWork)`. To stop a frame that takes too long, pass a `CancellationToken` to `Render` with a picture or recorder and either kind of target.
+The time has no limit of its own: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. So draw the [pictures of strangers](rendering.md#pictures-of-strangers) with a limit for their work (`Work`).
+
+To stop a frame that takes too long, pass a `CancellationToken` to `Render` with a picture or recorder and either kind of target.
 
 ```csharp
 var renderer = new BitmapRenderer();

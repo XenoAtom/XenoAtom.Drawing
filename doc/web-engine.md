@@ -179,7 +179,9 @@ Record separate subtrees on separate threads, with a recorder and shaper per thr
 
 To [send pictures to another process](processes.md), keep one `PictureWriter` and `PictureLoader` per page. The loader checks commands, resource references, sizes and nesting. It keeps the same objects across frames so that scrolling can reuse textures and paths. The engine frames the messages and decides which external images each page can use.
 
-Set `PictureLoader.MaxBytes` to limit memory while loading. Even a small picture can take a long time to draw if it draws the same child twice at every level. Budget the work of every use of a nested picture, offscreen pixels, [image decoding](image-files.md#files-that-you-do-not-trust) and font expansion. The host can end an unresponsive process that runs untrusted page code or [shapes untrusted fonts](known-issues.md#fonts-and-text).
+Draw each page, and each frame of another site in it, [with a limit for its work](rendering.md#pictures-of-strangers). Even a small picture can take a long time to draw if it draws the same child twice at every level. What the engine itself draws after the page is always there. What it draws below a picture with a limit is not counted. In a layer of its own, the backdrops of the picture only see the picture, as a frame of another site must.
+
+Set `PictureLoader.MaxBytes` to limit memory while loading. Also limit [image decoding](image-files.md#files-that-you-do-not-trust) and font expansion. The host can end an unresponsive process that runs untrusted page code or [shapes untrusted fonts](known-issues.md#fonts-and-text).
 
 Check [`RenderResult`](rendering.md#when-something-is-missing) for omissions and reduced quality. When [a device is lost](vulkan.md#when-the-device-is-lost), stop all windows and workers that use it before replacing the device and its resources. Restore canvas content or signal context loss, then invalidate each redraw history. Pictures backed by CPU resources survive.
 
