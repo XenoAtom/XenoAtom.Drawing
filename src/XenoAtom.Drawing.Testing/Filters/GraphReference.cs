@@ -19,7 +19,7 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
     // The results of the steps. Several ones can read the same one.
     private readonly Dictionary<LayerFilter, StepResult> _results = new(ReferenceEqualityComparer.Instance);
 
-    /// <summary>Gets the place of the origin of the layer in the picture, in pixels. Only a <see cref="LayerFilter.Region"/> depends on it.</summary>
+    /// <summary>Gets the place of the origin of the layer in the picture, in pixels. A <see cref="LayerFilter.Region"/>, a noise and a light depend on it.</summary>
     public PointF64 Origin { get; init; }
 
     /// <summary>Gets the picture after the last step, in the numbers of the frame.</summary>
@@ -120,11 +120,113 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
             case ArithmeticFilter mix:
                 return new(Mix(Convert(GetResult(mix.Below), spaceOfStep), Convert(GetResult(mix.Input), spaceOfStep),
                     (lower, upper) => FilterReference.Cut(FilterReference.ApplyArithmetic(upper, lower, mix.K1, mix.K2, mix.K3, mix.K4))), spaceOfStep);
+            case MorphologyFilter or ConvolutionFilter or TileFilter or DisplacementFilter or NoiseFilter or DiffuseLightFilter or SpecularLightFilter:
+                return ComputeWithNeighbors(step, spaceOfStep);
             default:
                 return new(source, space);
         }
 
         static double Round(double offset) => Math.Round(offset * PlacesPerPixel) / PlacesPerPixel;
+    }
+
+    // The steps that read the pixels around each one, or make a picture of their own.
+    private StepResult ComputeWithNeighbors(LayerFilter step, BlendSpace spaceOfStep)
+    {
+        switch (step)
+        {
+            case MorphologyFilter morphology:
+                var input = GetResult(morphology.Input);
+                var (radiusX, radiusY) = (GetRadius(morphology.Radius.Width * scale.Width), GetRadius(morphology.Radius.Height * scale.Height));
+                if (radiusX == 0 && radiusY == 0)
+                {
+                    return input with { Area = null };
+                }
+                var pixels = Convert(input, spaceOfStep);
+                return new(Create((x, y) => FilterReference.ApplyMorphology(pixels, x, y, radiusX, radiusY, isErosion: !morphology.IsDilation)), spaceOfStep);
+            case ConvolutionFilter convolution:
+                input = GetResult(convolution.Input);
+                pixels = Convert(input, spaceOfStep);
+                pixels = convolution.PreservesAlpha ? pixels.Change(GetVisible) : pixels;
+                var kernel = new double[convolution.Rows, convolution.Columns];
+                var sum = 0.0;
+                for (var i = 0; i < kernel.Length; i++)
+                {
+                    sum += kernel[i / convolution.Columns, i % convolution.Columns] = convolution.Kernel[i];
+                }
+                var (divisor, target) = (convolution.Divisor != 0 ? convolution.Divisor : Math.Abs(sum) > Math.Pow(2, -23) * kernel.Cast<double>().Sum(Math.Abs) ? sum : 1, convolution.Target ?? new(convolution.Columns / 2, convolution.Rows / 2));
+                var (edges, area) = input.Area is { } areaOfInput && convolution.Edges != ImageTile.None ? (convolution.Edges, areaOfInput) : (ImageTile.None, pixels.Area);
+                var mixed = Create((x, y) => FilterReference.Cut(FilterReference.ApplyConvolution(pixels, x, y, kernel, target, divisor, convolution.Bias, area, edges, convolution.PreservesAlpha)));
+                return edges == ImageTile.None ? new(mixed, spaceOfStep) : new(convolution.Region is null ? Cut(mixed, area) : mixed, spaceOfStep) { Area = area };
+            case TileFilter tile:
+                input = GetResult(tile.Input);
+                if (input.Area is not { IsEmpty: false } part)
+                {
+                    return input with { Area = null };
+                }
+                pixels = Convert(input, input.Space);
+                return new(Create((x, y) => FilterReference.ApplyTile(pixels, x, y, part)), input.Space);
+            case DisplacementFilter displacement:
+                input = GetResult(displacement.Input);
+                if (displacement.Scale == 0)
+                {
+                    return input with { Area = null };
+                }
+                pixels = Convert(input, input.Space);
+                var map = Convert(GetResult(displacement.Map), spaceOfStep);
+                return new(Create((x, y) =>
+                {
+                    var color = GetVisible(map[x, y]);
+                    var light = FilterReference.Cut(color.W > 0 ? new(color.X / color.W, color.Y / color.W, color.Z / color.W, 1) : default) with { W = color.W };
+                    return GetColor(pixels, x + RoundUp(GetWay(light, displacement.ChannelX) * scale.Width), y + RoundUp(GetWay(light, displacement.ChannelY) * scale.Height));
+                }), input.Space);
+
+                static double RoundUp(double way) => Math.Floor(way * PlacesPerPixel + 0.5) / PlacesPerPixel;
+
+                double GetWay(Vector4D light, ColorChannel channel)
+                    => displacement.Scale * (Math.Clamp(channel switch { ColorChannel.Red => light.X, ColorChannel.Green => light.Y, ColorChannel.Blue => light.Z, _ => light.W }, 0, 1) - 0.5);
+            case NoiseFilter noise:
+                var reference = new NoiseReference(noise.Seed);
+                return new(Create((x, y) =>
+                {
+                    var color = reference.GetColor((x - Origin.X) / scale.Width, (y - Origin.Y) / scale.Height, noise.Frequency, noise.OctaveCount, noise.IsFractal, noise.IsStitched ? noise.Region : null);
+                    return new(color.X * color.W, color.Y * color.W, color.Z * color.W, color.W);
+                }), spaceOfStep);
+            case DiffuseLightFilter diffuse:
+                return Light(diffuse.Input, diffuse.Light, diffuse.Color, (light, pixels, x, y, area, color) => light.ApplyDiffuse(pixels, x, y, area, color, diffuse.SurfaceScale, diffuse.Strength));
+            case SpecularLightFilter specular:
+                return Light(specular.Input, specular.Light, specular.Color, (light, pixels, x, y, area, color) => light.ApplySpecular(pixels, x, y, area, color, specular.SurfaceScale, specular.Strength, specular.Exponent));
+            default:
+                throw new ArgumentOutOfRangeException(nameof(step));
+        }
+
+        FilterPixels Create(Func<int, int, Vector4D> getColor) => new(source.Width, source.Height, getColor);
+
+        // As many whole pixels as fit into it
+        static int GetRadius(double radius) => (int)Math.Floor(Math.Max(radius, 0) + 1.0 / 1024);
+
+        StepResult Light(LayerFilter surface, LightSource light, Color color, Func<LightReference, FilterPixels, int, int, Rect32, Vector4D, Vector4D> apply)
+        {
+            var input = GetResult(surface);
+            var (pixels, values, everything) = (Convert(input, input.Space), GetColor(color.WithAlpha(1), spaceOfStep), new Rect32(-source.Width, -source.Height, 2 * source.Width, 2 * source.Height));
+            var reference = GetLight(light) with { PixelsPerUnit = scale, Origin = Origin, EdgeOfCone = 0.016 };
+
+            // A pixel beside the area knows nothing of its edges
+            return new(Create((x, y) => FilterReference.Cut(apply(reference, pixels, x, y, input.Area is { } area && area.Contains(new Point32(x, y)) ? area : everything, values))), spaceOfStep);
+        }
+    }
+
+    // The numbers of a light are not public.
+    private static LightReference GetLight(LightSource light)
+    {
+        Span<double> numbers = stackalloc double[LightSource.NumberCount];
+        light.CopyTo(numbers);
+        var position = new Vector3D(numbers[1], numbers[2], numbers[3]);
+        return (LightSourceKind)numbers[0] switch
+        {
+            LightSourceKind.Distant => LightReference.CreateDistant(numbers[1], numbers[2]),
+            LightSourceKind.Point => new(position),
+            _ => new(position, IsDistant: false, new Vector3D(numbers[4], numbers[5], numbers[6]), numbers[7], numbers[8]),
+        };
     }
 
     // The whole pixels that a region touches. What is beside one by less than 1/2048 is on it.
@@ -138,8 +240,14 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
     private static Vector4D ApplyCurves(Vector4D color, ColorCurveFilter curves)
     {
         // As with a matrix, the color of a pixel that nobody can see counts in proportion if the curves show it.
-        var share = curves.Alpha.GetValue(0) > 0 ? Math.Min(color.W * 255, 1) : 1;
-        return FilterReference.ApplyCurves(new(color.X * share, color.Y * share, color.Z * share, color.W), curves.Red.GetValue, curves.Green.GetValue, curves.Blue.GetValue, curves.Alpha.GetValue);
+        return FilterReference.ApplyCurves(curves.Alpha.GetValue(0) > 0 ? GetVisible(color) : color, curves.Red.GetValue, curves.Green.GetValue, curves.Blue.GetValue, curves.Alpha.GetValue);
+    }
+
+    // What counts of a color, where a step shows it in other pixels: below one step of 8 bits, a share of it.
+    private static Vector4D GetVisible(Vector4D color)
+    {
+        var share = Math.Min(color.W * 255, 1);
+        return new(color.X * share, color.Y * share, color.Z * share, color.W);
     }
 
     private static Vector4D GetColor(Color color, BlendSpace space)

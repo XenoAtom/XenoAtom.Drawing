@@ -6,6 +6,18 @@ using System.Numerics;
 
 namespace XenoAtom.Drawing.Testing.Filters;
 
+/// <summary>A step that reads the pixels around each one, or that makes a picture of its own.</summary>
+public enum RareStep
+{
+    Morphology,
+    Convolution,
+    Tile,
+    Displacement,
+    Noise,
+    DiffuseLight,
+    SpecularLight,
+}
+
 /// <summary>Creates graphs with random steps.</summary>
 public static class RandomFilters
 {
@@ -50,7 +62,7 @@ public static class RandomFilters
         {
             BlendSpace? space = (int)(next() * 3) switch { 0 => BlendSpace.Linear, 1 => BlendSpace.EncodedSrgb, _ => null };
             RectF64? region = next() < 0.4 ? NextRegion() : null;
-            steps.Add((int)(next() * 14) switch
+            steps.Add((int)(next() * 20) switch
             {
                 0 or 1 when maxBlur > 0 => new BlurFilter(NextBlur(next, maxBlur)) { Input = NextInput(), Space = space, Region = region, Edges = (ImageTile)(int)(next() * 4) },
                 2 when maxBlur > 0 => new DropShadowFilter(NextOffset(), NextBlur(next, maxBlur), NextColor()) { Input = NextInput(), Space = space, Region = region },
@@ -61,7 +73,8 @@ public static class RandomFilters
                 8 or 9 => new MergeFilter([.. Enumerable.Range(0, 1 + (int)(next() * 4)).Select(_ => NextInput())]) { Space = space, Region = region },
                 10 or 11 => new BlendFilter(s_modes[(int)(next() * s_modes.Length)], NextInput()) { Input = NextInput(), Space = space, Region = region },
                 12 => new ArithmeticFilter(NextNumber(0, 1), NextNumber(-0.4, 1), NextNumber(-0.4, 1), next() < 0.5 ? 0 : NextNumber(-0.1, 0.1), NextInput()) { Input = NextInput(), Space = space, Region = region },
-                _ => new CropFilter(NextRegion()) { Input = NextInput(), Space = space },
+                13 => new CropFilter(NextRegion()) { Input = NextInput(), Space = space },
+                var kind => CreateRare(next, kind < 19 ? (RareStep)(kind - 14) : next() < 0.5 ? RareStep.DiffuseLight : RareStep.SpecularLight, NextInput, NextRegion, space, region, area),
             });
         }
         return steps[^1];
@@ -71,7 +84,7 @@ public static class RandomFilters
 
         double NextNumber(double from, double to) => from + next() * (to - from);
 
-        Color NextColor() => Color.FromSrgbF32((float)next(), (float)next(), (float)next(), (float)(0.3 + 0.7 * next()));
+        Color NextColor() => RandomFilters.NextColor(next);
 
         // Lines and tables that are not much steeper than the one that changes nothing, or the smallest error before them would become a large one
         ColorCurve NextCurve() => (int)(next() * 4) switch
@@ -108,6 +121,65 @@ public static class RandomFilters
         }
     }
 
+    /// <summary>Creates one of the rare steps. Its numbers are so small that it reads and moves a few pixels only.</summary>
+    /// <param name="next">Gives numbers from 0 to 1.</param>
+    /// <param name="kind">Which one.</param>
+    /// <param name="nextInput">Gives the steps that it reads.</param>
+    /// <param name="nextRegion">Gives the part that a tile repeats.</param>
+    /// <param name="space">Its <see cref="LayerFilter.Space"/>.</param>
+    /// <param name="region">Its <see cref="LayerFilter.Region"/>.</param>
+    /// <param name="area">Where lamps are.</param>
+    public static LayerFilter CreateRare(Func<double> next, RareStep kind, Func<LayerFilter> nextInput, Func<RectF64> nextRegion, BlendSpace? space, RectF64? region, RectF64 area)
+    {
+        switch (kind)
+        {
+            case RareStep.Morphology:
+                return new MorphologyFilter(new(next() * 4 - 0.5, next() * 4 - 0.5)) { Input = nextInput(), Space = space, Region = region, IsDilation = next() < 0.5 };
+            case RareStep.Convolution:
+                var (columns, rows) = (1 + (int)(next() * 5), 1 + (int)(next() * 4));
+                var kernel = new double[columns * rows];
+                foreach (ref var factor in kernel.AsSpan())
+                {
+                    factor = next() - 0.15;
+                }
+                kernel[(int)(next() * kernel.Length)] += 1; // So that the sum of all is not much smaller than the largest one
+                return new ConvolutionFilter(columns, rows, kernel)
+                {
+                    Input = nextInput(), Space = space, Region = region, Edges = (ImageTile)(int)(next() * 4), PreservesAlpha = next() < 0.5, Bias = next() < 0.5 ? 0 : next() * 0.3 - 0.15,
+                    Target = next() < 0.5 ? null : new((int)(next() * columns), (int)(next() * rows)), Divisor = next() < 0.7 ? 0 : 1 + kernel.Length * 0.4,
+                };
+            case RareStep.Tile:
+                return new TileFilter { Input = next() < 0.2 ? nextInput() : new CropFilter(nextRegion()) { Input = nextInput() }, Space = space, Region = region };
+            case RareStep.Displacement:
+                return new DisplacementFilter(nextInput(), next() < 0.05 ? 0 : next() * 12 - 6) { Input = nextInput(), Space = space, Region = region, ChannelX = NextChannel(), ChannelY = NextChannel() };
+            case RareStep.Noise:
+                return new NoiseFilter(new(NextFrequency(), NextFrequency()))
+                {
+                    Space = space, Region = region, OctaveCount = (int)(next() * 5), Seed = (int)(next() * 2000) - 1000, IsFractal = next() < 0.5, IsStitched = next() < 0.5,
+                };
+            case RareStep.DiffuseLight:
+                return new DiffuseLightFilter(NextLight()) { Input = nextInput(), Space = space, Region = region, Color = NextColor(next), SurfaceScale = next() * 6 - 2, Strength = 0.5 + next() };
+            default:
+                return new SpecularLightFilter(NextLight()) { Input = nextInput(), Space = space, Region = region, Color = NextColor(next), SurfaceScale = next() * 6 - 2, Strength = 0.5 + next(), Exponent = 1 + next() * 9 };
+        }
+
+        ColorChannel NextChannel() => (ColorChannel)(int)(next() * 4);
+
+        double NextFrequency() => next() < 0.1 ? 0 : Math.Exp(next() * 4 - 5);
+
+        PointF64 NextPlace() => new(area.Left + (next() * 1.4 - 0.2) * area.Width, area.Top + (next() * 1.4 - 0.2) * area.Height);
+
+        LightSource NextLight() => (int)(next() * 4) switch
+        {
+            0 => LightSource.CreateDistant(next() * 360, next() * 90),
+            1 => LightSource.CreatePoint(NextPlace(), 10 + next() * 80),
+            2 => LightSource.CreateSpot(NextPlace(), 20 + next() * 80, NextPlace(), 0, 1 + next() * 6),
+            _ => LightSource.CreateSpot(NextPlace(), 20 + next() * 80, NextPlace(), 0, 1 + next() * 3, 15 + next() * 60),
+        };
+    }
+
+    private static Color NextColor(Func<double> next) => Color.FromSrgbF32((float)next(), (float)next(), (float)next(), (float)(0.3 + 0.7 * next()));
+
     /// <summary>Creates a graph with each kind of step, whose region, offset, color and mix can change.</summary>
     /// <param name="offset">Gets a step that others read.</param>
     /// <param name="flood">Gets a step with a region.</param>
@@ -118,7 +190,14 @@ public static class RandomFilters
         offset = new(new(4, 3)) { Input = new BlurFilter(5) { Input = curves, Edges = ImageTile.Mirror, Region = new(5, 5, 200, 110) } };
         flood = new(Colors.Gold) { Region = new(10, 10, 90, 80) };
         mix = new(0.2, 0.7, 0.3, 0, below: offset) { Input = new BlendFilter(BlendMode.SourceIn, below: offset) { Input = flood }, Space = BlendSpace.EncodedSrgb };
-        return new MergeFilter(new BlendFilter(BlendMode.Multiply, below: mix), new DropShadowFilter(new(2, 2), 4, Colors.Black) { Input = new CropFilter(new(20, 20, 140, 90)) }, mix);
+        var noise = new TileFilter { Input = new NoiseFilter(new(0.05, 0.08)) { OctaveCount = 2, IsStitched = true, Region = new(0, 0, 60, 40) } };
+        var waves = new DisplacementFilter(noise, 6) { Input = new MorphologyFilter(new(2, 1)) { IsDilation = true }, ChannelX = ColorChannel.Red, ChannelY = ColorChannel.Green };
+        var sharp = new ConvolutionFilter(3, 3, 0, -1, 0, -1, 5, -1, 0, -1, 0) { Input = waves, PreservesAlpha = true };
+        var light = new DiffuseLightFilter(LightSource.CreateSpot(new(20, 10), 60, new(80, 60), 0, 2, 60)) { SurfaceScale = 3 };
+        var shine = new SpecularLightFilter(LightSource.CreateDistant(225, 40)) { Exponent = 12, SurfaceScale = 4 };
+        return new MergeFilter(
+            new BlendFilter(BlendMode.Multiply, below: mix), new DropShadowFilter(new(2, 2), 4, Colors.Black) { Input = new CropFilter(new(20, 20, 140, 90)) },
+            new BlendFilter(BlendMode.Multiply, below: light) { Input = sharp }, new BlendFilter(BlendMode.SourceAtop, below: LayerFilter.Source) { Input = shine }, mix);
     }
 
     /// <summary>Creates a chain of steps, or a graph with all kinds of them, which is as frequent.</summary>

@@ -76,6 +76,79 @@ public sealed class FilterGraphRenderingTests
         Assert.IsLessThan(4 * Step, error, text);
     }
 
+    /// <summary>Each step that reads neighbors, or makes a picture of its own, with random numbers and one other step before it at most.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void RareSteps_GiveTheNumbersOfTheSpecification(PainterKind kind, BlendSpace space)
+    {
+        var failures = new List<string>();
+        foreach (var step in Enum.GetValues<RareStep>())
+        {
+            var random = new RandomNumbers(24 + (int)step);
+            var error = GetLargestError(kind, space, 40, random, CreateFilter, out var text);
+            TestContext.WriteLine($"{step}: {text}");
+            if (!(error < 2 * Step))
+            {
+                failures.Add($"{step}: {text}");
+            }
+
+            LayerFilter CreateFilter(SizeF64 scale)
+            {
+                // Two regions that do not touch each other leave nothing, also if both show a part of the same pixel. The reference only knows whole pixels, so an area
+                // and the region after it end between two of them.
+                var (view, isBetweenPixels) = (GetView(scale), random.NextInt(2) == 0);
+                return RandomFilters.CreateRare(() => random.Next(0, 1), step, NextInput, NextRegion, NextSpace(), random.Next(0, 1) < 0.5 ? null : NextRegion(), view);
+
+                LayerFilter NextInput() => random.NextInt(4) switch
+                {
+                    0 or 3 when isBetweenPixels => new CropFilter(NextRegion()),
+                    1 => new ColorMatrixFilter(ColorMatrix.CreateHueRotation(random.Next(0, 360))) { Space = NextSpace() },
+                    _ => LayerFilter.Source,
+                };
+
+                RectF64 NextRegion()
+                {
+                    var (left, top) = (random.Next(-0.1, 0.6) * view.Width, random.Next(-0.1, 0.6) * view.Height);
+                    RectF64 region = new(left, top, left + random.Next(5, 90), top + random.Next(5, 70));
+                    return isBetweenPixels ? new(Round(region.Left, scale.Width), Round(region.Top, scale.Height), Round(region.Right, scale.Width), Round(region.Bottom, scale.Height)) : region;
+                }
+
+                static double Round(double place, double scale) => Math.Round(place * scale) / scale;
+            }
+
+            BlendSpace? NextSpace() => random.NextInt(3) switch { 0 => BlendSpace.Linear, 1 => BlendSpace.EncodedSrgb, _ => null };
+        }
+        Assert.IsEmpty(failures, string.Join('\n', failures));
+    }
+
+    /// <summary>A device that lets a shader read only one texture draws the same pixels.</summary>
+    [TestMethod]
+    public void RareSteps_AreTheSameWithOneTexture()
+    {
+        using var painter = new TestPainter(PainterKind.Gpu, Width, Height);
+        using var small = new TestPainter(PainterKind.Gpu, Width, Height, maxTextures: 1);
+        var area = new RectF64(5, 5, 100, 80);
+        foreach (var step in Enum.GetValues<RareStep>())
+        {
+            var random = new RandomNumbers(7 + (int)step);
+            var content = LayerFilterRenderingTests.CreateContent(random);
+            for (var i = 0; i < 4; i++)
+            {
+                var filter = RandomFilters.CreateRare(() => random.Next(0, 1), step, static () => LayerFilter.Source, () => area, BlendSpace.EncodedSrgb, region: null, area);
+                CollectionAssert.AreEqual(Draw(painter), Draw(small), $"{filter}");
+
+                Vector4[] Draw(TestPainter painter) => painter.Draw(recorder =>
+                {
+                    using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+                    recorder.Draw(content);
+                });
+            }
+        }
+    }
+
     /// <summary>Each cell is above the one beside it, with all of them having other colors and another alpha.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]
@@ -395,6 +468,9 @@ public sealed class FilterGraphRenderingTests
             ("Shadow", (recorder, way) => recorder.DrawShadow(new RoundedRectF64(area.Offset(way), 9), new Shadow { Color = Colors.Orange, Blur = 9 })),
             ("Blur", (recorder, way) => DrawInLayer(recorder, new BlurFilter(3), way)),
             ("Graph", (recorder, way) => DrawInLayer(recorder, new DropShadowFilter(new(5, 6.5), 2, Colors.Black) { Input = new OffsetFilter(new(0.5, 0)) }, way)),
+            ("Light", (recorder, way) => DrawInLayer(recorder, new DiffuseLightFilter(LightSource.CreatePoint(new PointF64(30.5, 25) + way, 40)) { Region = area.Offset(way) }, way)),
+            ("Displacement", (recorder, way) => DrawInLayer(recorder, new DisplacementFilter(new BlurFilter(3), 9) { ChannelX = ColorChannel.Green }, way)),
+            ("Tile", (recorder, way) => DrawInLayer(recorder, new TileFilter { Input = new CropFilter(new RectF64(4, 3, 24, 18).Offset(way)) }, way)),
         ];
         foreach (var part in (SizeF64[])[default, new(0.25, 0.5)])
         {
@@ -445,7 +521,7 @@ public sealed class FilterGraphRenderingTests
             Assert.IsTrue(matrix.TryInvert(out var back));
             var scale = new SizeF64(double.Hypot(matrix.M11, matrix.M12), double.Hypot(matrix.M21, matrix.M22));
             var filter = RandomFilters.CreateGraph(() => random.Next(0, 1), 5, maxBlur: i % 2 * 8, maxOffset: 6, GetView(new(1, 1)), scale);
-            filter = filter.Graph.HasRegions ? filter : new CropFilter(new(10.3, 5.2, 104.6, 80.9)) { Input = filter };
+            filter = filter.Graph.HasRectangles ? filter : new CropFilter(new(10.3, 5.2, 104.6, 80.9)) { Input = filter };
             var content = LayerFilterRenderingTests.CreateContent(random);
             var upright = Matrix3x2F64.CreateScale(scale.Width, scale.Height) * Matrix3x2F64.CreateTranslation(margin, margin);
             var pixels = painter.Draw(recorder =>
@@ -555,9 +631,23 @@ public sealed class FilterGraphRenderingTests
             BlendFilter blend => $"Blend({blend.Mode}, [{GetText(blend.Below)}; {GetText(blend.Input)}]",
             ArithmeticFilter mix => string.Create(CultureInfo.InvariantCulture, $"Arithmetic({mix.K1}, {mix.K2}, {mix.K3}, {mix.K4}, [{GetText(mix.Below)}; {GetText(mix.Input)}]"),
             CropFilter crop => $"{GetText(crop.Input)} > Crop(",
+            MorphologyFilter morphology => $"{GetText(morphology.Input)} > {(morphology.IsDilation ? "Dilate" : "Erode")}({morphology.Radius}",
+            ConvolutionFilter kernel => string.Create(CultureInfo.InvariantCulture, $"{GetText(kernel.Input)} > Convolution({kernel.Columns} x {kernel.Rows}, target {kernel.Target}, divisor {kernel.Divisor}, bias {kernel.Bias}, {kernel.Edges}, keeps alpha {kernel.PreservesAlpha}"),
+            TileFilter tile => $"{GetText(tile.Input)} > Tile(",
+            DisplacementFilter map => string.Create(CultureInfo.InvariantCulture, $"{GetText(map.Input)} > Displacement({map.Scale}, {map.ChannelX}, {map.ChannelY}, map [{GetText(map.Map)}]"),
+            NoiseFilter noise => $"Noise({noise.Frequency}, {noise.OctaveCount} octaves, seed {noise.Seed}, fractal {noise.IsFractal}, stitched {noise.IsStitched}",
+            DiffuseLightFilter light => string.Create(CultureInfo.InvariantCulture, $"{GetText(light.Input)} > Diffuse({GetText(light.Light)}, scale {light.SurfaceScale}, strength {light.Strength}"),
+            SpecularLightFilter light => string.Create(CultureInfo.InvariantCulture, $"{GetText(light.Input)} > Specular({GetText(light.Light)}, scale {light.SurfaceScale}, strength {light.Strength}, exponent {light.Exponent}"),
             _ => null,
         };
         return text is null ? "Source" : $"{text}{(filter.Space is { } space ? $", {space}" : "")}{(filter.Region is { } region ? $", in {region}" : "")})";
+    }
+
+    private static string GetText(LightSource light)
+    {
+        Span<double> numbers = stackalloc double[LightSource.NumberCount];
+        light.CopyTo(numbers);
+        return $"{(LightSourceKind)numbers[0]} {string.Join(' ', numbers[1..].ToArray().Select(static number => number.ToString("F2", CultureInfo.InvariantCulture)))}";
     }
 
     [TestMethod]

@@ -158,7 +158,7 @@ internal sealed partial class CellFrame
             // A step can still make a color itself.
             _shared.Surfaces.Return(surface);
             surface = null;
-            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out _), _options.Blurs.MaxLength))
+            if (!layer.Steps.HasGraph || !_plan!.TryLeaveOutContent(content.GetFilterGraph(layer.Steps, out var numbers), numbers, _options.Blurs.MaxLength))
             {
                 return true;
             }

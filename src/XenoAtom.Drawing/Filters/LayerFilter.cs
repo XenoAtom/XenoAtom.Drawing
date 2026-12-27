@@ -77,8 +77,8 @@ public abstract class LayerFilter
     /// <remarks>
     /// The functions of CSS need <see cref="BlendSpace.EncodedSrgb"/>, and the filters of SVG <see cref="BlendSpace.Linear"/>, if
     /// <c>color-interpolation-filters</c> says nothing else. A graph can have both. The colors are only converted between two steps with different numbers.
-    /// Colors outside of sRGB keep their numbers below 0 and above 1 then. A <see cref="CropFilter"/>, an <see cref="OffsetFilter"/> and a
-    /// <see cref="FloodFilter"/> give the same colors with both.
+    /// Colors outside of sRGB keep their numbers below 0 and above 1 then. A <see cref="CropFilter"/>, an <see cref="OffsetFilter"/>, a <see cref="TileFilter"/>
+    /// and a <see cref="FloodFilter"/> give the same colors with both. For a <see cref="DisplacementFilter"/>, it is the space of the map only.
     /// </remarks>
     public BlendSpace? Space { get; init; }
 

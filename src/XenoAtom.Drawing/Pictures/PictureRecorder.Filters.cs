@@ -100,6 +100,19 @@ public sealed partial class PictureRecorder
         return graph.GetBounds(default, everything, numbers);
     }
 
+    // A step can also repeat what the layer has drawn, or count pixels whose size nobody knows here. As for a step that gives a color to all pixels, the content then
+    // covers all that can be seen.
+    private void AddTransparentAround(in OpenLayer layer)
+    {
+        var everywhere = new RectF64(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
+        var numbers = GetNumbersOfGraph(layer.Style.Filter, out var graph);
+        if (graph.CanBeEndless && !_bounds.IsEmpty && graph.GetBounds(OuterBounds, everywhere, numbers) is { IsFinite: false } bounds)
+        {
+            _clip = 0;
+            AddTransparent(RectF64.Intersect(bounds, layer.Everything));
+        }
+    }
+
     private Span<double> GetNumbersOfGraph(in PictureLayerFilter filter, out FilterGraph graph)
     {
         var numbers = _numbers.AsSpan()[filter.FirstNumberOfGraph..];

@@ -41,6 +41,24 @@ internal enum FilterNodeKind : byte
 
     /// <summary>An <see cref="ArithmeticFilter"/>: its four factors.</summary>
     Arithmetic,
+
+    /// <summary>A <see cref="MorphologyFilter"/>: its two radii.</summary>
+    Morphology,
+
+    /// <summary>A <see cref="ConvolutionFilter"/>. It has no numbers that change.</summary>
+    Convolution,
+
+    /// <summary>A <see cref="TileFilter"/>. It has no numbers.</summary>
+    Tile,
+
+    /// <summary>A <see cref="DisplacementFilter"/>: its scale.</summary>
+    Displacement,
+
+    /// <summary>A <see cref="NoiseFilter"/>: its two frequencies.</summary>
+    Noise,
+
+    /// <summary>A <see cref="DiffuseLightFilter"/> or a <see cref="SpecularLightFilter"/>: its <see cref="LightSource"/>.</summary>
+    Light,
 }
 
 /// <summary>Where two pictures give a color when they are mixed.</summary>
@@ -115,10 +133,14 @@ internal sealed class FilterGraph
                 _indices.TryGetValue(new(step.GetInput(j)), out var index);
                 _inputs[input++] = index;
             }
-            Blurs |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow;
-            ReadsNeighbors |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow or FilterNodeKind.Offset;
+            Blurs |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow or FilterNodeKind.Convolution or FilterNodeKind.Light;
+            ReadsNeighbors |= step.Kind is FilterNodeKind.Blur or FilterNodeKind.DropShadow or FilterNodeKind.Offset
+                or FilterNodeKind.Morphology or FilterNodeKind.Convolution or FilterNodeKind.Tile or FilterNodeKind.Displacement or FilterNodeKind.Light;
             HasRegions |= step.Region is not null;
-            LeavesBounds |= step.Region is not null || step.Kind is FilterNodeKind.DropShadow or FilterNodeKind.Offset;
+            HasRectangles |= step.Region is not null || step.Kind is FilterNodeKind.Morphology or FilterNodeKind.Convolution;
+            CountsPixels |= step.Kind == FilterNodeKind.Convolution;
+            CanBeEndless |= step.Kind is FilterNodeKind.Convolution or FilterNodeKind.Tile;
+            LeavesBounds |= HasRectangles || step.Kind is FilterNodeKind.DropShadow or FilterNodeKind.Offset or FilterNodeKind.Displacement;
             IsFinite &= step.IsFinite;
         }
         _numbers = new double[count];
@@ -152,7 +174,16 @@ internal sealed class FilterGraph
     /// <summary>Gets whether a step has a <see cref="LayerFilter.Region"/>.</summary>
     public bool HasRegions { get; }
 
-    /// <summary>Gets whether it can show a few pixels beside the bounds of the result: where it moves a picture, or turns one with regions.</summary>
+    /// <summary>Gets whether a step has a <see cref="LayerFilter.Region"/>, or reads a rectangle around a pixel. This is not turned with the layer.</summary>
+    public bool HasRectangles { get; }
+
+    /// <summary>Gets whether a step counts pixels from left to right and from top to bottom, so that it is not even right for a layer that is mirrored.</summary>
+    public bool CountsPixels { get; }
+
+    /// <summary>Gets whether a step can give a color to pixels at any distance from what the layer has drawn, if there is something at all.</summary>
+    public bool CanBeEndless { get; }
+
+    /// <summary>Gets whether it can show a few pixels beside the bounds of the result: where it moves a picture, or turns one with rectangles.</summary>
     public bool LeavesBounds { get; }
 
     /// <summary>Gets whether all numbers that cannot change are finite.</summary>
@@ -232,6 +263,15 @@ internal sealed class FilterGraph
         _ => FilterExtent.Any,
     };
 
+    /// <summary>Gets how many pixels count around a pixel, in the space of the layer.</summary>
+    /// <param name="node">The step: a <see cref="FilterNodeKind.Morphology"/>.</param>
+    /// <param name="numbers">The numbers of the graph.</param>
+    public static SizeF64 GetRadius(in FilterNode node, ReadOnlySpan<double> numbers) => new(Math.Max(numbers[node.FirstNumber], 0), Math.Max(numbers[node.FirstNumber + 1], 0));
+
+    /// <summary>Gets whether a table of factors gives a color to pixels without one.</summary>
+    /// <param name="step">The step.</param>
+    public static bool FillsEmpty(ConvolutionFilter step) => !step.PreservesAlpha && step.Bias > 0;
+
     /// <summary>Gets whether a curve gives a color to pixels without one.</summary>
     /// <param name="node">The step: a <see cref="FilterNodeKind.Curves"/>.</param>
     public static bool FillsEmpty(in FilterNode node) => ((ColorCurveFilter)node.Step).Alpha.GetValue(0) > 0;
@@ -269,6 +309,28 @@ internal sealed class FilterGraph
                 case FilterNodeKind.ColorMatrix or FilterNodeKind.Curves:
                     var fillsEmpty = node.Kind == FilterNodeKind.Curves ? FillsEmpty(node) : new ColorMatrix(GetNumbers(node, numbers)[..ColorMatrix.Length]).FillsEmpty;
                     (bounds, area) = (fillsEmpty ? endless : bounds, first.HasArea ? first.Area : null);
+                    break;
+                case FilterNodeKind.Morphology:
+                    var radius = GetRadius(node, numbers);
+                    bounds = !((MorphologyFilter)node.Step).IsDilation || bounds.IsEmpty ? bounds : bounds.Inflate(new InsetsF64(radius.Width, radius.Height));
+                    break;
+                case FilterNodeKind.Convolution:
+                    // It counts pixels, and nobody knows here how large they are. With edges, the picture goes on beside its area.
+                    var step = (ConvolutionFilter)node.Step;
+                    var hasEdges = node.Edges != ImageTile.None && first.HasArea;
+                    area = hasEdges ? first.Area : null;
+                    bounds = FillsEmpty(step) || (!bounds.IsEmpty && (hasEdges || !step.PreservesAlpha)) ? endless : bounds;
+                    bounds = hasEdges && !node.HasRegion ? RectF64.Intersect(bounds, first.Area) : bounds;
+                    break;
+                case FilterNodeKind.Tile:
+                    bounds = bounds.IsEmpty || !first.HasArea ? bounds : endless;
+                    break;
+                case FilterNodeKind.Displacement:
+                    bounds = nodes[inputs[1]].Bounds;
+                    bounds = bounds.IsEmpty ? bounds : bounds.Inflate(Math.Abs(numbers[node.FirstNumber]) / 2);
+                    break;
+                case FilterNodeKind.Noise or FilterNodeKind.Light:
+                    bounds = endless;
                     break;
                 case FilterNodeKind.Offset:
                     bounds = bounds.IsEmpty ? bounds : bounds.Offset(new(numbers[node.FirstNumber], numbers[node.FirstNumber + 1]));

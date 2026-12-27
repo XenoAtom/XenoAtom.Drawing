@@ -14,17 +14,21 @@ namespace XenoAtom.Drawing;
 
 /// <summary>Draws the programs of a <see cref="FilterPlan"/>, row by row. Each thread needs one of its own.</summary>
 /// <remarks>
-/// The formulas are the ones of FilterProgram.glsl. The time only depends on the program and on the number of pixels, and never on their colors: a page must not
+/// The formulas are the ones of FilterProgram.glsl and FilterNeighbors.glsl. The time only depends on the program and on the number of pixels, and never on their colors: a page must not
 /// find out what it is not allowed to read. So nothing here asks whether a pixel is transparent.
 /// </remarks>
-internal sealed class FilterKernels
+internal sealed partial class FilterKernels
 {
+    // A GPU knows as many places between two pixels.
+    private const float PlacesPerPixel = 256;
+
     // The stack: what is read, and what is mixed with it. A row has room for a multiple of four pixels.
     private UnsafeList<Vector4> _colors = new();
     private UnsafeList<Vector4> _others = new();
 
-    // Four rows of a picture that is read between its pixels, and one that is mixed of them.
+    // Four rows of a picture that is read between its pixels, and one that is mixed of them. Or what an operation with neighbors reads.
     private UnsafeList<Vector4> _source = new();
+    private int _sourceCount;
     private UnsafeList<BlurKernels.SplinePlace> _places = new();
 
     // Where the colors of a row come from, if they are the ones of other pixels.
@@ -54,6 +58,7 @@ internal sealed class FilterKernels
         var program = plan.Program.Slice(pass.FirstItem, pass.ItemCount);
         _columns.Clear();
         _source.Clear();
+        _sourceCount = 0;
         _places.Clear();
         if (pass.Tile != ImageTile.None)
         {
@@ -176,12 +181,16 @@ internal sealed class FilterKernels
                         below[x] = top[x] + below[x] * (1 - top[x].W);
                     }
                     break;
+                case >= FilterOperation.Largest:
+                    Debug.Assert(count < 2);
+                    i += ReadNeighbors(program[i..], first, second, left, y, new(left - pass.Step.Pixels.Left, y - pass.Step.Pixels.Top), count++ == 0 ? below : top) - 1;
+                    break;
                 default:
                     throw new UnreachableException();
             }
         }
         Debug.Assert(count == 1);
-        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (2 * length + _source.Count) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * _places.Count
+        _listSize = Math.Max(_listSize, (long)Unsafe.SizeOf<Vector4>() * (2 * length + _sourceCount) + (long)Unsafe.SizeOf<BlurKernels.SplinePlace>() * _places.Count
             + (long)sizeof(int) * _columns.Count);
         return below[..width];
     }
@@ -201,8 +210,7 @@ internal sealed class FilterKernels
         var (firstColumn, columnCount) = BlurKernels.GetPlaces(left, step.HalvingsX, read.ShiftX, places);
         BlurKernels.SplinePlace rowPlace = default;
         var (firstRow, _) = BlurKernels.GetPlaces(y, step.HalvingsY, read.ShiftY, new Span<BlurKernels.SplinePlace>(ref rowPlace));
-        _source.UnsafeSetCount(5 * columnCount);
-        var rows = _source.AsSpan();
+        var rows = GetSource(5 * columnCount);
         Span<Vector4> first = rows[..columnCount], second = rows.Slice(columnCount, columnCount), third = rows.Slice(2 * columnCount, columnCount), fourth = rows.Slice(3 * columnCount, columnCount);
         ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow, first);
         ReadRow(surface, step.RepeatsEdge, firstColumn, firstRow + 1L, second);
@@ -224,13 +232,12 @@ internal sealed class FilterKernels
     // Reads the places that a matrix gives for the pixels of a row. Each one is between four pixels.
     private static void ReadTurned(LightSurface surface, bool repeatsEdge, in Matrix3x2 matrix, int left, int y, Span<Vector4> pixels)
     {
-        const float placesPerPixel = 256; // As many as a GPU has
         var (area, lastRow) = (surface.Pixels, int.MinValue);
         ReadOnlySpan<Vector4> above = GetRow(lastRow), below = GetRow(lastRow + 1);
         for (var x = 0; x < pixels.Length; x++)
         {
             var place = Vector2.Transform(new(left + x + 0.5f, y + 0.5f), matrix) - new Vector2(area.Left + 0.5f, area.Top + 0.5f);
-            place = Vector2.Round(place * placesPerPixel) / placesPerPixel;
+            place = Vector2.Round(place * PlacesPerPixel) / PlacesPerPixel;
             var (first, share) = (new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y)), place - new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y)));
             var (column, row) = ((int)first.X, (int)first.Y);
             if (row != lastRow)
@@ -359,11 +366,12 @@ internal sealed class FilterKernels
     {
         for (var x = 0; x < below.Length; x++)
         {
-            var mixed = top[x] * below[x] * factors.X + top[x] * factors.Y + below[x] * factors.Z + new Vector4(factors.W);
-            var alpha = Math.Clamp(mixed.W, 0, 1);
-            below[x] = Vector4.Clamp(mixed, Vector4.Zero, new(alpha));
+            below[x] = CutColor(top[x] * below[x] * factors.X + top[x] * factors.Y + below[x] * factors.Z + new Vector4(factors.W));
         }
     }
+
+    // What a step calculates is cut to what a color can be.
+    private static Vector4 CutColor(Vector4 color) => Vector4.Clamp(color, Vector4.Zero, new(Math.Clamp(color.W, 0, 1)));
 
     // Numbers below 0 and above 1 keep their meaning, and take no more time than others.
     private static void Encode(Span<Vector4> pixels)
