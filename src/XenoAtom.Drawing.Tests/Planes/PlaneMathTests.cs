@@ -310,4 +310,28 @@ public sealed class PlaneMathTests
         }
         Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
     }
+
+    [TestMethod]
+    public void GetProjectedBoundsInPixels_AnisotropicForeshorteningWithSlantedClipReach_CoversExpandedBounds()
+    {
+        // A plane foreshortened along y (sx = 1, sy = 0.1) with slanted ClipReach.XY = 10 expands local x by
+        // ReachOfPixel * 10 / 0.1 = 86.61 local units (86.61 target pixels), far beyond a target-pixel inflation of 9.53 px.
+        var localBounds = new RectF64(-20, -20, 20, 20);
+        var slantedReach = new ClipReach(1, 10, 0, 1);
+        var planeTransform = Matrix4x4F64.CreateScale(1.0, 0.1, 1.0) * Matrix4x4F64.CreateTranslation(200, 200, 0);
+        var largeTarget = new RectF64(0, 0, 400, 400);
+
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        Assert.IsTrue(PlaneMath.TryPlanPage(
+            localBounds, slantedReach, planeTransform, default, largeTarget,
+            PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out var count, out _));
+        var plannedBounds = PlaneMath.ComputePolygonBounds(verts[..count]);
+        var projectedBounds = PlaneMath.GetProjectedBoundsInPixels(localBounds, slantedReach, planeTransform, Matrix3x2F64.Identity, default);
+
+        Assert.IsLessThanOrEqualTo(plannedBounds.Left, projectedBounds.Left, $"Expected Left <= {plannedBounds.Left}, got {projectedBounds.Left}");
+        Assert.IsGreaterThanOrEqualTo(plannedBounds.Right, projectedBounds.Right, $"Expected Right >= {plannedBounds.Right}, got {projectedBounds.Right}");
+        Assert.IsLessThanOrEqualTo(plannedBounds.Top, projectedBounds.Top, $"Expected Top <= {plannedBounds.Top}, got {projectedBounds.Top}");
+        Assert.IsGreaterThanOrEqualTo(plannedBounds.Bottom, projectedBounds.Bottom, $"Expected Bottom >= {plannedBounds.Bottom}, got {projectedBounds.Bottom}");
+        Assert.IsGreaterThan(80.0, 180.0 - projectedBounds.Left, "Projected bounds must cover the anisotropic ClipReach expansion.");
+    }
 }

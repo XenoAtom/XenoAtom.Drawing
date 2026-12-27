@@ -30,6 +30,20 @@ public sealed partial class VulkanRenderer
                 _imageArray.IsArray ? CompiledShaders.Shaders.PlaneWithImages_frag : CompiledShaders.Shaders.PlaneWithImage_frag))),
         ];
 
+    private readonly ref struct PlanePrepareContext(
+        CommandBuffer commands,
+        Framebuffer framebuffer,
+        int targetId,
+        in RenderOptions options,
+        int maxSide)
+    {
+        public readonly CommandBuffer Commands = commands;
+        public readonly Framebuffer Framebuffer = framebuffer;
+        public readonly int TargetId = targetId;
+        public readonly RenderOptions Options = options;
+        public readonly int MaxSide = maxSide;
+    }
+
     private int PreparePlanes(
         CommandBuffer commands,
         Framebuffer framebuffer,
@@ -42,21 +56,20 @@ public sealed partial class VulkanRenderer
         var targetId = ++_nextPlaneTargetId;
         var fullTarget = (RectF64)view;
         var visitsLeft = VisibleImageFinder.MaxVisits;
-        PreparePlanesInContent(commands, framebuffer, targetId, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, options, 0, ref visitsLeft, ref pixelsLeft);
+        var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
+        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, maxSide);
+        PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, ref visitsLeft, ref pixelsLeft);
         return targetId;
     }
 
     private void PreparePlanesInContent(
-        CommandBuffer commands,
-        Framebuffer framebuffer,
-        int targetId,
+        in PlanePrepareContext context,
         in PictureContent content,
         in Matrix3x2F64 matrix,
         RectF64 visible,
         RectF64 fullTarget,
         SizeF64 reachAround,
         in PixelArea areaToDraw,
-        in RenderOptions options,
         int depth,
         ref int visitsLeft,
         ref long pixelsLeft)
@@ -95,7 +108,7 @@ public sealed partial class VulkanRenderer
                 var pic = (Picture)content.Objects[command.Shape];
                 if ((pic.Effects & PictureEffects.HasPlanes) != 0)
                 {
-                    PreparePlanesInContent(commands, framebuffer, targetId, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, options, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else if (command.Kind == PictureCommandKind.Layer)
@@ -130,20 +143,34 @@ public sealed partial class VulkanRenderer
                             innerArea = PixelArea.Everything;
                         }
                     }
-                    PreparePlanesInContent(commands, framebuffer, targetId, content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, options, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    var innerTransform = transform;
+                    if (layer.Style.Filter.HasGraph && !content.TryGetBackdropOfLayer(layer, out _)
+                        && content.GetFilterGraph(layer.Style.Filter, out _).HasRegions
+                        && FilterPlan.TrySplit(transform, out var upright, out _, out var turnBack))
+                    {
+                        var touchedBounds = new RectF64(
+                            layerVisible.Left - innerReach.Width - 1,
+                            layerVisible.Top - innerReach.Height - 1,
+                            layerVisible.Right + innerReach.Width + 1,
+                            layerVisible.Bottom + innerReach.Height + 1);
+                        innerArea = !layerVisible.IsEmpty && TouchesArea(touchedBounds.RoundOut(), areaToDraw) ? PixelArea.Everything : PixelArea.Empty;
+                        innerTransform = upright;
+                        layerVisible = layerVisible.IsEmpty ? default : turnBack.TransformBounds(layerVisible).Inflate(FilterPlan.PixelsOfTurn);
+                        innerTarget = turnBack.TransformBounds(innerTarget).Inflate(FilterPlan.PixelsOfTurn);
+                        innerReach = default;
+                    }
+                    PreparePlanesInContent(context, content.GetContent(layer), innerTransform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else
             {
-                PrepareOnePlane(commands, framebuffer, targetId, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, options, depth, ref visitsLeft, ref pixelsLeft);
+                PrepareOnePlane(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
             }
         }
     }
 
     private void PrepareOnePlane(
-        CommandBuffer commands,
-        Framebuffer framebuffer,
-        int targetId,
+        in PlanePrepareContext context,
         in PictureContent content,
         in PictureCommand command,
         in Matrix3x2F64 transform,
@@ -151,12 +178,11 @@ public sealed partial class VulkanRenderer
         RectF64 fullTarget,
         SizeF64 reachAround,
         in PixelArea areaToDraw,
-        in RenderOptions options,
         int depth,
         ref int visitsLeft,
         ref long pixelsLeft)
     {
-        if (_preparedPlanes.ContainsExact(targetId, content.Layers, command.Shape, transform))
+        if (_preparedPlanes.ContainsExact(context.TargetId, content.Layers, command.Shape, transform))
         {
             return;
         }
@@ -164,12 +190,11 @@ public sealed partial class VulkanRenderer
         ref readonly var plane = ref content.GetPlane(command);
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
-        var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
 
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(
             layer.Bounds, layer.ClipReach, combined, plane.Options, fullTarget,
-            maxSide, PlaneMath.MaxPagePixels,
+            context.MaxSide, PlaneMath.MaxPagePixels,
             targetVerts, out var vertCount, out var pagePlan))
         {
             return;
@@ -184,7 +209,7 @@ public sealed partial class VulkanRenderer
         var result = pagePlan.IsScaleReduced ? new RenderResult { ReducedBy = RenderLimitKinds.ImageSize } : default;
         if (depth >= LayerPlan.MaxDepth - 1)
         {
-            _preparedPlanes.Add(targetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }));
+            _preparedPlanes.Add(context.TargetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.Nesting }));
             return;
         }
 
@@ -192,7 +217,7 @@ public sealed partial class VulkanRenderer
         var pagePixels = (long)pagePlan.PageWidth * pagePlan.PageHeight;
         if (pagePixels > pixelsLeft)
         {
-            _preparedPlanes.Add(targetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }));
+            _preparedPlanes.Add(context.TargetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }));
             return;
         }
         pixelsLeft -= pagePixels;
@@ -205,7 +230,7 @@ public sealed partial class VulkanRenderer
             polyBounds.Bottom + reachAround.Height + 1);
         if (!TouchesArea(touchedBounds.RoundOut(), areaToDraw))
         {
-            _preparedPlanes.Add(targetId, content.Layers, command.Shape, transform, pagePlan, null, result, isSkippedByArea: true);
+            _preparedPlanes.Add(context.TargetId, content.Layers, command.Shape, transform, pagePlan, null, result, isSkippedByArea: true);
             return;
         }
 
@@ -217,9 +242,9 @@ public sealed partial class VulkanRenderer
         {
             Transform = pagePlan.ContentToPage,
             Background = default(Color),
-            BlendSpace = options.BlendSpace,
-            TextWeightCorrection = options.TextWeightCorrection,
-            IsSmallTextFitted = options.IsSmallTextFitted,
+            BlendSpace = context.Options.BlendSpace,
+            TextWeightCorrection = context.Options.TextWeightCorrection,
+            IsSmallTextFitted = context.Options.IsSmallTextFitted,
             SubpixelOrder = SubpixelOrder.None,
         };
 
@@ -230,14 +255,15 @@ public sealed partial class VulkanRenderer
             childTargetId = ++_nextPlaneTargetId;
             var childFullTarget = (RectF64)contentView;
             PixelArea childArea = contentView;
-            PreparePlanesInContent(commands, framebuffer, childTargetId, planeContent, pagePlan.ContentToPage, childFullTarget, childFullTarget, default, childArea, planeOptions, depth + 1, ref visitsLeft, ref pixelsLeft);
+            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.MaxSide);
+            PreparePlanesInContent(childContext, planeContent, pagePlan.ContentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, ref visitsLeft, ref pixelsLeft);
         }
 
         var neededLevels = pagePlan.MaxLevel + 1;
         var planePage = _planeTargets.TryTake(pageSize, neededLevels);
         if (planePage is null)
         {
-            _preparedPlanes.Add(targetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.Memory }));
+            _preparedPlanes.Add(context.TargetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.Memory }));
             return;
         }
 
@@ -250,49 +276,27 @@ public sealed partial class VulkanRenderer
         {
             if (target is null || (hasWorkingTarget && workingTarget is null))
             {
-                _preparedPlanes.Add(targetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.Memory }));
+                _preparedPlanes.Add(context.TargetId, content.Layers, command.Shape, transform, pagePlan, null, result.Add(new RenderResult { OmittedBy = RenderLimitKinds.Memory }));
                 return;
             }
 
             PixelArea area = contentView;
             var budgetBefore = pixelsLeft;
-            var drawResult = DrawFrame(commands, new(target.Framebuffer, workingTarget, contentView, plan, FrameExtent.Small, framebuffer, childTargetId, budgetBefore), planeContent, planeOptions, area, area);
+            var drawResult = DrawFrame(context.Commands, new(target.Framebuffer, workingTarget, contentView, plan, FrameExtent.Small, context.Framebuffer, childTargetId, budgetBefore), planeContent, planeOptions, area, area);
             pixelsLeft = Math.Min(pixelsLeft, _frame.Layers.PixelsLeft);
             result = result.Add(drawResult);
             PlaneDraws++;
 
-            // Copy level 0 content into the pooled mipmapped texture, repeat border pixels into any 2^k alignment padding,
-            // and generate mip levels 1..MaxLevel via ImageReduce16.
-            var dstTexture = planePage.ImageTexture.Texture;
-            commands.CopyTexture(target.Texture, 0, 0, 0, 0, 0, dstTexture, 0, 0, 0, 0, 0, (uint)contentSize.Width, (uint)contentSize.Height, 1, 1);
-            if (contentSize.Width < pageSize.Width)
-            {
-                var srcX = (uint)(contentSize.Width - 1);
-                for (var dstX = contentSize.Width; dstX < pageSize.Width; dstX++)
-                {
-                    commands.CopyTexture(target.Texture, srcX, 0, 0, 0, 0, dstTexture, (uint)dstX, 0, 0, 0, 0, 1, (uint)contentSize.Height, 1, 1);
-                }
-            }
-            if (contentSize.Height < pageSize.Height)
-            {
-                var srcY = (uint)(contentSize.Height - 1);
-                if (contentSize.Width < pageSize.Width)
-                {
-                    // Stage the full padded last row back to target.Texture so all row copies are target -> dstTexture with no same-image hazard.
-                    commands.CopyTexture(dstTexture, 0, srcY, 0, 0, 0, target.Texture, 0, srcY, 0, 0, 0, (uint)pageSize.Width, 1, 1, 1);
-                }
-                for (var dstY = contentSize.Height; dstY < pageSize.Height; dstY++)
-                {
-                    commands.CopyTexture(target.Texture, 0, srcY, 0, 0, 0, dstTexture, 0, (uint)dstY, 0, 0, 0, (uint)pageSize.Width, 1, 1, 1);
-                }
-            }
+            // Copy level 0 content into the pooled mipmapped texture, repeat border pixels into any 2^k alignment padding
+            // by doubling (at most 2*k copies per axis), and generate mip levels 1..MaxLevel via ImageReduce16.
+            CopyPageWithPadding(context.Commands, target.Texture, planePage.ImageTexture.Texture, contentSize, pageSize);
 
             if (neededLevels > 1)
             {
-                _imageStore.GenerateMipmaps(commands, planePage.ImageTexture, pageSize, neededLevels);
+                _imageStore.GenerateMipmaps(context.Commands, planePage.ImageTexture, pageSize, neededLevels);
             }
-            planePage.ImageTexture.Readers.Add(commands.CurrentRecording);
-            _preparedPlanes.Add(targetId, content.Layers, command.Shape, transform, pagePlan, planePage, result);
+            planePage.ImageTexture.Readers.Add(context.Commands.CurrentRecording);
+            _preparedPlanes.Add(context.TargetId, content.Layers, command.Shape, transform, pagePlan, planePage, result);
         }
         finally
         {
@@ -303,6 +307,46 @@ public sealed partial class VulkanRenderer
             if (workingTarget is not null)
             {
                 _pictureTargets.Return(workingTarget);
+            }
+        }
+    }
+
+    internal static void CopyPageWithPadding(CommandBuffer commands, Texture src, Texture dst, Size32 contentSize, Size32 pageSize)
+    {
+        commands.CopyTexture(src, 0, 0, 0, 0, 0, dst, 0, 0, 0, 0, 0, (uint)contentSize.Width, (uint)contentSize.Height, 1, 1);
+
+        if (contentSize.Width < pageSize.Width)
+        {
+            var srcX = (uint)(contentSize.Width - 1);
+            var remX = pageSize.Width - contentSize.Width;
+            // Seed with the last content column from src -> dst, then double via src scratch (dst -> src -> dst) with no same-image hazard.
+            commands.CopyTexture(src, srcX, 0, 0, 0, 0, dst, (uint)contentSize.Width, 0, 0, 0, 0, 1, (uint)contentSize.Height, 1, 1);
+            var filled = 1;
+            while (filled < remX)
+            {
+                var chunk = Math.Min(filled + 1, remX - filled);
+                commands.CopyTexture(dst, srcX, 0, 0, 0, 0, src, 0, 0, 0, 0, 0, (uint)chunk, (uint)contentSize.Height, 1, 1);
+                commands.CopyTexture(src, 0, 0, 0, 0, 0, dst, (uint)(contentSize.Width + filled), 0, 0, 0, 0, (uint)chunk, (uint)contentSize.Height, 1, 1);
+                filled += chunk;
+            }
+        }
+
+        if (contentSize.Height < pageSize.Height)
+        {
+            var srcY = (uint)(contentSize.Height - 1);
+            var remY = pageSize.Height - contentSize.Height;
+            var filled = 0;
+            if (contentSize.Width == pageSize.Width)
+            {
+                commands.CopyTexture(src, 0, srcY, 0, 0, 0, dst, 0, (uint)contentSize.Height, 0, 0, 0, (uint)pageSize.Width, 1, 1, 1);
+                filled = 1;
+            }
+            while (filled < remY)
+            {
+                var chunk = Math.Min(filled + 1, remY - filled);
+                commands.CopyTexture(dst, 0, srcY, 0, 0, 0, src, 0, 0, 0, 0, 0, (uint)pageSize.Width, (uint)chunk, 1, 1);
+                commands.CopyTexture(src, 0, 0, 0, 0, 0, dst, 0, (uint)(contentSize.Height + filled), 0, 0, 0, (uint)pageSize.Width, (uint)chunk, 1, 1);
+                filled += chunk;
             }
         }
     }

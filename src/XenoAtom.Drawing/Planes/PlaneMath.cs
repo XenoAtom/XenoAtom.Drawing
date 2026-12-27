@@ -76,7 +76,6 @@ internal static class PlaneMath
     internal const double SingularTolerance = 1.0 / (1L << 48);
     private const long MaxGridPixels = 1L << 30;
     private const int MaxMipShift = 14;
-    private const double ReachOfPixel = 0.8661;
 
     /// <summary>Computes the projected bounding rectangle of <paramref name="bounds"/> in picture space.</summary>
     /// <param name="bounds">The local bounds on the plane at <c>z = 0</c>.</param>
@@ -175,6 +174,9 @@ internal static class PlaneMath
         }
 
         // Evaluate the exact corner scales so anisotropic foreshortening and limit reduction are both covered conservatively.
+        // With anisotropic foreshortening (e.g. a plane tilted around X with sx = 1 and sy = 0.1) containing a slanted clip
+        // with ClipReach.XY > 0, one foreshortened page pixel along y spans 1/sy = 10 local units and expands local x by
+        // ClipReach.ReachOfPixel * XY / sy (10x wider than a target pixel), which withTargetRoom alone would miss.
         var m = NormalizeMatrix(combined);
         Span<PointF64> localCorners =
         [
@@ -213,8 +215,8 @@ internal static class PlaneMath
             return everything;
         }
         var invFactor = factorAuto > 0 ? 1.0 / factorAuto : 1.0;
-        var targetRoomX = ReachOfPixel * (clipReach.XX + clipReach.XY) * invFactor + PictureContent.RoomOfGlyphs;
-        var targetRoomY = ReachOfPixel * (clipReach.YX + clipReach.YY) * invFactor + PictureContent.RoomOfGlyphs;
+        var targetRoomX = ClipReach.ReachOfPixel * (clipReach.XX + clipReach.XY) * invFactor + PictureContent.RoomOfGlyphs;
+        var targetRoomY = ClipReach.ReachOfPixel * (clipReach.YX + clipReach.YY) * invFactor + PictureContent.RoomOfGlyphs;
         var withTargetRoom = double.IsFinite(targetRoomX) && double.IsFinite(targetRoomY)
             ? projected.Inflate(new InsetsF64(targetRoomX, targetRoomY))
             : everything;

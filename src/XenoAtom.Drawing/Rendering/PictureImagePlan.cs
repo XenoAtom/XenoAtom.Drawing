@@ -61,13 +61,10 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
     /// <summary>Finds the images of a frame.</summary>
     /// <param name="content">What is drawn.</param>
     /// <param name="matrix">Moves it to pixels.</param>
+    /// <param name="view">The full target rectangle for plane page planning.</param>
     /// <param name="area">The pixels that are drawn.</param>
     /// <param name="slots">The table of the frame.</param>
     /// <param name="pixels">What the renderer keeps.</param>
-    public void Find(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, FrameSlots slots, IPictureImagePixels pixels)
-        => Find(content, matrix, default, area, slots, pixels);
-
-    /// <summary>Finds the images of a frame, using <paramref name="view"/> as the unclipped target for plane page planning.</summary>
     public void Find(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, in PixelArea area, FrameSlots slots, IPictureImagePixels pixels)
     {
         (_slots, _pixels, _visitsLeft, _highestLevel) = (slots, pixels, VisibleImageFinder.MaxVisits, 0);
@@ -75,10 +72,10 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
         {
             (_thread, _turn) = (Thread.CurrentThread, Interlocked.Increment(ref s_lastTurn));
         }
-        var target = view.IsEmpty ? default(RectF64) : (RectF64)view;
+        var target = (RectF64)view;
         for (var i = 0; i < area.Count; i++)
         {
-            Search(content, matrix, area[i], view.IsEmpty ? area[i] : target); // Not the rectangle around all of them, because between two there can be other images
+            Search(content, matrix, area[i], target); // Not the rectangle around all of them, because between two there can be other images
         }
         if (_steps.Count > 1)
         {

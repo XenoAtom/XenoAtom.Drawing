@@ -172,7 +172,7 @@ internal sealed class FilterPlan
     private const int PixelsOfSpline = 2;
 
     // A turned pixel covers parts of others, and its place is between them.
-    private const int PixelsOfTurn = 3;
+    internal const int PixelsOfTurn = 3;
 
     // So many pixels beside the content, a turned result without an end has one. It is seldom needed as far: only if the axes of the layer are almost parallel, and
     // then a few pixels of the target would touch millions of them.
@@ -408,7 +408,7 @@ internal sealed class FilterPlan
 
     // Divides a matrix that turns or slants into one that only stretches, for the content and all steps, and one for the finished picture. Other matrices need this
     // not: with them, a rectangle stays one.
-    private static bool TrySplit(in Matrix3x2F64 matrix, out Matrix3x2F64 upright, out Matrix3x2F64 turn, out Matrix3x2F64 back)
+    internal static bool TrySplit(in Matrix3x2F64 matrix, out Matrix3x2F64 upright, out Matrix3x2F64 turn, out Matrix3x2F64 back)
     {
         // This is less than a hundredth of a pixel in the largest texture.
         const double tolerance = 1.0 / (1 << 21);

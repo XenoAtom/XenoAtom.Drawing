@@ -73,6 +73,7 @@ public sealed class RarePaintTests
         ("Layer with a blur", false, (recorder, opacity) => DrawLayer(recorder, new() { Opacity = opacity, Blur = 3 })),
         ("Shadow", false, (recorder, opacity) => recorder.DrawShadow(new(new RectF64(20, 15, 70, 45), 6), new Shadow { Color = Colors.Black.WithAlpha((float)opacity), Blur = 8 })),
         ("Inner shadow", false, (recorder, opacity) => recorder.DrawShadow(new(new RectF64(20, 15, 70, 45), 6), new Shadow { Color = Colors.Black.WithAlpha((float)opacity), Blur = 8, IsInner = true })),
+        ("Plane", false, (recorder, opacity) => DrawPlane(recorder, opacity)),
     ];
 
     [TestMethod]
@@ -82,6 +83,13 @@ public sealed class RarePaintTests
         var builder = new FrameBuilder(new(new()));
         foreach (var (name, isRare, draw) in s_paints)
         {
+            if (name == "Plane")
+            {
+                // Planes are prepared by VulkanRenderer before FrameBuilder builds; verify the paint kind is non-rare (dedicated pipeline).
+                Assert.IsFalse(GpuPaint.IsRare(GpuPaint.CreateFlags(GpuPaintKind.Plane, GradientSpread.Pad, default)));
+                kinds.Add(GpuPaintKind.Plane);
+                continue;
+            }
             builder.Build(Record(draw).Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
             Assert.AreNotEqual(0, builder.Paints.Paints.Length, name);
             Assert.AreEqual(isRare, builder.Paints.HasRarePaints, name);
@@ -142,7 +150,7 @@ public sealed class RarePaintTests
     {
         // Numbers that are not used yet: a kind, a spread, a tile and a filter
         const uint Image = (uint)GpuPaintKind.Image;
-        foreach (var flags in (uint[])[0, 7, 100, 132, 255, (uint)GpuPaintKind.LinearStops | 7 << 8, (uint)GpuPaintKind.SweepStops | 9 << 8, Image | 9 << 8, Image | 9 << 24, Image | 9 << 20])
+        foreach (var flags in (uint[])[0, 7, 100, 133, 255, (uint)GpuPaintKind.LinearStops | 7 << 8, (uint)GpuPaintKind.SweepStops | 9 << 8, Image | 9 << 8, Image | 9 << 24, Image | 9 << 20])
         {
             Assert.IsTrue(GpuPaint.IsRare(flags), flags.ToString("X"));
         }
@@ -493,6 +501,14 @@ public sealed class RarePaintTests
         using var layer = recorder.Layer(options);
         recorder.FillRect(new(20, 10, 60, 40), Colors.Red);
         recorder.FillRect(new(40, 20, 80, 55), Colors.Teal.WithAlpha(0.6f));
+    }
+
+    private static void DrawPlane(PictureRecorder recorder, double opacity)
+    {
+        var m = Matrix4x4F64.CreateRotationY(0.35) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(48, 32, 0);
+        using var layer = opacity < 1 ? recorder.Layer(opacity) : default;
+        using var plane = recorder.Plane(m);
+        recorder.FillRect(new(-24, -18, 24, 18), Colors.SteelBlue);
     }
 
     // Each one as it is, which can be opaque, and transparent.

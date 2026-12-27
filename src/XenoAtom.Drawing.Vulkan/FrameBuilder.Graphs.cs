@@ -30,7 +30,7 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
-        var (effects, canTurn, back) = (layer.Style.Effects, !content.TryGetBackdropOfLayer(layer, out _) && (layer.Style.Effects & PictureEffects.HasPlanes) == 0, new Size32(-_way.Width, -_way.Height));
+        var (effects, canTurn, back) = (layer.Style.Effects, !content.TryGetBackdropOfLayer(layer, out _), new Size32(-_way.Width, -_way.Height));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
         var (allPixels, around) = (default(Rect32), _clips[clip].Pixels);
         if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, layer.ClipReach, effects, use.Pixels.Offset(back), around.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))

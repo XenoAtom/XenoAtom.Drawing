@@ -57,14 +57,14 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// layers. In a picture image, this is only done for one that has to be drawn.
     /// </summary>
     /// <param name="content">The picture.</param>
+    /// <param name="view">The full target rectangle for plane page planning.</param>
     /// <param name="area">The pixels that the frame draws.</param>
     /// <param name="options">Its options.</param>
     /// <param name="extent">How much of its target the frame draws.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
-    /// <param name="view">The full target rectangle for plane page planning, or default to use <paramref name="area"/>.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Update(in PictureContent content, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, Rect32 view = default)
+    public void Update(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
     {
         EndFrame(); // An exception can have left something
         Slots = slots ?? _ownSlots;
@@ -124,7 +124,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         _options = default;
     }
 
-    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?, Rect32)"/> has found.</summary>
+    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, Rect32, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?)"/> has found.</summary>
     public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)

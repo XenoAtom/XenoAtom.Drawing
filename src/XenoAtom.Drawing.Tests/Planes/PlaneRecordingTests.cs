@@ -284,7 +284,7 @@ public sealed class PlaneRecordingTests
         var planeWithBackdrop = planeWithBackdropRec.Finish();
 
         var liveImages = new LiveImages();
-        liveImages.Update(planeWithBackdrop.Content, new PixelArea(new Rect32(65, 10, 70, 30)), default, FrameExtent.Small, null, view: new Rect32(0, 0, 100, 40));
+        liveImages.Update(planeWithBackdrop.Content, new Rect32(0, 0, 100, 40), new PixelArea(new Rect32(65, 10, 70, 30)), default, FrameExtent.Small);
         Assert.AreEqual(1, liveImages.Steps.Length, "Partial frame must schedule PictureImage needed by backdrop inside the plane.");
         Assert.AreSame(picImg, liveImages.Steps[0].Image);
     }

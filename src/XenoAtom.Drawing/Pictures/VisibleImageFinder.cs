@@ -69,7 +69,17 @@ internal static class VisibleImageFinder
                     var innerTarget = reach != default && target.IsFinite
                         ? new RectF64(target.Left - reach.Width, target.Top - reach.Height, target.Right + reach.Width, target.Bottom + reach.Height)
                         : target;
-                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
+                    var layerVisible = GetVisibleInLayer(content, layer, transform, inner);
+                    var innerTransform = transform;
+                    if (layer.Style.Filter.HasGraph && !content.TryGetBackdropOfLayer(layer, out _)
+                        && content.GetFilterGraph(layer.Style.Filter, out _).HasRegions
+                        && FilterPlan.TrySplit(transform, out var upright, out _, out var turnBack))
+                    {
+                        innerTransform = upright;
+                        layerVisible = layerVisible.IsEmpty ? default : turnBack.TransformBounds(layerVisible).Inflate(FilterPlan.PixelsOfTurn);
+                        innerTarget = innerTarget.IsFinite ? turnBack.TransformBounds(innerTarget).Inflate(FilterPlan.PixelsOfTurn) : innerTarget;
+                    }
+                    isComplete = TryFind(content.GetContent(layer), innerTransform, layerVisible, innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
                 }
                 else
                 {

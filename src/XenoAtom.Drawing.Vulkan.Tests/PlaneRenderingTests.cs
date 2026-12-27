@@ -887,8 +887,9 @@ public sealed class PlaneRenderingTests
     public void RandomPlanes_ClipsLayersBlursAndPartialFrames_MatchFullFrameAndGpuVsCpu()
     {
         const int width = 80, height = 64;
-        const float gpuPartialTolerance = 0.004f;
+        const float gpuBlurPartialTolerance = 0.004f; // Blurred layers shift their intermediate pass origin in partial frames, introducing small filter rounding differences.
         const float gpuVsCpuTolerance = 0.035f;
+        const int maxMode0DiffPixels = 96; // Near the w = 0 horizon (mode 0), at most ~2% of 80x64 pixels on extreme grazing edges may differ beyond gpuVsCpuTolerance.
 
         using var gpu = new TestPainter(PainterKind.GpuWithDepth, width, height);
         using var cpu = new TestPainter(PainterKind.Cpu, width, height);
@@ -977,15 +978,33 @@ public sealed class PlaneRenderingTests
                 {
                     var idx = y * width + x;
                     Assert.AreEqual(cpuFull[idx], cpuPart[idx], $"Case {i}: CPU partial mismatch at ({x},{y})");
-                    Assert.IsLessThanOrEqualTo(gpuPartialTolerance, Vector4.Distance(gpuFull[idx], gpuPart[idx]),
-                        $"Case {i}: GPU partial mismatch at ({x},{y}): full={gpuFull[idx]}, part={gpuPart[idx]}");
+                    if (layerKind == 2)
+                    {
+                        // Blurred layers round slightly differently when the intermediate blur target origin moves for a partial area.
+                        Assert.IsLessThanOrEqualTo(gpuBlurPartialTolerance, Vector4.Distance(gpuFull[idx], gpuPart[idx]),
+                            $"Case {i}: GPU blurred partial mismatch at ({x},{y}): full={gpuFull[idx]}, part={gpuPart[idx]}");
+                    }
+                    else
+                    {
+                        Assert.AreEqual(gpuFull[idx], gpuPart[idx],
+                            $"Case {i} (mode={mode}, layer={layerKind}): GPU partial mismatch at ({x},{y})");
+                    }
                 }
             }
 
-            // Skip GPU-vs-CPU comparison on extreme grazing angles near w=0 (mode 0) or heavy blurs where halving scales differ slightly.
-            if (mode != 0 && layerKind != 2)
+            // Skip GPU-vs-CPU comparison on heavy blurs where halving scales differ slightly.
+            if (layerKind != 2)
             {
-                AssertPixelsNear(gpuFull, cpuFull, gpuVsCpuTolerance, $"Case {i} (mode={mode}, layer={layerKind}): GPU vs CPU");
+                if (mode == 0)
+                {
+                    var diffPixels = CountDifferingPixels(gpuFull, cpuFull, gpuVsCpuTolerance);
+                    Assert.IsLessThanOrEqualTo(maxMode0DiffPixels, diffPixels,
+                        $"Case {i} (mode=0, layer={layerKind}): GPU vs CPU had {diffPixels} pixels differing by > {gpuVsCpuTolerance} (limit {maxMode0DiffPixels})");
+                }
+                else
+                {
+                    AssertPixelsNear(gpuFull, cpuFull, gpuVsCpuTolerance, $"Case {i} (mode={mode}, layer={layerKind}): GPU vs CPU");
+                }
             }
         }
     }
@@ -1186,6 +1205,198 @@ public sealed class PlaneRenderingTests
         var directPlane = DrawPicture(painter, planePic, default);
         AssertPixelsNear(directPlane, planeInPicImage, 0.005f, $"Plane inside PictureImage ({kind})");
         AssertNoMissedPlanes(painter);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void DashedPathInPlane_AndPlaneInRotatedFilterGraphWithRegion(PainterKind kind)
+    {
+        const int width = 96, height = 96;
+        using var painter = new TestPainter(kind, width, height);
+
+        // 1. Dashed stroke inside a plane whose visible slice is far from origin (400..496), shifted by whole pixels with Scale = 1.
+        // Because GetDashView uses the plane page's view rather than the target, this must match direct drawing bit-for-bit.
+        var shifted = Matrix4x4F64.CreateTranslation(-400, -400, 0);
+        var dashedPath = new PathBuilder().MoveTo(new(380, 448)).LineTo(new(520, 448)).Build();
+        var dashedStroke = new Stroke(6) { Dashes = [10, 8] };
+        var renderOptions = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
+
+        var directDashed = painter.Draw(r =>
+        {
+            r.FillRect(new RectF64(380, 380, 520, 520), Colors.White);
+            r.Stroke(dashedPath, dashedStroke, Colors.Red);
+        }, renderOptions with { Transform = Matrix3x2F64.CreateTranslation(-400, -400) });
+
+        var planeDashed = painter.Draw(r =>
+        {
+            using (r.Plane(shifted, new PlaneOptions { Scale = 1.0 }))
+            {
+                r.FillRect(new RectF64(380, 380, 520, 520), Colors.White);
+                r.Stroke(dashedPath, dashedStroke, Colors.Red);
+            }
+        }, renderOptions);
+        Assert.IsTrue(painter.Result.IsComplete);
+        AssertNoMissedPlanes(painter);
+        AssertPixelsExact(directDashed, planeDashed, $"Dashed path far from origin in Scale=1 plane ({kind})");
+
+        var redCount = 0;
+        var whiteCount = 0;
+        for (var x = 8; x < 88; x++)
+        {
+            var p = planeDashed[48 * width + x];
+            if (p.X > 0.9f && p.Y < 0.1f) redCount++;
+            else if (p.X > 0.9f && p.Y > 0.9f) whiteCount++;
+        }
+        Assert.IsGreaterThan(20, redCount, $"Dashed path inside plane must render dashes ({kind}).");
+        Assert.IsGreaterThan(20, whiteCount, $"Dashed path inside plane must leave gaps ({kind}).");
+
+        // 2. Non-perspective plane inside a rotated layer with a FilterGraph containing a Region.
+        // Without Scale it stays a sharp layer (canTurn = true); with Scale = 1 it becomes a page (canTurn = false).
+        // Both must agree across all interior pixels of the source, offset+region copy, and outside-region areas.
+        var filter = new MergeFilter(
+            LayerFilter.Source,
+            new OffsetFilter(new(10, 8)) { Region = new(-26, -26, 26, 26) });
+        var layerTransform = Matrix3x2F64.CreateRotation(0.35) * Matrix3x2F64.CreateTranslation(48, 48);
+
+        Vector4[] DrawFiltered(PlaneOptions planeOptions) => painter.Draw(r =>
+        {
+            using (r.Layer(new LayerOptions { Filter = filter }, layerTransform))
+            using (r.Plane(Matrix4x4F64.Identity, planeOptions))
+            {
+                r.FillRect(new RectF64(-20, -20, 20, 20), Colors.RoyalBlue);
+                r.FillRect(new RectF64(-8, -8, 8, 8), Colors.Gold);
+            }
+        }, renderOptions);
+
+        var sharpFiltered = DrawFiltered(default);
+        var pagedFiltered = DrawFiltered(new PlaneOptions { Scale = 1.0 });
+        Assert.IsTrue(painter.Result.IsComplete);
+        AssertNoMissedPlanes(painter);
+
+        Assert.IsTrue(layerTransform.TryInvert(out var invLayer));
+        double[] xEdges = [-26, -20, -10, -8, 2, 8, 18, 20, 26];
+        double[] yEdges = [-26, -20, -12, -8, 0, 8, 16, 20, 26];
+        var interiorChecked = 0;
+        var insideOffsetOnlyChecked = 0;
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var local = invLayer.Transform(new PointF64(x + 0.5, y + 0.5));
+                if (IsNearAny(local.X, xEdges, 2.0) || IsNearAny(local.Y, yEdges, 2.0))
+                {
+                    continue;
+                }
+                interiorChecked++;
+                if (local.X > 20 && local.X < 26 && local.Y > -12 && local.Y < 26)
+                {
+                    insideOffsetOnlyChecked++;
+                }
+                var idx = y * width + x;
+                Assert.IsLessThanOrEqualTo(0.005f, Vector4.Distance(sharpFiltered[idx], pagedFiltered[idx]),
+                    $"Turned filter with Region interior mismatch ({kind}) at ({x},{y}) local=({local.X:F2},{local.Y:F2}): sharp={sharpFiltered[idx]}, paged={pagedFiltered[idx]}");
+            }
+        }
+        Assert.IsGreaterThan(3000, interiorChecked, "Must verify interior pixels across all areas.");
+        Assert.IsGreaterThan(20, insideOffsetOnlyChecked, "Must verify interior pixels inside the offset+Region area.");
+
+        // 3. Also verify a perspective plane inside the same rotated FilterGraph + Region renders with zero missed planes
+        // and matches between full and partial frames.
+        var persp = Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(240);
+        var perspRec = new PictureRecorder();
+        using (perspRec.Layer(new LayerOptions { Filter = filter }, layerTransform))
+        using (perspRec.Plane(persp))
+        {
+            perspRec.FillRect(new RectF64(-20, -20, 20, 20), Colors.RoyalBlue);
+            perspRec.FillRect(new RectF64(-8, -8, 8, 8), Colors.Gold);
+        }
+        var perspPic = perspRec.Finish();
+        var perspFull = DrawPicture(painter, perspPic, renderOptions);
+        var perspArea = new Rect32(24, 24, 72, 72);
+        var perspPart = DrawPicture(painter, perspPic, renderOptions with { Area = perspArea });
+        Assert.IsTrue(painter.Result.IsComplete);
+        AssertNoMissedPlanes(painter);
+        for (var y = perspArea.Top; y < perspArea.Bottom; y++)
+        {
+            for (var x = perspArea.Left; x < perspArea.Right; x++)
+            {
+                var idx = y * width + x;
+                Assert.AreEqual(perspFull[idx], perspPart[idx], $"Turned filter perspective plane partial mismatch ({kind}) at ({x},{y})");
+            }
+        }
+
+        static bool IsNearAny(double value, double[] edges, double margin)
+        {
+            for (var i = 0; i < edges.Length; i++)
+            {
+                if (Math.Abs(value - edges[i]) < margin)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+
+    [TestMethod]
+    public void RecedingFloorWithLargeMipPadding_GpuMatchesCpu()
+    {
+        // A receding floor with k >= 5 and non-power-of-two content dimensions exercises doubling edge padding on GPU.
+        const int width = 128, height = 96;
+        var floorTransform = Matrix4x4F64.CreateTranslation(0, 0, 0)
+            * Matrix4x4F64.CreateRotationX(1.38)
+            * Matrix4x4F64.CreateTranslation(0, 24, -180)
+            * Matrix4x4F64.CreatePerspective(160)
+            * Matrix4x4F64.CreateTranslation(width * 0.5, height * 0.5, 0);
+        var floorBounds = new RectF64(-150, -3000, 150, 100);
+
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        Assert.IsTrue(PlaneMath.TryPlanPage(
+            floorBounds, default, floorTransform, new PlaneOptions { Scale = 1.0 },
+            new RectF64(0, 0, width, height), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
+            verts, out _, out var plan));
+        Assert.IsGreaterThanOrEqualTo(5, plan.MaxLevel, $"Expected receding floor with MaxLevel >= 5, got {plan.MaxLevel}");
+        Assert.IsTrue(plan.ContentWidth < plan.PageWidth || plan.ContentHeight < plan.PageHeight,
+            $"Expected padded mip page, got content={plan.ContentWidth}x{plan.ContentHeight}, page={plan.PageWidth}x{plan.PageHeight}");
+
+        Action<PictureRecorder> draw = r =>
+        {
+            using (r.Plane(floorTransform, new PlaneOptions { Scale = 1.0 }))
+            {
+                r.FillRect(floorBounds, Colors.SlateGray);
+                for (var y = -3000; y < 100; y += 64)
+                {
+                    r.FillRect(new RectF64(-150, y, 150, y + 32), Colors.SteelBlue);
+                }
+                // Bright right and bottom borders so any wrong padding repeat shows up immediately at high mip levels.
+                r.FillRect(new RectF64(130, -3000, 150, 100), Colors.OrangeRed);
+                r.FillRect(new RectF64(-150, 80, 150, 100), Colors.LimeGreen);
+            }
+        };
+
+        using var gpu = new TestPainter(PainterKind.Gpu, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+        var bg = new RenderOptions { Background = Colors.MidnightBlue };
+        var gpuPixels = gpu.Draw(draw, bg);
+        var cpuPixels = cpu.Draw(draw, bg);
+        AssertNoMissedPlanes(gpu);
+        AssertPixelsNear(gpuPixels, cpuPixels, 0.025f, "Receding floor (k >= 5) GPU vs CPU");
+    }
+
+    private static int CountDifferingPixels(Vector4[] expected, Vector4[] actual, float tolerance)
+    {
+        Assert.AreEqual(expected.Length, actual.Length);
+        var count = 0;
+        for (var i = 0; i < expected.Length; i++)
+        {
+            var diff = Vector4.Abs(expected[i] - actual[i]);
+            if (MathF.Max(MathF.Max(diff.X, diff.Y), MathF.Max(diff.Z, diff.W)) > tolerance)
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     private static void AssertNoMissedPlanes(TestPainter painter)

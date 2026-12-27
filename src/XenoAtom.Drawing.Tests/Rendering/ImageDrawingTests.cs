@@ -323,7 +323,7 @@ public sealed class ImageDrawingTests
         {
             var view = new Rect32(Point32.Zero, s_size);
             var shared = new CellShared(limits);
-            shared.Begin(_recorder.Content, view, default);
+            shared.Begin(_recorder.Content, view, view, default);
             var frame = new CellFrame(limits, shared);
             Assert.AreEqual(limits.Entries == 100, frame.TryBuildCells(_recorder.Content, Matrix3x2F64.Identity, view, view, isEncoded: false, isClipped: true, ditheredBits: 8, default, isLimited: false), $"{limits}");
             CollectionAssert.AreEqual(expected, Render(_recorder, renderer: new(limits with { Divisions = int.MaxValue })), $"{limits}");
@@ -633,8 +633,9 @@ public sealed class ImageDrawingTests
             recorder.Draw(picture);
             picture = recorder.Finish();
         }
+        var view = new Rect32(0, 0, 100, 100);
         var images = new LiveImages();
-        images.Update(picture.Content, new Rect32(0, 0, 100, 100), default);
+        images.Update(picture.Content, view, view, default);
         Assert.AreEqual(1, images.Count);
     }
 
@@ -656,8 +657,9 @@ public sealed class ImageDrawingTests
         {
             scope.Dispose();
         }
+        var view = new Rect32(0, 0, 100, 100);
         var images = new LiveImages();
-        images.Update(_recorder.Content, new Rect32(0, 0, 100, 100), default);
+        images.Update(_recorder.Content, view, view, default);
         Assert.AreEqual(1, images.Count);
     }
 
@@ -670,18 +672,19 @@ public sealed class ImageDrawingTests
         first.DrawImage(bitmap, new(0, 0, 4, 4));
         first.DrawImage(new WritableBitmap(new(5, 5), Rgba, BitmapAlpha.Opaque), new(0, 0, 4, 4));
         second.DrawImage(bitmap, new(0, 0, 4, 4));
-        images.Update(first.Content, new Rect32(0, 0, 100, 100), default);
+        var view = new Rect32(0, 0, 100, 100);
+        images.Update(first.Content, view, view, default);
         Assert.AreEqual(2, images.Count);
         for (var i = 0; i < 16; i++)
         {
-            images.Update(second.Content, new Rect32(0, 0, 100, 100), default);
+            images.Update(second.Content, view, view, default);
         }
         Assert.AreEqual(2, images.Count);
-        images.Update(second.Content, new Rect32(0, 0, 100, 100), default);
+        images.Update(second.Content, view, view, default);
         Assert.AreEqual(1, images.Count);
         for (var i = 0; i < 17; i++)
         {
-            images.Update(empty.Content, new Rect32(0, 0, 100, 100), default);
+            images.Update(empty.Content, view, view, default);
         }
         Assert.AreEqual(0, images.Count);
     }
