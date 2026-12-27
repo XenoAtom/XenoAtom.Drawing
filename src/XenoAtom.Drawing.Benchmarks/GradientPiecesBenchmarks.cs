@@ -35,6 +35,34 @@ public class GradientPiecesBenchmarks
     private LinearGradient Create() => new(new(0, 0), new(100, 0), _stops) { Interpolation = Interpolation };
 }
 
+/// <summary>What fitting a new gradient costs when it stays in sRGB and when only its ends fit.</summary>
+[MemoryDiagnoser]
+public class GradientGamutBenchmarks
+{
+    private GradientStop[] _stops = [];
+
+    [Params(ColorSpace.EncodedSrgb, ColorSpace.Oklab, ColorSpace.Oklch)]
+    public ColorSpace Interpolation { get; set; }
+
+    [Params(false, true)]
+    public bool IsEncoded { get; set; }
+
+    [GlobalSetup]
+    public void Setup() => _stops = Interpolation == ColorSpace.Oklch
+        ? [new(0, Color.Parse("#1a1")), new(1, Color.Parse("#23f"))]
+        : [new(0, Colors.SteelBlue), new(1, Colors.Gold)];
+
+    [Benchmark(Baseline = true)]
+    public object WithoutGamut() => new GradientPieces(new LinearGradient(default, new(100, 0), _stops) { Interpolation = Interpolation }, IsEncoded);
+
+    [Benchmark]
+    public object WithGamut() => new GradientPieces(new LinearGradient(default, new(100, 0), _stops)
+    {
+        Interpolation = Interpolation,
+        Gamut = ColorSpace.EncodedSrgb,
+    }, IsEncoded);
+}
+
 /// <summary>
 /// What the CPU does in a frame with 1000 gradients of two colors. An animation that moves them creates each one again with the same colors, or also with
 /// other ones, and a frame that shows the same as before has the old objects.

@@ -20,6 +20,41 @@ public sealed class GradientRenderingTests
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void CssGradients_FitTheMixAndResolveHintsAndFineRepeats(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 200, 3);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 101, 1), new LinearGradient(default, new(101, 0), Color.Parse("#1a1"), Color.Parse("#23f"))
+        {
+            Interpolation = ColorSpace.Oklch,
+            Gamut = ColorSpace.EncodedSrgb,
+        });
+        recorder.FillRect(new(30, 1, 198, 2), new LinearGradient(new(30, 0), new(198, 0), [new(0, Colors.Black) { MiddleOffset = 0.25 }, new(1, Colors.White)])
+        {
+            Interpolation = ColorSpace.EncodedSrgb,
+        });
+        recorder.FillRect(new(0, 2, 200, 3), new LinearGradient(default, new(0.25, 0), Colors.Black, Colors.White)
+        {
+            Interpolation = ColorSpace.EncodedSrgb,
+            Spread = GradientSpread.Repeat,
+        });
+
+        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb };
+        var pixels = painter.Draw(recorder, options);
+        Assert.AreEqual(new ColorRgba8(0, 137, 150), (ColorRgba8)Color.FromLinear(pixels[50]));
+        // The exponent for a quarter hint is 1/2. At x = 32 the weight is sqrt(2.5 / 168).
+        Assert.AreEqual(new ColorRgba8(31, 31, 31), (ColorRgba8)Color.FromLinear(pixels[200 + 32]));
+        // A half-float target can store the half mix on either side of the rounding boundary at 127.5.
+        Assert.AreEqual(127.5, ((ColorRgba8)Color.FromLinear(pixels[400])).R, 0.5);
+        if (kind == PainterKind.Cpu)
+        {
+            Assert.AreEqual((byte)128, recorder.ToBitmap(200, 3, options).GetRow(2)[0]);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
     public void Linear_HasTheColorsOfEachSpace(PainterKind kind)

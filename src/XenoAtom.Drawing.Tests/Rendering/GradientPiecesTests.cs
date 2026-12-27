@@ -16,6 +16,123 @@ public sealed class GradientPiecesTests
     private const double MaxError = 0.125 / 1023 * 1.05;
 
     [TestMethod]
+    public void Gamut_IsOptionalAndChecked()
+    {
+        Assert.IsNull(new LinearGradient(default, new(1, 0), Colors.Red, Colors.Blue).Gamut);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(default, new(1, 0), Colors.Red, Colors.Blue) { Gamut = (ColorSpace)256 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new SweepGradient(default, []) { Gamut = (ColorSpace)(-1) });
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Fitting_LeavesAnInsideGradientUnchanged(bool isEncoded)
+    {
+        foreach (var space in Enum.GetValues<ColorSpace>())
+        {
+            var plain = GetPieces(Create(null), isEncoded);
+            foreach (var gamut in Enum.GetValues<ColorSpace>())
+            {
+                var fitted = GetPieces(Create(gamut), isEncoded);
+                CollectionAssert.AreEqual(plain.Pieces.ToArray(), fitted.Pieces.ToArray());
+            }
+
+            LinearGradient Create(ColorSpace? gamut)
+                => new(default, new(1, 0), Color.FromSrgb(75, 120, 157), Color.FromSrgb(119, 191, 215)) { Interpolation = space, Gamut = gamut };
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Fitting_FindsTheOklabMinimumBetweenSamples(bool isEncoded)
+    {
+        // All twelve places used to fit and check the first polynomial are inside sRGB.
+        var from = Color.Parse("#46e605");
+        var to = Color.Parse("#3c05ff");
+        Assert.IsLessThan(-0.001f, Color.Lerp(from, to, 0.5, ColorSpace.Oklab).R);
+        var gradient = new LinearGradient(default, new(1, 0), from, to) { Gamut = ColorSpace.EncodedSrgb };
+        var pieces = GetPieces(gradient, isEncoded);
+        for (var i = 0; i <= 1024; i++)
+        {
+            var place = i / 1024f;
+            var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: false);
+            Assert.IsLessThan(0.5 / 255, GetError(actual, GetExact(gradient, place, isEncoded, isClipped: false), isEncoded));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Fitting_ALongHueTurnKeepsTheBendNearCyan(bool isEncoded)
+    {
+        var gradient = new LinearGradient(default, new(1, 0), Colors.Yellow, Colors.Cyan)
+        {
+            Interpolation = ColorSpace.Oklch,
+            HueDirection = HueDirection.Longer,
+            Gamut = ColorSpace.EncodedSrgb,
+        };
+        var pieces = GetPieces(gradient, isEncoded);
+        const float Place = 125 / 256f;
+        var actual = pieces.Pieces[pieces.Find(Place)].GetColor(Place, isClipped: true);
+        Assert.IsLessThan(0.5 / 255, GetError(actual, GetExact(gradient, Place, isEncoded, isClipped: true), isEncoded));
+    }
+
+    [TestMethod]
+    public void Fitting_ASingleColorSkipsInterpolation()
+    {
+        // HSL loses the saturation of this color at lightness zero.
+        var color = Color.FromLinear(1, 1, -1);
+        var gradient = new LinearGradient(default, new(1, 0), [new(0, color)]) { Interpolation = ColorSpace.Hsl, Gamut = ColorSpace.EncodedSrgb };
+        var pieces = GetPieces(gradient, isEncoded: false);
+        Assert.AreEqual(color.FitTo(ColorSpace.EncodedSrgb).ToPremultiplied(), pieces.Pieces[0].Color0);
+    }
+
+    [TestMethod]
+    public void Fitting_AlsoAppliesToColorsOutsideTheLastInterval()
+    {
+        var color = Color.FromDisplayP3(1, 0, 0);
+        var fitted = color.FitTo(ColorSpace.EncodedSrgb);
+        var gradient = new RadialGradient(default, 1, [new(0.5, color)]) { Gamut = ColorSpace.EncodedSrgb };
+        var pieces = GetPieces(gradient, isEncoded: false);
+        Assert.AreEqual(color, gradient.Stops[0].Color);
+        Assert.AreEqual(fitted, gradient.FirstColor);
+        Assert.AreEqual(1, pieces.Pieces.Length);
+        Assert.IsLessThan(0.00001f, Vector4.Distance(fitted.ToPremultiplied(), pieces.Pieces[0].Color0));
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Fitting_FollowsTheMixInEverySpace(bool isEncoded)
+    {
+        var random = new Random(19);
+        foreach (var space in Enum.GetValues<ColorSpace>())
+        {
+            foreach (var gamut in Enum.GetValues<ColorSpace>())
+            {
+                for (var i = 0; i < 8; i++)
+                {
+                    var (from, to) = (NextColor(), NextColor());
+                    var gradient = new LinearGradient(default, new(1, 0), from, to) { Interpolation = space, Gamut = gamut };
+                    var pieces = GetPieces(gradient, isEncoded);
+                    for (var j = 0; j <= 256; j++)
+                    {
+                        var place = j / 256f;
+                        var fitted = Color.Lerp(from, to, place, space).FitTo(gamut);
+                        var (r, g, b) = isEncoded ? fitted.ToSrgbF32() : (fitted.R, fitted.G, fitted.B);
+                        var expected = new Vector4D(r * fitted.A, g * fitted.A, b * fitted.A, fitted.A);
+                        var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: false);
+                        Assert.IsLessThan(0.5 / 255, GetError(actual, expected, isEncoded), $"{space} into {gamut}, {from} to {to} at {place}");
+                    }
+                }
+            }
+        }
+
+        Color NextColor() => Color.FromSrgb((byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(256), (byte)random.Next(1, 256));
+    }
+
+    [TestMethod]
     [DataRow(false)]
     [DataRow(true)]
     public void RandomGradients_HaveTheExactColors(bool isEncoded)
