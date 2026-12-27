@@ -12,6 +12,10 @@ namespace XenoAtom.Drawing;
 public sealed partial class DrawingSurface
 {
     /// <summary>Replaces pixels without blending. The first row is at the top and the rows follow one another without gaps.</summary>
+    /// <remarks>
+    /// For <see cref="BitmapFormat.RgbaF16Linear"/>, <see cref="Half.NaN"/> becomes 0, infinite colors are clamped to ±65,504 with their sign, and alpha is
+    /// clamped to 0 to 1 (with <see cref="Half.NaN"/> becoming 0, or 1 on an opaque surface).
+    /// </remarks>
     /// <param name="area">A nonempty rectangle inside the surface.</param>
     /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <param name="format">
@@ -41,6 +45,7 @@ public sealed partial class DrawingSurface
     /// <see cref="BitmapAlpha.PremultipliedLinear"/> with <see cref="BitmapFormat.RgbaF16Linear"/>.
     /// </param>
     /// <param name="stride">The distance in bytes from the start of one row to the start of the next.</param>
+    /// <inheritdoc cref="Write(Rect32, ReadOnlySpan{byte}, BitmapFormat, BitmapAlpha)" path="/remarks"/>
     /// <inheritdoc cref="Write(Rect32, ReadOnlySpan{byte}, BitmapFormat, BitmapAlpha)" path="/exception"/>
     /// <exception cref="ArgumentOutOfRangeException">The stride is shorter than one row.</exception>
     public void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride, BitmapFormat format, BitmapAlpha alpha)
@@ -160,14 +165,14 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
     }
 
     public void Read(ReadOnlySpan<byte> source, int stride, Span<byte> pixels, int step)
-        => Copy(source, stride, StorageFormat, Storage, isSourceEncodedFloat: IsFloat16 && SurfaceSpace.IsEncoded(), pixels, step, Format, Alpha, isTargetEncodedFloat: false);
+        => Copy(source, stride, StorageFormat, Storage, isSourceEncodedFloat: IsFloat16 && SurfaceSpace.IsEncoded(), pixels, step, Format, Alpha, isTargetEncodedFloat: false, isWrite: false);
 
     public void Write(ReadOnlySpan<byte> pixels, int step, Span<byte> target, int stride)
-        => Copy(pixels, step, Format, Alpha, isSourceEncodedFloat: false, target, stride, StorageFormat, Storage, isTargetEncodedFloat: IsFloat16 && SurfaceSpace.IsEncoded());
+        => Copy(pixels, step, Format, Alpha, isSourceEncodedFloat: false, target, stride, StorageFormat, Storage, isTargetEncodedFloat: IsFloat16 && SurfaceSpace.IsEncoded(), isWrite: true);
 
     private void Copy(
         ReadOnlySpan<byte> source, int stride, BitmapFormat from, BitmapAlpha input, bool isSourceEncodedFloat,
-        Span<byte> target, int step, BitmapFormat to, BitmapAlpha output, bool isTargetEncodedFloat)
+        Span<byte> target, int step, BitmapFormat to, BitmapAlpha output, bool isTargetEncodedFloat, bool isWrite)
     {
         var fromBpp = from.BytesPerPixel;
         var toBpp = to.BytesPerPixel;
@@ -220,10 +225,17 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
                 if ((input == BitmapAlpha.Opaque && output == BitmapAlpha.Opaque)
                     || (input is BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded && output is BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded))
                 {
-                    row.CopyTo(result);
-                    if (output == BitmapAlpha.Opaque)
+                    if (isWrite)
                     {
-                        PixelKernels.FillAlpha(result, to);
+                        SanitizeHalfRow(row, result, output == BitmapAlpha.Opaque);
+                    }
+                    else
+                    {
+                        row.CopyTo(result);
+                        if (output == BitmapAlpha.Opaque)
+                        {
+                            PixelKernels.FillAlpha(result, to);
+                        }
                     }
                     continue;
                 }
@@ -263,7 +275,11 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
                     ColorKernels.Read(srcChunk, from, input, part);
                     if (from == BitmapFormat.RgbaF16Linear)
                     {
-                        SanitizeAlpha(part, input);
+                        SanitizeFloatColors(part, input);
+                    }
+                    else if (input == BitmapAlpha.Opaque)
+                    {
+                        FillAlphaOne(part);
                     }
                 }
 
@@ -296,17 +312,77 @@ internal readonly record struct SurfaceTransfer(Size32 Size, BitmapFormat Format
         }
     }
 
-    private static void SanitizeAlpha(Span<Color> colors, BitmapAlpha alpha)
+    internal static void SanitizeHalfRow(ReadOnlySpan<byte> source, Span<byte> target, bool isOpaque)
     {
-        if (alpha == BitmapAlpha.Opaque)
+        var src = MemoryMarshal.Cast<byte, ushort>(source);
+        var dst = MemoryMarshal.Cast<byte, ushort>(target);
+        var i = 0;
+        if (Vector128.IsHardwareAccelerated && src.Length >= 8)
         {
-            FillAlphaOne(colors);
-            return;
+            var signMask = Vector128.Create((ushort)0x8000);
+            var magMask = Vector128.Create((ushort)0x7FFF);
+            var maxFinite = Vector128.Create((ushort)0x7BFF);
+            var infBits = Vector128.Create((ushort)0x7C00);
+            var oneBits = Vector128.Create((ushort)0x3C00);
+            var alphaMask = Vector128.Create((ushort)0, 0, 0, 0xFFFF, 0, 0, 0, 0xFFFF);
+            ref var srcRef = ref MemoryMarshal.GetReference(src);
+            ref var dstRef = ref MemoryMarshal.GetReference(dst);
+            var end = src.Length & ~7;
+            for (; i < end; i += 8)
+            {
+                var v = Vector128.LoadUnsafe(ref srcRef, (nuint)i);
+                var magnitude = v & magMask;
+                var sign = v & signMask;
+                var isNotNan = Vector128.LessThanOrEqual(magnitude, infBits);
+                var color = (Vector128.Min(magnitude, maxFinite) | sign) & isNotNan;
+                var alpha = isOpaque
+                    ? oneBits
+                    : Vector128.Min(magnitude, oneBits) & Vector128.Equals(sign, Vector128<ushort>.Zero) & isNotNan;
+                Vector128.ConditionalSelect(alphaMask, alpha, color).StoreUnsafe(ref dstRef, (nuint)i);
+            }
         }
+        if (i < src.Length)
+        {
+            SanitizeHalfRowScalar(source[(i * 2)..], target[(i * 2)..], isOpaque);
+        }
+    }
+
+    internal static void SanitizeHalfRowScalar(ReadOnlySpan<byte> source, Span<byte> target, bool isOpaque)
+    {
+        var src = MemoryMarshal.Cast<byte, ushort>(source);
+        var dst = MemoryMarshal.Cast<byte, ushort>(target);
+        for (var i = 0; i < src.Length; i += 4)
+        {
+            dst[i] = SanitizeHalfColor(src[i]);
+            dst[i + 1] = SanitizeHalfColor(src[i + 1]);
+            dst[i + 2] = SanitizeHalfColor(src[i + 2]);
+            dst[i + 3] = isOpaque ? (ushort)0x3C00 : SanitizeHalfAlpha(src[i + 3]);
+        }
+
+        static ushort SanitizeHalfColor(ushort v)
+        {
+            var magnitude = (ushort)(v & 0x7FFF);
+            return magnitude > 0x7C00 ? (ushort)0 : (ushort)(Math.Min(magnitude, (ushort)0x7BFF) | (v & 0x8000));
+        }
+
+        static ushort SanitizeHalfAlpha(ushort v)
+        {
+            var magnitude = (ushort)(v & 0x7FFF);
+            return (v & 0x8000) != 0 || magnitude > 0x7C00 ? (ushort)0 : Math.Min(magnitude, (ushort)0x3C00);
+        }
+    }
+
+    private static void SanitizeFloatColors(Span<Color> colors, BitmapAlpha alpha)
+    {
+        var isOpaque = alpha == BitmapAlpha.Opaque;
+        var minBound = Vector128.Create(-65504f, -65504f, -65504f, isOpaque ? 1f : 0f);
+        var maxBound = Vector128.Create(65504f, 65504f, 65504f, 1f);
+        var nanFallback = Vector128.Create(0f, 0f, 0f, isOpaque ? 1f : 0f);
         foreach (ref var color in MemoryMarshal.Cast<Color, Vector128<float>>(colors))
         {
-            var a = color[3];
-            color = color.WithElement(3, float.IsNaN(a) ? 0f : Math.Clamp(a, 0f, 1f));
+            var isNumber = Vector128.Equals(color, color);
+            var clamped = Vector128.Min(Vector128.Max(color, minBound), maxBound);
+            color = Vector128.ConditionalSelect(isNumber, clamped, nanFallback);
         }
     }
 }

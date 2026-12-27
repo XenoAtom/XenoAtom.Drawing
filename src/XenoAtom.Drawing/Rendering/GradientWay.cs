@@ -78,12 +78,12 @@ internal readonly struct GradientWay
         }
     }
 
-    // Every supported RGB gamut contains sRGB, and Rec. 2020 contains Display P3. Alpha and hints never take a segment beyond its ends.
+    // Every supported RGB gamut contains sRGB, and Display P3 contains itself (Rec. 2020's blue is slightly negative for pure P3 red). Alpha and hints never take a segment beyond its ends.
     private static bool FitsGamut(ColorSpace gamut, ColorSpace space, (double First, double Second, double Third, double Alpha) from,
         (double First, double Second, double Third, double Alpha) to)
     {
         if (space is ColorSpace.Linear or ColorSpace.EncodedSrgb
-            || (space == ColorSpace.DisplayP3 && gamut is ColorSpace.DisplayP3 or ColorSpace.Rec2020))
+            || (space == ColorSpace.DisplayP3 && gamut == ColorSpace.DisplayP3))
         {
             return Inside(from.First, from.Second, from.Third) && Inside(to.First, to.Second, to.Third);
         }

@@ -278,6 +278,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             count += shapes?.ItemCount ?? 0;
         }
+        count += _seamlessPlanePipelines.ItemCount;
         return count;
     }
 

@@ -43,6 +43,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private int _commandsLeft;
     private bool _hasDepth;
     private bool _isClipped;
+    private ColorWay _colorWay;
     private Color _lastColor;
     private Vector4 _lastValues;
 
@@ -108,7 +109,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_hasDepth, BlendSpace, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom) = (hasDepth, blendSpace, isClipped, false, hasSharpEdges, false, headroom);
+        (_hasDepth, BlendSpace, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom)
+            = (hasDepth, blendSpace, isClipped, false, hasSharpEdges, false, headroom);
+        _colorWay = blendSpace == BlendSpace.EncodedDisplayP3 ? ColorWay.DisplayP3
+            : blendSpace == BlendSpace.EncodedSrgb || isClipped ? ColorWay.Converted : ColorWay.Linear;
         (_textWeight, _textLook) = (blendSpace.IsEncoded() ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues, _way, _wayOfPaints, _view) = (default, default, default, default, view.Size);
         Paints.Begin(blendSpace, isClipped, bits);
@@ -732,7 +736,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // What the target gets, multiplied by the alpha.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Vector4 GetValues(Color color) => BlendSpace.IsEncoded() || _isClipped ? GetConvertedValues(color) : color.ToPremultiplied();
+    private Vector4 GetValues(Color color)
+        => _colorWay == ColorWay.Converted ? GetConvertedValues(color) : _colorWay == ColorWay.Linear ? color.ToPremultiplied() : GetDisplayP3Values(color);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 GetConvertedValues(Color color)
@@ -740,9 +745,32 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (color != _lastColor)
         {
             _lastColor = color;
-            _lastValues = GetValues(color, BlendSpace, _isClipped);
+            _lastValues = CellFrame.GetValues(color, BlendSpace != BlendSpace.Linear, _isClipped);
         }
         return _lastValues;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Vector4 GetDisplayP3Values(Color color)
+    {
+        if (color != _lastColor)
+        {
+            _lastColor = color;
+            _lastValues = CellFrame.GetDisplayP3Values(color, _isClipped);
+        }
+        return _lastValues;
+    }
+
+    private enum ColorWay : byte
+    {
+        /// <summary>Colors stay in linear light and are only multiplied by their alpha.</summary>
+        Linear,
+
+        /// <summary>Colors are clipped to sRGB or encoded as sRGB.</summary>
+        Converted,
+
+        /// <summary>Colors are converted to encoded Display P3.</summary>
+        DisplayP3,
     }
 
     /// <summary>Gets the numbers of a color in a target, multiplied by its alpha.</summary>

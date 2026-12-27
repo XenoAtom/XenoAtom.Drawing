@@ -969,6 +969,293 @@ public sealed class DisplayP3AndFloatSurfaceTests
         Assert.AreEqual(255, bytes[3], "A");
     }
 
+    [TestMethod]
+    [DataRow(false, false)]
+    [DataRow(false, true)]
+    [DataRow(true, false)]
+    [DataRow(true, true)]
+    public void OpaqueWrite_WithZeroAlphaByte_BecomesOpaqueInCrossFormatTransfer(bool gpu, bool isFloat16)
+    {
+        using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
+        var one = new Rect32(0, 0, 1, 1);
+        using var surface = Create(renderer, one.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3, IsFloat16 = isFloat16 });
+
+        surface.Write(one, [255, 0, 0, 0], RgbaSrgb, Opaque);
+        var srgb = ReadBytes(surface, one, RgbaSrgb, Straight);
+        Assert.AreEqual(255, srgb[0], 1, "R");
+        Assert.AreEqual(0, srgb[1], 1, "G");
+        Assert.AreEqual(0, srgb[2], 1, "B");
+        Assert.AreEqual(255, srgb[3], "Opaque write must ignore zero input alpha byte.");
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FilterGraph_LinearFloodAndDropShadow_PreserveDisplayP3RedOn8BitP3Canvas(bool gpu)
+    {
+        using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
+        var area = new Rect32(0, 0, 32, 8);
+        var p3Red = Color.FromDisplayP3(1, 0, 0);
+        using var surface = Create(renderer, area.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3, IsFloat16 = false });
+
+        var rec = new PictureRecorder();
+        rec.FillRect(area, Colors.Black);
+        using (rec.Clip(new RectF64(0, 0, 8, 8)))
+        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { Space = BlendSpace.Linear } }))
+        {
+            rec.FillRect(new(0, 0, 8, 8), Colors.White);
+        }
+        using (rec.Clip(new RectF64(16, 0, 24, 8)))
+        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(16, 0), 0, p3Red) { Space = BlendSpace.Linear } }))
+        {
+            rec.FillRect(new(0, 0, 8, 8), Colors.White);
+        }
+
+        Assert.AreEqual(default(RenderResult), surface.Render(rec.Finish()));
+        var bytes = ReadBytes(surface, area, RgbaP3, Straight);
+        foreach (var (name, x) in new[] { ("LinearFlood", 4), ("LinearDropShadow", 20) })
+        {
+            var idx = (4 * area.Width + x) * 4;
+            Assert.AreEqual(255, bytes[idx], 1, $"{name} R");
+            Assert.AreEqual(0, bytes[idx + 1], 1, $"{name} G");
+            Assert.AreEqual(0, bytes[idx + 2], 1, $"{name} B");
+            Assert.AreEqual(255, bytes[idx + 3], $"{name} A");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, BlendSpace.EncodedSrgb)]
+    [DataRow(true, BlendSpace.EncodedSrgb)]
+    [DataRow(false, BlendSpace.Linear)]
+    [DataRow(true, BlendSpace.Linear)]
+    public void FilterGraph_P3FloodWrappedInLinearMerge_CutsLikeFillOn8BitSrgbAndLinearTargets(bool gpu, BlendSpace targetSpace)
+    {
+        using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
+        var area = new Rect32(0, 0, 16, 8);
+        var p3Green = Color.FromDisplayP3(0, 1, 0, 0.5);
+        using var surface = Create(renderer, area.Size, new SurfaceOptions { BlendSpace = targetSpace, IsFloat16 = false });
+
+        var flood = new FloodFilter(p3Green) { Space = BlendSpace.EncodedDisplayP3 };
+        var merge = new MergeFilter(flood) { Space = BlendSpace.Linear };
+
+        var rec = new PictureRecorder();
+        rec.FillRect(area, Colors.White);
+        rec.FillRect(new(0, 0, 8, 8), p3Green);
+        using (rec.Clip(new RectF64(8, 0, 16, 8)))
+        using (rec.Layer(new LayerOptions { Filter = merge }))
+        {
+            rec.FillRect(new(8, 0, 16, 8), Colors.White);
+        }
+
+        Assert.AreEqual(default(RenderResult), surface.Render(rec.Finish()));
+        var bytes = ReadBytes(surface, area, RgbaSrgb, Straight);
+        var refIdx = (4 * area.Width + 4) * 4;
+        var mergedIdx = (4 * area.Width + 12) * 4;
+        for (var ch = 0; ch < 4; ch++)
+        {
+            Assert.AreEqual(bytes[refIdx + ch], bytes[mergedIdx + ch], 1, $"target={targetSpace} ch={ch}");
+        }
+    }
+
+    [TestMethod]
+    public void CpuFadedOpaqueSrgbImage_InDisplayP3BlendSpace_MatchesVulkan()
+    {
+        var redImg = new Bitmap(new(16, 16), RgbaSrgb, Opaque, Repeat([255, 0, 0, 255], 16 * 16));
+        var rec = new PictureRecorder();
+        rec.DrawImage(redImg, new RectF64(0, 0, 16, 16), new ImageOptions { Opacity = 0.5 });
+        var pic = rec.Finish();
+        var options = new RenderOptions { Background = Color.FromSrgb(0, 255, 0), BlendSpace = BlendSpace.EncodedDisplayP3 };
+
+        var cpuBmp = new WritableBitmap(new(16, 16), RgbaSrgb, Opaque);
+        Assert.AreEqual(default(RenderResult), new BitmapRenderer().Render(cpuBmp, pic, options));
+        var cpuPx = cpuBmp.ToBitmap().Pixels;
+
+        using var gpuRenderer = new VulkanRenderer(GpuTarget.Device);
+        using var gpuTarget = new GpuTarget(16, 16, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        var gpuPx = gpuTarget.Draw<ColorRgba8>(cmd => Assert.AreEqual(default(RenderResult), gpuRenderer.Render(cmd, gpuTarget.Framebuffer, pic, options)));
+
+        var idx = (8 * 16 + 8) * 4;
+        // Both renderers blend the same Display P3 encoded values and convert back to 8-bit sRGB; independent ±0.5 rounding gives at most 1 LSB.
+        Assert.AreEqual(gpuPx[8 * 16 + 8].R, cpuPx[idx], 1, "R");
+        Assert.AreEqual(gpuPx[8 * 16 + 8].G, cpuPx[idx + 1], 1, "G");
+        Assert.AreEqual(gpuPx[8 * 16 + 8].B, cpuPx[idx + 2], 1, "B");
+        Assert.AreEqual(255, cpuPx[idx + 3], "A");
+        // Verify it actually blended in Display P3 (red ~180, green ~150), not the sRGB LUT (~166, ~128).
+        Assert.IsGreaterThan(174, (int)cpuPx[idx], $"Expected P3-blended R near 180, got {cpuPx[idx]}");
+        Assert.IsGreaterThan(144, (int)cpuPx[idx + 1], $"Expected P3-blended G near 150, got {cpuPx[idx + 1]}");
+    }
+
+    [TestMethod]
+    public void Float16Surface_RawPremultipliedWrite_SanitizesNonFiniteAndInvalidAlpha()
+    {
+        var area = new Rect32(0, 0, 4, 1);
+        Half[] dirty =
+        [
+            Half.NaN, Half.PositiveInfinity, Half.NegativeInfinity, (Half)2.0,
+            (Half)0.5, (Half)0.5, (Half)0.5, (Half)(-1.0),
+            (Half)0.5, (Half)0.5, (Half)0.5, Half.NaN,
+            Half.PositiveInfinity, Half.NegativeInfinity, Half.NaN, Half.PositiveInfinity,
+        ];
+        var rawBytes = MemoryMarshal.AsBytes(dirty.AsSpan()).ToArray();
+        var f16Linear = new SurfaceOptions { BlendSpace = BlendSpace.Linear, IsFloat16 = true };
+
+        using var gpuRenderer = new VulkanRenderer(GpuTarget.Device);
+        var cpuRenderer = new BitmapRenderer();
+        using var cpuSurf = cpuRenderer.CreateSurface(area.Size, f16Linear);
+        using var gpuSurf = gpuRenderer.CreateSurface(area.Size, f16Linear);
+        cpuSurf.Write(area, rawBytes, RgbaF16, LinearPremul);
+        gpuSurf.Write(area, rawBytes, RgbaF16, LinearPremul);
+
+        var cpuRead = ReadHalves(cpuSurf, area, LinearPremul);
+        var gpuRead = ReadHalves(gpuSurf, area, LinearPremul);
+        // Pixel 0: (NaN, +Inf, -Inf, 2.0) -> (0, +65504, -65504, 1.0); pixel 3: (+Inf, -Inf, NaN, +Inf) -> (+65504, -65504, 0, 1.0).
+        Half[] expected =
+        [
+            Half.Zero, Half.MaxValue, Half.MinValue, Half.One,
+            (Half)0.5, (Half)0.5, (Half)0.5, Half.Zero,
+            (Half)0.5, (Half)0.5, (Half)0.5, Half.Zero,
+            Half.MaxValue, Half.MinValue, Half.Zero, Half.One,
+        ];
+        for (var i = 0; i < cpuRead.Length; i++)
+        {
+            Assert.IsTrue(Half.IsFinite(cpuRead[i]), $"CPU read[{i}] non-finite: {cpuRead[i]}");
+            Assert.IsTrue(Half.IsFinite(gpuRead[i]), $"GPU read[{i}] non-finite: {gpuRead[i]}");
+            Assert.AreEqual(expected[i], cpuRead[i], $"CPU read[{i}]");
+            Assert.AreEqual(expected[i], gpuRead[i], $"GPU read[{i}]");
+        }
+
+        // Drawing the sanitized view over opaque gray must match between CPU and GPU.
+        using var cpuOut = cpuRenderer.CreateSurface(area.Size, f16Linear);
+        using var gpuOut = gpuRenderer.CreateSurface(area.Size, f16Linear);
+        var recCpu = new PictureRecorder();
+        recCpu.FillRect(area, Color.FromLinear(0.5, 0.5, 0.5));
+        recCpu.DrawImage(cpuSurf.View, area);
+        var recGpu = new PictureRecorder();
+        recGpu.FillRect(area, Color.FromLinear(0.5, 0.5, 0.5));
+        recGpu.DrawImage(gpuSurf.View, area);
+        Assert.AreEqual(default(RenderResult), cpuOut.Render(recCpu.Finish()));
+        Assert.AreEqual(default(RenderResult), gpuOut.Render(recGpu.Finish()));
+
+        var cpuComp = ReadHalves(cpuOut, area, LinearPremul);
+        var gpuComp = ReadHalves(gpuOut, area, LinearPremul);
+        for (var i = 0; i < cpuComp.Length; i++)
+        {
+            Assert.IsTrue(Half.IsFinite(cpuComp[i]) && Half.IsFinite(gpuComp[i]), $"comp[{i}]");
+            Assert.AreEqual((double)cpuComp[i], (double)gpuComp[i], 0.01, $"comp[{i}]");
+        }
+
+        // Writing infinite/NaN half floats into an 8-bit surface: +Inf -> 255, -Inf -> 0, NaN -> 0, +Inf alpha -> 255.
+        foreach (var opts in new[]
+        {
+            new SurfaceOptions { BlendSpace = BlendSpace.Linear, IsFloat16 = false },
+            new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsFloat16 = false },
+        })
+        {
+            using var cpuU8 = cpuRenderer.CreateSurface(area.Size, opts);
+            using var gpuU8 = gpuRenderer.CreateSurface(area.Size, opts);
+            cpuU8.Write(area, rawBytes, RgbaF16, Straight);
+            gpuU8.Write(area, rawBytes, RgbaF16, Straight);
+
+            var cpuBytes = ReadBytes(cpuU8, area, RgbaSrgb, Straight);
+            var gpuBytes = ReadBytes(gpuU8, area, RgbaSrgb, Straight);
+            byte[] expectedBytes =
+            [
+                0, 255, 0, 255,
+                0, 0, 0, 0,
+                0, 0, 0, 0,
+                255, 0, 0, 255,
+            ];
+            CollectionAssert.AreEqual(expectedBytes, cpuBytes, $"CPU 8-bit {opts.BlendSpace}");
+            CollectionAssert.AreEqual(expectedBytes, gpuBytes, $"GPU 8-bit {opts.BlendSpace}");
+        }
+    }
+
+    [TestMethod]
+    public void SanitizeHalfRow_VectorAndScalar_MatchForAll65536HalfBitPatterns()
+    {
+        // Place every 16-bit pattern in both color and alpha lanes (odd count of 65537 pixels tests SIMD + scalar tail).
+        const int count = 65537;
+        var src = new ushort[count * 4];
+        for (var i = 0; i < count; i++)
+        {
+            var bits = (ushort)(i & 0xFFFF);
+            src[i * 4] = bits;
+            src[i * 4 + 1] = (ushort)~bits;
+            src[i * 4 + 2] = (ushort)(bits ^ 0x5A5A);
+            src[i * 4 + 3] = bits;
+        }
+        var srcBytes = MemoryMarshal.AsBytes(src.AsSpan());
+        var simdDst = new byte[srcBytes.Length];
+        var scalarDst = new byte[srcBytes.Length];
+
+        foreach (var isOpaque in new[] { false, true })
+        {
+            SurfaceTransfer.SanitizeHalfRow(srcBytes, simdDst, isOpaque);
+            SurfaceTransfer.SanitizeHalfRowScalar(srcBytes, scalarDst, isOpaque);
+            CollectionAssert.AreEqual(scalarDst, simdDst, $"SIMD vs scalar mismatch for isOpaque={isOpaque}");
+
+            var outU16 = MemoryMarshal.Cast<byte, ushort>(simdDst);
+            // Spot-check key bit patterns: +Inf (0x7C00) -> +65504 (0x7BFF), -Inf (0xFC00) -> -65504 (0xFBFF), NaN (0x7E00) -> 0.
+            Assert.AreEqual((ushort)0x7BFF, outU16[0x7C00 * 4], "+Inf color");
+            Assert.AreEqual((ushort)0x3C00, outU16[0x7C00 * 4 + 3], "+Inf alpha");
+            Assert.AreEqual((ushort)0xFBFF, outU16[0xFC00 * 4], "-Inf color");
+            Assert.AreEqual(isOpaque ? (ushort)0x3C00 : (ushort)0x0000, outU16[0xFC00 * 4 + 3], "-Inf alpha");
+            Assert.AreEqual((ushort)0x0000, outU16[0x7E00 * 4], "NaN color");
+            Assert.AreEqual(isOpaque ? (ushort)0x3C00 : (ushort)0x0000, outU16[0x7E00 * 4 + 3], "NaN alpha");
+            Assert.AreEqual((ushort)0x8000, outU16[0x8000 * 4], "-0 color preserved");
+            Assert.AreEqual(isOpaque ? (ushort)0x3C00 : (ushort)0x0000, outU16[0x8000 * 4 + 3], "-0 alpha");
+        }
+    }
+
+    [TestMethod]
+    public void FilterGraph_HighStraightLightWithTinyAlpha_MatchesCpuAndGpuInEncodedP3()
+    {
+        var area = new Rect32(0, 0, 8, 8);
+        var f16Linear = new SurfaceOptions { BlendSpace = BlendSpace.Linear, IsFloat16 = true };
+        var flood = new FloodFilter(Color.FromLinear(262144, 0, 0, 1.0 / 16384)) { Space = BlendSpace.Linear };
+        var p3Merge = new MergeFilter(flood) { Space = BlendSpace.EncodedDisplayP3 };
+
+        var rec = new PictureRecorder();
+        using (rec.Clip(area))
+        using (rec.Layer(new LayerOptions { Filter = p3Merge }))
+        {
+            rec.FillRect(area, Colors.White);
+        }
+        var pic = rec.Finish();
+
+        using var gpuRenderer = new VulkanRenderer(GpuTarget.Device);
+        var cpuRenderer = new BitmapRenderer();
+        using var cpuSurf = cpuRenderer.CreateSurface(area.Size, f16Linear);
+        using var gpuSurf = gpuRenderer.CreateSurface(area.Size, f16Linear);
+        Assert.AreEqual(default(RenderResult), cpuSurf.Render(pic));
+        Assert.AreEqual(default(RenderResult), gpuSurf.Render(pic));
+
+        var one = new Rect32(4, 4, 5, 5);
+        var cpuH = ReadHalves(cpuSurf, one, LinearPremul);
+        var gpuH = ReadHalves(gpuSurf, one, LinearPremul);
+        // SrgbLines caps at 65536 vs GLSL MaxLight 65504 (delta 32 / 16384 = 0.0020); half-float ULP is 2^-18 at encoded 0.00654
+        // (amplified through Decode by 2^14 * slope ~0.0028) and 2^-8 = 0.0039 at linear 4.0 -> combined bound <= 0.015.
+        Assert.AreEqual((double)cpuH[0], (double)gpuH[0], 0.015, $"CPU={cpuH[0]} vs GPU={gpuH[0]}");
+        Assert.AreEqual((double)cpuH[1], (double)gpuH[1], 0.015, $"CPU={cpuH[1]} vs GPU={gpuH[1]}");
+        Assert.AreEqual((double)cpuH[2], (double)gpuH[2], 0.015, $"CPU={cpuH[2]} vs GPU={gpuH[2]}");
+        Assert.AreEqual((double)cpuH[3], (double)gpuH[3], 1e-4, $"CPU={cpuH[3]} vs GPU={gpuH[3]}");
+    }
+
+    [TestMethod]
+    public void GradientWay_DisplayP3IntoRec2020_StillFitsNegativeBlue()
+    {
+        var p3Red = Color.FromDisplayP3(1, 0, 0);
+        var gradient = new LinearGradient(new(0, 0), new(10, 0), [new(0, p3Red), new(1, p3Red)])
+        {
+            Interpolation = ColorSpace.DisplayP3,
+            Gamut = ColorSpace.Rec2020,
+        };
+        var pieces = new GradientPieces(gradient, BlendSpace.Linear);
+        var linear = pieces.Pieces[0].GetColor(0.5f, isClipped: false);
+        var rec2020 = OutputColorReference.ApplyMatrix(OutputColorReference.SrgbToRec2020, linear.X, linear.Y, linear.Z);
+        Assert.IsGreaterThanOrEqualTo(-1e-4, rec2020.B, $"Expected Rec. 2020 blue >= 0 after gamut fit, got {rec2020.B}");
+    }
+
     private static DrawingSurface Create(VulkanRenderer? renderer, Size32 size, SurfaceOptions options)
         => renderer is null ? new BitmapRenderer().CreateSurface(size, options) : renderer.CreateSurface(size, options);
 

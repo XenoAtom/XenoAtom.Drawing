@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -184,6 +185,7 @@ public abstract class Gradient : PaintSource
 
     /// <summary>Gets the colors as the numbers of a target, if a renderer has already computed them. <see cref="GradientPiecesCache"/> does it.</summary>
     /// <param name="blendSpace">What the target mixes.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal GradientPieces? GetPieces(BlendSpace blendSpace) => Volatile.Read(ref GetPiecesField(blendSpace));
 
     /// <summary>Keeps the colors for the next frames. Several threads can draw the same gradient: the first pieces stay, and all of them have the same colors.</summary>
@@ -191,17 +193,14 @@ public abstract class Gradient : PaintSource
     internal GradientPieces KeepPieces(BlendSpace blendSpace, GradientPieces pieces)
         => Interlocked.CompareExchange(ref GetPiecesField(blendSpace), pieces, null) ?? pieces;
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private ref GradientPieces? GetPiecesField(BlendSpace blendSpace)
     {
-        switch (blendSpace)
+        if (blendSpace == BlendSpace.Linear)
         {
-            case BlendSpace.EncodedSrgb:
-                return ref _encodedPieces;
-            case BlendSpace.EncodedDisplayP3:
-                return ref _displayP3Pieces;
-            default:
-                return ref _lightPieces;
+            return ref _lightPieces;
         }
+        return ref blendSpace == BlendSpace.EncodedSrgb ? ref _encodedPieces : ref _displayP3Pieces;
     }
 
     /// <inheritdoc />

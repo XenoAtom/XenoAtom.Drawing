@@ -309,7 +309,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool TryCopyFaded(int column, int row, in ImagePixels image, Rect32 part, Point32 way, FadedImage faded, GpuPaintTarget paintTarget, float opacity, Vector4 color)
     {
         var area = GetArea(column, row);
-        if (!IsBitmap || _output is not null || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
+        if (!IsBitmap || _output is not null || _blendSpace.IsDisplayP3() || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
         {
             return false;
         }

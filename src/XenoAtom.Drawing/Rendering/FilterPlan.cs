@@ -69,8 +69,11 @@ internal enum FilterOperation
     /// <summary>Turns linear sRGB light into the encoded numbers of Display P3.</summary>
     EncodeDisplayP3,
 
-    /// <summary>Turns the encoded numbers of Display P3 into linear sRGB light, and cuts them to 0 to alpha if the first number is not 0.</summary>
+    /// <summary>Turns the encoded numbers of Display P3 into linear sRGB light.</summary>
     DecodeDisplayP3,
+
+    /// <summary>Cuts a premultiplied color to 0 to alpha, with alpha in 0 to 1.</summary>
+    CutColor,
 
     /// <summary>
     /// Puts the largest numbers of some pixels of a picture on the stack, all in the same row or column. The item has how far away the first and the last one are, how
@@ -272,6 +275,7 @@ internal sealed class FilterPlan
 
     // The results of the steps.
     private UnsafeList<Value> _values = new();
+    private bool _isDisplayP3;
     private bool _isClipped;
 
     // For each step, a pixel near all that can be seen of it in a complete frame.
@@ -1028,11 +1032,16 @@ internal sealed class FilterPlan
         }
     }
 
+    private bool CutsColors(BlendSpace space) => _isClipped && space.IsDisplayP3() == _isDisplayP3;
+
     private void AddPasses(FilterGraph graph, ReadOnlySpan<double> numbers, Value source, in Matrix3x2F64 matrix, BlendSpace blendSpace)
     {
+        _isDisplayP3 = blendSpace.IsDisplayP3();
+        var hasOtherGamut = false;
         _matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings));
         foreach (ref readonly var node in graph.Nodes)
         {
+            hasOtherGamut |= node.Space is { } space && space.IsDisplayP3() != _isDisplayP3;
             var value = AddStep(graph, node, numbers, source, matrix, blendSpace);
             if (node.HasRegion)
             {
@@ -1046,7 +1055,11 @@ internal sealed class FilterPlan
             }
             _values.Add(value);
         }
-        var last = Convert(_values[_values.Count - 1], blendSpace, isClipped: _isClipped);
+        var last = Convert(_values[_values.Count - 1], blendSpace);
+        if (_isClipped && hasOtherGamut && !last.Bounds.IsEmpty)
+        {
+            last = Add(last, new() { Kind = FilterOperation.CutColor });
+        }
         ref readonly var operation = ref _operations.UnsafeGetRefAt(last.Operation);
 
         if (_isTurned)
@@ -1132,7 +1145,7 @@ internal sealed class FilterPlan
                     new()
                     {
                         Kind = FilterOperation.Light, Node = _values.Count, Read = GetRead(value), Reach = new(-1, -1, 1, 1), Area = area, Extent = FilterExtent.Everywhere,
-                        Color = CellFrame.GetValues(light.WithAlpha(1), blendSpace, _isClipped),
+                        Color = CellFrame.GetValues(light.WithAlpha(1), blendSpace, CutsColors(blendSpace)),
                     }, FilterRead.None, blendSpace);
             default:
                 return value; // Its region cuts it
@@ -1150,7 +1163,7 @@ internal sealed class FilterPlan
     private Vector4 GetValues(ReadOnlySpan<double> color, BlendSpace blendSpace)
     {
         var values = new Vector4((float)color[0], (float)color[1], (float)color[2], (float)Math.Min(color[3], 1));
-        return values.W >= Paint.MinAlpha ? CellFrame.GetValues(Color.FromLinear(values), blendSpace, _isClipped) : default;
+        return values.W >= Paint.MinAlpha ? CellFrame.GetValues(Color.FromLinear(values), blendSpace, CutsColors(blendSpace)) : default;
     }
 
     // The alpha is the same number for linear light and for sRGB. So the picture is blurred as it is, and what is above the shadow needs no pass of its own.
@@ -1533,7 +1546,7 @@ internal sealed class FilterPlan
         return _operations.Count - 1;
     }
 
-    private Value Convert(Value value, BlendSpace blendSpace, bool isClipped = false)
+    private Value Convert(Value value, BlendSpace blendSpace)
     {
         if (value.Space == blendSpace)
         {
@@ -1541,12 +1554,7 @@ internal sealed class FilterPlan
         }
         if (value.Space.IsEncoded())
         {
-            var isDisplayP3 = value.Space.IsDisplayP3();
-            value = Add(value, new()
-            {
-                Kind = isDisplayP3 ? FilterOperation.DecodeDisplayP3 : FilterOperation.Decode,
-                Color = isDisplayP3 && isClipped ? new(1, 0, 0, 0) : default,
-            }) with { Space = BlendSpace.Linear };
+            value = Add(value, new() { Kind = value.Space.IsDisplayP3() ? FilterOperation.DecodeDisplayP3 : FilterOperation.Decode }) with { Space = BlendSpace.Linear };
         }
         if (blendSpace.IsEncoded())
         {
