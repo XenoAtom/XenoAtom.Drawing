@@ -61,12 +61,6 @@ internal static class PictureEffectsExtensions
     public static RectF64 GetPixels(this PictureEffects effects, RectF64 bounds)
         => (effects & PictureEffects.LeavesBounds) == 0 || bounds.IsEmpty ? bounds : bounds.Inflate(PixelsBesideBounds);
 
-    /// <summary>Gets the pixels that a picture or a layer with these effects can change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
-    /// <param name="effects">The effects.</param>
-    /// <param name="bounds">Its bounds.</param>
-    /// <param name="matrix">Moves them to pixels.</param>
-    public static RectF64 GetPixels(this PictureEffects effects, RectF64 bounds, in Matrix3x2F64 matrix) => effects.GetPixels(PictureContent.GetBoundsInPixels(bounds, matrix));
-
     /// <summary>
     /// A blend mode or a backdrop interrupts the samples of an entire seamless layer. A shared edge far from the mode can change
     /// when the mode comes into view. Draw the whole layer in a part of a frame, and include it all when its content changes.

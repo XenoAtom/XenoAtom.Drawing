@@ -589,7 +589,7 @@ public sealed class ReuseTests
         using var device = new TrackedDevice();
         using var window = new GpuTarget(Width, Height, hasDepth: true, device: device.Device);
         using var canvas = new GpuTarget(32, 32, device: device.Device);
-        using var renderer = new VulkanRenderer(device.Device) { WaitsForAreas = true };
+        using var renderer = new VulkanRenderer(device.Device) { WaitsForAreas = true, HasExactPipelines = true }; // No other thread creates something later
         var page = new PictureRecorder();
         page.Fill(s_paths[1], Colors.Teal);
         page.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Canvas", 16), Colors.Black, Matrix3x2F64.CreateTranslation(5, 25));
@@ -619,7 +619,7 @@ public sealed class ReuseTests
         {
             if (i == 500)
             {
-                device.TakeAlive(); // The first draws start the creation of pipelines on another thread.
+                device.TakeAlive(); // What the first draws have created
             }
             Draw(canvas, part, options);
         }

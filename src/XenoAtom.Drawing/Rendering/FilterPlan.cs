@@ -248,6 +248,7 @@ internal sealed class FilterPlan
     /// <param name="graph">The steps.</param>
     /// <param name="numbers">Their numbers. All are finite.</param>
     /// <param name="bounds">What the content can cover, in the space of the layer.</param>
+    /// <param name="clipReach">How far outside of it the pixels of the content can be.</param>
     /// <param name="effects">What is in the content. A backdrop needs one more pixel on each side of it, to see that nothing is there.</param>
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
     /// <param name="seen">The pixels of the target that a backdrop in the content can see, also if a region then cuts them from the result. The visible ones are in them.</param>
@@ -258,19 +259,18 @@ internal sealed class FilterPlan
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <returns>Whether something can be seen.</returns>
     public bool TryBuild(
-        FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, bool isEncoded, bool isClipped)
+        FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, ClipReach clipReach, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, bool isEncoded, bool isClipped)
     {
         (_isClipped, _isBackdrop, _lastBelow, _isTurned, ContentMatrix) = (isClipped, false, -1, false, matrix);
         if (canTurn && graph.HasRegions && TrySplit(matrix, out var upright, out _turn, out _turnBack))
         {
             (_isTurned, ContentMatrix) = (true, upright);
         }
-        var content = PictureContent.GetBoundsInPixels(bounds, ContentMatrix);
         var needsAll = NeedsAll(graph, effects);
-        Halvings = GetHalvings(graph, numbers, ContentMatrix, content, needsAll, isArea: false, limits, out var margin);
+        Halvings = GetHalvings(graph, numbers, ContentMatrix, clipReach.GetPixels(bounds, ContentMatrix), needsAll, isArea: false, limits, out var margin);
         var view = GetView(limits.View, Halvings);
         ContentView = new(GetLength(view.Width + 2 * margin.Width), GetLength(view.Height + 2 * margin.Height));
-        content = effects.GetPixels(Scale(content, Halvings));
+        var content = effects.GetPixels(clipReach.GetPixels(bounds, ContentMatrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings))));
         (_turn, _turnBack) = (Scale(_turn, Halvings), Scale(_turnBack, Halvings));
         Clear();
         var (pixels, hasMargin) = (RoundOut(content), (effects & PictureEffects.HasBackdrop) != 0);
@@ -436,18 +436,19 @@ internal sealed class FilterPlan
     /// <param name="numbers">Their numbers.</param>
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
     /// <param name="bounds">The bounds of the content in the space of the layer, without a clip. For a large one, a renderer can halve the whole filter.</param>
+    /// <param name="clipReach">How far outside of them the pixels of the content can be.</param>
     /// <param name="effects">What is in the content.</param>
-    public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds, PictureEffects effects)
+    public static Size32 GetReach(FilterGraph graph, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, RectF64 bounds, ClipReach clipReach, PictureEffects effects)
     {
         var needsAll = NeedsAll(graph, effects);
-        var reach = GetReach(graph, numbers, matrix, PictureContent.GetBoundsInPixels(bounds, matrix), needsAll, isArea: false, Matrix3x2F64.Identity, 0);
+        var reach = GetReach(graph, numbers, matrix, clipReach.GetPixels(bounds, matrix), needsAll, isArea: false, Matrix3x2F64.Identity, 0);
         if (!graph.HasRegions || !TrySplit(matrix, out var upright, out var turn, out _))
         {
             return reach;
         }
 
         // A layer that shows what is below it has the reach without the turn.
-        var turned = GetReach(graph, numbers, upright, upright.TransformBounds(bounds), needsAll, isArea: false, turn, PixelsOfTurn);
+        var turned = GetReach(graph, numbers, upright, clipReach.GetPixels(bounds, upright), needsAll, isArea: false, turn, PixelsOfTurn);
         return new(Math.Max(reach.Width, turned.Width), Math.Max(reach.Height, turned.Height));
     }
 

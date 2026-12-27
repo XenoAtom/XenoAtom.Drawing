@@ -141,7 +141,7 @@ internal sealed partial class CellFrame
 
     // How far the content of a layer reads what is below it, for the pixels of the finished layer. A backdrop in the content can read the whole layer.
     private static Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
-        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, content.Effects, transform);
+        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, transform);
 
     // Draws the content of a layer, and its steps. There is no picture if nothing can be seen. Returns false if there is no room for one.
     private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, in CellBlur below, out CellBlur picture)
@@ -192,13 +192,13 @@ internal sealed partial class CellFrame
             _plan ??= new();
             var graph = content.GetFilterGraph(layer.Steps, out var numbers);
             var canTurn = content.Commands is not [{ Kind: PictureCommandKind.BackdropOfLayer }, ..];
-            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, _options.IsEncoded, _options.IsClipped);
             _shared.AddListSize(_plan.ListSize);
             (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
             return isVisible;
         }
         _steps.Clear();
-        isVisible = BlurPlan.TryAddSteps(PictureContent.GetBoundsInPixels(layer.InnerBounds, matrix), content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
+        isVisible = BlurPlan.TryAddSteps(layer.ClipReach.GetPixels(layer.InnerBounds, matrix), content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
         (first, hasBlur) = (isVisible ? _steps[_steps.Count - 1] : default, _steps.Count > 1);
         return isVisible;
     }
@@ -211,15 +211,16 @@ internal sealed partial class CellFrame
         var way = new Size32(-(all.Left & -TileSize), -(all.Top & -TileSize));
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
+        var toPixels = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
         return _options with
         {
-            Matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height),
+            Matrix = toPixels,
             Visible = new(0, 0, all.Right + way.Width, all.Bottom + way.Height),
             Cut = all.Offset(way),
             Way = way,
             DitheredBits = 0, // Only the last target gets a pattern
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
-            SeamlessBounds = layer.IsSeamless ? layer.InnerBounds : null,
+            SeamlessBounds = layer.IsSeamless ? content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, toPixels)) : null,
             Blurs = _options.Blurs with { View = view },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,

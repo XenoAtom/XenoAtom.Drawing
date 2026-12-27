@@ -340,11 +340,11 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var (filter, depth) = (after.Style.Filter, pair.Depth + 1);
         if (filter.Deviation > 0 || filter.HasGraph)
         {
-            if (before.Bounds != after.Bounds)
+            if (before.Bounds != after.Bounds || before.ClipReach != after.ClipReach)
             {
                 return false; // The size of a layer decides how it is blurred
             }
-            visible = RectF64.Intersect(visible, pair.After.GetOuterPixels(after, transform).Inflate(1));
+            visible = RectF64.Intersect(visible, pair.After.GetBoundsInPixels(after, transform).Inflate(1));
         }
 
         var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform)));

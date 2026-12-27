@@ -26,6 +26,9 @@ internal struct CellLayer
     /// <summary>With such steps, the bounds of what is in it before them.</summary>
     public RectF64 InnerBounds;
 
+    /// <summary>How far outside of them its pixels can be.</summary>
+    public ClipReach ClipReach;
+
     /// <summary>Whether it shows what is below it, with a <see cref="LayerOptions.BackdropFilter"/>.</summary>
     public bool HasBackdrop;
 
@@ -74,7 +77,7 @@ internal sealed partial class CellFrame
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        var (style, filter, bounds) = (layer.Style, layer.Style.Filter, content.GetOuterPixels(layer, transform));
+        var (style, filter, bounds) = (layer.Style, layer.Style.Filter, content.GetBoundsInPixels(layer, transform));
         if (content.IsOnlyMoved(command))
         {
             if (!RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
@@ -89,7 +92,7 @@ internal sealed partial class CellFrame
         {
             Index = command.Shape,
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
-            Steps = filter, InnerBounds = layer.Bounds, HasBackdrop = hasBackdrop,
+            Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach, HasBackdrop = hasBackdrop,
         };
         AddLayer(content.GetContent(layer), bounds, options, transform, clip);
     }

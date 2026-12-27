@@ -337,7 +337,7 @@ public sealed class FilterPlanTests
             }
             turnedCount += isTurned ? 1 : 0;
             Assert.IsTrue(part.ContentMatrix.TryInvert(out var toLayer));
-            var reach = FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, matrix, content, PictureEffects.None);
+            var reach = FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, matrix, content, default, PictureEffects.None);
             var pixels = part.FirstStep.Pixels;
             RectF64 read = new(Math.ScaleB(pixels.Left, part.Halvings), Math.ScaleB(pixels.Top, part.Halvings), Math.ScaleB(pixels.Right, part.Halvings), Math.ScaleB(pixels.Bottom, part.Halvings));
             read = isTurned ? (toLayer * matrix).TransformBounds(read) : read;
@@ -677,10 +677,37 @@ public sealed class FilterPlanTests
         return text.ToString();
     }
 
+    /// <summary>What a clip in the content shows beside the bounds depends on the pixels in which the content is drawn, and these are not always the ones of the target.</summary>
+    [TestMethod]
+    public void TheRoomForClips_IsTheOneOfThePixelsOfTheContent()
+    {
+        var plan = new FilterPlan();
+        var (matrix, everything) = (Matrix3x2F64.CreateRotation(0.5), new Rect32(-8192, -8192, 8192, 8192));
+        LayerFilter colors = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)), crop = new CropFilter(new(-1e4, -1e4, 1e4, 1e4));
+        foreach (var length in (ReadOnlySpan<double>)[19.5, 7999.5])
+        {
+            var bounds = new RectF64(0.5, 0.5, length, length);
+            var limits = new FilterLimits(everything.Size, FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength);
+            Assert.IsTrue(TryBuild(plan, colors, bounds, everything, matrix, limits));
+            Assert.AreEqual(length > 20, plan.Halvings > 0);
+            var toPixels = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -plan.Halvings));
+            Assert.AreEqual(toPixels.TransformBounds(bounds).RoundOut(), plan.Passes[0].Step.Pixels);
+            Assert.IsTrue(TryBuild(plan, colors, bounds, everything, matrix, limits, clipReach: ClipReach.OfClip));
+            Assert.AreEqual(ClipReach.OfClip.GetPixels(bounds, toPixels).RoundOut(), plan.Passes[0].Step.Pixels);
+
+            // A region is upright in the space of the layer, so its content is too. Then a clip shows nothing beside the bounds.
+            Assert.IsTrue(TryBuild(plan, crop, bounds, everything, matrix, limits));
+            var pixels = plan.Passes[0].Step.Pixels;
+            Assert.IsTrue(TryBuild(plan, crop, bounds, everything, matrix, limits, clipReach: ClipReach.OfClip));
+            Assert.IsTrue(plan.Passes[plan.Result].IsTurned);
+            Assert.AreEqual(pixels, plan.Passes[0].Step.Pixels);
+        }
+    }
+
     private static string GetKinds(FilterPlan plan) => string.Join(", ", plan.Passes.ToArray().Select(static pass => pass.Step.Kind));
 
-    private static bool TryBuild(FilterPlan plan, LayerFilter filter, RectF64 bounds, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, PictureEffects effects = PictureEffects.None, bool isEncoded = false, bool canTurn = true, Rect32? seen = null)
-        => plan.TryBuild(filter.Graph, filter.Graph.Numbers, bounds, effects, visible, seen ?? visible, matrix, canTurn, limits, isEncoded, isClipped: true);
+    private static bool TryBuild(FilterPlan plan, LayerFilter filter, RectF64 bounds, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, PictureEffects effects = PictureEffects.None, bool isEncoded = false, bool canTurn = true, Rect32? seen = null, ClipReach clipReach = default)
+        => plan.TryBuild(filter.Graph, filter.Graph.Numbers, bounds, clipReach, effects, visible, seen ?? visible, matrix, canTurn, limits, isEncoded, isClipped: true);
 
     private static bool TryBuildBackdrop(FilterPlan plan, LayerFilter filter, Rect32 area, Rect32 drawn, Rect32 visible, in Matrix3x2F64 matrix, in FilterLimits limits, (int, int) halvings = default, bool isEncoded = false)
         => plan.TryBuildBackdrop(filter.Graph, filter.Graph.Numbers, area, drawn, visible, halvings, matrix, limits, isEncoded, isClipped: true);

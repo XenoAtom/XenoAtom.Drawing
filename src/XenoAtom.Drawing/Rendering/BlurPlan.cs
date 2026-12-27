@@ -69,7 +69,7 @@ internal static class BlurPlan
     public const int Border = 1;
 
     /// <summary>Adds the steps of a blur, from the last one to the content.</summary>
-    /// <param name="content">What the content can cover, in pixels of the target.</param>
+    /// <param name="content">What the content can cover, in pixels of the target, with the room for its clips.</param>
     /// <param name="effects">What is in the content. A backdrop needs one more pixel on each side of it, to see that nothing is there.</param>
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>

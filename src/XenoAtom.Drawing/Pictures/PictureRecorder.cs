@@ -54,6 +54,9 @@ public sealed partial class PictureRecorder : ITextTarget
 
     // Around the glyphs, with room for what a renderer changes.
     private RectF64 _glyphBounds;
+
+    // The one of the pictures and layers in it. Its own clips come later.
+    private ClipReach _clipReach;
     private int _depth;
 
     // What this layer does with the pixels below it.
@@ -110,6 +113,9 @@ public sealed partial class PictureRecorder : ITextTarget
 
     // The bounds with room for what a renderer changes.
     private RectF64 OuterBounds => RectF64.Union(_bounds, _glyphBounds);
+
+    // How far outside of these bounds pixels can change. The recorder only looks once whether there are clips, and not at the clip of each shape.
+    private ClipReach GetClipReach(int firstClip) => _clips.Count > firstClip ? ClipReach.Union(_clipReach, ClipReach.OfClip) : _clipReach;
 
     /// <summary>Fills a rectangle.</summary>
     /// <param name="rect">The rectangle.</param>
@@ -527,14 +533,13 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(picture);
         _effects |= picture.Depth < Picture.MaxDepth ? picture.Effects & PictureEffects.LacksPicture : PictureEffects.LacksPicture;
-
-        // The outer bounds have the room of turned pixels as if a unit were a pixel. Drawn smaller, they have less of it.
         if (picture.Depth is > 0 and < Picture.MaxDepth
-            && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), PictureContent.GetBoundsInPixels(picture.OuterBounds, transform)) || CanReachOut(picture.Effects, transform)))
+            && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
         {
             Add(PictureCommandKind.Picture, AddObject(picture), 0, default, transform);
             _depth = Math.Max(_depth, picture.Depth + 1);
             _effects |= picture.Effects;
+            _clipReach = ClipReach.Union(_clipReach, picture.ClipReach.Transform(transform));
             _hasImages |= picture.HasImages;
             _hasLiveImages |= picture.HasLiveImages;
         }
@@ -546,7 +551,7 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         EndLayers(0);
         var isEmpty = IsEmpty;
-        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1));
+        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, GetClipReach(0), isEmpty ? 0 : Math.Max(_depth, 1));
         Clear();
         return picture;
     }
@@ -600,6 +605,7 @@ public sealed partial class PictureRecorder : ITextTarget
         CopiedRuns.RemoveFrom(0);
         _bounds = default;
         _glyphBounds = default;
+        _clipReach = default;
         _depth = 0;
         _effects = PictureEffects.None;
         _hasImages = false;

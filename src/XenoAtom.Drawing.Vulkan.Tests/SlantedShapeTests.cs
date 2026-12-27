@@ -22,24 +22,35 @@ public sealed class SlantedShapeTests
         var error = kind == PainterKind.Cpu ? 0 : 0.004f; // A page moves the shapes, which rounds the numbers of the shader in another way
         var random = new RandomNumbers(9);
         PictureRecorder before = new(), after = new();
-        for (var i = 0; i < 700; i++)
+        for (var i = 0; i < 900; i++)
         {
             var (kindOfShape, isPicture, slant) = (i % 7, i % 4 == 3, i % 3);
             var options = (i % 8) switch
             {
                 0 or 4 => default,
                 1 or 5 => new LayerOptions { Opacity = 0.75f },
+                2 => new LayerOptions { Filter = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(2.5, 1)) { Region = new(-9, -6, 12, 5) }) },
                 6 => new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) { Input = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.5)) { Space = BlendSpace.EncodedSrgb } } },
                 _ => new LayerOptions { BlendMode = BlendMode.Multiply },
             };
-            var matrix = slant switch { 0 => Matrix3x2F64.Identity, 1 => new(1, 0, Math.Tan(random.Next(0, 1.1)), 1, 0, 0), _ => new(1, 0, random.Next(5, 35), 1, 0, 0) }
-                * Matrix3x2F64.CreateRotation(random.Next(0, Math.Tau)) * Matrix3x2F64.CreateTranslation(random.Next(48, 49), random.Next(40, 41));
+            var matrix = slant switch { 0 => Matrix3x2F64.Identity, 1 => new(1, 0, Math.Tan(random.Next(0, 1.1)), 1, 0, 0), _ => new(1, 0, random.Next(5, 35), 1, 0, 0) };
+            var outer = Matrix3x2F64.CreateRotation(random.Next(0, Math.Tau)) * Matrix3x2F64.CreateTranslation(random.Next(48, 49), random.Next(40, 41));
             var own = random.NextInt(3) switch { 0 => new(1, 0, random.Next(0, 3), 1, 0, 0), 1 => new(1, 0, random.Next(4, 24), 1, 0, 0), _ => Matrix3x2F64.Identity };
             var rect = new RectF64(random.Next(-13, -8), random.Next(-9, -4), random.Next(0, 8), random.Next(0, 6));
             var left = own.Transform(new PointF64(rect.Left + rect.Width * random.Next(0, 0.9), rect.Top)).X;
             var clip = new RectF64(left, rect.Top + rect.Height * random.Next(0, 0.9), left + 90, 20);
             var blur = random.Next(0.05, 2);
             var hasClip = random.NextInt(4) != 0;
+            var hasClipAroundGroup = hasClip && random.NextInt(3) == 0;
+            if (random.NextInt(2) == 0)
+            {
+                // The recorder of the inner space knows nothing of the outer one, such as the size of its pixels.
+                outer = Matrix3x2F64.CreateScale(random.Next(0.4, 2)) * outer;
+            }
+            else
+            {
+                (matrix, outer) = (matrix * outer, Matrix3x2F64.Identity);
+            }
             Record(before, isWider: false);
             Record(after, isWider: true);
             var area = GetChanges(before, after);
@@ -67,16 +78,33 @@ public sealed class SlantedShapeTests
                 if (isPicture)
                 {
                     var inner = new PictureRecorder();
-                    AddShape(inner);
-                    recorder.Draw(inner.Finish(), matrix);
+                    AddShape(inner, hasClip && !hasClipAroundGroup);
+                    if (hasClipAroundGroup)
+                    {
+                        AddOther(inner, isWider);
+                        var group = inner.Finish();
+                        using var scope = inner.Clip(clip);
+                        inner.Draw(group);
+                    }
+                    inner.Draw(inner.Finish(), matrix);
+                    recorder.Draw(inner.Finish(), outer);
                     if (isWider)
                     {
                         recorder.FillRect(new(1, 1, 3, 3), Colors.Blue);
                     }
                     return;
                 }
+                using var space = recorder.Layer(default, outer);
                 using var layer = recorder.Layer(options, matrix);
-                AddShape(recorder);
+                using var clipOfGroup = hasClipAroundGroup ? recorder.Clip(clip) : default;
+                using var groupInClip = hasClipAroundGroup ? recorder.Layer(0.8) : default;
+                AddShape(recorder, hasClip && !hasClipAroundGroup);
+                AddOther(recorder, isWider);
+            }
+
+            // One keeps the layer from giving its opacity to the shape, and one makes it larger.
+            void AddOther(PictureRecorder recorder, bool isWider)
+            {
                 recorder.FillRect(RectF64.FromSize(rect.Left, rect.Top, 0.01, 0.01), Colors.Lime);
                 if (isWider)
                 {
@@ -84,9 +112,9 @@ public sealed class SlantedShapeTests
                 }
             }
 
-            void AddShape(PictureRecorder recorder)
+            void AddShape(PictureRecorder recorder, bool isClipped)
             {
-                using var scope = hasClip ? recorder.Clip(clip) : default;
+                using var scope = isClipped ? recorder.Clip(clip) : default;
                 switch (kindOfShape)
                 {
                     case 0:
@@ -401,19 +429,97 @@ public sealed class SlantedShapeTests
         const int width = 1536, height = 48;
         using var painter = new TestPainter(kind, width, height);
         var recorder = new PictureRecorder();
+        var (y, x) = Math.SinCos(16 * Math.PI / 180);
         using (recorder.Layer(0.75f))
         {
-            recorder.FillRoundedRect(new(new(-16380, -16380, 16380, 16380), 3), Colors.White, Matrix3x2F64.CreateRotation(-16 * Math.PI / 180) * Matrix3x2F64.CreateTranslation(32769, 24.25));
+            recorder.FillRoundedRect(new(new(-16380, -16380, 16380, 16380), 3), Colors.White, new Matrix3x2F64(x, -y, x, y, 32769, 24.25));
             recorder.FillRect(new(0, 0, 2, 2), Colors.Red);
         }
         var area = new Rect32(1250, 0, 1400, height);
         Vector4[] whole = painter.Draw(recorder), part = painter.Draw(recorder, new() { Background = default(Color), Area = area });
-        for (var y = area.Top; y < area.Bottom; y++)
+        var count = 0;
+        for (var i = 0; i < whole.Length; i++)
         {
-            for (var x = area.Left; x < area.Right; x++)
+            if (area.Contains(new Point32(i % width, i / width)))
             {
-                Assert.AreEqual(whole[y * width + x].W, part[y * width + x].W, 0.004f, $"Pixel {x}, {y}");
+                Assert.AreEqual(whole[i].W, part[i].W, 0.004f, $"Pixel {i % width}, {i / width}");
+                count += whole[i].W > 0 ? 1 : 0;
             }
+        }
+        Assert.IsGreaterThan(3000, count);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AShapeBesideTheBoundsOfItsPicture_IsDrawnAtEachScale(PainterKind kind)
+    {
+        // The picture is finished before anybody knows how large it is drawn. The left side of the shadow goes through the upper half of the pixel, and the clip
+        // begins in its lower half. What they have in common begins 57 pixels to the right.
+        const int width = 192, x = 59, y = 30, pixel = y * width + x;
+        using var painter = new TestPainter(kind, width, 64);
+        foreach (var scale in (ReadOnlySpan<double>)[0.1, 0.5, 0.6, 1, 3])
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Clip(new RectF64(-1000, 0, 1000, 10)))
+            {
+                recorder.DrawShadow(new RectF64(0, -40, 300, 4), new Shadow { Color = Colors.White, Blur = 0.02 });
+            }
+            recorder.Draw(recorder.Finish(), new(1, 0, 100, 1, 0, 0));
+            var picture = recorder.Finish();
+            var matrix = new Matrix3x2F64(scale, 0, 0, scale, 116.5, 30.87);
+            Assert.AreEqual(picture.Bounds, picture.OuterBounds);
+            Assert.AreEqual(116.5, matrix.TransformBounds(picture.Bounds).Left, 0.5);
+            recorder.Draw(picture, matrix);
+
+            var alpha = painter.Draw(recorder)[pixel].W;
+            Assert.IsGreaterThan(0.01f, alpha, $"Scale {scale}");
+            Assert.AreEqual(alpha, painter.Draw(recorder, new() { Background = default(Color), Area = new Rect32(x, y, x + 1, y + 1) })[pixel].W, 1e-6f, $"Scale {scale}, in an area");
+            Assert.AreEqual(Draw(isWider: true), Draw(isWider: false), 1e-6f, $"Scale {scale}, in a layer");
+            Assert.IsTrue(RedrawRenderingTests.Contains(GetChanges(new(), recorder), x, y), $"Scale {scale}, in the changes");
+
+            float Draw(bool isWider) => painter.Draw(r =>
+            {
+                using var layer = r.Layer(0.75);
+                r.Draw(picture, matrix);
+                r.FillRect(new(150, 45, 151, 46), Colors.Teal);
+                if (isWider)
+                {
+                    r.FillRect(new(1, 45, 2, 46), Colors.Red);
+                }
+            })[pixel].W;
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void UnitsOfAnySize_GiveTheSamePicture(PainterKind kind)
+    {
+        // A picture in small units, drawn large again. Its bounds must not have the room of a pixel in these units, or each of its layers would be as large as the target.
+        const int size = 1024;
+        using var painter = new TestPainter(kind, size, 32);
+        foreach (var unit in (ReadOnlySpan<double>)[1, 1d / 2048, 3.5e-309])
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Clip(new RectF64(8, 8, 24, 20)))
+            {
+                recorder.FillEllipse(new(8, 8, 24, 24), Colors.White);
+            }
+            recorder.Draw(recorder.Finish(), new(unit, unit, -unit, unit, 0, 0));
+            var (picture, back) = (recorder.Finish(), new Matrix3x2F64(0.5 / unit, -0.5 / unit, 0.5 / unit, 0.5 / unit, 0, 0));
+            var bounds = picture.GetBoundsInPixels(back);
+            Assert.IsTrue(new RectF64(-16, -16, 48, 48).Contains(bounds) && bounds.Contains(new RectF64(8, 8, 24, 20)), $"Unit {unit}: {bounds}");
+            for (var i = 0; i < 70; i++)
+            {
+                using var layer = recorder.Layer(0.75);
+                recorder.Draw(picture, back);
+                recorder.FillRect(new(12 + i, 28, 13 + i, 29), Colors.Teal);
+            }
+            var pixels = painter.Draw(recorder);
+            Assert.AreEqual(RenderLimitKinds.None, painter.Result.OmittedBy, $"Unit {unit}");
+            Assert.AreEqual(1, pixels[12 * size + 16].W, 0.001f, $"Unit {unit}");
+            Assert.AreEqual(0, pixels[21 * size + 16].W, 0.001f, $"Unit {unit}, below the clip");
         }
     }
 

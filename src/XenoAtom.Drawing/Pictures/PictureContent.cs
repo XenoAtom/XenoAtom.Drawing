@@ -408,11 +408,6 @@ internal readonly ref struct PictureContent
         return filter.HasGraph ? GetRect(filter.FirstNumberOfGraph + 1) : filter.GetBounds(layer.Bounds);
     }
 
-    /// <summary>Gets the pixels that a finished layer can change, unless its mode reaches out.</summary>
-    /// <param name="layer">The layer.</param>
-    /// <param name="matrix">Moves the layer to pixels.</param>
-    public RectF64 GetOuterPixels(in PictureLayer layer, in Matrix3x2F64 matrix) => GetOuterEffects(layer).GetPixels(GetOuterBounds(layer), matrix);
-
     /// <summary>Gets what is in this picture because of a layer.</summary>
     public PictureEffects GetOuterEffects(in PictureLayer layer)
     {
@@ -426,15 +421,16 @@ internal readonly ref struct PictureContent
     /// </summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, layer.Style.Effects, matrix);
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, layer.ClipReach, layer.Style.Effects, matrix);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
     /// <param name="filter">The filter.</param>
     /// <param name="bounds">The bounds of what it changes.</param>
+    /// <param name="clipReach">How far outside of them its pixels can be.</param>
     /// <param name="effects">What is in that.</param>
     /// <param name="matrix">Moves both to pixels.</param>
-    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, PictureEffects effects, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds, effects) : filter.GetReach(matrix);
+    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, ClipReach clipReach, PictureEffects effects, in Matrix3x2F64 matrix)
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds, clipReach, effects) : filter.GetReach(matrix);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a backdrop. There are none for one that only changes single colors.</summary>
     /// <param name="command">The command of the backdrop.</param>
@@ -503,10 +499,9 @@ internal readonly ref struct PictureContent
                 bounds = GetGlyphBounds(command);
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
-                var (picture, toPixels) = ((Picture)Objects[command.Shape], GetTransform(command.Transform) * matrix);
-                return picture.Effects.GetPixels(picture.OuterBounds, toPixels).Inflate(RoomOfGlyphs);
+                return ((Picture)Objects[command.Shape]).GetBoundsInPixels(GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
-                return GetOuterPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
+                return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);
@@ -523,31 +518,11 @@ internal readonly ref struct PictureContent
         return (GetTransform(command.Transform) * matrix).TransformBounds(bounds).Inflate(RoomOfGlyphs);
     }
 
-    /// <summary>Gets a rectangle around all pixels that what is in a picture or in a layer can change, apart from the room of glyphs.</summary>
-    /// <param name="bounds">The bounds of the picture or of the layer, in which the clips in it have cut its shapes.</param>
-    /// <param name="matrix">Moves them to pixels.</param>
-    public static RectF64 GetBoundsInPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.TransformBounds(AddRoomOfPixels(bounds, matrix));
-
-    /// <summary>Adds the room for pixels that touch what is in a picture or in a layer to its bounds.</summary>
-    /// <remarks>
-    /// A pixel that touches an edge of a shape and one of its clip shows a part of both. If the matrix turns the edges, such a pixel can be outside of what the
-    /// shape and the clip have in common: the smaller the angle between the edges, the farther.
-    /// </remarks>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.IsAxisAligned ? bounds : AddRoomOfTurnedPixels(bounds, matrix);
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static RectF64 AddRoomOfTurnedPixels(RectF64 bounds, in Matrix3x2F64 matrix)
-    {
-        if (bounds.IsEmpty || !matrix.TryInvert(out var inverse))
-        {
-            return bounds;
-        }
-
-        // From an edge to the middle of a pixel that touches it: half of its diagonal, or three standard deviations of the blur that a shadow adds for it.
-        const double room = 0.8661;
-        return bounds.Inflate(new InsetsF64(room * double.Hypot(inverse.M11, inverse.M21), room * double.Hypot(inverse.M12, inverse.M22)));
-    }
+    /// <summary>Gets a rectangle around all pixels that a finished layer can change, with its filter, unless its mode reaches out.</summary>
+    /// <param name="layer">The layer.</param>
+    /// <param name="matrix">Moves the layer to pixels.</param>
+    public RectF64 GetBoundsInPixels(in PictureLayer layer, in Matrix3x2F64 matrix)
+        => GetOuterEffects(layer).GetPixels(layer.ClipReach.GetPixels(GetOuterBounds(layer), matrix));
 
     /// <summary>Gets the pixels of a command that its clip shows, at most.</summary>
     /// <param name="command">The command.</param>
@@ -560,7 +535,7 @@ internal readonly ref struct PictureContent
         {
             return visible;
         }
-        var pixels = GetBoundsInPixels(clip, matrix);
+        var pixels = ClipReach.OfClip.GetPixels(clip, matrix); // The clips around it have cut its bounds too
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
     }
 

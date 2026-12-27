@@ -124,10 +124,10 @@ public sealed partial class PictureRecorder
         _openLayers.Add(new()
         {
             Layer = _layer, Opacity = opacity, Style = style, Transform = transform, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip,
-            Bounds = _bounds, GlyphBounds = _glyphBounds, Everything = area, Data = data,
+            Bounds = _bounds, GlyphBounds = _glyphBounds, ClipReach = _clipReach, Everything = area, Data = data,
         });
         _commands.Add(default);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (++_lastLayer, _clips.Count, 0, default, default, effects);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, default, effects);
         if (filterBelow.HasGraph)
         {
             AddBackdropOfLayer(areaBelow, filterBelow);
@@ -244,9 +244,9 @@ public sealed partial class PictureRecorder
     private void EndLayer()
     {
         var open = _openLayers.RemoveLast();
-        var (firstClip, content, style) = (_firstClip, OuterBounds, open.Style with { Effects = _effects });
+        var (firstClip, content, clipReach, style) = (_firstClip, OuterBounds, GetClipReach(_firstClip), open.Style with { Effects = _effects });
         var (bounds, outerBounds) = (GetFilteredBounds(open, _bounds), GetFilteredBounds(open, content));
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.Style.Effects);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.ClipReach, open.Style.Effects);
 
         // A command that is alone gets the opacity itself, and keeps the clips that it has in the layer.
         var commands = _commands.AsSpan()[(open.Command + 1)..];
@@ -254,11 +254,12 @@ public sealed partial class PictureRecorder
         var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
-            && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), PictureContent.GetBoundsInPixels(outerBounds, open.Transform)); // As in Draw
+            && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds));
         if (hasContent)
         {
             var hasBackdrop = commands[0].Kind == PictureCommandKind.BackdropOfLayer;
             _effects |= style.OuterEffects | (hasBackdrop ? GetEffectsOfBackdrop(commands[0], style.Filter) : PictureEffects.None);
+            _clipReach = ClipReach.Union(_clipReach, clipReach.Transform(open.Transform));
             if (style.Filter.HasGraph)
             {
                 GetNumbersOfGraph(style.Filter, out var graph);
@@ -305,7 +306,7 @@ public sealed partial class PictureRecorder
         _commands.UnsafeSetCount(open.Command);
         if (hasContent || CanReachOut(style.BlendMode.GetEffects(), open.Transform))
         {
-            _commands.Add(new(_layers.Add(hasContent ? content : default, commands, clips, style), hasContent ? open.Opacity : 1, hasContent ? AddTransform(open.Transform) : 0, _clip));
+            _commands.Add(new(_layers.Add(hasContent ? content : default, commands, clips, hasContent ? clipReach : default, style), hasContent ? open.Opacity : 1, hasContent ? AddTransform(open.Transform) : 0, _clip));
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
         }
@@ -403,7 +404,7 @@ public sealed partial class PictureRecorder
         PictureLayers.Append(ref _objects, other._objects.AsSpan());
         PictureLayers.Append(ref _openLayers, other._openLayers.AsSpan());
         _layers.Append(other._layers);
-        (_bounds, _glyphBounds, _effects, _depth) = (other._bounds, other._glyphBounds, other._effects, other._depth);
+        (_bounds, _glyphBounds, _clipReach, _effects, _depth) = (other._bounds, other._glyphBounds, other._clipReach, other._effects, other._depth);
         (_hasImages, _hasLiveImages) = (other._hasImages, other._hasLiveImages);
         (_layer, _firstClip, _clip, _source) = (other._layer, other._firstClip, other._clip, other._source);
     }
@@ -447,6 +448,7 @@ public sealed partial class PictureRecorder
         /// <summary>The bounds of what was recorded around it.</summary>
         public RectF64 Bounds;
         public RectF64 GlyphBounds;
+        public ClipReach ClipReach;
 
         /// <summary>If its filter gives a color to pixels that have none, all that can be seen of them, in its space.</summary>
         public RectF64 Everything;

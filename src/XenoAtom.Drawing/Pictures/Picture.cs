@@ -37,7 +37,7 @@ public sealed class Picture
     private readonly object[] _objects;
     private readonly PictureLayers? _layers;
 
-    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, int depth)
+    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, ClipReach clipReach, int depth)
     {
         _commands = content.Commands.ToArray();
         _numbers = content.Numbers.ToArray();
@@ -59,6 +59,7 @@ public sealed class Picture
         HasLiveImages = content.HasLiveImages;
         Bounds = bounds;
         OuterBounds = outerBounds;
+        ClipReach = clipReach;
         Depth = depth;
     }
 
@@ -136,9 +137,16 @@ public sealed class Picture
 
     /// <summary>
     /// Gets the bounds with room around the glyphs for what a renderer changes: their places, their heights, and the colors of a pixel, which
-    /// lie side by side. Outside of it, no pixel changes.
+    /// lie side by side.
     /// </summary>
     internal RectF64 OuterBounds { get; }
+
+    /// <summary>Gets how far outside of <see cref="OuterBounds"/> pixels can change.</summary>
+    internal ClipReach ClipReach { get; }
+
+    /// <summary>Gets a rectangle around all pixels that change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    internal RectF64 GetBoundsInPixels(in Matrix3x2F64 matrix) => Effects.GetPixels(ClipReach.GetPixels(OuterBounds, matrix));
 
     /// <summary>Gets whether nothing is drawn.</summary>
     public bool IsEmpty => _commands.Length == 0;

@@ -36,7 +36,7 @@ internal sealed partial class FrameBuilder
     private void AddFilteredLayer(in PictureContent content, in PictureLayer layer, float opacity, in Matrix3x2F64 transform, int clip)
     {
         var (mode, area) = (layer.Style.BlendMode, _clips[clip].Pixels);
-        var bounds = RectF64.Intersect(content.GetOuterPixels(layer, transform), _clips[clip].Rect);
+        var bounds = RectF64.Intersect(content.GetBoundsInPixels(layer, transform), _clips[clip].Rect);
         var pixels = bounds.IsEmpty ? default : bounds.RoundOut();
         var visible = GetVisible(pixels);
         var isEmpty = true;
@@ -67,7 +67,7 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
-        var (inner, effects, ellipse) = (PictureContent.GetBoundsInPixels(layer.Bounds, matrix), layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var (inner, effects, ellipse) = (layer.ClipReach.GetPixels(layer.Bounds, matrix), layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
         var allPixels = default(Rect32);
         if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
         {
@@ -127,7 +127,7 @@ internal sealed partial class FrameBuilder
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
         _below.Halvings = (step.HalvingsX, step.HalvingsY);
-        AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.Bounds : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
+        AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
     }
 
     private bool TryReserveSteps(int draws, int clips)
