@@ -66,6 +66,11 @@ public sealed class CanvasRenderingTests
         Assert.AreEqual(default(RenderResult), sprite.Render(recorder.Finish()));
         using var image = sprite.Snapshot();
 
+        // No frame draws this part of the background again, so it is lost if a frame does not go on with the pixels of the last one.
+        var house = new RectF64(20, 30, 30, 40);
+        recorder.FillRect(house, Colors.Lime);
+        var background = recorder.Finish();
+
         // The game keeps the first sprite, even after its source canvas has been used for the next one.
         recorder.FillRect(s_all, Colors.Lime);
         Assert.AreEqual(default(RenderResult), sprite.Render(recorder.Finish()));
@@ -90,6 +95,7 @@ public sealed class CanvasRenderingTests
         for (var round = 0; round < 2; round++)
         {
             using var board = Create(renderer);
+            Assert.AreEqual(default(RenderResult), board.Render(background));
             for (var i = 0; i < frames.Length; i++)
             {
                 Assert.AreEqual(default(RenderResult), board.Render(frames[i]));
@@ -97,7 +103,7 @@ public sealed class CanvasRenderingTests
                 {
                     var dx = x - moves[i].X;
                     var dy = y - moves[i].Y;
-                    if (dx is < 0 or >= 6 || dy is < 0 or >= 6) return s_blue;
+                    if (dx is < 0 or >= 6 || dy is < 0 or >= 6) return house.Contains(new PointF64(x, y)) ? s_green : s_blue;
                     return dx is 2 or 3 && dy is 2 or 3 ? s_blue : s_red;
                 });
             }
@@ -160,9 +166,14 @@ public sealed class CanvasRenderingTests
             Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
             using var source = canvas.Snapshot();
             recorder.DrawImage(source, down ? new RectF64(0, 1, 100, 51) : new RectF64(50, 0, 150, 50));
-            if (down) recorder.FillRect(new(0, 0, 100, 2), Colors.Lime);
             Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
-            Check(canvas, (_, _) => s_green);
+            Check(canvas, (_, y) => down && y < 2 ? s_red : s_green);
+            if (down)
+            {
+                recorder.FillRect(new(0, 0, 100, 2), Colors.Lime);
+                Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+                Check(canvas, (_, _) => s_green);
+            }
         }
     }
 
@@ -177,14 +188,19 @@ public sealed class CanvasRenderingTests
         var recorder = new PictureRecorder();
         foreach (var mode in new[] { BlendMode.SourceIn, BlendMode.DestinationIn, BlendMode.SourceOut, BlendMode.DestinationAtop, BlendMode.Source })
         {
-            recorder.FillRect(s_all, Colors.Lime.WithAlpha(0.5));
-            Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
-            using (recorder.Layer(new LayerOptions { BlendMode = mode }))
+            foreach (var width in new[] { 100, 60 }) // Beside a clip, the old pixels stay
             {
-                recorder.FillRect(new(0, 50, 100, 100), Colors.Blue.WithAlpha(0.75), Matrix3x2F64.CreateTranslation(0, 25));
+                recorder.ClearRect(s_all);
+                recorder.FillRect(s_all, Colors.Lime.WithAlpha(0.5));
+                Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+                using (recorder.Clip(new RectF64(0, 0, width, 50)))
+                using (recorder.Layer(new LayerOptions { BlendMode = mode }))
+                {
+                    recorder.FillRect(new(0, 50, 100, 100), Colors.Blue.WithAlpha(0.75), Matrix3x2F64.CreateTranslation(0, 25));
+                }
+                Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+                Check(canvas, (x, _) => x < width ? default : new(0, 255, 0, 128), alphaTolerance: 1);
             }
-            Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
-            Check(canvas, (_, _) => default);
         }
     }
 
