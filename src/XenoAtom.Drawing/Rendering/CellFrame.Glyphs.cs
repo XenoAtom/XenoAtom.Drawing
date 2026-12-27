@@ -58,20 +58,21 @@ internal sealed partial class CellFrame
         // All glyphs have one paint. If there is no place for it, there is none for an item either.
         var text = IsFull ? default : CreateItem(content, command, transform);
         text.IsText = true;
+        var textColor = content.GetTextColor(command);
         if (!span.Rotations.IsEmpty)
         {
-            AddTurnedGlyphs(span, text, content.GetTextColor(command), transform, clip);
+            AddTurnedGlyphs(span, text, textColor, transform, clip);
             return;
         }
         if (SmallGlyphs.AreSmall(matrix))
         {
-            AddSmallGlyphs(run, text, content.GetTextColor(command), command.GlyphOptions, matrix, transform, clip);
+            AddSmallGlyphs(run, text, textColor, command.GlyphOptions, matrix, transform, clip);
             return;
         }
         var positions = span.Positions;
         for (var i = 0; i < positions.Length && TryTakeGlyph(); i++)
         {
-            AddGlyphOrPainting(span, i, text, content.GetTextColor(command), matrix, transform.Transform(positions[i]), clip, isFitted: false);
+            AddGlyphOrPainting(span, i, text, textColor, matrix, transform.Transform(positions[i]), clip, isFitted: false);
         }
     }
 

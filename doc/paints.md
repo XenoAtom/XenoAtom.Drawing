@@ -110,7 +110,7 @@ The `Interpolation` of a gradient says what is between two of its colors. These 
 | `EncodedSrgb` | The numbers of `#rrggbb` | For content that must look as in CSS, SVG and most programs for drawing | ![Mixed in sRGB](img/interpolation-encodedsrgb.png) |
 | `Linear` | The light | To go on with what blending does | ![Mixed in linear light](img/interpolation-linear.png) |
 
-All others of CSS are there too: `Lab`, `DisplayP3`, `A98Rgb`, `ProPhotoRgb` and `Rec2020`, and `Oklch`, `Lch`, `Hsl` and `Hwb`, which have a hue. Between two hues, the way goes around the circle of all colors. `HueDirection` says on which side:
+There are also `Lab`, `DisplayP3`, `A98Rgb`, `ProPhotoRgb` and `Rec2020`, and `Oklch`, `Lch`, `Hsl` and `Hwb`, which have a hue. Between two hues, the way goes around the circle of all colors. `HueDirection` says on which side:
 
 ```csharp
 // linear-gradient(to right in oklch longer hue, red, blue)
@@ -136,6 +136,23 @@ var svg = new LinearGradient(card.TopLeft, card.TopRight, Colors.Red, Colors.Blu
 ```
 
 This has nothing to do with the [blending](rendering.md#colors) of the finished color with what is below it.
+
+### Fitting the colors to a screen
+
+Two colors of sRGB can have colors between them that an sRGB screen cannot show. By default the gradient keeps them. A target with a limited range cuts off each channel, which can change the hue.
+
+Set `Gamut` to fit the colors **after** mixing them, as [`Color.FitTo`](primitives.md#colors) does for one color. In this example the middle on sRGB is `#008996`. Without fitting it is `#0097ba`.
+
+```csharp
+var strip = new LinearGradient(card.TopLeft, card.TopRight, Color.Parse("#1a1"), Color.Parse("#23f"))
+{
+    Interpolation = ColorSpace.Oklch,
+    Gamut = ColorSpace.EncodedSrgb,
+};
+recorder.FillRect(card, strip);
+```
+
+Choose the gamut of the destination, for example `ColorSpace.DisplayP3` on a P3 screen. The renderer prepares the fitted colors once for each way of blending. Keep the gradient to reuse that work. The [gallery](gallery.md#color-spaces) shows both strips.
 
 ## No bands
 

@@ -457,7 +457,7 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the one color that a paint has for <see cref="GlyphColor.IsTextColor"/>, with its opacity.</summary>
     public Color GetTextColor(in PictureCommand command)
-        => command.HasSource ? (GetSource(command) is Gradient gradient ? gradient.Stops[0].Color : Colors.Black).WithAlpha(command.Opacity) : command.Color;
+        => command.HasSource ? (GetSource(command) is Gradient gradient ? gradient.FirstColor : Colors.Black).WithAlpha(command.Opacity) : command.Color;
 
     /// <summary>Gets the image that a command draws.</summary>
     public ImageSource GetImage(in PictureCommand command) => (ImageSource)Objects[command.Source];

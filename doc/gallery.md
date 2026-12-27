@@ -124,7 +124,7 @@ What is between two colors depends on how they are mixed. [Source](../samples/Ga
 
 ![Twelve ways from the same red to the same blue, four rings that take different ways around the hues, a color that disappears in two ways, a radar, and strong colors that are cut and fitted](img/gallery/color-spaces.png)
 
-All color spaces and options that a gradient has in CSS and SVG, and strong colors that a screen cannot show. [Source](../samples/Gallery/Pages/ColorSpacesPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Sweeps](paints.md#sweeps)
+All color spaces and options that a gradient has in CSS and SVG. At the lower right are colors that sRGB does not have: the upper strip of each pair cuts off their channels, and the lower one fits them with `FitTo` or `Gamut`. [Source](../samples/Gallery/Pages/ColorSpacesPage.cs) · [How colors are mixed](paints.md#how-colors-are-mixed), [Sweeps](paints.md#sweeps)
 
 ### Wide gamut and HDR
 
