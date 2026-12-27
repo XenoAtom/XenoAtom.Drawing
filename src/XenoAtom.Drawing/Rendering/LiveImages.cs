@@ -60,6 +60,9 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <summary>Gets the picture images to draw before the frame, from the first one to the last one. Each needs <see cref="SetDrawn"/>.</summary>
     public ReadOnlySpan<PictureImageStep> Steps => _plan.Steps;
 
+    /// <inheritdoc cref="PictureImagePlan.OmittedBy"/>
+    public RenderLimitKinds OmittedBy => _plan.OmittedBy;
+
     /// <summary>
     /// Copies what has changed in the images of a picture, and finds its <see cref="Steps"/>. Also the images that nobody sees are copied, such as in too many
     /// layers. In a picture image, this is only done for one that has to be drawn.

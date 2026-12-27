@@ -58,7 +58,7 @@ public sealed class VisibleImages : IVisibleImageVisitor
 
     /// <summary>Gets whether the last <c>Update</c> has looked at the whole picture.</summary>
     /// <value>
-    /// It is <c>false</c> if the pictures and layers in each other have more than a million commands together, or if they are too deep for the thread. Then
+    /// It is <c>false</c> if the pictures and layers in each other have more than four million commands together, or if they are too deep for the thread. Then
     /// <see cref="Items"/> can lack an image.
     /// </value>
     public bool IsComplete { get; private set; } = true;

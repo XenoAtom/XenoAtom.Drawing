@@ -653,6 +653,9 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <param name="headroom">The effective display headroom of the target, or null when unset.</param>
     public void SetPictureOptions(in RenderOptions options, FrameSlots? slots, double? headroom = null) => (_options, _slots, _pictureHeadroom) = (options, slots, headroom);
 
+    /// <summary>Gets or sets why this frame can show a picture image that it has not looked for: see <see cref="PictureImagePlan.OmittedBy"/>.</summary>
+    public RenderLimitKinds PicturesOmittedBy { get; set; }
+
     /// <summary>Gets a picture image that this frame has looked for, or -1. It has no pixels unless <see cref="PictureImageState.HasPixels"/> says so.</summary>
     /// <returns>Its index, until the next frame begins.</returns>
     public int FindPicture(PictureImage source) => _indices.TryGetValue(source.Id, out var index) && this[index].LastFrame >= _firstFrame ? index : -1;

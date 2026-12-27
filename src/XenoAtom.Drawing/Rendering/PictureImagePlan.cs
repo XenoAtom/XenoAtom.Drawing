@@ -37,7 +37,7 @@ internal interface IPictureImagePixels
 /// need each other, so a renderer can draw them together. Those whose pixels can be kept come first, because nothing in them needs another one.
 /// </remarks>
 /// <param name="limiter">What cuts the pictures of the images that have a limit in them. Who draws the steps clears it after the frame.</param>
-internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor, IVisibleImageVisitor
+internal sealed class PictureImagePlan(WorkLimiter limiter) : IVisibleImageVisitor
 {
     private static readonly Comparison<PictureImageStep> s_comparison = static (left, right)
         => left.HasTexture != right.HasTexture ? left.HasTexture.CompareTo(right.HasTexture) : left.Level != right.Level ? left.Level.CompareTo(right.Level) : left.Order.CompareTo(right.Order);
@@ -45,21 +45,24 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor,
     private static long s_lastTurn;
 
     private readonly WorkLimiter _limiter = limiter;
-    private readonly LiveImageFinder _finder = new();
     private Thread? _thread; // Not its number, which a new thread can get when this one is gone
     private long _turn;
 
     // The level of each image that the frame needs, or 0 if there is nothing to draw.
     private UnsafeDictionary<long, int> _levels = new();
     private UnsafeList<PictureImageStep> _steps = new();
-    private UnsafeList<PictureImage> _found = new();
     private FrameSlots? _slots;
     private IPictureImagePixels? _pixels;
-    private int _visitsLeft;
     private int _highestLevel; // Of what the current search has found
 
     /// <summary>Gets what to draw, from the first one to the last one.</summary>
     public ReadOnlySpan<PictureImageStep> Steps => _steps.AsSpan();
+
+    /// <summary>
+    /// Gets why the frame can show an image that <see cref="Find"/> has not found: it stops after as many commands as a renderer draws, and looks into nothing that is
+    /// too deep for the stack. Such an image is not drawn.
+    /// </summary>
+    public RenderLimitKinds OmittedBy { get; private set; }
 
     /// <summary>Finds the images of a frame.</summary>
     /// <param name="content">What is drawn.</param>
@@ -70,7 +73,7 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor,
     /// <param name="pixels">What the renderer keeps.</param>
     public void Find(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, in PixelArea area, FrameSlots slots, IPictureImagePixels pixels)
     {
-        (_slots, _pixels, _visitsLeft, _highestLevel) = (slots, pixels, VisibleImageFinder.MaxVisits, 0);
+        (_slots, _pixels, _highestLevel) = (slots, pixels, 0);
         if (_thread != Thread.CurrentThread)
         {
             (_thread, _turn) = (Thread.CurrentThread, Interlocked.Increment(ref s_lastTurn));
@@ -91,16 +94,7 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor,
     {
         _levels.Clear();
         _steps.Clear();
-        _found.Clear();
-        (_slots, _pixels) = (null, null);
-    }
-
-    void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)
-    {
-        if (_slots!.GetDrawn(image, needsAllPixels) is PictureImage inner)
-        {
-            _found.Add(inner);
-        }
+        (_slots, _pixels, OmittedBy) = (null, null, RenderLimitKinds.None);
     }
 
     void IVisibleImageVisitor.Visit(ImageSource image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix)
@@ -113,20 +107,11 @@ internal sealed class PictureImagePlan(WorkLimiter limiter) : ILiveImageVisitor,
 
     private void Search(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target)
     {
-        if (VisibleImageFinder.TryFind(content, matrix, visible, target, this, findsAll: false, ref _visitsLeft))
+        var visitsLeft = VisibleImageFinder.MaxVisits;
+        if (!VisibleImageFinder.TryFind(content, matrix, visible, target, this, findsAll: false, ref visitsLeft))
         {
-            return;
+            OmittedBy |= visitsLeft < 0 ? RenderLimitKinds.Shapes : RenderLimitKinds.Nesting;
         }
-
-        // It takes too long to find out what is visible, so all of them count.
-        var first = _found.Count;
-        _finder.Find(content, this);
-        for (var i = first; i < _found.Count; i++)
-        {
-            Need(_found[i]);
-        }
-        _found.AsSpan()[first..].Clear(); // Or the list would keep them alive
-        _found.UnsafeSetCount(first);
     }
 
     private void Need(PictureImage image)

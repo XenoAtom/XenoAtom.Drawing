@@ -178,6 +178,7 @@ internal sealed partial class FrameBuilder
         }
         if (GetState(image) is not { } state)
         {
+            AddLimit(_images.PicturesOmittedBy);
             return false;
         }
         (_omittedBy, _reducedBy) = (_omittedBy | state.Result.OmittedBy, _reducedBy | state.Result.ReducedBy);

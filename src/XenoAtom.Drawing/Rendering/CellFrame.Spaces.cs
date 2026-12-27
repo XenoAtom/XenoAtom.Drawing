@@ -40,6 +40,12 @@ internal sealed partial class CellFrame
             return;
         }
 
+        // As with a GPU: nobody sorts and cuts the planes of a space that cannot be seen
+        if (RectF64.Intersect(content.GetSpaceBoundsInPixels(space, transform), Clips[clip].Rect).IsEmpty)
+        {
+            return;
+        }
+
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
         var cached = _shared.Spaces.GetOrAdd(content, command, transform, fullTarget, PlaneMath.DefaultMaxSide, _options.IsMirrored);
         if (cached.GroupCount == 0)

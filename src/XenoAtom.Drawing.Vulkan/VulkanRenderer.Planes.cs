@@ -105,7 +105,7 @@ public sealed partial class VulkanRenderer
 
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
             var innerVisible = content.GetVisible(command, matrix, visible);
-            if (innerVisible.IsEmpty)
+            if (innerVisible.IsEmpty || (command.Kind == PictureCommandKind.Picture && RectF64.Intersect(content.GetBoundsInPixels(command, matrix), innerVisible).IsEmpty))
             {
                 continue;
             }

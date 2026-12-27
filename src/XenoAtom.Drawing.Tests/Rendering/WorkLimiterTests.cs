@@ -357,6 +357,39 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnImageThatNobodySees_IsNotDrawn(bool isBesideSomething)
+    {
+        // Its picture is hidden, so it pays nearly nothing for the image. It is drawn a million times, and the search for the images of a frame may not give up.
+        var image = new PictureImage(Record(static recorder => recorder.FillRect(new(0, 0, 100, 100), Colors.Red)), new(0, 0, 100, 100), new(100, 100));
+        var picture = Record(recorder =>
+        {
+            recorder.DrawImage(image, new(1000, 0, 1100, 100));
+            if (isBesideSomething)
+            {
+                recorder.FillRect(new(-100, 0, -50, 100), Colors.Red); // With both, the bounds of the picture are visible
+            }
+        });
+        for (var i = 0; i < 20; i++)
+        {
+            var inner = picture;
+            picture = Record(recorder =>
+            {
+                recorder.Draw(inner);
+                recorder.Draw(inner);
+            });
+        }
+        var (recorder, images, all) = (new PictureRecorder(), new LiveImages(), new Rect32(0, 0, 200, 200));
+        recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+        recorder.Draw(picture);
+        images.Update(recorder.Content, all, new(all), new RenderOptions());
+        Assert.AreEqual(0, images.Steps.Length);
+        Assert.AreEqual(RenderLimitKinds.None, images.OmittedBy);
+        images.EndFrame();
+    }
+
+    [TestMethod]
     public void HiddenCommands_StillPayForTheirClips()
     {
         // The clips are visible and have long edges, but what is drawn in them is beside the target. The groups after the first one

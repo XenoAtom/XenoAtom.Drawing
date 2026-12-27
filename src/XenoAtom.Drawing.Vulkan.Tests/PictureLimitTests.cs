@@ -311,6 +311,93 @@ public sealed class PictureLimitTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void ASpaceThatNobodySees_IsNotCut(PainterKind kind)
+    {
+        // The picture pays little for its hidden planes, so no renderer may look for the pieces of them. So many planes would be too many to cut.
+        using var painter = new TestPainter(kind, Width, Height);
+        var picture = Record(recorder =>
+        {
+            recorder.FillRect(new(0, 0, 10, 10), Colors.White);
+            using (recorder.Space())
+            {
+                for (var i = 0; i < PlaneSpace.MaxSplitPlanes + 1; i++)
+                {
+                    using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.5 + i * 0.001) * Matrix4x4F64.CreateTranslation(80, 60, 0)))
+                    {
+                        recorder.FillRect(new(-30, -30, 30, 30), Colors.Red);
+                    }
+                }
+            }
+        });
+        var pixels = painter.Draw(Draw);
+        Assert.AreEqual(default, painter.Result);
+        Assert.AreEqual(Vector4.One, pixels[5 * Width + 5]);
+
+        void Draw(PictureRecorder recorder)
+        {
+            using (recorder.Clip(new RectF64(0, 0, 20, 20)))
+            {
+                recorder.Draw(picture, Matrix3x2F64.Identity, 1_000_000);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatIsTooDeep_LeavesTheImagesAfterIt(PainterKind kind)
+    {
+        // The search for the images of a frame does not end there.
+        using var painter = new TestPainter(kind, Width, Height);
+        var image = new PictureImage(Record(static recorder => recorder.FillRect(new(0, 0, 10, 10), Colors.White)), new RectF64(0, 0, 10, 10), new(10, 10));
+        var picture = Record(recorder =>
+        {
+            for (var i = 0; i < 3000; i++)
+            {
+                _ = recorder.Layer(0.5);
+                recorder.DrawImage(image, new(0, 0, 10, 10)); // So that it stays a layer
+            }
+        });
+        var pixels = painter.Draw(recorder =>
+        {
+            recorder.Draw(picture);
+            recorder.DrawImage(image, new RectF64(50, 0, 60, 10));
+        });
+        Assert.AreEqual(RenderLimitKinds.Nesting, painter.Result.OmittedBy & RenderLimitKinds.Nesting);
+        Assert.AreEqual(Vector4.One, pixels[5 * Width + 55]);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnImageAfterTooManyCommands_IsMissing(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var picture = Record(static recorder => recorder.FillRect(new(0, 0, 4, 4), Colors.White));
+        for (var i = 0; i < 23; i++)
+        {
+            var inner = picture;
+            picture = Record(recorder =>
+            {
+                recorder.Draw(inner);
+                recorder.Draw(inner);
+            });
+        }
+        var image = new PictureImage(Record(static recorder => recorder.FillRect(new(0, 0, 10, 10), Colors.White)), new RectF64(0, 0, 10, 10), new(10, 10));
+        var pixels = painter.Draw(recorder =>
+        {
+            recorder.DrawImage(image, new RectF64(50, 0, 60, 10));
+            recorder.Draw(picture);
+            recorder.DrawImage(new PictureImage(image.Picture, image.Area, image.Size), new RectF64(70, 0, 80, 10));
+        });
+        Assert.AreEqual(RenderLimitKinds.Shapes, painter.Result.OmittedBy);
+        Assert.AreEqual(Vector4.One, pixels[5 * Width + 55]);
+        Assert.AreEqual(Vector4.Zero, pixels[5 * Width + 75]);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void APageThatScrolls_OnlyPaysForWhatItShows(PainterKind kind)
     {
         // The limit has room for two of 50 screens. Whatever the place, nothing is missing on the target.

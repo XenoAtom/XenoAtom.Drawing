@@ -13,8 +13,10 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal static class VisibleImageFinder
 {
-    /// <summary>How many commands a frame looks at, at most. Pictures can draw each other, so a small picture can have a huge number of them.</summary>
-    public const int MaxVisits = 1 << 20;
+    /// <summary>
+    /// How many commands it looks at, at most. Pictures can draw each other, so a small picture can have a huge number of them. A renderer does not draw more either.
+    /// </summary>
+    public const int MaxVisits = CellFrame.MaxCommands;
 
     // As in BackdropArea: a thread can have too little stack.
     private const int MaxDepth = 128;
@@ -26,18 +28,35 @@ internal static class VisibleImageFinder
     /// <param name="visitor">What gets the images.</param>
     /// <param name="findsAll">Whether to find all images, or only the live ones.</param>
     /// <param name="visitsLeft">How many commands it may still look at, which begins with <see cref="MaxVisits"/>.</param>
-    /// <returns><c>false</c> if this takes too long, or if the thread has too little stack. Then the visitor did not get all of them.</returns>
+    /// <returns>
+    /// <c>false</c> if the visitor did not get all of them: the commands left are fewer than 0 if this takes too long, and otherwise something is too deep for the
+    /// stack of the thread.
+    /// </returns>
     public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft)
-        => TryFind(content, matrix, visible, visible, visitor, findsAll, 0, ref visitsLeft);
+        => TryFind(content, matrix, visible, visible, visitor, findsAll, ref visitsLeft);
 
     /// <summary>
     /// Gives the images to a visitor, using <paramref name="target"/> (the unclipped target bounds) to plan plane pages identically to the renderers
     /// while still culling against <paramref name="visible"/>.
     /// </summary>
     public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft)
-        => TryFind(content, matrix, visible, target, visitor, findsAll, 0, ref visitsLeft);
+    {
+        var search = new Search { VisitsLeft = visitsLeft };
+        var isDone = TryFind(content, matrix, visible, target, visitor, findsAll, 0, ref search);
+        visitsLeft = search.VisitsLeft;
+        return isDone && !search.IsTooDeep;
+    }
 
-    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    private struct Search
+    {
+        public int VisitsLeft;
+
+        /// <summary>Whether something was too deep for the stack. A renderer leaves out the same, and draws what comes after it.</summary>
+        public bool IsTooDeep;
+    }
+
+    // Returns false if this takes too long.
+    private static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
     {
         if (!(findsAll ? content.HasImages : content.HasLiveImages) || visible.IsEmpty)
         {
@@ -45,15 +64,16 @@ internal static class VisibleImageFinder
         }
         if (depth == MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
-            return false;
+            search.IsTooDeep = true;
+            return true;
         }
         foreach (ref readonly var command in content.Commands)
         {
-            if (--visitsLeft < 0)
+            if (--search.VisitsLeft < 0)
             {
                 return false;
             }
-            if (content.GetGraphWithPictures(command) is { } graph && !TryFindInFilter(content, command, graph, matrix, visible, target, visitor, findsAll, depth, ref visitsLeft))
+            if (content.GetGraphWithPictures(command) is { } graph && !TryFindInFilter(content, command, graph, matrix, visible, target, visitor, findsAll, depth, ref search))
             {
                 return false;
             }
@@ -64,22 +84,23 @@ internal static class VisibleImageFinder
                 bool isComplete;
                 if (command.Kind == PictureCommandKind.Picture)
                 {
-                    isComplete = TryFind(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner).IsEmpty
+                        || TryFind(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Layer)
                 {
                     ref readonly var layer = ref content.GetLayer(command);
                     var reach = content.GetReach(layer, transform);
                     var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
-                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Plane)
                 {
-                    isComplete = TryFindInPlane(content, command, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = TryFindInPlane(content, command, transform, inner, target, visitor, findsAll, depth + 1, ref search);
                 }
                 else
                 {
-                    isComplete = TryFindInSpace(content, command, transform, inner, target, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = TryFindInSpace(content, command, transform, inner, target, visitor, findsAll, depth + 1, ref search);
                 }
                 if (!isComplete)
                 {
@@ -97,13 +118,13 @@ internal static class VisibleImageFinder
 
     // The pictures that the steps of a filter draw are in the space of its layer.
     private static bool TryFindInFilter(
-        in PictureContent content, in PictureCommand command, FilterGraph graph, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+        in PictureContent content, in PictureCommand command, FilterGraph graph, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
     {
         var transform = content.GetTransform(command.Transform) * matrix;
         foreach (var picture in graph.Pictures)
         {
             var seen = GetVisibleInFilter(content, command, graph, picture, matrix, visible, target, out var reach);
-            if (!TryFind(picture.Content, transform, seen, target.Inflate(new InsetsF64(reach.Width, reach.Height)), visitor, findsAll, depth + 1, ref visitsLeft))
+            if (!TryFind(picture.Content, transform, seen, target.Inflate(new InsetsF64(reach.Width, reach.Height)), visitor, findsAll, depth + 1, ref search))
             {
                 return false;
             }
@@ -113,7 +134,7 @@ internal static class VisibleImageFinder
 
     // Images inside a plane are drawn into the plane's page, which is planned against the unclipped target (plus enclosing layer reach),
     // matching both renderers. Once the plane itself is visible, its full page is searched so backdrops inside it never miss a PictureImage.
-    private static bool TryFindInPlane(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    private static bool TryFindInPlane(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
     {
         if (visible.IsEmpty || target.IsEmpty)
         {
@@ -125,9 +146,8 @@ internal static class VisibleImageFinder
         var combined = plane.Transform * (Matrix4x4F64)transform;
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
-            return plane.Options.IsBackHidden && isBackFacing
-                ? true
-                : TryFind(content.GetContent(layer), flat2D, visible, target, visitor, findsAll, depth, ref visitsLeft);
+            return (plane.Options.IsBackHidden && isBackFacing) || RectF64.Intersect(layer.GetContentInPixels(flat2D).Inflate(1), visible).IsEmpty
+                || TryFind(content.GetContent(layer), flat2D, visible, target, visitor, findsAll, depth, ref search);
         }
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, combined, plane.Options, finiteTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out var vertCount, out var pagePlan))
@@ -140,10 +160,10 @@ internal static class VisibleImageFinder
             return true;
         }
         var pageRect = new RectF64(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
-        return TryFind(content.GetContent(layer), pagePlan.ContentToPage, pageRect, pageRect, visitor, findsAll, depth, ref visitsLeft);
+        return TryFind(content.GetContent(layer), pagePlan.ContentToPage, pageRect, pageRect, visitor, findsAll, depth, ref search);
     }
 
-    private static bool TryFindInSpace(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    private static bool TryFindInSpace(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
     {
         if (visible.IsEmpty || target.IsEmpty)
         {
@@ -177,7 +197,7 @@ internal static class VisibleImageFinder
                         if (!RectF64.Intersect(rawBox, childVisible).IsEmpty)
                         {
                             var pageVisible = RectF64.Intersect(rawBox, finiteTarget);
-                            if (!TryFind(spaceContent.GetContent(planeLayer), flat2D, pageVisible, target, visitor, findsAll, depth, ref visitsLeft))
+                            if (!TryFind(spaceContent.GetContent(planeLayer), flat2D, pageVisible, target, visitor, findsAll, depth, ref search))
                             {
                                 return false;
                             }
@@ -185,24 +205,20 @@ internal static class VisibleImageFinder
                         continue;
                     }
                 }
-                if (!TryFindInPlane(spaceContent, childCmd, transform, childVisible, target, visitor, findsAll, depth, ref visitsLeft))
+                if (!TryFindInPlane(spaceContent, childCmd, transform, childVisible, target, visitor, findsAll, depth, ref search))
                 {
                     return false;
                 }
             }
             else
             {
-                var childContent = content.GetSpaceChildContent(space, child);
-                var runVisible = visible;
-                if (maySplit && (child.Effects & PictureEffects.HasBackdrop) != 0)
+                var rawBox = child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform)).Inflate(1);
+                if (RectF64.Intersect(rawBox, visible).IsEmpty)
                 {
-                    var rawBox = child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform)).Inflate(1);
-                    if (!RectF64.Intersect(rawBox, visible).IsEmpty)
-                    {
-                        runVisible = RectF64.Intersect(rawBox, finiteTarget);
-                    }
+                    continue;
                 }
-                if (!TryFind(childContent, transform, runVisible, target, visitor, findsAll, depth, ref visitsLeft))
+                var runVisible = maySplit && (child.Effects & PictureEffects.HasBackdrop) != 0 ? RectF64.Intersect(rawBox, finiteTarget) : visible;
+                if (!TryFind(content.GetSpaceChildContent(space, child), transform, runVisible, target, visitor, findsAll, depth, ref search))
                 {
                     return false;
                 }

@@ -35,6 +35,7 @@ public sealed partial class VulkanRenderer
         try
         {
             _picturePlan.Find(content, options.Transform, view, area, _frameSlots, _images);
+            _images.PicturesOmittedBy = _picturePlan.OmittedBy;
             var steps = _picturePlan.Steps;
             var count = 0;
             while (count < steps.Length && !steps[count].HasTexture)

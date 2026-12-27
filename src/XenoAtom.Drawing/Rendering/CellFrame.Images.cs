@@ -88,6 +88,7 @@ internal sealed partial class CellFrame
         }
         if (_shared.Images.GetState(image) is not { } state)
         {
+            AddLimit(_shared.Images.OmittedBy);
             return false;
         }
         AddLimits(state.Result);
