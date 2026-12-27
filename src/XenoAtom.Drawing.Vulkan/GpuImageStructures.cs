@@ -70,7 +70,7 @@ internal struct GpuGainMapJob
     public Vector4 GainToSrgb1;
     public Vector4 GainToSrgb2;
     public Vector4 GainMin;
-    public Vector4 GainRange;
+    public Vector4 GainMax;
     public Vector4 InvGamma;
     public Vector4 BaseOffset;
     public Vector4 AlternateOffset;

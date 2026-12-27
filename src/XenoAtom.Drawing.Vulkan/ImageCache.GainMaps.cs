@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using XenoAtom.Collections;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -11,13 +12,12 @@ internal sealed partial class ImageCache
     // Synthetic keys for applied gain map entries. Bits 61 and 62 are reserved for WholeImageKey and SmallCopyKey.
     private const long GainMapKeyStart = 1L << 58;
 
-    private Dictionary<long, List<int>>? _gainMaps;
+    private UnsafeDictionary<long, List<int>> _gainMaps = new();
     private long _gainMapKeyCount;
 
     /// <summary>Gets or creates an applied entry for a <see cref="GainMapImage"/> at a non-zero <paramref name="weight"/>.</summary>
     public int GetGainMap(GainMapImage source, double weight)
     {
-        _gainMaps ??= [];
         if (!_gainMaps.TryGetValue(source.Id, out var list))
         {
             list = [];
@@ -98,7 +98,7 @@ internal sealed partial class ImageCache
     /// <summary>Checks whether a gain map entry at <paramref name="weight"/> was prepared in this frame (for OOM retry).</summary>
     public bool IsGainMapPrepared(GainMapImage source, double weight, bool isWhole)
     {
-        if (_gainMaps is null || !_gainMaps.TryGetValue(source.Id, out var list))
+        if (!_gainMaps.TryGetValue(source.Id, out var list))
         {
             return false;
         }
@@ -108,7 +108,7 @@ internal sealed partial class ImageCache
             ref readonly var entry = ref this[index];
             if (entry.LastFrame == _frame && entry.Page is not null && GetGainMapWeight(entry) == weight)
             {
-                if (!isWhole || entry.Large is not { } large || IsLargerThanTexture(large.Size))
+                if (!isWhole || entry.Large is not { } large || IsLargerThanTexture(large.Size, isGainMap: true))
                 {
                     return true;
                 }
@@ -128,12 +128,12 @@ internal sealed partial class ImageCache
     }
 
     private bool IsLargeGainMap(Size32 size)
-        => IsLargerThanTexture(size)
+        => IsLargerThanTexture(size, isGainMap: true)
            || (Math.Max(size.Width, size.Height) > ImageLevels.MaxSharedSize
                && ImageLevels.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat: true) > _maxBytes / 16);
 
     private bool IsGainMapSmallCopy(Size32 size)
-        => !IsLargerThanTexture(size)
+        => !IsLargerThanTexture(size, isGainMap: true)
            && (ImageLevels.GetBytes(size, ImageLevels.GetCount(size, isShared: false), isFloat: true) <= _maxBytes / 64
                || Math.Max(size.Width, size.Height) == 1);
 
@@ -176,7 +176,7 @@ internal sealed partial class ImageCache
 
     private void RemoveGainMapEntry(int index, long sourceId)
     {
-        if (_gainMaps is not null && _gainMaps.TryGetValue(sourceId, out var list))
+        if (_gainMaps.TryGetValue(sourceId, out var list))
         {
             list.Remove(index);
             if (list.Count == 0)
@@ -186,5 +186,5 @@ internal sealed partial class ImageCache
         }
     }
 
-    private void ClearGainMaps() => _gainMaps?.Clear();
+    private void ClearGainMaps() => _gainMaps.Clear();
 }

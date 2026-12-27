@@ -67,7 +67,7 @@ internal sealed partial class ImageStore
                 for (var level = 0; level < page.Levels; level++)
                 {
                     var baseLevelSize = GetMipSize(baseSize, level);
-                    var mapping = GainMapMapping.ForWholeLevel(baseSize, mapSize, baseLevelSize);
+                    var mapping = GainMapMapping.ForWholeLevel(baseSize, mapSize, level, baseLevelSize);
                     var mapBounds = mapping.GetMapBounds(baseLevelSize);
                     if (!TryEnsureLevelMap(sources, level, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
                     {
@@ -166,7 +166,7 @@ internal sealed partial class ImageStore
                     for (var i = 0; i < target.Levels; i++)
                     {
                         var mipSize = GetMipSize(target.Size, i);
-                        var mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, target.Size, mipSize);
+                        var mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, i, target.Size, mipSize);
                         var mapBounds = mapping.GetMapBounds(mipSize);
                         if (!TryEnsureLevelMap(sources, i, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
                         {

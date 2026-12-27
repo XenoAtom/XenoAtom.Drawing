@@ -313,8 +313,14 @@ internal sealed partial class ImageCache : IPictureImagePixels
         _comparison = (left, right) => this[left].Page!.Order.CompareTo(this[right].Page!.Order);
     }
 
+    /// <summary>Gets the largest texture side for a gain map page so a 1.5x map window still fits within <c>_maxTextureSize</c>.</summary>
+    private int MaxGainMapTextureSize => Math.Max(1, (_maxTextureSize - 4) * 2 / 3);
+
     /// <summary>Gets what the windows of large images can have.</summary>
     public ImageWindowLimits WindowLimits => new(_maxTextureSize, _maxBytes);
+
+    /// <summary>Gets what the windows of <paramref name="image"/> can have.</summary>
+    public ImageWindowLimits GetWindowLimits(LargeImage image) => new(image.IsGainMap ? MaxGainMapTextureSize : _maxTextureSize, _maxBytes);
 
     /// <summary>Gets the largest width and height of a picture image: one that the GPU can also draw into.</summary>
     public int MaxPictureSize { get; init; } = ushort.MaxValue;
@@ -478,7 +484,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
         var page = image.FindWindow(draw);
         if (page is null)
         {
-            var area = image.GetArea(draw, WindowLimits);
+            var area = image.GetArea(draw, GetWindowLimits(image));
             var window = new ImageWindow(image, draw.Level, area, isSmallCopy: false);
             var size = window.IsCrop ? ImageReducer.GetPixels(new(Point32.Zero, area.Size), draw.Level).Size : ImageWindow.GetTextureSize(area, draw.Level);
             // The third level also serves a view just beyond the next change of level.
@@ -529,7 +535,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <returns>Its index, until the next frame begins.</returns>
     public int GetWholeImage(LargeImage image)
     {
-        if (IsLargerThanTexture(image.Size))
+        if (IsLargerThanTexture(image.Size, image.IsGainMap))
         {
             return GetSmallCopy(image);
         }
@@ -878,7 +884,8 @@ internal sealed partial class ImageCache : IPictureImagePixels
     }
 
     /// <summary>Gets whether no texture can have a size.</summary>
-    public bool IsLargerThanTexture(Size32 size) => Math.Max(size.Width, size.Height) > _maxTextureSize;
+    public bool IsLargerThanTexture(Size32 size, bool isGainMap = false)
+        => Math.Max(size.Width, size.Height) > (isGainMap ? MaxGainMapTextureSize : _maxTextureSize);
 
     // The picture that is drawn keeps it alive.
     private static ImageSource GetSource(LargeImage image)
@@ -1019,6 +1026,17 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 else
                 {
                     RemovePage(page);
+                }
+            }
+            if (_indices.TryGetValue(large.Key | WholeImageKey, out var wholeIndex))
+            {
+                if (this[wholeIndex].Page is { } wholePage)
+                {
+                    Leave(wholePage);
+                }
+                else
+                {
+                    Remove(wholeIndex);
                 }
             }
         }

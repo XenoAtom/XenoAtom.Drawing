@@ -161,7 +161,7 @@ internal sealed class GainMapWriter : IDisposable
             GainToSrgb1 = ToVector(gainToSrgb.Column1),
             GainToSrgb2 = ToVector(gainToSrgb.Column2),
             GainMin = new((float)meta.Red.Min, (float)meta.Green.Min, (float)meta.Blue.Min, (float)weight),
-            GainRange = new((float)(meta.Red.Max - meta.Red.Min), (float)(meta.Green.Max - meta.Green.Min), (float)(meta.Blue.Max - meta.Blue.Min), 0),
+            GainMax = new((float)meta.Red.Max, (float)meta.Green.Max, (float)meta.Blue.Max, 0),
             InvGamma = new((float)(1.0 / meta.Red.Gamma), (float)(1.0 / meta.Green.Gamma), (float)(1.0 / meta.Blue.Gamma), 0),
             BaseOffset = new((float)meta.Red.BaseOffset, (float)meta.Green.BaseOffset, (float)meta.Blue.BaseOffset, 0),
             AlternateOffset = new((float)meta.Red.AlternateOffset, (float)meta.Green.AlternateOffset, (float)meta.Blue.AlternateOffset, 0),

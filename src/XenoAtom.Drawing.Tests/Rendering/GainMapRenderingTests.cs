@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests.Bitmaps;
 using XenoAtom.Drawing.Tests.Colors;
 
@@ -139,41 +140,80 @@ public sealed class GainMapRenderingTests
             AlternateHeadroom = 4.0,
         };
 
-        var gmRef = new GainMapImage(straightBmp, mapBmp, meta);
         var gmTest = new GainMapImage(baseBmp, mapBmp, meta);
         var renderer = new BitmapRenderer { MaxThreads = 1 };
+        const double bgR = 0.2, bgG = 0.3, bgB = 0.4;
         var options = new RenderOptions
         {
-            Background = Color.FromLinear(0.2, 0.3, 0.4, 1.0),
+            Background = Color.FromLinear(bgR, bgG, bgB, 1.0),
             Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = 4.0 },
         };
 
-        // Level 0 (1:1) and Level 1 (1:2 halved).
-        foreach (var drawSize in new[] { size, size / 2 })
+        // Decode baseBmp's own bytes to premultiplied linear sRGB in double for exact reference comparison.
+        var baseLin = new (double R, double G, double B, double A)[size * size];
+        var bp = baseBmp.Pixels;
+        for (var i = 0; i < size * size; i++)
         {
-            var tRef = new WritableBitmap(new(drawSize, drawSize), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
-            var tTest = new WritableBitmap(new(drawSize, drawSize), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
-            var recRef = new PictureRecorder();
-            recRef.DrawImage(gmRef, new(0, 0, drawSize, drawSize));
-            var recTest = new PictureRecorder();
-            recTest.DrawImage(gmTest, new(0, 0, drawSize, drawSize));
+            var r = bp[i * 4] / 255.0;
+            var g = bp[i * 4 + 1] / 255.0;
+            var b = bp[i * 4 + 2] / 255.0;
+            var a = alpha == BitmapAlpha.Opaque ? 1.0 : bp[i * 4 + 3] / 255.0;
+            baseLin[i] = alpha switch
+            {
+                BitmapAlpha.Opaque => (ColorReference.Decode(r), ColorReference.Decode(g), ColorReference.Decode(b), 1.0),
+                BitmapAlpha.Straight => (ColorReference.Decode(r) * a, ColorReference.Decode(g) * a, ColorReference.Decode(b) * a, a),
+                BitmapAlpha.PremultipliedLinear => (ColorReference.Decode(r), ColorReference.Decode(g), ColorReference.Decode(b), a),
+                BitmapAlpha.PremultipliedEncoded => a == 0.0
+                    ? (ColorReference.Decode(r), ColorReference.Decode(g), ColorReference.Decode(b), 0.0)
+                    : (ColorReference.Decode(Math.Min(r / a, 1.0)) * a, ColorReference.Decode(Math.Min(g / a, 1.0)) * a, ColorReference.Decode(Math.Min(b / a, 1.0)) * a, a),
+                _ => throw new ArgumentOutOfRangeException(nameof(alpha)),
+            };
+        }
 
-            renderer.Render(tRef, recRef, options);
-            renderer.Render(tTest, recTest, options);
+        // Level 0 (1:1) and Level 1 (1:2 halved with LinearMipmap so pixel centers sample Level 1 directly).
+        foreach (var level in new[] { 0, 1 })
+        {
+            var drawSize = size >> level;
+            var target = new WritableBitmap(new(drawSize, drawSize), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+            var rec = new PictureRecorder();
+            rec.DrawImage(gmTest, new(0, 0, drawSize, drawSize), new ImageOptions { Filter = ImageFilter.LinearMipmap });
+            renderer.Render(target, rec, options);
+            var actualBmp = target.ToBitmap();
 
-            var bmpRef = tRef.ToBitmap();
-            var bmpTest = tTest.ToBitmap();
             for (var y = 0; y < drawSize; y++)
             {
                 for (var x = 0; x < drawSize; x++)
                 {
-                    var expected = OutputColorReference.ReadRaw(bmpRef, x, y);
-                    var actual = OutputColorReference.ReadRaw(bmpTest, x, y);
-                    // PremultipliedEncoded 8-bit has slightly coarser quantization at half alpha; allow 2% linear tolerance.
-                    var tol = alpha == BitmapAlpha.PremultipliedEncoded ? 0.06 : 0.02;
-                    Assert.IsLessThanOrEqualTo(tol, Math.Abs(expected.R - actual.R), $"{alpha} size={drawSize} ({x},{y}) R: {actual.R} vs {expected.R}");
-                    Assert.IsLessThanOrEqualTo(tol, Math.Abs(expected.G - actual.G), $"{alpha} size={drawSize} ({x},{y}) G: {actual.G} vs {expected.G}");
-                    Assert.IsLessThanOrEqualTo(tol, Math.Abs(expected.B - actual.B), $"{alpha} size={drawSize} ({x},{y}) B: {actual.B} vs {expected.B}");
+                    (double R, double G, double B, double A) src;
+                    if (level == 0)
+                    {
+                        src = baseLin[y * size + x];
+                    }
+                    else
+                    {
+                        var p00 = baseLin[(2 * y) * size + (2 * x)];
+                        var p10 = baseLin[(2 * y) * size + (2 * x + 1)];
+                        var p01 = baseLin[(2 * y + 1) * size + (2 * x)];
+                        var p11 = baseLin[(2 * y + 1) * size + (2 * x + 1)];
+                        src = ((p00.R + p10.R + p01.R + p11.R) * 0.25, (p00.G + p10.G + p01.G + p11.G) * 0.25, (p00.B + p10.B + p01.B + p11.B) * 0.25, (p00.A + p10.A + p01.A + p11.A) * 0.25);
+                    }
+                    double pr, pg, pb;
+                    if (src.A > 0.0)
+                    {
+                        var (gr, gg, gb, _) = GainMapReference.ApplyPixel((src.R / src.A, src.G / src.A, src.B / src.A, src.A), (1.0, 1.0, 1.0), meta, baseBmp.Format, 4.0);
+                        (pr, pg, pb) = (gr * src.A, gg * src.A, gb * src.A);
+                    }
+                    else
+                    {
+                        (pr, pg, pb) = (src.R * 4.0, src.G * 4.0, src.B * 4.0);
+                    }
+                    var (cr, cg, cb) = (pr + bgR * (1.0 - src.A), pg + bgG * (1.0 - src.A), pb + bgB * (1.0 - src.A));
+                    var exp = OutputColorReference.Convert(cr, cg, cb, 1.0, ColorPrimaries.Srgb, OutputCurve.Linear, ToneCurve.DefaultWhiteLevel, 4.0,
+                        isPremultiplied: false, isOpaque: true, isHardwareSrgb: false, isUnsignedFloat: false);
+                    var act = OutputColorReference.ReadRaw(actualBmp, x, y);
+                    AssertHalfClose(exp.R, act.R, $"{alpha} L{level} ({x},{y}) R");
+                    AssertHalfClose(exp.G, act.G, $"{alpha} L{level} ({x},{y}) G");
+                    AssertHalfClose(exp.B, act.B, $"{alpha} L{level} ({x},{y}) B");
                 }
             }
         }
@@ -202,7 +242,8 @@ public sealed class GainMapRenderingTests
     [TestMethod]
     public void SrgbTargetWithHeadroomSet_CapsAtOne_AndToneMapsHdrBase()
     {
-        // Solid mid-gray base (128), full gain map (255), HDR base (BaseHeadroom=4, AlternateHeadroom=1, Min=-2, Max=0).
+        // HDR base (BaseHeadroom=4, AlternateHeadroom=1, Min=0, Max=2) with full gain map (255):
+        // when sRGB caps Headroom at 1, weight is -1 and linear brightness scales by 2^-2 = 1/4.
         var basePixels = new byte[16];
         for (var i = 0; i < 16; i += 4)
         {
@@ -212,9 +253,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(2, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [255, 255, 255, 255]);
         var meta = new GainMapMetadata
         {
-            Red = new(-2.0, 0.0, 1.0, 0.0, 0.0),
-            Green = new(-2.0, 0.0, 1.0, 0.0, 0.0),
-            Blue = new(-2.0, 0.0, 1.0, 0.0, 0.0),
+            Red = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Green = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Blue = new(0.0, 2.0, 1.0, 0.0, 0.0),
             BaseHeadroom = 4.0,
             AlternateHeadroom = 1.0,
         };
@@ -224,31 +265,14 @@ public sealed class GainMapRenderingTests
         var rec = new PictureRecorder();
         rec.DrawImage(image, new(0, 0, 2, 2));
 
-        // Headroom == null -> draws Base (200).
         var tNull = new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        renderer.Render(tNull, rec, new() { Background = Drawing.Colors.Black });
-        Assert.AreEqual((byte)200, tNull.ToBitmap().Pixels[0]);
-
-        // Headroom == 4.0 on Rgba8Srgb -> sRGB caps at H = 1 -> weight = -1 -> tone-maps down to SDR!
-        // Note: Min = -2, Max = 0, map = 1 -> logGain = 0; let's use Min = 0, Max = 2 so map = 1 -> logGain = 2 -> exp = -2 -> 1/4 brightness!
-        var meta2 = meta with
-        {
-            Red = new(0.0, 2.0, 1.0, 0.0, 0.0),
-            Green = new(0.0, 2.0, 1.0, 0.0, 0.0),
-            Blue = new(0.0, 2.0, 1.0, 0.0, 0.0),
-        };
-        var image2 = new GainMapImage(baseBmp, mapBmp, meta2);
-        var rec2 = new PictureRecorder();
-        rec2.DrawImage(image2, new(0, 0, 2, 2));
-
-        var tNull2 = new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var tCap4 = new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
         var tCap1 = new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        renderer.Render(tNull2, rec2, new() { Background = Drawing.Colors.Black });
-        renderer.Render(tCap4, rec2, new() { Background = Drawing.Colors.Black, Output = new() { Headroom = 4.0 } });
-        renderer.Render(tCap1, rec2, new() { Background = Drawing.Colors.Black, Output = new() { Headroom = 1.0 } });
+        renderer.Render(tNull, rec, new() { Background = Drawing.Colors.Black });
+        renderer.Render(tCap4, rec, new() { Background = Drawing.Colors.Black, Output = new() { Headroom = 4.0 } });
+        renderer.Render(tCap1, rec, new() { Background = Drawing.Colors.Black, Output = new() { Headroom = 1.0 } });
 
-        Assert.AreEqual((byte)200, tNull2.ToBitmap().Pixels[0]);
+        Assert.AreEqual((byte)200, tNull.ToBitmap().Pixels[0]);
         Assert.AreEqual(tCap1.ToBitmap().Pixels[0], tCap4.ToBitmap().Pixels[0]);
         Assert.IsLessThan((byte)130, tCap4.ToBitmap().Pixels[0]); // ~1/4 linear light => ~107 sRGB byte
     }
@@ -274,19 +298,15 @@ public sealed class GainMapRenderingTests
         var renderer = new BitmapRenderer { MaxThreads = 1 };
         var target = new WritableBitmap(new(32, 32), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
 
-        // Warmup frames (initializes base level 1, raw map, and reusable applied level 1 buffer).
-        for (var i = 0; i < 4; i++)
-        {
-            renderer.Render(target, picture, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.5 + i * 0.5 } });
-        }
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames));
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 16; i++)
+        void DrawFrames()
         {
-            renderer.Render(target, picture, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.15 } });
+            for (var i = 0; i < 16; i++)
+            {
+                renderer.Render(target, picture, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.15 } });
+            }
         }
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.AreEqual(0L, allocated, $"Expected zero allocations while headroom moves, got {allocated} bytes.");
     }
 
     [TestMethod]

@@ -201,7 +201,7 @@ internal static class GainMapKernels
         var g2s2 = ToVector3(gainToSrgb.Column2);
 
         var gainMin = new Vector3((float)metadata.Red.Min, (float)metadata.Green.Min, (float)metadata.Blue.Min);
-        var gainRange = new Vector3((float)(metadata.Red.Max - metadata.Red.Min), (float)(metadata.Green.Max - metadata.Green.Min), (float)(metadata.Blue.Max - metadata.Blue.Min));
+        var gainMax = new Vector3((float)metadata.Red.Max, (float)metadata.Green.Max, (float)metadata.Blue.Max);
         var invGamma = new Vector3((float)(1.0 / metadata.Red.Gamma), (float)(1.0 / metadata.Green.Gamma), (float)(1.0 / metadata.Blue.Gamma));
         var baseOffset = new Vector3((float)metadata.Red.BaseOffset, (float)metadata.Green.BaseOffset, (float)metadata.Blue.BaseOffset);
         var altOffset = new Vector3((float)metadata.Red.AlternateOffset, (float)metadata.Green.AlternateOffset, (float)metadata.Blue.AlternateOffset);
@@ -278,7 +278,7 @@ internal static class GainMapKernels
                     var m11 = mapRow1[x1] * inv255;
                     var mv = Math.Clamp(Lerp(Lerp(m00, m10, fx), Lerp(m01, m11, fx), fy), 0f, 1f);
                     var decoded = mv == 0f ? 0f : MathF.Pow(mv, invGamma.X);
-                    var exp = Math.Clamp((gainMin.X + gainRange.X * decoded) * w, -maxExp, maxExp);
+                    var exp = Math.Clamp((gainMin.X * (1f - decoded) + gainMax.X * decoded) * w, -maxExp, maxExp);
                     scale = new Vector3(MathF.Pow(2f, exp));
                 }
                 else
@@ -303,7 +303,7 @@ internal static class GainMapKernels
                         mv.X == 0f ? 0f : MathF.Pow(mv.X, invGamma.X),
                         mv.Y == 0f ? 0f : MathF.Pow(mv.Y, invGamma.Y),
                         mv.Z == 0f ? 0f : MathF.Pow(mv.Z, invGamma.Z));
-                    var exp = Vector3.Clamp((gainMin + gainRange * decoded) * w, minExpVec, maxExpVec);
+                    var exp = Vector3.Clamp((gainMin * (Vector3.One - decoded) + gainMax * decoded) * w, minExpVec, maxExpVec);
                     scale = new Vector3(MathF.Pow(2f, exp.X), MathF.Pow(2f, exp.Y), MathF.Pow(2f, exp.Z));
                 }
 

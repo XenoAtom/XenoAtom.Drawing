@@ -27,7 +27,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private readonly FrameSlots _ownSlots = new(); // If nobody else has read the slots
     private readonly PictureImagePlan _plan = new();
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
-    private Dictionary<long, List<KeptGainMap>>? _gainMaps;
+    private UnsafeDictionary<long, List<KeptGainMap>> _gainMaps = new();
     private RenderOptions _options;
     private double? _headroom;
     private FrameClock _clock;
@@ -93,7 +93,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             RemoveOldPictures();
         }
-        if (_gainMaps is { Count: > 0 })
+        if (_gainMaps.Count > 0)
         {
             RemoveOldGainMaps();
         }
@@ -139,7 +139,6 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <summary>Gets a per-level applied pyramid for a <see cref="GainMapImage"/> at <paramref name="weight"/>, reusing buffers when headroom moves.</summary>
     public ImagePyramid Get(GainMapImage image, double weight)
     {
-        _gainMaps ??= [];
         if (!_gainMaps.TryGetValue(image.Id, out var list))
         {
             list = [];
@@ -291,7 +290,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private void RemoveOldGainMaps()
     {
-        foreach (var (id, list) in _gainMaps!)
+        foreach (var (id, list) in _gainMaps)
         {
             for (var i = list.Count - 1; i >= 0; i--)
             {

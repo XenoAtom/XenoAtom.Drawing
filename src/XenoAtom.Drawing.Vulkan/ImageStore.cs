@@ -68,9 +68,9 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     public void Upload(ImageCache cache, CommandBuffer commands, bool isPicture = false)
     {
         // A window that has just left can still have most of the pixels of the new one.
-        for (var i = 0; i < cache.LargeImages.Count; i++)
+        foreach (var image in cache.LargeImages)
         {
-            Update(cache, cache.LargeImages[i]);
+            Update(cache, image);
         }
         DisposeOldPages(cache);
         for (var images = cache.NewImages; !images.IsEmpty;)

@@ -4,6 +4,7 @@
 
 using System.Globalization;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests.Bitmaps;
 using XenoAtom.Drawing.Tests.Colors;
 using XenoAtom.Graphics;
@@ -370,26 +371,19 @@ public sealed class GainMapRenderingTests
 
         // 3. Steady-state moving headroom allocates zero managed memory.
         using var cmd = GpuTarget.Device.CreateCommandBuffer();
-        for (var i = 0; i < 6; i++)
-        {
-            cmd.Begin();
-            renderer.Render(cmd, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.5 + (i % 4) * 0.5 } });
-            cmd.End();
-            GpuTarget.Device.Submit(cmd).Wait();
-            cmd.Reset();
-        }
+        Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames));
 
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 15; i++)
+        void DrawFrames()
         {
-            cmd.Begin();
-            renderer.Render(cmd, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.15 } });
-            cmd.End();
-            GpuTarget.Device.Submit(cmd).Wait();
-            cmd.Reset();
+            for (var i = 0; i < 15; i++)
+            {
+                cmd.Begin();
+                renderer.Render(cmd, target.Framebuffer, pic, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.2 + i * 0.15 } });
+                cmd.End();
+                GpuTarget.Device.Submit(cmd).Wait();
+                cmd.Reset();
+            }
         }
-        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
-        Assert.AreEqual(0L, allocated, $"Expected zero managed allocations while headroom moves, got {allocated} bytes.");
     }
 
     [TestMethod]
@@ -419,8 +413,17 @@ public sealed class GainMapRenderingTests
         Assert.IsNotNull(appliedPage.GainMapSources, "Applied page should own its base and map sources after creation.");
         var bytesWithSources = renderer.ImageCache.Bytes;
 
-        // Draw at steady headroom for 125 frames: sources age out and are dropped while the applied page stays!
-        for (var i = 0; i < 125; i++)
+        // Aging counts top-level frames (120), not sub-passes: after 65 frames sources must still be present.
+        for (var i = 0; i < 65; i++)
+        {
+            var r = new PictureRecorder();
+            r.Draw(pic);
+            _ = RenderF16Bytes(target, renderer, r, optH4);
+        }
+        Assert.IsNotNull(appliedPage.GainMapSources, "Owned sources should still be kept at 65 top-level frames.");
+
+        // After 125 frames total, sources age out and are dropped while the applied page stays.
+        for (var i = 0; i < 60; i++)
         {
             var r = new PictureRecorder();
             r.Draw(pic);
@@ -855,10 +858,10 @@ public sealed class GainMapRenderingTests
     [TestMethod]
     public void Vulkan_MapOfOneThird_WindowsAtSeveralPlacesMatchWholeLevel()
     {
-        // Map of 1/3 (513x513 base, 171x171 3-channel map): windows at several origins must match the whole level bit-for-bit.
-        const int size = 513;
+        // Map of 1/3 (1536x1536 base, 512x512 3-channel map): windows at distinct origins and scrolling strips on all 4 sides must match whole level bit-for-bit.
+        const int size = 1536;
         var baseBmp = new Bitmap(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(size, size));
-        var mapBmp = CreateMapBitmap(171, 171, threeChannel: true);
+        var mapBmp = CreateMapBitmap(512, 512, threeChannel: true);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
             Red = new(0, 2, 1.1, 1.0 / 64.0, 1.0 / 64.0),
@@ -870,18 +873,44 @@ public sealed class GainMapRenderingTests
         });
 
         var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 3.0 } };
-        using var wholeRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 256L << 20);
+        using var wholeRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 512L << 20);
         using var target = new GpuTarget(48, 48, format: PixelFormat.R16_G16_B16_A16_Float);
 
-        foreach (var (ox, oy) in new[] { (0, 0), (137, 89), (301, 277), (465, 465) })
+        // 1. Distinct window origins across the image.
+        var origins = new HashSet<Point32>();
+        using (var windowRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20))
         {
-            using var windowRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
-            var rec = new PictureRecorder();
-            rec.DrawImage(gm, new(0, 0, 48, 48), new ImageOptions { Source = new(ox, oy, ox + 48, oy + 48), Filter = ImageFilter.Nearest });
-            var whole = RenderF16Bytes(target, wholeRenderer, rec, options);
-            var win = RenderF16Bytes(target, windowRenderer, rec, options);
-            Assert.IsTrue(windowRenderer.ImageCache.Pages.Any(static p => p.Window is not null), "Expected windowed draw.");
-            CollectionAssert.AreEqual(whole, win, $"1/3 map window at ({ox},{oy}) must match whole level bit-for-bit.");
+            foreach (var (ox, oy) in new[] { (0, 0), (1100, 120), (120, 1100), (1488, 1488) })
+            {
+                var rec = new PictureRecorder();
+                rec.DrawImage(gm, new(0, 0, 48, 48), new ImageOptions { Source = new(ox, oy, ox + 48, oy + 48), Filter = ImageFilter.Nearest });
+                var whole = RenderF16Bytes(target, wholeRenderer, rec, options);
+                var win = RenderF16Bytes(target, windowRenderer, rec, options);
+                var activeWindow = windowRenderer.ImageCache.Pages.LastOrDefault(p => p.Window is { IsSmallCopy: false } && windowRenderer.ImageCache.IsInFrame(p));
+                Assert.IsNotNull(activeWindow, $"Expected windowed draw at ({ox},{oy}).");
+                origins.Add(new(activeWindow.Window!.Area.Left, activeWindow.Window!.Area.Top));
+                CollectionAssert.AreEqual(whole, win, $"1/3 map window at ({ox},{oy}) must match whole level bit-for-bit.");
+            }
+        }
+        Assert.IsGreaterThanOrEqualTo(3, origins.Count, $"Expected distinct window origins, got {origins.Count}.");
+
+        // 2. Scroll within one window in one renderer so strips are written on top, left, right, and bottom of the existing written area.
+        using (var scrollRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 4L << 20))
+        {
+            // Initial interior draw in window [0, 1024), then scroll up, left, right, and down within the same window.
+            var steps = new[] { (320, 320), (320, 180), (180, 320), (460, 320), (320, 460) };
+            ImagePage? sharedWindowPage = null;
+            foreach (var (ox, oy) in steps)
+            {
+                var rec = new PictureRecorder();
+                rec.DrawImage(gm, new(0, 0, 48, 48), new ImageOptions { Source = new(ox, oy, ox + 48, oy + 48), Filter = ImageFilter.Nearest });
+                var whole = RenderF16Bytes(target, wholeRenderer, rec, options);
+                var win = RenderF16Bytes(target, scrollRenderer, rec, options);
+                var activeWindow = scrollRenderer.ImageCache.Pages.Single(p => p.Window is { IsSmallCopy: false } && scrollRenderer.ImageCache.IsInFrame(p));
+                sharedWindowPage ??= activeWindow;
+                Assert.AreSame(sharedWindowPage, activeWindow, $"Scroll step ({ox},{oy}) should reuse the same window and write strips.");
+                CollectionAssert.AreEqual(whole, win, $"1/3 map scroll strip at ({ox},{oy}) must match whole level bit-for-bit.");
+            }
         }
     }
 
@@ -1167,6 +1196,284 @@ public sealed class GainMapRenderingTests
             }
             return new Bitmap(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, bytes);
         }
+    }
+
+    [TestMethod]
+    public void Vulkan_OddBase2049x1024_With1536x768StripedMap_MatchesCpuAtLevel3()
+    {
+        // Regression for Astra R2 Finding 1: CPU and Vulkan must select the same map level for odd-sized bases despite different small-copy start levels.
+        const int bw = 2049, bh = 1024, mw = 1536, mh = 768;
+        var baseBmp = new Bitmap(new(bw, bh), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, bw * bh * 4).ToArray());
+        var mapBytes = new byte[mw * mh];
+        for (var y = 0; y < mh; y++)
+        {
+            for (var x = 0; x < mw; x++)
+            {
+                mapBytes[y * mw + x] = ((x >> 2) & 1) == 0 ? (byte)0 : (byte)255;
+            }
+        }
+        var mapBmp = new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        const int tw = 181, th = 91;
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, tw, th), new ImageOptions { Filter = ImageFilter.LinearMipmap });
+        var pic = rec.Finish();
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        var cpuTarget = new WritableBitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(cpuTarget, pic, options);
+        var cpuBmp = cpuTarget.ToBitmap();
+
+        using var gpuTarget = new GpuTarget(tw, th, format: PixelFormat.R16_G16_B16_A16_Float);
+
+        // 1. Default budget: Vulkan uses a small copy starting at level 2 (513x256) while CPU starts at level 0 (2049x1024).
+        // Both must still choose MapLevel 2 at base level 3, preserving the 4-column stripes instead of averaging them to gray.
+        using (var smallCopyRenderer = new VulkanRenderer(GpuTarget.Device))
+        {
+            var gpuPixels = gpuTarget.Draw<ulong>(c => smallCopyRenderer.Render(c, gpuTarget.Framebuffer, pic, options));
+            var gpuBmp = new Bitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
+            var smallCopyPage = smallCopyRenderer.ImageCache.Pages.Single(static p => p.Window is { IsSmallCopy: true });
+            Assert.AreEqual(2, smallCopyPage.GainMapSources!.Maps[1]!.MapLevel, "Vulkan small-copy mip 1 (base level 3) must select map level 2.");
+
+            var cpuMin = double.PositiveInfinity;
+            var cpuMax = double.NegativeInfinity;
+            var gpuMin = double.PositiveInfinity;
+            var gpuMax = double.NegativeInfinity;
+            for (var x = 10; x < tw - 10; x++)
+            {
+                var cpu = OutputColorReference.ReadRaw(cpuBmp, x, th / 2).R;
+                var gpu = OutputColorReference.ReadRaw(gpuBmp, x, th / 2).R;
+                cpuMin = Math.Min(cpuMin, cpu);
+                cpuMax = Math.Max(cpuMax, cpu);
+                gpuMin = Math.Min(gpuMin, gpu);
+                gpuMax = Math.Max(gpuMax, gpu);
+            }
+            Assert.IsGreaterThan(1.0, cpuMax - cpuMin, $"Expected distinct CPU stripe contrast at map level 2, got min={cpuMin} max={cpuMax}.");
+            Assert.IsGreaterThan(1.0, gpuMax - gpuMin, $"Expected distinct Vulkan stripe contrast at map level 2, got min={gpuMin} max={gpuMax}.");
+        }
+
+        // 2. Whole-image budget (same level-0 start on both renderers): CPU and Vulkan match tightly pixel-for-pixel.
+        using (var wholeRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 512L << 20))
+        {
+            var gpuPixels = gpuTarget.Draw<ulong>(c => wholeRenderer.Render(c, gpuTarget.Framebuffer, pic, options));
+            var gpuBmp = new Bitmap(new(tw, th), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
+            for (var x = 10; x < tw - 10; x++)
+            {
+                var cpu = OutputColorReference.ReadRaw(cpuBmp, x, th / 2);
+                var gpu = OutputColorReference.ReadRaw(gpuBmp, x, th / 2);
+                AssertHalfClose(cpu.R, gpu.R, $"2049x1024 whole striped map ({x},{th / 2})", extraTol: 0.05);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_MaxImageSizeLimit_CapsMapTexturesAndDraws12000x16With18000x16()
+    {
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        // 1. Small maxImageSize (2048): 1600x32 base with 2400x32 map (1.5x) must never allocate a map texture > 2048.
+        {
+            const int maxSize = 2048;
+            var baseBmp = new Bitmap(new(1600, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 1600 * 32 * 4).ToArray());
+            var mapBmp = new Bitmap(new(2400, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 2400 * 32).ToArray());
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 32, 32), new ImageOptions { Source = new(0, 0, 32, 32), Filter = ImageFilter.Nearest });
+            rec.FillRect(new(32, 0, 64, 32), new ImagePattern(gm) { Filter = ImageFilter.Nearest });
+
+            using var target = new GpuTarget(64, 32, format: PixelFormat.R16_G16_B16_A16_Float);
+            using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageSize: maxSize);
+            var bytes = RenderF16Bytes(target, renderer, rec, options);
+            Assert.AreEqual(0, renderer.ImageCache.FailedImages);
+            foreach (var page in renderer.ImageCache.Pages)
+            {
+                Assert.IsLessThanOrEqualTo(maxSize, Math.Max(page.Size.Width, page.Size.Height));
+                if (page.GainMapSources is { } sources)
+                {
+                    foreach (var map in sources.Maps)
+                    {
+                        if (map is not null)
+                        {
+                            Assert.IsLessThanOrEqualTo(maxSize, Math.Max(map.Size.Width, map.Size.Height), $"Map texture {map.Size} exceeded maxImageSize {maxSize}.");
+                        }
+                    }
+                }
+            }
+            var bmp = new Bitmap(new(64, 32), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, 16, 16).R, "1600x32 draw under maxImageSize=2048");
+            AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, 48, 16).R, "1600x32 pattern under maxImageSize=2048");
+        }
+
+        // 2. 12000x16 base with 18000x16 map (1.5x) on a 16384 texture limit must draw cleanly without failing.
+        {
+            const int maxSize = 16384;
+            var baseBmp = new Bitmap(new(12000, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 12000 * 16 * 4).ToArray());
+            var mapBmp = new Bitmap(new(18000, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 18000 * 16).ToArray());
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 16, 16), new ImageOptions { Source = new(0, 0, 16, 16), Filter = ImageFilter.Nearest });
+            rec.FillRect(new(16, 0, 32, 16), new ImagePattern(gm) { Filter = ImageFilter.Nearest });
+
+            using var target = new GpuTarget(32, 16, format: PixelFormat.R16_G16_B16_A16_Float);
+            using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageSize: maxSize);
+            var bytes = RenderF16Bytes(target, renderer, rec, options);
+            Assert.AreEqual(0, renderer.ImageCache.FailedImages);
+            foreach (var page in renderer.ImageCache.Pages)
+            {
+                if (page.GainMapSources is { } sources)
+                {
+                    foreach (var map in sources.Maps)
+                    {
+                        if (map is not null)
+                        {
+                            Assert.IsLessThanOrEqualTo(maxSize, Math.Max(map.Size.Width, map.Size.Height));
+                        }
+                    }
+                }
+            }
+            var bmp = new Bitmap(new(32, 16), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, 8, 8).R, "12000x16 draw with 18000x16 map");
+            AssertHalfClose(4.0, OutputColorReference.ReadRaw(bmp, 24, 8).R, "12000x16 pattern with 18000x16 map");
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_LivePictureBeforeMovingHeadroomWindowUnder2MiBBudget_CreatesNoTextureAfterWarmup()
+    {
+        const int size = 512;
+        var baseBmp = new Bitmap(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(size, size));
+        var mapBmp = CreateMapBitmap(size / 4, size / 4, threeChannel: false);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var wb = new WritableBitmap(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var picRec = new PictureRecorder();
+        picRec.DrawImage(wb, new(0, 0, 64, 64));
+        var livePic = new PictureImage(picRec.Finish(), new(0, 0, 64, 64), new(64, 64));
+
+        var mainRec = new PictureRecorder();
+        mainRec.DrawImage(livePic, new(0, 0, 64, 64));
+        mainRec.DrawImage(gm, new(64, 0, 128, 64), new ImageOptions { Source = new(0, 0, 64, 64), Filter = ImageFilter.Nearest });
+        var mainPic = mainRec.Finish();
+
+        using var target = new GpuTarget(128, 64, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
+        var created = 0;
+        renderer.ImageStore.TextureCreated += _ => created++;
+
+        for (var i = 0; i < 6; i++)
+        {
+            using (var w = wb.LockWrite())
+            {
+                w.GetRow(0).Fill((byte)(i * 20));
+            }
+            var opt = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 1.5 + i * 0.2 } };
+            target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, mainPic, opt));
+        }
+
+        created = 0;
+        for (var i = 0; i < 10; i++)
+        {
+            using (var w = wb.LockWrite())
+            {
+                w.GetRow(0).Fill((byte)(100 + i * 15));
+            }
+            var opt = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 + i * 0.15 } };
+            target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, mainPic, opt));
+        }
+        Assert.AreEqual(0, created, "Live PictureImage before moving-headroom window must not cause texture eviction/recreation.");
+    }
+
+    [TestMethod]
+    public void Vulkan_FailedSmallCopyUpload_DoesNotOrphanWholeImagePage()
+    {
+        const int size = 512;
+        var baseBmp = new Bitmap(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(size, size));
+        var mapBmp = CreateMapBitmap(128, 128, threeChannel: false);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var cache = new ImageCache(maxTextureSize: 4096, maxBytes: 2L << 20);
+        cache.BeginFrame();
+        var parentIndex = cache.GetGainMap(gm, 0.5);
+        var large = cache[parentIndex].Large;
+        Assert.IsNotNull(large, "Expected LargeImage under 2 MiB budget.");
+        cache.Use(large);
+        var wholeIndex = cache.GetWholeImage(large);
+        var smallIndex = cache.GetSmallCopy(large);
+        var wholePage = cache[wholeIndex].Page;
+        var smallPage = cache[smallIndex].Page;
+        Assert.IsNotNull(wholePage);
+        Assert.IsNotNull(smallPage);
+        cache.EndFrame();
+
+        // Simulate a failed small-copy upload; next BeginFrame removes the failed parent and must clean up WholeImageKey too.
+        cache.Fail(smallPage);
+        cache.BeginFrame();
+        Assert.DoesNotContain(wholePage, cache.Pages, "WholeImageKey page must not be orphaned when LargeImage parent is removed.");
+        Assert.AreEqual(0, cache.Count);
+    }
+
+    [TestMethod]
+    public void Vulkan_ExtremeNegativeMinWithPositiveMax_MatchesCpuAndPreservesMaxGain()
+    {
+        var baseBmp = new Bitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
+        var mapBmp = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(-1_000_000_000, 2, 1, 0, 0),
+            Green = new(-1_000_000_000, 2, 1, 0, 0),
+            Blue = new(-1_000_000_000, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        using var target = new GpuTarget(4, 4, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var rented = RendererPool.Rent(out var renderer);
+        var bytes = RenderF16Bytes(target, renderer, rec, options);
+        var bmp = new Bitmap(new(4, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+        var px = OutputColorReference.ReadRaw(bmp, 1, 1);
+        AssertHalfClose(4.0, px.R, "Extreme min (-1e9) with max 2 on Vulkan");
+        AssertHalfClose(4.0, px.G, "Extreme min (-1e9) with max 2 on Vulkan");
+        AssertHalfClose(4.0, px.B, "Extreme min (-1e9) with max 2 on Vulkan");
     }
 
     private static void AssertHalfClose(double expected, double actual, string message, double extraTol = 0.0)

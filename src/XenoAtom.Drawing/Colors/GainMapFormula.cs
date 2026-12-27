@@ -23,42 +23,71 @@ internal readonly struct GainMapMapping
     private GainMapMapping(int mapLevel, Size32 mapLevelSize, float originX, float originY, float scaleX, float scaleY)
         => (MapLevel, MapLevelSize, OriginX, OriginY, ScaleX, ScaleY) = (mapLevel, mapLevelSize, originX, originY, scaleX, scaleY);
 
-    /// <summary>Creates a mapping for a level with <paramref name="scaleX"/> × <paramref name="scaleY"/> base pixels per level pixel.</summary>
-    public static GainMapMapping Create(Size32 baseSize, Size32 mapSize, double scaleX, double scaleY, double originX = 0, double originY = 0)
+    /// <summary>
+    /// Computes the signed integer offset <c>k</c> such that <c>k</c> is the smallest integer satisfying
+    /// <c>2 * mapSize &lt;= 3 * baseSize * 2^k</c> on both axes. Uses pure <see cref="long"/> shifts so nothing overflows.
+    /// </summary>
+    public static int GetLevelOffset(Size32 baseSize, Size32 mapSize)
+        => Math.Max(GetAxisOffset(baseSize.Width, mapSize.Width), GetAxisOffset(baseSize.Height, mapSize.Height));
+
+    private static int GetAxisOffset(int baseLength, int mapLength)
     {
-        var rx = scaleX * mapSize.Width / baseSize.Width;
-        var ry = scaleY * mapSize.Height / baseSize.Height;
-        var maxLevel = GetMaxPartialLevel(mapSize);
-        var mapLevel = 0;
-        while (mapLevel < maxLevel && (rx > 1.5 || ry > 1.5))
+        var m = 2L * mapLength;
+        var b = 3L * baseLength;
+        var k = 0;
+        if (m > b)
         {
-            rx *= 0.5;
-            ry *= 0.5;
-            mapLevel++;
+            while (m > b)
+            {
+                b <<= 1;
+                k++;
+            }
         }
+        else
+        {
+            while ((m << 1) <= b)
+            {
+                m <<= 1;
+                k--;
+            }
+        }
+        return k;
+    }
+
+    /// <summary>Creates a mapping for image level <paramref name="baseLevel"/> with <paramref name="scaleX"/> × <paramref name="scaleY"/> base pixels per level pixel.</summary>
+    public static GainMapMapping Create(Size32 baseSize, Size32 mapSize, int baseLevel, double scaleX, double scaleY, double originX = 0, double originY = 0)
+    {
+        var maxLevel = GetMaxPartialLevel(mapSize);
+        var mapLevel = Math.Clamp(baseLevel + GetLevelOffset(baseSize, mapSize), 0, maxLevel);
+        var invMapScale = 1.0 / (1L << mapLevel);
+        var rx = scaleX * mapSize.Width / baseSize.Width * invMapScale;
+        var ry = scaleY * mapSize.Height / baseSize.Height * invMapScale;
         var mapLevelSize = ImageReducer.GetPixels(new(Point32.Zero, mapSize), mapLevel).Size;
         return new(mapLevel, mapLevelSize, (float)originX, (float)originY, (float)rx, (float)ry);
     }
 
-    /// <summary>Creates a mapping for a whole mip level of size <paramref name="baseLevelSize"/>.</summary>
-    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, Size32 baseLevelSize)
-        => Create(baseSize, mapSize, (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
+    /// <summary>Creates a mapping for whole mip level <paramref name="baseLevel"/> of size <paramref name="baseLevelSize"/>.</summary>
+    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, int baseLevel, Size32 baseLevelSize)
+        => Create(baseSize, mapSize, baseLevel, (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
 
     /// <summary>Creates a mapping for a window or crop strip at <paramref name="baseLevel"/> beginning at level-0 pixel <paramref name="stripOrigin"/>.</summary>
     public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin)
     {
         var s = (double)(1L << baseLevel);
-        return Create(baseSize, mapSize, s, s, stripOrigin.X / s, stripOrigin.Y / s);
+        return Create(baseSize, mapSize, baseLevel, s, s, stripOrigin.X / s, stripOrigin.Y / s);
     }
 
-    /// <summary>Creates a mapping for mip <paramref name="mipSize"/> of a small copy built at <paramref name="smallLevel"/> with mip-0 size <paramref name="smallCopySize"/>.</summary>
-    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, Size32 smallCopySize, Size32 mipSize)
+    /// <summary>Creates a mapping for mip <paramref name="mipIndex"/> of size <paramref name="mipSize"/> inside a small copy built at <paramref name="smallLevel"/>.</summary>
+    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, int mipIndex, Size32 smallCopySize, Size32 mipSize)
     {
         var s = (double)(1L << smallLevel);
-        return Create(baseSize, mapSize, s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
+        return Create(baseSize, mapSize, smallLevel + mipIndex, s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
     }
 
-    /// <summary>Evaluates the bilinear map coordinate for local index <paramref name="local"/> using the exact float operations of <c>GainMap.comp</c>.</summary>
+    /// <summary>
+    /// Evaluates the bilinear map coordinate for local index <paramref name="local"/> using the exact float operations of <c>GainMap.comp</c>.
+    /// Float precision limits individual pixel coordinates to 2^23 (~8 million pixels) per side.
+    /// </summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static float GetCoord(int local, float origin, float scale) => ((origin + local) + 0.5f) * scale - 0.5f;
 

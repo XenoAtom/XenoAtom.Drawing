@@ -203,7 +203,7 @@ internal sealed class ImagePyramid
         else
         {
             var smallSize = ImageReducer.GetPixels(new(Point32.Zero, baseSize), baseSmall).Size;
-            mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, baseSmall, smallSize, baseLevel.Size);
+            mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, baseSmall, actual - baseSmall, smallSize, baseLevel.Size);
         }
 
         var rawMap = gainMap.RawGainMapLevels;
