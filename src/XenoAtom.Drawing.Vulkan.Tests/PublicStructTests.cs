@@ -131,7 +131,10 @@ public sealed class PublicStructTests
     {
         foreach (var property in GetPropertiesToSet(typeof(T)).Where(static property => property.PropertyType == typeof(double) || property.PropertyType == typeof(float)))
         {
-            foreach (var number in (double[])[0, 1e-20, 0.1, 0.7, 1])
+            double[] numbers = property == typeof(OutputColor).GetProperty(nameof(OutputColor.WhiteLevel))
+                ? [1e-20, 0.1, 0.7, 1, 203.1]
+                : [0, 1e-20, 0.1, 0.7, 1];
+            foreach (var number in numbers)
             {
                 object value = default(T);
                 var expected = Convert.ChangeType(number, property.PropertyType, CultureInfo.InvariantCulture);
@@ -266,13 +269,15 @@ public sealed class PublicStructTests
             new GradientStop(0.5, color),
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
             new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, IsCutOnce = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source },
+            new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
             new Paint(color),
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
             new RenderOptions
             {
-                Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
-                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
+                Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb,
+                Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
+                TextWeightCorrection = 0.5, IsSmallTextFitted = false, SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },

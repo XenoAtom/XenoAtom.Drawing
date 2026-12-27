@@ -17,9 +17,13 @@ public sealed class GradientKernelsTests
 
     [TestMethod]
     [DataRow(false, false, 0)]
+    [DataRow(false, false, 8)]
+    [DataRow(false, false, 10)]
     [DataRow(false, true, 8)]
     [DataRow(false, true, 10)]
     [DataRow(true, false, 0)]
+    [DataRow(true, false, 8)]
+    [DataRow(true, false, 10)]
     [DataRow(true, true, 8)]
     [DataRow(true, true, 10)]
     public void Cells_HaveTheColorsOfThePieces(bool isEncoded, bool isClipped, int bits)
@@ -75,7 +79,7 @@ public sealed class GradientKernelsTests
         var random = new RandomNumbers(6);
         float[] cell = new float[TileBlendKernels.CellLength], masks = new float[TileSize * TileSize];
         masks.AsSpan().Fill(BitConverter.UInt32BitsToSingle(~0u));
-        var target = (bits == 8 ? GpuPaintTarget.Dithered8 : GpuPaintTarget.Dithered10) | (isEncoded ? GpuPaintTarget.Encoded : 0);
+        var target = GpuPaintTarget.Clipped | (bits == 8 ? GpuPaintTarget.Dithered8 : GpuPaintTarget.Dithered10) | (isEncoded ? GpuPaintTarget.Encoded : 0);
         for (var i = 0; i < 100; i++)
         {
             foreach (ref var number in cell.AsSpan())
@@ -86,6 +90,43 @@ public sealed class GradientKernelsTests
             foreach (var number in cell)
             {
                 Assert.IsTrue(number is >= 0 and <= 1, $"{number}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false, 8)]
+    [DataRow(false, 10)]
+    [DataRow(true, 8)]
+    [DataRow(true, 10)]
+    public void UnclippedPattern_KeepsWideColorsAndAvoidsNegativeSqrt(bool isEncoded, int bits)
+    {
+        float[] cell = new float[TileBlendKernels.CellLength], masks = new float[TileSize * TileSize];
+        masks.AsSpan().Fill(BitConverter.UInt32BitsToSingle(~0u));
+        var target = (bits == 8 ? GpuPaintTarget.Dithered8 : GpuPaintTarget.Dithered10) | (isEncoded ? GpuPaintTarget.Encoded : 0);
+        var p3Red = Color.FromDisplayP3(1, 0, 0);
+        var color = isEncoded ? new Vector4(p3Red.ToSrgbF32().Red, p3Red.ToSrgbF32().Green, p3Red.ToSrgbF32().Blue, 1) : p3Red.ToLinear();
+        for (var col = 0; col < TileSize; col++)
+        {
+            for (var row = 0; row < TileSize; row++)
+            {
+                var i = col * 4 * TileSize + row;
+                cell[i] = color.X;
+                cell[i + TileSize] = color.Y;
+                cell[i + 2 * TileSize] = color.Z;
+                cell[i + 3 * TileSize] = 1;
+            }
+        }
+        GradientKernels.AddPattern(cell, TileBox.All, 0, 0, target, masks);
+        for (var col = 0; col < TileSize; col++)
+        {
+            for (var row = 0; row < TileSize; row++)
+            {
+                var i = col * 4 * TileSize + row;
+                Assert.IsGreaterThan(1.05f, cell[i]);
+                Assert.IsLessThan(0f, cell[i + TileSize]);
+                Assert.IsTrue(float.IsFinite(cell[i + 2 * TileSize]));
+                Assert.AreEqual(1f, cell[i + 3 * TileSize]);
             }
         }
     }
@@ -122,8 +163,12 @@ public sealed class GradientKernelsTests
         var steps = GetSteps(color, (target & GpuPaintTarget.Encoded) != 0);
         var pattern = GradientKernels.GetPattern(x & 7, y & 7) / ((target & GpuPaintTarget.Dithered8) != 0 ? 255 : 1023);
         var light = color.AsVector3() + pattern * steps.AsVector3();
-        var below = 1 - color.W + pattern * steps.W + Math.Min(Math.Min(Math.Min(light.X, light.Y), light.Z), 0);
-        return new(Vector3.Clamp(light, Vector3.Zero, Vector3.One), Math.Clamp(1 - below, 0, 1));
+        if ((target & GpuPaintTarget.Clipped) != 0)
+        {
+            var below = 1 - color.W + pattern * steps.W + Math.Min(Math.Min(Math.Min(light.X, light.Y), light.Z), 0);
+            return new(Vector3.Clamp(light, Vector3.Zero, Vector3.One), Math.Clamp(1 - below, 0, 1));
+        }
+        return new(light, Math.Clamp(color.W - pattern * steps.W, 0, 1));
     }
 
     private static Vector4 GetSteps(Vector4 color, bool isEncoded)
@@ -132,7 +177,7 @@ public sealed class GradientKernelsTests
         {
             return new(1, 1, 1, 0);
         }
-        var light = color with { W = Math.Max(Math.Max(color.X, color.Y), color.Z) + (1 - color.W) };
+        var light = Vector4.Max(color with { W = Math.Max(Math.Max(color.X, color.Y), color.Z) + (1 - color.W) }, Vector4.Zero);
         var steps = GradientPieces.GetStep(light.AsVector128()).AsVector4();
         return steps with { W = steps.W - Math.Max(Math.Max(steps.X, steps.Y), steps.Z) };
     }

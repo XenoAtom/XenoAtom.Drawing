@@ -29,13 +29,24 @@ internal static class ColorKernels
     private static readonly float[] s_thresholds10 = CreateThresholds10();
     private static readonly ushort[] s_groups10 = CreateGroups10();
 
-    // The two matrices between the primaries, column by column.
+    // The matrices between the primaries, column by column.
     private static readonly Vector128<float>[] s_fromDisplayP3 = GetColumns(ColorSpaceMatrix.DisplayP3ToSrgb);
-    private static readonly Vector128<float>[] s_toDisplayP3 = GetColumns(ColorSpaceMatrix.DisplayP3ToSrgb.Invert());
+    private static readonly Vector128<float>[] s_toDisplayP3 = GetColumns(ColorSpaceMatrix.SrgbToDisplayP3);
+    private static readonly Vector128<float>[] s_fromRec2020 = GetColumns(ColorSpaceMatrix.Rec2020ToSrgb);
+    private static readonly Vector128<float>[] s_toRec2020 = GetColumns(ColorSpaceMatrix.SrgbToRec2020);
 
     /// <summary>Turns linear light with the primaries of Display P3 into the one of sRGB, also if it is multiplied by an alpha. This one stays.</summary>
     /// <param name="colors">The colors.</param>
     public static void FromDisplayP3(Span<Vector128<float>> colors) => Multiply(colors, s_fromDisplayP3);
+
+    /// <summary>Turns linear light with the primaries of sRGB into the one of Display P3. The alpha stays.</summary>
+    public static void ToDisplayP3(Span<Vector128<float>> colors) => Multiply(colors, s_toDisplayP3);
+
+    /// <summary>Turns linear light with the primaries of Rec. 2020 into the one of sRGB. The alpha stays.</summary>
+    public static void FromRec2020(Span<Vector128<float>> colors) => Multiply(colors, s_fromRec2020);
+
+    /// <summary>Turns linear light with the primaries of sRGB into the one of Rec. 2020. The alpha stays.</summary>
+    public static void ToRec2020(Span<Vector128<float>> colors) => Multiply(colors, s_toRec2020);
 
     /// <summary>Reads pixels. The colors do not depend on the alpha afterwards.</summary>
     /// <param name="row">The pixels.</param>
@@ -321,7 +332,14 @@ internal static class ColorKernels
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> Decode(Vector128<float> numbers) => Vector128.ConditionalSelect(Vector128.Equals(numbers, numbers), VectorMath.DecodeSrgb(numbers), numbers);
+    internal static Vector128<float> EncodeSrgb(Vector128<float> light)
+    {
+        ref var lines = ref SrgbLines.Reference;
+        return Encode(light, ref lines);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector128<float> Decode(Vector128<float> numbers) => Vector128.ConditionalSelect(Vector128.Equals(numbers, numbers), VectorMath.DecodeSrgb(numbers), numbers);
 
     // The nearest of 255 steps.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
