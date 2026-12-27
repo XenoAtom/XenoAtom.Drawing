@@ -406,7 +406,7 @@ internal sealed partial class FrameBuilder
         }
         else
         {
-            _waiting.Add(tiles);
+            _waiting.Add(tiles with { Picture = _cache.Picture });
         }
     }
 }

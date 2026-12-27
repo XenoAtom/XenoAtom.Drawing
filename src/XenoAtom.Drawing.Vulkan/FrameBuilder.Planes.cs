@@ -446,7 +446,7 @@ internal sealed partial class FrameBuilder
         }
         else
         {
-            _waiting.Add(waiting);
+            _waiting.Add(waiting with { Picture = _cache.Picture });
         }
 
         // Always record BlendWay.Plane: in a seamless plane pass this is unused when lists fit, and automatically

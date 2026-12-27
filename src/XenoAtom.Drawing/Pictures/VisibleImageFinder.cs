@@ -43,8 +43,8 @@ internal static class VisibleImageFinder
     {
         var search = new Search { VisitsLeft = visitsLeft };
         var isDone = TryFind(content, matrix, visible, target, visitor, findsAll, 0, ref search);
-        visitsLeft = search.VisitsLeft;
-        return isDone && !search.IsTooDeep;
+        visitsLeft = search.IsTooLong ? -1 : search.VisitsLeft;
+        return isDone && !search.IsTooDeep && !search.IsTooLong;
     }
 
     private struct Search
@@ -53,6 +53,9 @@ internal static class VisibleImageFinder
 
         /// <summary>Whether something was too deep for the stack. A renderer leaves out the same, and draws what comes after it.</summary>
         public bool IsTooDeep;
+
+        /// <summary>Whether a picture with a limit had more commands than its part of the visits. What comes after it is found all the same.</summary>
+        public bool IsTooLong;
     }
 
     // Returns false if this takes too long.
@@ -85,7 +88,9 @@ internal static class VisibleImageFinder
                 if (command.Kind == PictureCommandKind.Picture)
                 {
                     isComplete = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner).IsEmpty
-                        || TryFind(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref search);
+                        || (command.MaxWork > 0
+                            ? TryFindInLimited(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref search)
+                            : TryFind(content.GetPicture(command).Content, transform, inner, target, visitor, findsAll, depth + 1, ref search));
                 }
                 else if (command.Kind == PictureCommandKind.Layer)
                 {
@@ -113,6 +118,15 @@ internal static class VisibleImageFinder
                 visitor.Visit(image, content, command, matrix);
             }
         }
+        return true;
+    }
+
+    // A picture with a limit leaves visits for what comes after it.
+    private static bool TryFindInLimited(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
+    {
+        var reserve = PictureReserve.Take(ref search.VisitsLeft);
+        search.IsTooLong |= !TryFind(content, matrix, visible, target, visitor, findsAll, depth, ref search);
+        search.VisitsLeft = Math.Max(search.VisitsLeft, 0) + reserve;
         return true;
     }
 

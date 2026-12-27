@@ -218,6 +218,14 @@ internal sealed class LayerPlan
     /// <summary>Caps the remaining layer pixel budget to at most <paramref name="maxPixels"/>.</summary>
     public void SetMaxPixels(long maxPixels) => _pixelsLeft = _startPixels = Math.Min(_pixelsLeft, Math.Max(0, maxPixels));
 
+    /// <summary>Leaves a part of the budget for what comes after a picture with a limit: see <see cref="PictureReserve"/>.</summary>
+    /// <returns>What <see cref="EndPicture"/> needs.</returns>
+    public (long Pixels, int Interrupts) BeginPicture() => (PictureReserve.Take(ref _pixelsLeft), PictureReserve.Take(ref _interruptsLeft));
+
+    /// <summary>Gives that part to what comes now.</summary>
+    /// <param name="reserve">What <see cref="BeginPicture"/> returned.</param>
+    public void EndPicture((long Pixels, int Interrupts) reserve) => (_pixelsLeft, _interruptsLeft) = (Math.Max(_pixelsLeft, 0) + reserve.Pixels, _interruptsLeft + reserve.Interrupts);
+
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>
     /// <param name="draw">The number of draws until now.</param>

@@ -609,8 +609,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
             ref readonly var command = ref after.Commands[i];
             if (command.Kind == PictureCommandKind.Picture && HasSamePlace(ref pair, before.Commands[i], command))
             {
-                var left = (Picture)before.Objects[before.Commands[i].Shape];
-                var right = (Picture)after.Objects[command.Shape];
+                var left = before.GetPicture(before.Commands[i]);
+                var right = after.GetPicture(command);
                 if (ReferenceEquals(left, right) ? checkImages && !HasSameImages(right.Content)
                     : !HasSameCommands(left.Content, right.Content, depth + 1, checkImages && right.HasLiveImages))
                 {
@@ -834,7 +834,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
             case PictureCommandKind.Picture:
-                return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);
+                return ReferenceEquals(pair.Before.GetPicture(before), pair.After.GetPicture(after));
             case PictureCommandKind.Layer:
                 // What is in it is compared later. These numbers only tell it from its neighbors.
                 ref readonly var first = ref pair.Before.Layers!.Layers.UnsafeGetRefAt(before);

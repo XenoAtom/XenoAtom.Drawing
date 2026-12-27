@@ -115,7 +115,9 @@ public sealed partial class VulkanRenderer
                 var pic = content.GetPicture(command);
                 if ((pic.Effects & PictureEffects.HasPlanes) != 0)
                 {
+                    var (visits, pixels) = command.MaxWork > 0 ? (PictureReserve.Take(ref visitsLeft), PictureReserve.Take(ref pixelsLeft)) : (0, 0);
                     PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, isSharp: false, needsAllLevels, ref visitsLeft, ref pixelsLeft);
+                    (visitsLeft, pixelsLeft) = (Math.Max(visitsLeft, 0) + visits, pixelsLeft + pixels);
                 }
             }
             else if (command.Kind == PictureCommandKind.Layer)

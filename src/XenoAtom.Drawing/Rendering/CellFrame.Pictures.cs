@@ -1,0 +1,45 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace XenoAtom.Drawing;
+
+// Pictures with a limit of their own.
+partial class CellFrame
+{
+    // How many of them the frame has until now
+    private int _pictureCount;
+
+    // A picture with a limit, or one that is cut. The first one leaves a part of everything for what comes after it, such as the toolbar of a browser: see
+    // PictureReserve. No other picture pays for the question.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddRarePicture(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var picture = content.GetPicture(command);
+        if ((picture.Effects & PictureEffects.ReachesOut) == 0 && RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
+        {
+            return;
+        }
+        if (command.MaxWork == 0)
+        {
+            Add(picture.Content, transform, clip);
+            return;
+        }
+        var (commands, clips, blurredPixels) = (PictureReserve.Take(ref _commandsLeft), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
+        var (maxItems, maxClips, number, paints) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture());
+        (_maxItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxClips, Clips.Count));
+        _batch.Picture = _clipBatch.Picture = ++_pictureCount;
+        Add(picture.Content, transform, clip);
+        (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(_commandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
+        (_maxClips, _batch.Picture, _clipBatch.Picture) = (maxClips, number, number);
+
+        // A part of a frame that is full has to stay so: it is divided, and then nothing is missing.
+        if (_isLimited || !IsFull)
+        {
+            _maxItems = maxItems;
+            _paints.EndPicture(paints);
+        }
+    }
+}

@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
@@ -109,6 +110,9 @@ internal readonly struct PictureCommand
     private const int BitsOfWork = 21;
     private const long MaskOfWork = (1 << BitsOfWork) - 1;
 
+    // A picture with a limit has this bit in its index, so nobody finds it by accident: a renderer has to leave a part of the frame for what comes after it.
+    private const int LimitedShape = int.MinValue;
+
     // Not a Color, which is aligned like a vector and would leave a gap. A negative alpha marks a paint with a source: it is the opacity, and
     // the bits of the first number are the index of the source. A picture has its limit in the first three numbers.
     private readonly Vector4 _color;
@@ -159,7 +163,7 @@ internal readonly struct PictureCommand
     /// <param name="transform">The index of its matrix, starting with 1, or 0 for the identity.</param>
     /// <param name="clip">The index of its clip, starting with 1, or 0 for none.</param>
     public PictureCommand(int picture, long maxWork, int transform, int clip)
-        : this(PictureCommandKind.Picture, FillRule.NonZero, picture, 0, transform, clip, default(Color))
+        : this(PictureCommandKind.Picture, FillRule.NonZero, maxWork > 0 ? picture | LimitedShape : picture, 0, transform, clip, default(Color))
         => _color = new(maxWork & MaskOfWork, (maxWork >> BitsOfWork) & MaskOfWork, maxWork >> (2 * BitsOfWork), 0);
 
     private PictureCommand(in PictureCommand command, float alpha, int transform, int clip)
@@ -243,6 +247,16 @@ internal readonly struct PictureCommand
 
     /// <summary>Gets the same command for glyphs, drawn in another way.</summary>
     public PictureCommand WithGlyphOptions(GlyphOptions options) => new(this, (uint)Kind | (options.IsGray ? IsGray : 0) | (options.IsExact ? IsExact : 0));
+
+    /// <summary>Gets the index of a picture with a limit.</summary>
+    /// <param name="shape">The <see cref="Shape"/> of the command.</param>
+    /// <param name="index">The index among the objects.</param>
+    /// <returns>Whether it is one that is not cut.</returns>
+    public static bool TryGetIndexOfLimited(int shape, out int index)
+    {
+        index = shape & ~LimitedShape;
+        return shape < LimitedShape / 2; // The complement of an index is close to 0
+    }
 
     /// <summary>Gets the same command for a picture, a layer or a plane that is cut.</summary>
     /// <param name="index">The complement of its index in <see cref="PictureLayers.Cuts"/>.</param>
@@ -362,16 +376,36 @@ internal readonly ref struct PictureContent
 
     /// <summary>Gets the picture that a command draws.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public Picture GetPicture(in PictureCommand command)
+    public Picture GetPicture(in PictureCommand command) => GetPicture(command.Shape);
+
+    /// <summary>Gets a picture that a command draws.</summary>
+    /// <param name="index">The <see cref="PictureCommand.Shape"/> of the command.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Picture GetPicture(int index)
     {
-        // The test of the index that a list needs anyway also finds a cut picture, whose index is negative
+        // The test of the index that a list needs anyway also finds the rare ones, whose index is negative
         var objects = Objects;
-        var index = command.Shape;
-        return (uint)index < (uint)objects.Length ? (Picture)objects[index] : GetCutPicture(index);
+        return (uint)index < (uint)objects.Length ? (Picture)objects[index] : GetRarePicture(index);
     }
 
+    /// <summary>Gets the picture that a command draws, unless it has a limit of its own or is cut. Then ask <see cref="GetPicture(in PictureCommand)"/>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TryGetPlainPicture(in PictureCommand command, [NotNullWhen(true)] out Picture? picture)
+    {
+        var objects = Objects;
+        var index = command.Shape;
+        if ((uint)index < (uint)objects.Length)
+        {
+            picture = (Picture)objects[index];
+            return true;
+        }
+        picture = null;
+        return false;
+    }
+
+    // One with a limit is among the objects. One that is cut has the complement of its index in another list.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private Picture GetCutPicture(int index) => Layers!.Cuts!.Pictures[~index];
+    private Picture GetRarePicture(int index) => PictureCommand.TryGetIndexOfLimited(index, out var limited) ? (Picture)Objects[limited] : Layers!.Cuts!.Pictures[~index];
 
     /// <summary>Gets the layer that a command draws.</summary>
     public ref readonly PictureLayer GetLayer(in PictureCommand command) => ref GetLayer(command.Shape);
