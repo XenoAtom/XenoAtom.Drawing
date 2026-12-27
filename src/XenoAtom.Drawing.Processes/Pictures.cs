@@ -61,6 +61,7 @@ public sealed partial class PictureWriter
                     break;
                 case PictureItemKind.Picture:
                     Ref(r.Picture);
+                    _out.Optional(r.MaxWork);
                     continue;
                 case Image:
                     Ref(r.Image);
@@ -277,7 +278,16 @@ public sealed partial class PictureLoader
                     r.Stroke(Read<GeometryPath>(ref input), ReadStroke(ref input), ReadPaint(ref input), m);
                     break;
                 case PictureItemKind.Picture:
-                    r.Draw(Read<Picture>(ref input), m);
+                    var child = Read<Picture>(ref input);
+                    if (input.OptionalLong() is { } maxWork)
+                    {
+                        Require(maxWork > 0);
+                        r.Draw(child, m, maxWork);
+                    }
+                    else
+                    {
+                        r.Draw(child, m);
+                    }
                     break;
                 case Glyphs:
                     var glyphs = Read<GlyphRun>(ref input);

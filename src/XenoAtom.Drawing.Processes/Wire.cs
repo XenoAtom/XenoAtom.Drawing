@@ -66,6 +66,15 @@ internal partial class Output
         }
     }
 
+    internal void Optional(long? value)
+    {
+        Flag(value.HasValue);
+        if (value is { } v)
+        {
+            Long(v);
+        }
+    }
+
     internal void Point(PointF64 point)
     {
         Number(point.X);
@@ -217,6 +226,8 @@ internal ref partial struct Input(ReadOnlySpan<byte> bytes)
     internal float Float() => BitConverter.Int32BitsToSingle(Int());
 
     internal double? OptionalNumber() => Flag() ? Number() : null;
+
+    internal long? OptionalLong() => Flag() ? Long() : null;
 
     internal PointF64 Point() => new(Number(), Number());
 

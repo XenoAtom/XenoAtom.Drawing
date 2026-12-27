@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -88,6 +89,37 @@ public sealed class FrameTests
         var original = recorder.Finish();
         var copy = Send(original);
         Assert.IsTrue(original.ToBitmap(12, 12).Pixels.SequenceEqual(copy.ToBitmap(12, 12).Pixels));
+    }
+
+    [TestMethod]
+    public void LimitsOfNestedPicturesMakeTheTrip()
+    {
+        const long limit = 0x0102030405060708;
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 16, 16), Colors.Red);
+        var child = recorder.Finish();
+        var move = Matrix3x2F64.CreateTranslation(3, 4);
+        recorder.Draw(child, move, limit);
+        recorder.Draw(child, move);
+        var original = recorder.Finish();
+        var r = Send(original).Read();
+        Assert.IsTrue(r.MoveNext());
+        Assert.AreEqual((limit, move), (r.MaxWork, r.Transform));
+        var copyOfChild = r.Picture;
+        Assert.IsTrue(r.MoveNext());
+        Assert.IsNull(r.MaxWork);
+        Assert.AreSame(copyOfChild, r.Picture);
+
+        // A limit that no recorder takes
+        _buffer.ResetWrittenCount();
+        new PictureWriter().Write(original, _buffer);
+        var bytes = _buffer.WrittenSpan.ToArray();
+        var place = bytes.AsSpan().IndexOf(MemoryMarshal.AsBytes<long>([limit]));
+        foreach (var value in (long[])[0, -1, long.MinValue])
+        {
+            BinaryPrimitives.WriteInt64LittleEndian(bytes.AsSpan(place), value);
+            Assert.IsFalse(new PictureLoader().TryLoad(bytes, out _, out _), $"{value}");
+        }
     }
 
     [TestMethod]

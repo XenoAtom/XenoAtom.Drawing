@@ -26,6 +26,9 @@ public sealed class PropertyTests
         Check<Shadow>("Color", "Offset", "Blur", "Spread", "IsInner");
         Check<Backdrop>("Blur", "ColorMatrix");
         Check<GlyphOptions>("IsGray", "IsExact");
+        CheckType(typeof(PictureReader), "Kind", "CanSkip", "MarkId", "Transform", "Paint", "Stroke", "Rect", "RoundedRect", "From", "To", "Path", "FillRule",
+            "IsClipOut", "ClipShapeCount", "Picture", "MaxWork", "Glyphs", "GlyphOptions", "Image", "Destination", "ImageOptions", "Shadow", "Backdrop",
+            "PlaneTransform", "PlaneOptions", "LayerOptions");
 
         Check<LayerFilter>("Source", "Space", "Region");
         Check<ArithmeticFilter>("K1", "K2", "K3", "K4", "Below", "Input");
@@ -55,13 +58,15 @@ public sealed class PropertyTests
             }
         }
 
-        void Check<T>(params string[] properties)
+        void Check<T>(params string[] properties) => CheckType(typeof(T), properties);
+
+        void CheckType(Type type, params string[] properties)
         {
-            known.Add(typeof(T));
+            known.Add(type);
             const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
-            var actual = typeof(T).GetProperties(flags).Select(static p => p.Name);
+            var actual = type.GetProperties(flags).Select(static p => p.Name);
             Assert.AreEqual(string.Join(", ", properties.Order(StringComparer.Ordinal)), string.Join(", ", actual.Order(StringComparer.Ordinal)),
-                $"{typeof(T).Name}. {action}");
+                $"{type.Name}. {action}");
         }
     }
 }

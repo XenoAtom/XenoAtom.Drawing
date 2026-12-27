@@ -46,4 +46,4 @@ Check the length before allocating a receive buffer. Copy shared memory first if
 
 On refusal, `TryLoad` returns `false`, a null picture and a reason. The loader releases its tables and repeats that reason on every later call. Discard both endpoints and any pending messages. Do the same after a lost message, a failed write or a broken pipe. Start a fresh pair with a complete frame.
 
-The package alone provides no security boundary. A small message can describe a picture that takes a long time to draw, for example one that draws the same child twice at every level.
+The package alone provides no security boundary. A small message can describe a picture that takes a long time to draw, for example one that draws the same child twice at every level. When you draw a picture from an untrusted process, use `Draw(picture, matrix, maxWork)` to limit the work it can take.
