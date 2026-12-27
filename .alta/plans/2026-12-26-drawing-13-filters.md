@@ -103,10 +103,13 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 
 - [ ] The types with their moving numbers, their equality, `RedrawHistory`, and how far each step reads around a pixel.
 - [x] Chains: steps that change colors in one draw, with their space and the cut to 0 to 1.
+  - The five scenes, which have no filter, need between 0.006 % less and 0.023 % more instructions.
 - [x] A drop shadow that draws its content once. Two lengths of a blur.
 - [ ] The edges of a blur: none, clamp, mirror, repeat.
 - [ ] Regions, offset, flood, merge, blend, composite with `arithmetic`, tables and powers. With these, nearly all filters of real pages work.
 - [x] The backdrop as part of a layer: opacity, mask, clip and blend mode apply to the backdrop and the element once. The blur mirrors at the border, which is a choice. A backdrop without a group effect costs what it costs today. Panels share one copy only if nothing that one of them reads was drawn between them. What a rotated layer reads outside of its border can move into it.
+  - The five scenes have no such layer. They need between 0.019 % less and 0.011 % more instructions, and no picture of the Gallery changes.
+  - With `ContinuesTarget`, the backdrop of a layer at the root sees the old pixels, as `DrawBackdrop` does.
 - [ ] `IsOpenToBackdrops`.
 - [ ] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
 - [ ] All of it without a GPU, with threads and `Vector128`.
