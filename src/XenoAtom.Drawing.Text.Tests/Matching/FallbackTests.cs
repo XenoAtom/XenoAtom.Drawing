@@ -241,14 +241,12 @@ public sealed class FallbackTests
         // More scripts, languages and looks than a finder keeps
         string[] texts = ["\u0644", "\u05D0", "\u0915", "\u0E01", "\u65E5", "\u3042", "\u10D0", "\u0531", "\u0995", "\uAC00", "a", "1", "\u0301", "\U0001F44D", "\u0644\u0627\u0645"];
         string?[] languages = [null, "ja", "ur"];
-        var allocated = NewThread.Run(NewThread.LargeStack, () =>
-        {
-            FindAll();
-            var before = GC.GetAllocatedBytesForCurrentThread();
-            FindAll();
-            return GC.GetAllocatedBytesForCurrentThread() - before;
-        });
-        Assert.AreEqual(0, allocated);
+
+        // The first runs can allocate: the code that .NET brings for IndexOfAnyInRange puts characters into objects, until the JIT compiles it again after some
+        // calls. A program compiled with NativeAOT does not do it.
+        var allocatesNothing = NewThread.Run(NewThread.LargeStack, () =>
+            SpinWait.SpinUntil(() => AllocatedBytes.Count(FindAll, FindAll) == 0, TimeSpan.FromSeconds(30)));
+        Assert.IsTrue(allocatesNothing, "Each run allocates, also after 30 seconds.");
 
         void FindAll()
         {
