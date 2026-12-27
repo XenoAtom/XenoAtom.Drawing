@@ -59,8 +59,38 @@ internal sealed partial class CellFrame
 
         ref readonly var plane = ref content.GetPlane(command);
         ref readonly var layer = ref content.GetPlaneLayer(plane);
-        var fullTarget = (RectF64)_options.Visible;
         var combined = plane.Transform * (Matrix4x4F64)transform;
+
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
+        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
+        {
+            if (plane.Options.IsBackHidden && isBackFacing)
+            {
+                return;
+            }
+            var flatContent = content.GetContent(layer);
+            var flatBounds = layer.GetContentInPixels(flat2D);
+            if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
+            {
+                if (!RectF64.Intersect(flatBounds, Clips[clip].Rect).IsEmpty)
+                {
+                    Add(flatContent, flat2D, clip);
+                }
+            }
+            else
+            {
+                AddLayer(flatContent, flatBounds, new CellLayer
+                {
+                    Opacity = 1f,
+                    BlendMode = BlendMode.SourceOver,
+                    InnerBounds = layer.Bounds,
+                    ClipReach = layer.ClipReach,
+                }, flat2D, clip);
+            }
+            return;
+        }
+
+        var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
 
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(
@@ -90,8 +120,34 @@ internal sealed partial class CellFrame
             return;
         }
 
+        var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
+        var planeContent = content.GetContent(layer);
+        var pageOptions = _options with
+        {
+            Matrix = pagePlan.ContentToPage,
+            Visible = contentRect,
+            PlaneTarget = contentRect,
+            Cut = contentRect,
+            Way = default,
+            IsClipped = false, // Plane pages are unclipped floating-point surfaces, matching GPU R16G16B16A16_Float.
+            DitheredBits = 0,
+            Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
+            SeamlessBounds = null,
+            Blurs = _options.Blurs with { View = contentRect.Size },
+            MaxCommands = _commandsLeft,
+            MaxClips = _clipsLeft,
+            MaxBlurredPixels = _blurredPixelsLeft,
+            MaxLayers = _options.MaxLayers - _layerCount - 1,
+        };
+
         if (_isLeftOut || !IsVisible(polyPixels, clip))
         {
+            // Keep nested plane/blur pixel accounting identical between full and partial frames without renting surfaces.
+            if ((planeContent.Effects & PictureEffects.HasPlanes) != 0)
+            {
+                DrawContent(planeContent, pageOptions, surface: null, default);
+                (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            }
             return;
         }
 
@@ -111,24 +167,6 @@ internal sealed partial class CellFrame
             LacksMemory = true;
             return;
         }
-
-        var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
-        var planeContent = content.GetContent(layer);
-        var pageOptions = _options with
-        {
-            Matrix = pagePlan.ContentToPage,
-            Visible = contentRect,
-            Cut = contentRect,
-            Way = default,
-            DitheredBits = 0,
-            Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
-            SeamlessBounds = null,
-            Blurs = _options.Blurs with { View = contentRect.Size },
-            MaxCommands = _commandsLeft,
-            MaxClips = _clipsLeft,
-            MaxBlurredPixels = _blurredPixelsLeft,
-            MaxLayers = _options.MaxLayers - _layerCount - 1,
-        };
 
         var hasContent = DrawContent(planeContent, pageOptions, baseSurface, default);
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
@@ -184,6 +222,7 @@ internal sealed partial class CellFrame
             Paint = paintIndex + 1,
             FillRule = FillRule.NonZero,
             IsOpaque = false,
+            HasBackdrop = _isSeamless,
         }, CellItemKind.Tiles, tileResult, polyPixels, clip);
     }
 

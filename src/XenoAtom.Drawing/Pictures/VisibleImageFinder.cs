@@ -69,17 +69,7 @@ internal static class VisibleImageFinder
                     var innerTarget = reach != default && target.IsFinite
                         ? new RectF64(target.Left - reach.Width, target.Top - reach.Height, target.Right + reach.Width, target.Bottom + reach.Height)
                         : target;
-                    var layerVisible = GetVisibleInLayer(content, layer, transform, inner);
-                    var innerTransform = transform;
-                    if (layer.Style.Filter.HasGraph && !content.TryGetBackdropOfLayer(layer, out _)
-                        && content.GetFilterGraph(layer.Style.Filter, out _).HasRegions
-                        && FilterPlan.TrySplit(transform, out var upright, out _, out var turnBack))
-                    {
-                        innerTransform = upright;
-                        layerVisible = layerVisible.IsEmpty ? default : turnBack.TransformBounds(layerVisible).Inflate(FilterPlan.PixelsOfTurn);
-                        innerTarget = innerTarget.IsFinite ? turnBack.TransformBounds(innerTarget).Inflate(FilterPlan.PixelsOfTurn) : innerTarget;
-                    }
-                    isComplete = TryFind(content.GetContent(layer), innerTransform, layerVisible, innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
                 }
                 else
                 {
@@ -111,6 +101,12 @@ internal static class VisibleImageFinder
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var finiteTarget = RectF64.Intersect(target, new RectF64(-1e9, -1e9, 1e9, 1e9));
         var combined = plane.Transform * (Matrix4x4F64)transform;
+        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
+        {
+            return plane.Options.IsBackHidden && isBackFacing
+                ? true
+                : TryFind(content.GetContent(layer), flat2D, visible, target, visitor, findsAll, depth, ref visitsLeft);
+        }
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, combined, plane.Options, finiteTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out var vertCount, out var pagePlan))
         {

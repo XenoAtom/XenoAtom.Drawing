@@ -70,7 +70,7 @@ public sealed partial class VulkanRenderer
         {
             var image = steps[i].Image;
             var size = _images[_images.FindPicture(image)].Size;
-            if (Math.Max(size.Width, size.Height) > MaxPackedLength || image.Picture.Depth >= Picture.MaxDepth || (image.Picture.Content.Effects & PictureEffects.Blends) != 0)
+            if (Math.Max(size.Width, size.Height) > MaxPackedLength || image.Picture.Depth >= Picture.MaxDepth || (image.Picture.Content.Effects & (PictureEffects.Blends | PictureEffects.HasPlanes)) != 0)
             {
                 DrawPicture(commands, framebuffer, image, options); // A mode would see the images beside it
             }

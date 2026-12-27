@@ -13,10 +13,14 @@ internal readonly record struct PreparedPlane(
     PlanePagePlan Plan,
     PlaneTexturePage? Page,
     RenderResult Result,
+    RectF64 FullTarget,
+    long ChargedPixels,
     bool IsSkippedByArea);
 
 internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLayers, int planeIndex, in Matrix3x2F64 matrix) : IEquatable<PreparedPlaneKey>
 {
+    private const double MoveQuantization = 1 << 20;
+
     public readonly int TargetId = targetId;
     public readonly PictureLayers? OwnerLayers = ownerLayers;
     public readonly int PlaneIndex = planeIndex;
@@ -24,11 +28,19 @@ internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLaye
     public readonly double M12 = Canonical(matrix.M12);
     public readonly double M21 = Canonical(matrix.M21);
     public readonly double M22 = Canonical(matrix.M22);
-    public readonly double M31 = Canonical(matrix.M31);
-    public readonly double M32 = Canonical(matrix.M32);
+    public readonly double M31 = CanonicalMove(matrix.M31);
+    public readonly double M32 = CanonicalMove(matrix.M32);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double Canonical(double value) => value == 0 ? 0.0 : value;
+
+    // Quantize translation to 1/2^20 matching FrameBuilder.GetMatrixInTarget so unrounded preparation matrices hit _exact in O(1).
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static double CanonicalMove(double value)
+    {
+        var rounded = Math.Abs(value) < (1L << 32) ? Math.Round(value * MoveQuantization) / MoveQuantization : value;
+        return rounded == 0 ? 0.0 : rounded;
+    }
 
     public bool Equals(PreparedPlaneKey other)
         => TargetId == other.TargetId
@@ -56,37 +68,43 @@ internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLaye
     }
 }
 
-internal readonly struct PreparedPlaneGroupKey(int targetId, PictureLayers? ownerLayers, int planeIndex) : IEquatable<PreparedPlaneGroupKey>
+internal readonly struct PreparedPlaneBucketKey(int targetId, PictureLayers? ownerLayers, int planeIndex, long cellX, long cellY) : IEquatable<PreparedPlaneBucketKey>
 {
     public readonly int TargetId = targetId;
     public readonly PictureLayers? OwnerLayers = ownerLayers;
     public readonly int PlaneIndex = planeIndex;
+    public readonly long CellX = cellX;
+    public readonly long CellY = cellY;
 
-    public bool Equals(PreparedPlaneGroupKey other)
+    public bool Equals(PreparedPlaneBucketKey other)
         => TargetId == other.TargetId
         && ReferenceEquals(OwnerLayers, other.OwnerLayers)
-        && PlaneIndex == other.PlaneIndex;
+        && PlaneIndex == other.PlaneIndex
+        && CellX == other.CellX
+        && CellY == other.CellY;
 
-    public override bool Equals(object? obj) => obj is PreparedPlaneGroupKey other && Equals(other);
+    public override bool Equals(object? obj) => obj is PreparedPlaneBucketKey other && Equals(other);
 
-    public override int GetHashCode() => HashCode.Combine(TargetId, RuntimeHelpers.GetHashCode(OwnerLayers), PlaneIndex);
+    public override int GetHashCode() => HashCode.Combine(TargetId, RuntimeHelpers.GetHashCode(OwnerLayers), PlaneIndex, CellX, CellY);
 }
 
 internal readonly record struct PreparedPlaneEntry(Matrix3x2F64 Matrix, int Next);
 
 /// <summary>
-/// Lookup table of plane pages prepared for the current frame, indexed by <see cref="PreparedPlaneKey"/> with an O(1) bucket chain
-/// for sub-pixel translation rounding inside halved filter passes. Never falls back to a different plane draw or target.
+/// Lookup table of plane pages prepared for the current frame, indexed by <see cref="PreparedPlaneKey"/> with a 1-pixel spatial bucket
+/// for tiny floating-point drift inside halved or turned filter passes. Never falls back to a different plane draw or target.
 /// </summary>
 internal sealed class PreparedPlaneTable
 {
-    // Translation rounding tolerance when reconstructing the pre-halving matrix from a halved/shifted filter pass.
+    // Tolerances when reconstructing the pre-filter matrix via _planeToTarget inside halved/turned filter passes.
     private const double MaxMoveTolerance = 1e-3;
+    private const double MaxLinearTolerance = 1e-5;
+    private const double MaxBucketCoord = 1L << 50;
 
     private UnsafeList<PreparedPlane> _items = new();
     private UnsafeList<PreparedPlaneEntry> _entries = new();
     private UnsafeDictionary<PreparedPlaneKey, int> _exact = new();
-    private UnsafeDictionary<PreparedPlaneGroupKey, int> _byGroup = new();
+    private UnsafeDictionary<PreparedPlaneBucketKey, int> _byBucket = new();
 
     /// <summary>Limits encountered during plane preparation (depth, stack, or visit budget).</summary>
     public RenderLimitKinds OmittedBy;
@@ -101,36 +119,44 @@ internal sealed class PreparedPlaneTable
         _items.Clear();
         _entries.Clear();
         _exact.Clear();
-        _byGroup.Clear();
+        _byBucket.Clear();
         OmittedBy = RenderLimitKinds.None;
         MissedPlanes = 0;
     }
 
-    public bool ContainsExact(int targetId, PictureLayers? layers, int planeIndex, in Matrix3x2F64 frameMatrix)
-        => _exact.ContainsKey(new PreparedPlaneKey(targetId, layers, planeIndex, frameMatrix));
+    public bool TryFindExact(int targetId, PictureLayers? layers, int planeIndex, in Matrix3x2F64 frameMatrix, out int index, out PreparedPlane prepared)
+    {
+        if (_exact.TryGetValue(new PreparedPlaneKey(targetId, layers, planeIndex, frameMatrix), out index))
+        {
+            prepared = _items[index];
+            return true;
+        }
+        prepared = default;
+        return false;
+    }
+
+    public void Update(int index, in PreparedPlane prepared) => _items[index] = prepared;
 
     public void Add(
         int targetId,
         PictureLayers? layers,
         int planeIndex,
         in Matrix3x2F64 frameMatrix,
-        in PlanePagePlan plan,
-        PlaneTexturePage? page,
-        RenderResult result,
-        bool isSkippedByArea = false)
+        in PreparedPlane prepared)
     {
-        var index = _items.Count;
         var exactKey = new PreparedPlaneKey(targetId, layers, planeIndex, frameMatrix);
-        if (_exact.ContainsKey(exactKey))
+        if (_exact.TryGetValue(exactKey, out var existingIndex))
         {
+            _items[existingIndex] = prepared;
             return;
         }
 
-        _items.Add(new PreparedPlane(plan, page, result, isSkippedByArea));
-        var groupKey = new PreparedPlaneGroupKey(targetId, layers, planeIndex);
-        var next = _byGroup.TryGetValue(groupKey, out var head) ? head : -1;
+        var index = _items.Count;
+        _items.Add(prepared);
+        var bucketKey = new PreparedPlaneBucketKey(targetId, layers, planeIndex, ToCell(frameMatrix.M31), ToCell(frameMatrix.M32));
+        var next = _byBucket.TryGetValue(bucketKey, out var head) ? head : -1;
         _entries.Add(new PreparedPlaneEntry(frameMatrix, next));
-        _byGroup[groupKey] = index;
+        _byBucket[bucketKey] = index;
         _exact[exactKey] = index;
     }
 
@@ -142,42 +168,61 @@ internal sealed class PreparedPlaneTable
             return true;
         }
 
-        // Inside a halved or shifted layer pass, reconstructing the pre-halving matrix can leave a tiny rounding error in M31/M32.
-        // Require the linear part to match exactly and pick the nearest translation within a small fraction of a pixel.
-        if (_byGroup.TryGetValue(new PreparedPlaneGroupKey(targetId, layers, planeIndex), out var index))
+        // Inside a halved or turned filter pass, reconstructing the root target matrix via _planeToTarget can leave
+        // tiny floating-point drift. Check only the 1-pixel spatial cells within MaxMoveTolerance (O(1) per lookup).
+        var minCellX = ToCell(frameMatrix.M31 - MaxMoveTolerance);
+        var maxCellX = ToCell(frameMatrix.M31 + MaxMoveTolerance);
+        var minCellY = ToCell(frameMatrix.M32 - MaxMoveTolerance);
+        var maxCellY = ToCell(frameMatrix.M32 + MaxMoveTolerance);
+        var bestIndex = -1;
+        var bestDistance = double.PositiveInfinity;
+
+        for (var cy = minCellY; cy <= maxCellY; cy++)
         {
-            var bestIndex = -1;
-            var bestDistance = double.PositiveInfinity;
-            while (index >= 0)
+            for (var cx = minCellX; cx <= maxCellX; cx++)
             {
-                ref readonly var entry = ref _entries.UnsafeGetRefAt(index);
-                if (entry.Matrix.M11 == frameMatrix.M11 && entry.Matrix.M12 == frameMatrix.M12
-                    && entry.Matrix.M21 == frameMatrix.M21 && entry.Matrix.M22 == frameMatrix.M22)
+                if (!_byBucket.TryGetValue(new PreparedPlaneBucketKey(targetId, layers, planeIndex, cx, cy), out var index))
                 {
-                    var dx = Math.Abs(entry.Matrix.M31 - frameMatrix.M31);
-                    var dy = Math.Abs(entry.Matrix.M32 - frameMatrix.M32);
-                    if (dx <= MaxMoveTolerance && dy <= MaxMoveTolerance)
+                    continue;
+                }
+                while (index >= 0)
+                {
+                    ref readonly var entry = ref _entries.UnsafeGetRefAt(index);
+                    if (NearLinear(entry.Matrix.M11, frameMatrix.M11) && NearLinear(entry.Matrix.M12, frameMatrix.M12)
+                        && NearLinear(entry.Matrix.M21, frameMatrix.M21) && NearLinear(entry.Matrix.M22, frameMatrix.M22))
                     {
-                        var dist = dx + dy;
-                        if (dist < bestDistance)
+                        var dx = Math.Abs(entry.Matrix.M31 - frameMatrix.M31);
+                        var dy = Math.Abs(entry.Matrix.M32 - frameMatrix.M32);
+                        if (dx <= MaxMoveTolerance && dy <= MaxMoveTolerance)
                         {
-                            bestDistance = dist;
-                            bestIndex = index;
+                            var dist = dx + dy;
+                            if (dist < bestDistance)
+                            {
+                                bestDistance = dist;
+                                bestIndex = index;
+                            }
                         }
                     }
+                    index = entry.Next;
                 }
-                index = entry.Next;
             }
-            if (bestIndex >= 0)
-            {
-                prepared = _items[bestIndex];
-                return true;
-            }
+        }
+
+        if (bestIndex >= 0)
+        {
+            prepared = _items[bestIndex];
+            return true;
         }
 
         prepared = default;
         return false;
     }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long ToCell(double coord) => (long)Math.Floor(Math.Clamp(coord, -MaxBucketCoord, MaxBucketCoord));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool NearLinear(double a, double b) => Math.Abs(a - b) <= MaxLinearTolerance * (1.0 + Math.Max(Math.Abs(a), Math.Abs(b)));
 }
 
 // Planes with perspective. Each plane's page was rasterized before the pass; FrameBuilder tiles its clipped convex polygon
@@ -185,8 +230,8 @@ internal sealed class PreparedPlaneTable
 internal sealed partial class FrameBuilder
 {
     private PicturePaths? _planePaths;
-    private int _planeHalvingsX;
-    private int _planeHalvingsY;
+    private Matrix3x2F64 _planeToTarget = Matrix3x2F64.Identity;
+    private bool _hasPlaneToTarget;
 
     /// <summary>The plane pages prepared by the renderer before building this frame, or null when the picture has no planes.</summary>
     public PreparedPlaneTable? PreparedPlanes;
@@ -200,32 +245,49 @@ internal sealed partial class FrameBuilder
     private void ClearPlanes()
     {
         _planePaths?.RemoveFrom(0);
-        _planeHalvingsX = 0;
-        _planeHalvingsY = 0;
+        _planeToTarget = Matrix3x2F64.Identity;
+        _hasPlaneToTarget = false;
     }
 
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddPlane(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
+        ref readonly var plane = ref content.GetPlane(command);
+        ref readonly var layer = ref content.GetPlaneLayer(plane);
+        var combinedPass = plane.Transform * (Matrix4x4F64)transform;
+
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
+        if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2D, out var isFlatBackFacing))
+        {
+            if (plane.Options.IsBackHidden && isFlatBackFacing)
+            {
+                return;
+            }
+            var flatContent = content.GetContent(layer);
+            if ((flatContent.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
+            {
+                Add(flatContent, flat2D, clip);
+            }
+            else
+            {
+                AddLayer(flatContent, layer.GetContentInPixels(flat2D), 1f, isSeamless: false, flat2D, clip);
+            }
+            return;
+        }
+
         if (PreparedPlanes is null)
         {
             return;
         }
 
-        ref readonly var plane = ref content.GetPlane(command);
-        ref readonly var layer = ref content.GetPlaneLayer(plane);
-
         // Clip against the current pass clip bounds (expanded by 2 px so clipping never introduces a fake antialiased edge inside the pass).
         var passTarget = ((RectF64)_clips[clip].Pixels).Inflate(2);
-        var combinedPass = plane.Transform * (Matrix4x4F64)transform;
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
 
-        // Lookup uses the target-space matrix before any filter halving (matching PreparePlanes).
+        // Lookup maps from the current pass back to the root target matrix used during preparation (cancelling any halving or FilterPlan turn).
         var passMatrix = GetMatrixInTarget(transform);
-        var lookupMatrix = (_planeHalvingsX | _planeHalvingsY) == 0
-            ? passMatrix
-            : passMatrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, _planeHalvingsX), Math.ScaleB(1, _planeHalvingsY));
+        var lookupMatrix = _hasPlaneToTarget ? passMatrix * _planeToTarget : passMatrix;
 
         if (!PreparedPlanes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {

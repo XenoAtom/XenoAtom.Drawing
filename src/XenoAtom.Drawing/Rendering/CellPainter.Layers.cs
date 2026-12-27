@@ -229,7 +229,7 @@ internal sealed partial class CellPainter
             {
                 level.Color = item.IsOpaque ? item.Color : level.Color * (1 - item.Color.W) + item.Color;
             }
-            else if (level.IsSeamless && (level.HasSamples || !entry.IsWhole))
+            else if (level.IsSeamless && !item.HasBackdrop && (level.HasSamples || !entry.IsWhole))
             {
                 DrawSamples(frame, entry, item, column, left, top, level);
             }

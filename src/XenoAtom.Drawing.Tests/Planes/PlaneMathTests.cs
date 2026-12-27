@@ -334,4 +334,37 @@ public sealed class PlaneMathTests
         Assert.IsGreaterThanOrEqualTo(plannedBounds.Bottom, projectedBounds.Bottom, $"Expected Bottom >= {plannedBounds.Bottom}, got {projectedBounds.Bottom}");
         Assert.IsGreaterThan(80.0, 180.0 - projectedBounds.Left, "Projected bounds must cover the anisotropic ClipReach expansion.");
     }
+
+    [TestMethod]
+    public void HugeConservativeBoundsAndDistantBehindViewerCorner_PreserveVisibleResolutionAndGeometry()
+    {
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+
+        // 1. Huge conservative bounds (+-1e20, e.g. from a nested crossing-horizon child plane) must NOT collapse parent Scale = 1.
+        var hugeBounds = new RectF64(-1e20, -1e20, 1e20, 1e20);
+        Assert.IsTrue(PlaneMath.TryPlanPage(
+            hugeBounds, default, Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 },
+            new RectF64(0, 0, 64, 64), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
+            verts, out _, out var hugePlan));
+        Assert.IsFalse(hugePlan.IsScaleReduced, "Huge bounds outside target must not force scale reduction.");
+        Assert.AreEqual(1.0, hugePlan.ScaleX, 1e-12);
+        Assert.AreEqual(1.0, hugePlan.ScaleY, 1e-12);
+        Assert.IsGreaterThanOrEqualTo(64, hugePlan.PageWidth);
+        Assert.IsGreaterThanOrEqualTo(64, hugePlan.PageHeight);
+
+        // 2. A distant behind-viewer corner (w = -7.8e9) must NOT push wMin above the visible positive w (1.25).
+        var distantBehind = new Matrix4x4F64(
+            1, 0, 0, 1.0 / 128.0,
+            0, 1, 0, 0,
+            0, 0, 1, 0,
+            0, 0, 0, 1);
+        Assert.IsTrue(PlaneMath.TryClipPolygon(
+            new RectF64(-1e12, 0, 32, 32), distantBehind, new RectF64(0, 0, 64, 64),
+            verts, out var count, out var isBack));
+        Assert.IsFalse(isBack);
+        Assert.IsGreaterThanOrEqualTo(3, count);
+        var bounds = PlaneMath.ComputePolygonBounds(verts[..count]);
+        Assert.IsLessThanOrEqualTo(0.01, bounds.Left);
+        Assert.IsGreaterThanOrEqualTo(25.5, bounds.Right);
+    }
 }

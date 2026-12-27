@@ -700,8 +700,8 @@ internal sealed class PlaneSpace
             return false;
         }
 
-        var maxW = PlaneMath.MaxAbs4(w0, w1, w2, w3);
-        if (maxW == 0)
+        var maxW = Math.Max(Math.Max(w0, w1), Math.Max(w2, w3));
+        if (!(maxW > 0))
         {
             return false;
         }

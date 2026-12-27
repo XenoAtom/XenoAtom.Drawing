@@ -40,12 +40,15 @@ public sealed class PlaneRecordingTests
         Assert.AreEqual(PictureEffects.None, flat.Effects & PictureEffects.HasPlanes);
         Assert.AreEqual(new RectF64(12, 8, 32, 18), flat.Bounds);
 
-        // Non-perspective flip with IsBackHidden omits the plane completely.
+        // Non-perspective flip with IsBackHidden keeps a Plane command so facing is evaluated with any enclosing reflection,
+        // while still rendering sharp with no page when front-facing.
         using (recorder.Plane(Matrix4x4F64.CreateRotationY(Math.PI), new PlaneOptions { IsBackHidden = true }))
         {
             recorder.FillRect(new RectF64(-10, -10, 10, 10), Drawing.Colors.Red);
         }
-        Assert.IsTrue(recorder.Finish().IsEmpty);
+        var flipped = recorder.Finish();
+        Assert.AreEqual(PictureEffects.HasPlanes, flipped.Effects & PictureEffects.HasPlanes);
+        Assert.AreEqual(new RectF64(-10, -10, 10, 10), flipped.Bounds);
 
         // With explicit Scale, even a non-perspective plane keeps a plane page so animations stay consistent.
         using (recorder.Plane(Matrix4x4F64.CreateTranslation(12, 8, 0), new PlaneOptions { Scale = 1.0 }))

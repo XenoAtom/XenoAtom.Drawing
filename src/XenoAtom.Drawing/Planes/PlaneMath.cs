@@ -77,6 +77,32 @@ internal static class PlaneMath
     private const long MaxGridPixels = 1L << 30;
     private const int MaxMipShift = 14;
 
+    /// <summary>Gets whether <paramref name="transform"/> has no perspective (<c>M14 = M24 = 0</c>, <c>M44 &gt; 0</c>) and returns its 2D affine matrix and facing.</summary>
+    public static bool TryGetFlatMatrix(in Matrix4x4F64 transform, out Matrix3x2F64 matrix2D, out bool isBackFacing)
+    {
+        matrix2D = default;
+        isBackFacing = false;
+        if (!transform.IsFinite || transform.M14 != 0 || transform.M24 != 0 || !(transform.M44 > 0))
+        {
+            return false;
+        }
+
+        var w = transform.M44;
+        matrix2D = new Matrix3x2F64(
+            transform.M11 / w, transform.M12 / w,
+            transform.M21 / w, transform.M22 / w,
+            transform.M41 / w, transform.M42 / w);
+
+        var maxLinear = MaxAbs4(transform.M11, transform.M12, transform.M21, transform.M22);
+        if (maxLinear > 0)
+        {
+            var scale = InvPowerOfTwo(maxLinear);
+            var det = (transform.M11 * scale) * (transform.M22 * scale) - (transform.M12 * scale) * (transform.M21 * scale);
+            isBackFacing = det < 0;
+        }
+        return true;
+    }
+
     /// <summary>Computes the projected bounding rectangle of <paramref name="bounds"/> in picture space.</summary>
     /// <param name="bounds">The local bounds on the plane at <c>z = 0</c>.</param>
     /// <param name="transform">The 4×4 matrix from plane coordinates to picture coordinates.</param>
@@ -310,15 +336,26 @@ internal static class PlaneMath
         // Compute the visible box in plane coordinates from the target-clipped local polygon.
         var visibleLocal = ComputeBoundingBox(localVertices[..vertexCount], effectiveBounds);
 
-        // Round the content size up to whole pixels and derive the exact scale so content and polygon both end on whole pixels.
-        var totalW = ClampPositiveCeiling(bw * sx, MaxGridPixels);
-        var totalH = ClampPositiveCeiling(bh * sy, MaxGridPixels);
-        var alignedSx = totalW / bw;
-        var alignedSy = totalH / bh;
+        // When content bounds fit within MaxGridPixels, round total size up to whole pixels so both ends land on whole pixels.
+        // When an axis spans huge conservative bounds (e.g. a crossing-horizon child plane contributing +-1e20), keep the requested
+        // scale on that axis instead of collapsing it to MaxGridPixels / bw, and anchor the grid to whole local units.
+        var hasBoundedX = bw * sx <= MaxGridPixels;
+        var hasBoundedY = bh * sy <= MaxGridPixels;
+        var totalW = hasBoundedX ? ClampPositiveCeiling(bw * sx, MaxGridPixels) : 0L;
+        var totalH = hasBoundedY ? ClampPositiveCeiling(bh * sy, MaxGridPixels) : 0L;
+        var alignedSx = hasBoundedX ? totalW / bw : sx;
+        var alignedSy = hasBoundedY ? totalH / bh : sy;
         if (!double.IsFinite(alignedSx) || !double.IsFinite(alignedSy) || alignedSx <= 0 || alignedSy <= 0)
         {
             return false;
         }
+
+        var originX = hasBoundedX
+            ? effectiveBounds.Left
+            : (Math.Abs(visibleLocal.Left * alignedSx) <= (1L << 48) && Math.Abs(visibleLocal.Right * alignedSx) <= (1L << 48) ? 0.0 : Math.Floor(visibleLocal.Left));
+        var originY = hasBoundedY
+            ? effectiveBounds.Top
+            : (Math.Abs(visibleLocal.Top * alignedSy) <= (1L << 48) && Math.Abs(visibleLocal.Bottom * alignedSy) <= (1L << 48) ? 0.0 : Math.Floor(visibleLocal.Top));
 
         var maxSideAllowed = Math.Min(maxSide, DefaultMaxSide);
         var maxPixelsAllowed = Math.Min(maxPixels, MaxPagePixels);
@@ -326,14 +363,13 @@ internal static class PlaneMath
         var isReduced = false;
 
         ComputeVisiblePageBox(
-            effectiveBounds, visibleLocal, totalW, totalH, alignedSx, alignedSy, m,
+            effectiveBounds, visibleLocal, originX, originY, totalW, totalH, alignedSx, alignedSy, m,
             localVertices[..vertexCount], targetVertices[..vertexCount],
             maxSideAllowed, maxStepShift,
             out var px0, out var py0, out var contentW, out var contentH, out var pageW, out var pageH, out var maxLevel);
 
         // If the visible slice exceeds maxSide or maxPixels, scale both axes proportionally while keeping whole content pixels.
-        // Because pageW <= aligned(totalW) and when totalW == totalH == 1 we have pageW == pageH == 1 <= maxSideAllowed,
-        // strictly shrinking totalW/totalH is guaranteed to converge without ever discarding the visible region.
+        // Strictly shrinking bounded totals or unbounded scales is guaranteed to converge without discarding the visible region.
         if (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed)
         {
             isReduced = true;
@@ -345,40 +381,75 @@ internal static class PlaneMath
                     factor *= attempt >= 8 ? 0.5 : 0.9;
                 }
 
-                var nextW = Math.Clamp((long)Math.Floor(totalW * factor), 1L, totalW);
-                var nextH = Math.Clamp((long)Math.Floor(totalH * factor), 1L, totalH);
-                if (pageW > maxSideAllowed && nextW == totalW && totalW > 1)
+                var shrunk = false;
+                if (hasBoundedX)
                 {
-                    nextW = Math.Max(1L, attempt >= 8 ? totalW / 2 : totalW - 1);
-                }
-                if (pageH > maxSideAllowed && nextH == totalH && totalH > 1)
-                {
-                    nextH = Math.Max(1L, attempt >= 8 ? totalH / 2 : totalH - 1);
-                }
-                if (nextW == totalW && nextH == totalH)
-                {
-                    if (totalW >= totalH && totalW > 1)
+                    var nextW = Math.Clamp((long)Math.Floor(totalW * factor), 1L, totalW);
+                    if (pageW > maxSideAllowed && nextW == totalW && totalW > 1)
                     {
                         nextW = Math.Max(1L, attempt >= 8 ? totalW / 2 : totalW - 1);
                     }
-                    else if (totalH > 1)
+                    if (nextW < totalW)
+                    {
+                        totalW = nextW;
+                        alignedSx = totalW / bw;
+                        shrunk = true;
+                    }
+                }
+                else
+                {
+                    var nextSx = alignedSx * factor;
+                    if (nextSx > 0 && nextSx < alignedSx)
+                    {
+                        alignedSx = nextSx;
+                        shrunk = true;
+                    }
+                }
+
+                if (hasBoundedY)
+                {
+                    var nextH = Math.Clamp((long)Math.Floor(totalH * factor), 1L, totalH);
+                    if (pageH > maxSideAllowed && nextH == totalH && totalH > 1)
                     {
                         nextH = Math.Max(1L, attempt >= 8 ? totalH / 2 : totalH - 1);
                     }
+                    if (nextH < totalH)
+                    {
+                        totalH = nextH;
+                        alignedSy = totalH / bh;
+                        shrunk = true;
+                    }
+                }
+                else
+                {
+                    var nextSy = alignedSy * factor;
+                    if (nextSy > 0 && nextSy < alignedSy)
+                    {
+                        alignedSy = nextSy;
+                        shrunk = true;
+                    }
+                }
+
+                if (!shrunk)
+                {
+                    if (hasBoundedX && totalW > 1 && (!hasBoundedY || totalW >= totalH))
+                    {
+                        totalW = Math.Max(1L, attempt >= 8 ? totalW / 2 : totalW - 1);
+                        alignedSx = totalW / bw;
+                    }
+                    else if (hasBoundedY && totalH > 1)
+                    {
+                        totalH = Math.Max(1L, attempt >= 8 ? totalH / 2 : totalH - 1);
+                        alignedSy = totalH / bh;
+                    }
                     else
                     {
-                        // Both are 1: drop alignment step to 1 (k = 0) so page is 1x1.
                         maxStepShift = 0;
                     }
                 }
 
-                totalW = nextW;
-                totalH = nextH;
-                alignedSx = totalW / bw;
-                alignedSy = totalH / bh;
-
                 ComputeVisiblePageBox(
-                    effectiveBounds, visibleLocal, totalW, totalH, alignedSx, alignedSy, m,
+                    effectiveBounds, visibleLocal, originX, originY, totalW, totalH, alignedSx, alignedSy, m,
                     localVertices[..vertexCount], targetVertices[..vertexCount],
                     maxSideAllowed, maxStepShift,
                     out px0, out py0, out contentW, out contentH, out pageW, out pageH, out maxLevel);
@@ -395,16 +466,16 @@ internal static class PlaneMath
         var contentToPage = new Matrix3x2F64(
             alignedSx, 0,
             0, alignedSy,
-            -effectiveBounds.Left * alignedSx - px0,
-            -effectiveBounds.Top * alignedSy - py0);
+            -originX * alignedSx - px0,
+            -originY * alignedSy - py0);
 
         var invSx = 1.0 / alignedSx;
         var invSy = 1.0 / alignedSy;
         var pageToLocal = new Matrix3x2F64(
             invSx, 0,
             0, invSy,
-            effectiveBounds.Left + px0 * invSx,
-            effectiveBounds.Top + py0 * invSy);
+            originX + px0 * invSx,
+            originY + py0 * invSy);
 
         plan = new PlanePagePlan(
             effectiveBounds,
@@ -822,6 +893,8 @@ internal static class PlaneMath
     private static void ComputeVisiblePageBox(
         RectF64 effectiveBounds,
         RectF64 visibleLocal,
+        double originX,
+        double originY,
         long totalW,
         long totalH,
         double sx,
@@ -874,37 +947,70 @@ internal static class PlaneMath
         var k = Math.Clamp((int)Math.Ceiling(wantedLod), 0, maxStepShift);
         var step = 1L << k;
 
-        var gx0 = (visibleLocal.Left - effectiveBounds.Left) * sx;
-        var gx1 = (visibleLocal.Right - effectiveBounds.Left) * sx;
-        var gy0 = (visibleLocal.Top - effectiveBounds.Top) * sy;
-        var gy1 = (visibleLocal.Bottom - effectiveBounds.Top) * sy;
+        var gx0 = (visibleLocal.Left - originX) * sx;
+        var gx1 = (visibleLocal.Right - originX) * sx;
+        var gy0 = (visibleLocal.Top - originY) * sy;
+        var gy1 = (visibleLocal.Bottom - originY) * sy;
 
         // Lock the page start and end to multiples of 2^k from the content origin so moving the visible box never shakes
         // text or changes odd/even mipmap reduction weights. Add one level-k texel margin on clipped sides when limits permit.
         var margin = maxSideAllowed >= 4 ? step : 0;
-        var alignedTotalW = (totalW + step - 1) & ~(step - 1);
-        var alignedTotalH = (totalH + step - 1) & ~(step - 1);
+        const long maxCoord = 1L << 50;
 
-        px0 = visibleLocal.Left <= effectiveBounds.Left ? 0 : Math.Max(0L, ((long)Math.Floor(gx0) - margin) & ~(step - 1));
-        var px1 = visibleLocal.Right >= effectiveBounds.Right ? alignedTotalW : Math.Min(alignedTotalW, ((long)Math.Ceiling(gx1) + margin + step - 1) & ~(step - 1));
-        py0 = visibleLocal.Top <= effectiveBounds.Top ? 0 : Math.Max(0L, ((long)Math.Floor(gy0) - margin) & ~(step - 1));
-        var py1 = visibleLocal.Bottom >= effectiveBounds.Bottom ? alignedTotalH : Math.Min(alignedTotalH, ((long)Math.Ceiling(gy1) + margin + step - 1) & ~(step - 1));
-
-        if (px1 <= px0)
+        if (totalW > 0)
         {
-            px0 = Math.Clamp(px0, 0, Math.Max(0, alignedTotalW - step));
-            px1 = Math.Min(alignedTotalW, px0 + step);
+            var alignedTotalW = (totalW + step - 1) & ~(step - 1);
+            px0 = visibleLocal.Left <= effectiveBounds.Left ? 0 : Math.Max(0L, ((long)Math.Floor(gx0) - margin) & ~(step - 1));
+            var px1 = visibleLocal.Right >= effectiveBounds.Right ? alignedTotalW : Math.Min(alignedTotalW, ((long)Math.Ceiling(gx1) + margin + step - 1) & ~(step - 1));
+            if (px1 <= px0)
+            {
+                px0 = Math.Clamp(px0, 0, Math.Max(0, alignedTotalW - step));
+                px1 = Math.Min(alignedTotalW, px0 + step);
+            }
+            pageW = px1 - px0;
+            contentW = Math.Clamp(Math.Min(px1, totalW) - px0, 1L, pageW);
         }
-        if (py1 <= py0)
+        else
         {
-            py0 = Math.Clamp(py0, 0, Math.Max(0, alignedTotalH - step));
-            py1 = Math.Min(alignedTotalH, py0 + step);
+            var fl = (long)Math.Clamp(Math.Floor(gx0), -maxCoord, maxCoord);
+            var ce = (long)Math.Clamp(Math.Ceiling(gx1), -maxCoord, maxCoord);
+            px0 = (fl - margin) & ~(step - 1);
+            var px1 = (ce + margin + step - 1) & ~(step - 1);
+            if (px1 <= px0)
+            {
+                px1 = px0 + step;
+            }
+            pageW = px1 - px0;
+            contentW = pageW;
         }
 
-        pageW = px1 - px0;
-        pageH = py1 - py0;
-        contentW = Math.Clamp(Math.Min(px1, totalW) - px0, 1L, pageW);
-        contentH = Math.Clamp(Math.Min(py1, totalH) - py0, 1L, pageH);
+        if (totalH > 0)
+        {
+            var alignedTotalH = (totalH + step - 1) & ~(step - 1);
+            py0 = visibleLocal.Top <= effectiveBounds.Top ? 0 : Math.Max(0L, ((long)Math.Floor(gy0) - margin) & ~(step - 1));
+            var py1 = visibleLocal.Bottom >= effectiveBounds.Bottom ? alignedTotalH : Math.Min(alignedTotalH, ((long)Math.Ceiling(gy1) + margin + step - 1) & ~(step - 1));
+            if (py1 <= py0)
+            {
+                py0 = Math.Clamp(py0, 0, Math.Max(0, alignedTotalH - step));
+                py1 = Math.Min(alignedTotalH, py0 + step);
+            }
+            pageH = py1 - py0;
+            contentH = Math.Clamp(Math.Min(py1, totalH) - py0, 1L, pageH);
+        }
+        else
+        {
+            var fl = (long)Math.Clamp(Math.Floor(gy0), -maxCoord, maxCoord);
+            var ce = (long)Math.Clamp(Math.Ceiling(gy1), -maxCoord, maxCoord);
+            py0 = (fl - margin) & ~(step - 1);
+            var py1 = (ce + margin + step - 1) & ~(step - 1);
+            if (py1 <= py0)
+            {
+                py1 = py0 + step;
+            }
+            pageH = py1 - py0;
+            contentH = pageH;
+        }
+
         maxLevel = k;
     }
 
@@ -981,8 +1087,8 @@ internal static class PlaneMath
             return false;
         }
 
-        var maxW = MaxAbs4(w0, w1, w2, w3);
-        if (maxW == 0)
+        var maxW = Math.Max(Math.Max(w0, w1), Math.Max(w2, w3));
+        if (!(maxW > 0))
         {
             return false;
         }

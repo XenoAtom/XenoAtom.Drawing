@@ -39,14 +39,12 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the plane when it is disposed.</returns>
     public RecordingScope Plane(in Matrix4x4F64 transform, in PlaneOptions options)
     {
-        // Outside of a space, a non-perspective plane without an explicit Scale stays a sharp layer with no intermediate page.
-        if (options.Scale is null && TryGetFlatMatrix(transform, out var flatMatrix, out var isBackFacing))
+        // Outside of a space, a non-perspective plane without an explicit Scale and without IsBackHidden stays a sharp layer
+        // with no intermediate page. When IsBackHidden is true, keep it as a Plane so facing is checked with the enclosing
+        // transform (including reflections in RenderOptions.Transform or outer layers), still drawing sharp with no page.
+        if (options.Scale is null && !options.IsBackHidden && PlaneMath.TryGetFlatMatrix(transform, out var flatMatrix, out _))
         {
-            if (!flatMatrix.IsFinite || (options.IsBackHidden && isBackFacing))
-            {
-                return Layer(0);
-            }
-            return Layer(default, flatMatrix);
+            return flatMatrix.IsFinite ? Layer(default, flatMatrix) : Layer(0);
         }
 
         var data = GetDataCounts();
@@ -70,31 +68,6 @@ public sealed partial class PictureRecorder
         _commands.Add(default);
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, default, PictureEffects.None);
         return new(this, _recording, _layer, 0);
-    }
-
-    private static bool TryGetFlatMatrix(in Matrix4x4F64 transform, out Matrix3x2F64 matrix2D, out bool isBackFacing)
-    {
-        matrix2D = default;
-        isBackFacing = false;
-        if (!transform.IsFinite || transform.M14 != 0 || transform.M24 != 0 || !(transform.M44 > 0))
-        {
-            return false;
-        }
-
-        var w = transform.M44;
-        matrix2D = new Matrix3x2F64(
-            transform.M11 / w, transform.M12 / w,
-            transform.M21 / w, transform.M22 / w,
-            transform.M41 / w, transform.M42 / w);
-
-        var maxLinear = PlaneMath.MaxAbs4(transform.M11, transform.M12, transform.M21, transform.M22);
-        if (maxLinear > 0)
-        {
-            var scale = PlaneMath.InvPowerOfTwo(maxLinear);
-            var det = (transform.M11 * scale) * (transform.M22 * scale) - (transform.M12 * scale) * (transform.M21 * scale);
-            isBackFacing = det < 0;
-        }
-        return true;
     }
 
     private void EndPlane(in OpenLayer open)
