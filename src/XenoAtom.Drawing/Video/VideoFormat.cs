@@ -53,7 +53,7 @@ public readonly record struct VideoFormat
     public ColorProfile Profile
     {
         get => _profile ?? ColorProfile.Srgb;
-        init => _profile = value == ColorProfile.Srgb ? null : value;
+        init => _profile = value is null || value == ColorProfile.Srgb ? null : value;
     }
 
     /// <summary>
@@ -91,9 +91,9 @@ public readonly record struct VideoFormat
 
     /// <summary>
     /// Gets the content peak luminance in cd/m² for HDR highlight roll-off: <see cref="PeakLuminance"/> when set,
-    /// otherwise 10,000 cd/m² for PQ or <see cref="ToneCurve.HlgPeak"/> × 203 cd/m² for HLG, or <c>null</c> for SDR video.
+    /// otherwise 10,000 cd/m² for PQ or 766.18 cd/m² (3.7743 × 203 cd/m²) for HLG, or <c>null</c> for SDR video.
     /// </summary>
-    internal double? EffectivePeakLuminance
+    public double? EffectivePeakLuminance
         => PeakLuminance ?? (Profile.IsPq ? ToneCurve.PqPeakNits : Profile.IsHlg ? ToneCurve.HlgPeak * ToneCurve.DefaultWhiteLevel : null);
 
     /// <summary>Throws if a number of an enumeration does not exist, or if the colors cannot be converted.</summary>

@@ -271,7 +271,7 @@ public sealed class BlurDrawingTests
             }
             var picture = recorder.Finish();
             var pixels = new byte[s_size.Width * s_size.Height * 4];
-            renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), picture, new RenderOptions { Area = new Rect32(20, 20, 30, 30), Background = Colors.White });
+            renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, s_size.Width * 4), picture, new RenderOptions { Area = new Rect32(20, 20, 30, 30), Background = Colors.White });
             return new(picture);
         }
     }
@@ -417,7 +417,7 @@ public sealed class BlurDrawingTests
         options.MaxBlurredPixels = blurredPixels;
         var renderer = new CellRenderer(CellLimits.Default with { SurfacePixels = surfacePixels });
         var pixels = new byte[16 * 16 * 4];
-        var target = new BitmapSpan(pixels, view.Size, 16 * 4, Rgba, BitmapAlpha.Straight);
+        var target = new BitmapSpan(view.Size, Rgba, BitmapAlpha.Straight, pixels, 16 * 4);
         renderer.Draw(_recorder.Content, options, view, new(target, view, BlendSpace.Linear, null));
         Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(byte.MaxValue));
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, renderer.Result);
@@ -741,7 +741,7 @@ public sealed class BlurDrawingTests
         }
         _recorder.Draw(picture);
         var pixels = new byte[100 * 80 * 4];
-        _renderer.Render(new BitmapSpan(pixels, new(100, 80), 400, Rgba, BitmapAlpha.Straight), _recorder, default);
+        _renderer.Render(new BitmapSpan(new(100, 80), Rgba, BitmapAlpha.Straight, pixels, 400), _recorder, default);
     }
 
     private CellFrame Build(Rect32 all, in Matrix3x2F64 transform)
@@ -776,14 +776,14 @@ public sealed class BlurDrawingTests
     private byte[] Render(BitmapRenderer renderer, RenderOptions options, Size32 size)
     {
         var pixels = new byte[size.Width * size.Height * 4];
-        _result = renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
+        _result = renderer.Render(new BitmapSpan(size, Rgba, BitmapAlpha.Straight, pixels, size.Width * 4), _recorder, options);
         return pixels;
     }
 
     private Vector4[] RenderFloats(RenderOptions options)
     {
         var pixels = new Half[s_size.Width * s_size.Height * 4];
-        _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), _recorder, options);
+        _renderer.Render(new BitmapSpan(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(pixels.AsSpan()), s_size.Width * 8), _recorder, options);
         return [.. Enumerable.Range(0, pixels.Length / 4).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
     }
 }

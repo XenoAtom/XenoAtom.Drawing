@@ -267,7 +267,7 @@ public sealed class ResourceTests
     {
         var baseImage = new Bitmap(new(1, 1), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque, [80, 16, 24, 255]);
         var gainMap = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [165]);
-        var channel = new GainMapChannel(0, 2, 1, 0, 0);
+        var channel = new GainMapChannel { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 };
         var metadata = new GainMapMetadata
         {
             Red = channel, Green = channel, Blue = channel,

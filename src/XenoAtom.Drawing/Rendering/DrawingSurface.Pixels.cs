@@ -17,7 +17,6 @@ public sealed partial class DrawingSurface
     /// clamped to 0 to 1 (with <see cref="Half.NaN"/> becoming 0, or 1 on an opaque surface).
     /// </remarks>
     /// <param name="area">A nonempty rectangle inside the surface.</param>
-    /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <param name="format">
     /// The pixel format: <see cref="BitmapFormat.Rgba8Srgb"/>, <see cref="BitmapFormat.Bgra8Srgb"/>, <see cref="BitmapFormat.Rgba8DisplayP3"/> or
     /// <see cref="BitmapFormat.RgbaF16Linear"/>.
@@ -26,16 +25,16 @@ public sealed partial class DrawingSurface
     /// How to read the alpha: <see cref="BitmapAlpha.Straight"/>, <see cref="BitmapAlpha.Opaque"/>, <see cref="BitmapAlpha.PremultipliedEncoded"/>, or
     /// <see cref="BitmapAlpha.PremultipliedLinear"/> with <see cref="BitmapFormat.RgbaF16Linear"/>.
     /// </param>
+    /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <exception cref="ArgumentException">There are too few bytes.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The rectangle is empty, outside the surface or too large for one byte array, or a value does not exist.</exception>
     /// <exception cref="NotSupportedException">The format or alpha is not supported for surface transfers.</exception>
     /// <exception cref="ObjectDisposedException">The surface or its renderer is disposed.</exception>
-    public void Write(Rect32 area, ReadOnlySpan<byte> pixels, BitmapFormat format, BitmapAlpha alpha)
+    public void Write(Rect32 area, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels)
         => _view.Write(area, pixels, null, format, alpha);
 
     /// <summary>Replaces pixels without blending, with a given distance between rows.</summary>
     /// <param name="area">A nonempty rectangle inside the surface.</param>
-    /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <param name="format">
     /// The pixel format: <see cref="BitmapFormat.Rgba8Srgb"/>, <see cref="BitmapFormat.Bgra8Srgb"/>, <see cref="BitmapFormat.Rgba8DisplayP3"/> or
     /// <see cref="BitmapFormat.RgbaF16Linear"/>.
@@ -44,11 +43,12 @@ public sealed partial class DrawingSurface
     /// How to read the alpha: <see cref="BitmapAlpha.Straight"/>, <see cref="BitmapAlpha.Opaque"/>, <see cref="BitmapAlpha.PremultipliedEncoded"/>, or
     /// <see cref="BitmapAlpha.PremultipliedLinear"/> with <see cref="BitmapFormat.RgbaF16Linear"/>.
     /// </param>
+    /// <param name="pixels">The new pixels. An opaque surface ignores the alpha of straight colors.</param>
     /// <param name="stride">The distance in bytes from the start of one row to the start of the next.</param>
-    /// <inheritdoc cref="Write(Rect32, ReadOnlySpan{byte}, BitmapFormat, BitmapAlpha)" path="/remarks"/>
-    /// <inheritdoc cref="Write(Rect32, ReadOnlySpan{byte}, BitmapFormat, BitmapAlpha)" path="/exception"/>
+    /// <inheritdoc cref="Write(Rect32, BitmapFormat, BitmapAlpha, ReadOnlySpan{byte})" path="/remarks"/>
+    /// <inheritdoc cref="Write(Rect32, BitmapFormat, BitmapAlpha, ReadOnlySpan{byte})" path="/exception"/>
     /// <exception cref="ArgumentOutOfRangeException">The stride is shorter than one row.</exception>
-    public void Write(Rect32 area, ReadOnlySpan<byte> pixels, int stride, BitmapFormat format, BitmapAlpha alpha)
+    public void Write(Rect32 area, BitmapFormat format, BitmapAlpha alpha, ReadOnlySpan<byte> pixels, int stride)
         => _view.Write(area, pixels, stride, format, alpha);
 
     /// <summary>Starts a copy of the current pixels of a rectangle. On a GPU it returns without waiting for the copy.</summary>

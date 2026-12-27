@@ -124,7 +124,7 @@ internal sealed class Vp8LCodes : IDisposable
     private static BitmapDecodeException Damaged() => WebPHeader.Damaged("Its pixels have a wrong prefix code.");
 
     private static BitmapDecodeException TooMuchMemory()
-        => new(BitmapDecodeError.LimitExceeded, $"The prefix codes of the WebP file need more memory than {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows.");
+        => new(BitmapDecodeError.LimitExceeded, $"The prefix codes of the WebP file need more memory than {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxBytes)} allows.");
 
     // A code is wrong if the data has it. Behind the end of the data are only zeros, which can look like one.
     private static bool Fail(in Vp8LBitReader reader) => reader.IsExhausted ? false : throw Damaged();

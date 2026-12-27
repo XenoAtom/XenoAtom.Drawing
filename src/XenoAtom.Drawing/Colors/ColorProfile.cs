@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace XenoAtom.Drawing;
@@ -15,12 +16,19 @@ namespace XenoAtom.Drawing;
 /// <see cref="IsSupported"/> is <c>false</c>.
 /// </remarks>
 [DebuggerDisplay("{Name}")]
-public sealed class ColorProfile
+public sealed class ColorProfile : IEquatable<ColorProfile>
 {
+    private enum ProfileKind : byte { Cicp, Icc, Other }
+
     // Three curves for colors, one for gray, none if the profile has tables or is not supported.
     private readonly ToneCurve[] _curves;
+    private readonly ProfileKind _kind;
+    private readonly int _cicpPrimaries;
+    private readonly int _cicpTransfer;
+    private readonly byte[]? _iccBytes;
+    private readonly int _hashCode;
 
-    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, IccTables? tables = null)
+    private ColorProfile(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, IccTables? tables = null, (int Primaries, int Transfer)? cicp = null, byte[]? iccBytes = null)
     {
         Name = name;
         Tables = tables;
@@ -32,13 +40,46 @@ public sealed class ColorProfile
         IsDisplayP3 = hasCurveOfSrgb && ToSrgb is { } matrix && matrix.IsCloseTo(ColorSpaceMatrix.DisplayP3ToSrgb);
         ToSrgb = IsDisplayP3 ? ColorSpaceMatrix.DisplayP3ToSrgb : ToSrgb;
         _curves = IsSrgb || IsDisplayP3 ? Array.ConvertAll(curves, static _ => ToneCurve.Srgb) : curves;
+
+        if (cicp is var (primaries, transfer))
+        {
+            _kind = ProfileKind.Cicp;
+            _cicpPrimaries = primaries;
+            _cicpTransfer = transfer;
+            _hashCode = HashCode.Combine(ProfileKind.Cicp, primaries, transfer);
+        }
+        else if (iccBytes is not null)
+        {
+            _kind = ProfileKind.Icc;
+            _iccBytes = iccBytes;
+            var hash = new HashCode();
+            hash.Add(ProfileKind.Icc);
+            hash.AddBytes(iccBytes);
+            _hashCode = hash.ToHashCode();
+        }
+        else
+        {
+            _kind = ProfileKind.Other;
+            var hash = new HashCode();
+            hash.Add(ProfileKind.Other);
+            hash.Add(Name);
+            hash.Add(IsSupported);
+            hash.Add(ToSrgb);
+            hash.Add(_curves.Length);
+            foreach (var curve in _curves)
+            {
+                hash.Add(curve);
+            }
+            hash.Add(Tables);
+            _hashCode = hash.ToHashCode();
+        }
     }
 
     /// <summary>Gets the profile of images that have none.</summary>
-    public static ColorProfile Srgb { get; } = new("sRGB", [ToneCurve.Srgb, ToneCurve.Srgb, ToneCurve.Srgb], null);
+    public static ColorProfile Srgb { get; } = new("sRGB", [ToneCurve.Srgb, ToneCurve.Srgb, ToneCurve.Srgb], null, cicp: (1, 13));
 
     /// <summary>Gets the profile of Display P3: the curve of sRGB, but stronger red and green. Many phones store their photos in it.</summary>
-    public static ColorProfile DisplayP3 { get; } = FromCicp(12, 13);
+    public static ColorProfile DisplayP3 { get; } = CreateCicp(12, 13);
 
     /// <summary>Gets a name for a person: the one that the file has, or one made of its numbers.</summary>
     public string Name { get; }
@@ -101,7 +142,14 @@ public sealed class ColorProfile
     /// and 15) are those of the reference display, a power of 2.4. White in PQ (16) has 203 candelas per square meter, and white in HLG (18) is at
     /// 75 % of the signal, as in CSS. Brighter colors have numbers above 1.
     /// </remarks>
-    public static ColorProfile FromCicp(int primaries, int transfer)
+    public static ColorProfile FromCicp(int primaries, int transfer) => (primaries, transfer) switch
+    {
+        (1, 13) => Srgb,
+        (12, 13) => DisplayP3,
+        _ => CreateCicp(primaries, transfer),
+    };
+
+    private static ColorProfile CreateCicp(int primaries, int transfer)
     {
         (string?, ColorSpaceMatrix) space = primaries switch
         {
@@ -127,24 +175,57 @@ public sealed class ColorProfile
         var (primariesName, matrix) = space;
         var (transferName, curve) = response;
         return primariesName is null || curve is null
-            ? CreateUnsupported(string.Create(CultureInfo.InvariantCulture, $"H.273 primaries {primaries}, transfer {transfer}"))
-            : new(primariesName + transferName, [curve, curve, curve], matrix);
+            ? new(string.Create(CultureInfo.InvariantCulture, $"H.273 primaries {primaries}, transfer {transfer}"), [], null, cicp: (primaries, transfer))
+            : new(primariesName + transferName, [curve, curve, curve], matrix, cicp: (primaries, transfer));
     }
+
+    /// <inheritdoc />
+    public bool Equals(ColorProfile? other)
+    {
+        if (ReferenceEquals(this, other))
+        {
+            return true;
+        }
+        if (other is null || _kind != other._kind || _hashCode != other._hashCode)
+        {
+            return false;
+        }
+        return _kind switch
+        {
+            ProfileKind.Cicp => _cicpPrimaries == other._cicpPrimaries && _cicpTransfer == other._cicpTransfer,
+            ProfileKind.Icc => _iccBytes.AsSpan().SequenceEqual(other._iccBytes),
+            _ => Name == other.Name && IsSupported == other.IsSupported && Nullable.Equals(ToSrgb, other.ToSrgb)
+                 && _curves.AsSpan().SequenceEqual(other._curves) && ReferenceEquals(Tables, other.Tables),
+        };
+    }
+
+    /// <inheritdoc />
+    public override bool Equals([NotNullWhen(true)] object? obj) => obj is ColorProfile other && Equals(other);
+
+    /// <inheritdoc />
+    public override int GetHashCode() => _hashCode;
+
+    /// <summary>Compares two color profiles for value equality.</summary>
+    public static bool operator ==(ColorProfile? left, ColorProfile? right) => Equals(left, right);
+
+    /// <summary>Compares two color profiles for inequality.</summary>
+    public static bool operator !=(ColorProfile? left, ColorProfile? right) => !Equals(left, right);
 
     /// <inheritdoc cref="Name"/>
     public override string ToString() => Name;
 
-    internal static ColorProfile CreateUnsupported(string name) => new(name, [], null);
+    internal static ColorProfile CreateUnsupported(string name, byte[]? iccBytes = null) => new(name, [], null, iccBytes: iccBytes);
 
     /// <summary>Creates a profile for red, green and blue.</summary>
     /// <param name="name">Its name.</param>
     /// <param name="curves">Three curves for colors, or one for gray.</param>
     /// <param name="toSrgb">The matrix to linear sRGB. It is <c>null</c> for gray.</param>
-    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb)
-        => toSrgb is { IsUsable: false } ? CreateUnsupported(name) : new(name, curves, toSrgb);
+    /// <param name="iccBytes">The raw ICC profile bytes, when read from an ICC profile.</param>
+    internal static ColorProfile Create(string name, ToneCurve[] curves, ColorSpaceMatrix? toSrgb, byte[]? iccBytes = null)
+        => toSrgb is { IsUsable: false } ? CreateUnsupported(name, iccBytes) : new(name, curves, toSrgb, iccBytes: iccBytes);
 
     /// <summary>Creates a profile that has tables.</summary>
-    internal static ColorProfile Create(string name, IccTables tables) => new(name, [], null, tables);
+    internal static ColorProfile Create(string name, IccTables tables, byte[]? iccBytes = null) => new(name, [], null, tables, iccBytes: iccBytes);
 
     /// <summary>Gets whether it only differs from sRGB by a curve, which is the same for red, green and blue.</summary>
     internal bool HasOnlyOneCurve => Tables is null && ToSrgb is null && _curves.Length == 3 && _curves[0] == _curves[1] && _curves[0] == _curves[2];

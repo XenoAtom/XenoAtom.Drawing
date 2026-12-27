@@ -156,7 +156,7 @@ public sealed class AreaRenderingTests
         new RandomScene(1000, size, 40, RandomSceneParts.Gradients).Record(oldRecorder);
         var (complete, renderer, stride) = (new BitmapRenderer(), new BitmapRenderer(), Width * format.BytesPerPixel);
         var (old, expected, actual) = (new byte[stride * Height], new byte[stride * Height], new byte[stride * Height]);
-        complete.Render(new BitmapSpan(old, size, stride, format, alpha), oldRecorder, new() { Background = Colors.Fuchsia });
+        complete.Render(new BitmapSpan(size, format, alpha, old, stride), oldRecorder, new() { Background = Colors.Fuchsia });
         for (var seed = 0; seed < 24; seed++)
         {
             var scene = new RandomScene(seed, size, 16, RandomSceneParts.All);
@@ -167,8 +167,8 @@ public sealed class AreaRenderingTests
                 scene.Record(recorder);
                 var area = CreateArea(random);
                 old.CopyTo(actual, 0);
-                Assert.AreEqual(default, complete.Render(new BitmapSpan(expected, size, stride, format, alpha), recorder, options));
-                renderer.Render(new BitmapSpan(actual, size, stride, format, alpha), recorder, options with { Area = area });
+                Assert.AreEqual(default, complete.Render(new BitmapSpan(size, format, alpha, expected, stride), recorder, options));
+                renderer.Render(new BitmapSpan(size, format, alpha, actual, stride), recorder, options with { Area = area });
                 for (var i = 0; i < actual.Length; i++)
                 {
                     var (x, y) = (i % stride / format.BytesPerPixel, i / stride);

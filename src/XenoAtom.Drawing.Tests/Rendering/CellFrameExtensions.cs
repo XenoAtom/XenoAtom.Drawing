@@ -26,7 +26,7 @@ internal static class CellFrameExtensions
         var isBuilt = renderer.TryBuild(content, options, all);
         if (isBuilt)
         {
-            renderer.DrawRows(new(new BitmapSpan(new byte[all.Width * all.Height * 4], all.Size, all.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), all, BlendSpace.Linear, null));
+            renderer.DrawRows(new(new BitmapSpan(all.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, new byte[all.Width * all.Height * 4], all.Width * 4), all, BlendSpace.Linear, null));
         }
         rowSize = shared.Rows.TakeListSize();
         return isBuilt;

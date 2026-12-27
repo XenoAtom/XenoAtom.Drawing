@@ -77,8 +77,8 @@ public sealed partial class PictureWriter
 
     private void WriteChannel(GainMapChannel channel)
     {
-        _out.Number(channel.Min);
-        _out.Number(channel.Max);
+        _out.Number(channel.MinStops);
+        _out.Number(channel.MaxStops);
         _out.Number(channel.Gamma);
         _out.Number(channel.BaseOffset);
         _out.Number(channel.AlternateOffset);
@@ -202,8 +202,14 @@ public sealed partial class PictureLoader
         }
     }
 
-    private static GainMapChannel ReadChannel(ref Input input)
-        => new(input.Number(), input.Number(), input.Number(), input.Number(), input.Number());
+    private static GainMapChannel ReadChannel(ref Input input) => new()
+    {
+        MinStops = input.Number(),
+        MaxStops = input.Number(),
+        Gamma = input.Number(),
+        BaseOffset = input.Number(),
+        AlternateOffset = input.Number(),
+    };
 
     private void ReadChange(ref Input input, Record kind)
     {
@@ -241,7 +247,7 @@ public sealed partial class PictureLoader
         }
         foreach (var item in _resources.Live)
         {
-            if (item.Kind != Record.External || item.Value is not ImageSlot { Content: null } slot || GetImage is null)
+            if (item.Kind != Record.External || item.Value is not ImageSlot slot || slot.GetContent(out _) is not null || GetImage is null)
             {
                 continue;
             }

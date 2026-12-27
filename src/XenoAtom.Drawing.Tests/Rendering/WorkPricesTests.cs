@@ -37,7 +37,7 @@ public sealed class WorkPricesTests
     public void EachKindOfImage_HasAPrice()
     {
         // The pixels of an image are read once. With a gain map, there are two images, and the pixels are changed. The ones of an HDR photo can be changed too.
-        var (bitmap, channel) = (CreateImage(), new GainMapChannel(0, 1, 1, 0.01, 0.01));
+        var (bitmap, channel) = (CreateImage(), new GainMapChannel { MinStops = 0, MaxStops = 1, Gamma = 1, BaseOffset = 0.01, AlternateOffset = 0.01 });
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 };
         ImageSource[] images = [bitmap, new GainMapImage(bitmap, CreateImage(), metadata), new PictureImage(new PictureRecorder().Finish(), s_rect, bitmap.Size),
             Bitmap.FromArray(new byte[16 * 16 * 8], bitmap.Size, BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, peakLuminance: 1000)];

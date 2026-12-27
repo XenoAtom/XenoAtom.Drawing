@@ -496,7 +496,7 @@ public sealed class BlendModeRenderingTests
                 var recorder = new PictureRecorder();
                 AddPairs(recorder, mode, colors);
                 var pixels = new byte[size.Width * size.Height * 4];
-                bitmapRenderer.Render(new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear), recorder, default);
+                bitmapRenderer.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, pixels, size.Width * 4), recorder, default);
                 return pixels;
             }
         }

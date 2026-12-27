@@ -30,7 +30,7 @@ public sealed class SvgTests
             if (renderer is null)
             {
                 var pixels = new ColorRgba8[size.Width * size.Height];
-                bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), picture, options);
+                bitmapRenderer.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, MemoryMarshal.AsBytes(pixels.AsSpan()), size.Width * 4), picture, options);
                 return ToPremultiplied(pixels);
             }
             if (space == BlendSpace.Linear)

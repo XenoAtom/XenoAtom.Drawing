@@ -66,7 +66,7 @@ public sealed class VideoImageTests
             Assert.AreEqual((visible.Size, planeSize, visible, format), (video.Size, video.PlaneSize, video.VisibleArea, video.Format));
             if (hasTextures)
             {
-                video.SetPlanes(frame.CreateTextures(Device, extraSize: random.Next(3)));
+                video.SetTextures(frame.CreateTextures(Device, extraSize: random.Next(3)));
             }
             else
             {
@@ -158,7 +158,7 @@ public sealed class VideoImageTests
                 var video = new VideoImage(planeSize, visible, format);
                 if (hasTextures)
                 {
-                    video.SetPlanes(frame.CreateTextures(Device));
+                    video.SetTextures(frame.CreateTextures(Device));
                 }
                 else
                 {
@@ -205,7 +205,7 @@ public sealed class VideoImageTests
             var shown = isNext ? nextFrame : frame;
             if (hasTextures)
             {
-                video.SetPlanes(shown.CreateTextures(Device));
+                video.SetTextures(shown.CreateTextures(Device));
             }
             else
             {
@@ -238,10 +238,19 @@ public sealed class VideoImageTests
             Assert.AreEqual(!hasAlpha, video.IsOpaque);
             CollectionAssert.AreEqual(Enumerable.Repeat(hasAlpha ? default : new Vector4(0, 0, 0, 1), Width * Height).ToArray(), Draw(renderer, target, video, s_all));
 
-            // An alpha without HasAlpha has no effect.
+            // An alpha plane is accepted only when HasAlpha is true.
             using var frame = new TestVideo(video.Size, video.Format, hasPairs: false, hasAlpha: true, (plane, _, _) => (plane is 0 or 3 ? 0 : 128) << (bitDepth - 8));
-            video.SetPlanes(frame.Planes);
-            CollectionAssert.AreEqual(Enumerable.Repeat(hasAlpha ? default : new Vector4(0, 0, 0, 1), Width * Height).ToArray(), Draw(renderer, target, video, s_all));
+            if (hasAlpha)
+            {
+                video.SetPlanes(frame.Planes);
+                CollectionAssert.AreEqual(Enumerable.Repeat(default(Vector4), Width * Height).ToArray(), Draw(renderer, target, video, s_all));
+            }
+            else
+            {
+                Assert.ThrowsExactly<ArgumentException>(() => video.SetPlanes(frame.Planes));
+                Assert.ThrowsExactly<ArgumentException>(() => video.SetTextures(frame.CreateTextures(Device)));
+                CollectionAssert.AreEqual(Enumerable.Repeat(new Vector4(0, 0, 0, 1), Width * Height).ToArray(), Draw(renderer, target, video, s_all));
+            }
         }
     }
 
@@ -286,7 +295,7 @@ public sealed class VideoImageTests
                 frames.Add(other);
                 if (hasTextures)
                 {
-                    video.SetPlanes(other.CreateTextures(Device));
+                    video.SetTextures(other.CreateTextures(Device));
                 }
                 else
                 {
@@ -310,7 +319,7 @@ public sealed class VideoImageTests
         using var framebuffer = Device.CreateFramebuffer(new FramebufferDescription(null, textures.Y!.Target));
         var video = new VideoImage(s_size, default);
         var picture = Record(video, s_all);
-        video.SetPlanes(textures);
+        video.SetTextures(textures);
         foreach (var value in new[] { 200, 40, 90 })
         {
             // Also without another call of SetPlanes, because nothing else is recorded again.
@@ -350,7 +359,7 @@ public sealed class VideoImageTests
         var textures = frame.CreateTextures(Device, usage: TextureUsage.RenderTarget);
         using var framebuffer = Device.CreateFramebuffer(new FramebufferDescription(null, textures.Y!.Target));
         var (video, created) = (new VideoImage(s_size, default), 0);
-        video.SetPlanes(textures);
+        video.SetTextures(textures);
         renderer.ImageStore.TextureCreated = _ => created++;
         var recorder = new PictureRecorder();
         recorder.DrawImage(video, s_all);
@@ -383,7 +392,7 @@ public sealed class VideoImageTests
         renderer.ImageStore.TextureCreated = textures.Add;
         if (hasTextures)
         {
-            video.SetPlanes(frame.CreateTextures(Device));
+            video.SetTextures(frame.CreateTextures(Device));
         }
         else
         {
@@ -511,7 +520,7 @@ public sealed class VideoImageTests
         {
             if (hasTextures)
             {
-                video.SetPlanes(textures[index % textures.Length]);
+                video.SetTextures(textures[index % textures.Length]);
             }
             else
             {
@@ -572,7 +581,7 @@ public sealed class VideoImageTests
             using var frame = TestVideo.CreateRandom(random, size, default, hasPairs: true, hasAlpha: false);
             if (hasTextures)
             {
-                video.SetPlanes(frame.CreateTextures(Device));
+                video.SetTextures(frame.CreateTextures(Device));
             }
             else
             {
@@ -636,7 +645,7 @@ public sealed class VideoImageTests
         {
             if (hasTextures)
             {
-                video.SetPlanes(textures[index % textures.Length]);
+                video.SetTextures(textures[index % textures.Length]);
             }
             else
             {
@@ -676,7 +685,7 @@ public sealed class VideoImageTests
         {
             if (index % 2 == 0 && hasTextures)
             {
-                video.SetPlanes(textures[index / 2 % textures.Length]);
+                video.SetTextures(textures[index / 2 % textures.Length]);
             }
             else if (index % 2 == 0)
             {
@@ -706,7 +715,7 @@ public sealed class VideoImageTests
 
         // Without its textures, the fallback is there, which does not change.
         var textures = second.CreateTextures(Device);
-        video.SetPlanes(textures);
+        video.SetTextures(textures);
         AssertAll();
         second.Dispose();
         AssertAll();
@@ -741,13 +750,13 @@ public sealed class VideoImageTests
             using var frame = CreateGray(new(60, 40), 100);
             var textures = frame.CreateTextures(isDisposed ? Device : otherDevice);
             var (video, other) = (new VideoImage(new(60, 40), default) { Fallback = fallback }, new VideoImage(new(60, 40), default));
-            video.SetPlanes(textures);
-            other.SetPlanes(textures);
+            video.SetTextures(textures);
+            other.SetTextures(textures);
             if (isDisposed)
             {
                 AssertGray(100, Draw(renderer, target, video, s_all));
                 frame.Dispose();
-                Assert.ThrowsExactly<ObjectDisposedException>(() => video.SetPlanes(textures));
+                Assert.ThrowsExactly<ObjectDisposedException>(() => video.SetTextures(textures));
             }
             Assert.IsFalse(video.IsOpaque);
             CollectionAssert.AreEqual(expected, Draw(renderer, target, video, s_all));
@@ -805,7 +814,7 @@ public sealed class VideoImageTests
         var video = new VideoImage(size, new() { Profile = ColorProfile.FromCicp(1, 1) });
         if (hasTextures)
         {
-            video.SetPlanes(frame.CreateTextures(device));
+            video.SetTextures(frame.CreateTextures(device));
         }
         else
         {
@@ -929,7 +938,7 @@ public sealed class VideoImageTests
         {
             using var frame = CreateGray(s_size, 100);
             var video = new VideoImage(s_size, default);
-            video.SetPlanes(frame.CreateTextures(Device));
+            video.SetTextures(frame.CreateTextures(Device));
             Draw(renderer, target, video, s_all);
             Draw(renderer, target, TestImages.CreateSmooth(new(1), new(2, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), s_all);
             return new(video);
@@ -947,7 +956,7 @@ public sealed class VideoImageTests
         var size = new Size32(16, 10);
         var video = new VideoImage(size, default);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => video.SetPlanes(default(VideoPlanes)));
-        Assert.ThrowsExactly<ArgumentException>(() => video.SetPlanes(default(VideoTextures)));
+        Assert.ThrowsExactly<ArgumentException>(() => video.SetTextures(default(VideoTextures)));
         using var usual = CreateGray(size, 100);
         using var small = CreateGray(new(14, 10), 100);
         using var deep = TestVideo.CreateRandom(new Random(1), size, new() { BitDepth = 10 }, hasPairs: true, hasAlpha: false);
@@ -955,25 +964,40 @@ public sealed class VideoImageTests
         using var otherDevice = Device.Adapter.CreateDevice();
         using var elsewhere = CreateGray(size, 100);
         var (right, planes) = (usual.CreateTextures(Device), three.CreateTextures(Device));
-        video.SetPlanes(right);
-        video.SetPlanes(planes);
-        video.SetPlanes(right with { Alpha = planes.Alpha });
+        Assert.IsFalse(default(VideoTextures).HasPairs);
+        Assert.IsTrue(right.HasPairs);
+        Assert.IsFalse(planes.HasPairs);
+        Assert.ThrowsExactly<ArgumentNullException>(() => new VideoTextures(null!, right.U!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new VideoTextures(right.Y!, null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new VideoTextures(null!, planes.U!, planes.V!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new VideoTextures(planes.Y!, null!, planes.V!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => new VideoTextures(planes.Y!, planes.U!, null!));
+
+        video.SetTextures(right);
+        Assert.ThrowsExactly<ArgumentException>(() => video.SetTextures(planes));
+        Assert.ThrowsExactly<ArgumentException>(() => video.SetTextures(right with { Alpha = planes.Alpha }));
+
+        var videoWithAlpha = new VideoImage(size, default) { HasAlpha = true };
+        videoWithAlpha.SetTextures(right);
+        videoWithAlpha.SetTextures(planes);
+        videoWithAlpha.SetTextures(right with { Alpha = planes.Alpha });
+
         foreach (var wrong in new[]
                  {
-                     small.CreateTextures(Device), deep.CreateTextures(Device), new(right.Y!, planes.U!), new(right.U!, right.U!), new(right.Y!, null!), new(null!, right.U!),
+                     small.CreateTextures(Device), deep.CreateTextures(Device), new(right.Y!, planes.U!), new(right.U!, right.U!),
                      new(planes.Y!, planes.U!, right.U!), new(right.Y!, elsewhere.CreateTextures(otherDevice).U!), right with { Alpha = right.U }, right with { Alpha = small.CreateTextures(Device).Y },
                  })
         {
-            Assert.ThrowsExactly<ArgumentException>(() => video.SetPlanes(wrong));
+            Assert.ThrowsExactly<ArgumentException>(() => videoWithAlpha.SetTextures(wrong));
         }
         using var unsampled = Device.CreateTexture(TextureDescription.Texture2D(16, 10, 1, 1, PixelFormat.R8_UNorm, TextureUsage.RenderTarget));
         using var layers = Device.CreateTexture(TextureDescription.Texture2D(16, 10, 1, 2, PixelFormat.R8_UNorm, TextureUsage.Sampled));
         using var layersView = Device.CreateTextureView(layers);
-        Assert.ThrowsExactly<ArgumentException>(() => video.SetPlanes(new VideoTextures(layersView, right.U!)));
+        Assert.ThrowsExactly<ArgumentException>(() => video.SetTextures(new VideoTextures(layersView, right.U!)));
 
         // One layer of several is right.
         using var layerView = Device.CreateTextureView(new TextureViewDescription(layers, 0, 1, 1, 1));
-        video.SetPlanes(new VideoTextures(layerView, right.U!));
+        video.SetTextures(new VideoTextures(layerView, right.U!));
     }
 
     // Black is 0 and white is 255 in these frames.

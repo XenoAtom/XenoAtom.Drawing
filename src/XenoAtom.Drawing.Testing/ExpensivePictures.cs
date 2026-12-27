@@ -383,7 +383,7 @@ public static class ExpensivePictures
     // The photos are for a bright screen, and each draw wants the colors of a normal one, which need the map.
     private static Picture CreateNewGainMaps(int count, Size32 size, int length)
     {
-        var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
+        var channel = new GainMapChannel { MinStops = -1, MaxStops = 2, Gamma = 1.5, BaseOffset = 0.01, AlternateOffset = 0.01 };
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
         return Record(count, size, (recorder, i, size) =>
         {
@@ -395,7 +395,7 @@ public static class ExpensivePictures
     // Each limit for the headroom has other colors.
     private static Picture CreateHeadrooms(int count, Size32 size, int length)
     {
-        var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
+        var channel = new GainMapChannel { MinStops = -1, MaxStops = 2, Gamma = 1.5, BaseOffset = 0.01, AlternateOffset = 0.01 };
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
         var photo = new GainMapImage(CreateBitmap(new(length, length), 1), CreateBitmap(new(length, length), 2, BitmapAlpha.Opaque), metadata);
         return Record(count, size, (recorder, i, size) => recorder.DrawImage(photo, GetSmall(i, size, 100), new ImageOptions { MaxHeadroom = 1 + 2.0 * i / count }));

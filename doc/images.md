@@ -284,7 +284,7 @@ video.SetPlanes(new VideoPlanes(planeY, 1920, planeUV, 1920));
 ```
 
 - **Any thread can call `SetPlanes`.** It copies the planes and never waits for the GPU. A frame of a renderer shows the last ones.
-- **Planes that are already on the GPU** are not copied: give them as `VideoTextures`. For these textures, the rules are those of a [`TextureImage`](vulkan.md#textures-of-the-application).
+- **Planes that are already on the GPU** are not copied: give them with `SetTextures(VideoTextures)`. For these textures, the rules are those of a [`TextureImage`](vulkan.md#textures-of-the-application).
 - **A small view of a large video does not flicker.** The renderer makes the smaller copies that this view needs, and none for a video at its own size.
 - **`HasAlpha`** is for a video with an alpha. Without it, the video hides what is below it.
 
@@ -399,7 +399,7 @@ var images = new VisibleImages(); // keep it, then it allocates nothing
 images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
 foreach (VisibleImage visible in images.Items)
 {
-    if (visible.Image is ImageSlot { Content: null } slot)
+    if (visible.Image is ImageSlot slot && slot.GetContent(out _) is null)
     {
         LoadLater(slot, visible.Size);
     }

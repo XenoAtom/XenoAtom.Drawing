@@ -285,6 +285,24 @@ public sealed class FontFaceTests
         Assert.IsInRange(TestFonts.All.Count * 50, TestFonts.All.Count * 99, loadedCount, "Most fonts can still be loaded, but not all.");
     }
 
+    [TestMethod]
+    public void TryLoad_ReturnsFalseForBadDataAndThrowsForCallerErrors()
+    {
+        var bytes = File.ReadAllBytes(TestFonts.GetPath(TestFonts.NotoSans));
+        Assert.IsTrue(FontFace.TryLoad(bytes, 0, FontLoadOptions.Default, out var face));
+        Assert.IsNotNull(face);
+        Assert.AreEqual("Noto Sans", face.FamilyName);
+
+        Assert.IsFalse(FontFace.TryLoad(ReadOnlyMemory<byte>.Empty, 0, FontLoadOptions.Default, out face));
+        Assert.IsNull(face);
+        Assert.IsFalse(FontFace.TryLoad("not a font"u8.ToArray(), 0, FontLoadOptions.Default, out face));
+        Assert.IsNull(face);
+
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontFace.TryLoad(bytes, 99, FontLoadOptions.Default, out _));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => FontFace.TryLoad(bytes, -1, FontLoadOptions.Default, out _));
+        Assert.ThrowsExactly<ArgumentNullException>(() => FontFace.TryLoad(bytes, 0, null!, out _));
+    }
+
     /// <summary>Changes some bytes, most of them near the start of a table, where the numbers and the offsets are, and sometimes cuts the end off.</summary>
     internal static byte[] Damage(byte[] font, Random random)
     {

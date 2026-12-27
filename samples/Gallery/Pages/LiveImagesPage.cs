@@ -153,7 +153,7 @@ internal sealed class LiveImagesPage : Page
                 return;
             }
             _decoder ??= BitmapCodecs.Jpeg.CreateDecoder(new BitmapDecodeOptions { AllowIncomplete = true });
-            var status = _decoder.Update(_file.AsSpan(_count..count), isComplete: count == _file.Length);
+            var status = _decoder.Update(_file.AsSpan(_count..count), isFinalBlock: count == _file.Length);
             _count = count;
             if (status != BitmapDecodeStatus.NeedsHeader)
             {

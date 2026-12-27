@@ -608,9 +608,9 @@ public sealed class PlaneRecordingTests
         var mapBmp = new Bitmap(new Size32(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
         var gainMap = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });

@@ -19,8 +19,11 @@ public readonly record struct VideoTextures
     /// <summary>Creates a frame with a plane for the brightness, and one with pairs of color differences, such as NV12 and P010.</summary>
     /// <param name="y">The brightness.</param>
     /// <param name="uv">The two color differences, Cb in red and Cr in green.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="y"/> or <paramref name="uv"/> is null.</exception>
     public VideoTextures(TextureView y, TextureView uv)
     {
+        ArgumentNullException.ThrowIfNull(y);
+        ArgumentNullException.ThrowIfNull(uv);
         Y = y;
         U = uv;
     }
@@ -29,8 +32,12 @@ public readonly record struct VideoTextures
     /// <param name="y">The brightness.</param>
     /// <param name="u">The first color difference, Cb.</param>
     /// <param name="v">The second color difference, Cr.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="y"/>, <paramref name="u"/> or <paramref name="v"/> is null.</exception>
     public VideoTextures(TextureView y, TextureView u, TextureView v)
     {
+        ArgumentNullException.ThrowIfNull(y);
+        ArgumentNullException.ThrowIfNull(u);
+        ArgumentNullException.ThrowIfNull(v);
         Y = y;
         U = u;
         V = v;
@@ -46,7 +53,7 @@ public readonly record struct VideoTextures
     public TextureView? V { get; }
 
     /// <summary>Gets whether <see cref="U"/> has the pairs of both color differences.</summary>
-    public bool HasPairs => V is null;
+    public bool HasPairs => U is not null && V is null;
 
     /// <summary>Gets the alpha, or null if all pixels are opaque. It is like <see cref="VideoPlanes.Alpha"/>.</summary>
     public TextureView? Alpha { get; init; }

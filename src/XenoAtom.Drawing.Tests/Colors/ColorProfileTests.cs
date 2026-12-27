@@ -412,6 +412,36 @@ public sealed class ColorProfileTests
     }
 
     [TestMethod]
+    public void Profiles_HaveValueEqualityAndKnownCicpInstances()
+    {
+        Assert.AreSame(ColorProfile.Srgb, ColorProfile.FromCicp(1, 13));
+        Assert.AreSame(ColorProfile.DisplayP3, ColorProfile.FromCicp(12, 13));
+
+        var pq1 = ColorProfile.FromCicp(9, 16);
+        var pq2 = ColorProfile.FromCicp(9, 16);
+        var hlg = ColorProfile.FromCicp(9, 18);
+        Assert.AreEqual(pq1, pq2);
+        Assert.IsTrue(pq1 == pq2);
+        Assert.IsFalse(pq1 != pq2);
+        Assert.AreEqual(pq1.GetHashCode(), pq2.GetHashCode());
+        Assert.AreNotEqual(pq1, hlg);
+        Assert.IsTrue(pq1 != hlg);
+
+        var bytesA = IccBuilder.CreateRgb("Adobe", IccBuilder.AdobeColors, IccBuilder.Curve(0x0233));
+        var bytesB = bytesA.ToArray();
+        var bytesC = IccBuilder.CreateRgb("Other", IccBuilder.AdobeColors, IccBuilder.Curve(0x0233));
+        var icc1 = ColorProfile.FromIcc(bytesA);
+        var icc2 = ColorProfile.FromIcc(bytesB);
+        var icc3 = ColorProfile.FromIcc(bytesC);
+        Assert.AreEqual(icc1, icc2);
+        Assert.IsTrue(icc1 == icc2);
+        Assert.AreEqual(icc1.GetHashCode(), icc2.GetHashCode());
+        Assert.AreNotEqual(icc1, icc3);
+        Assert.AreNotEqual(icc1, pq1);
+        Assert.IsFalse(icc1.Equals(null));
+    }
+
+    [TestMethod]
     public void DisplayP3_IsKeptWith8Bits()
     {
         var random = new Random(12);

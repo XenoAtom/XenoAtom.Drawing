@@ -171,9 +171,9 @@ internal sealed class GifAnimation : Animation
 
         // The strings of the decoder are in all pixels of the frame, also in those outside of the image.
         var length = (long)area.Width * area.Height;
-        if (length + GetMemory(Size) > Math.Min(Options.MaxMemory, Array.MaxLength - LzwDecoder.Margin))
+        if (length + GetMemory(Size) > Math.Min(Options.MaxBytes, Array.MaxLength - LzwDecoder.Margin))
         {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"A frame of the GIF file has {length:N0} pixels, more than {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows."));
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"A frame of the GIF file has {length:N0} pixels, more than {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxBytes)} allows."));
         }
 
         var isInterlaced = (file[position + 9] & 0x40) != 0;

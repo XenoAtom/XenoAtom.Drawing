@@ -126,7 +126,7 @@ public sealed class BitmapInfo
             var count = stream.ReadAtLeast(data.AsSpan(length), data.Length - length, throwOnEndOfStream: false);
             length += count;
             var isEnd = length < data.Length;
-            if (TryRead(data.AsSpan(0, length), out var info))
+            if (TryReadPrefix(data.AsSpan(0, length), out var info))
             {
                 return info;
             }
@@ -143,7 +143,25 @@ public sealed class BitmapInfo
     /// <exception cref="BitmapDecodeException">
     /// The file is no image, is damaged, has something that is not supported, or the data ends too early.
     /// </exception>
-    public static BitmapInfo Read(ReadOnlySpan<byte> data) => TryRead(data, out var info) ? info : throw Incomplete();
+    public static BitmapInfo Read(ReadOnlySpan<byte> data) => TryReadPrefix(data, out var info) ? info : throw Incomplete();
+
+    /// <summary>Reads the information of a file in memory without throwing on unknown, damaged, unsupported, or incomplete data.</summary>
+    /// <param name="data">The file, or enough of its start.</param>
+    /// <param name="info">The information when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <returns><see langword="true"/> if the header was read; <see langword="false"/> if the data is not a supported image, is damaged, or ends too early.</returns>
+    /// <remarks>A file that cannot be read still costs an exception internally.</remarks>
+    public static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
+    {
+        try
+        {
+            return TryReadPrefix(data, out info);
+        }
+        catch (BitmapDecodeException)
+        {
+            info = null;
+            return false;
+        }
+    }
 
     /// <summary>Gets the same for an image that is in an icon file.</summary>
     internal BitmapInfo ForIcon(IBitmapCodec codec, Point32? hotSpot) => new()
@@ -165,7 +183,7 @@ public sealed class BitmapInfo
     // Nothing that comes before the size is so large in a sound file.
     private const int MaxLength = 64 << 20;
 
-    private static bool TryRead(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info) => BitmapCodecs.FindOrThrow(data).TryReadInfo(data, out info);
+    private static bool TryReadPrefix(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info) => BitmapCodecs.FindOrThrow(data).TryReadInfo(data, out info);
 
     internal static BitmapDecodeException Incomplete() => new(BitmapDecodeError.Damaged, "The file ends before the size of its image is known.");
 }

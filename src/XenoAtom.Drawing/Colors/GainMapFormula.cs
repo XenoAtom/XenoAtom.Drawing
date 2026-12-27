@@ -327,7 +327,7 @@ internal static class GainMapFormula
     {
         var v = Math.Clamp(mapValue, 0.0, 1.0);
         var decoded = v == 0.0 ? 0.0 : Math.Pow(v, 1.0 / channel.Gamma);
-        var logGain = channel.Min + (channel.Max - channel.Min) * decoded;
+        var logGain = channel.MinStops + (channel.MaxStops - channel.MinStops) * decoded;
         var exponent = double.IsNaN(logGain) ? 0.0 : Math.Clamp(weight * logGain, -MaxLogGainExponent, MaxLogGainExponent);
         var result = (baseValue + channel.BaseOffset) * Math.Pow(2.0, exponent) - channel.AlternateOffset;
         return ClampHalf(result);

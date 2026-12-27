@@ -437,7 +437,7 @@ public sealed class PictureImageTests
         Half[] DrawFloats(ImageSource source)
         {
             var pixels = new Half[size.Width * size.Height * 4];
-            var target = new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+            var target = new BitmapSpan(size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(pixels.AsSpan()), size.Width * 8);
             Assert.IsTrue(_renderer.Render(target, Record(recorder => recorder.DrawImage(source, new(0, 0, 50, 40))), default).IsComplete);
             return pixels;
         }
@@ -655,7 +655,7 @@ public sealed class PictureImageTests
     private static Bitmap DrawBitmap(Picture picture, RectF64 area, Size32 size, RenderOptions options)
     {
         var pixels = new byte[size.Width * size.Height * 8];
-        var result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, new()
+        var result = new BitmapRenderer().Render(new BitmapSpan(size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, pixels, size.Width * 8), picture, new()
         {
             Transform = Matrix3x2F64.CreateFromRects(area, new(0, 0, size.Width, size.Height)),
             BlendSpace = options.BlendSpace,
@@ -695,7 +695,7 @@ public sealed class PictureImageTests
     private RenderResult Render(Picture picture, out byte[] pixels, BitmapRenderer? renderer = null, RenderOptions? options = null)
     {
         pixels = new byte[s_size.Width * s_size.Height * 4];
-        return (renderer ?? _renderer).Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picture, options ?? s_options);
+        return (renderer ?? _renderer).Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels, s_size.Width * 4), picture, options ?? s_options);
     }
 
     private static void AssertSame(byte[] expected, byte[] actual, string message = "")

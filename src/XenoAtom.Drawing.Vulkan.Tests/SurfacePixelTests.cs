@@ -32,7 +32,7 @@ public sealed class SurfacePixelTests
                 var width = s_area.Width * 4;
                 var source = new byte[(width + 3) * s_area.Height];
                 random.NextBytes(source);
-                surface.Write(s_area, source, width + 3, format, alpha);
+                surface.Write(s_area, format, alpha, source, width + 3);
                 var stored = new Bitmap(s_area.Size, format, alpha, source, width + 3).ConvertTo(Rgba, BitmapAlpha.PremultipliedLinear);
                 foreach (var (output, resultAlpha) in new[] { (Rgba, Straight), (Bgra, Straight), (Rgba, Product), (Bgra, Product) })
                 {
@@ -66,7 +66,7 @@ public sealed class SurfacePixelTests
         using var surface = Make(renderer, opaque: true);
         var source = new byte[s_size.Width * s_size.Height * 4];
         new Random(42).NextBytes(source);
-        surface.Write(s_all, source, Rgba, Straight);
+        surface.Write(s_all, Rgba, Straight, source);
         using var read = surface.BeginRead(s_all, Bgra, Straight);
         var result = new byte[source.Length];
         read.CopyTo(result);
@@ -87,11 +87,11 @@ public sealed class SurfacePixelTests
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
         using var surface = Make(renderer);
         var pixel = new Rect32(4, 6, 5, 7);
-        surface.Write(pixel, [1, 2, 3, 255], Rgba, Straight);
+        surface.Write(pixel, Rgba, Straight, [1, 2, 3, 255]);
         using var first = surface.BeginRead(pixel, Rgba, Straight);
         if (!gpu) Assert.IsTrue(first.IsCompleted);
         using var saved = surface.Snapshot();
-        surface.Write(pixel, [45, 54, 65, 255], Rgba, Straight);
+        surface.Write(pixel, Rgba, Straight, [45, 54, 65, 255]);
         using var second = surface.BeginRead(pixel, Rgba, Straight);
         var part = new PictureRecorder();
         part.DrawImage(saved, s_all);
@@ -115,7 +115,7 @@ public sealed class SurfacePixelTests
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
         using var surface = Make(renderer);
         var pixel = new Rect32(0, 0, 1, 1);
-        surface.Write(pixel, [1, 2, 3, 255], Rgba, Straight);
+        surface.Write(pixel, Rgba, Straight, [1, 2, 3, 255]);
         using var first = surface.BeginRead(pixel, Rgba, Straight);
         var gate = GetLock(Reads((SurfaceView)surface.View)[0]);
         using var ready = new ManualResetEventSlim();
@@ -136,7 +136,7 @@ public sealed class SurfacePixelTests
         try
         {
             Assert.IsTrue(ready.Wait(TimeSpan.FromSeconds(5)));
-            surface.Write(pixel, [4, 5, 6, 255], Rgba, Straight);
+            surface.Write(pixel, Rgba, Straight, [4, 5, 6, 255]);
             using var second = surface.BeginRead(pixel, Rgba, Straight);
             using var third = surface.BeginRead(pixel, Rgba, Straight);
             using var fourth = surface.BeginRead(pixel, Rgba, Straight); // Also evict the first buffer.
@@ -221,13 +221,13 @@ public sealed class SurfacePixelTests
         var bytes = new byte[s_size.Width * s_size.Height * 4];
 
         using var empty = surface.Snapshot();
-        surface.Write(new(0, 0, 1, 1), [255, 0, 0, 255], Rgba, Straight);
+        surface.Write(new(0, 0, 1, 1), Rgba, Straight, [255, 0, 0, 255]);
         using var first = surface.BeginRead(s_all, Rgba, Straight);
         first.CopyTo(bytes);
         var active = device?.CountAlive();
         using (surface.Snapshot())
         {
-            surface.Write(new(1, 0, 2, 1), [0, 255, 0, 255], Rgba, Straight);
+            surface.Write(new(1, 0, 2, 1), Rgba, Straight, [0, 255, 0, 255]);
         }
         using (var second = surface.BeginRead(s_all, Rgba, Straight))
         {
@@ -247,7 +247,7 @@ public sealed class SurfacePixelTests
         part.DrawImage(empty, s_all);
         part.FillRect(new(2, 0, 3, 1), Colors.Blue);
         Assert.IsTrue(surface.Render(part).IsComplete);
-        surface.Write(new(3, 0, 4, 1), [1, 2, 3, 255], Rgba, Straight);
+        surface.Write(new(3, 0, 4, 1), Rgba, Straight, [1, 2, 3, 255]);
         using var last = surface.BeginRead(s_all, Rgba, Straight);
         last.CopyTo(bytes);
         CollectionAssert.AreEqual(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 1, 2, 3, 255 }, bytes[..16]);
@@ -270,13 +270,22 @@ public sealed class SurfacePixelTests
         using var surface = Make(renderer);
         var bytes = new byte[s_area.Width * s_area.Height * 4];
         var read = surface.BeginRead(s_area, Rgba, Straight);
+        Assert.AreEqual(s_area.Size, read.Size);
+        Assert.AreEqual(Rgba, read.Format);
+        Assert.AreEqual(Straight, read.Alpha);
         var old = read;
         read.CopyTo(bytes);
         read.Dispose();
         using var next = surface.BeginRead(s_area, Rgba, Straight);
         old.Dispose();
         Assert.ThrowsExactly<ObjectDisposedException>(() => _ = old.IsCompleted);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = old.Size);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = old.Format);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = old.Alpha);
         Assert.ThrowsExactly<ObjectDisposedException>(() => old.CopyTo(bytes));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = default(SurfaceRead).Size);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = default(SurfaceRead).Format);
+        Assert.ThrowsExactly<ObjectDisposedException>(() => _ = default(SurfaceRead).Alpha);
         Assert.ThrowsExactly<ObjectDisposedException>(() => default(SurfaceRead).CopyTo(bytes));
         next.CopyTo(bytes);
         Assert.IsTrue(next.IsCompleted);
@@ -291,13 +300,13 @@ public sealed class SurfacePixelTests
         using var surface = Make(renderer);
         var bytes = new byte[s_area.Width * s_area.Height * 4];
         var outside = new Rect32(-1, 0, 1, 1);
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.Write(outside, bytes, Rgba, Straight));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.Write(outside, Rgba, Straight, bytes));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.BeginRead(default, Rgba, Straight));
-        Assert.ThrowsExactly<ArgumentException>(() => surface.Write(s_area, bytes.AsSpan(1), Rgba, Straight));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.Write(s_area, bytes, 2, Rgba, Straight));
+        Assert.ThrowsExactly<ArgumentException>(() => surface.Write(s_area, Rgba, Straight, bytes.AsSpan(1)));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.Write(s_area, Rgba, Straight, bytes, 2));
         Assert.ThrowsExactly<NotSupportedException>(() => surface.BeginRead(s_area, BitmapFormat.Gray8Srgb, Opaque));
         Assert.ThrowsExactly<NotSupportedException>(() => surface.BeginRead(s_area, Rgba, BitmapAlpha.PremultipliedLinear));
-        Assert.ThrowsExactly<NotSupportedException>(() => surface.Write(s_area, bytes, Rgba, BitmapAlpha.PremultipliedLinear));
+        Assert.ThrowsExactly<NotSupportedException>(() => surface.Write(s_area, Rgba, BitmapAlpha.PremultipliedLinear, bytes));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => surface.BeginRead(s_area, Rgba, (BitmapAlpha)99));
         using var read = surface.BeginRead(s_area, Rgba, Straight);
         Assert.ThrowsExactly<ArgumentException>(() => read.CopyTo(bytes.AsSpan(1)));
@@ -320,7 +329,7 @@ public sealed class SurfacePixelTests
             for (var i = 0; i < reads.Length; i++)
             {
                 bytes.AsSpan().Fill((byte)(i + 1));
-                surface.Write(s_all, bytes, Rgba, Opaque);
+                surface.Write(s_all, Rgba, Opaque, bytes);
                 reads[i] = surface.BeginRead(s_all, Rgba, Straight);
                 // Discard another read without waiting for its copy on the GPU.
                 surface.BeginRead(s_area, Rgba, Straight).Dispose();
@@ -361,7 +370,7 @@ public sealed class SurfacePixelTests
             var offset = (i * s_size.Width + i) * 4;
             expected[offset] = (byte)(100 + i);
             expected[offset + 3] = 255;
-            surface.Write(pixel, expected.AsSpan(offset, 4), Rgba, Straight);
+            surface.Write(pixel, Rgba, Straight, expected.AsSpan(offset, 4));
             using var read = surface.BeginRead(s_all, Rgba, Straight);
             read.CopyTo(result);
             CollectionAssert.AreEqual(expected, result);
@@ -378,10 +387,10 @@ public sealed class SurfacePixelTests
         page.DrawImage(surface.View, s_all, new ImageOptions { Filter = ImageFilter.Nearest });
         var bytes = new byte[s_size.Width * s_size.Height * 4];
         bytes.AsSpan().Fill(255);
-        surface.Write(s_all, bytes, Rgba, Opaque);
+        surface.Write(s_all, Rgba, Opaque, bytes);
         target.Record(target.Commands, commands => renderer.Render(commands, target.Framebuffer, page, default));
         bytes.AsSpan().Clear();
-        surface.Write(s_all, bytes, Rgba, Straight);
+        surface.Write(s_all, Rgba, Straight, bytes);
         using var read = surface.BeginRead(s_all, Rgba, Straight);
         read.CopyTo(bytes);
         Assert.IsFalse(bytes.AsSpan().ContainsAnyExcept((byte)0));
@@ -406,7 +415,7 @@ public sealed class SurfacePixelTests
         Assert.AreEqual("", device.TakeAlive());
         Assert.ThrowsExactly<ObjectDisposedException>(() => _ = read.IsCompleted);
         Assert.ThrowsExactly<ObjectDisposedException>(() => read.CopyTo(bytes));
-        Assert.ThrowsExactly<ObjectDisposedException>(() => surface.Write(s_all, bytes, Rgba, Straight));
+        Assert.ThrowsExactly<ObjectDisposedException>(() => surface.Write(s_all, Rgba, Straight, bytes));
         Assert.ThrowsExactly<ObjectDisposedException>(() => surface.BeginRead(s_all, Rgba, Straight));
     }
 
@@ -478,7 +487,7 @@ public sealed class SurfacePixelTests
 
         void Draw()
         {
-            surface.Write(s_area, bytes, writeFormat, Straight);
+            surface.Write(s_area, writeFormat, Straight, bytes);
             surface.Render(part);
             window.Render(page);
             using var read = window.BeginRead(s_area, transferFormat, Straight);

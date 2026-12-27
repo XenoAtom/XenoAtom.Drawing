@@ -147,7 +147,7 @@ public sealed class PictureReserveTests
                 var pixels = new Half[Width * Height * 4];
                 var limits = CellLimits.Default with { Items = 4000, Clips = 4000, Edges = 40_000, GlyphBytes = 1 << 16, Divisions = 4 };
                 result = new BitmapRenderer(limits).Render(
-                    new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), recorder, options);
+                    new BitmapSpan(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(pixels.AsSpan()), Width * 8), recorder, options);
                 return [.. Enumerable.Range(0, Width * Height).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
             }
         }

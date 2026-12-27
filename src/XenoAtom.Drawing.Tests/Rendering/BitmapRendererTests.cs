@@ -42,7 +42,7 @@ public sealed class BitmapRendererTests
                 {
                     _recorder.FillRect(new(1, 0, 2, 1), source);
                 }
-                var target = new BitmapSpan(pixels, new(3, 1), pixels.Length, format, alpha);
+                var target = new BitmapSpan(new(3, 1), format, alpha, pixels, pixels.Length);
                 Assert.AreEqual(default(RenderResult), _renderer.Render(target, _recorder, new RenderOptions { ContinuesTarget = true }));
                 CollectionAssert.AreEqual(expected, pixels, name);
             }
@@ -285,7 +285,7 @@ public sealed class BitmapRendererTests
         }
         var expected = pixels.ToArray();
         _recorder.FillEllipse(new(10.5, 4.25, 30, 20), Color.FromSrgb(10, 200, 30, 180));
-        _renderer.Render(new BitmapSpan(pixels, new(width, height), stride, Rgba, BitmapAlpha.Straight), _recorder, default);
+        _renderer.Render(new BitmapSpan(new(width, height), Rgba, BitmapAlpha.Straight, pixels, stride), _recorder, default);
         var changes = 0;
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -297,6 +297,47 @@ public sealed class BitmapRendererTests
             changes += expected[i] != pixels[i] ? 1 : 0;
         }
         Assert.IsGreaterThan(500, changes);
+    }
+
+    [TestMethod]
+    public void BitmapSpan_ShortConstructorAndGetRow()
+    {
+        var tight = new byte[3 * 2 * 4];
+        for (var i = 0; i < tight.Length; i++)
+        {
+            tight[i] = (byte)i;
+        }
+        var span = new BitmapSpan(new(3, 2), Rgba, BitmapAlpha.Opaque, tight);
+        Assert.AreEqual(12, span.Stride);
+        Assert.IsTrue(span.GetRow(0).SequenceEqual(tight.AsSpan(0, 12)));
+        Assert.IsTrue(span.GetRow(1).SequenceEqual(tight.AsSpan(12, 12)));
+
+        // Strided buffer whose last row has no padding bytes after its pixels
+        var strided = new byte[16 + 12];
+        for (var i = 0; i < strided.Length; i++)
+        {
+            strided[i] = (byte)(100 + i);
+        }
+        var padded = new BitmapSpan(new(3, 2), Rgba, BitmapAlpha.Opaque, strided, 16);
+        Assert.IsTrue(padded.GetRow(0).SequenceEqual(strided.AsSpan(0, 12)));
+        Assert.IsTrue(padded.GetRow(1).SequenceEqual(strided.AsSpan(16, 12)));
+
+        try
+        {
+            padded.GetRow(-1);
+            Assert.Fail("Expected ArgumentOutOfRangeException.");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+        }
+        try
+        {
+            padded.GetRow(2);
+            Assert.Fail("Expected ArgumentOutOfRangeException.");
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+        }
     }
 
     [TestMethod]
@@ -318,7 +359,7 @@ public sealed class BitmapRendererTests
             _recorder.Clear();
             _recorder.Fill(new PathBuilder().AddPolygon(points).Build(), FillRule.NonZero, Color.FromSrgb(10, 200, 30));
             pixels.AsSpan().Fill(before);
-            _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(width, height), width * 4, Rgba, BitmapAlpha.Straight), _recorder, default);
+            _renderer.Render(new BitmapSpan(new(width, height), Rgba, BitmapAlpha.Straight, MemoryMarshal.AsBytes(pixels.AsSpan()), width * 4), _recorder, default);
             for (var pixel = 0; pixel < pixels.Length; pixel++)
             {
                 if (IsBeside(pixel % width, pixel / width))
@@ -371,7 +412,7 @@ public sealed class BitmapRendererTests
         {
             var result = new byte[20 * 16 * 4];
             MemoryMarshal.Cast<byte, ColorRgba8>(result).Fill(new(250, 120, 60, alpha));
-            _renderer.Render(new BitmapSpan(result, new(20, 16), 80, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque), _recorder, new RenderOptions { BlendSpace = blendSpace });
+            _renderer.Render(new BitmapSpan(new(20, 16), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque, result, 80), _recorder, new RenderOptions { BlendSpace = blendSpace });
             return result;
         }
     }
@@ -549,7 +590,7 @@ public sealed class BitmapRendererTests
                 _recorder.FillRect(new(0, 0, 2, 1), Colors.Black.WithAlpha(0.5));
                 foreach (var pixels in new[] { wrong, right })
                 {
-                    _renderer.Render(new BitmapSpan(pixels, new(2, 1), 8, format, BitmapAlpha.PremultipliedEncoded), _recorder, new RenderOptions { BlendSpace = blendSpace });
+                    _renderer.Render(new BitmapSpan(new(2, 1), format, BitmapAlpha.PremultipliedEncoded, pixels, 8), _recorder, new RenderOptions { BlendSpace = blendSpace });
                 }
                 _recorder.Clear();
                 CollectionAssert.AreEqual(right, wrong, $"{format}, {blendSpace}: {string.Join(' ', wrong)} instead of {string.Join(' ', right)}");
@@ -581,7 +622,7 @@ public sealed class BitmapRendererTests
         _renderer.Render(target, picture);
         CollectionAssert.AreEqual(expected, target.ToBitmap().Pixels.ToArray());
 
-        static BitmapSpan GetSpan(byte[] pixels) => new(pixels, new(20, 10), 20 * 4, Rgba, BitmapAlpha.Straight);
+        static BitmapSpan GetSpan(byte[] pixels) => new(new(20, 10), Rgba, BitmapAlpha.Straight, pixels, 20 * 4);
     }
 
     [TestMethod]
@@ -1143,8 +1184,8 @@ public sealed class BitmapRendererTests
                     var stride = size.Width * format.BytesPerPixel;
                     byte[] expected = new byte[stride * size.Height], actual = new byte[expected.Length];
                     new Random(1).NextBytes(actual);
-                    _renderer.Render(new BitmapSpan(expected, size, stride, format, alpha), _recorder, new RenderOptions { BlendSpace = blendSpace });
-                    _renderer.Render(new BitmapSpan(actual, size, stride, format, alpha), picture, new RenderOptions { BlendSpace = blendSpace, Background = background });
+                    _renderer.Render(new BitmapSpan(size, format, alpha, expected, stride), _recorder, new RenderOptions { BlendSpace = blendSpace });
+                    _renderer.Render(new BitmapSpan(size, format, alpha, actual, stride), picture, new RenderOptions { BlendSpace = blendSpace, Background = background });
                     CollectionAssert.AreEqual(expected, actual, $"{format}, {alpha}, {background}");
                 }
             }
@@ -1177,10 +1218,10 @@ public sealed class BitmapRendererTests
     public void WrongSpans_AreRefused()
     {
         var pixels = new byte[400];
-        Assert.ThrowsExactly<ArgumentException>(() => new BitmapSpan(pixels, new(10, 11), 40, Rgba, BitmapAlpha.Straight));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(pixels, new(10, 10), 39, Rgba, BitmapAlpha.Straight));
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(pixels, new(0, 10), 40, Rgba, BitmapAlpha.Straight));
-        Assert.ThrowsExactly<ArgumentException>(() => new BitmapSpan(pixels, new(10, 10), 40, BitmapFormat.Gray8Srgb, BitmapAlpha.Straight));
+        Assert.ThrowsExactly<ArgumentException>(() => new BitmapSpan(new(10, 11), Rgba, BitmapAlpha.Straight, pixels, 40));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(new(10, 10), Rgba, BitmapAlpha.Straight, pixels, 39));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapSpan(new(0, 10), Rgba, BitmapAlpha.Straight, pixels, 40));
+        Assert.ThrowsExactly<ArgumentException>(() => new BitmapSpan(new(10, 10), BitmapFormat.Gray8Srgb, BitmapAlpha.Straight, pixels, 40));
         Assert.ThrowsExactly<ArgumentException>(() => _renderer.Render(default(BitmapSpan), Picture.Empty, default));
         Assert.AreEqual("width", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Picture.Empty.ToBitmap(0, 5)).ParamName);
         Assert.AreEqual("height", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => _recorder.ToBitmap(5, -1)).ParamName);

@@ -63,7 +63,7 @@ When a surface is idle, `surface.Trim()` frees spare versions and unused read bu
 using var surface = renderer.CreateSurface(new Size32(640, 480));
 var area = new Rect32(10, 20, 12, 21);
 byte[] row = [255, 0, 0, 255, 0, 0, 255, 255];
-surface.Write(area, row, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+surface.Write(area, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, row);
 using var read = surface.BeginRead(area, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight);
 var result = new byte[row.Length];
 read.CopyTo(result);

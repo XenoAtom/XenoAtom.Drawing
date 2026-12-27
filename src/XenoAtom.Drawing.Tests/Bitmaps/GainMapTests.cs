@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing.Tests.Bitmaps;
 [TestClass]
 public sealed class GainMapTests
 {
-    private static readonly GainMapChannel s_validChannel = new(0.0, 2.0, 1.0, 1.0 / 64.0, 1.0 / 64.0);
+    private static readonly GainMapChannel s_validChannel = new() { MinStops = 0.0, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 };
     private static readonly GainMapMetadata s_validMetadata = new()
     {
         Red = s_validChannel,
@@ -51,21 +51,24 @@ public sealed class GainMapTests
         Assert.ThrowsExactly<ArgumentException>(() => new GainMapImage(baseBmp, p3Map, s_validMetadata));
         Assert.ThrowsExactly<ArgumentException>(() => new GainMapImage(baseBmp, f16Map, s_validMetadata));
 
-        // Default metadata has Gamma == 0
-        Assert.ThrowsExactly<ArgumentException>(() => new GainMapImage(baseBmp, grayMap, default));
+        // Default metadata is valid: Gamma, BaseHeadroom and AlternateHeadroom all default to 1.
+        Assert.AreEqual(1.0, default(GainMapChannel).Gamma);
+        Assert.AreEqual(default(GainMapChannel), new GainMapChannel { Gamma = 1.0 });
+        Assert.AreEqual(default(GainMapChannel).GetHashCode(), new GainMapChannel { Gamma = 1.0 }.GetHashCode());
+        _ = new GainMapImage(baseBmp, grayMap, default);
 
         // Invalid channels: Gamma <= 0, Max < Min, non-finite values
         GainMapChannel[] badChannels =
         [
-            new(0, 2, 0, 0, 0),
-            new(0, 2, -1, 0, 0),
-            new(0, 2, double.NaN, 0, 0),
-            new(0, 2, double.PositiveInfinity, 0, 0),
-            new(2, 1, 1, 0, 0),
-            new(double.NaN, 2, 1, 0, 0),
-            new(0, double.PositiveInfinity, 1, 0, 0),
-            new(0, 2, 1, double.NaN, 0),
-            new(0, 2, 1, 0, double.NegativeInfinity),
+            new() { MinStops = 0, MaxStops = 2, Gamma = 0, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = 0, MaxStops = 2, Gamma = -1, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = 0, MaxStops = 2, Gamma = double.NaN, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = 0, MaxStops = 2, Gamma = double.PositiveInfinity, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = 2, MaxStops = 1, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = double.NaN, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = 0, MaxStops = double.PositiveInfinity, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = double.NaN, AlternateOffset = 0 },
+            new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = double.NegativeInfinity },
         ];
         foreach (var bad in badChannels)
         {
@@ -148,9 +151,9 @@ public sealed class GainMapTests
                 {
                     var metadata = new GainMapMetadata
                     {
-                        Red = new(-0.5, 3.0, 0.8, 1.0 / 64.0, 1.0 / 64.0),
-                        Green = new(-0.25, 2.5, 1.2, 0.01, 0.02),
-                        Blue = new(0.0, 2.0, 1.0, 0.0, 0.0),
+                        Red = new() { MinStops = -0.5, MaxStops = 3.0, Gamma = 0.8, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+                        Green = new() { MinStops = -0.25, MaxStops = 2.5, Gamma = 1.2, BaseOffset = 0.01, AlternateOffset = 0.02 },
+                        Blue = new() { MinStops = 0.0, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
                         BaseHeadroom = isHdrBase ? 4.0 : 1.0,
                         AlternateHeadroom = isHdrBase ? 1.0 : 4.0,
                         Primaries = primaries,
@@ -269,8 +272,8 @@ public sealed class GainMapTests
         Assert.AreEqual(ColorPrimaries.DisplayP3, decoded1.Metadata.Primaries);
         Assert.AreEqual(1.0, decoded1.Metadata.BaseHeadroom, 1e-12);
         Assert.AreEqual(4.0, decoded1.Metadata.AlternateHeadroom, 1e-12);
-        Assert.AreEqual(0.0, decoded1.Metadata.Red.Min, 1e-12);
-        Assert.AreEqual(2.5, decoded1.Metadata.Red.Max, 1e-12);
+        Assert.AreEqual(0.0, decoded1.Metadata.Red.MinStops, 1e-12);
+        Assert.AreEqual(2.5, decoded1.Metadata.Red.MaxStops, 1e-12);
         Assert.AreEqual(1.5, decoded1.Metadata.Red.Gamma, 1e-12);
         Assert.AreEqual(1.0 / 64.0, decoded1.Metadata.Red.BaseOffset, 1e-12);
         Assert.AreEqual(decoded1.Metadata.Red, decoded1.Metadata.Green);
@@ -299,8 +302,8 @@ public sealed class GainMapTests
         Assert.AreEqual(ColorPrimaries.Rec2020, decoded2.Metadata.Primaries);
         Assert.AreEqual(4.0, decoded2.Metadata.BaseHeadroom, 1e-12);
         Assert.AreEqual(2.0, decoded2.Metadata.AlternateHeadroom, 1e-12);
-        Assert.AreEqual(-0.5, decoded2.Metadata.Red.Min, 1e-12);
-        Assert.AreEqual(2.5, decoded2.Metadata.Green.Max, 1e-12);
+        Assert.AreEqual(-0.5, decoded2.Metadata.Red.MinStops, 1e-12);
+        Assert.AreEqual(2.5, decoded2.Metadata.Green.MaxStops, 1e-12);
         Assert.AreEqual(0.5, decoded2.Metadata.Blue.Gamma, 1e-12);
         // Raw gain map bytes must match decoding without any ICC profile (no color transform applied to map!)
         CollectionAssert.AreEqual(rawMapDecodedWithoutIcc.Pixels.ToArray(), decoded2.GainMap.Pixels.ToArray());
@@ -310,7 +313,7 @@ public sealed class GainMapTests
         var file3 = BuildGainMapJpeg(baseJpeg, grayMapJpeg, primaryIsoVersion: true, secondaryIsoPayload: isoCommon, useMpf: true);
         var decoded3 = GainMapImage.Decode(file3);
         Assert.AreEqual(4.0, decoded3.Metadata.AlternateHeadroom, 1e-12);
-        Assert.AreEqual(2.0, decoded3.Metadata.Red.Max, 1e-12);
+        Assert.AreEqual(2.0, decoded3.Metadata.Red.MaxStops, 1e-12);
         Assert.AreEqual(0.016, decoded3.Metadata.Red.BaseOffset, 1e-12);
     }
 
@@ -335,8 +338,8 @@ public sealed class GainMapTests
         var fileGc = BuildGainMapJpeg(baseJpeg, grayMapJpeg, primaryIsoVersion: false, secondaryXmp: secondaryXmpMinimal, useMpf: false, useGContainer: true);
         Assert.IsTrue(BitmapInfo.Read(fileGc).HasGainMap);
         var decodedGc = GainMapImage.Decode(fileGc);
-        Assert.AreEqual(0.0, decodedGc.Metadata.Red.Min, 1e-12);
-        Assert.AreEqual(3.0, decodedGc.Metadata.Red.Max, 1e-12);
+        Assert.AreEqual(0.0, decodedGc.Metadata.Red.MinStops, 1e-12);
+        Assert.AreEqual(3.0, decodedGc.Metadata.Red.MaxStops, 1e-12);
         Assert.AreEqual(1.0, decodedGc.Metadata.Red.Gamma, 1e-12);
         Assert.AreEqual(1.0 / 64.0, decodedGc.Metadata.Red.BaseOffset, 1e-12);
         Assert.AreEqual(1.0 / 64.0, decodedGc.Metadata.Red.AlternateOffset, 1e-12);
@@ -367,8 +370,8 @@ public sealed class GainMapTests
         Assert.AreEqual(1.0, decoded3.Metadata.AlternateHeadroom, 1e-12);
         Assert.AreEqual(0.02, decoded3.Metadata.Red.BaseOffset, 1e-12);
         Assert.AreEqual(0.01, decoded3.Metadata.Red.AlternateOffset, 1e-12);
-        Assert.AreEqual(-0.5, decoded3.Metadata.Red.Min, 1e-12);
-        Assert.AreEqual(2.0, decoded3.Metadata.Green.Max, 1e-12);
+        Assert.AreEqual(-0.5, decoded3.Metadata.Red.MinStops, 1e-12);
+        Assert.AreEqual(2.0, decoded3.Metadata.Green.MaxStops, 1e-12);
         Assert.AreEqual(2.0, decoded3.Metadata.Blue.Gamma, 1e-12);
 
         // 3. When both ISO 21496-1 and XMP are present, ISO wins
@@ -376,7 +379,7 @@ public sealed class GainMapTests
         var fileBoth = BuildGainMapJpeg(baseJpeg, grayMapJpeg, primaryIsoVersion: true, secondaryIsoPayload: isoOverride, secondaryXmp: secondaryXmpMinimal, useMpf: true);
         var decodedBoth = GainMapImage.Decode(fileBoth);
         Assert.AreEqual(2.0, decodedBoth.Metadata.AlternateHeadroom, 1e-12);
-        Assert.AreEqual(1.0, decodedBoth.Metadata.Red.Max, 1e-12);
+        Assert.AreEqual(1.0, decodedBoth.Metadata.Red.MaxStops, 1e-12);
     }
 
     [TestMethod]
@@ -403,7 +406,7 @@ public sealed class GainMapTests
             for (var pos = 0; pos < file.Length && incrementalInfo is null; pos += 11)
             {
                 var part = file.AsSpan(pos, Math.Min(11, file.Length - pos));
-                if (decoder.Update(part, isComplete: pos + part.Length == file.Length) != BitmapDecodeStatus.NeedsHeader)
+                if (decoder.Update(part, isFinalBlock: pos + part.Length == file.Length) != BitmapDecodeStatus.NeedsHeader)
                 {
                     incrementalInfo = decoder.Info;
                 }
@@ -439,13 +442,13 @@ public sealed class GainMapTests
         // MaxWidth / MaxHeight check
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(file, new BitmapDecodeOptions { MaxWidth = 20 })).Error);
 
-        // Combined MaxMemory rejects when base + map together exceed budget even if base alone fits
+        // Combined MaxBytes rejects when base + map together exceed budget even if base alone fits
         var baseOnlyMemory = 32 * 16 * 4 + 32 * 48; // ~3,584 B
         var totalMemory = baseOnlyMemory + (16 * 8 * 1 + 16 * 48); // ~4,480 B
-        var tightOptions = new BitmapDecodeOptions { MaxMemory = baseOnlyMemory + 200 };
+        var tightOptions = new BitmapDecodeOptions { MaxBytes = baseOnlyMemory + 200 };
         Assert.IsNotNull(Bitmap.Decode(file, tightOptions));
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(file, tightOptions)).Error);
-        Assert.IsNotNull(GainMapImage.Decode(file, new BitmapDecodeOptions { MaxMemory = totalMemory + 4096 }));
+        Assert.IsNotNull(GainMapImage.Decode(file, new BitmapDecodeOptions { MaxBytes = totalMemory + 4096 }));
     }
 
     [TestMethod]
@@ -512,9 +515,9 @@ public sealed class GainMapTests
         var png = CreateSolidRgba8(4, 4, 255, 0, 0, 255).Encode(PngEncodeOptions.Default);
         Assert.AreEqual(BitmapDecodeError.Unsupported, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Decode(png)).Error);
 
-        // 8. Stream Load enforces MaxMemory on file length via FileContent (Decode only checks decoded pixels, like Bitmap.Decode)
+        // 8. Stream Load enforces MaxBytes on file length via FileContent (Decode only checks decoded pixels, like Bitmap.Decode)
         using var limitedStream = new MemoryStream(validFile);
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Load(limitedStream, new BitmapDecodeOptions { MaxMemory = 128 })).Error);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => GainMapImage.Load(limitedStream, new BitmapDecodeOptions { MaxBytes = 128 })).Error);
 
         // 9. Mid-scan damaged 3-channel gain map with AllowIncomplete=true throws BitmapDecodeException (never ArgumentException)
         var rgbMap32 = EncodeSolidJpeg(32, 32, 200, 100, 50);
@@ -532,11 +535,11 @@ public sealed class GainMapTests
         var mapBmp = CreateGray8(2, 2, 255);
         GainMapChannel[] extremeChannels =
         [
-            new(0.0, 1e300, 1.0, 0.0, 0.0),
-            new(-1e300, 1e300, 1.0, 0.0, 0.0),
-            new(0.0, 1e300, 1e-300, 1e300, 1e300),
-            new(-1e300, 0.0, 1e300, -1e300, 1e300),
-            new(double.MinValue / 4, double.MaxValue / 4, 1.0, 0.0, 0.0),
+            new() { MinStops = 0.0, MaxStops = 1e300, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
+            new() { MinStops = -1e300, MaxStops = 1e300, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
+            new() { MinStops = 0.0, MaxStops = 1e300, Gamma = 1e-300, BaseOffset = 1e300, AlternateOffset = 1e300 },
+            new() { MinStops = -1e300, MaxStops = 0.0, Gamma = 1e300, BaseOffset = -1e300, AlternateOffset = 1e300 },
+            new() { MinStops = double.MinValue / 4, MaxStops = double.MaxValue / 4, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
         ];
 
         foreach (var ch in extremeChannels)
@@ -852,9 +855,9 @@ public sealed class GainMapTests
         var bOff = hb ? hdr : sdr; var aOff = hb ? sdr : hdr;
         metadata = new GainMapMetadata
         {
-            Red = new(mn[0], mx[0], gm[0], bOff[0], aOff[0]),
-            Green = new(mn[1], mx[1], gm[1], bOff[1], aOff[1]),
-            Blue = new(mn[2], mx[2], gm[2], bOff[2], aOff[2]),
+            Red = new() { MinStops = mn[0], MaxStops = mx[0], Gamma = gm[0], BaseOffset = bOff[0], AlternateOffset = aOff[0] },
+            Green = new() { MinStops = mn[1], MaxStops = mx[1], Gamma = gm[1], BaseOffset = bOff[1], AlternateOffset = aOff[1] },
+            Blue = new() { MinStops = mn[2], MaxStops = mx[2], Gamma = gm[2], BaseOffset = bOff[2], AlternateOffset = aOff[2] },
             BaseHeadroom = Math.Pow(2, hb ? capMax : capMin),
             AlternateHeadroom = Math.Pow(2, hb ? capMin : capMax),
             Primaries = ColorPrimaries.Srgb,
@@ -1337,9 +1340,9 @@ public sealed class GainMapTests
         var mapBmp = new Bitmap(new(2, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 4).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(minGain, 2, 1, 0, 0),
-            Green = new(minGain, 2, 1, 0, 0),
-            Blue = new(minGain, 2, 1, 0, 0),
+            Red = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1360,9 +1363,9 @@ public sealed class GainMapTests
         var mapBmp = new Bitmap(new(4, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [255, 254, 0, 255]);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1e-40, 0, 0),
-            Green = new(0, 2, 1e-40, 0, 0),
-            Blue = new(0, 2, 1e-40, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1e-40, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1e-40, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1e-40, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1379,6 +1382,35 @@ public sealed class GainMapTests
         Assert.AreEqual(1.0, OutputColorReference.ReadRaw(simdBmp, 2, 0).R, 0.01, "SIMD map=0 at tiny gamma must yield 1.0");
         Assert.AreEqual(4.0, OutputColorReference.ReadRaw(simdBmp, 3, 0).R, 0.01, "SIMD second map=255 must yield 4.0");
         Assert.AreEqual(4.0, OutputColorReference.ReadRaw(scalarBmp, 0, 0).R, 0.01, "Scalar map=255 at tiny gamma must yield 4.0");
+    }
+
+    [TestMethod]
+    public void TryDecode_ReturnsFalseForFileErrorsAndThrowsForCallerErrors()
+    {
+        var baseJpeg = EncodeSolidJpeg(16, 12, 120, 160, 200);
+        var mapJpeg = EncodeGrayGradientJpeg(8, 6);
+        var iso = BuildIsoMetadataPayload(false, true, (0, 1), (2, 1), [(0, 1, 2, 1, 1, 1, 0, 1, 0, 1)]);
+        var valid = BuildGainMapJpeg(baseJpeg, mapJpeg, primaryIsoVersion: true, secondaryIsoPayload: iso, useMpf: true);
+
+        Assert.IsTrue(GainMapImage.TryDecode(valid, BitmapDecodeOptions.Default, out var image, out var error));
+        Assert.IsNotNull(image);
+        Assert.IsNull(error);
+        Assert.AreEqual(new Size32(16, 12), image.Size);
+
+        Assert.IsFalse(GainMapImage.TryDecode(baseJpeg, BitmapDecodeOptions.Default, out image, out error));
+        Assert.IsNull(image);
+        Assert.AreEqual(BitmapDecodeError.Unsupported, error);
+
+        Assert.IsFalse(GainMapImage.TryDecode([1, 2, 3, 4], BitmapDecodeOptions.Default, out image, out error));
+        Assert.IsNull(image);
+        Assert.AreEqual(BitmapDecodeError.UnknownFormat, error);
+
+        Assert.IsFalse(GainMapImage.TryDecode(valid, new BitmapDecodeOptions { MaxWidth = 8 }, out image, out error));
+        Assert.IsNull(image);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, error);
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => GainMapImage.TryDecode(valid, null!, out _, out _));
+        Assert.ThrowsExactly<OperationCanceledException>(() => GainMapImage.TryDecode(valid, BitmapDecodeOptions.Default, out _, out _, new CancellationToken(canceled: true)));
     }
 
     private sealed class ChunkedStream(byte[] data, int chunkSize) : Stream

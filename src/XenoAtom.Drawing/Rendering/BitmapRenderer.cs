@@ -365,7 +365,7 @@ public sealed partial class BitmapRenderer
                 var stride = target.Size.Width * target.Format.BytesPerPixel;
                 using var buffer = new PooledBuffer<byte>(checked(stride * target.Size.Height));
                 BitmapMemory.CopyRows(target.Pixels, target.Stride, buffer.Span, stride, stride, target.Size.Height);
-                var old = new BitmapSpan(buffer.Span, target.Size, stride, target.Format, target.Alpha);
+                var old = new BitmapSpan(target.Size, target.Format, target.Alpha, buffer.Span, stride);
                 _renderer.DrawHalves(content, frameOptions, all, cells, GetCells(old, all, options, output));
             }
             return;
@@ -405,7 +405,7 @@ public sealed partial class BitmapRenderer
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
         var size = new Size32(width, height);
         var pixels = new byte[BitmapMemory.GetLength(size, format, BitmapAlpha.Straight)];
-        result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) }, slots);
+        result = new BitmapRenderer().Render(new BitmapSpan(size, format, BitmapAlpha.Straight, pixels), content, options with { Background = options.Background ?? default(Color) }, slots);
         return Bitmap.FromArray(pixels, size, format, PixelKernels.IsOpaque8(pixels) ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
     }
 }

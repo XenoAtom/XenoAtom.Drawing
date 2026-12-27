@@ -68,7 +68,7 @@ public sealed class ImageSlotRenderingTests
             var message = $"Image {i}, {valid} of {size}, scale {scale}, {filter}, {(matrix.IsIdentity ? "not turned" : "turned")}";
             seenByGpu += Check(target.Draw(commands => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, default).IsComplete)), "GPU: " + message);
             var pixels = new byte[Width * Height * 8];
-            var result = bitmapRenderer.Render(new BitmapSpan(pixels, s_size, Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, default);
+            var result = bitmapRenderer.Render(new BitmapSpan(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, pixels, Width * 8), picture, default);
             var seen = Check(ToColors(pixels), "CPU: " + message);
             // Only the 70,001-column case needs a smaller copy on the CPU. At least one row and one column must be wholly valid.
             if (size.Width > ushort.MaxValue && (!HasPair(valid.Left, valid.Right, size.Width) || !HasPair(valid.Top, valid.Bottom, size.Height)))
@@ -217,7 +217,7 @@ public sealed class ImageSlotRenderingTests
         Vector4[] DrawWithCpu(Picture picture)
         {
             var pixels = new byte[Width * Height * 8];
-            bitmapRenderer.Render(new BitmapSpan(pixels, s_size, Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, default);
+            bitmapRenderer.Render(new BitmapSpan(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, pixels, Width * 8), picture, default);
             return ToColors(pixels);
         }
 
@@ -330,7 +330,7 @@ public sealed class ImageSlotRenderingTests
         var hidden = Record(recorder =>
         {
             recorder.DrawImage(slot, outside);
-            recorder.DrawImage(slot.Content!, outside);
+            recorder.DrawImage(slot.GetContent(out _)!, outside);
         });
         target.Draw(commands => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, hidden, default).IsComplete));
 
@@ -392,7 +392,7 @@ public sealed class ImageSlotRenderingTests
         using var texture = Device.CreateTexture(TextureDescription.Texture2D(100, 50, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
         var image = new TextureImage(texture, BitmapAlpha.Opaque)
         {
-            HasExplicitChanges = true,
+            UsesExplicitInvalidation = true,
             Fallback = TestImages.CreateSmooth(new(1), new(10, 5), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque),
         };
         var slot = new ImageSlot(new(100, 50));
@@ -414,7 +414,7 @@ public sealed class ImageSlotRenderingTests
     public void TextureWithExplicitChanges_IsOnlyDrawnAgainAfterThem()
     {
         using var texture = Device.CreateTexture(TextureDescription.Texture2D(100, 50, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
-        var image = new TextureImage(texture, BitmapAlpha.Opaque) { HasExplicitChanges = true };
+        var image = new TextureImage(texture, BitmapAlpha.Opaque) { UsesExplicitInvalidation = true };
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => image.Invalidate(new Rect32(0, 0, 101, 50)));
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => image.Invalidate(new Rect32(-1, 0, 10, 50)));
 
@@ -492,7 +492,7 @@ public sealed class ImageSlotRenderingTests
     {
         // From then on, everybody sees the fallback, which never changes.
         var texture = Device.CreateTexture(TextureDescription.Texture2D(100, 50, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm, TextureUsage.Sampled));
-        var image = new TextureImage(texture, BitmapAlpha.Opaque) { HasExplicitChanges = hasExplicitChanges, Fallback = CreateImage(new(1), BitmapAlpha.Opaque) };
+        var image = new TextureImage(texture, BitmapAlpha.Opaque) { UsesExplicitInvalidation = hasExplicitChanges, Fallback = CreateImage(new(1), BitmapAlpha.Opaque) };
         var picture = Record(recorder => recorder.DrawImage(image, s_all));
         var history = new RedrawHistory();
         Update();

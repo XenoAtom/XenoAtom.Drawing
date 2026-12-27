@@ -21,7 +21,7 @@ internal static class AnimationAssert
     public static void FramesInAnyOrder(IBitmapCodec codec, byte[] file, ExpectedFrame[] frames, Random random, string name)
     {
         using var decoder = codec.CreateDecoder(BitmapDecodeOptions.Default);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isComplete: false), name);
+        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isFinalBlock: false), name);
         Assert.AreEqual(frames.Length, decoder.FrameCount, name);
 
         int[] order = [.. Enumerable.Range(0, frames.Length), .. Enumerable.Range(0, frames.Length).Reverse(), .. Enumerable.Range(0, 10).Select(_ => random.Next(frames.Length))];
@@ -69,7 +69,7 @@ internal static class AnimationAssert
         for (var length = 1; length <= file.Length; length++)
         {
             var message = $"{name}, {length} of {file.Length} bytes";
-            if (decoder.Update(file.AsSpan(length - 1, 1), isComplete: false) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
+            if (decoder.Update(file.AsSpan(length - 1, 1), isFinalBlock: false) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
             {
                 Assert.AreEqual(0, frameCount, message);
                 continue;
@@ -104,7 +104,7 @@ internal static class AnimationAssert
             if (length % 17 == 0)
             {
                 using var other = codec.CreateDecoder(s_incomplete);
-                Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update(file.AsSpan(0, length), isComplete: true), message);
+                Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update(file.AsSpan(0, length), isFinalBlock: true), message);
                 var end = other.CreateTarget();
                 for (var index = 0; index < other.FrameCount; index++)
                 {
@@ -126,7 +126,7 @@ internal static class AnimationAssert
     public static void ShortFramesAreKnownInParts(IBitmapCodec codec, byte[] file, int frameCount, string name)
     {
         using var whole = codec.CreateDecoder(s_incomplete);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, whole.Update(file, isComplete: true), name);
+        Assert.AreEqual(BitmapDecodeStatus.Complete, whole.Update(file, isFinalBlock: true), name);
         Assert.AreEqual(frameCount, whole.FrameCount, name);
         var expected = new Bitmap[frameCount];
         for (var index = 0; index < frameCount; index++)
@@ -142,8 +142,8 @@ internal static class AnimationAssert
         for (var length = 1; length <= file.Length; length++)
         {
             var message = $"{name}, {length} of {file.Length} bytes";
-            strict.Update(file.AsSpan(length - 1, 1), isComplete: false);
-            if (decoder.Update(file.AsSpan(length - 1, 1), isComplete: false) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
+            strict.Update(file.AsSpan(length - 1, 1), isFinalBlock: false);
+            if (decoder.Update(file.AsSpan(length - 1, 1), isFinalBlock: false) == BitmapDecodeStatus.NeedsHeader || decoder.FrameCount == 0)
             {
                 continue;
             }
@@ -167,15 +167,15 @@ internal static class AnimationAssert
     /// <param name="create">Creates the start of a file with a size.</param>
     public static void LargerImagesAreRefused(IBitmapCodec codec, Func<Size32, byte[]> create)
     {
-        var options = new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxMemory = long.MaxValue };
+        var options = new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxBytes = long.MaxValue };
         using (var decoder = codec.CreateDecoder(options))
         {
-            Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(create(new(23_170, 23_170)), isComplete: false));
+            Assert.AreEqual(BitmapDecodeStatus.NeedsData, decoder.Update(create(new(23_170, 23_170)), isFinalBlock: false));
         }
         foreach (var size in (Size32[])[new(23_171, 23_170), new(30_000, 30_000), new(32_768, 32_768)])
         {
             using var decoder = codec.CreateDecoder(options);
-            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(create(size), isComplete: false)).Error, size.ToString());
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(create(size), isFinalBlock: false)).Error, size.ToString());
         }
     }
 
@@ -185,7 +185,7 @@ internal static class AnimationAssert
         foreach (var (format, alpha) in ((BitmapFormat, BitmapAlpha)[])[(BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear), (BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded)])
         {
             using var decoder = codec.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(file, isComplete: true);
+            decoder.Update(file, isFinalBlock: true);
             var targets = Enumerable.Range(0, 2).Select(_ => new WritableBitmap(decoder.DecodedSize, format, alpha)).ToArray();
             var allocated = 0L;
             for (var i = 0; i < 5 * decoder.FrameCount; i++)

@@ -933,7 +933,7 @@ public sealed class GradientRenderingTests
     private static uint[] DrawBitmap(PictureRecorder recorder, BitmapFormat format, BlendSpace blendSpace)
     {
         var pixels = new uint[Width * Height];
-        var target = new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(Width, Height), Width * sizeof(uint), format, BitmapAlpha.Opaque);
+        var target = new BitmapSpan(new(Width, Height), format, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(pixels.AsSpan()), Width * sizeof(uint));
         new BitmapRenderer().Render(target, recorder, new() { BlendSpace = blendSpace });
         return pixels;
     }

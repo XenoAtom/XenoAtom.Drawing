@@ -21,6 +21,18 @@ public readonly struct SurfaceRead : IDisposable
 
     private SurfaceReadBuffer Buffer => _buffer ?? throw new ObjectDisposedException(nameof(SurfaceRead));
 
+    /// <summary>Gets the width and height in pixels of the read area.</summary>
+    /// <exception cref="ObjectDisposedException">The read is empty or disposed.</exception>
+    public Size32 Size => Buffer.GetTransfer(_id).Size;
+
+    /// <summary>Gets the pixel format requested for the read.</summary>
+    /// <exception cref="ObjectDisposedException">The read is empty or disposed.</exception>
+    public BitmapFormat Format => Buffer.GetTransfer(_id).Format;
+
+    /// <summary>Gets the alpha interpretation requested for the read.</summary>
+    /// <exception cref="ObjectDisposedException">The read is empty or disposed.</exception>
+    public BitmapAlpha Alpha => Buffer.GetTransfer(_id).Alpha;
+
     /// <summary>Gets whether <see cref="CopyTo(Span{byte})"/> can copy the pixels without waiting for the GPU.</summary>
     /// <exception cref="ObjectDisposedException">The read is empty or disposed, or its renderer is disposed.</exception>
     public bool IsCompleted => Buffer.IsCompleted(_id);
@@ -79,6 +91,15 @@ internal abstract class SurfaceReadBuffer
         finally
         {
             _lock.Exit();
+        }
+    }
+
+    public SurfaceTransfer GetTransfer(long id)
+    {
+        lock (_lock)
+        {
+            Check(id);
+            return _transfer;
         }
     }
 

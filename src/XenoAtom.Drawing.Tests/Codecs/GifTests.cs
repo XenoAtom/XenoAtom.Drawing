@@ -68,7 +68,7 @@ public sealed class GifTests
             .AddFrame(new(0, 0, 1, 1), [0], 1)
             .AddFrame(new(0, 0, 1, 1), [1], 1).ToArray();
         using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(file, isComplete: true);
+        decoder.Update(file, isFinalBlock: true);
         var target = decoder.CreateTarget();
         decoder.Decode(0, target);
         var first = target.Snapshot();
@@ -104,7 +104,7 @@ public sealed class GifTests
             .AddControl(3, 0).AddFrame(all, pixels, 1)
             .AddControl(0, 0).AddFrame(part, pixels.AsSpan(4), 1).ToArray();
         using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(file, isComplete: true);
+        decoder.Update(file, isFinalBlock: true);
 
         // The first one; a part; all of it; after one that has left nothing; with transparent pixels; two that need what comes back between them
         CollectionAssert.AreEqual((bool[])[false, true, false, false, true, true, true], Enumerable.Range(0, 7).Select(i => decoder.GetFrame(i).NeedsEarlierFrames).ToArray());
@@ -147,7 +147,7 @@ public sealed class GifTests
         static int? GetLoopCount(GifBuilder builder)
         {
             using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(builder.ToArray(), isComplete: true);
+            decoder.Update(builder.ToArray(), isFinalBlock: true);
             return decoder.LoopCount;
         }
     }
@@ -173,7 +173,7 @@ public sealed class GifTests
             .AddFrame(new(0, 0, 1, 1), [200], 8)
             .AddFrame(default, pixels, 1).ToArray();
         using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(file, isComplete: true);
+        decoder.Update(file, isFinalBlock: true);
         var target = decoder.CreateTarget();
         for (var i = 0; i < 5; i++)
         {
@@ -187,7 +187,7 @@ public sealed class GifTests
         var withoutEnd = new GifBuilder(1, 1, s_blackAndWhite).AddFrame(new(0, 0, 1, 1), [1], 1).ToArrayWithoutEnd();
         Assert.AreEqual("FFFFFFFF", Convert.ToHexString(Bitmap.Decode(withoutEnd).Pixels));
         using var other = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update([.. withoutEnd, 0x99, 1, 2, 3], isComplete: false));
+        Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update([.. withoutEnd, 0x99, 1, 2, 3], isFinalBlock: false));
         Assert.AreEqual(1, other.FrameCount);
     }
 
@@ -222,7 +222,7 @@ public sealed class GifTests
         // Only the frames that need the damaged one are lost
         var animation = new GifBuilder(4, 4, s_blackAndWhite).AddFrame(area, pixels, 1).AddFrame(new(0, 0, 4, 2), pixels.AsSpan(0, 5), 1).AddFrame(new(1, 1, 2, 2), [0], 1).AddFrame(area, pixels, 1).ToArray();
         using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(animation, isComplete: true);
+        decoder.Update(animation, isFinalBlock: true);
         var target = decoder.CreateTarget();
         for (var i = 0; i < 2; i++)
         {
@@ -249,12 +249,12 @@ public sealed class GifTests
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(large)).Error);
         using (var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default))
         {
-            decoder.Update(frame, isComplete: true);
+            decoder.Update(frame, isFinalBlock: true);
             Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Decode(1, decoder.CreateTarget())).Error);
         }
-        using (var decoder = BitmapCodecs.Gif.CreateDecoder(new() { MaxMemory = long.MaxValue }))
+        using (var decoder = BitmapCodecs.Gif.CreateDecoder(new() { MaxBytes = long.MaxValue }))
         {
-            decoder.Update(new GifBuilder(1, 1, s_blackAndWhite).AddFrame(new(0, 0, 1, 1), [0], 1).AddFrame(new(0, 0, 40_000, 40_000), [0], 1).ToArray(), isComplete: true);
+            decoder.Update(new GifBuilder(1, 1, s_blackAndWhite).AddFrame(new(0, 0, 1, 1), [0], 1).AddFrame(new(0, 0, 40_000, 40_000), [0], 1).ToArray(), isFinalBlock: true);
             var allocated = GC.GetAllocatedBytesForCurrentThread();
             Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Decode(1, decoder.CreateTarget())).Error);
             Assert.IsLessThan(4_000_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
@@ -266,8 +266,8 @@ public sealed class GifTests
         {
             builder.AddFrame(new(0, 0, 1, 1), [0], 1);
         }
-        using var many = BitmapCodecs.Gif.CreateDecoder(new() { MaxMemory = 20_000 });
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => many.Update(builder.ToArray(), isComplete: true)).Error);
+        using var many = BitmapCodecs.Gif.CreateDecoder(new() { MaxBytes = 20_000 });
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => many.Update(builder.ToArray(), isFinalBlock: true)).Error);
     }
 
     [TestMethod]
@@ -281,12 +281,12 @@ public sealed class GifTests
         var file = new GifBuilder(4, 3, s_blackAndWhite).AddFrame(new(0, 0, 4, 3), new byte[12], 1).AddFrame(new(1, 1, 3, 2), new byte[2], 1).AddFrame(new(0, 0, 4, 1), new byte[4], 1).ToArray();
         using (var decoder = BitmapCodecs.Gif.CreateDecoder(new() { MaxAnimationPixels = 18 }))
         {
-            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isComplete: true));
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isFinalBlock: true));
             Assert.AreEqual(3, decoder.FrameCount);
         }
         using (var decoder = BitmapCodecs.Gif.CreateDecoder(new() { MaxAnimationPixels = 17, AllowIncomplete = true }))
         {
-            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(file, isComplete: true)).Error);
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(file, isFinalBlock: true)).Error);
         }
     }
 

@@ -28,16 +28,16 @@ public sealed class ImageSlotTests
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => slot.SetContent(content, area));
         }
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => slot.SetContent(null, new(0, 0, 1, 1)));
-        Assert.IsNull(slot.Content);
+        Assert.IsNull(slot.GetContent(out _));
         Assert.AreEqual("ImageSlot 40 × 30, empty", slot.ToString());
 
         slot.SetContent(content, new(0, 0, 20, 10));
-        Assert.AreSame(content, slot.Content);
+        Assert.AreSame(content, slot.GetContent(out _));
         Assert.AreEqual(new Size32(40, 30), slot.Size);
         slot.SetContent(null, Rect32.Empty);
-        Assert.IsNull(slot.Content);
+        Assert.IsNull(slot.GetContent(out _));
         slot.SetContent(null, new(7, 7, 7, 9)); // Empty too
-        Assert.IsNull(slot.Content);
+        Assert.IsNull(slot.GetContent(out _));
         slot.SetContent(slot);
         Assert.AreEqual("ImageSlot 40 × 30, ImageSlot 40 × 30", slot.ToString());
     }
@@ -1143,7 +1143,7 @@ public sealed class ImageSlotTests
             0 => null,
             < 3 => slots[random.Next(slots.Length)], // Sometimes itself
             < 5 => lives[random.Next(lives.Length)],
-            < 9 => slots[index].Content,
+            < 9 => slots[index].GetContent(out _),
             _ => bitmaps[random.Next(bitmaps.Length)],
         };
         if (content is null || random.Next(3) == 0)
@@ -1203,7 +1203,7 @@ public sealed class ImageSlotTests
     private RenderResult Render(Picture picture, out byte[] pixels)
     {
         pixels = new byte[s_size.Width * s_size.Height * 4];
-        return _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picture, s_options);
+        return _renderer.Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels, s_size.Width * 4), picture, s_options);
     }
 
     private static void AssertSame(byte[] expected, byte[] actual, string message = "")

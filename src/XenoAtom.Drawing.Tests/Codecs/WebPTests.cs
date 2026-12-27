@@ -62,7 +62,7 @@ public sealed class WebPTests
             for (var length = 1; length <= end; length++)
             {
                 var message = $"{name}, {length} of {end} bytes";
-                var status = decoder.Update(file.AsSpan(length - 1, 1), isComplete: length == end);
+                var status = decoder.Update(file.AsSpan(length - 1, 1), isFinalBlock: length == end);
                 if (status == BitmapDecodeStatus.NeedsHeader)
                 {
                     Assert.IsNull(decoder.Info, message);
@@ -104,7 +104,7 @@ public sealed class WebPTests
                 Assert.IsLessThan(whole.Height, rowCount, message);
             }
             using var decoder = BitmapCodecs.WebP.CreateDecoder(s_incomplete);
-            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(data, isComplete: true), message);
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(data, isFinalBlock: true), message);
             var target = decoder.CreateTarget();
             var result = decoder.Decode(0, target);
             Assert.IsTrue(result.IsFinal, message);
@@ -137,7 +137,7 @@ public sealed class WebPTests
             {
                 var part = file.AsSpan(length, Math.Min(file.Length - length, random.Next(1, 100)));
                 length += part.Length;
-                if (decoder.Update(part, isComplete: length == file.Length) != BitmapDecodeStatus.NeedsHeader)
+                if (decoder.Update(part, isFinalBlock: length == file.Length) != BitmapDecodeStatus.NeedsHeader)
                 {
                     var available = decoder.Decode(0, target).Available.Height * size.Width * 4;
                     Assert.IsTrue(expected.AsSpan(0, available).SequenceEqual(target.ToBitmap().Pixels[..available]), message);
@@ -322,7 +322,7 @@ public sealed class WebPTests
             builder.AddFrame(area, WebPBuilder.GetImageChunks(image), replaces: true, clears: true);
         }
         using var decoder = BitmapCodecs.WebP.CreateDecoder(BitmapDecodeOptions.Default);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(builder.ToArray(), isComplete: true));
+        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(builder.ToArray(), isFinalBlock: true));
         Assert.AreEqual(3, decoder.LoopCount);
         var target = decoder.CreateTarget();
         for (var i = 0; i < images.Length; i++)
@@ -357,7 +357,7 @@ public sealed class WebPTests
                 builder.AddFrame(new(0, 0, 1, 1), pixel);
             }
             using var decoder = BitmapCodecs.WebP.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(builder.ToArray(), isComplete: true);
+            decoder.Update(builder.ToArray(), isFinalBlock: true);
             Assert.AreEqual(frameCount, decoder.FrameCount);
             return decoder.LoopCount;
         }
@@ -380,7 +380,7 @@ public sealed class WebPTests
         var pixel = WebPBuilder.CreateChunk("VP8L", Vp8LBuilder.Create(new(1), new(1, 1), [0xFF123456], hasAlpha: false));
         file = [.. new WebPBuilder(new(1, 1), flags: 2).AddFrame(new(0, 0, 1, 1), pixel).AddChunk("ABCD", 1).AddFrame(new(0, 0, 1, 1), pixel).ToArray(), .. pixel];
         using var decoder = BitmapCodecs.WebP.CreateDecoder(BitmapDecodeOptions.Default);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isComplete: false));
+        Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isFinalBlock: false));
         Assert.AreEqual(2, decoder.FrameCount);
     }
 
@@ -441,9 +441,9 @@ public sealed class WebPTests
         // The frames before a damaged one can be shown.
         var animation = new WebPBuilder(new(3, 3), flags: 2).AddFrame(new(0, 0, 1, 1), pixel).AddFrame(new(0, 0, 2, 1), pixel).ToArray();
         using var decoder = BitmapCodecs.WebP.CreateDecoder(BitmapDecodeOptions.Default);
-        Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(animation, isComplete: true));
+        Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(animation, isFinalBlock: true));
         using var other = BitmapCodecs.WebP.CreateDecoder(s_incomplete);
-        Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update(animation, isComplete: true));
+        Assert.AreEqual(BitmapDecodeStatus.Complete, other.Update(animation, isFinalBlock: true));
         Assert.AreEqual(1, other.FrameCount);
 
         // A frame with too few bytes, with and without loss, below others that are right
@@ -489,11 +489,11 @@ public sealed class WebPTests
             {
                 using var decoder = BitmapCodecs.WebP.CreateDecoder(s_incomplete);
                 var target = new WritableBitmap(whole.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
-                if (decoder.Update(file.AsSpan(0, length), isComplete: false) != BitmapDecodeStatus.NeedsHeader)
+                if (decoder.Update(file.AsSpan(0, length), isFinalBlock: false) != BitmapDecodeStatus.NeedsHeader)
                 {
                     decoder.Decode(0, target);
                 }
-                decoder.Update(file.AsSpan(length), isComplete: true);
+                decoder.Update(file.AsSpan(length), isFinalBlock: true);
                 var result = decoder.Decode(0, target);
                 Assert.IsTrue(result.IsFinal);
                 Assert.IsGreaterThanOrEqualTo(3, result.Available.Height);
@@ -528,7 +528,7 @@ public sealed class WebPTests
         var lossless = new WebPBuilder().AddChunk("VP8L", 0x2F, 0xFF, 0xFF, 0xFF, 0x0F, 0x88, 0x88, 0x08, 0, 0).ToArray();
         var animation = new WebPBuilder(new(1 << 24, 1 << 24), flags: 2).AddFrame(new(0, 0, 1, 1), []).ToArray();
         var allocated = GC.GetAllocatedBytesForCurrentThread();
-        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(lossy, new() { MaxMemory = long.MaxValue })).Error);
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(lossy, new() { MaxBytes = long.MaxValue })).Error);
         foreach (var file in (byte[][])[lossless, animation])
         {
             Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file)).Error);
@@ -539,7 +539,7 @@ public sealed class WebPTests
         var groups = new WebPBuilder().AddChunk("VP8L", Vp8LBuilder.CreateGroups(1 << 16)).ToArray();
         Assert.AreEqual(new Size32(1, 1), Bitmap.Decode(groups).Size);
         allocated = GC.GetAllocatedBytesForCurrentThread();
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(groups, new() { MaxMemory = 2 << 20 })).Error);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(groups, new() { MaxBytes = 2 << 20 })).Error);
         Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
 
         // Their tables have 2.5 million bytes here, and need more while they grow.
@@ -547,14 +547,14 @@ public sealed class WebPTests
         var tables = new WebPBuilder().AddChunk("VP8L", pixels).ToArray();
         Assert.IsLessThan(4 << 20, AllocatedBytes.Count(
             () => Assert.IsFalse(Bitmap.Decode(tables).Pixels[..(2400 * 4)].ContainsAnyExcept((byte)0, (byte)255)),
-            () => Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(tables, new() { MaxMemory = 3 << 20 })).Error)));
+            () => Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(tables, new() { MaxBytes = 3 << 20 })).Error)));
 
         // The rest of the image counts too.
         var large = new WebPBuilder(new(2400, 400), flags: 2).AddLoops(1).AddFrame(new(0, 0, 2400, 1), WebPBuilder.CreateChunk("VP8L", pixels)).ToArray();
         Assert.IsTrue(WebPHeader.TryRead(large, out var header));
         var memory = RowWriter.GetMemory(header.Size, BitmapFormat.Rgba8Srgb) + WebPSource.GetMemory(header);
-        Assert.AreEqual(new Size32(2400, 400), Bitmap.Decode(large, new() { MaxMemory = memory + (8 << 20) }).Size);
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(large, new() { MaxMemory = memory + (3 << 20) })).Error);
+        Assert.AreEqual(new Size32(2400, 400), Bitmap.Decode(large, new() { MaxBytes = memory + (8 << 20) }).Size);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(large, new() { MaxBytes = memory + (3 << 20) })).Error);
     }
 
     [TestMethod]

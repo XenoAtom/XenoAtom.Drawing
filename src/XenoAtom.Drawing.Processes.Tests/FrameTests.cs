@@ -190,10 +190,10 @@ public sealed class FrameTests
         var remote = (ImageSlot)FirstImage(copy);
         slot.SetContent(new PictureImage(picture, new(0, 0, 16, 16), slot.Size));
         Assert.AreSame(copy, Send(picture));
-        Assert.AreSame(copy, (remote.Content as PictureImage)?.Picture);
+        Assert.AreSame(copy, (remote.GetContent(out _) as PictureImage)?.Picture);
         slot.SetContent(slot);
         Send(picture);
-        Assert.AreSame(remote, remote.Content);
+        Assert.AreSame(remote, remote.GetContent(out _));
 
         var bitmap = new WritableBitmap(new(128, 128), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var area = new Rect32(1, 2, 4, 5);
@@ -208,13 +208,13 @@ public sealed class FrameTests
         }
         Send(picture);
         Assert.AreEqual(29 + 1 + 4 + 16 + 3 * 3 * 4, _buffer.WrittenCount);
-        Assert.AreSame(loaded, remote.Content);
+        Assert.AreSame(loaded, remote.GetContent(out _));
         Assert.IsTrue(bitmap.ToBitmap().Pixels.SequenceEqual(loaded.ToBitmap().Pixels));
         Send(picture);
         Assert.AreEqual(29, _buffer.WrittenCount);
         slot.SetContent(null);
         Send(picture);
-        Assert.IsNull(remote.Content);
+        Assert.IsNull(remote.GetContent(out _));
     }
 
     [TestMethod]
@@ -324,7 +324,7 @@ public sealed class FrameTests
         Assert.IsNotNull(first);
         Assert.AreEqual(75UL, handle);
         var slot = (ImageSlot)FirstImage(first);
-        Assert.IsNull(slot.Content);
+        Assert.IsNull(slot.GetContent(out _));
         var wrong = new PictureLoader { GetImage = _ => new ImageSlot(new(1, 1)) };
         Assert.IsFalse(wrong.TryLoad(_buffer.WrittenSpan, out _, out _));
         var throws = new PictureLoader { GetImage = _ => throw new ArgumentException("application error") };
@@ -337,6 +337,6 @@ public sealed class FrameTests
         writer.Write(page, _buffer);
         Assert.IsTrue(loader.TryLoad(_buffer.WrittenSpan, out var second, out error), error);
         Assert.AreSame(first, second);
-        Assert.AreSame(image, slot.Content);
+        Assert.AreSame(image, slot.GetContent(out _));
     }
 }

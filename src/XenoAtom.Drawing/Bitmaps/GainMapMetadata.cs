@@ -8,20 +8,38 @@ namespace XenoAtom.Drawing;
 
 /// <summary>
 /// The numbers that turn one channel of a gain map into a linear-light multiplier, as in ISO/IEC 21496-1.
+/// The default value is a neutral channel with unit gain and gamma 1.
 /// </summary>
 /// <remarks>
 /// When evaluated, the log2 exponent <c>weight * logGain</c> is clamped to [-64, 64] and the resulting channel value is clamped to the finite
 /// half-precision float range [-65,504, 65,504] so extreme finite inputs never produce <see cref="double.NaN"/> or infinity.
 /// </remarks>
-/// <param name="Min">The minimum gain in base-2 logarithm (stops) when the stored map value is 0.</param>
-/// <param name="Max">The maximum gain in base-2 logarithm (stops) when the stored map value is 1. Must be at least <paramref name="Min"/>.</param>
-/// <param name="Gamma">
-/// The encoding gamma of the stored map values. A stored value <c>v</c> in [0, 1] is decoded as <c>v^(1 / Gamma)</c> before interpolating between
-/// <paramref name="Min"/> and <paramref name="Max"/>. Must be greater than 0.
-/// </param>
-/// <param name="BaseOffset">The linear offset added to the base channel before multiplying by the gain.</param>
-/// <param name="AlternateOffset">The linear offset subtracted from the result after multiplying by the gain.</param>
-public readonly record struct GainMapChannel(double Min, double Max, double Gamma, double BaseOffset, double AlternateOffset);
+public readonly record struct GainMapChannel
+{
+    private readonly double? _gamma;
+
+    /// <summary>Gets the minimum gain in base-2 logarithm (stops) when the stored map value is 0.</summary>
+    public double MinStops { get; init; }
+
+    /// <summary>Gets the maximum gain in base-2 logarithm (stops) when the stored map value is 1. Must be at least <see cref="MinStops"/>.</summary>
+    public double MaxStops { get; init; }
+
+    /// <summary>
+    /// Gets the encoding gamma of the stored map values. A stored value <c>v</c> in [0, 1] is decoded as <c>v^(1 / Gamma)</c> before interpolating between
+    /// <see cref="MinStops"/> and <see cref="MaxStops"/>. The default is 1; must be greater than 0.
+    /// </summary>
+    public double Gamma
+    {
+        get => _gamma ?? 1.0;
+        init => _gamma = value == 1.0 ? null : value;
+    }
+
+    /// <summary>Gets the linear offset added to the base channel before multiplying by the gain.</summary>
+    public double BaseOffset { get; init; }
+
+    /// <summary>Gets the linear offset subtracted from the result after multiplying by the gain.</summary>
+    public double AlternateOffset { get; init; }
+}
 
 /// <summary>
 /// How a gain map converts between the base rendition of an image and its alternate rendition, as in ISO/IEC 21496-1.
@@ -29,7 +47,7 @@ public readonly record struct GainMapChannel(double Min, double Max, double Gamm
 /// <remarks>
 /// <para>
 /// <see cref="BaseHeadroom"/> and <see cref="AlternateHeadroom"/> are linear peak-to-white ratios of at least 1 (1 for SDR, 4 for two stops of HDR).
-/// <see cref="GainMapChannel.Min"/> and <see cref="GainMapChannel.Max"/> stay in base-2 logarithm (stops), as stored in ISO/IEC 21496-1 and XMP.
+/// <see cref="GainMapChannel.MinStops"/> and <see cref="GainMapChannel.MaxStops"/> stay in base-2 logarithm (stops), as stored in ISO/IEC 21496-1 and XMP.
 /// </para>
 /// <para>
 /// <see cref="Primaries"/> chooses the linear primaries in which the gain is applied. <see cref="ColorPrimaries.Automatic"/> uses the primaries of

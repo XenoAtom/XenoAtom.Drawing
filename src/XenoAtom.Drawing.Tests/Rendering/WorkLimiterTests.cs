@@ -1384,7 +1384,7 @@ public sealed class WorkLimiterTests
 
     private static GainMapImage CreatePhoto(Bitmap image)
     {
-        var channel = new GainMapChannel(0, 1, 1, 0.01, 0.01);
+        var channel = new GainMapChannel { MinStops = 0, MaxStops = 1, Gamma = 1, BaseOffset = 0.01, AlternateOffset = 0.01 };
         return new(image, CreateImage(100), new() { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 });
     }
 

@@ -238,11 +238,12 @@ internal sealed class WideGamutPage : Page
             }
         }
         var mapBmp = new Bitmap(new Size32(mapW, mapH), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+        var channel = new GainMapChannel { MinStops = 0, MaxStops = 2, BaseOffset = 1.0 / 64, AlternateOffset = 1.0 / 64 };
         return new GainMapImage(baseBmp, mapBmp, new GainMapMetadata
         {
-            Red = new(0, 2, 1, 1.0 / 64, 1.0 / 64),
-            Green = new(0, 2, 1, 1.0 / 64, 1.0 / 64),
-            Blue = new(0, 2, 1, 1.0 / 64, 1.0 / 64),
+            Red = channel,
+            Green = channel,
+            Blue = channel,
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });

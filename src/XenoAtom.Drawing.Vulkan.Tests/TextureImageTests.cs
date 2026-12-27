@@ -283,6 +283,10 @@ public sealed class TextureImageTests
         using var renderer = new VulkanRenderer(Device);
         Assert.AreEqual(new Size32(8, 8), new TextureImage(texture, BitmapAlpha.Opaque).Size);
         Assert.AreEqual(new Size32(4, 4), new TextureImage(linear, BitmapAlpha.Opaque).Size);
+        Assert.IsNull(new TextureImage(texture, BitmapAlpha.Opaque).View);
+        Assert.AreSame(linear, new TextureImage(linear, BitmapAlpha.Opaque).View);
+        Assert.IsFalse(new TextureImage(texture, BitmapAlpha.Opaque).UsesExplicitInvalidation);
+        Assert.IsTrue(new TextureImage(texture, BitmapAlpha.Opaque) { UsesExplicitInvalidation = true }.UsesExplicitInvalidation);
         Check(0, new TextureImage(texture, BitmapAlpha.Opaque), s_all);
         Check(128 / 255.0, new TextureImage(linear, BitmapAlpha.Opaque), s_all);
         Check(ExactImage.Decode(128 / 255.0), new TextureImage(encoded, BitmapAlpha.Opaque), s_all);

@@ -118,7 +118,10 @@ public sealed class PublicStructTests
 
     // A constructor may refuse null for these.
     private static object? CreateArgument(Type type)
-        => type == typeof(GeometryPath) ? GeometryPath.Empty : type == typeof(PathBuilder) ? new PathBuilder() : type.IsValueType ? RuntimeHelpers.GetUninitializedObject(type) : null;
+        => type == typeof(GeometryPath) ? GeometryPath.Empty
+            : type == typeof(PathBuilder) ? new PathBuilder()
+            : type == typeof(TextureView) ? RuntimeHelpers.GetUninitializedObject(typeof(TextureView))
+            : type.IsValueType ? RuntimeHelpers.GetUninitializedObject(type) : null;
 
     private static void CompareDefaults<T>(T filled) where T : struct
     {
@@ -274,12 +277,12 @@ public sealed class PublicStructTests
             ColorCurve.CreatePower(2, 3, 4),
             colors,
             new FilterChange(new BlurFilter(2), 3),
-            new GainMapChannel(0.5, 2.5, 1.5, 0.01, 0.02),
+            new GainMapChannel { MinStops = 0.5, MaxStops = 2.5, Gamma = 1.5, BaseOffset = 0.01, AlternateOffset = 0.02 },
             new GainMapMetadata
             {
-                Red = new(0.1, 2.0, 1.0, 0.01, 0.02),
-                Green = new(0.2, 2.5, 1.1, 0.02, 0.03),
-                Blue = new(0.3, 3.0, 1.2, 0.03, 0.04),
+                Red = new() { MinStops = 0.1, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 0.01, AlternateOffset = 0.02 },
+                Green = new() { MinStops = 0.2, MaxStops = 2.5, Gamma = 1.1, BaseOffset = 0.02, AlternateOffset = 0.03 },
+                Blue = new() { MinStops = 0.3, MaxStops = 3.0, Gamma = 1.2, BaseOffset = 0.03, AlternateOffset = 0.04 },
                 BaseHeadroom = 1.5,
                 AlternateHeadroom = 4.0,
                 Primaries = ColorPrimaries.DisplayP3,

@@ -39,7 +39,7 @@ internal static class PngDecoder
     public static void CheckLimits(PngHeader header, BitmapDecodeOptions options, bool isAnimated)
     {
         var interlacedLength = header.IsInterlaced ? PngInterlacedSource.GetMemory(header) : 0;
-        options.CheckImage(header.Size, header.Size, interlacedLength + (isAnimated ? Animation.GetMemory(header.Size) : 0));
+        options.ThrowIfTooLarge(header.Size, header.Size, interlacedLength + (isAnimated ? Animation.GetMemory(header.Size) : 0));
         if (interlacedLength > Array.MaxLength)
         {
             throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, "An interlaced PNG file cannot be so large.");

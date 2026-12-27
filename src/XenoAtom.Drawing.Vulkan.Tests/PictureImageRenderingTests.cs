@@ -575,7 +575,7 @@ public sealed class PictureImageRenderingTests
             target.Commands.Begin();
             Assert.ThrowsExactly<T>(() => renderer.Render(target.Commands, target.Framebuffer, picture, default));
             target.Commands.Reset();
-            var failed = slot.Content;
+            var failed = slot.GetContent(out _);
             slot.SetContent(content);
             CollectionAssert.AreEqual(expected, Draw(), typeof(T).Name);
             slot.SetContent(failed);

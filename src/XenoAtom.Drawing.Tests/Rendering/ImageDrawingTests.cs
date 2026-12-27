@@ -50,7 +50,7 @@ public sealed class ImageDrawingTests
             var target = new byte[bitmap.Pixels.Length];
             _recorder.Clear();
             _recorder.DrawImage(bitmap, new(0, 0, bitmap.Width, bitmap.Height), new() { Filter = filter });
-            _renderer.Render(new BitmapSpan(target, bitmap.Size, bitmap.Stride, format, alpha), _recorder, new() { BlendSpace = blendSpace });
+            _renderer.Render(new BitmapSpan(bitmap.Size, format, alpha, target, bitmap.Stride), _recorder, new() { BlendSpace = blendSpace });
             CollectionAssert.AreEqual(bitmap.Pixels.ToArray(), target, $"{filter}");
         }
     }
@@ -97,7 +97,7 @@ public sealed class ImageDrawingTests
                     byte[] Render(Picture picture)
                     {
                         var pixels = new byte[stride * s_size.Height];
-                        _renderer.Render(new BitmapSpan(pixels, s_size, stride, target, alpha), picture, new() { BlendSpace = blendSpace, Background = i % 3 == 0 ? Colors.White : Colors.CornflowerBlue, Area = area });
+                        _renderer.Render(new BitmapSpan(s_size, target, alpha, pixels, stride), picture, new() { BlendSpace = blendSpace, Background = i % 3 == 0 ? Colors.White : Colors.CornflowerBlue, Area = area });
                         return pixels;
                     }
                 }
@@ -128,7 +128,7 @@ public sealed class ImageDrawingTests
         byte[] Render(Picture picture)
         {
             var pixels = new byte[s_size.Width * s_size.Height * 4];
-            _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), picture, new() { BlendSpace = blendSpace, Background = Colors.White });
+            _renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, s_size.Width * 4), picture, new() { BlendSpace = blendSpace, Background = Colors.White });
             return pixels;
         }
     }
@@ -232,7 +232,7 @@ public sealed class ImageDrawingTests
                     {
                         var pixels = new byte[s_size.Width * s_size.Height * target.BytesPerPixel];
                         var alphaOfTarget = target.HasAlpha ? BitmapAlpha.PremultipliedLinear : BitmapAlpha.Opaque;
-                        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * target.BytesPerPixel, target, alphaOfTarget), picture, new() { BlendSpace = blendSpace, Background = i % 3 == 0 ? Colors.White : Colors.CornflowerBlue });
+                        _renderer.Render(new BitmapSpan(s_size, target, alphaOfTarget, pixels, s_size.Width * target.BytesPerPixel), picture, new() { BlendSpace = blendSpace, Background = i % 3 == 0 ? Colors.White : Colors.CornflowerBlue });
                         return pixels;
                     }
                 }
@@ -276,7 +276,7 @@ public sealed class ImageDrawingTests
                     var pixels = new byte[s_size.Width * s_size.Height * 8];
                     _recorder.Clear();
                     _recorder.DrawImage(image, new(10, 10, 100, 70), new() { Filter = filter, TintColor = tint }, matrix);
-                    _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), _recorder, new() { BlendSpace = blendSpace });
+                    _renderer.Render(new BitmapSpan(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, pixels, s_size.Width * 8), _recorder, new() { BlendSpace = blendSpace });
                     return [.. MemoryMarshal.Cast<byte, Half>(pixels).ToArray().Chunk(4).Select(x => new System.Numerics.Vector4((float)x[0], (float)x[1], (float)x[2], (float)x[3]))];
                 }
             }
@@ -364,7 +364,7 @@ public sealed class ImageDrawingTests
         bitmap = new Bitmap(bitmap.Size, Rgba, BitmapAlpha.PremultipliedLinear, source);
         var target = new byte[size * size * 16];
         _recorder.DrawImage(bitmap, new(0, 0, size * 2, size * 2), new() { Filter = ImageFilter.Nearest });
-        _renderer.Render(new BitmapSpan(target, new(size * 2, size * 2), size * 8, Rgba, BitmapAlpha.Opaque), _recorder, new() { Background = Colors.Black, BlendSpace = BlendSpace.EncodedSrgb });
+        _renderer.Render(new BitmapSpan(new(size * 2, size * 2), Rgba, BitmapAlpha.Opaque, target, size * 8), _recorder, new() { Background = Colors.Black, BlendSpace = BlendSpace.EncodedSrgb });
         for (var i = 0; i < target.Length; i++)
         {
             if (i % 4 == 3)
@@ -387,13 +387,13 @@ public sealed class ImageDrawingTests
         foreach (var alpha in Enum.GetValues<BitmapAlpha>())
         {
             var pixels = new byte[] { 0, 99, 0, 255 };
-            _renderer.Render(new BitmapSpan(pixels, new(1, 1), 4, Rgba, alpha), _recorder, default);
+            _renderer.Render(new BitmapSpan(new(1, 1), Rgba, alpha, pixels, 4), _recorder, default);
             CollectionAssert.AreEqual(new byte[] { 188, 99, 0, 255 }, pixels, $"{alpha}");
         }
 
         // Only such a target can keep it without anything below it.
         var target = new byte[4];
-        _renderer.Render(new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.PremultipliedLinear), _recorder, default);
+        _renderer.Render(new BitmapSpan(new(1, 1), Rgba, BitmapAlpha.PremultipliedLinear, target, 4), _recorder, default);
         CollectionAssert.AreEqual(new byte[] { 188, 0, 0, 0 }, target);
     }
 
@@ -560,7 +560,7 @@ public sealed class ImageDrawingTests
         slot.SetContent(bitmap, new(1, 0, 4, 1));
         var target = new byte[4];
         _recorder.DrawImage(slot, new(0, 0, 1, 1), new ImageOptions { Source = new(1.25, 0, 1.75, 1), Filter = ImageFilter.Nearest });
-        var result = _renderer.Render(new BitmapSpan(target, new(1, 1), 4, Rgba, BitmapAlpha.Straight), _recorder, default);
+        var result = _renderer.Render(new BitmapSpan(new(1, 1), Rgba, BitmapAlpha.Straight, target, 4), _recorder, default);
         Assert.AreEqual(0, target[3]);
         Assert.AreEqual(RenderLimitKinds.ImageSize, result.OmittedBy);
     }
@@ -823,10 +823,10 @@ public sealed class ImageDrawingTests
         var pixels = new byte[200 * 150 * 4];
         using (live.LockWrite())
         {
-            Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default));
+            Assert.ThrowsExactly<InvalidOperationException>(() => _renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, 800), _recorder, default));
         }
         Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0));
-        _renderer.Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default);
+        _renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, 800), _recorder, default);
         Assert.IsTrue(pixels.AsSpan().ContainsAnyExcept((byte)0));
     }
 
@@ -885,7 +885,7 @@ public sealed class ImageDrawingTests
             _recorder.FillRect(rect, Colors.White);
             draw(_recorder);
             var pixels = new byte[200 * 150 * 4];
-            Assert.ThrowsExactly<NotSupportedException>(() => new BitmapRenderer(CellLimits.Default with { Items = 1 }).Render(new BitmapSpan(pixels, s_size, 800, Rgba, BitmapAlpha.Straight), _recorder, default), name);
+            Assert.ThrowsExactly<NotSupportedException>(() => new BitmapRenderer(CellLimits.Default with { Items = 1 }).Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, 800), _recorder, default), name);
             Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept((byte)0), name);
             var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
             var revision = target.Revision;
@@ -1105,7 +1105,7 @@ public sealed class ImageDrawingTests
     private byte[] Render(PictureRecorder recorder, BitmapRenderer? renderer = null)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        (renderer ?? _renderer).Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), recorder, default);
+        (renderer ?? _renderer).Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, s_size.Width * 4), recorder, default);
         return pixels;
     }
 

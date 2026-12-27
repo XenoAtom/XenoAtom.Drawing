@@ -178,7 +178,7 @@ public sealed class TextDrawingTests
                     byte[] Render(Picture picture)
                     {
                         var pixels = new byte[stride * s_size.Height];
-                        _renderer.Render(new BitmapSpan(pixels, s_size, stride, format, format == BitmapFormat.Rgb10Srgb ? BitmapAlpha.Opaque : BitmapAlpha.Straight), picture, options with { BlendSpace = blendSpace, SubpixelOrder = order });
+                        _renderer.Render(new BitmapSpan(s_size, format, format == BitmapFormat.Rgb10Srgb ? BitmapAlpha.Opaque : BitmapAlpha.Straight, pixels, stride), picture, options with { BlendSpace = blendSpace, SubpixelOrder = order });
                         return pixels;
                     }
                 }
@@ -526,7 +526,7 @@ public sealed class TextDrawingTests
         return pixels;
     }
 
-    private static BitmapSpan GetSpan(byte[] pixels, BitmapAlpha alpha) => new(pixels, s_size, s_size.Width * 4, Rgba, alpha);
+    private static BitmapSpan GetSpan(byte[] pixels, BitmapAlpha alpha) => new(s_size, Rgba, alpha, pixels, s_size.Width * 4);
 
     // Small and large texts, some turned as a whole or glyph by glyph, some with a gradient, some cut by a clip, and with emoji.
     private void DrawRandomTexts(RandomNumbers random, int count, bool clear = true)

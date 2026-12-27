@@ -29,7 +29,7 @@ internal abstract class FileDecoder(BitmapDecodeOptions options) : BitmapDecoder
     protected virtual BitmapOrientation Orientation => Options.IgnoreOrientation || _info is null ? BitmapOrientation.Normal : _info.Orientation;
 
     /// <inheritdoc />
-    public sealed override BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isComplete)
+    public sealed override BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isFinalBlock)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ThrowIfFailed();
@@ -41,13 +41,13 @@ internal abstract class FileDecoder(BitmapDecodeOptions options) : BitmapDecoder
         try
         {
             Append(data);
-            IsFileComplete = isComplete;
+            IsFileComplete = isFinalBlock;
             _info ??= ReadInfo();
             if (_info is not null)
             {
                 return ReadFrames() ? BitmapDecodeStatus.Complete : BitmapDecodeStatus.NeedsData;
             }
-            return isComplete ? throw BitmapInfo.Incomplete() : BitmapDecodeStatus.NeedsHeader;
+            return isFinalBlock ? throw BitmapInfo.Incomplete() : BitmapDecodeStatus.NeedsHeader;
         }
         catch (BitmapDecodeException e)
         {
@@ -57,17 +57,17 @@ internal abstract class FileDecoder(BitmapDecodeOptions options) : BitmapDecoder
     }
 
     /// <inheritdoc />
-    public sealed override BitmapFrameInfo GetFrame(int index)
+    public sealed override BitmapFrameInfo GetFrame(int frameIndex)
     {
-        CheckFrame(index, nameof(index));
-        return GetFrameInfo(index);
+        CheckFrame(frameIndex, nameof(frameIndex));
+        return GetFrameInfo(frameIndex);
     }
 
     /// <inheritdoc />
-    public sealed override BitmapDecodeResult Decode(int frame, WritableBitmap target, CancellationToken cancellationToken)
+    public sealed override BitmapDecodeResult Decode(int frameIndex, WritableBitmap target, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        CheckFrame(frame, nameof(frame));
+        CheckFrame(frameIndex, nameof(frameIndex));
         ArgumentNullException.ThrowIfNull(target);
         if (target.Size != DecodedSize)
         {
@@ -78,7 +78,7 @@ internal abstract class FileDecoder(BitmapDecodeOptions options) : BitmapDecoder
             throw new ArgumentException($"The image can have transparent pixels, so its target must not be {nameof(BitmapAlpha.Opaque)}. {nameof(CreateTarget)} makes one that fits.", nameof(target));
         }
         cancellationToken.ThrowIfCancellationRequested();
-        return DecodeFrame(frame, target, cancellationToken);
+        return DecodeFrame(frameIndex, target, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -112,9 +112,9 @@ internal abstract class FileDecoder(BitmapDecodeOptions options) : BitmapDecoder
     private void Append(ReadOnlySpan<byte> data)
     {
         var length = _length + (long)data.Length;
-        if (length > Math.Min(Options.MaxMemory, Array.MaxLength))
+        if (length > Math.Min(Options.MaxBytes, Array.MaxLength))
         {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {_length:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows {Options.MaxMemory:N0}."));
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {_length:N0} bytes. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxBytes)} allows {Options.MaxBytes:N0}."));
         }
         if (length > _file.Length)
         {

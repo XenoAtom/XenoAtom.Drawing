@@ -68,7 +68,7 @@ public class AnimationBenchmarks
     private void Play(IBitmapCodec codec, byte[] data)
     {
         using var decoder = codec.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(data, isComplete: true);
+        decoder.Update(data, isFinalBlock: true);
         for (var i = 0; i < FrameCount; i++)
         {
             if (!decoder.Decode(i, _target).IsFinal)

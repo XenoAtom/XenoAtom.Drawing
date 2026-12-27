@@ -120,7 +120,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     public BitmapSpan GetTarget(PictureImage image)
     {
         var pixels = _pictures[image.Id].Pixels;
-        return new(pixels.Bytes, pixels.Size, pixels.Stride, pixels.Format, pixels.Alpha);
+        return new(pixels.Size, pixels.Format, pixels.Alpha, pixels.Bytes, pixels.Stride);
     }
 
     /// <summary>Says that the pixels of a picture image are drawn.</summary>

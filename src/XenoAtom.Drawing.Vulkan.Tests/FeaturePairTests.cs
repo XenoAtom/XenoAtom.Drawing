@@ -148,6 +148,6 @@ public sealed class FeaturePairTests
         }
 
         RenderResult Draw(BitmapRenderer renderer, byte[] pixels, PixelArea area)
-            => renderer.Render(new BitmapSpan(pixels, s_size, stride, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), recorder, options with { Area = area });
+            => renderer.Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels, stride), recorder, options with { Area = area });
     }
 }

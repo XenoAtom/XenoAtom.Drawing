@@ -29,14 +29,14 @@ public sealed class JpegEncodeOptions : BitmapEncodeOptions
     } = 90;
 
     /// <summary>Gets how many samples the colors get.</summary>
-    /// <value>The default is <see cref="JpegSubsampling.Chroma420"/>.</value>
+    /// <value>The default is <see cref="ChromaSubsampling.Chroma420"/>.</value>
     /// <exception cref="ArgumentOutOfRangeException">The value does not exist.</exception>
-    public JpegSubsampling Subsampling
+    public ChromaSubsampling Subsampling
     {
         get;
         init
         {
-            if (value is < JpegSubsampling.Chroma420 or > JpegSubsampling.Chroma444)
+            if (value > ChromaSubsampling.Chroma444)
             {
                 throw new ArgumentOutOfRangeException(nameof(value), value, "This subsampling does not exist.");
             }

@@ -34,7 +34,7 @@ namespace XenoAtom.Drawing;
 /// images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
 /// foreach (VisibleImage visible in images.Items)
 /// {
-///     if (visible.Image is ImageSlot { Content: null } slot)
+///     if (visible.Image is ImageSlot slot &amp;&amp; slot.GetContent(out _) is null)
 ///     {
 ///         Console.WriteLine($"The slot with {slot.Size} covers {visible.Size} pixels.");
 ///     }

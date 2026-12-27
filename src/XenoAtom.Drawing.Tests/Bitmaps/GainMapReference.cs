@@ -162,7 +162,7 @@ internal static class GainMapReference
     private static double ApplyChannel(double baseValue, double mapValue, in GainMapChannel ch, double weight)
     {
         var v = Math.Clamp(mapValue, 0.0, 1.0);
-        var g = ch.Min + (ch.Max - ch.Min) * (v == 0.0 ? 0.0 : Math.Pow(v, 1.0 / ch.Gamma));
+        var g = ch.MinStops + (ch.MaxStops - ch.MinStops) * (v == 0.0 ? 0.0 : Math.Pow(v, 1.0 / ch.Gamma));
         var exponent = double.IsNaN(g) ? 0.0 : Math.Clamp(weight * g, -64.0, 64.0);
         return ClampHalf((baseValue + ch.BaseOffset) * Math.Pow(2.0, exponent) - ch.AlternateOffset);
     }
@@ -286,8 +286,8 @@ internal static class GainMapReference
         var g2s1 = ToVector3(gainToSrgb.Column1);
         var g2s2 = ToVector3(gainToSrgb.Column2);
 
-        var gainMin = new Vector3(ClampFloat(metadata.Red.Min), ClampFloat(metadata.Green.Min), ClampFloat(metadata.Blue.Min));
-        var gainMax = new Vector3(ClampFloat(metadata.Red.Max), ClampFloat(metadata.Green.Max), ClampFloat(metadata.Blue.Max));
+        var gainMin = new Vector3(ClampFloat(metadata.Red.MinStops), ClampFloat(metadata.Green.MinStops), ClampFloat(metadata.Blue.MinStops));
+        var gainMax = new Vector3(ClampFloat(metadata.Red.MaxStops), ClampFloat(metadata.Green.MaxStops), ClampFloat(metadata.Blue.MaxStops));
         static float ClampFloat(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
         static float ClampInvGamma(double gamma) => (float)Math.Min(1.0 / gamma, 1e30);
         var invGamma = new Vector3(ClampInvGamma(metadata.Red.Gamma), ClampInvGamma(metadata.Green.Gamma), ClampInvGamma(metadata.Blue.Gamma));

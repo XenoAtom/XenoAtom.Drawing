@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using XenoAtom.Drawing.Codecs.Jpeg;
 using XenoAtom.Drawing.Helpers;
@@ -39,8 +40,8 @@ public sealed class GainMapImage : ImageSource
     /// <exception cref="ArgumentNullException"><paramref name="baseImage"/> or <paramref name="gainMap"/> is null.</exception>
     /// <exception cref="ArgumentException">
     /// <paramref name="baseImage"/> or <paramref name="gainMap"/> is empty, <paramref name="gainMap"/> has an unsupported format or alpha, or
-    /// <paramref name="metadata"/> contains non-finite numbers, a gamma not greater than 0, <see cref="GainMapChannel.Max"/> less than
-    /// <see cref="GainMapChannel.Min"/>, a headroom less than 1, or unknown primaries.
+    /// <paramref name="metadata"/> contains non-finite numbers, a gamma not greater than 0, <see cref="GainMapChannel.MaxStops"/> less than
+    /// <see cref="GainMapChannel.MinStops"/>, a headroom less than 1, or unknown primaries.
     /// </exception>
     public GainMapImage(Bitmap baseImage, Bitmap gainMap, in GainMapMetadata metadata)
     {
@@ -244,6 +245,34 @@ public sealed class GainMapImage : ImageSource
         return JpegGainMap.Decode(data, options, cancellationToken);
     }
 
+    /// <summary>Decodes an image with a gain map from memory without throwing on bad or oversized files.</summary>
+    /// <param name="data">The whole file.</param>
+    /// <param name="options">The format of <see cref="Base"/>, orientation handling, and limits shared by both images.</param>
+    /// <param name="image">The decoded image when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <param name="error">The reason decoding failed, or <see langword="null"/> when the method returns <see langword="true"/>.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    /// <returns><see langword="true"/> if the image was decoded; <see langword="false"/> if the file has no gain map, is damaged, is not supported, or exceeds the limits.</returns>
+    /// <remarks>A file that cannot be decoded still costs an exception internally. Caller errors and cancellation still throw.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="OperationCanceledException">The work was stopped.</exception>
+    public static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out GainMapImage? image, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            image = Decode(data, options, cancellationToken);
+            error = null;
+            return true;
+        }
+        catch (BitmapDecodeException e)
+        {
+            image = null;
+            error = e.Error;
+            return false;
+        }
+    }
+
     internal static void ValidateMetadata(in GainMapMetadata metadata, string paramName)
     {
         if (metadata.Primaries > ColorPrimaries.Rec2020)
@@ -265,17 +294,17 @@ public sealed class GainMapImage : ImageSource
 
     private static void ValidateChannel(in GainMapChannel channel, string channelName, string paramName)
     {
-        if (!double.IsFinite(channel.Min))
+        if (!double.IsFinite(channel.MinStops))
         {
-            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{channelName}.Min ({channel.Min}) must be finite."), paramName);
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{channelName}.MinStops ({channel.MinStops}) must be finite."), paramName);
         }
-        if (!double.IsFinite(channel.Max))
+        if (!double.IsFinite(channel.MaxStops))
         {
-            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{channelName}.Max ({channel.Max}) must be finite."), paramName);
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{channelName}.MaxStops ({channel.MaxStops}) must be finite."), paramName);
         }
-        if (channel.Max < channel.Min)
+        if (channel.MaxStops < channel.MinStops)
         {
-            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{channelName}.Max ({channel.Max}) must be at least {channelName}.Min ({channel.Min})."), paramName);
+            throw new ArgumentException(string.Create(CultureInfo.InvariantCulture, $"{channelName}.MaxStops ({channel.MaxStops}) must be at least {channelName}.MinStops ({channel.MinStops})."), paramName);
         }
         if (!(channel.Gamma > 0.0 && double.IsFinite(channel.Gamma)))
         {

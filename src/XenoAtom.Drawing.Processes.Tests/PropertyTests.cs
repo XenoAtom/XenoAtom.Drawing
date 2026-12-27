@@ -36,7 +36,7 @@ public sealed class PropertyTests
         Check<BlurFilter>("Blur", "Input", "Edges");
         Check<ColorCurveFilter>("Input", "Red", "Green", "Blue", "Alpha");
         Check<ColorMatrixFilter>("Matrix", "Input");
-        Check<ConvolutionFilter>("Columns", "Rows", "Kernel", "Divisor", "Bias", "Target", "Edges", "PreservesAlpha", "Input");
+        Check<ConvolutionFilter>("Columns", "Rows", "Kernel", "Divisor", "Bias", "Target", "Edges", "PreservesAlpha", "Input", "MaxSide");
         Check<CropFilter>("Input");
         Check<DiffuseLightFilter>("Light", "Color", "SurfaceScale", "Strength", "Input");
         Check<DisplacementFilter>("Map", "Scale", "ChannelX", "ChannelY", "Input");

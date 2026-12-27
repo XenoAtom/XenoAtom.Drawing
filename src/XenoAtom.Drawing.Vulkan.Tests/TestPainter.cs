@@ -116,8 +116,7 @@ internal sealed class TestPainter : IDisposable
             : _renderer!.Render(commands, _target!.Framebuffer, recorder, options);
 
     private void Render(PictureRecorder recorder, RenderOptions options)
-        => Result = _bitmapRenderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(_pixels.AsSpan()), _size, _size.Width * 8, BitmapFormat.RgbaF16Linear,
-            IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear), recorder, options);
+        => Result = _bitmapRenderer.Render(new BitmapSpan(_size, BitmapFormat.RgbaF16Linear, IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(_pixels.AsSpan()), _size.Width * 8), recorder, options);
 
     public void Dispose()
     {

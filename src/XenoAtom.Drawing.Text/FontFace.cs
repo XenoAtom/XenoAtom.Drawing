@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Matching;
@@ -207,6 +208,34 @@ public sealed unsafe class FontFace
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentNullException.ThrowIfNull(options);
         return Load(FontData.Create(data, options), index, out _);
+    }
+
+    /// <summary>Loads a font of a piece of memory without throwing on invalid or oversized font data.</summary>
+    /// <param name="data">The bytes of the font.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
+    /// <param name="options">How much the font may cost.</param>
+    /// <param name="face">The loaded font when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <returns><see langword="true"/> if the font was loaded; <see langword="false"/> if the data is not a supported font or exceeds the limit.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream, int, FontLoadOptions)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns. Invalid or oversized font data still costs an exception internally.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
+    public static bool TryLoad(ReadOnlyMemory<byte> data, int index, FontLoadOptions options, [NotNullWhen(true)] out FontFace? face)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentNullException.ThrowIfNull(options);
+        try
+        {
+            face = Load(FontData.Create(data, options), index, out _);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            face = null;
+            return false;
+        }
     }
 
     // This takes the reference of the blob. A collection can have a damaged first face, so the caller gets the count even if the face fails to load.

@@ -255,7 +255,7 @@ public sealed class PictureReaderTests
     {
         var bitmap = new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [80, 90, 100, 255]);
         var map = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [128]);
-        var channel = new GainMapChannel(0, 2, 1, 0, 0);
+        var channel = new GainMapChannel { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 };
         var image = new GainMapImage(bitmap, map, new GainMapMetadata { Red = channel, Green = channel, Blue = channel, AlternateHeadroom = 4 });
         var recorder = new PictureRecorder();
         recorder.DrawImage(image, s_rect);

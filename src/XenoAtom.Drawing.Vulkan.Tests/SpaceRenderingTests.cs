@@ -413,8 +413,8 @@ public sealed class SpaceRenderingTests
             var rawAlone = new byte[width * height * 4];
             var rawCut = new byte[width * height * 4];
             var cpu = new BitmapRenderer();
-            cpu.Render(new BitmapSpan(rawAlone, new(width, height), width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), aloneLayerPic, options);
-            cpu.Render(new BitmapSpan(rawCut, new(width, height), width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), cutPic, options);
+            cpu.Render(new BitmapSpan(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawAlone, width * 4), aloneLayerPic, options);
+            cpu.Render(new BitmapSpan(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawCut, width * 4), cutPic, options);
             srgbAlone = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawAlone).ToArray();
             srgbCut = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawCut).ToArray();
         }
@@ -808,7 +808,7 @@ public sealed class SpaceRenderingTests
             }
             else
             {
-                cpuRenderer!.Render(new BitmapSpan(cpuCurBuf!, size, width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picBefore, baseOptions with { Area = area0 });
+                cpuRenderer!.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, cpuCurBuf!, width * 4), picBefore, baseOptions with { Area = area0 });
                 current = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuCurBuf!).ToArray();
             }
             history.EndFrame();
@@ -823,7 +823,7 @@ public sealed class SpaceRenderingTests
                 }
                 else
                 {
-                    cpuRenderer!.Render(new BitmapSpan(cpuCurBuf!, size, width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picAfter, baseOptions with { Area = dirty });
+                    cpuRenderer!.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, cpuCurBuf!, width * 4), picAfter, baseOptions with { Area = dirty });
                     current = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuCurBuf!).ToArray();
                 }
             }
@@ -836,7 +836,7 @@ public sealed class SpaceRenderingTests
             }
             else
             {
-                cpuRenderer!.Render(new BitmapSpan(cpuExpBuf!, size, width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picAfter, baseOptions);
+                cpuRenderer!.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, cpuExpBuf!, width * 4), picAfter, baseOptions);
                 expected = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(cpuExpBuf!).ToArray();
             }
 
@@ -1369,7 +1369,7 @@ public sealed class SpaceRenderingTests
         else
         {
             var raw = new byte[width * height * 8];
-            var target = new BitmapSpan(raw, new Size32(width, height), width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+            var target = new BitmapSpan(new Size32(width, height), BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, raw, width * 8);
             var renderer = new BitmapRenderer();
             result = renderer.Render(target, pic, new RenderOptions { Background = Colors.White });
             pixels = DecodeF16(raw, width * height);
@@ -1900,8 +1900,8 @@ public sealed class SpaceRenderingTests
             var rawAlone = new byte[w * h * 4];
             var rawSplit = new byte[w * h * 4];
             var renderer = new BitmapRenderer();
-            renderer.Render(new BitmapSpan(rawAlone, new(w, h), w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), alonePic, new RenderOptions { Background = Colors.White });
-            renderer.Render(new BitmapSpan(rawSplit, new(w, h), w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), splitPic, new RenderOptions { Background = Colors.White });
+            renderer.Render(new BitmapSpan(new(w, h), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawAlone, w * 4), alonePic, new RenderOptions { Background = Colors.White });
+            renderer.Render(new BitmapSpan(new(w, h), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawSplit, w * 4), splitPic, new RenderOptions { Background = Colors.White });
             aloneBytes = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawAlone).ToArray();
             splitBytes = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawSplit).ToArray();
         }
@@ -1987,8 +1987,8 @@ public sealed class SpaceRenderingTests
             var rawInc = new byte[w * h * 4];
             var rawFull = new byte[w * h * 4];
             var renderer = new BitmapRenderer();
-            var spanInc = new BitmapSpan(rawInc, size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-            var spanFull = new BitmapSpan(rawFull, size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            var spanInc = new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawInc, w * 4);
+            var spanFull = new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawFull, w * 4);
             history.Update(before, options);
             var area0 = history.GetArea(size, age: 0);
             renderer.Render(spanInc, before, options with { Area = area0 });
@@ -2235,8 +2235,8 @@ public sealed class SpaceRenderingTests
 
         var fullBytes = new byte[w * h * 4];
         var partialBytes = new byte[w * h * 4];
-        var fullTarget = new BitmapSpan(fullBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        var partialTarget = new BitmapSpan(partialBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var fullTarget = new BitmapSpan(fullRect.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, fullBytes, w * 4);
+        var partialTarget = new BitmapSpan(fullRect.Size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, partialBytes, w * 4);
 
         var fullRenderer = new CellRenderer(CellLimits.Default);
         fullRenderer.Draw(pic.Content, baseOpts, fullRect, new(fullTarget, fullRect, BlendSpace.Linear, null));
@@ -2313,8 +2313,8 @@ public sealed class SpaceRenderingTests
             var rawAlone = new byte[width * height * 4];
             var rawCut = new byte[width * height * 4];
             var cpu = new BitmapRenderer();
-            cpu.Render(new BitmapSpan(rawAlone, new(width, height), width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), alonePic, options);
-            cpu.Render(new BitmapSpan(rawCut, new(width, height), width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), cutPic, options);
+            cpu.Render(new BitmapSpan(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawAlone, width * 4), alonePic, options);
+            cpu.Render(new BitmapSpan(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, rawCut, width * 4), cutPic, options);
             srgbAlone = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawAlone).ToArray();
             srgbCut = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawCut).ToArray();
         }
@@ -2709,9 +2709,9 @@ public sealed class SpaceRenderingTests
         var mapBmp = new Bitmap(new Size32(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
         var gainMap = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -2760,7 +2760,7 @@ public sealed class SpaceRenderingTests
             Assert.AreEqual(0, gpu.MissedPlanes);
 
             var cpuBuf = new byte[width * height * 8];
-            cpu.Render(new BitmapSpan(cpuBuf, new(width, height), width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque), spacePic, opts);
+            cpu.Render(new BitmapSpan(new(width, height), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, cpuBuf, width * 8), spacePic, opts);
             var cpuRaw = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ushort>(cpuBuf);
 
             var gpuVec = ToVectors(System.Runtime.InteropServices.MemoryMarshal.Cast<ulong, ushort>(gpuRaw));

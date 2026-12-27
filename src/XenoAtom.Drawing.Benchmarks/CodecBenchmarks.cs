@@ -121,7 +121,7 @@ public class CodecBenchmarks
         for (var position = 0; position < data.Length; position += partLength)
         {
             var length = Math.Min(partLength, data.Length - position);
-            decoder.Update(data.AsSpan(position, length), isComplete: position + length == data.Length);
+            decoder.Update(data.AsSpan(position, length), isFinalBlock: position + length == data.Length);
             decoder.Decode(0, _target);
         }
     }
