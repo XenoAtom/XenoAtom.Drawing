@@ -25,8 +25,9 @@ internal static class BackdropArea
     /// <param name="matrix">Moves it to pixels.</param>
     /// <param name="area">The pixels that are needed.</param>
     /// <param name="view">The pixels of the target.</param>
+    /// <param name="cancellation">How to stop a long search.</param>
     /// <returns>These pixels in the target, and more of them around backdrops.</returns>
-    public static PixelArea GetAreaToDraw(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, Rect32 view)
+    public static PixelArea GetAreaToDraw(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, Rect32 view, FrameCancellation? cancellation = null)
     {
         var result = area.Intersect(view);
         if ((content.Effects & PictureEffects.HasBlurredBackdrop) == 0)
@@ -41,7 +42,7 @@ internal static class BackdropArea
                 return result;
             }
             var hasMore = false;
-            if (!TryAdd(content, matrix, view, view, default, view, 0, ref visits, ref result, ref hasMore))
+            if (!TryAdd(content, matrix, view, view, default, view, 0, ref visits, ref result, ref hasMore, cancellation))
             {
                 break;
             }
@@ -55,7 +56,7 @@ internal static class BackdropArea
 
     // A clip around a picture limits what it shows, not what a backdrop reads. Only a layer starts a new surface, unless it is open.
     // Reach is how far the blurs of the layers around it move what is in this content. Returns false if this takes too long.
-    private static bool TryAdd(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 surface, SizeF64 reach, Rect32 view, int depth, ref int visits, ref PixelArea area, ref bool hasMore)
+    private static bool TryAdd(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 surface, SizeF64 reach, Rect32 view, int depth, ref int visits, ref PixelArea area, ref bool hasMore, FrameCancellation? cancellation)
     {
         if ((content.Effects & PictureEffects.HasBlurredBackdrop) == 0 || visible.IsEmpty)
         {
@@ -68,6 +69,10 @@ internal static class BackdropArea
         var everything = new SizeF64(view.Width, view.Height);
         foreach (ref readonly var command in content.Commands)
         {
+            if ((visits & (FrameCancellation.Interval - 1)) == 0)
+            {
+                cancellation?.Check();
+            }
             if (--visits < 0)
             {
                 return false;
@@ -81,7 +86,7 @@ internal static class BackdropArea
             switch (command.Kind)
             {
                 case PictureCommandKind.Picture:
-                    if (!TryAdd(content.GetPicture(command).Content, transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                    if (!TryAdd(content.GetPicture(command).Content, transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
                     {
                         return false;
                     }
@@ -90,7 +95,7 @@ internal static class BackdropArea
                     ref readonly var layer = ref content.GetLayer(command);
                     if (layer.Style.HasSharpEdges)
                     {
-                        if (!TryAdd(content.GetContent(layer), transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                        if (!TryAdd(content.GetContent(layer), transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
                         {
                             return false;
                         }
@@ -112,7 +117,7 @@ internal static class BackdropArea
                         AddBackdrop(outer, everything, whole, ref area, ref hasMore);
                     }
                     var pixels = Inflate(whole, blur);
-                    if (!TryAdd(content.GetContent(layer), transform, pixels, layer.Style.IsOpen ? surface : pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, layer.Style.IsOpen ? surface : pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
                     {
                         return false;
                     }
@@ -135,7 +140,7 @@ internal static class BackdropArea
                             {
                                 var childInner = spaceContent.GetVisible(childCmd, transform, inner);
                                 var flatPixels = RectF64.Intersect(childInner, planeLayer.GetContentInPixels(flat2D).Inflate(1));
-                                if (!TryAdd(spaceContent.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                                if (!TryAdd(spaceContent.GetContent(planeLayer), flat2D, flatPixels, flatPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
                                 {
                                     return false;
                                 }
@@ -145,7 +150,7 @@ internal static class BackdropArea
                         {
                             var childContent = content.GetSpaceChildContent(space, child);
                             var childPixels = RectF64.Intersect(inner, child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform)).Inflate(1));
-                            if (!TryAdd(childContent, transform, childPixels, childPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                            if (!TryAdd(childContent, transform, childPixels, childPixels, reach, view, depth + 1, ref visits, ref area, ref hasMore, cancellation))
                             {
                                 return false;
                             }

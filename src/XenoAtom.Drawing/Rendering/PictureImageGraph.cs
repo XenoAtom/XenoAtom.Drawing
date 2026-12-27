@@ -51,12 +51,17 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
         {
             try
             {
+                _finder.Cancellation = slots.Cancellation;
                 Search(index);
             }
             catch
             {
-                Clear(); // A slot that cannot be read. Half of a search would give wrong answers later
+                Clear(); // Half of a search would give wrong answers later.
                 throw;
+            }
+            finally
+            {
+                _finder.Cancellation = null;
             }
         }
         ref readonly var node = ref _nodes.UnsafeGetRefAt(index);

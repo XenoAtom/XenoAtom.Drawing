@@ -27,11 +27,15 @@ partial class CellFrame
             Add(picture.Content, transform, clip);
             return;
         }
-        var (commands, clips, blurredPixels) = (PictureReserve.Take(ref _commandsLeft), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
+        Cancellation?.Check();
+        var left = _commandsLeft;
+        var (commands, clips, blurredPixels) = (PictureReserve.Take(ref left), PictureReserve.Take(ref _clipsLeft), PictureReserve.Take(ref _blurredPixelsLeft));
+        _commandsLeft = left;
         var (maxItems, maxClips, number, paints) = (_maxItems, _maxClips, _batch.Picture, _paints.BeginPicture());
         (_maxItems, _maxClips) = (PictureReserve.GetMax(maxItems, Items.Count), PictureReserve.GetMax(maxClips, Clips.Count));
         _batch.Picture = _clipBatch.Picture = ++_pictureCount;
         Add(picture.Content, transform, clip);
+        Cancellation?.Check();
         (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (Math.Max(_commandsLeft, 0) + commands, _clipsLeft + clips, Math.Max(_blurredPixelsLeft, 0) + blurredPixels);
         (_maxClips, _batch.Picture, _clipBatch.Picture) = (maxClips, number, number);
 

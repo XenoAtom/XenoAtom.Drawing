@@ -130,8 +130,16 @@ internal sealed partial class CellPainter
         {
             EnterOpenLayers(frame, openLayer, row);
         }
+        // A wide row can collect millions of entries from only a few thousand items.
+        var interval = columnCount <= 16 ? FrameCancellation.Interval : Math.Max(65536 / columnCount, 1);
+        var remaining = interval;
         for (var i = top; i >= 0 && _openCount > 0;)
         {
+            if (--remaining == 0)
+            {
+                frame.Cancellation?.Check();
+                remaining = interval;
+            }
             if (_entries.Count + _topEntries > frame.MaxEntries - columnCount && columnCount > 1)
             {
                 var half = columnCount / 2;
@@ -181,6 +189,10 @@ internal sealed partial class CellPainter
         var (start, count, last) = (0, 0, default(Vector4));
         for (var column = 0; column < columnCount; column++)
         {
+            if ((column & 15) == 15)
+            {
+                frame.Cancellation?.Check();
+            }
             var isOneColor = _grounds.UnsafeGetRefAt(column) != TextGround.NoText
                 ? TryGetGround(frame, column, target, out var color)
                 : HasLayers(column) ? DrawCellWithLayers(frame, column, row, target, out color) : DrawCell(frame, column, row, target, out color);
@@ -440,8 +452,13 @@ internal sealed partial class CellPainter
         color = target.Background.GetValueOrDefault();
         isOpaque = _hiddenFrom[column] == 0 || color.W >= 1;
         var i = _first[column];
+        var count = 0;
         for (; i >= 0; i = _entries[i].Next)
         {
+            if ((++count & (FrameCancellation.Interval - 1)) == 0)
+            {
+                frame.Cancellation?.Check();
+            }
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             if (!entry.IsWhole)
             {
@@ -465,8 +482,13 @@ internal sealed partial class CellPainter
         var cell = _cell.AsSpan();
         TileBlendKernels.Fill(cell, color);
         var hasBelow = false;
+        var count = 0;
         for (; i >= 0; i = _entries[i].Next)
         {
+            if ((++count & 255) == 0)
+            {
+                frame.Cancellation?.Check();
+            }
             ref readonly var entry = ref _entries.UnsafeGetRefAt(i);
             ref readonly var item = ref frame.Items.UnsafeGetRefAt(entry.Item);
             if (item.HasSubpixels)

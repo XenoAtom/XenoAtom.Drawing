@@ -41,8 +41,9 @@ internal static class ImageShrinker
     /// <param name="memory">Gets the result if it is long enough. Otherwise, the result has a new array.</param>
     /// <param name="isFloat">Whether to write half floats even for an 8-bit source format.</param>
     /// <param name="isEncodedFloat">Whether half-float pixels store encoded products of an encoded float surface.</param>
+    /// <param name="cancellation">How to stop the reduction of a large image.</param>
     /// <returns>The smaller image. Its colors are multiplied by their alpha if it has one.</returns>
-    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null, bool isFloat = false, bool isEncodedFloat = false)
+    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null, bool isFloat = false, bool isEncodedFloat = false, FrameCancellation? cancellation = null)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
         // Half of a long gray line can still have more pixels than an array of four bytes per pixel can hold.
@@ -63,6 +64,10 @@ internal static class ImageShrinker
         {
             for (var start = 0; start < next.Width; start += PartLength)
             {
+                if ((y & 15) == 0 || (start > 0 && (start & 16383) == 0))
+                {
+                    cancellation?.Check();
+                }
                 var count = Math.Min(maxCount, size.Width - 2 * start);
                 var colors = colorBuffer.Span[..count];
                 var sums = sumBuffer.Span[..count];

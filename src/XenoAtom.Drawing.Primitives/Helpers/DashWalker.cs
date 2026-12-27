@@ -57,6 +57,7 @@ internal struct DashWalker
     private double _firstEnd;
     private bool _isLast;
     private bool _isDone;
+    private int _steps;
 
     private DashWalker(StrokeLists lists, double sum, double offset, in StrokeSpace space)
     {
@@ -74,7 +75,8 @@ internal struct DashWalker
     /// <summary>Makes the <see cref="StrokeLists.Dashes"/> of a stroke. Returns <c>false</c> if it has none, or none that make sense.</summary>
     public static bool TryCreate(in Stroke stroke, in StrokeSpace space, StrokeLists lists)
     {
-        var sum = GetPatternLength(stroke, lists, out var count);
+        lists.Check?.Invoke();
+        var sum = GetPatternLength(stroke, lists, out var count, lists.Check);
         if (sum == 0)
         {
             lists.HasTooManyDashes |= count > MaxDashesPerContour;
@@ -84,7 +86,7 @@ internal struct DashWalker
         return true;
     }
 
-    private static double GetPatternLength(in Stroke stroke, StrokeLists? lists, out long count)
+    private static double GetPatternLength(in Stroke stroke, StrokeLists? lists, out long count, Action? check)
     {
         // An odd number of lengths is used twice, so that a dash always has an even index. A line that is shorter than the pattern can still
         // have nearly all of it, for example many dots before one long gap.
@@ -99,6 +101,10 @@ internal struct DashWalker
         lists?.DashEnds.Clear();
         for (var i = 0; i < count; i++)
         {
+            if ((i & 4095) == 4095)
+            {
+                check?.Invoke();
+            }
             var dash = dashes[i < dashes.Length ? i : i - dashes.Length];
             if (!(dash >= 0 && dash <= double.MaxValue))
             {
@@ -116,14 +122,14 @@ internal struct DashWalker
 
     // TryAddContour tests the whole polygon first. Even if each return to a smaller view costs another pattern,
     // the count that decides is at most that of the whole polygon.
-    public static bool MayReachLimit(in Stroke stroke, double length, in Matrix3x2F64 matrix)
+    public static bool MayReachLimit(in Stroke stroke, double length, in Matrix3x2F64 matrix, Action? check = null)
     {
         var radius = MaxRadius(stroke.Width, matrix);
         if (!double.IsFinite(length) || !double.IsFinite(radius))
         {
             return true;
         }
-        var sum = GetPatternLength(stroke, null, out var count);
+        var sum = GetPatternLength(stroke, null, out var count, check);
         var lines = stroke.Cap == LineCap.Round ? StrokeOutline.GetCapLineCount(1 - StrokeOutline.GetArcStep(radius, PathFlattener.DefaultTolerance)) : 0;
         // The walker adds up to 2^31 lengths. At most 2^-52 of each running sum is lost to rounding.
         // For tiny lengths the relative error can be larger.
@@ -144,11 +150,16 @@ internal struct DashWalker
     /// <returns><c>false</c> if the contour has to be solid. Then nothing is done.</returns>
     public bool TryAddContour<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in StrokeSpace space, in StrokeView view, ref StrokeOutline outline, ref TSink sink) where TSink : ILineSink, allows ref struct
     {
+        _lists.Check?.Invoke();
         // The way through the control points is not shorter than the curves.
         var isClosed = verbs[^1] == PathVerb.Close;
         var longest = isClosed ? StrokeRuler.LengthOf(points[0] - points[^1]) : 0;
         for (var i = 1; i < points.Length; i++)
         {
+            if ((i & 4095) == 0)
+            {
+                _lists.Check?.Invoke();
+            }
             longest += StrokeRuler.LengthOf(points[i] - points[i - 1]);
         }
         var patternCount = Math.Ceiling(longest / _sum);
@@ -336,8 +347,13 @@ internal struct DashWalker
         double position = 0, seen = 0, lastEnd = 0;
         var count = 0;
         var segments = new StrokeSegments(verbs, points, space.Before, shortest2);
+        var visited = 0;
         while (segments.MoveNext())
         {
+            if ((++visited & 4095) == 0)
+            {
+                _lists.Check?.Invoke();
+            }
             var ruler = new StrokeRuler(in segments.Current, _accuracy, parts);
             double t = 0, viewStep = 1;
             while (t < 1)
@@ -367,8 +383,13 @@ internal struct DashWalker
         _isDone = false;
         var segments = new StrokeSegments(verbs, points, space.Before, outline.Shortest2);
         var isLimited = _lists.View.IsLimited && !_isLast;
+        var visited = 0;
         while (!_isDone && segments.MoveNext())
         {
+            if ((++visited & 4095) == 0)
+            {
+                _lists.Check?.Invoke();
+            }
             // Most lines of a long path can be hidden, and those need only their length. AddSegment would do the same: a line that is completely
             // on one side of the view has no part that FindNext can find.
             ref readonly var segment = ref segments.Current;
@@ -427,6 +448,10 @@ internal struct DashWalker
         }
         while (true)
         {
+            if ((_steps++ & 255) == 0)
+            {
+                _lists.Check?.Invoke();
+            }
             if (isLimited && !_isDrawing && t0 < 1)
             {
                 if (t0 >= seenEnd)

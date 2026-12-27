@@ -20,6 +20,35 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     private readonly BlurRows _blurRows = new(costPerHelper);
     private LiveImages? _images;
+    private FrameCancellation? _scope;
+
+    public Action? OnCancellationCheck { get; set; }
+    public FrameCancellation? Cancellation => Rows.Cancellation;
+
+    public FrameCancellation? BeginCancellation(CancellationToken token)
+    {
+        if (!token.CanBeCanceled)
+        {
+            return null;
+        }
+        OnCancellationCheck?.Invoke();
+        token.ThrowIfCancellationRequested();
+        var scope = _scope ??= new(this);
+        scope.Begin(token);
+        return scope;
+    }
+
+    public void SetCancellation(FrameCancellation? cancellation)
+    {
+        Rows.Cancellation = _blurRows.Cancellation = Reducer.Cancellation = GainMaps.Cancellation = Images.Cancellation = Spaces.Cancellation = cancellation;
+    }
+
+    public void EndFrame()
+    {
+        Images.EndFrame();
+        _pictures.Clear();
+        Surfaces.EndFrame();
+    }
 
     // The pictures of the passes of a filter that somebody still reads.
     private UnsafeList<LightSurface?> _pictures = new();

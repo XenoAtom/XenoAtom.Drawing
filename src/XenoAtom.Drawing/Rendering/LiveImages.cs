@@ -29,6 +29,12 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
     private readonly ImageVersions<KeptGainMap> _gainMaps = new();
     private UnsafeList<ImageVersion<KeptGainMap>> _oldGainMaps = new();
+    public FrameCancellation? Cancellation
+    {
+        get => _finder.Cancellation;
+        set => _finder.Cancellation = value;
+    }
+
     private RenderOptions _options;
     private double? _headroom;
     private FrameClock _clock;
@@ -81,6 +87,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     {
         EndFrame(); // An exception can have left something
         Slots = slots ?? _ownSlots;
+        Slots.Cancellation = Cancellation;
         _clock.Begin(extent);
         _headroom = headroom;
         if (content.HasLiveImages)
@@ -136,6 +143,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <summary>Forgets what the slots showed, so that nobody keeps the images alive.</summary>
     public void EndFrame()
     {
+        Slots.Cancellation = null;
         _ownSlots.Clear();
         Slots = _ownSlots;
         _plan.Clear();
@@ -224,11 +232,11 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     {
         if (!_images.TryGetValue(bitmap.Id, out var image))
         {
-            _images.Add(bitmap.Id, new(bitmap) { LastUse = _clock.Use(default) });
+            _images.Add(bitmap.Id, new(bitmap, Cancellation) { LastUse = _clock.Use(default) });
         }
         else if (image.LastUse.Frame != _clock.Frame)
         {
-            image.Update(bitmap);
+            image.Update(bitmap, Cancellation);
             image.LastUse = _clock.Use(image.LastUse);
         }
     }
@@ -267,6 +275,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         // What this frame needs stays.
         while (BytesOfPictures > MaxBytesOfPictures)
         {
+            Cancellation?.Check();
             var (oldest, age) = (0L, 0u);
             foreach (var (id, picture) in _pictures)
             {
@@ -336,12 +345,19 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         private readonly byte[] _pixels;
         private long _revision;
 
-        public LiveImage(WritableBitmap bitmap)
+        public LiveImage(WritableBitmap bitmap, FrameCancellation? cancellation)
         {
             _pixels = GC.AllocateUninitializedArray<byte>(bitmap.Height * bitmap.Stride);
             using (var reader = bitmap.LockRead())
             {
-                reader.Pixels.CopyTo(_pixels);
+                const int chunk = 1 << 20;
+                for (var offset = 0; offset < _pixels.Length;)
+                {
+                    cancellation?.Check();
+                    var length = Math.Min(chunk, _pixels.Length - offset);
+                    reader.Pixels.Slice(offset, length).CopyTo(_pixels.AsSpan(offset));
+                    offset += length;
+                }
                 _revision = reader.Revision;
             }
             Levels = new(new(_pixels, bitmap.Size, bitmap.Format, bitmap.Alpha, bitmap.IsEncodedFloat), isLive: true);
@@ -351,7 +367,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
         public FrameUse LastUse { get; set; }
 
-        public void Update(WritableBitmap bitmap)
+        public void Update(WritableBitmap bitmap, FrameCancellation? cancellation)
         {
             // As long as the pixels are the same, nobody waits for a thread that writes the next ones.
             if (bitmap.Revision == _revision)
@@ -364,6 +380,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
                 var size = bitmap.Format.BytesPerPixel;
                 for (var y = changes.Top; y < changes.Bottom; y++)
                 {
+                    if ((y & 63) == 0)
+                    {
+                        cancellation?.Check();
+                    }
                     reader.GetRow(y).Slice(changes.Left * size, changes.Width * size).CopyTo(_pixels.AsSpan(y * bitmap.Stride + changes.Left * size));
                 }
                 _revision = reader.Revision;

@@ -25,6 +25,40 @@ public sealed class SharedWorkTests
     }
 
     [TestMethod]
+    public void CancellationWaitsForTheOutstandingChunk()
+    {
+        using var source = new CancellationTokenSource();
+        using var claimed = new ManualResetEventSlim();
+        using var scope = new CellShared(CellLimits.Default).BeginCancellation(source.Token);
+        var work = new InterruptedWork(source, claimed) { Cancellation = scope };
+        var error = Assert.ThrowsExactly<OperationCanceledException>(work.Run);
+        Assert.AreEqual(source.Token, error.CancellationToken);
+        Assert.IsTrue(work.HasFinished);
+    }
+
+    private sealed class InterruptedWork(CancellationTokenSource source, ManualResetEventSlim claimed) : SharedWork(1, 1)
+    {
+        public bool HasFinished { get; private set; }
+
+        public void Run() => DoAll(100, 1);
+
+        protected override void Work(int chunk, int worker)
+        {
+            if (worker == 0)
+            {
+                Assert.IsTrue(claimed.Wait(TimeSpan.FromSeconds(5)));
+                source.Cancel();
+            }
+            else
+            {
+                claimed.Set();
+                Assert.IsTrue(source.Token.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)));
+                HasFinished = true;
+            }
+        }
+    }
+
+    [TestMethod]
     public void Exception_ComesToTheCaller()
     {
         var work = new Counter { BadChunk = 20 };

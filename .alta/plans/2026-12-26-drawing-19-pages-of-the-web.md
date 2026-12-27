@@ -41,7 +41,10 @@ public readonly struct RenderLimits  // in RenderOptions. What is not set is as 
 ```
 
 - [ ] The limits, reported in `RenderResult`. Covered pixels alone do not say enough: one pixel of a large convolution is a thousand reads, and a tiny shape can have a million edges. So each kind of work has a price, and it is counted before it is done. Each of the plans 12 to 18 names the price of what it adds, with a test.
-- [ ] A `CancellationToken` for the renderer without a GPU, in a new overload. It is asked while a frame is prepared, and for each row of cells. What code of the caller does, such as a glyph source of its own, is not covered.
+- [x] [Cancel a bitmap frame](../../doc/cpu.md#memory-and-limits) with a token after the options. Preparation checks at each part and every 4,096 commands or glyphs. Workers check every chunk and finish before the exception reaches the caller. A surface keeps its indivisible draw. Code supplied by the caller can run to completion.
+  - On an Apple M4 Pro, .NET 11, 1920 × 1080, the median and maximum times from cancellation to the exception were 0.284 and 13.771 ms on one thread (316 stops), 0.347 and 10.580 ms on 14 threads (306 stops). The probe used the cases of `ExpensivePictures` without `maxWork`, including a million edges and a million dashes. These are measurements, not deadlines. Checks in the search for a cut belong to the integration of the work limits.
+  - Tests stop at every check and at 100 random checks with one renderer, on one and four threads. Retried pixels match a fresh renderer byte for byte. Three steady frames allocate 0 bytes on the calling thread.
+  - Instructions of `FrameBenchmarks.Build` with PGO against `ea126e81`, medians of three alternating pairs (seven for Map). Dashboard +0.0003%, Moving shapes −0.2256%, Map −0.0138%, Board −0.0119%, Icons −0.2990%.
 - [ ] The budgets of the caches as options of a renderer. A phone needs less, a browser on two large screens more.
 - [ ] A lost device: all tabs lose it together. The docs and a test show how to go on with a new one.
 - [ ] Pictures made to be expensive: 10,000 layers over the full screen, pictures that double 60 times, a stroke with a million dashes. Each ends within its budget and says which one.

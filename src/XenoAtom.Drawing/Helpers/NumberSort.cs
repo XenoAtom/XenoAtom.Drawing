@@ -18,6 +18,27 @@ internal static class NumberSort
         numbers.SortByRef(in comparer);
     }
 
+    /// <summary>Sorts the crossings of a sharp edge or the parts of a clip, which can number in the millions.</summary>
+    public static void SortNumbers(this Span<ulong> numbers, FrameCancellation? cancellation)
+    {
+        if (cancellation is null || numbers.Length < FrameCancellation.Interval)
+        {
+            numbers.SortNumbers();
+            return;
+        }
+        var comparer = new CheckedComparer(cancellation);
+        numbers.SortByRef(in comparer);
+    }
+
+    private readonly struct CheckedComparer(FrameCancellation cancellation) : IComparerByRef<ulong>
+    {
+        public bool LessThan(in ulong left, in ulong right)
+        {
+            cancellation.Check();
+            return left < right;
+        }
+    }
+
     private readonly struct Comparer<T> : IComparerByRef<T> where T : unmanaged, IComparisonOperators<T, T, bool>
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]

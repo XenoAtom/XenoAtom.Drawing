@@ -170,7 +170,8 @@ internal sealed partial class CellFrame
     // The pixels whose items are needed: the ones to draw, and what their backdrops read.
     private Rect32 _view;
     private RectF64 _viewRect;
-    private int _commandsLeft;
+    private int _commandsBeforeCheck;
+    private int _laterCommands;
     private long _blurredPixelsLeft;
     private int _maxItems;
     private int _maxClips;
@@ -193,6 +194,27 @@ internal sealed partial class CellFrame
     // For each row of cells of the view, its topmost item in RowItems, or -1.
     private UnsafeList<int> _rows = new();
     private int _firstRow;
+
+    // Nested frames and pictures with a limit share the full count. Only the inner command loop sees one batch.
+    private int _commandsLeft
+    {
+        get => _commandsBeforeCheck + _laterCommands;
+        set
+        {
+            _commandsBeforeCheck = Cancellation is null ? value : Math.Min(value, FrameCancellation.Interval);
+            _laterCommands = value - _commandsBeforeCheck;
+        }
+    }
+
+    internal FrameCancellation? Cancellation => _shared.Cancellation;
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool RefillCommands()
+    {
+        Cancellation?.Check();
+        _commandsLeft = _laterCommands;
+        return _commandsBeforeCheck > 0;
+    }
 
     /// <summary>Creates a frame, which can be built again and again.</summary>
     /// <param name="limits">How much memory it can take.</param>
@@ -281,6 +303,8 @@ internal sealed partial class CellFrame
     /// <returns>Whether the frame can be drawn. Before that, the <see cref="Backdrops"/> need their pictures.</returns>
     public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, bool isLimited)
     {
+        Cancellation?.Check();
+        _batch.Cancellation = _clipBatch.Cancellation = Glyphs.Cancellation = Cancellation;
         (_options, _isLimited, _convertsColors, _lastColor, _lastValues) = (options, isLimited, options.BlendSpace.IsEncoded() || options.IsClipped, default, default);
 
         // The shaders get the weight as a byte.
@@ -329,7 +353,7 @@ internal sealed partial class CellFrame
 
     private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)
     {
-        Clear();
+        Reset();
         (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
         (_maxItems, _maxClips, _pictureCount, _batch.Picture, _clipBatch.Picture) = (_limits.Items, _limits.Clips, 0, 0, 0);
@@ -355,9 +379,16 @@ internal sealed partial class CellFrame
     /// <summary>Forgets the frame, but keeps the memory of its lists, and the glyphs.</summary>
     public void Clear()
     {
+        _backdropWalk = BackdropWalk.None;
+        Reset();
+    }
+
+    // Between two walks of the same view the second one needs the backdrops found by the first.
+    private void Reset()
+    {
         if (Glyphs.WaitingCount > 0)
         {
-            Glyphs.Clear(); // An exception came before they were complete
+            Glyphs.DiscardWaiting();
         }
         var size = ListSize;
         ClearItems();
@@ -365,6 +396,7 @@ internal sealed partial class CellFrame
         _shared.AddListSize(size + _batch.TakeListSize() + _clipBatch.TakeListSize());
         RowItems.Clear();
         _rows.Clear();
+        _spaceRasterizedPlanes.Clear(); // A split group may have stopped in a child frame.
         ClearWalk();
         _validPixels = default;
         ClearInner(); // Only an exception left something in it
@@ -462,12 +494,12 @@ internal sealed partial class CellFrame
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
-            if (_commandsLeft == 0)
+            if (_commandsBeforeCheck == 0 && !RefillCommands())
             {
                 AddLimit(RenderLimitKinds.Shapes);
                 break;
             }
-            _commandsLeft--;
+            _commandsBeforeCheck--;
             var clip = GetClip(command.Clip, firstClip, outerClip);
             if (clip == Nothing)
             {
@@ -801,8 +833,15 @@ internal sealed partial class CellFrame
     {
         _openLayers.Clear();
         var backdropCount = 0;
+        var interval = Cells.Height <= 16 ? FrameCancellation.Interval : Math.Max(65536 / Cells.Height, 1);
+        var remaining = interval;
         for (var i = 0; i < Items.Count; i++)
         {
+            if (--remaining == 0)
+            {
+                Cancellation?.Check();
+                remaining = interval;
+            }
             ref readonly var item = ref Items.UnsafeGetRefAt(i);
             int row = (item.Pixels.Top >> TileShift) - _firstRow, end = GetEndCell(item.Pixels.Bottom) - _firstRow;
             if (item.Kind == CellItemKind.LayerEnd)

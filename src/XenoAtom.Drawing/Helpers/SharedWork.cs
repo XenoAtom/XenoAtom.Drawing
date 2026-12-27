@@ -18,6 +18,8 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
     /// <summary>The work for which it is worth to wake up a thread: about 50 µs. The unit is 10 ns.</summary>
     public const int DefaultCostPerHelper = 5000;
 
+    public FrameCancellation? Cancellation { get; set; }
+
     private Helper[] _helpers = [];
     private Exception? _exception;
     private int _chunkCount;
@@ -113,12 +115,20 @@ internal abstract class SharedWork(int maxHelpers, int costPerHelper)
         {
             try
             {
+                Cancellation?.Check();
                 Work(_chunkCount - 1 - waiting, worker);
             }
             catch (Exception exception)
             {
                 // The thread that waits throws it.
                 _exception = exception;
+                if (exception is OperationCanceledException && Cancellation is not null)
+                {
+                    // Count the untaken chunks with this one. The caller still waits for every chunk already claimed.
+                    var skipped = Interlocked.Exchange(ref _waitingChunks, 0);
+                    Interlocked.Add(ref _finishedChunks, 1 + Math.Max(0, skipped));
+                    return;
+                }
             }
             Interlocked.Increment(ref _finishedChunks);
         }

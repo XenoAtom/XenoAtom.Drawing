@@ -11,6 +11,8 @@ namespace XenoAtom.Drawing;
 /// <remarks>One thread at a time can use it. It keeps its lists for the next time.</remarks>
 internal sealed class LiveImageFinder
 {
+    public FrameCancellation? Cancellation { get; set; }
+
     private UnsafeHashSet<PictureKey> _pictures = new();
     private UnsafeList<Picture> _nextPictures = new();
     private UnsafeList<int> _nextLayers = new();
@@ -37,6 +39,7 @@ internal sealed class LiveImageFinder
         {
             return true;
         }
+        Cancellation?.Check();
         try
         {
             var isComplete = TryVisit(content, visitor, ref visitsLeft);
@@ -71,9 +74,15 @@ internal sealed class LiveImageFinder
         {
             return false;
         }
+        var first = visitsLeft;
         visitsLeft -= commands.Length;
-        foreach (ref readonly var command in commands)
+        for (var i = 0; i < commands.Length; i++)
         {
+            if (((first - i) & (FrameCancellation.Interval - 1)) == 0)
+            {
+                Cancellation?.Check();
+            }
+            ref readonly var command = ref commands[i];
             if (content.GetGraphWithPictures(command) is { } graph)
             {
                 foreach (var picture in graph.Pictures)

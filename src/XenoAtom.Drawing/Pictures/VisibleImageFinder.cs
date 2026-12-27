@@ -39,9 +39,9 @@ internal static class VisibleImageFinder
     /// Gives the images to a visitor, using <paramref name="target"/> (the unclipped target bounds) to plan plane pages identically to the renderers
     /// while still culling against <paramref name="visible"/>.
     /// </summary>
-    public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft)
+    public static bool TryFind(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, ref int visitsLeft, FrameCancellation? cancellation = null)
     {
-        var search = new Search { VisitsLeft = visitsLeft };
+        var search = new Search { VisitsLeft = visitsLeft, Cancellation = cancellation };
         var isDone = TryFind(content, matrix, visible, target, visitor, findsAll, 0, ref search);
         visitsLeft = search.IsTooLong ? -1 : search.VisitsLeft;
         return isDone && !search.IsTooDeep && !search.IsTooLong;
@@ -50,6 +50,7 @@ internal static class VisibleImageFinder
     private struct Search
     {
         public int VisitsLeft;
+        public FrameCancellation? Cancellation;
 
         /// <summary>Whether something was too deep for the stack. A renderer leaves out the same, and draws what comes after it.</summary>
         public bool IsTooDeep;
@@ -72,6 +73,10 @@ internal static class VisibleImageFinder
         }
         foreach (ref readonly var command in content.Commands)
         {
+            if ((search.VisitsLeft & (FrameCancellation.Interval - 1)) == 0)
+            {
+                search.Cancellation?.Check();
+            }
             if (--search.VisitsLeft < 0)
             {
                 return false;

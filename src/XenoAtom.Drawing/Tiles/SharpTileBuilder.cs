@@ -114,8 +114,9 @@ internal sealed class SharpTileBuilder : ILineSink
     /// <summary>Ends the shape and gives its tiles, row by row.</summary>
     /// <param name="fillRule">What is inside.</param>
     /// <param name="result">What gets the tiles, after the ones that it already has.</param>
+    /// <param name="cancellation">How to stop a long sort.</param>
     /// <returns><c>false</c> if the lines cross too many rows. There are no tiles then.</returns>
-    public bool End(FillRule fillRule, TileList result)
+    public bool End(FillRule fillRule, TileList result, FrameCancellation? cancellation = null)
     {
         _listSize = Math.Max(_listSize, sizeof(ulong) * (long)_crossings.Count + sizeof(ushort) * (long)_masks.Count);
         if (_isTooLarge)
@@ -125,7 +126,7 @@ internal sealed class SharpTileBuilder : ILineSink
 
         var insideMask = fillRule == FillRule.EvenOdd ? 1 : -1;
         var crossings = _crossings.AsSpan();
-        crossings.SortNumbers();
+        crossings.SortNumbers(cancellation);
         var tileRow = 0;
         for (var i = 0; i < crossings.Length;)
         {

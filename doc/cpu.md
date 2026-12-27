@@ -70,7 +70,25 @@ The names in brackets are the kinds of limits in the [`RenderResult`](rendering.
 - **A [`PictureImage`](images.md#a-picture-as-an-image)** has up to 16,777,216 pixels, and 65,535 in one direction. A larger one is drawn with fewer (`ImageSize`).
 - **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. A pixel of a [`ConvolutionFilter`](effects.md#several-steps) with more than 64 factors counts once for every 64 of them. The layers and backdrops after that are left out (`LayerPixels`).
 
-The time has no limit: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. A program that draws the pictures of strangers has to limit them itself.
+A small picture can draw others very often. Give a picture of a stranger a work limit with `PictureRecorder.Draw(picture, matrix, maxWork)`. To stop a frame that takes too long, pass a `CancellationToken` to `Render` with a picture or recorder and either kind of target.
+
+```csharp
+var renderer = new BitmapRenderer();
+using var stop = new System.Threading.CancellationTokenSource(TimeSpan.FromMilliseconds(50));
+var options = new RenderOptions { Background = Colors.White };
+try
+{
+    renderer.Render(target, picture, options, stop.Token);
+}
+catch (OperationCanceledException error) when (error.CancellationToken == stop.Token)
+{
+    // Do not show the frame or call history.EndFrame().
+}
+```
+
+The renderer checks the token during preparation and drawing. Code you supply, such as a glyph source or codec, can run to completion. The timeout is no guarantee of when the call returns.
+
+An already cancelled token changes nothing. Otherwise the area can have both old and new pixels. When the exception reaches you, all workers have stopped writing and you can use the renderer again. A [redraw history](redraw.md) keeps the changes until `EndFrame`. Draw the same area again with its background and the same inputs. Without a background, restore the original pixels first. With `ContinuesTarget`, discard the canvas. [DrawingSurface.Render](surfaces.md) takes no token on either renderer. For cancellable drawing, use a separate bitmap.
 
 ## What is different from the GPU
 
