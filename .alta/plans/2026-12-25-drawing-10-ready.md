@@ -56,7 +56,21 @@ The rules for numbers and structs that came out of it are in [the overview](2026
 - **`Finish` does not throw for a clip or a layer that is open.** It would refuse `using var clip = …` in a method that returns the picture, and would not see a forgotten scope that ends with the one around it.
 - **`Shadow` has no constructor.** `new Shadow(color, 0, 2, 6, 0)` cannot be read.
 - **`TextRun.Glyphs` is null for a tab.** An empty run would be one more object for each font, and one more call that draws nothing.
-- **`ColorMatrix` takes the numbers that the frame mixes,** as the blend modes do, so a picture has one answer to "which numbers?". The [Filter Effects](https://www.w3.org/TR/filter-effects-1/) of the W3C have a fixed space. Of the 156 files of resvg whose filters we can draw, up to 19 depend on the space, 16 of them because of a matrix.
+- **`ColorMatrix` on `LayerOptions` takes the numbers that the frame mixes,** as the blend modes do, while `ColorMatrixFilter.BlendSpace` (like every `LayerFilter`) can choose the space for each step.
+- **No pairs of overloads that only differ in a `CancellationToken`.** A cancellable method takes `CancellationToken cancellationToken = default` as its last parameter, as in .NET. `IBitmapCodec` keeps its tokens without a default because only the library calls it.
+- **Angles are in radians unless the caller-visible name says `Degrees`,** and units that could be misread are in the name (`Em`, `Percent`, `Stops`).
+- **Gradient start/end vs arc start/sweep:** a gradient has a start and an end as in CSS and COLR; an arc has a start and a sweep as in path APIs.
+- **`FontFace.Load(ReadOnlyMemory<byte>, ...)` keeps the memory without a copy,** matching .NET conventions for `ReadOnlyMemory<byte>` versus spans (`Load(Stream, ...)` copies).
+- **Invalid colors and unknown enum values** may be replaced by what they count as (documented in the overview under "Structs").
+- **`default` structs** that nobody filled have no source or font and add no custom exception of their own.
+- **`DropShadowFilter(offset, blur, color)`** keeps the CSS parameter order.
+- **`UnicodeScript : byte`** stays `byte` (78 values remain free, and Unicode adds about four scripts a year).
+- **Operators of large structs do not use `in`.**
+- **`TextLayoutOptions` sentinels, `BitmapOrientationExtensions`, and `Snapshot` beside `ToBitmap`** stay as they are.
+- **Public limits are `static` properties**, not `const`, so callers do not bake old values into their assemblies.
+- **`Picture.IsComplete`** is `false` when a nested picture at or beyond `Picture.MaxDepth` is omitted; `PictureWriter` does not refuse it, so callers check `IsComplete` before sending.
+- **Output structs (`TextHit`, `InlineBox`, `TextDecorationLine`, `VisibleImage`)** have `internal` constructors and get-only properties so callers cannot construct arbitrary results.
+- **`TryRead`, `TryDecode`, and `TryLoad`** return `false` for bad or oversized files (even if catching internally) and still throw for caller errors and cancellation.
 
 ## The first frame
 
