@@ -19,6 +19,9 @@ public sealed class ReuseTests
     private const int MinCapacity = 1 << 10;
     private const int MinAtlasCapacity = 1 << 9;
 
+    // Too large for a texture with others
+    private static readonly Size32 s_photoSize = new(400, 200);
+
     private static readonly GeometryPath[] s_paths = [.. Enumerable.Range(0, 30).Select(CreatePath)];
     private static readonly InventedFont s_font = s_paths.Index().Aggregate(new InventedFont(), (font, item) => font.Add((uint)item.Index, item.Item));
 
@@ -79,6 +82,201 @@ public sealed class ReuseTests
         }
         waiting.ForEach(item => item.Commands.Dispose());
     }
+
+    [TestMethod]
+    public void PhotosThatComeBack_CreateNoTexture()
+    {
+        // The textures have room for five of twelve photos. The list goes down, up and down again, and shows up to four at once.
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = CreateRendererForPhotos(5);
+        var created = 0;
+        renderer.ImageStore.TextureCreated = _ => created++;
+        var photos = CreatePhotos(12);
+        var recorder = new PictureRecorder();
+        foreach (var isDown in new[] { true, false, true })
+        {
+            for (var i = 0; i <= 24; i++)
+            {
+                DrawAndCheck((isDown ? i : 24 - i) * 15);
+            }
+            Assert.AreEqual(5, created);
+        }
+
+        // A recording that is submitted late needs its photos, while the others go by. They get new textures as long as it can read the old ones.
+        using (var late = GpuTarget.Device.CreateCommandBuffer())
+        {
+            target.Record(late, commands => Render(commands, 0));
+            for (var i = 0; i <= 24; i++)
+            {
+                DrawAndCheck(i * 15);
+            }
+            Assert.IsGreaterThan(5, created);
+            CheckPhotos(target.Submit<Vector4>(late), 0);
+        }
+        var count = created;
+        for (var i = 0; i <= 24; i++)
+        {
+            DrawAndCheck(i * 15);
+        }
+        Assert.AreEqual(count, created);
+
+        void DrawAndCheck(int top) => CheckPhotos(target.Draw(commands => Render(commands, top)), top);
+
+        void Render(CommandBuffer commands, int top)
+        {
+            DrawPhotos(recorder, photos, top);
+            renderer.Render(commands, target.Framebuffer, recorder, default);
+        }
+
+        // Each photo has one color.
+        void CheckPhotos(Vector4[] pixels, int top)
+        {
+            for (var i = 0; i < photos.Length; i++)
+            {
+                var y = 25 + i * 40 - top;
+                if (y is >= 0 and < Height)
+                {
+                    var gray = photos[i].Pixels[0];
+                    var color = Color.FromSrgb(gray, gray, gray).ToLinear();
+                    var difference = Vector4.Abs(pixels[y * Width + 50] - color);
+                    Assert.IsLessThan(0.002, difference.X + difference.Y + difference.Z + difference.W, $"Photo {i} at {top}: {pixels[y * Width + 50]} instead of {color}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void PhotosOfTwoTargets_KeepTheirPixels()
+    {
+        // The window only draws what has changed. Its first photo stays, and is drawn again when the mark over it moves, long after others have its texture.
+        // The recordings of the other target are submitted late, while the window goes on.
+        using GpuTarget window = new(Width, Height), other = new(Width, Height), whole = new(Width, Height);
+        using var renderer = CreateRendererForPhotos(5);
+        using var rented = RendererPool.Rent(out var wholeRenderer);
+        using var late = GpuTarget.Device.CreateCommandBuffer();
+        var owners = new Dictionary<ImageTexture, long>();
+        var count = 0;
+        var options = new RenderOptions { Background = Colors.White };
+        var photos = CreatePhotos(13);
+        var list = photos[1..];
+        var (recorder, lateRecorder, history) = (new PictureRecorder(), new PictureRecorder(), new RedrawHistory());
+        for (var i = 0; i < 100; i++)
+        {
+            if (i % 8 == 1)
+            {
+                DrawPhotos(lateRecorder, photos, i * 4);
+                other.Record(late, commands => renderer.Render(commands, other.Framebuffer, lateRecorder, options));
+            }
+
+            DrawPhotos(recorder, list, Math.Abs(i % 48 - 24) * 15);
+            recorder.DrawImage(photos[0], RectF64.FromSize(100, 10, 60, 30));
+            recorder.FillRect(RectF64.FromSize(100 + i / 25 * 10, 10, 10, 10), Colors.Red);
+            history.Update(recorder, options);
+            var area = history.GetArea(new(Width, Height), 1);
+            history.EndFrame();
+            var pixels = window.DrawOver<Vector4>(commands => renderer.Render(commands, window.Framebuffer, recorder, options with { Area = area }));
+            CheckSame(DrawWhole(recorder), pixels, $"Frame {i}");
+            foreach (var page in renderer.ImageCache.Pages)
+            {
+                var texture = page.Texture!;
+                if (owners.TryGetValue(texture, out var order) && order != page.Order)
+                {
+                    count++;
+                }
+                owners[texture] = page.Order;
+            }
+
+            if (i % 8 == 6)
+            {
+                CheckSame(DrawWhole(lateRecorder), other.Submit<Vector4>(late), $"Late frame {i}");
+            }
+        }
+        Assert.IsGreaterThan(10, count, "Textures that were taken over");
+
+        Vector4[] DrawWhole(PictureRecorder recorder) => whole.Draw(commands => wholeRenderer.Render(commands, whole.Framebuffer, recorder, options));
+    }
+
+    [TestMethod]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, true, true)]
+    [DataRow(BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, true, false)]
+    [DataRow(BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedLinear, true, false)]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, true, false)]
+    [DataRow(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, false, false)]
+    public void Photos_OnlyShareMatchingTextures(BitmapFormat format, BitmapAlpha alpha, bool withLevels, bool canShare)
+    {
+        using var target = new GpuTarget(Width, Height);
+        using var renderer = CreateRendererForPhotos(format.NeedsFloat ? 2 : 1);
+        // The second draw is the one that looks for bitmaps that nobody has any more.
+        for (var i = 0; i < ImageCache.SweepInterval - 2; i++)
+        {
+            renderer.ImageCache.BeginFrame();
+        }
+        var first = Draw(format, alpha, withLevels);
+        first.WrittenArea = new(Point32.Zero, s_photoSize);
+        target.Commands.Reset();
+        if (canShare)
+        {
+            GC.Collect(); // The first photo itself can be gone when its texture leaves the cache.
+        }
+        var second = Draw(BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear, true);
+        Assert.AreEqual(canShare, ReferenceEquals(first, second));
+        Assert.AreEqual(default, second.WrittenArea);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        ImageTexture Draw(BitmapFormat format, BitmapAlpha alpha, bool withLevels)
+        {
+            var photo = Bitmap.Create(s_photoSize, format, alpha, 0, static (pixels, _) => pixels.Clear());
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(photo, withLevels ? new(0, 0, 60, 30) : new(0, 0, 400, 200));
+            target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default));
+            return renderer.ImageCache.Pages.Single().Texture!;
+        }
+    }
+
+    [TestMethod]
+    public void TwoRecordings_CanReadTheSameTextureInTurns()
+    {
+        using var first = GpuTarget.Device.CreateCommandBuffer();
+        using var second = GpuTarget.Device.CreateCommandBuffer();
+        first.Begin();
+        second.Begin();
+        var readers = new ReaderList();
+        for (var i = 0; i < 32; i++)
+        {
+            readers.Add(first.CurrentRecording);
+            readers.Add(second.CurrentRecording);
+        }
+        Assert.AreEqual(2, readers.Count);
+        first.Reset();
+        Assert.IsTrue(readers.HasAny());
+        second.Reset();
+        Assert.IsFalse(readers.HasAny());
+    }
+
+    [TestMethod]
+    public void PhotosThatComeBack_AllocateNothing() => NewThread.Run(() =>
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = CreateRendererForPhotos(5);
+        using var busyThreadPool = new BusyThreadPool();
+        var photos = CreatePhotos(12);
+        var recorder = new PictureRecorder();
+        var commands = target.Commands;
+        Assert.AreEqual(0, AllocatedBytes.Count(Scroll, Scroll));
+        GpuDevice.CheckMessages();
+
+        void Scroll()
+        {
+            for (var i = 0; i <= 48; i++)
+            {
+                DrawPhotos(recorder, photos, (i <= 24 ? i : 48 - i) * 15);
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                renderer.Render(commands, target.Framebuffer, recorder, default);
+                commands.End();
+                GpuTarget.Device.Submit(commands).Wait();
+            }
+        }
+    });
 
     [TestMethod]
     public void DroppedRecording_LeavesItsData()
@@ -723,6 +921,24 @@ public sealed class ReuseTests
             {
                 target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, new RenderOptions { Background = Colors.White, Area = area }));
             }
+        }
+    }
+
+    // With textures for so many photos at once, with their smaller levels.
+    private static VulkanRenderer CreateRendererForPhotos(int count)
+        => new(GpuTarget.Device, MinCapacity, MinAtlasCapacity, maxImageBytes: count * ImageLevels.GetBytes(s_photoSize, ImageLevels.GetCount(s_photoSize, isShared: false), isFloat: false)) { HasExactPipelines = true };
+
+    private static Bitmap[] CreatePhotos(int count)
+        => [.. Enumerable.Range(1, count).Select(i => Bitmap.Create(s_photoSize, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, i, static (pixels, i) => pixels.Fill((byte)(i * 20))))];
+
+    // Below each other, each 40 pixels after the one before, at 0.15 of their size.
+    private static void DrawPhotos(PictureRecorder recorder, Bitmap[] photos, int top)
+    {
+        recorder.Clear();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        for (var i = 0; i < photos.Length; i++)
+        {
+            recorder.DrawImage(photos[i], RectF64.FromSize(20, 10 + i * 40 - top, 60, 30));
         }
     }
 

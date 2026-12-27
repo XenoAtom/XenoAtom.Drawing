@@ -13,13 +13,19 @@ internal struct ReaderList()
 {
     private UnsafeList<RecordingToken> _readers = new();
 
+    /// <summary>Gets the number of entries, including any that have finished since the last check.</summary>
+    internal int Count => _readers.Count;
+
     /// <summary>Adds a recording.</summary>
     public void Add(RecordingToken recording)
     {
         if (_readers.Count == 0 || _readers[_readers.Count - 1] != recording)
         {
             RemoveReleased();
-            _readers.Add(recording);
+            if (!_readers.AsSpan().Contains(recording)) // Two recordings can take turns.
+            {
+                _readers.Add(recording);
+            }
         }
     }
 

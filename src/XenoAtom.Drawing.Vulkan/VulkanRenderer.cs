@@ -475,6 +475,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             ForgetTiles();
             _images.Clear();
+            ImageStore.DisposeOldPages(_images);
         }
         _targets.BeginFrame(extent);
         _pictureTargets.BeginFrame(extent);
@@ -567,7 +568,8 @@ public sealed partial class VulkanRenderer : IDisposable
         var backgroundOfPicture = isComplete || workingTarget is not null ? null : background;
 
         _images.BeginFrame(isPart: true);
-        ImageStore.DisposeOldPages(_images); // Also if this frame fails: the application waits for the memory of its textures
+        // Release views of application textures even if the build fails. Photos can still give their textures to this frame.
+        ImageStore.DisposeOldPages(_images, keepPhotos: true);
         MakeRoomForEdges(extent);
         MakeRoomInAtlas();
         _lastExtent = extent;

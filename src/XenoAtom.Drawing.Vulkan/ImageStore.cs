@@ -71,6 +71,10 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         {
             Update(cache, image);
         }
+        if (cache.OldPages.Count > 0)
+        {
+            TakeOldTextures(cache);
+        }
         DisposeOldPages(cache);
         for (var images = cache.NewImages; !images.IsEmpty;)
         {
@@ -213,11 +217,45 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
     }
 
-    /// <summary>Disposes the textures and views of the pages that have left.</summary>
-    public static void DisposeOldPages(ImageCache cache)
+    // A scroll can bring one photo into view for each one that leaves. A late recording still needs its own pixels.
+    private static void TakeOldTextures(ImageCache cache)
     {
-        foreach (var page in cache.OldPages)
+        foreach (var index in cache.NewImages)
         {
+            if (cache[index].Page is not { CanReset: true, Texture: null } page)
+            {
+                continue;
+            }
+            foreach (var old in cache.OldPages)
+            {
+                // IsFloat selects both the texture format and its view in ImageTexture.
+                if (old.CanReset && old.Texture is { } texture && old.PhotoFormat == page.PhotoFormat && texture.Size == page.Size
+                    && texture.Levels == page.Levels && texture.IsFloat == page.IsFloat && !texture.Readers.HasAny())
+                {
+                    old.Textures.Remove(texture);
+                    old.Texture = null;
+                    texture.WrittenArea = default;
+                    page.Textures.Add(texture);
+                    page.Texture = texture;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Disposes the textures and views of the pages that have left.</summary>
+    public static void DisposeOldPages(ImageCache cache, bool keepPhotos = false)
+    {
+        var pages = cache.OldPages;
+        var kept = 0;
+        for (var i = 0; i < pages.Count; i++)
+        {
+            var page = pages[i];
+            if (keepPhotos && page.CanReset)
+            {
+                pages[kept++] = page;
+                continue;
+            }
             foreach (var texture in page.Textures)
             {
                 texture.Dispose();
@@ -226,8 +264,9 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             page.Texture = null;
             page.View?.Dispose();
             page.View = null;
+            cache.Recycle(page);
         }
-        cache.OldPages.Clear();
+        pages.RemoveRange(kept, pages.Count - kept);
     }
 
     /// <inheritdoc />
