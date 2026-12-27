@@ -85,7 +85,7 @@ public sealed class ImageStoreTests
                 var image = images.Get(source);
                 Assert.IsFalse(image.HasLevels);
                 Assert.AreEqual(image.Page!.IsShared ? 7 : 1, image.Page.Texture!.Levels);
-                Assert.AreEqual(ImagePage.GetBytes(image.Page.Size, image.Page.Texture.Levels, format.NeedsFloat), image.Page.Bytes);
+                Assert.AreEqual(ImageLevels.GetBytes(image.Page.Size, image.Page.Texture.Levels, format.NeedsFloat), image.Page.Bytes);
             }
 
             // Only the ones that need them get them, and keep them.
@@ -101,7 +101,7 @@ public sealed class ImageStoreTests
                     {
                         images.Check(sources[i], bitmaps[i]);
                         Assert.HasCount(1, image.Page!.Textures);
-                        Assert.AreEqual(ImagePage.GetBytes(image.Page.Size, image.Page.Levels, format.NeedsFloat), image.Page.Bytes);
+                        Assert.AreEqual(ImageLevels.GetBytes(image.Page.Size, image.Page.Levels, format.NeedsFloat), image.Page.Bytes);
                     }
                 }
             }

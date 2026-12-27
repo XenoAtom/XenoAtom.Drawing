@@ -46,21 +46,25 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
 
     /// <summary>Gets the format of the levels: 8 bits with the primaries of the image, or half floats if it has more bits.</summary>
     /// <param name="format">The format of the image.</param>
-    public static BitmapFormat GetFormat(BitmapFormat format)
-        => format.NeedsFloat ? BitmapFormat.RgbaF16Linear : format == BitmapFormat.Rgba8DisplayP3 ? format : BitmapFormat.Rgba8Srgb;
+    /// <param name="keepGray">Whether a gray bitmap stays gray.</param>
+    public static BitmapFormat GetFormat(BitmapFormat format, bool keepGray = false)
+        => format == BitmapFormat.Rgba8DisplayP3 || (keepGray && format == BitmapFormat.Gray8Srgb) ? format
+            : format.NeedsFloat ? BitmapFormat.RgbaF16Linear : BitmapFormat.Rgba8Srgb;
 
     /// <summary>Gets the number of bytes of some levels.</summary>
     /// <param name="format">The format of the image.</param>
     /// <param name="area">The part of the image.</param>
     /// <param name="level">The first level.</param>
     /// <param name="count">The number of levels.</param>
-    public static long GetLength(BitmapFormat format, Rect32 area, int level, int count)
+    public static long GetLength(BitmapFormat format, Rect32 area, int level, int count) => GetLength(GetFormat(format).BytesPerPixel, area, level, count);
+
+    private static long GetLength(int bytesPerPixel, Rect32 area, int level, int count)
     {
         var length = 0L;
         for (var i = level; i < level + count; i++)
         {
             var pixels = GetPixels(area, i);
-            length += (long)pixels.Width * pixels.Height * GetFormat(format).BytesPerPixel;
+            length += (long)pixels.Width * pixels.Height * bytesPerPixel;
         }
         return length;
     }
@@ -82,7 +86,9 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
     /// Gets the levels one after the other, in the format of <see cref="GetFormat"/>. The rows have no gap between them. Colors are multiplied by their alpha.
     /// </param>
     /// <param name="rowWidth">The distance between rows in pixels, or zero for the width. A narrow part can have other pixels between its rows.</param>
-    public void Reduce(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Rect32 area, int level, int count, int maxLevel, Span<byte> result, int rowWidth = 0)
+    /// <param name="next">If two levels have separate arrays, the second one.</param>
+    /// <param name="keepGray">Whether the copies of a gray bitmap also use one byte per pixel.</param>
+    public void Reduce(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, Rect32 area, int level, int count, int maxLevel, Span<byte> result, int rowWidth = 0, Span<byte> next = default, bool keepGray = false)
     {
         rowWidth = rowWidth == 0 ? size.Width : rowWidth;
         ArgumentOutOfRangeException.ThrowIfLessThan(rowWidth, size.Width);
@@ -90,7 +96,13 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         Debug.Assert(level >= 1 && count >= 1 && last <= maxLevel && maxLevel < 31);
         Debug.Assert(!area.IsEmpty && new Rect32(0, 0, size.Width, size.Height).Contains(area) && ((area.Left | area.Top) & ((1 << last) - 1)) == 0);
         ArgumentOutOfRangeException.ThrowIfLessThan(pixels.Length, ((long)rowWidth * (size.Height - 1) + size.Width) * format.BytesPerPixel, nameof(pixels));
-        ArgumentOutOfRangeException.ThrowIfLessThan(result.Length, GetLength(format, area, level, count), nameof(result));
+        var output = GetFormat(format, keepGray).WithSrgbPrimaries;
+        if (!next.IsEmpty)
+        {
+            ArgumentOutOfRangeException.ThrowIfNotEqual(count, 2);
+            ArgumentOutOfRangeException.ThrowIfLessThan(next.Length, GetLength(output.BytesPerPixel, area, last, 1), nameof(next));
+        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(result.Length, GetLength(output.BytesPerPixel, area, level, next.IsEmpty ? count : 1), nameof(result));
 
         var hasWholeNumbers = maxLevel <= MaxLevelOfWholeNumbers && alpha == BitmapAlpha.Opaque && format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb or BitmapFormat.Rgba8DisplayP3 or BitmapFormat.Gray8Srgb;
         var tile = new Size32(Math.Max(TileWidth, 1 << last), Math.Max(TileHeight, 1 << last));
@@ -103,11 +115,11 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         {
             ObjectArray.Add(ref _workers, new());
         }
-        fixed (byte* source = pixels, target = result)
+        fixed (byte* source = pixels, target = result, second = next)
         {
             _job = new()
             {
-                Source = source, Target = target, Size = size, RowWidth = rowWidth, Format = format, Alpha = alpha, Area = area, Level = level, Count = count, Tile = tile, Columns = columns, HasWholeNumbers = hasWholeNumbers,
+                Source = source, Target = target, Next = second, Output = output, Size = size, RowWidth = rowWidth, Format = format, Alpha = alpha, Area = area, Level = level, Count = count, Tile = tile, Columns = columns, HasWholeNumbers = hasWholeNumbers,
             };
             try
             {
@@ -145,6 +157,8 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
     {
         public byte* Source;
         public byte* Target;
+        public byte* Next;
+        public BitmapFormat Output;
         public Size32 Size;
         public int RowWidth;
         public BitmapFormat Format;
@@ -254,7 +268,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
                     var sum = Vector128.ConvertToSingle(sums[x]);
                     colors[x] = (sum / Vector128.Shuffle(sum, Vector128.Create(3))).AsVector4();
                 }
-                SrgbKernels.Encode(MemoryMarshal.Cast<Vector4, Color>(colors), MemoryMarshal.Cast<byte, ColorRgba8>(GetTarget(level, y)));
+                WriteColors(level, y, colors);
                 var isLast = level == _job.Level + _job.Count - 1;
                 if (!isLast)
                 {
@@ -342,7 +356,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             {
                 colors[^1] = sums[^1] * (1 / ((float)(_part.Width - (colors.Length - 1) * side) * height));
             }
-            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), GetFormat(_job.Format).WithSrgbPrimaries, BitmapAlpha.Straight, GetTarget(level, y));
+            WriteColors(level, y, colors);
         }
 
         private ReadOnlySpan<byte> GetSource(int y)
@@ -351,12 +365,23 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             return new(_job.Source + ((nint)y * _job.RowWidth + _part.Left) * bytesPerPixel, _part.Width * bytesPerPixel);
         }
 
-        // The pixels of the part in a row of a level.
-        private Span<byte> GetTarget(int level, int y)
+        // Encodes one row of this part and writes it at its place in the level.
+        private void WriteColors(int level, int y, Span<Vector4> colors)
         {
-            var (pixels, bytesPerPixel) = (GetPixels(_job.Area, level), GetFormat(_job.Format).BytesPerPixel);
-            var start = GetLength(_job.Format, _job.Area, _job.Level, level - _job.Level);
-            return new(_job.Target + start + ((nint)(y - pixels.Top) * pixels.Width + (_part.Left >> level) - pixels.Left) * bytesPerPixel, GetWidth(level) * bytesPerPixel);
+            var (pixels, bytesPerPixel) = (GetPixels(_job.Area, level), _job.Output.BytesPerPixel);
+            var target = _job.Next != null && level > _job.Level ? _job.Next : _job.Target + GetLength(bytesPerPixel, _job.Area, _job.Level, level - _job.Level);
+            var offset = (nint)(y - pixels.Top) * pixels.Width + (_part.Left >> level) - pixels.Left;
+            var row = new Span<byte>(target + offset * bytesPerPixel, colors.Length * bytesPerPixel);
+            if (_job.Output == BitmapFormat.Gray8Srgb)
+            {
+                // All channels agree. Computing the luminance would round the gray a second time.
+                for (var x = 0; x < colors.Length; x++)
+                {
+                    row[x] = (byte)SrgbKernels.Encode(colors[x].AsVector128());
+                }
+                return;
+            }
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _job.Output, BitmapAlpha.Straight, row);
         }
     }
 

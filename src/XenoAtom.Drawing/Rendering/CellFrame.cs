@@ -160,9 +160,6 @@ internal sealed partial class CellFrame
     private readonly CellShared _shared;
     private readonly PaintTable _paints;
 
-    // Counts how often the items were cleared, also within a frame
-    private int _clearCount;
-
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch;
     private CellFrameOptions _options;
@@ -362,6 +359,7 @@ internal sealed partial class CellFrame
         RowItems.Clear();
         _rows.Clear();
         ClearWalk();
+        _validPixels = default;
         ClearInner(); // Only an exception left something in it
         Bounds = Rect32.Empty;
     }
@@ -377,7 +375,6 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
-        _clearCount++;
         (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         Items.Clear();
         Shapes.Clear();
