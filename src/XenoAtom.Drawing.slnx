@@ -23,6 +23,7 @@
     <Project Path="../samples/Gallery/Gallery.csproj" />
     <Project Path="../samples/HelloDrawing/HelloDrawing.csproj" />
     <Project Path="../samples/ReadPicture/ReadPicture.csproj" />
+    <Project Path="../samples/TwoProcesses/TwoProcesses.csproj" />
   </Folder>
   <Project Path="XenoAtom.Drawing.Docs.Tests/XenoAtom.Drawing.Docs.Tests.csproj" />
   <Project Path="XenoAtom.Drawing.MachineCode/XenoAtom.Drawing.MachineCode.csproj" />

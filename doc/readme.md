@@ -26,6 +26,7 @@ This project is in development.
 
 - **[Drawing a web page](web-engine.md)** shows how to keep parts of a page and which calls paint CSS, SVG and an HTML canvas.
 - **[Reading a picture](reading.md)** shows how to inspect each draw and record it again.
+- **[Sending a picture to another process](processes.md)** shows how to send frames and share resources across them.
 - **[Fonts](fonts.md)**: fonts of the system and of files, styles, variable fonts, emoji, and the native library.
 - **[Lines of your own](text-lines.md)**: the parts below a text layout, for an editor or a browser with its own rules for lines.
 - **[Image files](image-files.md)**: PNG, JPEG, WebP, GIF, BMP and ICO, animations, files that arrive in parts, files that you do not trust, color profiles, and codecs for other formats.

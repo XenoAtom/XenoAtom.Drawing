@@ -81,7 +81,7 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 
 | Question | Decision |
 | :--- | :--- |
-| Packages | Four, in this repository: `XenoAtom.Drawing.Primitives`, `XenoAtom.Drawing`, `XenoAtom.Drawing.Vulkan`, `XenoAtom.Drawing.Text` |
+| Packages | The [packages below](#packages) are all in this repository. |
 | .NET | `net11.0` only |
 | GPU | Vulkan 1.3 through XenoAtom.Graphics, on modern GPUs first. No other GPU interface. On macOS, the driver KosmicKrisp translates to Metal; there is no window support for macOS |
 | Blending | **In linear light**, because it is accurate. Blending of encoded sRGB values is an option, for content made for the web |
@@ -97,8 +97,10 @@ Decided with the owner of the project on 2026-12-25, unless it says otherwise.
 | :--- | :--- | :--- |
 | `XenoAtom.Drawing.Primitives` | Values, colors, paths, strokes, hit testing, SVG path syntax, the `GlyphRun` contract | XenoAtom.Collections |
 | `XenoAtom.Drawing` | Recording, paints, clips, layers, effects, bitmaps and their codecs, tiles, CPU renderer | Primitives |
+| `XenoAtom.Drawing.Processes` | Pictures between processes of the same build | Drawing |
 | `XenoAtom.Drawing.Vulkan` | The main renderer | Drawing, XenoAtom.Graphics |
 | `XenoAtom.Drawing.Text` | Fonts, fallback, shaping, paragraphs | Primitives, XenoAtom.Interop.harfbuzz |
+| `XenoAtom.Drawing.Text.Words` | Word boundaries for Thai, Lao, Khmer and Burmese | Text |
 
 The two foundations and the CPU renderer share the namespace `XenoAtom.Drawing`, as `System.Drawing.Primitives` shares `System.Drawing`. The others have the namespace of their package.
 
@@ -119,7 +121,7 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 - What is set reads back exactly. So a default that is not 0 is stored as "not set", such as a number that can be `null`, and never as a difference: `1 - (1 - 0.1)` is not 0.1.
 - `Equals` and `GetHashCode` work for each value, also with `NaN`, and allocate nothing where a GUI compares the struct for each change.
 
-`PublicStructTests` checks this for all public structs of the four packages.
+`PublicStructTests` checks this for the public structs of the drawing stack.
 
 ### The renderer
 

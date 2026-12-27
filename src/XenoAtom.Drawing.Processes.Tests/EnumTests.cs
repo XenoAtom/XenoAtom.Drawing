@@ -59,6 +59,24 @@ public sealed class EnumTests
             var copy = First(recorder).Paint.Source as Gradient;
             Assert.IsNotNull(copy);
             Assert.AreEqual((space, spread, hue), (copy.Interpolation, copy.Spread, copy.HueDirection));
+            Assert.IsNull(copy.Gamut);
+        }
+        foreach (var gamut in Enum.GetValues<ColorSpace>())
+        {
+            GradientStop[] stops = [new(0, Colors.Red), new(1, Colors.Blue)];
+            Gradient[] gradients =
+            [
+                new LinearGradient(default, new(1, 0), stops) { Gamut = gamut },
+                new RadialGradient(default, 1, stops) { Gamut = gamut },
+                new SweepGradient(default, stops) { Gamut = gamut },
+            ];
+            foreach (var gradient in gradients)
+            {
+                recorder.FillRect(s_box, gradient);
+                var copy = First(recorder).Paint.Source as Gradient;
+                Assert.IsNotNull(copy);
+                Assert.AreEqual(gamut, copy.Gamut, gradient.GetType().Name);
+            }
         }
     }
 

@@ -60,6 +60,11 @@ public sealed partial class PictureWriter
     private void WriteGradient(Gradient gradient)
     {
         _out.Byte((byte)gradient.Interpolation);
+        _out.Flag(gradient.Gamut.HasValue);
+        if (gradient.Gamut is { } gamut)
+        {
+            _out.Byte((byte)gamut);
+        }
         _out.Byte((byte)gradient.HueDirection);
         _out.Byte((byte)gradient.Spread);
         _out.Flag(gradient.IsAlphaSeparate);
@@ -151,6 +156,7 @@ public sealed partial class PictureLoader
     private Gradient ReadGradient(ref Input input)
     {
         var space = (ColorSpace)input.Tag((int)ColorSpace.Rec2020);
+        ColorSpace? gamut = input.Flag() ? (ColorSpace)input.Tag((int)ColorSpace.Rec2020) : null;
         var hue = (HueDirection)input.Tag((int)HueDirection.Decreasing);
         var spread = (GradientSpread)input.Tag((int)GradientSpread.Reflect);
         var separate = input.Flag();
@@ -171,11 +177,11 @@ public sealed partial class PictureLoader
         return input.Tag(2) switch
         {
             0 => new LinearGradient(input.Point(), input.Point(), stops)
-                { Interpolation = space, HueDirection = hue, Spread = spread, IsAlphaSeparate = separate, Transform = matrix },
+                { Interpolation = space, Gamut = gamut, HueDirection = hue, Spread = spread, IsAlphaSeparate = separate, Transform = matrix },
             1 => new RadialGradient(input.Point(), input.Number(), input.Point(), input.Number(), stops)
-                { Interpolation = space, HueDirection = hue, Spread = spread, IsAlphaSeparate = separate, Transform = matrix },
+                { Interpolation = space, Gamut = gamut, HueDirection = hue, Spread = spread, IsAlphaSeparate = separate, Transform = matrix },
             _ => new SweepGradient(input.Point(), input.Number(), input.Number(), stops)
-                { Interpolation = space, HueDirection = hue, Spread = spread, IsAlphaSeparate = separate, Transform = matrix },
+                { Interpolation = space, Gamut = gamut, HueDirection = hue, Spread = spread, IsAlphaSeparate = separate, Transform = matrix },
         };
     }
 }

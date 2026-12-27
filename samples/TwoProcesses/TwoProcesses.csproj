@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing.Processes\XenoAtom.Drawing.Processes.csproj" />
+  </ItemGroup>
+</Project>

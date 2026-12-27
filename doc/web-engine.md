@@ -177,9 +177,9 @@ Draw the live view to see later writes, or take `Snapshot()` to keep a copy, inc
 
 Record separate subtrees on separate threads, with a recorder and shaper per thread. Share finished pictures and immutable resources, and coordinate writes to live pixels through slots.
 
-A [picture reader](reading.md) exposes commands and resource references. Use stable IDs across processes because a pointer or a live slot only means something in its own process. Even a small picture can take a long time to draw if it draws the same child twice at every level.
+To [send pictures to another process](processes.md), keep one `PictureWriter` and `PictureLoader` per page. The loader checks commands, resource references, sizes and nesting. It keeps the same objects across frames so that scrolling can reuse textures and paths. The engine frames the messages and decides which external images each page can use.
 
-The receiving engine validates drawing commands, resources, sizes and nesting before replay. The engine must count the work of every use of a nested picture before drawing and budget offscreen pixels, [image decoding](image-files.md#files-that-you-do-not-trust) and font expansion. The host can end an unresponsive process that runs untrusted page code or [shapes untrusted fonts](known-issues.md#fonts-and-text).
+Set `PictureLoader.MaxBytes` to limit memory while loading. Even a small picture can take a long time to draw if it draws the same child twice at every level. Budget the work of every use of a nested picture, offscreen pixels, [image decoding](image-files.md#files-that-you-do-not-trust) and font expansion. The host can end an unresponsive process that runs untrusted page code or [shapes untrusted fonts](known-issues.md#fonts-and-text).
 
 Check [`RenderResult`](rendering.md#when-something-is-missing) for omissions and reduced quality. When [a device is lost](vulkan.md#when-the-device-is-lost), stop all windows and workers that use it before replacing the device and its resources. Restore canvas content or signal context loss, then invalidate each redraw history. Pictures backed by CPU resources survive.
 

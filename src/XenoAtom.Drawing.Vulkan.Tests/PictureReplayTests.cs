@@ -13,6 +13,28 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 public sealed class PictureReplayTests
 {
     [TestMethod]
+    public void GradientGamutSurvivesReplay()
+    {
+        var fitted = Record(ColorSpace.EncodedSrgb);
+        var full = Record(null);
+        Assert.IsFalse(fitted.ToBitmap(32, 16).Pixels.SequenceEqual(full.ToBitmap(32, 16).Pixels));
+        CheckSmall(fitted);
+
+        static Picture Record(ColorSpace? gamut)
+        {
+            // Both stops fit in sRGB. Some colors between them do not.
+            var gradient = new LinearGradient(default, new(32, 0), Color.Parse("#1a1"), Color.Parse("#23f"))
+            {
+                Interpolation = ColorSpace.Oklch,
+                Gamut = gamut,
+            };
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(0, 0, 32, 16), gradient);
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     public void FoldingAMatrixCanTightenBounds()
     {
         var recorder = new PictureRecorder();

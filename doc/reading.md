@@ -119,4 +119,6 @@ Each changed region (`IsRegion`, `GetRegion()`) and set of changed parameters co
 
 The same path, glyph run, paint source, image or nested picture gives the same object each time. A picture can also occur in a `PictureFilter` or in a [`PictureImage`](images.md#a-picture-as-an-image). A tiled image is the `Image` of an `ImagePattern` in `Paint.Source`.
 
+To reuse these objects across frames in a second process, see [Sending a picture to another process](processes.md).
+
 An image stays the image recorded, including a `GainMapImage` or an `ImageSlot`. To read what a slot shows now, use `slot.GetContent(out var validArea)`. The rectangle is in pixels of the returned image. A slot can be empty, change between reads or refer back to itself through other images. When following references, keep a set of objects already visited. This also avoids reading the same picture thousands of times.
