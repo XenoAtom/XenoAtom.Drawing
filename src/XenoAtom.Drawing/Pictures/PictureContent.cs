@@ -271,7 +271,8 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
 internal readonly ref struct PictureContent
 {
     /// <summary>
-    /// How many pixels a renderer can change around the bounds of glyphs, at most: rounding, the fit and the subpixels change less than two.
+    /// How many pixels a renderer can change around the bounds of glyphs, at most: rounding, the fit and the subpixels change less than two. This is also enough
+    /// for the clips in a painting, unless a matrix slants the text by more than 45 degrees: a recorder does not know which glyphs are paintings.
     /// </summary>
     public const int RoomOfGlyphs = 2;
 
@@ -287,6 +288,9 @@ internal readonly ref struct PictureContent
 
     /// <summary>What is in it, and what it does with the pixels below it.</summary>
     public required PictureEffects Effects { get; init; }
+
+    /// <summary>How far outside of its bounds, and of the ones of its clips, pixels can change.</summary>
+    public required ClipReach ClipReach { get; init; }
 
     /// <summary>Whether it can have an image, also in a pattern, and in the pictures and the layers in it.</summary>
     public required bool HasImages { get; init; }
@@ -312,6 +316,7 @@ internal readonly ref struct PictureContent
         Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
         Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
         Effects = layer.Style.Effects,
+        ClipReach = layer.ClipReach,
     };
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];
@@ -391,14 +396,11 @@ internal readonly ref struct PictureContent
     /// </summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, matrix);
-
-    /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
-    /// <param name="filter">The filter.</param>
-    /// <param name="bounds">The bounds of what it changes.</param>
-    /// <param name="matrix">Moves both to pixels.</param>
-    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(bounds).Size) : filter.GetReach(matrix);
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix)
+    {
+        var filter = layer.Style.Filter;
+        return filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, layer.GetContentInPixels(matrix).Size) : filter.GetReach(matrix);
+    }
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)
@@ -471,7 +473,7 @@ internal readonly ref struct PictureContent
         {
             return visible;
         }
-        var pixels = matrix.TransformBounds(ClipReach.OfClip.AddTo(clip, matrix)); // The clips around it have cut its bounds too
+        var pixels = matrix.TransformBounds(ClipReach.AddTo(clip, matrix)); // The clips around it have cut its bounds too
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
     }
 
