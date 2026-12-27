@@ -80,7 +80,30 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
 
         var output = options.Output;
         var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
-        if (output.IsDefault)
+        var primaries = output.Primaries == ColorPrimaries.Automatic ? ColorPrimaries.Srgb : output.Primaries;
+        var curve = output.Curve == OutputCurve.Automatic ? (kind == Kind.Float ? OutputCurve.Linear : OutputCurve.Srgb) : output.Curve;
+
+        if (!output.IsDefault)
+        {
+            var isSupported = kind switch
+            {
+                Kind.Srgb => curve == OutputCurve.Srgb,
+                Kind.Normalized when format is PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm
+                    => curve is OutputCurve.Srgb or OutputCurve.Pq or OutputCurve.Hlg,
+                Kind.Normalized => curve == OutputCurve.Srgb,
+                Kind.Float when format == PixelFormat.R11_G11_B10_Float => curve == OutputCurve.Linear,
+                Kind.Float => curve != OutputCurve.ScRgb || primaries == ColorPrimaries.Srgb,
+                _ => false,
+            };
+            if (!isSupported)
+            {
+                throw new ArgumentException($"The output ({primaries}, {curve}) is not supported for {format}.", "options");
+            }
+        }
+
+        var isDefaultPath = (kind != Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb)
+            || (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null);
+        if (isDefaultPath)
         {
             // Each kind of target mixes the numbers that it has, and an sRGB format mixes light.
             var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
@@ -95,61 +118,8 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             return true;
         }
 
-        output.Validate("options");
-        var primaries = output.Primaries == ColorPrimaries.Automatic ? ColorPrimaries.Srgb : output.Primaries;
-        var curve = output.Curve == OutputCurve.Automatic ? (kind == Kind.Float ? OutputCurve.Linear : OutputCurve.Srgb) : output.Curve;
-
-        var isSupported = kind switch
-        {
-            Kind.Srgb => curve == OutputCurve.Srgb,
-            Kind.Normalized when format is PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm
-                => curve is OutputCurve.Srgb or OutputCurve.Pq or OutputCurve.Hlg,
-            Kind.Normalized => curve == OutputCurve.Srgb,
-            Kind.Float when format == PixelFormat.R11_G11_B10_Float => curve == OutputCurve.Linear,
-            Kind.Float => curve != OutputCurve.ScRgb || primaries == ColorPrimaries.Srgb,
-            _ => false,
-        };
-        if (!isSupported)
-        {
-            throw new ArgumentException($"The output ({primaries}, {curve}) is not supported for {format}.", "options");
-        }
-        if (curve is OutputCurve.Pq or OutputCurve.Hlg && options.Background is null)
-        {
-            throw new ArgumentException("PQ and HLG output require RenderOptions.Background.", "options");
-        }
-
-        // Equivalent to default when no extra transform or headroom clip is needed.
-        var isDefaultEquivalent = (kind != Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb)
-            || (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null);
-        if (isDefaultEquivalent)
-        {
-            var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
-            if (isDirect && (!options.IsPrecise || kind == Kind.Float))
-            {
-                plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float)
-                {
-                    DitheredBits = bits,
-                    OutputPrimaries = primaries,
-                    OutputCurve = curve,
-                };
-            }
-            else
-            {
-                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float)
-                {
-                    DitheredBits = bits,
-                    OutputPrimaries = primaries,
-                    OutputCurve = curve,
-                };
-            }
-            return true;
-        }
-
         var isClipped = primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb;
-        // PQ and HLG have infinite slope at 0, so a 16-bit float working target's 10-bit mantissa leaks ~11 steps into dark channels of wide-gamut colors.
-        var workingFormat = curve is OutputCurve.Pq or OutputCurve.Hlg || format == PixelFormat.R32_G32_B32_A32_Float
-            ? PixelFormat.R32_G32_B32_A32_Float
-            : LayerTargets.Format;
+        var workingFormat = format == PixelFormat.R32_G32_B32_A32_Float ? PixelFormat.R32_G32_B32_A32_Float : LayerTargets.Format;
         plan = new(workingFormat, ColorConversion.None, isEncoded, isClipped)
         {
             DitheredBits = curve == OutputCurve.Srgb ? bits : 0,

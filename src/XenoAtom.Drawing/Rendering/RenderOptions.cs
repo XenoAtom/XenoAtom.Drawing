@@ -214,6 +214,10 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
     internal void CheckTarget()
     {
         Output.Validate("options");
+        if (Output.Curve is OutputCurve.Pq or OutputCurve.Hlg && Background is null)
+        {
+            throw new ArgumentException("PQ and HLG output require RenderOptions.Background.", "options");
+        }
         if (ContinuesTarget && (Background is not null || !Area.IsEverything || History is not null || !Output.IsDefault))
         {
             throw new ArgumentException("ContinuesTarget needs a whole target without a background, history, or output conversion.", "options");
@@ -231,6 +235,16 @@ public readonly struct RenderOptions : IEquatable<RenderOptions>
         if (ContinuesTarget)
         {
             throw new ArgumentException("ContinuesTarget needs an existing target and cannot be used with a redraw history.", "options");
+        }
+    }
+
+    /// <summary>Checks the options for drawing into a new sRGB bitmap.</summary>
+    internal void CheckNewSrgbBitmap()
+    {
+        CheckFrame();
+        if (!Output.IsDefault && (Output.Primaries is not (ColorPrimaries.Automatic or ColorPrimaries.Srgb) || Output.Curve is not (OutputCurve.Automatic or OutputCurve.Srgb)))
+        {
+            throw new ArgumentException("A new bitmap has Rgba8Srgb pixels and only accepts sRGB output.", "options");
         }
     }
 

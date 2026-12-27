@@ -73,7 +73,7 @@ vec4 ToTarget(vec4 color, uint flags)
 {
     // Only an image with an extended range, which is rare, has colors to cut off.
     uint target = flags >> 16;
-    bool isEncoded = IsEncoded(target), isClipped = HasRarePaints && IsClipped(target);
+    bool isEncoded = IsEncoded(target), isClipped = HasRarePaints && (target & TargetClipped) != 0;
     if (!isEncoded && !isClipped)
     {
         return color;

@@ -124,7 +124,7 @@ What is between two colors depends on how they are mixed. [Source](../samples/Ga
 
 ![Display P3 swatches beside sRGB, wide-gamut gradients, HDR light above normal white, and the sRGB, Display P3 and Rec. 2020 gamut triangles](img/gallery/wide-gamut.png)
 
-Colors outside sRGB and light brighter than normal white, converted in the last pass for wide-gamut and HDR screens. In a PNG file they are clipped to sRGB; run `Gallery window --p3` or `--hdr` (or press `C`) to see them on a wide-gamut or HDR display. [Source](../samples/Gallery/Pages/WideGamutPage.cs) · [Wide gamut and HDR](rendering.md#wide-gamut-and-hdr), [Vulkan](vulkan.md#wide-gamut-and-hdr)
+On a screen with Display P3 the upper halves are stronger. A window on HDR hardware also shows the light above 1: `Gallery window --p3` or `--hdr`, on Windows for now. [Source](../samples/Gallery/Pages/WideGamutPage.cs) · [Wide gamut and HDR](rendering.md#wide-gamut-and-hdr), [Vulkan](vulkan.md#wide-gamut-and-hdr)
 
 ### Images
 

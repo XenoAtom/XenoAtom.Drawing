@@ -84,16 +84,6 @@ Steps:
 
 Colors are already right inside: `Color` holds every gamut, layers have 16-bit floats, and white is 203 cd/m² as in CSS. Only the last pass knows nothing but sRGB.
 
-```csharp
-public readonly struct OutputColor // default: as today
-{
-    public ColorPrimaries Primaries { get; init; } // Automatic, Srgb, DisplayP3, Rec2020
-    public OutputCurve Curve { get; init; }        // Automatic, Srgb, Linear, ScRgb, Pq, Hlg
-    public double WhiteLevel { get; init; }        // cd/m². 203 by default
-    public double? Headroom { get; init; }         // peak white divided by normal white, >= 1 when set
-}
-```
-
 - **For the screen, all of it happens in the last pass**, in a pipeline of its own. The shaders that draw do not change.
 - **What a canvas mixes is another question.** One in Display P3 mixes the encoded numbers of P3, which cannot be done at the end, and its colors must not be cut to sRGB before. So a surface has a space in which it mixes and stores, beside today's two. Its colors are converted before they are mixed, on the processor where that is possible. A surface with the space of today costs what it costs today.
 - **The headroom comes from the application**, because Vulkan does not know it. It can change in each frame.
@@ -107,10 +97,11 @@ Steps in XenoAtom.Graphics, on a branch and then as a package:
 Steps here:
 
 - [x] `OutputColor` in both renderers, compared with exact formulas. A sample shows a P3 and an HDR picture in a window.
-  - Apple M4 Pro, Release, KosmicKrisp: `B10_G10_R10_A2_UNorm` target support, `ColorPrimaries`, `OutputCurve`, `OutputColor`, exact `double` reference (`OutputColorReference`), lazy `OutputPass` on Vulkan, Display P3 dithering without clipping out-of-sRGB colors, `Gallery` `wide-gamut` page + `--p3`/`--hdr`/`--pq` window modes. Zero managed allocations in steady state when `Headroom` changes every frame.
-  - Five-scene instruction counts against `fb76b7e5` (Dashboard, Moving shapes, Map, Board, Icons): `-0.0015, -0.0014, +0.0286, +0.0527, +0.0079 %` without PGO; `+0.0037, -0.0024, -0.0064, +0.0082, -0.0732 %` with PGO (Map and Icons from 5 alternating pairs; all within +0.1 %).
-  - Last pass at 3072 × 2048 on Apple M4 Pro (KosmicKrisp; other programs used 1.2 cores and 0.1 % GPU): Display P3 8-bit working target 72.5 MiB, full frame +0.11 ms (p10) / +0.13 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 16-bit float `Linear` (`Headroom = 4`) working target 72.5 MiB, full frame +0.13 ms (p10) / +0.17 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 10-bit Rec. 2020 `Pq` working target 120.5 MiB (32-bit float), full frame +0.26 ms (p10) / +0.34 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms).
-  - Lavapipe CI on `ci/output-color` (`b7ed66a7`) passed. Real wide-gamut/HDR screens were not inspected by hand yet.
+  - Apple M4 Pro, Release, KosmicKrisp: `B10_G10_R10_A2_UNorm` target support, `ColorPrimaries`, `OutputCurve`, `OutputColor`, exact `double` reference (`OutputColorReference`), lazy `OutputPass` on Vulkan with 16-bit float working target (32-bit only for 32-bit targets), `HdrLines` (`Vector128<float>` tables within 0.1 of a 10-bit step everywhere), Display P3 dithering without clipping out-of-sRGB colors, `Gallery` `wide-gamut` page (saved as Display P3 PNG with `cICP`) + `--p3`/`--hdr`/`--pq` window modes. Zero managed allocations in steady state when `Headroom` changes every frame.
+  - Five-scene instruction counts (Dashboard, Moving shapes, Map, Board, Icons): Vulkan `FrameBuilder` against `fb76b7e5`: `-0.0015, -0.0014, +0.0286, +0.0527, +0.0079 %` without PGO; `+0.0037, -0.0024, -0.0064, +0.0082, -0.0732 %` with PGO (Map and Icons from 5 alternating pairs). CPU `BitmapRenderer` (`MaxThreads = 1`, without PGO) against `9f5ae26a`: `+0.0183, +0.0030, +0.0158, +0.0114, +0.0231 %`. All within +0.1 %.
+  - CPU `Pq` and `Hlg` (1000 × 1000 gradient, `Rgb10Srgb`, Apple M4 Pro): `Math.Pow`/`Math.Log` in `double` took 52.96 ms/MPix (`Pq`) and 13.94 ms/MPix (`Hlg`) on 1 thread (11.77 / 2.63 ms on 14 threads); `HdrLines` reduced this to 5.75 ms/MPix (`Pq`, 5.69 min) and 5.67 ms/MPix min (`Hlg`) on 1 thread (1.37 / 1.24 ms min on 14 threads), matching sRGB.
+  - Last pass at 3072 × 2048 on Apple M4 Pro (KosmicKrisp; working target 72.5 MiB = 12 bytes/px for all 16-bit float working target modes): Display P3 8-bit full frame +0.11 ms (p10) / +0.13 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 16-bit float `Linear` (`Headroom = 4`) full frame +0.13 ms (p10) / +0.17 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 10-bit Rec. 2020 `Pq` full frame +0.32 ms (p10), 64 × 64 `Area` 0.036 ms (+0.000 ms) (other programs used 0.7–1.2 cores and 0.1–0.2 % GPU).
+  - Real wide-gamut/HDR screens were not inspected by hand yet.
 - [ ] A canvas in Display P3 and one with 16-bit floats. Tests: a red that sRGB does not have, a transparent gradient between two such colors, reading back as P3 and as sRGB.
 - [ ] Photos with a gain map, made once for each image and headroom, and `dynamic-range-limit` of CSS.
 

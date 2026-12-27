@@ -113,12 +113,12 @@ public sealed class OutputColorRenderingTests
 
                 var expected = OutputColorReference.Convert(lr, lg, lb, 1.0, primaries, curve, whiteLevel, headroom,
                     isPremultiplied: false, isOpaque: true, isHardwareSrgb: isHardwareSrgb, isUnsignedFloat: isUnsignedFloat);
-                AssertClose(expected, actualPixels[i], format, $"{format} {blendSpace} {primaries} {curve} pixel {i}");
+                AssertClose(expected, actualPixels[i], format, curve, blendSpace, $"{format} {blendSpace} {primaries} {curve} pixel {i}");
 
                 if (cpuBitmap is not null)
                 {
                     var cpuPixel = OutputColorReference.ReadRaw(cpuBitmap, i, 0);
-                    AssertClose(cpuPixel, actualPixels[i], format, $"CPU vs GPU {format} {blendSpace} pixel {i}");
+                    AssertClose(cpuPixel, actualPixels[i], format, curve, blendSpace, $"CPU vs GPU {format} {blendSpace} pixel {i}");
                 }
             }
         }
@@ -165,14 +165,9 @@ public sealed class OutputColorRenderingTests
         for (var i = 0; i < count; i++)
         {
             var expected = (samples[i * 4] / 65535.0, samples[i * 4 + 1] / 65535.0, samples[i * 4 + 2] / 65535.0, 1.0);
-            // Half-float bitmap precision (10-bit mantissa) is exact within ~1.5 steps of 1023 for positive channels.
-            Assert.AreEqual(expected.Item1, gpu[i].R, 2.5 / 1023.0, $"GPU R {curve} {i}");
-            Assert.AreEqual(expected.Item2, gpu[i].G, 2.5 / 1023.0, $"GPU G {curve} {i}");
-            Assert.AreEqual(expected.Item3, gpu[i].B, 2.5 / 1023.0, $"GPU B {curve} {i}");
+            AssertClose(expected, gpu[i], PixelFormat.R10_G10_B10_A2_UNorm, curve, BlendSpace.Linear, $"GPU {curve} {i}");
             var cpuPixel = OutputColorReference.ReadRaw(cpu, i, 0);
-            Assert.AreEqual(cpuPixel.R, gpu[i].R, 1.5 / 1023.0, $"CPU vs GPU R {curve} {i}");
-            Assert.AreEqual(cpuPixel.G, gpu[i].G, 1.5 / 1023.0, $"CPU vs GPU G {curve} {i}");
-            Assert.AreEqual(cpuPixel.B, gpu[i].B, 1.5 / 1023.0, $"CPU vs GPU B {curve} {i}");
+            AssertClose(cpuPixel, gpu[i], PixelFormat.R10_G10_B10_A2_UNorm, curve, BlendSpace.Linear, $"CPU vs GPU {curve} {i}");
         }
     }
 
@@ -330,6 +325,86 @@ public sealed class OutputColorRenderingTests
         GpuDevice.CheckMessages();
     }
 
+    [TestMethod]
+    public void TransparentDisplayP3_ClipsAfterPremultiply_MatchesCpu()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 8, 8), Color.FromLinear(2, 2, 2, 0.5));
+        var options = new RenderOptions
+        {
+            Background = default(Color),
+            Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb },
+        };
+
+        var cpuTarget = new WritableBitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        new BitmapRenderer().Render(cpuTarget, recorder, options);
+        var cpuRow = cpuTarget.ToBitmap().GetRow(4);
+
+        using var gpuTarget = new GpuTarget(8, 8, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var rented = RendererPool.Rent(out var renderer);
+        var gpuPixels = gpuTarget.Draw<ColorRgba8>(commands => renderer.Render(commands, gpuTarget.Framebuffer, recorder, options));
+
+        // Linear premultiplied (2 * 0.5 = 1.0) encodes to 255 in both CPU and GPU hardware _SRgb.
+        Assert.AreEqual(255, cpuRow[16]);
+        Assert.AreEqual(255, gpuPixels[4 * 8 + 4].R);
+        Assert.AreEqual(cpuRow[19], gpuPixels[4 * 8 + 4].A);
+    }
+
+    [TestMethod]
+    public void DefaultSrgbImageWithRarePaint_DoesNotClipFaintPremultipliedRgb()
+    {
+        // Premultiplied sRGB pixel (17, 0, 0, 1) is a valid quantized faint red; rare-paint image path must keep it like common path.
+        var pixels = new byte[4 * 4 * 4];
+        for (var i = 0; i < 16; i++)
+        {
+            pixels[i * 4] = 17;
+            pixels[i * 4 + 3] = 1;
+        }
+        var image = Bitmap.FromArray(pixels, new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 8, 8), new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Filter = ImageFilter.Nearest });
+
+        using var target = new GpuTarget(8, 8, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var rented = RendererPool.Rent(out var renderer);
+        var result = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, recorder, new RenderOptions { Background = Colors.Black }));
+        Assert.AreEqual(17, result[4 * 8 + 4].R);
+    }
+
+    [TestMethod]
+    public void MixedInfinitiesAndExtremeWhiteLevel_ProduceNoNaNOnGpu()
+    {
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, 2, 1), Color.FromLinear(double.PositiveInfinity, double.NegativeInfinity, 0));
+        recorder.FillRect(new(2, 0, 4, 1), Colors.Black);
+        using var rented = RendererPool.Rent(out var renderer);
+
+        (PixelFormat Format, ColorPrimaries Primaries, OutputCurve Curve, double WhiteLevel, double? Headroom)[] cases =
+        [
+            (PixelFormat.R8_G8_B8_A8_UNorm_SRgb, ColorPrimaries.DisplayP3, OutputCurve.Srgb, 203, null),
+            (PixelFormat.R16_G16_B16_A16_Float, ColorPrimaries.Srgb, OutputCurve.ScRgb, double.MaxValue, 4),
+            (PixelFormat.R10_G10_B10_A2_UNorm, ColorPrimaries.Rec2020, OutputCurve.Pq, double.MaxValue, 4),
+            (PixelFormat.R10_G10_B10_A2_UNorm, ColorPrimaries.Rec2020, OutputCurve.Hlg, 203, 2),
+        ];
+
+        foreach (var (format, primaries, curve, whiteLevel, headroom) in cases)
+        {
+            using var target = new GpuTarget(4, 1, format: format);
+            var options = new RenderOptions
+            {
+                Background = Colors.Black,
+                Output = new OutputColor { Primaries = primaries, Curve = curve, WhiteLevel = whiteLevel, Headroom = headroom },
+            };
+            var px = ReadRaw(target, format, commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+            for (var x = 0; x < 4; x++)
+            {
+                Assert.IsTrue(double.IsFinite(px[x].R) && double.IsFinite(px[x].G) && double.IsFinite(px[x].B), $"{format} {primaries} {curve} x={x}: {px[x]}");
+            }
+            Assert.AreEqual(0.0, px[2].R, 1e-6, $"{format} {primaries} {curve} black R");
+            Assert.AreEqual(0.0, px[2].G, 1e-6, $"{format} {primaries} {curve} black G");
+            Assert.AreEqual(0.0, px[2].B, 1e-6, $"{format} {primaries} {curve} black B");
+        }
+    }
+
     private static BitmapFormat? TryGetBitmapFormat(PixelFormat format) => format switch
     {
         PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.R8_G8_B8_A8_UNorm => BitmapFormat.Rgba8Srgb,
@@ -373,8 +448,45 @@ public sealed class OutputColorRenderingTests
         return Math.CopySign(linear, value);
     }
 
-    private static void AssertClose((double R, double G, double B, double A) expected, (double R, double G, double B, double A) actual, PixelFormat format, string message)
+    private static void AssertClose((double R, double G, double B, double A) expected, (double R, double G, double B, double A) actual, PixelFormat format, OutputCurve curve, BlendSpace blendSpace, string message)
     {
+        if (curve is OutputCurve.Pq or OutputCurve.Hlg)
+        {
+            // The GPU mixes in 16-bit floats (10-bit mantissa), so a zero channel beside a bright one has up to ~2^-11 of the largest channel
+            // (~0.01 cd/m² beside 50 cd/m²). Comparing decoded light avoids mistaking that invisible residual for many PQ/HLG shadow codes.
+            // With EncodedSrgb, sRGB Decode (slope ~2.4 near 1) amplifies half-float rounding by 2.4x.
+            var max = format switch
+            {
+                PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm => 1023.0,
+                PixelFormat.R16_G16_B16_A16_UNorm => 65535.0,
+                _ => 2048.0,
+            };
+            double Decode(double code) => curve == OutputCurve.Pq
+                ? OutputColorReference.DecodePq(Math.Clamp(code, 0, 1))
+                : OutputColorReference.DecodeHlg(Math.Clamp(code, 0, 1));
+
+            double expR = Decode(expected.R), expG = Decode(expected.G), expB = Decode(expected.B);
+            double actR = Decode(actual.R), actG = Decode(actual.G), actB = Decode(actual.B);
+            var maxLight = Math.Max(expR, Math.Max(expG, expB));
+            var fp16Scale = blendSpace == BlendSpace.EncodedSrgb ? 2.5 : 1.0;
+            CheckLight(expected.R, expR, actR, "R");
+            CheckLight(expected.G, expG, actG, "G");
+            CheckLight(expected.B, expB, actB, "B");
+            Assert.AreEqual(expected.A, actual.A, 1.5 / Math.Min(max, 1023.0), $"{message} A");
+            return;
+
+            void CheckLight(double expCode, double expLight, double actLight, string ch)
+            {
+                var stepCode = 1.5 / max;
+                var lightStep = Math.Max(
+                    Math.Abs(Decode(Math.Min(expCode + stepCode, 1.0)) - expLight),
+                    Math.Abs(expLight - Decode(Math.Max(expCode - stepCode, 0.0))));
+                var tol = Math.Max(lightStep, Math.ScaleB(maxLight, -10) * fp16Scale);
+                Assert.IsLessThanOrEqualTo(tol + 1e-7, Math.Abs(expLight - actLight),
+                    $"{message} {ch} light: actual {actLight:G6} vs expected {expLight:G6} (code {expCode:G5}), tol {tol:G6}");
+            }
+        }
+
         if (format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R32_G32_B32_A32_Float or PixelFormat.R11_G11_B10_Float)
         {
             // R16F working target has a 10-bit mantissa (~5e-4); sRGB's 12.92 linear slope near 0 amplifies matrix residuals up to ~1e-3.
@@ -385,18 +497,18 @@ public sealed class OutputColorRenderingTests
             CheckFloat(expected.A, actual.A, "A", extra);
             return;
         }
-        var max = format switch
+        var maxCode = format switch
         {
             PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm => 1023.0,
             PixelFormat.R16_G16_B16_A16_UNorm => 65535.0,
             _ => 255.0,
         };
         // Half-float working target + shader arithmetic can differ by up to ~1.5 LSB (for 16-bit UNorm, half-float mantissa is ~1/2048).
-        var tol = format == PixelFormat.R16_G16_B16_A16_UNorm ? 2e-3 : 1.5 / max;
-        Assert.AreEqual(expected.R, actual.R, tol, $"{message} R");
-        Assert.AreEqual(expected.G, actual.G, tol, $"{message} G");
-        Assert.AreEqual(expected.B, actual.B, tol, $"{message} B");
-        Assert.AreEqual(expected.A, actual.A, tol, $"{message} A");
+        var tolCode = format == PixelFormat.R16_G16_B16_A16_UNorm ? 2e-3 : 1.5 / maxCode;
+        Assert.AreEqual(expected.R, actual.R, tolCode, $"{message} R");
+        Assert.AreEqual(expected.G, actual.G, tolCode, $"{message} G");
+        Assert.AreEqual(expected.B, actual.B, tolCode, $"{message} B");
+        Assert.AreEqual(expected.A, actual.A, tolCode, $"{message} A");
 
         void CheckFloat(double exp, double act, string ch, double absTol)
         {

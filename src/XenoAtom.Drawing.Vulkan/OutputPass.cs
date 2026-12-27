@@ -30,7 +30,7 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
     private Shader? _fragmentShader;
     private readonly Dictionary<(OutputDescription Output, uint Curve, uint Flags), Pipeline> _pipelines = [];
 
-    public void Draw(CommandBuffer commands, Texture source, Framebuffer framebuffer, PixelArea area, in TargetPlan plan, in RenderOptions options, Vector4? background)
+    public Pipeline GetPass(Framebuffer framebuffer, in TargetPlan plan, in RenderOptions options, Vector4? background, out GpuOutputConstants constants)
     {
         var format = framebuffer.OutputDescription.ColorAttachments[0].Format;
         var isHardwareSrgb = format is PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb;
@@ -81,18 +81,16 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
             flags |= FlagHalfFloat;
         }
 
-        var pipeline = GetPipeline(framebuffer.OutputDescription, shaderCurve, flags, hasBackground);
-
         var scale = outputCurve switch
         {
-            OutputCurve.ScRgb => (float)(options.Output.WhiteLevel / 80.0),
-            OutputCurve.Pq => (float)(options.Output.WhiteLevel / ToneCurve.PqPeakNits),
+            OutputCurve.ScRgb => (float)Math.Min(options.Output.WhiteLevel / 80.0, float.MaxValue),
+            OutputCurve.Pq => (float)Math.Min(options.Output.WhiteLevel / ToneCurve.PqPeakNits, float.MaxValue),
             OutputCurve.Hlg => (float)(1.0 / ToneCurve.HlgPeak),
             _ => 1f,
         };
         var headroomValue = outputCurve == OutputCurve.Hlg
             ? (float)Math.Min(headroom ?? ToneCurve.HlgPeak, ToneCurve.HlgPeak)
-            : (float)(headroom ?? 1.0);
+            : (float)Math.Min(headroom ?? 1.0, float.MaxValue);
 
         var matrix = primaries switch
         {
@@ -101,32 +99,13 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
             _ => new ColorSpaceMatrix(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)),
         };
 
-        var constants = new GpuOutputConstants(
+        constants = new GpuOutputConstants(
             background ?? default,
             new((float)matrix.Column0.X, (float)matrix.Column0.Y, (float)matrix.Column0.Z, scale),
             new((float)matrix.Column1.X, (float)matrix.Column1.Y, (float)matrix.Column1.Z, headroomValue),
             new((float)matrix.Column2.X, (float)matrix.Column2.Y, (float)matrix.Column2.Z, 0));
 
-        commands.SetFramebuffer(framebuffer);
-        VulkanRenderer.SetRenderArea(commands, framebuffer, area);
-        if (hasBackground && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
-        {
-            commands.ClearColorTarget(0, default);
-        }
-        commands.SetFullViewports();
-        if (!_device.IsClipSpaceYInverted)
-        {
-            commands.SetViewport(0, new(0, framebuffer.Height, framebuffer.Width, -(float)framebuffer.Height, 0, 1));
-        }
-        commands.SetPipeline(pipeline);
-        commands.PushConstant(ShaderStages.Fragment, constants);
-        commands.SetGraphicsResources(0, source);
-        for (var i = 0; i < area.Count; i++)
-        {
-            var pixels = area[i];
-            commands.SetScissorRect(0, (uint)pixels.Left, (uint)pixels.Top, (uint)pixels.Width, (uint)pixels.Height);
-            commands.Draw(4, 1, 0, 0);
-        }
+        return GetPipeline(framebuffer.OutputDescription, shaderCurve, flags, hasBackground);
     }
 
     private Pipeline GetPipeline(OutputDescription output, uint curve, uint flags, bool hasBackground)

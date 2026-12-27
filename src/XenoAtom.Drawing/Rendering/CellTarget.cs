@@ -15,18 +15,18 @@ namespace XenoAtom.Drawing;
 /// <param name="area">The ones that can be read and written, in the target.</param>
 /// <param name="isEncoded">Whether the colors of the cells have the numbers of sRGB, and not linear light. Then these numbers are mixed here too.</param>
 /// <param name="background">The color that replaces what is there, as the cells have it, or null to draw over it.</param>
-/// <param name="output">The resolved output conversion, or default for the target format's own colors.</param>
-internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background, OutputPlan output = default)
+/// <param name="output">The resolved non-default output conversion, or null for the target format's own colors.</param>
+internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background, OutputPlan? output = null)
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
 
+    /// <summary>The most bytes that a pixel can have.</summary>
+    public const int MaxBytesPerPixel = 8;
+
     // A pixel with less alpha counts as not touched: the areas of slanted edges beside a pixel add up to almost 0, but not exactly. With 10 bits,
     // even white over black is still rounded to 0 there.
     private const float MinAlpha = 1 / 32768f;
-
-    /// <summary>The most bytes that a pixel can have.</summary>
-    public const int MaxBytesPerPixel = 8;
 
     private readonly Span<byte> _pixels = target.Pixels;
     private readonly int _stride = target.Stride;
@@ -35,12 +35,11 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private readonly BitmapAlpha _alpha = target.Alpha;
     private readonly int _bytesPerPixel = target.Format.BytesPerPixel;
     private readonly bool _isEncoded = isEncoded;
-    private readonly OutputPlan _output = output;
-    private readonly bool _hasOutput = output.Curve != OutputCurve.Automatic && !output.IsDefault;
+    private readonly OutputPlan? _output = output;
 
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
     private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.PremultipliedLinear && !isEncoded
-        && (output.Curve == OutputCurve.Automatic || output.IsDefault || (output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear));
+        && (output is null || (output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear));
 
     // What gets the numbers of the cells instead of a bitmap, or null. The pixels of the cells are this far from its own.
     private readonly LightSurface? _surface;
@@ -65,19 +64,19 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool IsEncoded => _isEncoded;
 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
-    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null;
+    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null && _output is null;
 
     /// <summary>
     /// Gets whether <see cref="TryDrawGlyph"/> can also be used for glyphs that have a coverage for each color. This one is for the primaries of sRGB, so it
     /// cannot choose between the bits of others.
     /// </summary>
-    public bool HasSubpixelsOfFourBytes => HasPixelsOfFourBytes && _format != BitmapFormat.Rgba8DisplayP3 && !_hasOutput;
+    public bool HasSubpixelsOfFourBytes => HasPixelsOfFourBytes && _format != BitmapFormat.Rgba8DisplayP3;
 
     /// <summary>Gets whether the pixels are the ones of a bitmap, and not of a <see cref="LightSurface"/>.</summary>
     public bool IsBitmap => _surface is null;
 
     /// <summary>Gets whether <see cref="WriteLight"/> can be used.</summary>
-    public bool CanWriteLight => IsBitmap && !_hasOutput && (!_isEncoded || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+    public bool CanWriteLight => IsBitmap && _output is null && (!_isEncoded || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
 
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
@@ -263,7 +262,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     {
         var isSwapped = image.Format != _format;
         var area = GetArea(column, row);
-        if (!IsBitmap || _hasOutput || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)) || !HasAllPixels(area, part, way))
+        if (!IsBitmap || _output is not null || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)) || !HasAllPixels(area, part, way))
         {
             return false;
         }
@@ -301,7 +300,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool TryCopyFaded(int column, int row, in ImagePixels image, Rect32 part, Point32 way, FadedImage faded, GpuPaintTarget paintTarget, float opacity, Vector4 color)
     {
         var area = GetArea(column, row);
-        if (!IsBitmap || _hasOutput || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
+        if (!IsBitmap || _output is not null || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
         {
             return false;
         }
@@ -599,7 +598,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private void ReadPremultiplied(ReadOnlySpan<byte> pixels, Span<Vector4> colors)
     {
         var numbers = MemoryMarshal.Cast<Vector4, Color>(colors);
-        if (_hasOutput)
+        if (_output is not null)
         {
             if (_isPremultiplied)
             {
@@ -654,7 +653,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 
     private void Convert(Span<Vector4> colors, BitmapAlpha alpha, Span<byte> bytes)
     {
-        if (_hasOutput)
+        if (_output is not null)
         {
             OutputEncoder.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes, _output, _isEncoded);
             return;

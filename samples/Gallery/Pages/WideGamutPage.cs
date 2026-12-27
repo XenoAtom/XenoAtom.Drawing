@@ -20,6 +20,8 @@ internal sealed class WideGamutPage : Page
 
     private readonly Picture _picture;
 
+    public override BitmapFormat Format => BitmapFormat.Rgba8DisplayP3;
+
     public WideGamutPage()
     {
         var recorder = new PictureRecorder();
@@ -28,7 +30,7 @@ internal sealed class WideGamutPage : Page
         DrawCard(recorder, new RectF64(408, 268, 768, 472));
         recorder.Draw(Captions.Create("Wide gamut and HDR", "Display P3 colors beyond sRGB, and light brighter than normal white",
             ("Top: `FromDisplayP3`, bottom: `FromSrgb`", 234, 224),
-            ("Wide-gamut gradients keep their colors", 598, 224),
+            ("Gradients between Display P3 colors", 598, 224),
             ("Linear light above 1 (`Headroom` > 1)", 212, 446),
             ("`ColorPrimaries` and `OutputCurve`", 588, 446)));
 
@@ -126,9 +128,8 @@ internal sealed class WideGamutPage : Page
                 var x = 58.0 + i * 52.0;
                 var box = RectF64.FromSize(x, 394, stepWidth, 24);
                 recorder.FillRoundedRect(new RoundedRectF64(box, 5), Color.FromLinear(v, v, v));
-                var textColor = v >= 0.8 ? Palette.Ink : Colors.White;
                 var label = string.Create(CultureInfo.InvariantCulture, $"{v:0.#}x");
-                pen.Write(label, tagFont, textColor, x + (label.Length > 2 ? 12 : 17), 400.5);
+                pen.Write(label, tagFont, Palette.Ink, x + (label.Length > 2 ? 12 : 17), 400.5);
             }
         }
     }

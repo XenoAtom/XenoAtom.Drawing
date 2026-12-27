@@ -593,7 +593,8 @@ public sealed partial class VulkanRenderer : IDisposable
                 Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, default(RgbaFloat), plan.IsClipped);
                 if (plan.UsesOutputPass)
                 {
-                    (_outputPass ??= new(_device, _convertShaders[0], _convertLayout)).Draw(commands, workingTarget.Texture, framebuffer, area, plan, options, background);
+                    var pipeline = (_outputPass ??= new(_device, _convertShaders[0], _convertLayout)).GetPass(framebuffer, plan, options, background, out var constants);
+                    DrawLastPass(commands, workingTarget.Texture, framebuffer, area, pipeline, constants, background is not null);
                 }
                 else
                 {
@@ -1097,15 +1098,22 @@ public sealed partial class VulkanRenderer : IDisposable
             });
             _convertPipelines.Add(key, pipeline);
         }
+        var constants = new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1);
+        DrawLastPass(commands, source, framebuffer, area, pipeline, constants, background is not null);
+    }
+
+    private void DrawLastPass<TConstants>(CommandBuffer commands, Texture source, Framebuffer framebuffer, PixelArea area, Pipeline pipeline, in TConstants constants, bool hasBackground)
+        where TConstants : unmanaged
+    {
         commands.SetFramebuffer(framebuffer);
         SetRenderArea(commands, framebuffer, area);
-        if (background is not null && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
+        if (hasBackground && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
         {
             commands.ClearColorTarget(0, default); // Every pixel is written, so the GPU need not load the old ones
         }
         SetViewport(commands, framebuffer);
         commands.SetPipeline(pipeline);
-        commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1));
+        commands.PushConstant(ShaderStages.Fragment, constants);
         commands.SetGraphicsResources(0, source);
         for (var i = 0; i < area.Count; i++)
         {

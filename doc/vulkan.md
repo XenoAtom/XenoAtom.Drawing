@@ -134,32 +134,32 @@ if (hdrSwapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Subopti
 }
 ```
 
-- **Format rule:** `Srgb` goes with every format (except `R11_G11_B10_Float`, which holds linear light only), `Linear` and `ScRgb` need floats, and `Pq` and `Hlg` need 10 bits or more without an `_SRgb` format (plus a `Background`). `ScRgb` requires `Srgb` primaries.
-- **Cost of the last pass:** with `default`, there is no working target and no extra pass. With a non-default `Output`, the renderer draws into a working target with depth and runs one conversion pass at the end (lazily created on first use). On an Apple M4 Pro with KosmicKrisp at 3072 × 2048 pixels (other programs using 1.2 cores and 0.1 % GPU):
+- **Formats and curves:** see the [format rule](rendering.md#wide-gamut-and-hdr).
+- **Cost of the last pass:** with `default`, there is no working target and no extra pass. With a non-default `Output`, the renderer draws into a 16-bit float working target with depth (or 32-bit float for a 32-bit float target) and runs one conversion pass at the end, created lazily on first use. On an Apple M4 Pro with KosmicKrisp at 3072 × 2048 pixels:
 
 | Mode at 3072 × 2048 | Working target | Full frame GPU delta | 64 × 64 `Area` total GPU |
 | :--- | :--- | ---: | ---: |
 | Display P3, 8-bit (`B8_G8_R8_A8_UNorm_SRgb`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.11 ms (p10), +0.13 ms (median) | 0.034 ms (+0.000 ms) |
 | Linear, 16-bit float (`Headroom = 4`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.13 ms (p10), +0.17 ms (median) | 0.034 ms (+0.000 ms) |
-| Rec. 2020 `Pq`, 10-bit (`R10_G10_B10_A2_UNorm`) | 32-bit float + depth, 120.5 MiB (20 bytes/px) | +0.26 ms (p10), +0.34 ms (median) | 0.034 ms (+0.000 ms) |
+| Rec. 2020 `Pq`, 10-bit (`R10_G10_B10_A2_UNorm`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.32 ms (p10) | 0.036 ms (+0.000 ms) |
 
-`Pq` and `Hlg` use a 32-bit float working target so dark Rec. 2020 colors do not pick up quantization noise through 16-bit floats before the steep shadow slope of PQ and HLG. Partial redraws (`Area`) restrict both passes to the dirty rectangle.
+Partial redraws (`Area`) restrict both passes to the dirty rectangle.
 
 ### Where each platform reports display colors
 
 Vulkan does not report the live SDR white level or display headroom, so the application reads them from the windowing system and passes them in `OutputColor`. Changing `WhiteLevel` or `Headroom` updates push constants only and allocates no managed memory.
 
-| Platform | Swapchain `PreferredFormat` | `OutputColor` | Where the application reads `WhiteLevel` and `Headroom` | Verified on a real screen |
-| :--- | :--- | :--- | :--- | :--- |
-| Windows (HDR) | `R16_G16_B16_A16_Float` + `ScRgb` | `Curve = OutputCurve.ScRgb`, `WhiteLevel`, `Headroom` | `AdvancedColorInfo.SdrWhiteLevelInNits` and `MaxLuminanceInNits / SdrWhiteLevelInNits` | Not tried on a real screen |
-| Windows (PQ) | `R10_G10_B10_A2_UNorm` + `Rec2020Pq` | `Primaries = ColorPrimaries.Rec2020`, `Curve = OutputCurve.Pq`, `WhiteLevel`, `Headroom` | Same as above; pass mastering metadata via `Swapchain.TrySetHdrMetadata` | Not tried on a real screen |
-| Windows (SDR) | Default sRGB, or `DisplayP3` if listed | `default`, or `Primaries = ColorPrimaries.DisplayP3` | `WhiteLevel` and `Headroom` not needed (`OutputCurve.Srgb`) | Not tried on a real screen |
-| macOS (EDR) | `R16_G16_B16_A16_Float` + `ScRgb` (without HDR metadata) | `Curve = OutputCurve.Linear`, `Headroom` | `NSScreen.maximumExtendedDynamicRangeColorComponentValue` (`1.0` = normal screen white) | Not tried on a real screen |
-| macOS (P3 SDR) | `B8_G8_R8_A8_UNorm_SRgb` + `DisplayP3` | `Primaries = ColorPrimaries.DisplayP3` | None needed | Not tried on a real screen |
-| Wayland | `color-management-v1` + matching `SwapchainFormat` | Matching `Primaries`, `Curve`, `Headroom` | `wp_image_description_info_v1`: `target_luminance.max_lum / luminances.reference_lum` (estimate) | Not tried on a real screen |
-| X11 | Default sRGB (or `DisplayP3` if listed) | `default` | No standard live HDR headroom API | Not tried on a real screen |
+| Platform | Swapchain `PreferredFormat` | `OutputColor` | Where the application reads `WhiteLevel` and `Headroom` |
+| :--- | :--- | :--- | :--- |
+| Windows (HDR) | `R16_G16_B16_A16_Float` + `ScRgb` | `Curve = OutputCurve.ScRgb`, `WhiteLevel`, `Headroom` | `AdvancedColorInfo.SdrWhiteLevelInNits` and `MaxLuminanceInNits / SdrWhiteLevelInNits` |
+| Windows (PQ) | `R10_G10_B10_A2_UNorm` + `Rec2020Pq` | `Primaries = ColorPrimaries.Rec2020`, `Curve = OutputCurve.Pq`, `WhiteLevel`, `Headroom` | Same as above; pass mastering metadata via `Swapchain.TrySetHdrMetadata` |
+| Windows (SDR) | Default sRGB, or `DisplayP3` if listed | `default`, or `Primaries = ColorPrimaries.DisplayP3` | `WhiteLevel` and `Headroom` not needed (`OutputCurve.Srgb`) |
+| macOS (EDR) | `R16_G16_B16_A16_Float` + `ScRgb` (without HDR metadata) | `Curve = OutputCurve.Linear`, `Headroom` | `NSScreen.maximumExtendedDynamicRangeColorComponentValue` (`1.0` = normal screen white) |
+| macOS (P3 SDR) | `B8_G8_R8_A8_UNorm_SRgb` + `DisplayP3` | `Primaries = ColorPrimaries.DisplayP3` | None needed |
+| Wayland | `color-management-v1` + matching `SwapchainFormat` | Matching `Primaries`, `Curve`, `Headroom` | `wp_image_description_info_v1`: `target_luminance.max_lum / luminances.reference_lum` (estimate) |
+| X11 | Default sRGB (or `DisplayP3` if listed) | `default` | No standard live HDR headroom API |
 
-On macOS with KosmicKrisp, do not call `Swapchain.TrySetHdrMetadata` on an `ScRgb` swapchain unless you want macOS system tone mapping where 1.0 means 1 cd/m²; without metadata, 1.0 is normal screen white (`OutputCurve.Linear`). On KosmicKrisp, `Pq` and `Hlg` swapchains also need `R16_G16_B16_A16_Float` for extended range.
+None of these rows has been tried on a real wide-gamut or HDR screen yet. On macOS with KosmicKrisp, do not call `Swapchain.TrySetHdrMetadata` on an `ScRgb` swapchain unless you want macOS system tone mapping where 1.0 means 1 cd/m²; without metadata, 1.0 is normal screen white (`OutputCurve.Linear`). On KosmicKrisp, `Pq` and `Hlg` swapchains also need `R16_G16_B16_A16_Float` for extended range.
 
 ## Textures of the application
 

@@ -127,6 +127,7 @@ internal sealed class PagePresenter : IDisposable
         var isBestSize = status == SwapchainStatus.Success;
         if (isBestSize || status == SwapchainStatus.Suboptimal)
         {
+            // Acquire can recreate the swapchain with a fallback format, so re-check ActiveFormat before rendering.
             var previousOutput = _output;
             UpdateOutput();
             if (!_output.Equals(previousOutput))
@@ -213,6 +214,7 @@ internal sealed class PagePresenter : IDisposable
     {
         SwapchainColorSpace.DisplayP3 => new OutputColor { Primaries = ColorPrimaries.DisplayP3 },
         SwapchainColorSpace.ScRgb when active.Format is PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R32_G32_B32_A32_Float
+            // Fixed sample headroom; a real application queries the display for its live headroom.
             => new OutputColor { Curve = OperatingSystem.IsWindows() ? OutputCurve.ScRgb : OutputCurve.Linear, Headroom = 4.0 },
         SwapchainColorSpace.Rec2020Pq => new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Pq },
         SwapchainColorSpace.Rec2020Hlg => new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg },

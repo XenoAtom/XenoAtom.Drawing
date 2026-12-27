@@ -121,8 +121,13 @@ internal static class GalleryWindow
             var (size, scale) = (window.ClientSize, window.Dpi.ScaleLogicalToPixel);
             mustDraw = false;
             isDrawing = true;
+            var colorBefore = presenter.ActiveColorDescription;
             var status = presenter.Show(page, clock.Elapsed.TotalSeconds, (uint)Math.Round(size.Width * scale.X), (uint)Math.Round(size.Height * scale.Y));
             isDrawing = false;
+            if (presenter.ActiveColorDescription != colorBefore)
+            {
+                UpdateTitle();
+            }
             mustDraw |= status == PageStatus.Changed;
             isHidden = status == PageStatus.Hidden;
         }

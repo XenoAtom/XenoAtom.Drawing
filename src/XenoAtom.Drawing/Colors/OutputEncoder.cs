@@ -2,7 +2,6 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
@@ -10,21 +9,44 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>The resolved output settings for a target format.</summary>
-internal readonly record struct OutputPlan(ColorPrimaries Primaries, OutputCurve Curve, double WhiteLevel, double? Headroom, bool IsDefault)
+/// <summary>The resolved non-default output settings for a bitmap target. Kept as a reusable object so <see cref="CellTarget"/> carries only a reference.</summary>
+internal sealed class OutputPlan
 {
+    public ColorPrimaries Primaries { get; private set; }
+    public OutputCurve Curve { get; private set; }
+    public double WhiteLevel { get; private set; }
+    public double? Headroom { get; private set; }
+
     /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
     public bool IsClipped => Primaries == ColorPrimaries.Srgb && Curve == OutputCurve.Srgb;
 
     /// <summary>Gets whether the target uses the sRGB curve in 8 or 10 bits and needs dithering against bands.</summary>
     public int GetDitheredBits(BitmapFormat format)
-        => Curve == OutputCurve.Srgb ? format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 } : 0;
+        => Curve == OutputCurve.Srgb ? GetDefaultDitheredBits(format) : 0;
 
-    /// <summary>Resolves and validates <see cref="RenderOptions.Output"/> for a <see cref="BitmapFormat"/>.</summary>
-    public static OutputPlan Create(BitmapFormat format, in RenderOptions options, bool requiresBackground = true)
+    /// <summary>Gets whether colors are clipped to sRGB for the default output of a format.</summary>
+    public static bool IsDefaultClipped(BitmapFormat format)
+        => format is not (BitmapFormat.RgbaF16Linear or BitmapFormat.Rgba8DisplayP3);
+
+    /// <summary>Gets the dithered bit depth for the default output of a format.</summary>
+    public static int GetDefaultDitheredBits(BitmapFormat format) => format switch
+    {
+        BitmapFormat.RgbaF16Linear => 0,
+        BitmapFormat.Rgb10Srgb => 10,
+        _ => 8,
+    };
+
+    /// <summary>
+    /// Resolves and validates <see cref="RenderOptions.Output"/> for a <see cref="BitmapFormat"/>.
+    /// Returns <c>null</c> when the target's default path produces the same pixels.
+    /// </summary>
+    public static OutputPlan? Resolve(BitmapFormat format, in RenderOptions options, ref OutputPlan? cache)
     {
         var output = options.Output;
-        output.Validate("options");
+        if (output.IsDefault)
+        {
+            return null;
+        }
 
         var primaries = output.Primaries == ColorPrimaries.Automatic
             ? (format == BitmapFormat.Rgba8DisplayP3 ? ColorPrimaries.DisplayP3 : ColorPrimaries.Srgb)
@@ -46,10 +68,6 @@ internal readonly record struct OutputPlan(ColorPrimaries Primaries, OutputCurve
         {
             throw new ArgumentException($"The output ({primaries}, {curve}) is not supported for {format}.", "options");
         }
-        if (requiresBackground && curve is OutputCurve.Pq or OutputCurve.Hlg && options.Background is null)
-        {
-            throw new ArgumentException("PQ and HLG output require RenderOptions.Background.", "options");
-        }
 
         var isDefault = format switch
         {
@@ -57,7 +75,17 @@ internal readonly record struct OutputPlan(ColorPrimaries Primaries, OutputCurve
             BitmapFormat.RgbaF16Linear => primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null,
             _ => primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb,
         };
-        return new(primaries, curve, output.WhiteLevel, output.Headroom, isDefault);
+        if (isDefault)
+        {
+            return null;
+        }
+
+        var plan = cache ??= new OutputPlan();
+        plan.Primaries = primaries;
+        plan.Curve = curve;
+        plan.WhiteLevel = output.WhiteLevel;
+        plan.Headroom = output.Headroom;
+        return plan;
     }
 }
 
@@ -71,7 +99,7 @@ internal static class OutputEncoder
     /// <param name="row">The destination bytes.</param>
     /// <param name="plan">The resolved output plan.</param>
     /// <param name="isEncoded">Whether <paramref name="colors"/> are encoded with the mirrored sRGB curve.</param>
-    public static void Write(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, in OutputPlan plan, bool isEncoded)
+    public static void Write(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, OutputPlan plan, bool isEncoded)
     {
         var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         if (isEncoded)
@@ -93,22 +121,17 @@ internal static class OutputEncoder
                 }
             }
             ApplyPrimaries(source, plan.Primaries);
+            CleanAfterMatrix(source);
             ColorKernels.Write(colors, format.WithSrgbPrimaries, alpha == BitmapAlpha.PremultipliedLinear ? BitmapAlpha.Straight : alpha, row);
             return;
         }
 
-        // Clean NaN to 0 in RGB and clamp alpha to [0, 1] before transforms and curves.
-        foreach (ref var color in source)
-        {
-            var a = color[3];
-            a = float.IsNaN(a) ? 0 : Math.Clamp(a, 0, 1);
-            var clean = Vector128.Equals(color, color) & color;
-            color = clean.WithElement(3, a);
-        }
-
+        // Clean NaN before matrices so one bad channel does not poison others, and again after matrices because (+inf, -inf) creates NaN.
+        CleanAll(source);
         if (plan.Primaries != ColorPrimaries.Srgb)
         {
             ApplyPrimaries(source, plan.Primaries);
+            CleanAfterMatrix(source);
         }
 
         switch (plan.Curve)
@@ -133,7 +156,8 @@ internal static class OutputEncoder
                 {
                     BoundInRec2020(source, (float)scrgbHeadroom);
                 }
-                var scale = (float)(plan.WhiteLevel / 80.0);
+                // Cap scale to float.MaxValue so WhiteLevel = double.MaxValue never produces 0 * +Infinity = NaN.
+                var scale = (float)Math.Min(plan.WhiteLevel / 80.0, float.MaxValue);
                 foreach (ref var color in source)
                 {
                     color = (color * scale).WithElement(3, color[3]);
@@ -143,15 +167,13 @@ internal static class OutputEncoder
 
             case OutputCurve.Pq:
             {
-                var max = plan.Headroom ?? double.PositiveInfinity;
-                var pqScale = plan.WhiteLevel / ToneCurve.PqPeakNits;
+                var max = Vector128.Create((float)Math.Min(plan.Headroom ?? float.PositiveInfinity, float.PositiveInfinity));
+                var pqScale = Vector128.Create((float)Math.Min(plan.WhiteLevel / ToneCurve.PqPeakNits, float.MaxValue));
+                ref var lines = ref HdrLines.PqReference;
                 foreach (ref var color in source)
                 {
-                    color = Vector128.Create(
-                        (float)ToneCurve.EncodePq(Math.Clamp(color[0], 0.0, max) * pqScale),
-                        (float)ToneCurve.EncodePq(Math.Clamp(color[1], 0.0, max) * pqScale),
-                        (float)ToneCurve.EncodePq(Math.Clamp(color[2], 0.0, max) * pqScale),
-                        color[3]);
+                    var clamped = Vector128.MinNative(Vector128.MaxNative(color, Vector128<float>.Zero), max);
+                    color = HdrLines.EncodePq(clamped * pqScale, ref lines).WithElement(3, color[3]);
                 }
                 WriteEncodedHdr(colors, format, alpha, row);
                 break;
@@ -159,15 +181,13 @@ internal static class OutputEncoder
 
             case OutputCurve.Hlg:
             {
-                var max = Math.Min(plan.Headroom ?? ToneCurve.HlgPeak, ToneCurve.HlgPeak);
-                const double invPeak = 1.0 / ToneCurve.HlgPeak;
+                var max = Vector128.Create((float)Math.Min(plan.Headroom ?? ToneCurve.HlgPeak, ToneCurve.HlgPeak));
+                var invPeak = Vector128.Create((float)(1.0 / ToneCurve.HlgPeak));
+                ref var lines = ref HdrLines.HlgReference;
                 foreach (ref var color in source)
                 {
-                    color = Vector128.Create(
-                        (float)ToneCurve.EncodeHlg(Math.Clamp(color[0], 0.0, max) * invPeak),
-                        (float)ToneCurve.EncodeHlg(Math.Clamp(color[1], 0.0, max) * invPeak),
-                        (float)ToneCurve.EncodeHlg(Math.Clamp(color[2], 0.0, max) * invPeak),
-                        color[3]);
+                    var clamped = Vector128.MinNative(Vector128.MaxNative(color, Vector128<float>.Zero), max);
+                    color = HdrLines.EncodeHlg(clamped * invPeak, ref lines).WithElement(3, color[3]);
                 }
                 WriteEncodedHdr(colors, format, alpha, row);
                 break;
@@ -176,7 +196,7 @@ internal static class OutputEncoder
     }
 
     /// <summary>Reads pixels of a target with a non-default <see cref="OutputPlan"/> into working colors (not premultiplied).</summary>
-    public static void Read(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, in OutputPlan plan, bool isEncoded)
+    public static void Read(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, OutputPlan plan, bool isEncoded)
     {
         var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         if (plan.Curve == OutputCurve.Srgb && format != BitmapFormat.RgbaF16Linear)
@@ -212,6 +232,27 @@ internal static class OutputEncoder
             {
                 color = ColorKernels.EncodeSrgb(color).WithElement(3, color[3]);
             }
+        }
+    }
+
+    private static void CleanAll(Span<Vector128<float>> colors)
+    {
+        foreach (ref var color in colors)
+        {
+            var a = color[3];
+            a = float.IsNaN(a) ? 0 : Math.Clamp(a, 0, 1);
+            var clean = Vector128.Equals(color, color) & color;
+            color = clean.WithElement(3, a);
+        }
+    }
+
+    // Infinities of opposite signs produce NaN inside a 3x3 matrix; MaxNative(NaN, 0) differs between ARM64 and x64.
+    private static void CleanAfterMatrix(Span<Vector128<float>> colors)
+    {
+        foreach (ref var color in colors)
+        {
+            var clean = Vector128.Equals(color, color) & color;
+            color = clean.WithElement(3, color[3]);
         }
     }
 
@@ -260,12 +301,14 @@ internal static class OutputEncoder
     private static void BoundInRec2020(Span<Vector128<float>> colors, float headroom)
     {
         ColorKernels.ToRec2020(colors);
+        CleanAfterMatrix(colors);
         var limit = Vector128.Create(headroom);
         foreach (ref var color in colors)
         {
             color = Vector128.MinNative(Vector128.MaxNative(color, Vector128<float>.Zero), limit).WithElement(3, color[3]);
         }
         ColorKernels.FromRec2020(colors);
+        CleanAfterMatrix(colors);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

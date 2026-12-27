@@ -311,6 +311,11 @@ public sealed class OutputColorTests
             new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, WhiteLevel = 100, Headroom = 2 }, expectedChanges: false);
         CheckSame(new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 2 },
             new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 3 }, expectedChanges: true);
+        // Above HLG's peak (3.7743), different headroom values produce identical pixels.
+        CheckSame(new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 4 },
+            new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 5 }, expectedChanges: false);
+        CheckSame(new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg, Headroom = 4 },
+            new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Hlg }, expectedChanges: false);
 
         // ScRgb and Pq: both WhiteLevel and Headroom change pixels.
         CheckSame(new OutputColor { Curve = OutputCurve.ScRgb, WhiteLevel = 203, Headroom = 2 },
@@ -402,6 +407,121 @@ public sealed class OutputColorTests
         }
 
         Assert.AreEqual(0, AllocatedBytes.Count(DrawFrame, DrawFrame));
+    }
+
+    [TestMethod]
+    public void MixedInfinitiesAndExtremeWhiteLevel_ProduceNoNaN()
+    {
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var recorder = new PictureRecorder();
+        // Opposite infinities create NaN inside 3x3 primary matrices; CPU must clean NaN after every matrix so ARM64 and x64 agree.
+        recorder.FillRect(new(0, 0, 2, 1), Color.FromLinear(double.PositiveInfinity, double.NegativeInfinity, 0));
+        recorder.FillRect(new(2, 0, 4, 1), Colors.Black);
+
+        (BitmapFormat Format, ColorPrimaries Primaries, OutputCurve Curve, double WhiteLevel, double? Headroom)[] cases =
+        [
+            (BitmapFormat.Rgba8Srgb, ColorPrimaries.DisplayP3, OutputCurve.Srgb, 203, null),
+            (BitmapFormat.Rgba8Srgb, ColorPrimaries.Rec2020, OutputCurve.Srgb, 203, null),
+            (BitmapFormat.RgbaF16Linear, ColorPrimaries.Srgb, OutputCurve.Linear, 203, 4),
+            (BitmapFormat.RgbaF16Linear, ColorPrimaries.DisplayP3, OutputCurve.Linear, 203, 4),
+            (BitmapFormat.RgbaF16Linear, ColorPrimaries.Rec2020, OutputCurve.Linear, 203, null),
+            (BitmapFormat.RgbaF16Linear, ColorPrimaries.Srgb, OutputCurve.ScRgb, double.MaxValue, 4),
+            (BitmapFormat.Rgb10Srgb, ColorPrimaries.Rec2020, OutputCurve.Pq, double.MaxValue, 4),
+            (BitmapFormat.RgbaF16Linear, ColorPrimaries.Rec2020, OutputCurve.Pq, double.MaxValue, null),
+            (BitmapFormat.Rgb10Srgb, ColorPrimaries.Rec2020, OutputCurve.Hlg, 203, 2),
+            (BitmapFormat.RgbaF16Linear, ColorPrimaries.Rec2020, OutputCurve.Hlg, 203, null),
+        ];
+
+        foreach (var (format, primaries, curve, whiteLevel, headroom) in cases)
+        {
+            var target = new WritableBitmap(new(4, 1), format, BitmapAlpha.Opaque);
+            renderer.Render(target, recorder, new RenderOptions
+            {
+                Background = Colors.Black,
+                Output = new OutputColor { Primaries = primaries, Curve = curve, WhiteLevel = whiteLevel, Headroom = headroom },
+            });
+            var bitmap = target.ToBitmap();
+            for (var x = 0; x < 4; x++)
+            {
+                var px = OutputColorReference.ReadRaw(bitmap, x, 0);
+                Assert.IsTrue(double.IsFinite(px.R) && double.IsFinite(px.G) && double.IsFinite(px.B), $"{format} {primaries} {curve} x={x}: {px}");
+            }
+            var black = OutputColorReference.ReadRaw(bitmap, 2, 0);
+            Assert.AreEqual(0.0, black.R, 1e-6, $"{format} {primaries} {curve} black R");
+            Assert.AreEqual(0.0, black.G, 1e-6, $"{format} {primaries} {curve} black G");
+            Assert.AreEqual(0.0, black.B, 1e-6, $"{format} {primaries} {curve} black B");
+        }
+    }
+
+    [TestMethod]
+    public void CpuGlyphCache_DoesNotReuseSrgbPixelsForDisplayP3()
+    {
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var recorder = new PictureRecorder();
+        var font = new InventedFont().Add(1, new PathBuilder().AddRect(new(0, 0, 800, 800)).Build());
+        var glyphs = new GlyphRun(font, 10, [1, 1, 1, 1], [new(2, 12), new(12, 12), new(22, 12), new(32, 12)]);
+        recorder.DrawGlyphs(glyphs, Colors.Red);
+        var picture = recorder.Finish();
+
+        var srgbTarget = new WritableBitmap(new(48, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        // Warm TextColors cache (> UsesWithoutTable) with sRGB output.
+        for (var i = 0; i < 6; i++)
+        {
+            renderer.Render(srgbTarget, picture, new RenderOptions { Background = Colors.Black });
+        }
+
+        // Now render to Rgba8Srgb with Display P3 output on the same renderer.
+        var p3Target = new WritableBitmap(new(48, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        renderer.Render(p3Target, picture, new RenderOptions
+        {
+            Background = Colors.Black,
+            Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb },
+        });
+        var row = p3Target.ToBitmap().GetRow(8);
+        // Inside the fourth glyph (x = 35, y = 8): sRGB red in Display P3 is ~(234, 51, 35), not sRGB (255, 0, 0).
+        var r = row[35 * 4];
+        var g = row[35 * 4 + 1];
+        Assert.IsLessThanOrEqualTo(240, r, $"Glyph reused cached sRGB red: R={r}, G={g}");
+        Assert.IsGreaterThanOrEqualTo(45, g, $"Glyph reused cached sRGB red: R={r}, G={g}");
+    }
+
+    [TestMethod]
+    public void HdrLines_MatchExactCurvesWithinTenthOfTenBitStep()
+    {
+        const double maxError = 0.1 / 1023.0;
+        ref var pq = ref Helpers.HdrLines.PqReference;
+        ref var hlg = ref Helpers.HdrLines.HlgReference;
+
+        // Exact endpoints and edge values.
+        Assert.AreEqual(0f, Helpers.HdrLines.EncodePq(System.Runtime.Intrinsics.Vector128<float>.Zero, ref pq)[0]);
+        Assert.AreEqual(1f, Helpers.HdrLines.EncodePq(System.Runtime.Intrinsics.Vector128<float>.One, ref pq)[0]);
+        Assert.AreEqual(0f, Helpers.HdrLines.EncodeHlg(System.Runtime.Intrinsics.Vector128<float>.Zero, ref hlg)[0]);
+        Assert.AreEqual(1f, Helpers.HdrLines.EncodeHlg(System.Runtime.Intrinsics.Vector128<float>.One, ref hlg)[0]);
+        Assert.AreEqual(0f, Helpers.HdrLines.EncodePq(System.Runtime.Intrinsics.Vector128.Create(float.NaN, -1f, float.NegativeInfinity, 0f), ref pq)[0]);
+        Assert.AreEqual(1f, Helpers.HdrLines.EncodePq(System.Runtime.Intrinsics.Vector128.Create(float.PositiveInfinity, 2f, 1f, 1f), ref pq)[0]);
+
+        // Dense sweep across all decades from 2^-60 to 1.0, plus linear sweep on [0, 1].
+        double worstPq = 0, worstHlg = 0;
+        for (var exp = -60; exp < 0; exp++)
+        {
+            var start = Math.ScaleB(1.0, exp);
+            for (var s = 0; s < 128; s++)
+            {
+                var x = (float)(start * (1.0 + s / 128.0));
+                var v = System.Runtime.Intrinsics.Vector128.Create(x);
+                worstPq = Math.Max(worstPq, Math.Abs(Helpers.HdrLines.EncodePq(v, ref pq)[0] - ToneCurve.EncodePq(x)));
+                worstHlg = Math.Max(worstHlg, Math.Abs(Helpers.HdrLines.EncodeHlg(v, ref hlg)[0] - ToneCurve.EncodeHlg(x)));
+            }
+        }
+        for (var i = 0; i <= 10000; i++)
+        {
+            var x = i / 10000f;
+            var v = System.Runtime.Intrinsics.Vector128.Create(x);
+            worstPq = Math.Max(worstPq, Math.Abs(Helpers.HdrLines.EncodePq(v, ref pq)[0] - ToneCurve.EncodePq(x)));
+            worstHlg = Math.Max(worstHlg, Math.Abs(Helpers.HdrLines.EncodeHlg(v, ref hlg)[0] - ToneCurve.EncodeHlg(x)));
+        }
+        Assert.IsLessThan(maxError, worstPq, $"PQ worst error {worstPq:G5} >= {maxError:G5}");
+        Assert.IsLessThan(maxError, worstHlg, $"HLG worst error {worstHlg:G5} >= {maxError:G5}");
     }
 
     private static double DecodeMirrored(double value)

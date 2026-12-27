@@ -59,6 +59,31 @@ internal static class OutputColorReference
         return e <= 1.0 / 12.0 ? Math.Sqrt(3.0 * e) : HlgA * Math.Log(12.0 * e - HlgB) + HlgC;
     }
 
+    /// <summary>Decodes PQ [0, 1] to normalized display light [0, 1] (where 1 is 10,000 cd/m²).</summary>
+    public static double DecodePq(double code)
+    {
+        const double m1 = 2610.0 / 16384.0;
+        const double m2 = 2523.0 / 4096.0 * 128.0;
+        const double c1 = 3424.0 / 4096.0;
+        const double c2 = 2413.0 / 4096.0 * 32.0;
+        const double c3 = 2392.0 / 4096.0 * 32.0;
+        var v = Math.Clamp(code, 0, 1);
+        if (v <= 0)
+        {
+            return 0;
+        }
+        var p = Math.Pow(v, 1.0 / m2);
+        var num = Math.Max(p - c1, 0);
+        return Math.Pow(num / (c2 - c3 * p), 1.0 / m1);
+    }
+
+    /// <summary>Decodes HLG [0, 1] to normalized signal light [0, 1].</summary>
+    public static double DecodeHlg(double code)
+    {
+        var v = Math.Clamp(code, 0, 1);
+        return v <= 0.5 ? v * v / 3.0 : (Math.Exp((v - HlgC) / HlgA) + HlgB) / 12.0;
+    }
+
     /// <summary>Converts a straight linear sRGB color to the encoded output numbers for a target.</summary>
     public static (double R, double G, double B, double A) Convert(
         double r, double g, double b, double a,
@@ -84,11 +109,11 @@ internal static class OutputColorReference
             case OutputCurve.Srgb:
                 if (isHardwareSrgb)
                 {
-                    (r, g, b) = (Math.Clamp(r, 0, 1), Math.Clamp(g, 0, 1), Math.Clamp(b, 0, 1));
                     if (isPremultiplied)
                     {
                         (r, g, b) = (r * a, g * a, b * a);
                     }
+                    (r, g, b) = (Math.Clamp(r, 0, 1), Math.Clamp(g, 0, 1), Math.Clamp(b, 0, 1));
                     (r, g, b) = (EncodeSrgb(r), EncodeSrgb(g), EncodeSrgb(b));
                     return (r, g, b, a);
                 }

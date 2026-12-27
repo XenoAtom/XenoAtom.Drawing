@@ -142,12 +142,8 @@ public sealed partial class VulkanRenderer
 
     private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
-        options.CheckFrame();
+        options.CheckNewSrgbBitmap();
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
-        if (!options.Output.IsDefault && (options.Output.Primaries is not (ColorPrimaries.Automatic or ColorPrimaries.Srgb) || options.Output.Curve is not (OutputCurve.Automatic or OutputCurve.Srgb)))
-        {
-            throw new ArgumentException("RenderToBitmap creates an Rgba8Srgb bitmap and only accepts sRGB output.", nameof(options));
-        }
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);

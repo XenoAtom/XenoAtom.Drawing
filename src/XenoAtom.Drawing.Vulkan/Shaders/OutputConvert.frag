@@ -92,6 +92,7 @@ void main()
     if ((Flags & FlagHasMatrix) != 0u)
     {
         rgb = mat3(Matrix0.xyz, Matrix1.xyz, Matrix2.xyz) * rgb;
+        rgb = mix(rgb, vec3(0.0), isnan(rgb));
     }
     if ((Flags & FlagClampNonNegative) != 0u)
     {
@@ -105,7 +106,10 @@ void main()
         }
         else
         {
-            rgb = Rec2020ToSrgb * clamp(SrgbToRec2020 * rgb, vec3(0.0), vec3(Matrix1.w));
+            vec3 rec = SrgbToRec2020 * rgb;
+            rec = mix(rec, vec3(0.0), isnan(rec));
+            rgb = Rec2020ToSrgb * clamp(rec, vec3(0.0), vec3(Matrix1.w));
+            rgb = mix(rgb, vec3(0.0), isnan(rgb));
         }
     }
 
@@ -113,27 +117,28 @@ void main()
     {
         if ((Flags & FlagClampOne) != 0u)
         {
-            rgb = clamp(rgb, 0.0, 1.0);
+            // Hardware _SRgb target: clamp after linear premultiplication to match CPU and direct sRGB targets.
+            rgb = clamp(rgb * alpha, 0.0, 1.0);
         }
         else
         {
-            rgb *= Matrix0.w;
+            rgb = rgb * Matrix0.w * alpha;
+            rgb = mix(rgb, vec3(0.0), isnan(rgb));
         }
     }
     else if (Curve == CurveSrgb)
     {
-        rgb = Encode(clamp(rgb, 0.0, 1.0));
+        rgb = Encode(clamp(rgb, 0.0, 1.0)) * alpha;
     }
     else if (Curve == CurvePq)
     {
-        rgb = EncodePq(rgb * Matrix0.w);
+        rgb = EncodePq(rgb * Matrix0.w) * alpha;
     }
     else
     {
-        rgb = EncodeHlg(rgb * Matrix0.w);
+        rgb = EncodeHlg(rgb * Matrix0.w) * alpha;
     }
 
-    rgb *= alpha;
     if ((Flags & FlagHalfFloat) != 0u)
     {
         rgb = clamp(rgb, vec3(-65504.0), vec3(65504.0));
