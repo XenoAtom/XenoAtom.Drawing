@@ -35,7 +35,7 @@ public sealed class PlaneRenderingTests
         AssertNoMissedPlanes(painter);
 
         Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
-        Assert.IsTrue(PlaneMath.TryClipPolygon(rect, m, new RectF64(0, 0, width, height), verts, out var count, out _));
+        Assert.IsTrue(PlaneMath.TryClipPolygon(rect, m, new RectF64(0, 0, width, height), verts, out var count));
         var polyPath = new PathBuilder();
         polyPath.MoveTo(verts[0]);
         for (var i = 1; i < count; i++) polyPath.LineTo(verts[i]);
@@ -1377,7 +1377,7 @@ public sealed class PlaneRenderingTests
 
         Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         Assert.IsTrue(PlaneMath.TryPlanPage(
-            floorBounds, default, floorTransform, new PlaneOptions { Scale = 1.0 },
+            floorBounds, default, floorTransform, 1.0,
             new RectF64(0, 0, width, height), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
             verts, out _, out var plan));
         Assert.IsGreaterThanOrEqualTo(5, plan.MaxLevel, $"Expected receding floor with MaxLevel >= 5, got {plan.MaxLevel}");
@@ -1561,28 +1561,47 @@ public sealed class PlaneRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
-    public void IsBackHidden_HonorsReflectedTransformWithAndWithoutScale(PainterKind kind)
+    public void IsBackHidden_IgnoresReflectedTransformWithAndWithoutScale(PainterKind kind)
     {
         const int width = 64, height = 64;
         using var painter = new TestPainter(kind, width, height);
 
         var reflected = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(width, 0) };
-        var flatHidden = painter.Draw(r =>
+        var flatShown = painter.Draw(r =>
         {
             using (r.Plane(Matrix4x4F64.Identity, new PlaneOptions { IsBackHidden = true }))
             {
                 r.FillRect(new RectF64(10, 10, 50, 50), Colors.Red);
             }
         }, reflected);
-        var scaledHidden = painter.Draw(r =>
+        var scaledShown = painter.Draw(r =>
         {
             using (r.Plane(Matrix4x4F64.Identity, new PlaneOptions { IsBackHidden = true, Scale = 1.0 }))
             {
                 r.FillRect(new RectF64(10, 10, 50, 50), Colors.Red);
             }
         }, reflected);
-        AssertPixelsExact(flatHidden, scaledHidden, $"IsBackHidden under reflected Transform must match for Scale=null vs Scale=1 ({kind})");
-        Assert.IsGreaterThan(0.99f, flatHidden[32 * width + 32].Y, $"Reflected IsBackHidden plane must be hidden ({kind})");
+        AssertPixelsExact(flatShown, scaledShown, $"Front-facing IsBackHidden under reflected Transform must match for Scale=null vs Scale=1 ({kind})");
+        Assert.IsGreaterThan(0.99f, flatShown[32 * width + 32].X, $"Front-facing IsBackHidden plane must stay visible under reflected Transform ({kind})");
+        Assert.IsLessThan(0.01f, flatShown[32 * width + 32].Y, $"Front-facing IsBackHidden plane must stay red under reflected Transform ({kind})");
+
+        var back = Matrix4x4F64.CreateTranslation(-30, -30, 0) * Matrix4x4F64.CreateRotationY(Math.PI) * Matrix4x4F64.CreateTranslation(30, 30, 0);
+        var flatHidden = painter.Draw(r =>
+        {
+            using (r.Plane(back, new PlaneOptions { IsBackHidden = true }))
+            {
+                r.FillRect(new RectF64(10, 10, 50, 50), Colors.Red);
+            }
+        }, reflected);
+        var scaledHidden = painter.Draw(r =>
+        {
+            using (r.Plane(back, new PlaneOptions { IsBackHidden = true, Scale = 1.0 }))
+            {
+                r.FillRect(new RectF64(10, 10, 50, 50), Colors.Red);
+            }
+        }, reflected);
+        AssertPixelsExact(flatHidden, scaledHidden, $"Back-facing IsBackHidden under reflected Transform must match for Scale=null vs Scale=1 ({kind})");
+        Assert.IsGreaterThan(0.99f, flatHidden[32 * width + 32].Y, $"Back-facing IsBackHidden plane must stay hidden under reflected Transform ({kind})");
     }
 
     [TestMethod]

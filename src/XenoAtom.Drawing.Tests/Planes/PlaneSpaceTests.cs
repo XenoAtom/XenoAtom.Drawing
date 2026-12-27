@@ -29,19 +29,18 @@ public sealed class PlaneSpaceTests
         // Completely behind the viewer (z = 200 with perspective 100 -> w = -1).
         var behindViewer = Matrix4x4F64.CreateTranslation(0, 0, 200) * Matrix4x4F64.CreatePerspective(100);
         var space = new PlaneSpace();
-        Assert.IsFalse(space.TryClipSinglePlane(0, new RectF64(0, 0, 50, 50), behindViewer, isBackHidden: false, target, out _));
+        Assert.IsFalse(space.TryClipSinglePlane(0, new RectF64(0, 0, 50, 50), behindViewer, target, out _));
         Assert.IsTrue(space.Pieces.IsEmpty);
 
         // Completely outside target.
-        Assert.IsFalse(space.TryClipSinglePlane(0, new RectF64(100, 100, 200, 200), Matrix4x4F64.Identity, isBackHidden: false, target, out _));
+        Assert.IsFalse(space.TryClipSinglePlane(0, new RectF64(100, 100, 200, 200), Matrix4x4F64.Identity, target, out _));
 
-        // Backface culling vs visible back face.
+        // Backface culling vs visible back face (IsBackFacing decides before adding to PlaneSpace).
         var flipped = Matrix4x4F64.CreateTranslation(-20, -20, 0)
             * Matrix4x4F64.CreateRotationY(Math.PI)
             * Matrix4x4F64.CreateTranslation(32, 32, 0);
-        Assert.IsFalse(space.TryClipSinglePlane(0, new RectF64(0, 0, 40, 40), flipped, isBackHidden: true, target, out _));
-        Assert.IsTrue(space.TryClipSinglePlane(0, new RectF64(0, 0, 40, 40), flipped, isBackHidden: false, target, out var piece));
-        Assert.IsTrue(piece.IsBackFacing);
+        Assert.IsTrue(PlaneMath.IsBackFacing(flipped));
+        Assert.IsTrue(space.TryClipSinglePlane(0, new RectF64(0, 0, 40, 40), flipped, target, out _));
         VerifyAgainstReference([new(new RectF64(0, 0, 40, 40), flipped, IsBackHidden: true)], target);
         VerifyAgainstReference([new(new RectF64(0, 0, 40, 40), flipped, IsBackHidden: false)], target);
     }
@@ -101,7 +100,7 @@ public sealed class PlaneSpaceTests
         var single = new PlaneSpace();
         for (var i = 0; i < 2; i++)
         {
-            Assert.IsTrue(single.TryClipSinglePlane(i, planes[i].Bounds, planes[i].Transform, false, target, out var whole));
+            Assert.IsTrue(single.TryClipSinglePlane(i, planes[i].Bounds, planes[i].Transform, target, out var whole));
             Assert.AreEqual(Math.Abs(ComputeArea(single.GetVertices(whole))), areaByPlane[i], 1e-9);
         }
 
@@ -252,7 +251,7 @@ public sealed class PlaneSpaceTests
                 random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(),
                 random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(),
                 random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny());
-            space.Add(i, bounds, m, isBackHidden: (i & 1) != 0);
+            space.Add(i, bounds, m);
         }
         space.Build(target);
         AssertAllPiecesValid(space, target);
@@ -538,7 +537,7 @@ public sealed class PlaneSpaceTests
         static void RunTurningCard(PlaneSpace s, RectF64 rect, in Matrix4x4F64 p, in Matrix4x4F64 c, RectF64 t, double angle)
         {
             var m = Matrix4x4F64.CreateRotationY(angle) * p * c;
-            s.TryClipSinglePlane(0, rect, m, isBackHidden: false, t, out _);
+            s.TryClipSinglePlane(0, rect, m, t, out _);
         }
 
         static void RunTenCrossingPlanes(PlaneSpace s, RectF64 rect, in Matrix4x4F64 p, in Matrix4x4F64 c, RectF64 t, double phase)
@@ -619,7 +618,11 @@ public sealed class PlaneSpaceTests
         var space = new PlaneSpace();
         for (var i = 0; i < planes.Length; i++)
         {
-            space.Add(i, planes[i].Bounds, planes[i].Transform, planes[i].IsBackHidden);
+            if (planes[i].IsBackHidden && PlaneMath.IsBackFacing(planes[i].Transform))
+            {
+                continue;
+            }
+            space.Add(i, planes[i].Bounds, planes[i].Transform);
         }
         space.Build(target);
         AssertAllPiecesValid(space, target);

@@ -45,6 +45,7 @@ internal static class PageList
         ("effects", static () => new EffectsPage()),
         ("filters", static () => new FiltersPage()),
         ("backdrops", static () => new BackdropsPage()),
+        ("planes", static () => new PlanesPage()),
         ("text", static () => new TextPage()),
         ("text-layout", static () => new TextLayoutPage()),
         ("text-editing", static () => new TextEditingPage()),

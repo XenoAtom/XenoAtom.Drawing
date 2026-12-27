@@ -140,7 +140,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     private void AddPlane(Picture picture, in PictureContent content, in PicturePlane plane, ColorMixing mixing)
     {
         var effects = content.GetPlaneLayer(plane).Style.Effects;
-        if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+        if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _))
         {
             if (mixing.BlendSpace.IsDisplayP3())
             {
@@ -187,7 +187,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
             {
                 ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[child.FirstCommand]);
                 AddPlane(picture, spaceContent, plane, mixing);
-                if (canSplit && plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+                if (canSplit && plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out _))
                 {
                     var effects = spaceContent.GetPlaneLayer(plane).Style.Effects;
                     Pages.Add(mixing);

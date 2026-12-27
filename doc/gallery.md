@@ -204,6 +204,12 @@ Each step reads the picture of another one, as in the filters of CSS and SVG. [S
 
 Panes that change what is behind them. [Source](../samples/Gallery/Pages/BackdropsPage.cs) · [Frosted glass](effects.md#frosted-glass)
 
+### Planes in space
+
+![Two UI cards and a translucent glass ribbon crossing in perspective, a five-card cover carousel sorted by depth, and a double-sided card showing its front and back](img/gallery/planes.png)
+
+Flat pictures turned in perspective, sorted by depth and cut where they cross. [Source](../samples/Gallery/Pages/PlanesPage.cs) · [Planes in space](planes.md)
+
 ### Text
 
 ![An article with many styles in one paragraph, lines and spaces of texts, and greetings in six scripts](img/gallery/text.png)

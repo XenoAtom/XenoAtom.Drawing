@@ -19,9 +19,13 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 - [x] **One rare thing among 10,000 common shapes:** a clip by a path, a tiled image, a cubic filter. The common ones do not get slower. The scenes are `Mixed shapes`, without a rare thing, and three more with some: `Mixed, repeated ground`, `Mixed, clip by a path` and `Mixed, often a rare thing`.
 - [ ] What is slow in them becomes work of the plan that it belongs to. Known today: small text without a GPU is drawn again for each cell of 16 × 16 pixels that it touches, and takes 4.5 ms for a page on one thread, and 2.2 ms with SkiaSharp.
 
-A tool takes the painted boxes, texts and images of a page in a browser and writes them as calls of our API. Compared with a picture of the browser, it finds what we draw differently on pages that nobody chose. It runs only on test pages of our own.
-
-- [ ] This tool, if a trial of a day shows that it works. It is not part of a package.
+- [x] **Browser trial.** A local tool read boxes, text runs, images, computed styles and paint order from headless Edge 159 on macOS. It replayed ten feature pages, an article and a dashboard at 640 × 360 with `BlendSpace.EncodedSrgb`. All pages, images and fonts were local. The tool stays outside the repository. Reconstructing CSS from layout would duplicate part of a web engine.
+  - Nine blends agreed byte for byte. Away from edges the largest differences on the filter and shadow pages were 2 and 4 steps of 8 bits. A pixel counted as away from an edge if neither picture changed by more than 12 in any channel two pixels to either side or above or below it.
+  - At 2.5 pixels along a 168-pixel gradient with a quarter hint, CSS gives 31 and Edge gave 13. A black-to-white repeat every quarter pixel gives 128 and Edge gave black. The Oklch mix of `#1a1` and `#23f` gave `#0097ba` with clipping in both programs. `Gradient.Gamut` fits it to sRGB and gives `#008996`. `GradientRenderingTests` checks the three cases without a browser.
+  - Of 10,000 random pairs of sRGB colors, 179 left sRGB on an Oklab path sampled at 256 points. The bound on the cubic sent 251 to the fitting code, including all 179. In 16,385 samples of the Oklch strip, the largest error against `Color.Lerp` followed by `FitTo` was 0.158 of an 8-bit step with 69 pieces in linear light and 0.157 with 70 pieces in encoded sRGB.
+  - Apple M4 Pro, Release .NET 11, tiered compilation off. Medians for a new two-stop gradient and its pieces in encoded sRGB, before, with the default and with `Gamut` set. A legacy sRGB mix took 132.6, 132.0 and 134.8 ns. Oklab inside sRGB took 2076, 2077 and 2075 ns. The Oklch strip took 37.89, 37.69 and 323.66 µs. A gradient that stays reuses its pieces.
+  - Instructions of `FrameBenchmarks.Build` on the same Mac, `8fa00730` against `68c00505`, two rounds without PGO in opposite orders. Dashboard +0.0427% and +0.0478%, Moving shapes +0.0031% and +0.0058%, Map +0.0073% both times, Board −0.1597% and −0.1393%, Icons +0.0076% and +0.0063%.
+  - With the test font Inter at 24 pixels, a stem covered 2.35 pixels in Edge, 2.11 with `-webkit-font-smoothing: antialiased` and 2.11 here.
 
 ## 2. Pages that want to harm
 
@@ -78,7 +82,9 @@ The package uses only public API, as the sample does. That proves that the reade
 
 ## 4. The guide
 
-- [ ] `doc/web-engine.md`: what an engine does, what the library does, how a page becomes pictures, how to scroll and animate without recording again, threads and processes, limits. Its table names each feature of CSS, SVG and the canvas, and the call for it.
-- [ ] The table of `doc/skia.md` is read again after all plans.
+- [x] [Drawing a web page](../../doc/web-engine.md) covers the division of work, pictures and redraws, threads, untrusted input and the calls for CSS, SVG and HTML canvas. The times for scrolling are preliminary until the measurements of section 1.
+  - One Apple M4 Pro thread at 1600 × 1000 in encoded sRGB, medians of 15 warm draws in ms. A shared table grid 2.61, 10,000 cell borders 7.86 solid and 17.78 dashed. Fifty waves 9.56. Fifty lines of gradient text 4.30 with glyph paint and 15.60 with outline clips. Fifty border strips 3.53 with patterns and 5.71 with separate tiles. Fifty flat or isolated rows 0.30, with a multiply in each 4.13.
+  - In ten rounds of 50 frames with outline clips, only the second allocated, 184 B. The last 400 frames allocated 0 B.
+- [x] [The Skia table](../../doc/skia.md) covers surfaces and snapshots, perspective, the picture reader, shaping and sharp edges.
 
 **Zero allocations:** each scene of step 1 in its still, scrolling and moving frames.

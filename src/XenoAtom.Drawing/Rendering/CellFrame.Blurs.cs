@@ -319,7 +319,6 @@ internal sealed partial class CellFrame
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
-        options.IsMirrored ^= layer.Steps.HasGraph && _plan!.IsMirrored;
         if (layer.IsSeamless)
         {
             options.SeamlessBounds = content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, options.Matrix));
@@ -332,7 +331,6 @@ internal sealed partial class CellFrame
     private CellFrameOptions GetOptionsOfPicture(in FilterStep step, RectF64 planeTarget)
     {
         var options = GetOptions(_plan!.Matrix, step, _plan.ContentView, planeTarget);
-        options.IsMirrored ^= _plan.IsMirrored;
         options.HasSharpEdges = false; // A finished picture keeps its own edges
         return options;
     }

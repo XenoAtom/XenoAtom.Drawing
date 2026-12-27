@@ -28,7 +28,6 @@ internal readonly record struct PlaneLocalVertex(double U, double V, double Edge
 /// <param name="ContentToPage">Affine map from plane local coordinates to page pixels.</param>
 /// <param name="PageToLocal">Affine map from page pixels to plane local coordinates.</param>
 /// <param name="IsScaleReduced">Whether the page scale was reduced to fit the size or pixel cap.</param>
-/// <param name="IsBackFacing">Whether the back face of the plane is shown.</param>
 internal readonly record struct PlanePagePlan(
     RectF64 ContentBounds,
     RectF64 VisibleLocal,
@@ -43,8 +42,7 @@ internal readonly record struct PlanePagePlan(
     int MaxLevel,
     Matrix3x2F64 ContentToPage,
     Matrix3x2F64 PageToLocal,
-    bool IsScaleReduced,
-    bool IsBackFacing);
+    bool IsScaleReduced);
 
 /// <summary>
 /// A 3×3 inverse homography from rebased target pixel coordinates <c>(x - OriginX, y - OriginY, 1)</c>
@@ -77,11 +75,47 @@ internal static class PlaneMath
     private const long MaxGridPixels = 1L << 30;
     private const int MaxMipShift = 14;
 
-    /// <summary>Gets whether <paramref name="transform"/> has no perspective (<c>M14 = M24 = 0</c>, <c>M44 &gt; 0</c>) and returns its 2D affine matrix and facing.</summary>
-    public static bool TryGetFlatMatrix(in Matrix4x4F64 transform, out Matrix3x2F64 matrix2D, out bool isBackFacing)
+    /// <summary>
+    /// Gets whether the back face of a plane at <c>z = 0</c> faces the viewer under <paramref name="transform"/>, matching CSS <c>backface-visibility</c>.
+    /// A mirror in z turns the normal around, so the sign of the 4×4 determinant flips the screen orientation <c>det(H)</c>.
+    /// </summary>
+    public static bool IsBackFacing(in Matrix4x4F64 transform)
+    {
+        if (!transform.IsFinite)
+        {
+            return false;
+        }
+
+        // Each row times a positive power of two: exact, and huge and tiny numbers keep their signs.
+        ScaleRow(transform.M11, transform.M12, transform.M13, transform.M14, out var a1, out var a2, out var a3, out var a4);
+        ScaleRow(transform.M21, transform.M22, transform.M23, transform.M24, out var b1, out var b2, out var b3, out var b4);
+        ScaleRow(transform.M31, transform.M32, transform.M33, transform.M34, out var c1, out var c2, out var c3, out var c4);
+        ScaleRow(transform.M41, transform.M42, transform.M43, transform.M44, out var d1, out var d2, out var d3, out var d4);
+
+        double s12 = a1 * b2 - a2 * b1, s13 = a1 * b3 - a3 * b1, s14 = a1 * b4 - a4 * b1;
+        double s23 = a2 * b3 - a3 * b2, s24 = a2 * b4 - a4 * b2, s34 = a3 * b4 - a4 * b3;
+        var withoutX = d2 * s34 - d3 * s24 + d4 * s23;
+        var withoutY = d1 * s34 - d3 * s14 + d4 * s13;
+        var withoutZ = d1 * s24 - d2 * s14 + d4 * s12; // det(H), minor of rows 1, 2, 4 and columns 1, 2, 4
+        var withoutW = d1 * s23 - d2 * s13 + d3 * s12;
+        var determinant = c1 * withoutX - c2 * withoutY + c3 * withoutZ - c4 * withoutW;
+        return determinant < -SingularTolerance ? withoutZ > 0 : withoutZ < 0;
+
+        static void ScaleRow(double m1, double m2, double m3, double m4, out double r1, out double r2, out double r3, out double r4)
+        {
+            var max = MaxAbs4(m1, m2, m3, m4);
+            var scale = max > 0 ? InvPowerOfTwo(max) : 1.0;
+            r1 = m1 * scale;
+            r2 = m2 * scale;
+            r3 = m3 * scale;
+            r4 = m4 * scale;
+        }
+    }
+
+    /// <summary>Gets whether <paramref name="transform"/> has no perspective (<c>M14 = M24 = 0</c>, <c>M44 &gt; 0</c>) and returns its 2D affine matrix.</summary>
+    public static bool TryGetFlatMatrix(in Matrix4x4F64 transform, out Matrix3x2F64 matrix2D)
     {
         matrix2D = default;
-        isBackFacing = false;
         if (!transform.IsFinite || transform.M14 != 0 || transform.M24 != 0 || !(transform.M44 > 0))
         {
             return false;
@@ -92,14 +126,6 @@ internal static class PlaneMath
             transform.M11 / w, transform.M12 / w,
             transform.M21 / w, transform.M22 / w,
             transform.M41 / w, transform.M42 / w);
-
-        var maxLinear = MaxAbs4(transform.M11, transform.M12, transform.M21, transform.M22);
-        if (maxLinear > 0)
-        {
-            var scale = InvPowerOfTwo(maxLinear);
-            var det = (transform.M11 * scale) * (transform.M22 * scale) - (transform.M12 * scale) * (transform.M21 * scale);
-            isBackFacing = det < 0;
-        }
         return true;
     }
 
@@ -260,7 +286,7 @@ internal static class PlaneMath
         RectF64 contentBounds,
         ClipReach clipReach,
         in Matrix4x4F64 transform,
-        in PlaneOptions options,
+        double? scale,
         RectF64 fullTarget,
         int maxSide,
         long maxPixels,
@@ -279,18 +305,13 @@ internal static class PlaneMath
 
         var m = NormalizeMatrix(transform);
         Span<PointF64> localVertices = stackalloc PointF64[MaxClippedVertices];
-        if (!TryClipNormalized(contentBounds, m, fullTarget, localVertices, targetVertices, out vertexCount, out var isBackFacing))
-        {
-            return false;
-        }
-
-        if (options.IsBackHidden && isBackFacing)
+        if (!TryClipNormalized(contentBounds, m, fullTarget, localVertices, targetVertices, out vertexCount))
         {
             return false;
         }
 
         double sx, sy;
-        if (options.Scale is { } explicitScale)
+        if (scale is { } explicitScale)
         {
             if (!(explicitScale > 0 && double.IsFinite(explicitScale)))
             {
@@ -311,7 +332,7 @@ internal static class PlaneMath
 
         // For an explicit scale, the recorder already applied ClipReach.AddTo into contentBounds.
         // For automatic scale, apply ClipReach.AddTo now using the page's scale matrix.
-        var effectiveBounds = options.Scale is null ? clipReach.AddTo(contentBounds, Matrix3x2F64.CreateScale(sx, sy)) : contentBounds;
+        var effectiveBounds = scale is null ? clipReach.AddTo(contentBounds, Matrix3x2F64.CreateScale(sx, sy)) : contentBounds;
         if (!effectiveBounds.IsFinite || effectiveBounds.IsEmpty)
         {
             return false;
@@ -319,11 +340,7 @@ internal static class PlaneMath
 
         if (effectiveBounds != contentBounds)
         {
-            if (!TryClipNormalized(effectiveBounds, m, fullTarget, localVertices, targetVertices, out vertexCount, out isBackFacing))
-            {
-                return false;
-            }
-            if (options.IsBackHidden && isBackFacing)
+            if (!TryClipNormalized(effectiveBounds, m, fullTarget, localVertices, targetVertices, out vertexCount))
             {
                 return false;
             }
@@ -331,7 +348,7 @@ internal static class PlaneMath
             {
                 return false;
             }
-            if (options.Scale is null)
+            if (scale is null)
             {
                 sx = RoundUpToStep(sx);
                 sy = RoundUpToStep(sy);
@@ -503,8 +520,7 @@ internal static class PlaneMath
             maxLevel,
             contentToPage,
             pageToLocal,
-            isReduced,
-            isBackFacing);
+            isReduced);
         return true;
     }
 
@@ -516,18 +532,16 @@ internal static class PlaneMath
         in Matrix4x4F64 transform,
         RectF64 target,
         Span<PointF64> targetVertices,
-        out int vertexCount,
-        out bool isBackFacing)
+        out int vertexCount)
     {
         vertexCount = 0;
-        isBackFacing = false;
         if (!bounds.IsFinite || bounds.IsEmpty || !transform.IsFinite || !IsValidTarget(target) || targetVertices.Length < MaxClippedVertices)
         {
             return false;
         }
 
         Span<PointF64> localVertices = stackalloc PointF64[MaxClippedVertices];
-        return TryClipNormalized(bounds, NormalizeMatrix(transform), target, localVertices, targetVertices, out vertexCount, out isBackFacing);
+        return TryClipNormalized(bounds, NormalizeMatrix(transform), target, localVertices, targetVertices, out vertexCount);
     }
 
     /// <summary>
@@ -1080,11 +1094,9 @@ internal static class PlaneMath
         RectF64 target,
         Span<PointF64> localOut,
         Span<PointF64> targetOut,
-        out int count,
-        out bool isBackFacing)
+        out int count)
     {
         count = 0;
-        isBackFacing = false;
 
         var w0 = EvalLine(m.M14, m.M24, m.M44, b.Left, b.Top);
         var w1 = EvalLine(m.M14, m.M24, m.M44, b.Right, b.Top);
@@ -1171,7 +1183,6 @@ internal static class PlaneMath
         }
 
         count = write;
-        isBackFacing = twoArea < 0;
         return true;
     }
 
@@ -1253,8 +1264,7 @@ internal static class PlaneMath
                 MaxLevel: 0,
                 ContentToPage: toPage,
                 PageToLocal: Matrix3x2F64.Identity,
-                IsScaleReduced: false,
-                IsBackFacing: false);
+                IsScaleReduced: false);
         }
 
         var factor = Math.Min(1.0, Math.Min((double)maxSideAllowed / pageBox.Width, (double)maxSideAllowed / pageBox.Height));
@@ -1287,8 +1297,7 @@ internal static class PlaneMath
             MaxLevel: 0,
             ContentToPage: scaledToPage,
             PageToLocal: Matrix3x2F64.Identity,
-            IsScaleReduced: true,
-            IsBackFacing: false);
+            IsScaleReduced: true);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
