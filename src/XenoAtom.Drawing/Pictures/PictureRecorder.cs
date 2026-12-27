@@ -107,6 +107,7 @@ public sealed partial class PictureRecorder : ITextTarget
         Objects = _objects.AsSpan(),
         Layers = _layers,
         Effects = _effects,
+        ClipReach = GetClipReach(0),
         HasImages = _hasImages,
         HasLiveImages = _hasLiveImages,
     };
@@ -551,7 +552,7 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         EndLayers(0);
         var isEmpty = IsEmpty;
-        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, GetClipReach(0), isEmpty ? 0 : Math.Max(_depth, 1));
+        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1));
         Clear();
         return picture;
     }
