@@ -25,7 +25,14 @@ public sealed class SlantedShapeTests
         for (var i = 0; i < 900; i++)
         {
             var (kindOfShape, isPicture, slant) = (i % 7, i % 4 == 3, i % 3);
-            var options = (i % 4) switch { 0 => default, 1 => new LayerOptions { Opacity = 0.75f }, _ => new LayerOptions { BlendMode = BlendMode.Multiply } };
+            var options = (i % 8) switch
+            {
+                0 or 4 => default,
+                1 or 5 => new LayerOptions { Opacity = 0.75f },
+                2 => new LayerOptions { Filter = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(2.5, 1)) { Region = new(-9, -6, 12, 5) }) },
+                6 => new LayerOptions { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)) { Input = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.5)) { Space = BlendSpace.EncodedSrgb } } },
+                _ => new LayerOptions { BlendMode = BlendMode.Multiply },
+            };
             var matrix = slant switch { 0 => Matrix3x2F64.Identity, 1 => new(1, 0, Math.Tan(random.Next(0, 1.1)), 1, 0, 0), _ => new(1, 0, random.Next(5, 35), 1, 0, 0) };
             var outer = Matrix3x2F64.CreateRotation(random.Next(0, Math.Tau)) * Matrix3x2F64.CreateTranslation(random.Next(48, 49), random.Next(40, 41));
             var own = random.NextInt(3) switch { 0 => new(1, 0, random.Next(0, 3), 1, 0, 0), 1 => new(1, 0, random.Next(4, 24), 1, 0, 0), _ => Matrix3x2F64.Identity };
@@ -130,6 +137,54 @@ public sealed class SlantedShapeTests
                         break;
                 }
             }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AWiderLayer_DoesNotChangeItsSlantedShadow(PainterKind kind)
+    {
+        // A pixel beside what the shadow and its clip have in common shows a part of both. It is also in the content of a filter.
+        using var painter = new TestPainter(kind, Width, Height);
+        LayerOptions[] layers =
+        [
+            new() { Opacity = 0.75 },
+            new() { BlendMode = BlendMode.DestinationOut },
+            new() { ColorMatrix = ColorMatrix.CreateBrightness(0.7) },
+            new() { Blur = 0.25 },
+            new() { Filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.7)) },
+            new() { Filter = new DropShadowFilter(new(2, 0), 0.25, Colors.Blue) },
+        ];
+        for (var i = 0; i < layers.Length; i++)
+        {
+            Vector4[] narrow = painter.Draw(Record(layers[i], isWider: false)), wide = painter.Draw(Record(layers[i], isWider: true));
+            const int pixel = 30 * Width + 42;
+            Assert.AreNotEqual(layers[i].BlendMode == BlendMode.DestinationOut ? 1 : 0, wide[pixel].W, 0.02f, $"Layer {i}");
+            for (var j = 0; j < wide.Length; j++)
+            {
+                Assert.IsLessThanOrEqualTo(0.004f, Vector4.Distance(narrow[j], wide[j]), $"Layer {i}, pixel {j % Width}, {j / Width}: {narrow[j]} and {wide[j]}");
+            }
+        }
+
+        static PictureRecorder Record(in LayerOptions options, bool isWider)
+        {
+            var recorder = new PictureRecorder();
+            if (options.BlendMode == BlendMode.DestinationOut)
+            {
+                recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+            }
+            using var layer = recorder.Layer(options, new Matrix3x2F64(1, 0, 50, 1, 50, 30.4));
+            using (recorder.Clip(new RectF64(-100, 0, 100, 10)))
+            {
+                recorder.DrawShadow(new RectF64(0, -1, 20, 2), new Shadow { Color = Colors.White, Blur = 0.02 });
+            }
+            recorder.FillRect(new(1, 3, 4, 4), Colors.Teal);
+            if (isWider)
+            {
+                recorder.FillRect(new(-30, 3, -29, 4), Colors.Red); // The matrix moves it to the right of the target
+            }
+            return recorder;
         }
     }
 

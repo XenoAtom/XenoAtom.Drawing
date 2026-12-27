@@ -21,7 +21,7 @@ public sealed class ColorMatrixFilter(in ColorMatrix matrix) : LayerFilter
 
     /// <summary>Gets the picture whose colors change. The default is <see cref="LayerFilter.Source"/>.</summary>
     /// <exception cref="ArgumentNullException">The value is null.</exception>
-    /// <exception cref="ArgumentException">The graph would have more than 256 steps.</exception>
+    /// <exception cref="ArgumentException">The graph would have more than 256 steps, or more than 1,024 inputs.</exception>
     public LayerFilter Input
     {
         get => InputOrSource;

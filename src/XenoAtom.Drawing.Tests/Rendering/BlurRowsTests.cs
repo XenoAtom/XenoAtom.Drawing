@@ -11,9 +11,14 @@ namespace XenoAtom.Drawing.Tests.Rendering;
 [TestClass]
 public sealed class BlurRowsTests
 {
-    /// <summary>What lies below a layer ends at the edge of the target, and its last pixels go on there. So a step can have pixels beside all of its source.</summary>
+    /// <summary>
+    /// What lies below a layer ends at the edge of the target, and its last pixels go on there. A picture that ends at the area of a backdrop has nothing there. In
+    /// both cases, a step can have pixels beside all of its source.
+    /// </summary>
     [TestMethod]
-    public void ATargetBesideItsSource_HasItsLastPixels()
+    [DataRow(true)]
+    [DataRow(false)]
+    public void ATargetBesideItsSource_KnowsWhatIsThere(bool repeatsEdge)
     {
         const int size = 12, pad = 40;
         var random = new RandomNumbers(3);
@@ -31,11 +36,12 @@ public sealed class BlurRowsTests
         {
             for (var x = -pad; x < size + pad; x++)
             {
-                large.GetRow(y)[x + pad] = small.GetRow(Math.Clamp(y, 0, size - 1))[Math.Clamp(x, 0, size - 1)];
+                var isBeside = x is < 0 or >= size || y is < 0 or >= size;
+                large.GetRow(y)[x + pad] = isBeside && !repeatsEdge ? default : small.GetRow(Math.Clamp(y, 0, size - 1))[Math.Clamp(x, 0, size - 1)];
             }
         }
         var kernels = new BlurKernels();
-        var before = new FilterStep { Kind = FilterStepKind.Content, RepeatsEdge = true };
+        var before = new FilterStep { Kind = FilterStepKind.Content, RepeatsEdge = repeatsEdge };
         foreach (var blur in (BlurPass[])[new(3, 0), new(3, 0.4)])
         {
             foreach (var kind in (FilterStepKind[])[FilterStepKind.BlurRows, FilterStepKind.BlurColumns])
@@ -88,7 +94,7 @@ public sealed class BlurRowsTests
 
         static void Build(FilterPlan plan, LayerFilter filter, int height, out LightSurface content)
         {
-            Assert.IsTrue(plan.TryBuild(filter.Graph, filter.Graph.Numbers, new(0, 0, 8, height), hasMargin: false, new(0, 0, 8, height), Matrix3x2F64.Identity,
+            Assert.IsTrue(plan.TryBuild(filter.Graph, filter.Graph.Numbers, new(0, 0, 8, height), default, PictureEffects.None, new(0, 0, 8, height), new(0, 0, 8, height), Matrix3x2F64.Identity, canTurn: true,
                 new(new(8, height), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength), isEncoded: false, isClipped: true));
             content = new(8 * height);
             content.Begin(plan.FirstStep.Pixels, default);

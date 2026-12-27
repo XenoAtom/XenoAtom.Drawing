@@ -6,7 +6,7 @@ using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
 
-/// <summary>Finds what a renderer must draw for a part of a frame, if it has a <see cref="Backdrop"/> with a blur.</summary>
+/// <summary>Finds what a renderer must draw for a part of a frame, if it has a <see cref="Backdrop"/> or a <see cref="LayerOptions.BackdropFilter"/> with a blur.</summary>
 /// <remarks>
 /// Such a backdrop reads the pixels around its own ones. If only a part of them was drawn again, it would mix the colors of two frames. So where the part
 /// touches a backdrop, this one is drawn completely, with all that it reads. This can touch another one.
@@ -88,21 +88,35 @@ internal static class BackdropArea
                 case PictureCommandKind.Layer:
                     ref readonly var layer = ref content.GetLayer(command);
                     SizeF64 blur = content.GetReach(layer, transform);
-                    var pixels = Inflate(RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1)), blur);
-                    if (!TryAdd(content.GetContent(layer), transform, pixels, pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+                    var outer = RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1));
+                    if (content.TryGetBackdropOfLayer(layer, out var backdrop))
+                    {
+                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform),
+                            GetReadable(content, backdrop, transform), ref area, ref hasMore);
+                    }
+                    var pixels = Inflate(outer, blur);
+
+                    // A region cuts the finished layer, but not what a backdrop in it can read.
+                    var filter = layer.Style.Filter;
+                    var readable = filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? Inflate(inner, blur) : pixels;
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, readable, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;
                     }
                     break;
                 default:
-                    AddBackdrop(RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), content.GetBackdrop(command.Shape).GetReach(transform), ref area, ref hasMore);
+                    AddBackdrop(RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), content.GetReachOfBackdrop(command, transform), GetReadable(content, command, transform), ref area, ref hasMore);
                     break;
             }
         }
         return true;
 
-        // What the backdrop reads is in the layer around it. The blur of this layer reads that for the pixels beside it.
-        void AddBackdrop(RectF64 pixels, SizeF64 blur, ref PixelArea area, ref bool hasMore)
+        // The backdrop of a layer never reads what is beside its area.
+        RectF64 GetReadable(in PictureContent content, in PictureCommand backdrop, in Matrix3x2F64 transform)
+            => content.GetBackdrop(backdrop.Shape).HasGraph ? RectF64.Intersect(surface, transform.TransformBounds(content.GetRect(backdrop.Shape)).Inflate(1)) : surface;
+
+        // What the backdrop can read is in the layer around it. The blur of this layer reads that for the pixels beside it.
+        void AddBackdrop(RectF64 pixels, SizeF64 blur, RectF64 readable, ref PixelArea area, ref bool hasMore)
         {
             if (blur == default || pixels.IsEmpty)
             {
@@ -117,7 +131,7 @@ internal static class BackdropArea
             {
                 return;
             }
-            var needed = Rect32.Intersect(Inflate(RectF64.Intersect(Inflate(pixels, blur), surface), reach).RoundOut(), view);
+            var needed = Rect32.Intersect(Inflate(RectF64.Intersect(Inflate(pixels, blur), readable), reach).RoundOut(), view);
             for (var i = 0; i < area.Count; i++)
             {
                 if (area[i].Contains(needed))

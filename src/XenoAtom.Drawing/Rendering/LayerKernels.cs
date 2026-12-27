@@ -97,6 +97,35 @@ internal static class LayerKernels
         return new(result.Red.ToScalar(), result.Green.ToScalar(), result.Blue.ToScalar(), result.Alpha.ToScalar());
     }
 
+    /// <summary>Mixes a row of colors with the ones below it, for a step of a filter. What a mode calculates is cut to what a color can be.</summary>
+    /// <param name="mode">The mode: <see cref="BlendMode.DestinationOver"/> or one after it.</param>
+    /// <param name="below">What is below, and then the result. The number of pixels is a multiple of four.</param>
+    /// <param name="source">What is mixed with it: as many pixels.</param>
+    public static void Blend(BlendMode mode, Span<Vector4> below, ReadOnlySpan<Vector4> source)
+    {
+        var isCut = mode >= BlendMode.Plus;
+        ref var firstBelow = ref MemoryMarshal.GetReference(below);
+        ref var firstSource = ref MemoryMarshal.GetReference(source[..below.Length]);
+        for (nint i = 0; i < below.Length; i += 4)
+        {
+            PixelColors four = Load(ref firstSource, i), fourBelow = Load(ref firstBelow, i);
+            var result = mode == BlendMode.Plus ? fourBelow + four : Blend(mode, four, fourBelow);
+            if (isCut)
+            {
+                var zero = Vector128<float>.Zero;
+                var alpha = Clamp(result.Alpha, zero, Vector128<float>.One);
+                result = new(Clamp(result.Red, zero, alpha), Clamp(result.Green, zero, alpha), Clamp(result.Blue, zero, alpha), alpha);
+            }
+            result.CopyTo(ref Unsafe.Add(ref firstBelow, i));
+        }
+
+        static PixelColors Load(ref Vector4 first, nint index)
+        {
+            ref var pixels = ref Unsafe.Add(ref first, index);
+            return PixelColors.FromPixels(pixels, Unsafe.Add(ref pixels, 1), Unsafe.Add(ref pixels, 2), Unsafe.Add(ref pixels, 3));
+        }
+    }
+
     private static PixelColors Limit(in PixelColors colors, bool isClipped)
     {
         var one = Vector128<float>.One;
@@ -201,7 +230,10 @@ internal static class LayerKernels
             case BlendMode.ColorDodge:
                 return Vector128.Min(below / Vector128.Max(one - source, minDivisor), one); // 0 stays 0
             case BlendMode.ColorBurn:
-                return one - Vector128.Min((one - below) / Vector128.Max(source, minDivisor), one); // 1 stays 1
+                // 1 stays 1. White divided by its alpha can be a little less.
+                var rest = one - below;
+                rest = Vector128.ConditionalSelect(Vector128.GreaterThan(rest, Vector128.Create(1f / 65536)), rest, Vector128<float>.Zero);
+                return one - Vector128.Min(rest / Vector128.Max(source, minDivisor), one);
             default:
                 return source;
         }

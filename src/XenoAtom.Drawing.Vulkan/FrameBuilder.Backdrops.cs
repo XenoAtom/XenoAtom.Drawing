@@ -19,22 +19,42 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        var (filter, firstStep) = (content.GetBackdrop(command.Shape), _steps.Count);
+        var filter = content.GetBackdrop(command.Shape);
+        if (filter.HasGraph)
+        {
+            AddBackdropWithGraph(content, command, GetBelow(transform), bounds.RoundOut(), clip);
+            ContinueSeamless();
+            return;
+        }
+        var firstStep = _steps.Count;
         var back = new Size32(-_way.Width, -_way.Height);
-        // The frame can have a format without linear filtering. Copy its pixels with texelFetch before any blur or halving.
-        var needsCopy = Layers.Level == 0 && Layers.FramePage.Target is { } target && target.Texture.Format != LayerTargets.Format;
-        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps, needsCopy);
+        BlurPlan.AddStepsOfBackdrop(pixels.Offset(back), BlurEllipse.Create(filter.Deviation, transform), _cut.Offset(back), ref _steps, NeedsCopy(Layers.Level));
         AddPlaces();
-        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way)))
+        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels.Offset(_way), Layers.Level, out _))
         {
             AddStepsOfBackdrop(content, filter, pixels, firstStep, clip);
-            if (_isSeamless && !Layers.IsSeamless(Layers.Level))
-            {
-                // There was no room for the steps, so no draw has ended the interruption.
-                Layers.ContinueSeamless(Draws.Count);
-            }
+            ContinueSeamless(); // If there was no room for the steps, no draw has ended the interruption
         }
         RemoveSteps(firstStep);
+    }
+
+    // Not inlined, so that other commands do not need its place on the stack.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddBackdropOfLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), _clips[clip].Rect);
+        if (!bounds.IsEmpty)
+        {
+            AddBackdropWithGraph(content, command, _below, bounds.RoundOut(), clip);
+        }
+    }
+
+    private void ContinueSeamless()
+    {
+        if (_isSeamless && !Layers.IsSeamless(Layers.Level))
+        {
+            Layers.ContinueSeamless(Draws.Count);
+        }
     }
 
     private static bool HasBackdrop(PictureEffects effects) => (effects & PictureEffects.HasBackdrop) != 0;
@@ -52,12 +72,12 @@ internal sealed partial class FrameBuilder
         return HasBackdrop(effects) ? Rect32.Intersect(pixels.Inflate(1), _clips[clip].Pixels) : pixels;
     }
 
-    // Finishes what is below some pixels. Several backdrops beside each other read the same page. Returns false if there is nothing.
-    private bool TryFinishBelow(Rect32 pixels)
+    // Finishes what is below some pixels. Several backdrops beside each other read the same page. Returns false if there is nothing, or no room.
+    private bool TryFinishBelow(Rect32 pixels, int level, out bool isEmpty)
     {
-        var level = Layers.Level;
         var isDrawn = IsDrawn(pixels, level);
-        return (isDrawn || Layers.HasDrawsBefore(level)) && (!(isDrawn || Layers.IsSeamless(level)) || Layers.TryInterrupt(level, Draws.Count));
+        isEmpty = !isDrawn && !Layers.HasDrawsBefore(level);
+        return !isEmpty && (!(isDrawn || Layers.IsSeamless(level)) || Layers.TryInterrupt(level, Draws.Count));
     }
 
     private void AddStepsOfBackdrop(in PictureContent content, in PictureLayerFilter filter, Rect32 pixels, int firstStep, int clip)

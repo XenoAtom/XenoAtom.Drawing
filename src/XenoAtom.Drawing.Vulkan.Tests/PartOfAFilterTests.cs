@@ -149,7 +149,7 @@ public sealed class PartOfAFilterTests
         {
             AddShapes(recorder, random, kind);
             var blur = random.NextInt(5) == 0 ? 0 : Math.Exp(random.Next(0, 4.5));
-            switch (random.NextInt(depth < 2 ? 5 : 1))
+            switch (random.NextInt(depth < 2 ? 6 : 1))
             {
                 case 1:
                     var backdrop = new Backdrop { Blur = Math.Min(blur, 30), ColorMatrix = random.NextInt(2) == 0 ? ColorMatrix.CreateSaturation(1.5f) : random.NextInt(4) == 0 ? s_fill : null };
@@ -163,8 +163,15 @@ public sealed class PartOfAFilterTests
                     }
                     break;
                 case 4:
-                    var graph = RandomFilters.Create(() => random.Next(0, 1), 4, 60, 30);
+                    var graph = RandomFilters.CreateAny(() => random.Next(0, 1), 4, 60, 30, CreateRect(random, kind), new(1, 1));
                     using (recorder.Layer(new LayerOptions { Filter = graph, Opacity = 0.8f }, CreateMatrix(random, kind)))
+                    {
+                        AddObjects(recorder, random, kind, depth + 1);
+                    }
+                    break;
+                case 5:
+                    var below = RandomFilters.CreateAny(() => random.Next(0, 1), 3, 40, 20, CreateRect(random, kind), new(1, 1));
+                    using (recorder.Layer(new LayerOptions { BackdropFilter = below, BackdropArea = new(CreateRect(random, kind), 12), Opacity = random.NextInt(2) == 0 ? 1 : 0.8, Blur = random.NextInt(3) == 0 ? 9 : 0 }, CreateMatrix(random, kind)))
                     {
                         AddObjects(recorder, random, kind, depth + 1);
                     }

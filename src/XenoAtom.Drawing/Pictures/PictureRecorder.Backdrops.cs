@@ -49,4 +49,27 @@ public sealed partial class PictureRecorder
             }
         }
     }
+
+    // The first command of a new layer.
+    private void AddBackdropOfLayer(in RoundedRectF64 area, in PictureLayerFilter filter)
+    {
+        using (Clip(area))
+        {
+            if (TryAddBounds(area.Rect))
+            {
+                var index = AddNumbers(area.Rect);
+                AddNumbers([0, filter.Matrix]);
+                Add(PictureCommandKind.BackdropOfLayer, index, 0, default(Color), Matrix3x2F64.Identity);
+                GetNumbersOfGraph(filter, out var graph);
+                _effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
+            }
+        }
+    }
+
+    // What a layer does with the pixels below it because of its backdrop. If its own filter reads what is beside a pixel, it reads the backdrop there too.
+    private PictureEffects GetEffectsOfBackdrop(in PictureCommand backdrop, in PictureLayerFilter filter)
+    {
+        GetNumbersOfGraph(new(0, (int)_numbers[backdrop.Shape + 5], null), out var graph);
+        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.ReadsNeighbors || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
+    }
 }

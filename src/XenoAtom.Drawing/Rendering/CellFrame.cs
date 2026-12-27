@@ -24,7 +24,10 @@ internal enum CellItemKind : byte
     /// <summary>The image of a small glyph, a <see cref="CellGlyphPlace"/>.</summary>
     Glyph,
 
-    /// <summary>A rectangle of whole pixels that changes what is below it, as a <see cref="XenoAtom.Drawing.Backdrop"/> without a blur.</summary>
+    /// <summary>
+    /// A rectangle of whole pixels that changes what is below it: a <see cref="XenoAtom.Drawing.Backdrop"/>, which replaces it, or a
+    /// <see cref="LayerOptions.BackdropFilter"/>, which is drawn over it.
+    /// </summary>
     Backdrop,
 
     /// <summary>Nothing. The items until the end that belongs to it are drawn into pixels of their own.</summary>
@@ -57,7 +60,7 @@ internal struct CellItem
 
     public CellItemKind Kind;
 
-    /// <summary>For a layer, how it is mixed with what is below it. Everything else has <see cref="BlendMode.SourceOver"/>.</summary>
+    /// <summary>For a layer and a backdrop, how it is mixed with what is below it. Everything else has <see cref="BlendMode.SourceOver"/>.</summary>
     public BlendMode BlendMode;
 
     public FillRule FillRule;
@@ -77,7 +80,7 @@ internal struct CellItem
     /// <summary>Whether it is left out in cells that its clip does not cut. There, another item draws the same.</summary>
     public bool IsOnlyCut;
 
-    /// <summary>For the start of a layer, whether its pixels have samples.</summary>
+    /// <summary>For the start of a layer, whether its pixels have samples. For a backdrop, whether it is the first item of such a layer.</summary>
     public bool IsSeamless;
 
     /// <summary>For the end of a layer, whether a cell that it covers can draw what is in it as if it was not in a layer.</summary>
@@ -85,6 +88,12 @@ internal struct CellItem
 
     /// <summary>For a layer, whether it gets the pattern against bands.</summary>
     public bool HasPattern;
+
+    /// <summary>
+    /// For the end of a layer, or the picture of one with steps, whether the layer has a backdrop. This has read one color for each pixel below it, so the pixels of
+    /// a seamless layer around it have no samples any more.
+    /// </summary>
+    public bool HasBackdrop;
 }
 
 /// <summary>What an item has in a row of cells.</summary>
@@ -289,6 +298,7 @@ internal sealed partial class CellFrame
             _keepsGlyphs = false;
             AddAll(content, pixels, isLeftOut: false);
         }
+        _backdropWalk = BackdropWalk.None; // No later walk needs what this frame has found
         Glyphs.Complete();
         Cells = GetCellIndices(view);
         if (!isDrawn)
@@ -317,7 +327,7 @@ internal sealed partial class CellFrame
     private void AddAll(in PictureContent content, Rect32 view, bool isLeftOut)
     {
         Clear();
-        (_view, _viewRect, _cut, _backdropCount, _isInPainting) = (view, view, _options.Cut, 0, false);
+        (_view, _viewRect, _cut, _below, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
         (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, 0, 0, false);
         _firstRow = view.Top >> TileShift;
@@ -351,7 +361,8 @@ internal sealed partial class CellFrame
         _shared.AddListSize(size + _batch.TakeListSize() + _clipBatch.TakeListSize());
         RowItems.Clear();
         _rows.Clear();
-        _inner?.Frame.Clear(); // Only an exception left something in it
+        ClearWalk();
+        ClearInner(); // Only an exception left something in it
         Bounds = Rect32.Empty;
     }
 
@@ -360,7 +371,9 @@ internal sealed partial class CellFrame
     private long ListSize => (long)Unsafe.SizeOf<CellItem>() * Items.Count + (long)Unsafe.SizeOf<CellShape>() * Shapes.Count + (long)Unsafe.SizeOf<RectF64>() * Rects.Count
         + (long)Unsafe.SizeOf<CellRowItem>() * RowItems.Count + (long)Unsafe.SizeOf<CellGlyphPlace>() * GlyphPlaces.Count + (long)Unsafe.SizeOf<CellClip>() * Clips.Count
         + (long)Unsafe.SizeOf<CellShape>() * ClipShapes.Count + (long)Unsafe.SizeOf<CellTileClip>() * TileClips.Count
-        + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count;
+        + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count
+        + (long)Unsafe.SizeOf<CellBackdrop>() * (Backdrops.Count + _allBackdrops.Count) + (long)Unsafe.SizeOf<WaitingLayer>() * _waitingLayers.Count
+        + (_plan?.ListSize ?? 0);
 
     private void ClearItems()
     {
@@ -489,6 +502,10 @@ internal sealed partial class CellFrame
             else if (command.Kind == PictureCommandKind.Backdrop)
             {
                 AddBackdrop(content, command, transform, clip);
+            }
+            else if (command.Kind == PictureCommandKind.BackdropOfLayer)
+            {
+                AddBackdropOfLayer(content, command, transform, clip);
             }
             else
             {
@@ -718,7 +735,7 @@ internal sealed partial class CellFrame
                 continue;
             }
             if (RowItems.Count > _limits.RowItems - (end - row)
-                || (item.Kind == CellItemKind.Backdrop && Filters[item.Paint - 1].Blur > 0 && !TryAddRowsBelow(ref Backdrops.UnsafeGetRefAt(backdropCount++))))
+                || (backdropCount < Backdrops.Count && Backdrops.UnsafeGetRefAt(backdropCount).Item == i && !TryAddRowsBelow(ref Backdrops.UnsafeGetRefAt(backdropCount++))))
             {
                 if (isLimited)
                 {

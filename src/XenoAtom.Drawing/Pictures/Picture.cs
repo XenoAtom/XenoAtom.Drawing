@@ -144,9 +144,9 @@ public sealed class Picture
     /// <summary>Gets how far outside of <see cref="OuterBounds"/> pixels can change.</summary>
     internal ClipReach ClipReach { get; }
 
-    /// <summary>Gets a rectangle around all pixels that change.</summary>
+    /// <summary>Gets a rectangle around all pixels that change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
     /// <param name="matrix">Moves the picture to pixels.</param>
-    internal RectF64 GetBoundsInPixels(in Matrix3x2F64 matrix) => matrix.TransformBounds(ClipReach.AddTo(OuterBounds, matrix));
+    internal RectF64 GetBoundsInPixels(in Matrix3x2F64 matrix) => Effects.GetPixels(ClipReach.GetPixels(OuterBounds, matrix));
 
     /// <summary>Gets whether nothing is drawn.</summary>
     public bool IsEmpty => _commands.Length == 0;
@@ -206,6 +206,7 @@ public sealed class Picture
 
     internal PictureContent Content => new()
     {
+        Owner = this,
         Commands = _commands,
         Numbers = _numbers,
         Transforms = _transforms,

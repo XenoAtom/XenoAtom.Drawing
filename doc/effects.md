@@ -7,9 +7,10 @@
 | [The shadow of a rectangle](#shadows-of-rectangles), also with round corners | `DrawShadow`. It is fast |
 | [The shadow of any other shape](#shadows-of-any-shape) | A [layer](layers.md) with a `DropShadowFilter` |
 | [A blurred picture](#blur) | A layer with `Blur` |
-| [Frosted glass](#frosted-glass) | `DrawBackdrop` |
+| [Frosted glass](#frosted-glass) | `DrawBackdrop`, or a layer with a `BackdropFilter` if [something changes the glass and what is on it together](#glass-in-a-layer) |
 | [Other colors](#other-colors), such as gray for what is disabled | A layer with a `ColorMatrix` |
 | [Several of them in an order](#several-steps), as `filter` of CSS | A layer with a `Filter` |
+| [Steps that mix pictures](#more-than-one-picture), as the filters of SVG | The same, with steps that read others |
 
 ## Shadows of rectangles
 
@@ -64,6 +65,27 @@ recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
 - **At the edge of the target, or where a clip cuts the layer around it, the last pixels are repeated.** A clip around the backdrop alone is no such edge: the blur sees what is beside it.
 - **Two on top of each other** both work: the second one sees the first one. This costs more than two beside each other.
 
+### Glass in a layer
+
+`DrawBackdrop` changes the picture at once. So a dialog that fades in would have its glass from the first frame on, and only what is on it would fade. With a `BackdropFilter`, the glass is the first thing in a layer, and the opacity of this layer is the one of both. In CSS, this is `backdrop-filter: blur(20px) saturate(180%); opacity: 0.5`:
+
+```csharp
+var blur = new BlurFilter(40) { Space = BlendSpace.EncodedSrgb, Edges = ImageTile.Mirror };
+var glass = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.8)) { Input = blur, Space = BlendSpace.EncodedSrgb };
+using (recorder.Layer(new LayerOptions { BackdropFilter = glass, BackdropArea = card, Opacity = 0.5 }))
+{
+    recorder.FillRoundedRect(card, Colors.White.WithAlpha(0.6));
+    recorder.Draw(picture);
+}
+```
+
+- **Everything that changes the layer changes the glass too**, and only once: the opacity, a [blend mode](layers.md#blend-modes), a [mask](layers.md#masks) in the layer, a clip around it, and its own `Filter` or `Blur`.
+- **Its steps are the ones of a [`Filter`](#several-steps)**, with numbers that can move. Here, `LayerFilter.Source` is what lies below the layer.
+- **The steps only see what is below the `BackdropArea`**, and nothing beside it. `Edges` says what a blur reads there: `ImageTile.Mirror` is what browsers do. Without it, the glass fades at its edge. `DrawBackdrop` does see what is beside its rectangle.
+- **A backdrop in this layer only sees the layer**, as in any other one.
+- **An opaque shape with the border of the glass hides it completely** if the layer [has `IsSeamless`](layers.md#shapes-that-share-an-edge). Otherwise a little of the glass can be seen around the shape, where the border cuts a pixel.
+- **Without another option, there is no layer.** Then it costs as much as a `DrawBackdrop` with the same steps.
+
 ## Shadows of any shape
 
 A `DropShadowFilter` puts the shadow of a layer below its picture, as `drop-shadow` of CSS does: the shadow of a path, of a text, or of a picture with a transparent ground. The layer is drawn only once:
@@ -116,8 +138,36 @@ using (recorder.Layer(new LayerOptions { Filter = filter }))
 - **`Space` says which numbers a step mixes.** CSS needs `BlendSpace.EncodedSrgb`, and SVG `BlendSpace.Linear`, if the file has no `color-interpolation-filters`. By default, they are the ones of the frame. The steps of a filter can differ, and what is drawn below the layer does not matter.
 - **Keep the filter.** It never changes, so many layers, frames and threads can use the same one, and then nothing is allocated for it.
 - **Steps that only change colors cost little.** The ones that follow each other are drawn together. Each blur needs a few passes of its own.
-- **A `ColorMatrixFilter` cuts its result to 0 to 1**, as in CSS and SVG. The other steps keep the colors that they get, so a photo with more colors than sRGB does not become duller below a blur or above a shadow.
-- **A filter has at most 256 steps.** One more throws an exception.
+- **A step that calculates new colors cuts them to 0 to 1**, as in CSS and SVG: a matrix, a curve, an `ArithmeticFilter`, and a `BlendFilter` with `BlendMode.Plus` or one after it. The other steps keep the colors that they get, so a photo with more colors than sRGB does not become duller below a blur or above a shadow.
+- **A filter has at most 256 steps**, which read at most 1,024 others together. One more throws an exception.
+
+### More than one picture
+
+A step can read any other one, and some read two or more. So `in`, `in2` and `result` of a filter in SVG become variables. This draws a golden glow behind all that the layer shows:
+
+```csharp
+var soft = new BlurFilter(6);
+var gold = new BlendFilter(BlendMode.SourceIn, below: soft) { Input = new FloodFilter(Colors.Gold) };
+var glow = new MergeFilter(gold, LayerFilter.Source); // The lowest picture comes first
+```
+
+| In SVG | Step |
+| :--- | :--- |
+| `feGaussianBlur`, `feDropShadow` | `BlurFilter` and `DropShadowFilter`, with twice the `stdDeviation` |
+| `feColorMatrix` | `ColorMatrixFilter` |
+| `feComponentTransfer` | `ColorCurveFilter`, with a `ColorCurve` for each of red, green, blue and alpha |
+| `feOffset` | `OffsetFilter` |
+| `feFlood` | `FloodFilter` |
+| `feMerge` | `MergeFilter` |
+| `feBlend`, and `feComposite` with `over`, `in`, `out`, `atop`, `xor` or `lighter` | `BlendFilter`, where `in2` is `Below` |
+| `feComposite` with `arithmetic` | `ArithmeticFilter` |
+| `x`, `y`, `width` and `height` of a step | Its `Region` |
+| The region of the filter | A `CropFilter`, which the steps read in the place of `LayerFilter.Source`, and the same `Region` for the last one |
+
+- **A `Region` leaves nothing beside a rectangle.** It has whole pixels, all that the rectangle touches. If the layer is turned, its steps are drawn straight, and turned at the end. Only in a `BackdropFilter`, and in the `Filter` of a layer that also has one, a turned region becomes the smallest straight rectangle around it.
+- **A `FloodFilter` without a region fills everything**, up to the clip around the layer. So do a curve and a matrix that give a color to what is empty.
+- **A step that several others read is drawn once.**
+- **The values of a `ColorCurve` cannot move.** For a line that does, use a `ColorMatrixFilter`: its [numbers](#numbers-that-move) can.
 
 ### Numbers that move
 
@@ -136,10 +186,10 @@ void DrawFrame(double time)
 }
 ```
 
-The recorder copies the numbers, so an animation allocates nothing. A change for a step that is not in the filter throws an exception.
+The recorder copies the numbers, so an animation allocates nothing. A `Region` can move in the same way, if the step has one. A change for a step that is not in the filter throws an exception.
 
 ## What draws nothing
 
 - A shadow or a backdrop with a number that is infinite or `NaN`, or of an empty rectangle.
-- A layer whose blur, matrix or `Filter` has such a number, and one whose `TintColor` is transparent. One wrong number in a step is enough, and nothing of the layer is drawn. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
+- A layer whose blur, matrix, `Filter` or `BackdropFilter` has such a number, also in a curve, and one whose `TintColor` is transparent. One wrong number in a step is enough, and nothing of the layer is drawn. A blur of more than about two million pixels is drawn as one of two million, which leaves hardly anything to see.
 - A shadow with a negative `Spread` that leaves nothing of the shape. If a positive one leaves nothing of the hole of an inner shadow, the shadow is everywhere in the shape.

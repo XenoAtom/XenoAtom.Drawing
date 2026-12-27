@@ -27,28 +27,138 @@ public sealed class FilterGraphRecordingTests
         Assert.AreEqual((ColorMatrix.CreateGrayscale(1), BlendSpace.EncodedSrgb, (LayerFilter)blur), (gray.Matrix, gray.Space, gray.Input));
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Teal) { Input = gray };
         Assert.AreEqual((new SizeF64(1, 2), new SizeF64(3, 3), Colors.Teal, (LayerFilter)gray), (shadow.Offset, shadow.Blur, shadow.Color, shadow.Input));
+        var crop = new CropFilter(s_rect) { Input = shadow };
+        Assert.AreEqual((s_rect, (LayerFilter)shadow), (crop.Region, crop.Input));
+        var offset = new OffsetFilter(new(3, 4)) { Input = crop, Region = s_rect };
+        Assert.AreEqual((new SizeF64(3, 4), s_rect, (LayerFilter)crop), (offset.Offset, offset.Region, offset.Input));
+        Assert.AreEqual((Colors.Red, null), (new FloodFilter(Colors.Red).Color, new FloodFilter(Colors.Red).Region));
+        var blend = new BlendFilter(BlendMode.Screen, blur) { Input = offset };
+        Assert.AreEqual((BlendMode.Screen, (LayerFilter)blur, (LayerFilter)offset), (blend.Mode, blend.Below, blend.Input));
+        var mix = new ArithmeticFilter(1, 2, 3, 4, blend) { Input = blur };
+        Assert.AreEqual((1.0, 2.0, 3.0, 4.0, (LayerFilter)blend, (LayerFilter)blur), (mix.K1, mix.K2, mix.K3, mix.K4, mix.Below, mix.Input));
+        var curves = new ColorCurveFilter { Input = mix, Red = ColorCurve.CreateLine(2, 1) };
+        Assert.AreEqual((ColorCurve.CreateLine(2, 1), default, default, default, (LayerFilter)mix), (curves.Red, curves.Green, curves.Blue, curves.Alpha, curves.Input));
+
+        // The inputs are copied.
+        LayerFilter[] inputs = [blur, curves];
+        var merge = new MergeFilter(inputs);
+        inputs[0] = gray;
+        CollectionAssert.AreEqual((LayerFilter[])[blur, curves], merge.Inputs.ToArray());
+
         Assert.ThrowsExactly<ArgumentNullException>(() => new BlurFilter(1) { Input = null! });
+        Assert.AreEqual("inputs", Assert.ThrowsExactly<ArgumentNullException>(() => new MergeFilter(blur, null!)).ParamName);
+        Assert.AreEqual("below", Assert.ThrowsExactly<ArgumentNullException>(() => new BlendFilter(BlendMode.Plus, null!)).ParamName);
+        Assert.AreEqual("below", Assert.ThrowsExactly<ArgumentNullException>(() => new ArithmeticFilter(0, 1, 1, 0, null!)).ParamName);
+    }
+
+    /// <summary>What a step has without a number of its own, as the initial values of the attributes of SVG.</summary>
+    [TestMethod]
+    public void Defaults_AreTheOnesOfTheSpecification()
+    {
+        LayerFilter[] steps =
+        [
+            new BlurFilter(1), new ColorMatrixFilter(ColorMatrix.Identity), new ColorCurveFilter(), new DropShadowFilter(default, 1, Colors.Black), new OffsetFilter(default), new FloodFilter(Colors.Black),
+            new MergeFilter(LayerFilter.Source), new BlendFilter(BlendMode.SourceOver, LayerFilter.Source), new ArithmeticFilter(0, 0, 0, 0, LayerFilter.Source),
+        ];
+        foreach (var step in steps)
+        {
+            Assert.AreEqual((null, null), (step.Region, step.Space), $"{step}");
+            Assert.IsTrue(step.InputCount == 0 || step.GetInput(step.InputCount - 1) == LayerFilter.Source, $"{step}");
+        }
+        Assert.AreEqual(ImageTile.None, new BlurFilter(1).Edges); // edgeMode="none"
+        foreach (var number in (double[])[0, 0.25, 1])
+        {
+            Assert.AreEqual(number, default(ColorCurve).GetValue(number)); // type="identity"
+        }
+    }
+
+    [TestMethod]
+    public void ACurve_HasTheValuesOfTheSpecification()
+    {
+        // Numbers below 0 and above 1 count as these, before the curve and after it.
+        Check(ColorCurve.CreateLine(2, -0.5), 0, 0, 0.5, 1, 1);
+        Check(ColorCurve.CreateLine(-1, 1), 1, 0.75, 0.5, 0.25, 0);
+        Check(ColorCurve.CreatePower(1, 2, 0), 0, 0.0625, 0.25, 0.5625, 1);
+        Check(ColorCurve.CreatePower(0.5, 0.5, 0.25), 0.25, 0.5, 0.25 + 0.5 * Math.Sqrt(0.5), 0.25 + 0.5 * Math.Sqrt(0.75), 0.75);
+        Check(ColorCurve.CreatePower(0.1, -1, 0), 1, 0.4, 0.2, 0.1 / 0.75, 0.1);
+        Check(ColorCurve.CreatePower(0.25, 0, 0.5), 0.75, 0.75, 0.75, 0.75, 0.75);
+        Check(ColorCurve.CreateTable(0, 1, 0), 0, 0.5, 1, 0.5, 0);
+        Check(ColorCurve.CreateTable(0.3), 0.3, 0.3, 0.3, 0.3, 0.3);
+        Check(ColorCurve.CreateSteps(0.1, 0.9), 0.1, 0.1, 0.9, 0.9, 0.9);
+        Check(ColorCurve.CreateSteps(1, 0, 0.5, 0.2), 1, 0, 0.5, 0.2, 0.2);
+        Check(ColorCurve.CreateTable(), 0, 0.25, 0.5, 0.75, 1);
+        Assert.AreEqual((default(ColorCurve), default), (ColorCurve.CreateTable(), ColorCurve.CreateSteps()));
+
+        // A huge number is not all that counts: the power of 0 times a tiny factor, and the value at the other end of a table.
+        Check(ColorCurve.CreatePower(1e-12, -1, 0), 1, 4e-12, 2e-12, 1e-12 / 0.75, 1e-12);
+        Check(ColorCurve.CreateTable(1e10, 0.5), 1, 1, 1, 1, 0.5);
+
+        // The values are copied, and have a limit.
+        double[] values = [0, 1];
+        var curve = ColorCurve.CreateTable(values);
+        values[0] = 1;
+        Assert.AreEqual(0, curve.GetValue(0));
+        Assert.AreEqual(ColorCurve.CreateTable(0, 1), curve);
+        Assert.AreEqual(ColorCurve.CreateTable(0, 1).GetHashCode(), curve.GetHashCode());
+        Assert.AreNotEqual(ColorCurve.CreateSteps(0, 1), curve);
+        Assert.AreEqual(1, ColorCurve.CreateSteps([.. new double[ColorCurve.MaxValueCount - 1], 1]).GetValue(1));
+        Assert.AreEqual("values", Assert.ThrowsExactly<ArgumentException>(() => ColorCurve.CreateTable(new double[ColorCurve.MaxValueCount + 1])).ParamName);
+        Assert.AreEqual("values", Assert.ThrowsExactly<ArgumentException>(() => ColorCurve.CreateSteps(new double[1_000_000])).ParamName);
+
+        static void Check(ColorCurve curve, params ReadOnlySpan<double> expected)
+        {
+            for (var i = 0; i < expected.Length; i++)
+            {
+                Assert.AreEqual(expected[i], curve.GetValue(i * 0.25), 1e-12, $"{i * 0.25}");
+            }
+            Assert.AreEqual((expected[0], expected[^1]), (curve.GetValue(-3), curve.GetValue(7)));
+        }
     }
 
     [TestMethod]
     public void AGraph_HasItsStepsInOrder()
     {
-        var blur = new BlurFilter(new SizeF64(8, 4)) { Space = (BlendSpace)77 };
+        var blur = new BlurFilter(new SizeF64(8, 4)) { Space = (BlendSpace)77, Edges = ImageTile.Mirror };
         var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Input = blur, Space = BlendSpace.EncodedSrgb };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Teal) { Input = gray };
         var graph = shadow.Graph;
         Assert.AreSame(graph, shadow.Graph);
         FilterNode[] expected =
         [
-            new(FilterNodeKind.Source, null, 0, 0), new(FilterNodeKind.Blur, BlendSpace.Linear, 0, 0), new(FilterNodeKind.ColorMatrix, BlendSpace.EncodedSrgb, 1, 2),
-            new(FilterNodeKind.DropShadow, null, 2, 22),
+            new(LayerFilter.Source, FilterNodeKind.Source, null, 0, 0, 0, -1, ImageTile.None, false), new(blur, FilterNodeKind.Blur, BlendSpace.Linear, 0, 1, 0, -1, ImageTile.Mirror, false),
+            new(gray, FilterNodeKind.ColorMatrix, BlendSpace.EncodedSrgb, 1, 1, 2, -1, ImageTile.None, false), new(shadow, FilterNodeKind.DropShadow, null, 2, 1, 22, -1, ImageTile.None, false),
         ];
         CollectionAssert.AreEqual(expected, graph.Nodes.ToArray());
         CollectionAssert.AreEqual((double[])[8, 4], graph.Numbers[..2].ToArray());
         CollectionAssert.AreEqual((double[])[1, 2, 3, 3], graph.Numbers[22..26].ToArray());
         Assert.AreEqual(30, graph.Numbers.Length);
-        Assert.IsTrue(graph.Blurs);
-        Assert.IsFalse(new ColorMatrixFilter(ColorMatrix.Identity).Graph.Blurs);
+        Assert.AreEqual((true, true), (graph.Blurs, graph.ReadsNeighbors));
+        graph = new ColorMatrixFilter(ColorMatrix.Identity).Graph;
+        Assert.AreEqual((false, false), (graph.Blurs, graph.ReadsNeighbors));
+        graph = new OffsetFilter(new(1, 0)).Graph;
+        Assert.AreEqual((false, true), (graph.Blurs, graph.ReadsNeighbors));
+
+        // An edge that does not exist is the default one.
+        Assert.AreEqual(ImageTile.None, new BlurFilter(3) { Edges = (ImageTile)77 }.Graph.Nodes[1].Edges);
+    }
+
+    [TestMethod]
+    public void AGraphWithSeveralInputs_HasEachStepOnce()
+    {
+        var blur = new BlurFilter(4) { Region = s_rect };
+        var flood = new FloodFilter(Color.FromLinear(1, 0.5f, 0.25f, 0.5f));
+        var blend = new BlendFilter(BlendMode.SourceIn, blur) { Input = flood };
+        var merge = new MergeFilter(blur, blend, LayerFilter.Source, blur);
+        var graph = merge.Graph;
+        CollectionAssert.AreEqual((LayerFilter[])[LayerFilter.Source, blur, flood, blend, merge], graph.Nodes.ToArray().Select(static node => node.Step).ToArray());
+        CollectionAssert.AreEqual((int[])[0, 1, 2, 1, 3, 0, 1], graph.Inputs.ToArray());
+        CollectionAssert.AreEqual((bool[])[true, true, false, false, false], graph.Nodes.ToArray().Select(static node => node.IsShared).ToArray());
+        CollectionAssert.AreEqual((double[])[4, 4, s_rect.Left, s_rect.Top, s_rect.Right, s_rect.Bottom, 1, 0.5, 0.25, 0.5], graph.Numbers.ToArray());
+        Assert.AreEqual(s_rect, FilterGraph.GetRegion(graph.Nodes[1], graph.Numbers));
+
+        // The source is there also if nothing reads it, and a merge of nothing is empty.
+        Assert.AreEqual(2, flood.Graph.Nodes.Length);
+        Assert.AreEqual((2, 0), (new MergeFilter().Graph.Nodes.Length, new MergeFilter().Graph.Inputs.Length));
     }
 
     [TestMethod]
@@ -82,6 +192,37 @@ public sealed class FilterGraphRecordingTests
             Assert.AreEqual((numbers, objects), (recorder.Content.Numbers.Length, recorder.Content.Objects.Length));
         }
         Assert.AreEqual("Rect", GetKinds(recorder.Finish()));
+
+        // A region cannot come with a change, or the graph would be another one.
+        Assert.AreEqual("step", Assert.ThrowsExactly<ArgumentException>(() => new FilterChange(blur, s_rect)).ParamName);
+        Assert.AreEqual("step", Assert.ThrowsExactly<ArgumentNullException>(() => new FilterChange((LayerFilter)null!, s_rect)).ParamName);
+        Assert.AreEqual("step", Assert.ThrowsExactly<ArgumentNullException>(() => new FilterChange((OffsetFilter)null!, new SizeF64(1, 2))).ParamName);
+        Assert.AreEqual("step", Assert.ThrowsExactly<ArgumentNullException>(() => new FilterChange((FloodFilter)null!, Colors.Red)).ParamName);
+        Assert.AreEqual("step", Assert.ThrowsExactly<ArgumentNullException>(() => new FilterChange((ArithmeticFilter)null!, 1, 2, 3, 4)).ParamName);
+    }
+
+    [TestMethod]
+    public void EachNumberOfAStep_CanChange()
+    {
+        var offset = new OffsetFilter(new(1, 2)) { Region = new(0, 0, 10, 20) };
+        var flood = new FloodFilter(Colors.Red) { Region = new(1, 1, 2, 2) };
+        var mix = new ArithmeticFilter(1, 2, 3, 4, offset) { Input = flood };
+        FilterChange[] changes =
+        [
+            new(offset, new RectF64(5, 6, 7, 8)), new(offset, new SizeF64(3, 4)), new(mix, 0.5, 0.25, -1, 0.125), new(flood, s_rect), new(flood, Color.FromLinear(0.5f, 0.25f, 1, 0.75f)),
+        ];
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { Filter = mix }, changes))
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+        }
+        var content = recorder.Finish().Content;
+        content.GetFilterGraph(content.GetLayer(content.Commands[0]).Style.Filter, out var numbers);
+        CollectionAssert.AreEqual((double[])[3, 4, 5, 6, 7, 8, 0.5, 0.25, 1, 0.75, s_rect.Left, s_rect.Top, s_rect.Right, s_rect.Bottom, 0.5, 0.25, -1, 0.125], numbers[..18].ToArray());
+
+        // The numbers of a region and the ones of the step are two changes.
+        Assert.AreNotEqual(new FilterChange(offset, new RectF64(1, 2, 3, 4)), new FilterChange(offset, new SizeF64(1, 2)));
+        Assert.AreEqual(new FilterChange(offset, new RectF64(1, 2, 3, 4)), new FilterChange(offset, new RectF64(1, 2, 3, 4)));
     }
 
     [TestMethod]
@@ -130,6 +271,16 @@ public sealed class FilterGraphRecordingTests
                 Assert.AreEqual("Layer", GetKinds(Record(new() { Filter = shadow, BlendMode = BlendMode.SourceIn }, change)));
             }
             Assert.AreEqual("", GetKinds(Record(new() { Filter = new BlurFilter(wrong) })));
+        }
+
+        // Also the ones of a step that can only be made of them, and the ones of a region.
+        foreach (var filter in (LayerFilter[])[
+            new ColorCurveFilter { Blue = ColorCurve.CreateLine(double.NaN, 0) }, new ColorCurveFilter { Alpha = ColorCurve.CreateTable(0, double.PositiveInfinity) },
+            new ColorCurveFilter { Red = ColorCurve.CreatePower(0, double.NaN, 1) }, new ColorCurveFilter { Red = ColorCurve.CreatePower(0, double.PositiveInfinity, 1) }, new CropFilter(new(0, 0, double.NaN, 10)),
+            new CropFilter(new(0, 0, double.PositiveInfinity, 10)), new OffsetFilter(new(double.NaN, 0)), new ArithmeticFilter(0, 0, 0, double.NaN, LayerFilter.Source)])
+        {
+            Assert.AreEqual("", GetKinds(Record(new() { Filter = filter })), $"{filter}");
+            Assert.AreEqual("", GetKinds(Record(new() { Filter = new MergeFilter(filter, LayerFilter.Source) })), $"{filter}"); // Nothing of the layer is drawn, and not only one step
         }
 
         // The numbers of a step that is replaced do not matter.
@@ -183,6 +334,25 @@ public sealed class FilterGraphRecordingTests
             Assert.AreEqual(clip, recorder.Finish().Bounds);
         }
 
+        // Steps with a region, and with several pictures
+        RectF64 region = new(0, 0, 50, 60);
+        Check(RectF64.Intersect(s_rect, region), new CropFilter(region));
+        Check(region, new FloodFilter(Colors.Red) { Region = region });
+        Check(RectF64.Union(s_rect, region), new MergeFilter(new FloodFilter(Colors.Red) { Region = region }, LayerFilter.Source));
+        Check(s_rect.Offset(new(7, -3)), new OffsetFilter(new(7, -3)));
+        Check(RectF64.Intersect(s_rect, region), new BlendFilter(BlendMode.SourceIn, LayerFilter.Source) { Input = new FloodFilter(Colors.Red) { Region = region } });
+        Check(region, new BlendFilter(BlendMode.Source, LayerFilter.Source) { Input = new FloodFilter(Colors.Red) { Region = region } });
+        Check(RectF64.Intersect(s_rect, region), new ArithmeticFilter(1, 0, 0, 0, LayerFilter.Source) { Input = new FloodFilter(Colors.Red) { Region = region } });
+        Check(region, new BlurFilter(4) { Input = new CropFilter(region), Edges = ImageTile.Clamp });
+        Check(new(0, 0, 200, 300), new BlurFilter(4) { Input = new CropFilter(region), Edges = ImageTile.Clamp, Region = new(0, 0, 200, 300) });
+        Check(new(100, 0, 110, 5), new BlurFilter(2) { Input = new MergeFilter(new CropFilter(region)), Edges = ImageTile.Repeat, Region = new(100, 0, 110, 5) });
+        foreach (var empty in (LayerFilter[])[
+            new CropFilter(new(0, 0, 5, 5)), new CropFilter(new(50, 60, 40, 50)), new FloodFilter(Colors.Transparent), new BlendFilter(BlendMode.Clear, LayerFilter.Source), new MergeFilter(),
+            new ArithmeticFilter(0, 0, 0, -1, LayerFilter.Source)])
+        {
+            Assert.IsTrue(Record(new() { Filter = empty }).Bounds.IsEmpty, $"{empty}");
+        }
+
         static void Check(RectF64 expected, LayerFilter filter, double? top = null)
         {
             expected = new(expected.Left, top ?? expected.Top, expected.Right, expected.Bottom);
@@ -197,6 +367,23 @@ public sealed class FilterGraphRecordingTests
         var steps = CreateChain(LayerFilter.MaxSteps);
         Assert.AreEqual("Input", Assert.ThrowsExactly<ArgumentException>(() => new BlurFilter(1) { Input = steps[^1] }).ParamName);
         Assert.AreEqual(LayerFilter.MaxSteps + 1, steps[^1].Graph.Nodes.Length);
+
+        // Each step counts once, however many read it: 2^256 ways lead through this one.
+        LayerFilter last = LayerFilter.Source;
+        for (var i = 0; i < LayerFilter.MaxSteps; i++)
+        {
+            last = new MergeFilter(last, last);
+        }
+        Assert.AreEqual((LayerFilter.MaxSteps + 1, 2 * LayerFilter.MaxSteps), (last.Graph.Nodes.Length, last.Graph.Inputs.Length));
+        Assert.AreEqual("inputs", Assert.ThrowsExactly<ArgumentException>(() => new MergeFilter(last)).ParamName);
+        Assert.AreEqual("below", Assert.ThrowsExactly<ArgumentException>(() => new BlendFilter(BlendMode.Plus, last)).ParamName);
+        Assert.AreEqual("Input", Assert.ThrowsExactly<ArgumentException>(() => new BlendFilter(BlendMode.Plus, LayerFilter.Source) { Input = last }).ParamName);
+
+        // So do the inputs, or a graph with few steps could be slow.
+        var all = new MergeFilter(Enumerable.Repeat(LayerFilter.Source, LayerFilter.MaxInputs).ToArray());
+        Assert.AreEqual(LayerFilter.MaxInputs, all.Graph.Inputs.Length);
+        Assert.AreEqual("inputs", Assert.ThrowsExactly<ArgumentException>(() => new MergeFilter(Enumerable.Repeat(LayerFilter.Source, LayerFilter.MaxInputs + 1).ToArray())).ParamName);
+        Assert.AreEqual("Input", Assert.ThrowsExactly<ArgumentException>(() => new BlurFilter(1) { Input = all }).ParamName);
     }
 
     /// <summary>All steps of the longest graph move in each frame. Each change is found without a walk over the graph.</summary>

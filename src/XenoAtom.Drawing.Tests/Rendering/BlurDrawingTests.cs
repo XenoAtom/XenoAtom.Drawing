@@ -1,7 +1,9 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Drawing.Testing.Filters;
 
 namespace XenoAtom.Drawing.Tests.Rendering;
 
@@ -224,6 +226,74 @@ public sealed class BlurDrawingTests
         }
     }
 
+    /// <summary>There is a limit for how much backdrops over each other read. The ones below an opaque rectangle count for an area as they do for a frame.</summary>
+    [TestMethod]
+    public void BackdropsBelowACover_CountInAnAreaToo()
+    {
+        var (size, area) = (new Size32(512, 512), new Rect32(0, 0, 16, 16));
+        AddBackdrops(28);
+        _recorder.FillRect(new(0, 0, 512, 512), Colors.White);
+        _recorder.FillRect(new(4, 4, 9, 9), Colors.Red);
+        AddBackdrops(29);
+        var options = new RenderOptions { Background = Colors.White };
+        var expected = Render(_renderer, options, size);
+        var result = _result;
+        Assert.IsTrue(HaveSamePixels(expected, Render(_renderer, options with { Area = area }, size), area, size.Width));
+        Assert.AreEqual((RenderLimitKinds.LayerPixels, result), (result.OmittedBy, _result));
+
+        void AddBackdrops(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                using var layer = _recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(2), BackdropArea = new RectF64(0, 0, 512, 512) });
+            }
+        }
+    }
+
+    [TestMethod]
+    public void AnAreaOfAFrame_KeepsNoPicture()
+    {
+        var picture = DrawArea(_renderer);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Assert.IsFalse(picture.TryGetTarget(out _));
+        GC.KeepAlive(_renderer);
+
+        // Code that the JIT has not optimized can keep the objects of its variables until it returns.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        static WeakReference<Picture> DrawArea(BitmapRenderer renderer)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(new(10, 10, 60, 60), Colors.Red);
+            using (recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(8), BackdropArea = new RectF64(0, 0, 100, 100) }))
+            {
+            }
+            var picture = recorder.Finish();
+            var pixels = new byte[s_size.Width * s_size.Height * 4];
+            renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), picture, new RenderOptions { Area = new Rect32(20, 20, 30, 30), Background = Colors.White });
+            return new(picture);
+        }
+    }
+
+    /// <summary>A <see cref="float"/> has no exact number for the last pixels of such a bitmap.</summary>
+    [TestMethod]
+    [DataRow(ImageTile.Clamp)]
+    [DataRow(ImageTile.Repeat)]
+    [DataRow(ImageTile.Mirror)]
+    public void TheLastPixelsOfAWideBitmap_HaveTheirOwnEdges(ImageTile edges)
+    {
+        const int left = 1 << 24;
+        var size = new Size32(left + 4, 1);
+        _recorder.FillRect(new(left, 0, left + 4, 1), Colors.Red);
+        using (_recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(2) { Edges = edges }, BackdropArea = new RectF64(left, 0, left + 1, 1) }))
+        {
+        }
+        var pixels = Render(_renderer, new RenderOptions { Area = new Rect32(left, 0, left + 4, 1), Background = Colors.White }, size);
+        Assert.IsTrue(pixels[^16..^12] is [>= 254, 0, 0, 255], $"{string.Join(' ', pixels[^16..^12])}"); // The pattern of 8 bits can take one step
+        Assert.AreEqual(default, _result);
+    }
+
     [TestMethod]
     [DataRow(BlendSpace.Linear)]
     [DataRow(BlendSpace.EncodedSrgb)]
@@ -382,6 +452,7 @@ public sealed class BlurDrawingTests
         var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
         var blur = new BlurFilter(5) { Input = inversion };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = blur };
+        var all = RandomFilters.CreateAllSteps(out var offset, out var flood, out var mix);
         var target = new WritableBitmap(s_size, Rgba, BitmapAlpha.Straight);
         Assert.AreEqual(0, AllocatedBytes.Count(() => Draw(20), () => Draw(20)));
 
@@ -398,9 +469,18 @@ public sealed class BlurDrawingTests
                         _recorder.FillRect(new(40, 40 + frame, 90, 100), Colors.Gold);
                     }
                 }
+                using (_recorder.Layer(new LayerOptions { BackdropFilter = blur, BackdropArea = new RectF64(30, 30, 200, 120), Opacity = 0.9, Blur = frame % 2 * 3 }, [new(blur, 5 + frame * 0.1)]))
+                {
+                    _recorder.FillRect(new(50, 50 + frame, 80, 80), Colors.Teal);
+                }
                 using (_recorder.Layer(new LayerOptions { Filter = shadow }, [new(inversion, ColorMatrix.CreateInversion(frame * 0.05)), new(shadow, new(frame, 3), frame * 0.5, Colors.Teal)]))
                 {
                     _recorder.FillRect(new(150, 40, 250, 100), Colors.Gold);
+                }
+                var turn = frame % 2 == 0 ? Matrix3x2F64.Identity : Matrix3x2F64.CreateRotation(0.1 + frame * 0.01);
+                using (_recorder.Layer(new LayerOptions { Filter = all }, turn, [new(offset, new(frame, 2.5)), new(flood, new RectF64(10, frame, 90, 80)), new(mix, 0.1, 0.5, frame * 0.02, 0)]))
+                {
+                    _recorder.FillEllipse(new(20 + frame, 20, 120 + frame, 90), Colors.Red);
                 }
                 _renderer.Render(target, _recorder);
             }
@@ -411,7 +491,7 @@ public sealed class BlurDrawingTests
     public void WithoutMemory_ABlurIsLeftOut()
     {
         // The rest is there, and so is the blur in the next frame of a renderer with enough memory.
-        foreach (var (isBackdrop, filter) in ((bool, LayerFilter?)[])[(false, null), (true, null), (false, new DropShadowFilter(new(9, 9), 30, Colors.Black))])
+        foreach (var (isBackdrop, filter) in ((bool, LayerFilter?)[])[(false, null), (true, null), (false, new DropShadowFilter(new(9, 9), 30, Colors.Black)), (true, new BlurFilter(20))])
         {
             _recorder.Clear();
             Draw(hasBlur: false, isBackdrop, filter);
@@ -428,7 +508,11 @@ public sealed class BlurDrawingTests
         {
             _recorder.FillRect(new(10, 10, 200, 150), Colors.White);
             _recorder.FillEllipse(new(30, 30, 90, 90), Colors.Red);
-            if (hasBlur && isBackdrop)
+            if (hasBlur && isBackdrop && filter is not null)
+            {
+                using var layer = _recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new RectF64(60, 20, 120, 100) });
+            }
+            else if (hasBlur && isBackdrop)
             {
                 _recorder.DrawBackdrop(new RectF64(60, 20, 120, 100), new Backdrop { Blur = 20 });
             }

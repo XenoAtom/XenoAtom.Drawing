@@ -104,17 +104,19 @@ public sealed class RenderResultTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
-    public void AnImageLargerThanATexture_IsLessSharp(PainterKind kind)
+    public void AnImageThatIsTooLarge_IsLessSharp(PainterKind kind)
     {
-        // Without a GPU, there is no such limit.
-        var size = new Size32((int)GpuTarget.Device.Adapter.Limits.MaxTextureSize + 2, 4);
+        // With a GPU, DrawImage only needs a texture for the visible part. Patterns and nine parts can read all of the image, so they get a smaller copy if it is
+        // larger than a texture. Without a GPU, the paints have no numbers for more than 65,535 pixels in one direction.
+        var isCpu = kind == PainterKind.Cpu;
+        var size = new Size32((isCpu ? ushort.MaxValue + 1 : (int)GpuTarget.Device.Adapter.Limits.MaxTextureSize) + 2, 4);
         var image = Bitmap.Create(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(byte.MaxValue));
-        var reduced = new RenderResult { ReducedBy = kind == PainterKind.Cpu ? RenderLimitKinds.None : RenderLimitKinds.ImageSize };
+        var reduced = new RenderResult { ReducedBy = RenderLimitKinds.ImageSize };
         using var painter = new TestPainter(kind, Width, Height);
         for (var frame = 0; frame < 2; frame++)
         {
             painter.Draw(recorder => recorder.DrawImage(image, new RectF64(0, 0, size.Width, size.Height)));
-            Assert.AreEqual(reduced, painter.Result);
+            Assert.AreEqual(isCpu ? reduced : default, painter.Result);
 
             // The copy has half of the pixels in each direction, so nobody sees it at half of the size.
             painter.Draw(recorder => recorder.DrawImage(image, new RectF64(0, 0, size.Width / 2, size.Height / 2)));
@@ -123,20 +125,27 @@ public sealed class RenderResultTests
         painter.Draw(static recorder => recorder.FillRect(s_view, Colors.White));
         Assert.AreEqual(default, painter.Result);
 
-        // Only a part of such an image can be valid. Here, each pixel of the copy also shows others, so nothing is drawn.
+        // Only a part of such an image can be valid. Here, each pixel of the copy also shows others, so nothing is drawn without a GPU.
         var slot = new ImageSlot(size);
         slot.SetContent(image, new(0, 0, size.Width, 1));
-        painter.Draw(recorder => recorder.DrawImage(slot, new RectF64(0, 0, size.Width, size.Height)));
-        Assert.AreEqual(reduced, painter.Result);
+        var pixels = painter.Draw(recorder => recorder.DrawImage(slot, new RectF64(0, 0, size.Width, size.Height)));
+        Assert.AreEqual(isCpu ? reduced : default, painter.Result);
+        Assert.AreEqual((isCpu ? 0 : 1, 0), (pixels[0].W, pixels[Width].W));
 
-        // Each side counts for itself, also if the image is turned, or drawn in parts of which some are empty.
+        // Each side counts for itself, also if the image is turned, or drawn in parts of which some are empty. If one of them needs a level that is smaller than
+        // the copy, the other one gets it too, as for each other image.
         var turned = Matrix3x2F64.CreateRotation(Math.PI / 2, new(Height / 2, Height / 2));
-        foreach (var (scaleX, scaleY, isReduced) in new[] { (1, 1, true), (0.5, 0.5, false), (1, 0.25, true), (0.25, 1, true), (0.5, 1, true) })
+        foreach (var (scaleX, scaleY, isReduced) in new[] { (1, 1, true), (0.5, 0.5, false), (1, 0.25, false), (0.25, 1, false), (0.5, 1, true), (1, 0.6, true) })
         {
             foreach (var transform in new[] { Matrix3x2F64.Identity, turned })
             {
-                Check(image, new(0, 0, size.Width * scaleX, size.Height * scaleY), default, transform, isReduced);
-                Check(image, new(0, 0, size.Width * scaleX, size.Height * scaleY), new() { NineSliceCenter = new(2, 0, size.Width, size.Height), NineSlicePixelsPerUnit = 2 }, transform, isReduced);
+                var place = new RectF64(0, 0, size.Width * scaleX, size.Height * scaleY);
+                Check(image, (recorder, source) => recorder.DrawImage(source, place, transform), isReduced && isCpu, $"{place}, {transform}");
+
+                // The left one of the parts always has half of its columns, so only the rows count for it. They need the image if they are not drawn smaller.
+                var parts = new ImageOptions { NineSliceCenter = new(2, 0, size.Width, size.Height), NineSlicePixelsPerUnit = 2 };
+                Check(image, (recorder, source) => recorder.DrawImage(source, place, parts, transform), isReduced || scaleY == 1, $"Parts, {place}, {transform}");
+                Check(image, (recorder, source) => recorder.FillRect(place, new ImagePattern(source) { Transform = Matrix3x2F64.CreateScale(scaleX, scaleY) }, transform), isReduced, $"Pattern, {place}, {transform}");
             }
         }
 
@@ -146,21 +155,27 @@ public sealed class RenderResultTests
             var line = Bitmap.Create(isColumn ? new(1, size.Width) : new(size.Width, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (pixels, _) => pixels.Fill(byte.MaxValue));
             foreach (var (scale, isReduced) in new[] { (1, true), (0.5, false) })
             {
-                Check(line, isColumn ? new(0, 0, 1, size.Width * scale) : new(0, 0, size.Width * scale, 1), default, Matrix3x2F64.Identity, isReduced);
-                Check(line, isColumn ? new(0, 0, 9, size.Width * scale) : new(0, 0, size.Width * scale, 9), default, turned, isReduced);
+                foreach (var width in new[] { 1, 9 })
+                {
+                    var length = size.Width * scale;
+                    var place = isColumn ? new RectF64(0, 0, width, length) : new(0, 0, length, width);
+                    var pattern = new Func<ImageSource, ImagePattern>(source => new(source) { Transform = isColumn ? Matrix3x2F64.CreateScale(width, scale) : Matrix3x2F64.CreateScale(scale, width) });
+                    Check(line, (recorder, source) => recorder.DrawImage(source, place, width == 1 ? Matrix3x2F64.Identity : turned), isReduced && isCpu, $"{line.Size}, {place}");
+                    Check(line, (recorder, source) => recorder.FillRect(place, pattern(source), width == 1 ? Matrix3x2F64.Identity : turned), isReduced, $"Pattern, {line.Size}, {place}");
+                }
             }
         }
 
-        void Check(Bitmap image, RectF64 place, ImageOptions options, Matrix3x2F64 transform, bool isReduced)
+        void Check(Bitmap image, Action<PictureRecorder, ImageSource> draw, bool isReduced, string text)
         {
-            painter.Draw(recorder => recorder.DrawImage(image, place, options, transform));
-            Assert.AreEqual(isReduced ? reduced : default, painter.Result, $"{image.Size} in {place}, {transform}");
+            painter.Draw(recorder => draw(recorder, image));
+            Assert.AreEqual(isReduced ? reduced : default, painter.Result, text);
 
             // A slot reports the same as its content.
             var slot = new ImageSlot(image.Size);
             slot.SetContent(image);
-            painter.Draw(recorder => recorder.DrawImage(slot, place, options, transform));
-            Assert.AreEqual(isReduced ? reduced : default, painter.Result, $"Slot, {image.Size} in {place}, {transform}");
+            painter.Draw(recorder => draw(recorder, slot));
+            Assert.AreEqual(isReduced ? reduced : default, painter.Result, $"Slot, {text}");
         }
     }
 

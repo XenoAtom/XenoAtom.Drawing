@@ -97,9 +97,9 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
 
     /// <summary>Draws the passes of a filter.</summary>
     /// <param name="plan">The passes.</param>
-    /// <param name="content">The content, which goes back to <see cref="Surfaces"/>.</param>
+    /// <param name="content">The content, which goes back to <see cref="Surfaces"/>, or null if the passes read none.</param>
     /// <returns>The result, or null if there was no place for one of the pictures.</returns>
-    public LightSurface? TryDraw(FilterPlan plan, LightSurface content)
+    public LightSurface? TryDraw(FilterPlan plan, LightSurface? content)
     {
         var passes = plan.Passes;
         _pictures.Clear();
@@ -119,7 +119,7 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
                 ReturnPictures();
                 return null;
             }
-            var (first, second) = (_pictures[pass.First.Pass], pass.Second.Pass < 0 ? null : _pictures[pass.Second.Pass]);
+            var (first, second) = (GetPicture(pass.First), GetPicture(pass.Second)); // None if its steps make all colors
             if (pass.Step.Kind == FilterStepKind.Points)
             {
                 _blurRows.Draw(plan, i, first, second, target);
@@ -128,22 +128,21 @@ internal sealed class CellShared(CellLimits limits, int costPerHelper = SharedWo
             {
                 _blurRows.Draw(pass.Step, passes[pass.First.Pass].Step, first!, target);
             }
-            ReturnIfDone(pass.First.Pass, i);
-            if (pass.Second.Pass >= 0 && pass.Second.Pass != pass.First.Pass)
-            {
-                ReturnIfDone(pass.Second.Pass, i);
-            }
+            ReturnIfDone(pass.First, i);
+            ReturnIfDone(pass.Second, i);
         }
         var result = _pictures[plan.Result];
         _pictures[plan.Result] = null;
         ReturnPictures();
         return result;
 
-        void ReturnIfDone(int pass, int reader)
+        LightSurface? GetPicture(FilterRead read) => read.Pass < 0 ? null : _pictures[read.Pass];
+
+        void ReturnIfDone(FilterRead read, int reader)
         {
-            if (_pictures[pass] is { } picture && plan.Passes[pass].LastReader == reader)
+            if (GetPicture(read) is { } picture && plan.Passes[read.Pass].LastReader == reader)
             {
-                _pictures[pass] = null;
+                _pictures[read.Pass] = null;
                 Surfaces.Return(picture);
             }
         }

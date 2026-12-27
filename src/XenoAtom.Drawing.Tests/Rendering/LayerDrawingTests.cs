@@ -478,7 +478,11 @@ public sealed class LayerDrawingTests
                         };
                         if (hasGraphs && maxBlur > 0 && random.NextInt(4) == 0)
                         {
-                            options = options with { Blur = 0, ColorMatrix = null, TintColor = null, Filter = RandomFilters.Create(() => random.Next(0, 1), 4, maxBlur, 20) };
+                            options = options with { Blur = 0, ColorMatrix = null, TintColor = null, Filter = RandomFilters.CreateAny(() => random.Next(0, 1), 4, maxBlur, 20, rect, new(1, 1)) };
+                        }
+                        if (hasGraphs && maxBlur > 0 && random.NextInt(4) == 0)
+                        {
+                            options = options with { BackdropFilter = RandomFilters.CreateAny(() => random.Next(0, 1), 3, maxBlur, 20, rect, new(1, 1)), BackdropArea = new(rect, 12) };
                         }
                         using (recorder.Layer(options))
                         {

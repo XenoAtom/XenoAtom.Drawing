@@ -20,6 +20,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 | `BlendMode` | Mixes it with what is below it | [Blend modes](#blend-modes) |
 | `Blur`, `ColorMatrix`, `IsLuminanceMask`, `TintColor` | Change its pixels, in this order | [Effects](effects.md), [Masks](#masks) |
 | `Filter` | Changes its pixels with steps in any order, instead of `Blur`, `ColorMatrix` and `TintColor` | [Several steps](effects.md#several-steps) |
+| `BackdropFilter`, `BackdropArea` | Put a changed copy of what is below the layer into it, as its first thing | [Glass in a layer](effects.md#glass-in-a-layer) |
 | `IsCutOnce` | Lets a clip around the layer cut it as one | [below](#one-cut-for-a-group) |
 | `IsSeamless` | Leaves no seams between its shapes | [Shapes that share an edge](#shapes-that-share-an-edge) |
 
@@ -28,7 +29,7 @@ What is recorded until the end of the scope is in the layer. `LayerOptions` say 
 - **A layer has no size.** It is as large as what is in it.
 - **To fade a picture, put a layer around it.** `recorder.Draw(picture)` is no layer: it gives the same pixels as the commands of the picture at this place.
 - **A layer has no [LCD text](rendering.md#text-for-lcd-screens)**, also if the rest of the picture has it. The edges of its text are smooth in the usual way.
-- **With an opacity of 1 and no other option, there is no layer,** also if it has [a matrix](#a-layer-with-a-matrix). Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
+- **With an opacity of 1 and no other option, there is no layer,** also if it has [a matrix](#a-layer-with-a-matrix) or a `BackdropFilter`. Text then keeps its colors for LCDs, and a clip around it cuts each shape for itself. Only if something in it has a blend mode or is a [backdrop](effects.md#frosted-glass), such a layer is their group.
 
 ## One cut for a group
 
@@ -156,7 +157,7 @@ using (recorder.Layer(new LayerOptions { IsSeamless = true }))
 
 A renderer needs memory for the pixels of a layer, and draws them twice. So use a layer where shapes overlap, and give the opacity to the paints where they do not. These cost nothing:
 
-- one with an opacity of 1 and no other option except a matrix, but not with `IsCutOnce`,
+- one with an opacity of 1 and no other option except a matrix, but not with `IsCutOnce`. With a `BackdropFilter`, only the steps of this one cost something,
 - one with a single shape or image, also with clips around it in the layer: the shape gets the opacity itself. So a photo with round corners can fade in without a layer. With a blend mode, a blur or other colors it can need the layer.
 
 **Put a clip around a large layer of which only a part can be seen**, such as a page that scrolls. Pixels outside of the clip are not drawn. [Fast frames](performance.md#what-layers-cost) says more about the costs with the GPU.

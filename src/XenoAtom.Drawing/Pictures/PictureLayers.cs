@@ -28,7 +28,7 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
 
     /// <summary>Gets a rectangle around all pixels that show something of its content, before its filter.</summary>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public RectF64 GetContentInPixels(in Matrix3x2F64 matrix) => matrix.TransformBounds(ClipReach.AddTo(Bounds, matrix));
+    public RectF64 GetContentInPixels(in Matrix3x2F64 matrix) => Style.Effects.GetPixels(ClipReach.GetPixels(Bounds, matrix));
 }
 
 /// <summary>How a layer is drawn, besides its opacity, which is in its command.</summary>

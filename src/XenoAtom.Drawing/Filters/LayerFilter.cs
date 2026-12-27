@@ -38,11 +38,15 @@ public abstract class LayerFilter
     /// <summary>The most steps of a graph, without <see cref="Source"/>.</summary>
     internal const int MaxSteps = 256;
 
+    /// <summary>The most inputs of all steps of a graph.</summary>
+    internal const int MaxInputs = 1024;
+
     private readonly LayerFilter? _input;
     private FilterGraph? _graph;
 
-    // How many steps the graph has that ends here.
-    private readonly int _stepCount = 1;
+    // How many steps the graph has that ends here, and how many inputs all of them.
+    private int _stepCount = 1;
+    private int _inputCount = 1;
 
     private protected LayerFilter()
     {
@@ -52,46 +56,135 @@ public abstract class LayerFilter
     public static LayerFilter Source { get; } = new SourceFilter();
 
     /// <summary>
+    /// Gets where the step has a result, in the space of the layer: beside this rectangle, nothing is left. The default is <see langword="null"/>: everywhere.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// These are whole pixels: all that the rectangle touches. An empty one leaves nothing. A step whose neighbors matter also sees this edge of its input, as
+    /// <see cref="BlurFilter.Edges"/>. A <see cref="FilterChange"/> can move a region, but not add one.
+    /// </para>
+    /// <para>
+    /// If the layer is turned, all steps are drawn straight, and turned at the end. What lies below a layer is not straight in it. So in a
+    /// <see cref="LayerOptions.BackdropFilter"/>, and in the filter of a layer that also has one, a turned region is the smallest straight rectangle around it.
+    /// </para>
+    /// </remarks>
+    public RectF64? Region { get; init; }
+
+    /// <summary>
     /// Gets the numbers that the step mixes and calculates with. The default is <see langword="null"/>: the ones that the frame mixes. A value that does not
     /// exist counts as <see cref="BlendSpace.Linear"/>.
     /// </summary>
     /// <remarks>
     /// The functions of CSS need <see cref="BlendSpace.EncodedSrgb"/>, and the filters of SVG <see cref="BlendSpace.Linear"/>, if
     /// <c>color-interpolation-filters</c> says nothing else. A graph can have both. The colors are only converted between two steps with different numbers.
-    /// Colors outside of sRGB keep their numbers below 0 and above 1 then.
+    /// Colors outside of sRGB keep their numbers below 0 and above 1 then. A <see cref="CropFilter"/>, an <see cref="OffsetFilter"/> and a
+    /// <see cref="FloodFilter"/> give the same colors with both.
     /// </remarks>
     public BlendSpace? Space { get; init; }
 
     /// <summary>What it does.</summary>
     internal abstract FilterNodeKind Kind { get; }
 
-    /// <summary>How many numbers it has that can change.</summary>
+    /// <summary>What it reads beside the area of its input.</summary>
+    internal virtual ImageTile EdgesOfInput => ImageTile.None;
+
+    /// <summary>How many pictures it reads.</summary>
+    internal virtual int InputCount => 1;
+
+    /// <summary>How many numbers it has that can change, without the ones of its <see cref="Region"/>.</summary>
     internal abstract int NumberCount { get; }
 
-    /// <summary>What it reads.</summary>
+    /// <summary>Whether all numbers that cannot change are finite.</summary>
+    internal virtual bool IsFinite => true;
+
+    /// <summary>What it reads, or the upper one of two pictures.</summary>
     internal LayerFilter InputOrSource
     {
         get => _input ?? Source;
         init
         {
             ArgumentNullException.ThrowIfNull(value, "Input");
-            _stepCount = value.StepCount + 1;
-            if (_stepCount > MaxSteps)
-            {
-                throw new ArgumentException($"A graph can have at most {MaxSteps} steps.", "Input");
-            }
             _input = value;
+            CountSteps("Input");
         }
     }
 
     /// <summary>What the renderers need of the graph that ends here. It is made once.</summary>
     internal FilterGraph Graph => _graph ?? CreateGraph();
 
-    private int StepCount => Kind == FilterNodeKind.Source ? 0 : _stepCount;
+    /// <summary>Gets a picture that it reads: the lowest one first.</summary>
+    /// <param name="index">The index, below <see cref="InputCount"/>.</param>
+    internal virtual LayerFilter GetInput(int index) => InputOrSource;
 
     /// <summary>Gives the numbers that can change, for a layer without a <see cref="FilterChange"/>.</summary>
     /// <param name="numbers">Gets them. It has <see cref="NumberCount"/> items.</param>
     internal abstract void CopyNumbers(Span<double> numbers);
+
+    /// <summary>Finds the steps of the graph that ends here, each one after what it reads.</summary>
+    /// <param name="steps">Gets them. The first one is always <see cref="Source"/>.</param>
+    /// <param name="inputCount">Gets how many inputs all of them have.</param>
+    /// <returns>Whether the graph is inside of the limits. If not, some are missing.</returns>
+    internal bool TryGetSteps(List<LayerFilter> steps, out int inputCount)
+    {
+        steps.Add(Source);
+        var count = 0;
+        var isInLimits = TryAdd(this, new(ReferenceEqualityComparer.Instance) { Source });
+        inputCount = count;
+        return isInLimits;
+
+        // Each input is inside of the limits already, so this is never deeper than they are
+        bool TryAdd(LayerFilter step, HashSet<LayerFilter> known)
+        {
+            if (!known.Add(step))
+            {
+                return true;
+            }
+            count += step.InputCount;
+            if (known.Count - 1 > MaxSteps || count > MaxInputs)
+            {
+                return false;
+            }
+            for (var i = 0; i < step.InputCount; i++)
+            {
+                if (!TryAdd(step.GetInput(i), known))
+                {
+                    return false;
+                }
+            }
+            steps.Add(step);
+            return true;
+        }
+    }
+
+    /// <summary>Counts the steps up to this one, once all of its inputs are known.</summary>
+    /// <param name="parameter">The name of the input that is new, for an exception.</param>
+    private protected void CountSteps(string parameter)
+    {
+        if (InputCount == 1)
+        {
+            var input = GetInput(0);
+            (_stepCount, _inputCount) = input.Kind == FilterNodeKind.Source ? (1, 1) : (input._stepCount + 1, input._inputCount + 1);
+        }
+        else
+        {
+            // Two inputs can have the same steps before them
+            var steps = new List<LayerFilter>();
+            _stepCount = TryGetSteps(steps, out _inputCount) ? steps.Count - 1 : int.MaxValue;
+        }
+        if (_stepCount > MaxSteps || _inputCount > MaxInputs)
+        {
+            throw new ArgumentException($"A graph can have at most {MaxSteps} steps, and these at most {MaxInputs} inputs.", parameter);
+        }
+    }
+
+    /// <summary>Checks a number of inputs, before they are copied.</summary>
+    private protected static void CheckInputCount(int count, string parameter)
+    {
+        if (count > MaxInputs)
+        {
+            throw new ArgumentException($"The steps of a graph can have at most {MaxInputs} inputs.", parameter);
+        }
+    }
 
     // Two threads can do so at once. Then all layers get the same one.
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -100,6 +193,8 @@ public abstract class LayerFilter
     private sealed class SourceFilter : LayerFilter
     {
         internal override FilterNodeKind Kind => FilterNodeKind.Source;
+
+        internal override int InputCount => 0;
 
         internal override int NumberCount => 0;
 

@@ -69,19 +69,19 @@ internal static class BlurPlan
     public const int Border = 1;
 
     /// <summary>Adds the steps of a blur, from the last one to the content.</summary>
-    /// <param name="content">What the content can cover, in pixels of the target.</param>
-    /// <param name="hasMargin">Whether one more pixel on each side of the content is needed, for a backdrop that has to see that nothing is there.</param>
+    /// <param name="content">What the content can cover, in pixels of the target, with the room for its clips.</param>
+    /// <param name="effects">What is in the content. A backdrop needs one more pixel on each side of it, to see that nothing is there.</param>
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="limits">How large the pictures can be.</param>
     /// <param name="steps">The steps are added here.</param>
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
-    public static bool TryAddSteps(RectF64 content, bool hasMargin, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
+    public static bool TryAddSteps(RectF64 content, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
     {
         var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
         AddSteps(visible, ellipse, halvingsX, halvingsY, GetFirst(content.Size, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits), Math.Max(halvingsX, halvingsY), ref steps);
         var added = steps.AsSpan()[count..];
-        if (!TryLimit(content, hasMargin, added))
+        if (!TryLimit(content, effects, added))
         {
             steps.UnsafeSetCount(count);
             return false;
@@ -200,17 +200,17 @@ internal static class BlurPlan
     }
 
     // From the content on: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the last to the first.
-    private static bool TryLimit(RectF64 content, bool hasMargin, Span<FilterStep> steps)
+    private static bool TryLimit(RectF64 content, PictureEffects effects, Span<FilterStep> steps)
     {
         ref var first = ref steps[^1];
         content = new(Math.ScaleB(content.Left, -first.HalvingsX), Math.ScaleB(content.Top, -first.HalvingsY), Math.ScaleB(content.Right, -first.HalvingsX), Math.ScaleB(content.Bottom, -first.HalvingsY));
-        content = RectF64.Intersect(content, first.Pixels);
+        content = RectF64.Intersect(effects.GetPixels(content), first.Pixels);
         if (content.IsEmpty)
         {
             return false;
         }
         var pixels = content.RoundOut();
-        pixels = first.Pixels = hasMargin ? Rect32.Intersect(pixels.Inflate(1), first.Pixels) : pixels;
+        pixels = first.Pixels = (effects & PictureEffects.HasBackdrop) != 0 ? Rect32.Intersect(pixels.Inflate(1), first.Pixels) : pixels;
         for (var i = steps.Length - 2; i >= 0; i--)
         {
             ref var step = ref steps[i];

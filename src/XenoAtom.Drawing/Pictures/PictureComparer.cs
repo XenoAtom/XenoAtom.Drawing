@@ -33,7 +33,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private const int WindowSize = 6;
     private const int MaxMisses = 8;
 
-    // Every device with Vulkan can have a texture of this size. Of a larger image, it can have a smaller copy.
+    // Every device with Vulkan can have a texture of this size. A larger image can be drawn from a smaller copy. If this one is enlarged, Reach is still enough:
+    // its pixels have at most 1/1,250 of the longer side of the image, see ImageCache.
     private const double MaxTextureSize = 4096;
 
     // How far a pixel of an image can be seen in it, in pixels of the target or of the image, whichever are larger
@@ -362,15 +363,22 @@ internal sealed class PictureComparer : ILiveImageVisitor
         {
             return false;
         }
-        for (var i = 0; i < changes.Count; i++)
-        {
-            _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach).Offset(new(-move, -move)), visible).RoundOut());
-        }
+        _area = Add(_area, changes, reach, -move, visible);
         return true;
     }
 
+    // Adds the changes that can be seen farther away, in pixels that can be at another place.
+    private static PixelArea Add(PixelArea area, in PixelArea changes, InsetsF64 reach, int move, RectF64 visible)
+    {
+        for (var i = 0; i < changes.Count; i++)
+        {
+            area = area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach).Offset(new(move, move)), visible).RoundOut());
+        }
+        return area;
+    }
+
     // A backdrop shows what is below it, also in other pixels. So the changes until now are changes of the ones above them, in the order in which they are
-    // drawn. Those in layers do not count.
+    // drawn. Of the ones in a layer, only its own backdrop shows something of that, and the ones above it there show what it does.
     private bool TryAddBackdrops(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, int depth)
     {
         if ((content.Effects & PictureEffects.HasBackdrop) == 0 || _area.IsEmpty)
@@ -387,7 +395,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 return false;
             }
-            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop))
+            var backdrop = default(PictureCommand);
+            if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Backdrop)
+                && !(command.Kind == PictureCommandKind.Layer && content.TryGetBackdropOfLayer(content.GetLayer(command), out backdrop)))
             {
                 continue;
             }
@@ -401,14 +411,42 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 }
                 continue;
             }
-            var (filter, pixels, changes) = (content.GetBackdrop(command.Shape), RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), _area);
-            var reach = ToInsets(filter.GetReach(transform));
-            for (var i = 0; i < changes.Count && filter.Deviation > 0; i++)
+            var pixels = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
+            if (command.Kind == PictureCommandKind.Layer)
             {
-                _area = _area.Union(RectF64.Intersect(((RectF64)changes[i]).Inflate(reach), pixels).RoundOut());
+                if (!pixels.IsEmpty && !TryAddBackdropOfLayer(content, content.GetLayer(command), backdrop, transform, pixels, depth))
+                {
+                    return false;
+                }
+            }
+            else if (content.GetReachOfBackdrop(command, transform) is var reach && reach != default)
+            {
+                _area = Add(_area, _area, ToInsets(reach), 0, pixels);
             }
         }
         return true;
+    }
+
+    // The backdrop of a layer is the lowest part of its content. So the other backdrops there show a change of it too, and the filter of the layer brings all that
+    // farther.
+    private bool TryAddBackdropOfLayer(in PictureContent content, in PictureLayer layer, in PictureCommand backdrop, in Matrix3x2F64 transform, RectF64 visible, int depth)
+    {
+        var (area, way, move, reach, reachBelow) = (_area, _way, Way - _way, content.GetReach(layer, transform), content.GetReachOfBackdrop(backdrop, transform));
+        var inner = visible.Offset(new(move, move)).Inflate(ToInsets(reach));
+        if (inner.Left < 0 || inner.Top < 0)
+        {
+            return false;
+        }
+
+        // The backdrop can get larger pixels because the content of the layer has some. Each of them reads less far than the filter of the layer.
+        var matrix = transform * Matrix3x2F64.CreateTranslation(move, move);
+        var pixels = RectF64.Intersect(matrix.TransformBounds(content.GetRect(backdrop.Shape)).Inflate(ToInsets(reach)).Inflate(1), inner);
+        (_area, _way) = (Add(PixelArea.Empty, area, ToInsets(reachBelow + reach), move, pixels), Way);
+        var isKnown = TryAddBackdrops(content.GetContent(layer), matrix, inner, depth + 1);
+        var changes = _area;
+        (_area, _way) = (area, way);
+        _area = Add(_area, changes, ToInsets(reach), -move, visible);
+        return isKnown;
     }
 
     private static InsetsF64 ToInsets(Size32 reach) => new(reach.Width, reach.Height);
@@ -462,7 +500,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return HasSameNumbers(pair, 13);
             case PictureCommandKind.Shadow:
                 return HasSameNumbers(pair, 17);
-            case PictureCommandKind.Backdrop:
+            case PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 return HasSameNumbers(pair, 5) && HasSameMatrix(pair, pair.Before.GetBackdrop(before), pair.After.GetBackdrop(after));
             case PictureCommandKind.Picture:
                 return ReferenceEquals(pair.Before.Objects[before], pair.After.Objects[after]);

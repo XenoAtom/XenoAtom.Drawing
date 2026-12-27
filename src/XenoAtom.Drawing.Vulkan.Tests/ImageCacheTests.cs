@@ -75,20 +75,19 @@ public sealed class ImageCacheTests
     public void LargeAndLiveImages_HaveTheirOwnPage()
     {
         var cache = new ImageCache(1024);
-        var (large, live, huge) = (CreateBitmap(new(257, 3)), new WritableBitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque), CreateBitmap(new(5001, 3)));
+        var (large, live) = (CreateBitmap(new(257, 3)), new WritableBitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque));
         cache.BeginFrame();
-        var indices = new[] { cache.GetImage(large, false, false), cache.GetImage(live, false, true), cache.GetImage(huge, false, false), cache.GetImage(live, false, true) };
+        var indices = new[] { cache.GetImage(large, false, false), cache.GetImage(live, false, true), cache.GetImage(live, false, true) };
         cache.EndFrame();
-        Assert.AreEqual(indices[1], indices[3]);
-        Assert.HasCount(3, cache.Pages);
-        CollectionAssert.AreEqual(new[] { indices[0], indices[2] }, cache.NewImages.ToArray());
+        Assert.AreEqual(indices[1], indices[2]);
+        Assert.HasCount(2, cache.Pages);
+        CollectionAssert.AreEqual(new[] { indices[0] }, cache.NewImages.ToArray());
         CollectionAssert.AreEqual(new[] { indices[1] }, cache.LiveImages.ToArray());
         Assert.IsFalse(cache.Pages.Any(page => page.IsShared));
 
-        // All levels down to one pixel, and never more pixels than a texture can have.
+        // All levels down to one pixel
         Assert.AreEqual((new Size32(257, 3), 9), (cache[indices[0]].Size, cache[indices[0]].Levels));
         Assert.AreEqual((new Size32(8, 8), 4), (cache[indices[1]].Size, cache[indices[1]].Levels));
-        Assert.AreEqual((new Size32(625, 1), 10), (cache[indices[2]].Size, cache[indices[2]].Levels));
 
         // Without room for a shared page, a small image has its own too.
         cache = new ImageCache(100);
@@ -106,9 +105,42 @@ public sealed class ImageCacheTests
         var cache = new ImageCache(65536);
         cache.BeginFrame();
         var bitmap = CreateBitmap(new(width, height));
-        var size = cache[cache.GetImage(bitmap, false, false)].Size;
+        var large = cache[cache.GetImage(bitmap, false, false)].Large!;
+        cache.Use(large);
+        var size = cache[cache.GetWholeImage(large)].Size;
+        Assert.AreEqual(new Size32(Math.Max(1, width / 2), Math.Max(1, height / 2)), size);
         var packed = GpuImage.Pack(size.Width, size.Height);
         Assert.AreEqual(size, new Size32((int)(packed & 0xFFFF), (int)(packed >> 16)));
+    }
+
+    [TestMethod]
+    public void TwoMissingParts_LeaveTheImageOnlyOnce()
+    {
+        var cache = new ImageCache(256);
+        cache.BeginFrame();
+        cache.BeginBuild();
+        var bitmap = CreateBitmap(new(512, 4));
+        var image = cache[cache.GetImage(bitmap, false, false)].Large!;
+        cache.Use(image);
+        for (var y = 0; y < 2; y++)
+        {
+            Assert.IsTrue(LargeImageDraw.TryCreate(image, cache.WindowLimits, new(0, y, 512, y + 1), Matrix3x2F64.CreateScale(8, 1),
+                ImageFilter.Nearest, new(0, 0, 64, 4), new(64, 4), default, out var draw));
+            Assert.IsTrue(cache.GetWindow(image, draw)!.Window!.IsCrop);
+        }
+        var copy = cache[cache.GetSmallCopy(image)].Page!;
+        foreach (var page in image.Pages.Where(page => page != copy).ToArray())
+        {
+            cache.Fail(page);
+        }
+        cache.BeginFrame();
+        Assert.AreEqual(0, cache.Count);
+        Assert.IsEmpty(cache.Pages);
+        Assert.IsFalse(cache.HasLargeImages);
+        var first = cache.GetImage(bitmap, false, false);
+        var second = cache.GetImage(CreateBitmap(new(20, 20)), false, false);
+        Assert.AreNotEqual(first, second);
+        Assert.AreEqual(bitmap.Id, cache[first].Id);
     }
 
     [TestMethod]
