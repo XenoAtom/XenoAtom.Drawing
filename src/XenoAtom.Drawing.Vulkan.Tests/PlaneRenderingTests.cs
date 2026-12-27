@@ -1836,6 +1836,50 @@ public sealed class PlaneRenderingTests
         return count;
     }
 
+    /// <summary>A page of a filter also has pixels that nobody sees, such as the corners of a turned one. A plane there has no page, and that is no fault.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void PlanesBesideWhatIsVisible_AreNotMissed(PainterKind kind)
+    {
+        const int width = 128, height = 96;
+        using var gpu = new TestPainter(kind, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+        var recorder = new PictureRecorder();
+        for (var x = -200; x <= 200; x += 20)
+        {
+            for (var y = -200; y <= 200; y += 20)
+            {
+                using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(x + y / 100.0, y + x / 100.0, 0));
+                recorder.FillRect(new(-7, -7, 7, 7), Colors.Red);
+            }
+        }
+        var picture = recorder.Finish();
+        var region = new RectF64(-200, -200, 200, 200);
+        LayerFilter?[] filters = [null, new CropFilter(region), new BlurFilter(3), new BlurFilter(30) { Region = region }, new OffsetFilter(new(9, 4)) { Region = region }, new PictureFilter(picture) { Region = region }];
+        for (var i = 0; i < filters.Length * 6; i++)
+        {
+            var (filter, angle) = (filters[i / 6], (i % 3) switch { 0 => 0, 1 => 0.3, _ => Math.PI / 4 });
+            recorder.Clear();
+            using (recorder.Layer(new LayerOptions { Filter = filter }))
+            {
+                if (i % 6 < 3)
+                {
+                    recorder.Draw(picture);
+                }
+                else
+                {
+                    using var clip = recorder.Clip(new RectF64(-30, -20, 25.5, 30.25), Matrix3x2F64.CreateRotation(-angle));
+                    recorder.Draw(picture);
+                }
+            }
+            var options = new RenderOptions { Transform = Matrix3x2F64.CreateRotation(angle) * Matrix3x2F64.CreateTranslation(64, 48) };
+            var (expected, actual) = (cpu.Draw(recorder, options), gpu.Draw(recorder, options));
+            Assert.AreEqual(0, gpu.Renderer!.MissedPlanes, $"{filter}, {angle}");
+            AssertPixelsNear(expected, actual, 0.01f, $"{filter}, {angle}");
+        }
+    }
+
     private static void AssertNoMissedPlanes(TestPainter painter)
     {
         if (painter.Renderer is { } gpu)

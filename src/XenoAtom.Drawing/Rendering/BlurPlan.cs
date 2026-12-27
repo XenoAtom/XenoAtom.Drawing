@@ -82,17 +82,21 @@ internal static class BlurPlan
     public const int Border = 1;
 
     /// <summary>Adds the steps of a blur, from the last one to the content.</summary>
-    /// <param name="content">What the content can cover, in pixels of the target, with the room for its clips.</param>
+    /// <param name="bounds">The bounds of the content.</param>
+    /// <param name="clipReach">How far its clips reach beyond them, in pixels of the content that is drawn.</param>
+    /// <param name="matrix">Moves the content to pixels of the target.</param>
     /// <param name="effects">What is in the content. A backdrop needs one more pixel on each side of it, to see that nothing is there.</param>
     /// <param name="visible">The pixels of the target that are needed. There is at least one.</param>
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="limits">How large the pictures can be.</param>
     /// <param name="steps">The steps are added here.</param>
     /// <returns>Whether something can be seen. Otherwise there are no steps.</returns>
-    public static bool TryAddSteps(RectF64 content, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
+    public static bool TryAddSteps(
+        RectF64 bounds, ClipReach clipReach, in Matrix3x2F64 matrix, PictureEffects effects, Rect32 visible, in BlurEllipse ellipse, in FilterLimits limits, ref UnsafeList<FilterStep> steps)
     {
         var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
-        AddSteps(visible, ellipse, halvingsX, halvingsY, GetFirst(content.Size, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits), Math.Max(halvingsX, halvingsY), ref steps);
+        var content = GetContent(bounds, clipReach, matrix, BlurFormula.GetReach(ellipse), halvingsX, halvingsY, limits, out var first);
+        AddSteps(visible, ellipse, halvingsX, halvingsY, first, Math.Max(halvingsX, halvingsY), ref steps);
         var added = steps.AsSpan()[count..];
         if (!TryLimit(content, effects, added))
         {
@@ -161,26 +165,26 @@ internal static class BlurPlan
             => halvings == 0 ? (first, end) : ((first >> halvings) - 2, ((end - 1) >> halvings) + 3);
     }
 
-    // How often the content is halved before it is drawn, because it would have too many pixels: a huge blur also needs what is far away. This must not
-    // depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content would also save time, but edges
-    // that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them (FineParts in the tests).
-    private static int GetFirst(SizeF64 content, Size32 reach, int halvingsX, int halvingsY, in FilterLimits limits)
+    // Gets what the content can cover, in its own pixels, and how often these are halved before it is drawn, because it would have too many: a huge blur also
+    // needs what is far away. This must not depend on what is visible now, or a part of a frame would get other colors than the whole one. A smaller content
+    // would also save time, but edges that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them
+    // (FineParts in the tests).
+    private static RectF64 GetContent(RectF64 bounds, ClipReach clipReach, in Matrix3x2F64 matrix, Size32 reach, int halvingsX, int halvingsY, in FilterLimits limits, out int first)
     {
-        var width = Math.Min(content.Width, limits.View.Size.Width + 2.0 * reach.Width);
-        var height = Math.Min(content.Height, limits.View.Size.Height + 2.0 * reach.Height);
-        var (first, last) = (0, Math.Max(halvingsX, halvingsY));
-        while (first < last)
+        for (first = 0; ; first++)
         {
+            var (x, y) = (Math.Min(first, halvingsX), Math.Min(first, halvingsY));
+            var content = clipReach.GetPixels(bounds, first == 0 ? matrix : matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -x), Math.ScaleB(1, -y)));
+
             // On each side, it can cover a part of a pixel, and one more is the margin.
             const int sides = 4;
-            double columns = Math.ScaleB(width, -Math.Min(first, halvingsX)) + sides, rows = Math.ScaleB(height, -Math.Min(first, halvingsY)) + sides;
-            if (columns * rows <= limits.MaxPixels && Math.Max(columns, rows) <= limits.MaxLength - 2 * Border)
+            var columns = Math.Min(content.Width, Math.ScaleB(limits.View.Size.Width + 2.0 * reach.Width, -x)) + sides;
+            var rows = Math.Min(content.Height, Math.ScaleB(limits.View.Size.Height + 2.0 * reach.Height, -y)) + sides;
+            if (first == Math.Max(halvingsX, halvingsY) || (columns * rows <= limits.MaxPixels && Math.Max(columns, rows) <= limits.MaxLength - 2 * Border))
             {
-                break;
+                return content;
             }
-            first++;
         }
-        return first;
     }
 
     // From the target back to the content: each step has all pixels that the one after it reads.
@@ -217,11 +221,11 @@ internal static class BlurPlan
             : ((int)Math.Floor(Math.ScaleB(first + 0.5, -halvings) - 0.5) - 1, (int)Math.Floor(Math.ScaleB(end - 0.5, -halvings) - 0.5) + 3);
     }
 
-    // From the content on: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the last to the first.
+    // From the content on, which has its own pixels: outside of what a step can give a color, nothing needs to be drawn. The steps are still in the order of the
+    // last to the first.
     private static bool TryLimit(RectF64 content, PictureEffects effects, Span<FilterStep> steps)
     {
         ref var first = ref steps[^1];
-        content = new(Math.ScaleB(content.Left, -first.HalvingsX), Math.ScaleB(content.Top, -first.HalvingsY), Math.ScaleB(content.Right, -first.HalvingsX), Math.ScaleB(content.Bottom, -first.HalvingsY));
         content = RectF64.Intersect(effects.GetPixels(content), first.Pixels);
         if (content.IsEmpty)
         {

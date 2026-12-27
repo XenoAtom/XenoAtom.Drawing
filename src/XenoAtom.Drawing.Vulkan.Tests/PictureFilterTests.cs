@@ -459,9 +459,9 @@ public sealed class PictureFilterTests
         const double far = 1 << 22;
         using var painter = new TestPainter(kind, Width, Height);
         var recorder = new PictureRecorder();
-        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(400), new PlaneOptions { Scale = 0.25 }))
+        using (recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 / 64 })) // The scale gives it a page
         {
-            recorder.FillRect(new(0, 0, Width, Height), Colors.Red);
+            recorder.FillRect(new(-16384, -16384, 16384, 16384), Colors.Red);
         }
         var picture = recorder.Finish();
         using (recorder.Layer(new LayerOptions { Filter = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(far, far)), new PictureFilter(picture)) }))
@@ -470,9 +470,12 @@ public sealed class PictureFilterTests
         }
         for (var i = 1; i < 8; i++)
         {
-            painter.Draw(recorder, new RenderOptions { Transform = Matrix3x2F64.CreateTranslation(i / 512.0, 0) });
+            var pixels = painter.Draw(recorder, new RenderOptions { Transform = Matrix3x2F64.CreateTranslation(i / 512.0, 0) });
             Assert.AreEqual(RenderLimitKinds.LayerPixels, painter.Result.ReducedBy);
-            Assert.AreEqual(0, painter.Renderer!.MissedPlanes, $"{i}");
+            foreach (var pixel in pixels)
+            {
+                Assert.IsLessThan(0.002f, Vector4.Distance(new(1, 0, 0, 1), pixel), $"{i}: {pixel}");
+            }
         }
     }
 
@@ -766,7 +769,10 @@ public sealed class PictureFilterTests
         Assert.IsLessThan(20, watch.Elapsed.TotalSeconds);
     }
 
-    /// <summary>With too many commands, all of the layer is missing. Nothing comes after it that could find out that there are none left.</summary>
+    /// <summary>
+    /// Without a GPU, all of the layer is missing if it has too many commands. Nothing comes after it that could find out that there are none left. With a GPU, the first
+    /// shapes are drawn, and the size of its buffers decides if all of them have a place.
+    /// </summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
@@ -783,9 +789,9 @@ public sealed class PictureFilterTests
             picture = recorder.Finish();
         }
         var pixels = painter.Draw(recorder => recorder.Layer(new LayerOptions { Filter = new PictureFilter(picture) }).Dispose());
-        var isDrawn = kind != PainterKind.Cpu; // The limit with a GPU is higher
+        var isDrawn = kind != PainterKind.Cpu;
         Assert.AreEqual(isDrawn, pixels[(10 * Width) + 10] == new Vector4(1, 0, 0, 1));
-        Assert.AreEqual(isDrawn ? RenderLimitKinds.None : RenderLimitKinds.Shapes, painter.Result.OmittedBy);
+        Assert.IsTrue(painter.Result.OmittedBy == RenderLimitKinds.Shapes || (isDrawn && painter.Result.OmittedBy == RenderLimitKinds.None), $"{painter.Result}");
     }
 
     /// <summary>The pages and the lists for its picture are the ones of the last frame.</summary>
