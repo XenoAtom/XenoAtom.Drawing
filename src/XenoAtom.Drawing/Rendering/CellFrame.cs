@@ -90,8 +90,8 @@ internal struct CellItem
     public bool HasPattern;
 
     /// <summary>
-    /// For the end of a layer, or the picture of one with steps, whether the layer has a backdrop. This has read one color for each pixel below it, so the pixels of
-    /// a seamless layer around it have no samples any more.
+    /// For the end of a layer, or the picture of one with steps, whether a backdrop has read what is below the layer: its own one, or one in it if it is open. This
+    /// was one color for each pixel, so the pixels of a seamless layer around it have no samples any more.
     /// </summary>
     public bool HasBackdrop;
 }

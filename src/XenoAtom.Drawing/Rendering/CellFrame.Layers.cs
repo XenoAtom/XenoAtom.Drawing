@@ -192,7 +192,7 @@ internal sealed partial class CellFrame
             BlendMode = mode,
             IsOpaque = isOpaque,
             HasPattern = hasPattern,
-            HasBackdrop = layer.HasBackdrop,
+            HasBackdrop = layer.HasBackdrop || openLayer >= 0,
             // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture after some steps has no edges.
             ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || hasSteps),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);

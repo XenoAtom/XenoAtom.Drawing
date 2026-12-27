@@ -83,7 +83,7 @@ internal sealed partial class FrameBuilder
         visible = new(visible.Left << halvingsX, visible.Top << halvingsY, visible.Right << halvingsX, visible.Bottom << halvingsY);
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
-        if (plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
+        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
             && TryFinishBelow(plan, graph, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
@@ -93,7 +93,7 @@ internal sealed partial class FrameBuilder
                 _passes[firstPass] = new() { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
             }
             var use = new LayerUse { Opacity = 1, Mode = BlendMode.SourceOver, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
-            if ((!needsCopy || TryCopyBelow(plan.Passes[0].Step, below, use.Group, out _passes.UnsafeGetRefAt(firstPass))) && TryDrawPasses(plan, firstPass, use.Group))
+            if ((!needsCopy || TryCopyBelow(plan.Passes[0].Step, below, plan.Passes.Length, use.Group, out _passes.UnsafeGetRefAt(firstPass))) && TryDrawPasses(plan, firstPass, use.Group))
             {
                 ref readonly var result = ref _passes.UnsafeGetRefAt(firstPass + plan.Result);
                 var step = plan.LastStep;

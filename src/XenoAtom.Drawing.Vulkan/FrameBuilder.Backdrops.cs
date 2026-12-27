@@ -8,8 +8,8 @@ using XenoAtom.Collections;
 namespace XenoAtom.Drawing.Vulkan;
 
 // The backdrops. The steps are the ones of a layer with a filter, but the first one reads the page into which the last one is drawn. So what is there
-// must be finished before, and the plan interrupts its segment. In open layers, the first one reads a copy: what is below the outermost of them, and what
-// each of them has until now over it.
+// must be finished before, and the plan interrupts its segment. In open layers, the first one reads a copy: what is below the outermost of them, and over it
+// what they have until now, each one in its clip.
 internal sealed partial class FrameBuilder
 {
     // The layers with LayerOptions.IsOpenToBackdrops around what is drawn now. The ones that follow each other without another layer between them belong together.
@@ -34,11 +34,12 @@ internal sealed partial class FrameBuilder
         var (firstStep, below) = (_steps.Count, GetBelow(transform));
         BlurPlan.AddStepsOfBackdrop(pixels.Offset(-_way), BlurEllipse.Create(filter.Deviation, transform), below.Drawn.Offset(-below.Way), ref _steps);
         AddPlaces();
-        if (TryFinishBelow(_steps[_steps.Count - 1].Pixels, below, readsBetween: _steps[_steps.Count - 2].Kind != FilterStepKind.Copy, out _, out var needsCopy))
+        if (TryEndSamples(below) && !_steps[firstStep].Pixels.IsEmpty
+            && TryFinishBelow(_steps[_steps.Count - 1].Pixels, below, readsBetween: _steps[_steps.Count - 2].Kind != FilterStepKind.Copy, out _, out var needsCopy))
         {
             AddStepsOfBackdrop(content, filter, below, needsCopy, pixels, firstStep, clip);
-            ContinueSeamless(); // If there was no room for the steps, no draw has ended the interruption
         }
+        ContinueSeamless(); // Also if there was no room for the steps, and no draw has ended the interruption
         RemoveSteps(firstStep);
     }
 
@@ -88,6 +89,20 @@ internal sealed partial class FrameBuilder
         return below;
     }
 
+    // Each backdrop in a seamless layer ends its samples. Such a layer is always drawn whole, but what is below an open one is not: a part of a frame can have a
+    // backdrop there that reads nothing. The samples must still end, or the edges of the layer would not be the ones of the whole frame.
+    private bool TryEndSamples(in LayerBelow below)
+    {
+        foreach (ref readonly var open in GetOpenLayers(below))
+        {
+            if (Layers.IsSeamless(open.Level) && IsDrawn(open.Pixels.Offset(open.Way - open.WayBelow), open.Level) && !Layers.TryInterrupt(open.Level, Draws.Count))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Finishes the pixels that a backdrop reads, in all layers that have some of them. Returns false if there is nothing, or no room. The first step reads a
     // copy if there are open layers, or if it reads between the pixels of a frame whose format has no linear filtering.
     private bool TryFinishBelow(Rect32 pixels, in LayerBelow below, bool readsBetween, out bool isEmpty, out bool needsCopy)
@@ -112,12 +127,12 @@ internal sealed partial class FrameBuilder
 
     private ReadOnlySpan<OpenLayer> GetOpenLayers(in LayerBelow below) => _openLayers.AsSpan()[below.FirstOpen..below.EndOpen];
 
-    // Copies the pixels that a step reads into a result of its own, with whole pixels. They are finished, and there are some. Returns false if there is no room.
-    private bool TryCopyBelow(in FilterStep step, in LayerBelow below, int group, out PassPlace copy)
+    // Copies the pixels that a step reads into a result of its own, with whole pixels. They are finished, and there are some. The copy is one of the steps, and
+    // each of them gets a clip. Returns false if there is no room.
+    private bool TryCopyBelow(in FilterStep step, in LayerBelow below, int stepCount, int group, out PassPlace copy)
     {
         copy = default;
-        var open = GetOpenLayers(below);
-        if (!HasPlaceForSteps(1 + open.Length) || !HasPlaceForOpenLayers(open) || !Layers.TryBeginResult(GetSize(step), Draws.Count, isSeamless: false, [], out copy.Place.Page, out var topLeft))
+        if (!TryReserveOpenLayers(GetOpenLayers(below), stepCount) || !Layers.TryBeginResult(GetSize(step), Draws.Count, isSeamless: false, [], out copy.Place.Page, out var topLeft))
         {
             return false;
         }
@@ -127,45 +142,101 @@ internal sealed partial class FrameBuilder
             Layers.ReadBelow(below.Level);
             AddStep(step with { Kind = FilterStepKind.Copy }, copy.Place, step, new() { Page = Layers.GetPage(below.Level), Way = below.Way }, group);
         }
-        for (var i = below.FirstOpen; i < below.EndOpen; i++)
-        {
-            AddOpenLayer(_openLayers[i], step.Pixels, copy.Place);
-        }
+        var isWhole = TryAddOpenLayers(below.FirstOpen, below.EndOpen, step.Pixels, copy.Place.Way);
         copy.Result = Layers.EndResult(Draws.Count);
+        return isWhole;
+    }
+
+    // Each open layer is up to two draws: its pixels, and all that is in it if its clip cuts this. A clip with tiles needs one more. The clip is moved, with the
+    // one for what is inside of all tiles, and the pixels can have one too.
+    private bool TryReserveOpenLayers(ReadOnlySpan<OpenLayer> layers, int stepCount)
+    {
+        var (drawCount, clipCount, shapeCount) = (0, stepCount, 0L);
+        foreach (ref readonly var layer in layers)
+        {
+            drawCount += HasTiles(layer.Clip) ? 3 : 2;
+            clipCount += 3;
+            shapeCount += 2 * _clips[layer.Clip].ShapeCount;
+        }
+        if (_commandsLeft < drawCount || _clips.Count > _maxClips - clipCount || Shapes.Count > _maxShapes - shapeCount || !HasPlaceForSteps(1 + 2 * layers.Length))
+        {
+            AddLimit(RenderLimitKinds.Shapes);
+            return false;
+        }
+        _commandsLeft -= drawCount;
         return true;
     }
 
-    // Each one is a draw with a clip that is moved: the clip itself, and the one for what is inside of all tiles.
-    private bool HasPlaceForOpenLayers(ReadOnlySpan<OpenLayer> layers)
+    // Draws what some open layers have until now, as if they ended here: the first one, and in it the others. The way moves the pixels to the place where they
+    // go. Returns false if there is no room.
+    private bool TryAddOpenLayers(int index, int end, Rect32 pixels, Size32 way)
     {
-        var (shapeCount, hasDraws) = (0L, true);
-        foreach (ref readonly var layer in layers)
+        for (; index < end && _openLayers.UnsafeGetRefAt(index).HasSomeOf(pixels); index++)
         {
-            shapeCount += 2 * _clips[layer.Clip].ShapeCount;
-            hasDraws = hasDraws && TryReserveDraws(layer.Clip);
+            var layer = _openLayers.UnsafeGetRefAt(index);
+            var (clip, drawn) = (_clips[layer.Clip], Rect32.Intersect(layer.Pixels, pixels.Offset(layer.WayBelow)));
+            var isCut = clip.TileClip != 0 || !clip.Solid.Contains(drawn);
+            if (isCut && HasDrawsInOpenLayers(index + 1, end))
+            {
+                // The clip cuts the pixels of all these layers together
+                return TryAddLayerOfOpenLayers(index, end, drawn, way);
+            }
+            if (!Layers.HasDrawsBefore(layer.Level))
+            {
+                continue;
+            }
+            if (!HasPlaceForLayer())
+            {
+                return false;
+            }
+            Layers.ReadBelow(layer.Level);
+            var move = way - layer.WayBelow;
+            AddPixelsOfPage(Layers.GetPage(layer.Level), layer.Way - way, drawn.Offset(move), MoveClip(layer.Clip, move, drawn.Offset(move)));
         }
-        if (hasDraws && _clips.Count + 2 * layers.Length < _maxClips && Shapes.Count + shapeCount <= _maxShapes)
-        {
-            return true;
-        }
-        AddLimit(RenderLimitKinds.Shapes);
-        return false;
+        return true;
     }
 
-    // Draws what an open layer has until now, as if it ended here.
-    private void AddOpenLayer(in OpenLayer layer, Rect32 pixels, in FilterPlace place)
+    private bool HasDrawsInOpenLayers(int index, int end)
     {
-        if (!layer.HasSomeOf(pixels) || !Layers.HasDrawsBefore(layer.Level))
+        while (index < end && !Layers.HasDrawsBefore(_openLayers.UnsafeGetRefAt(index).Level))
         {
-            return;
+            index++;
         }
-        Layers.ReadBelow(layer.Level);
-        var (move, way) = (place.Way - layer.WayBelow, layer.Way - place.Way);
-        var drawn = pixels.Offset(place.Way);
-        var clip = MoveClip(layer.Clip, move, drawn);
+        return index < end;
+    }
+
+    // As TryAddOpenLayers, but the clip of the first one cuts all of them. The drawn pixels are the ones in the page of what is below it.
+    private bool TryAddLayerOfOpenLayers(int index, int end, Rect32 drawn, Size32 way)
+    {
+        var layer = _openLayers.UnsafeGetRefAt(index);
+        if (!HasPlaceForLayer() || !Layers.TryBeginLayer(new(drawn.Width, drawn.Height), Draws.Count, isSeamless: false, out var page, out var topLeft))
+        {
+            return false;
+        }
+        var place = new Rect32(topLeft.X, topLeft.Y, topLeft.X + drawn.Width, topLeft.Y + drawn.Height);
+        var wayOfLayer = new Size32(topLeft.X - drawn.Left, topLeft.Y - drawn.Top) + layer.WayBelow;
+        if (Layers.HasDrawsBefore(layer.Level))
+        {
+            Layers.ReadBelow(layer.Level);
+            AddPixelsOfPage(Layers.GetPage(layer.Level), layer.Way - wayOfLayer, place, AddClipOfLayer(place, place));
+        }
+        var isWhole = TryAddOpenLayers(index + 1, end, drawn.Offset(-layer.WayBelow), wayOfLayer);
+        var hasDraws = Layers.HasDraws(Draws.Count);
+        Layers.EndLayer(Draws.Count);
+        if (!isWhole || !hasDraws || !HasPlaceForLayer())
+        {
+            return isWhole && !hasDraws;
+        }
+        var move = way - layer.WayBelow;
+        AddPixelsOfPage(page, wayOfLayer - way, drawn.Offset(move), MoveClip(layer.Clip, move, drawn.Offset(move)));
+        return true;
+    }
+
+    // Draws some pixels of a page as they are. The way goes from the pixels that are drawn to the ones of the page.
+    private void AddPixelsOfPage(LayerPage page, Size32 way, Rect32 drawn, int clip)
+    {
         var index = Paints.Add(ImagePaints.AsPaint(new() { Offset = new(way.Width, way.Height), Flags = (uint)GpuPaintKind.Layer | (uint)(Paints.Target & ~GpuPaintTarget.Dithered) << 16 }));
-        Images.Add(Draws.Count, Layers.GetPage(layer.Level), index, 1);
-        drawn = Rect32.Intersect(layer.Pixels.Offset(move), drawn);
+        Images.Add(Draws.Count, page, index, 1);
         AddSolid(new(0, 0, drawn.Width, drawn.Height), drawn.TopLeft, AddDraw(new(index, 0, 0, -1), drawn.TopLeft, clip), isOpaque: false, clip);
     }
 
@@ -188,7 +259,7 @@ internal sealed partial class FrameBuilder
         var use = new LayerUse { Opacity = 1, Mode = BlendMode.Source, Group = Layers.AddGroup(), Pixels = pixels, Area = pixels };
         var last = firstStep + count;
         var source = new PassPlace { Place = new() { Page = Layers.GetPage(below.Level), Way = below.Way }, Result = ~below.Level };
-        if (needsCopy && !TryCopyBelow(_steps[last], below, use.Group, out source))
+        if (needsCopy && !TryCopyBelow(_steps[last], below, count + 1, use.Group, out source))
         {
             return;
         }
