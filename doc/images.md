@@ -326,7 +326,9 @@ BitmapDecodeResult result = decoder.Decode(0, target);
 slot.SetContent(target, result.Available);
 ```
 
-What is outside of this area has no effect. It is not mixed into the pixels at the border, and not into the smaller copies for `LinearMipmap`.
+The filter and the smaller copies only use pixels inside this area.
+
+When new rows arrive, `RedrawHistory` keeps the redraw to a strip around them for a bitmap up to 4,096 pixels on each side if the draw is outside a filter layer and the new rows change neither the mapping of pixels nor the levels it reads. A larger bitmap can need another window, so the whole draw counts as changed.
 
 **A pattern and an image in nine parts need all pixels,** and draw nothing before. To show them while they arrive, use a bitmap with an alpha, which is transparent where nothing was decoded, and leave the area out: `slot.SetContent(target)`.
 

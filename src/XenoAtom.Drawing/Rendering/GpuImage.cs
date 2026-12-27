@@ -78,11 +78,28 @@ internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, Imag
     /// <summary>Maps the edges of a part to an image of another size.</summary>
     public static RectF64 MapPart(RectF64 part, Size32 image, Size32 mapped)
     {
-        return mapped == image ? part : new(ScaleEdge(part.Left, image.Width, mapped.Width), ScaleEdge(part.Top, image.Height, mapped.Height),
-            ScaleEdge(part.Right, image.Width, mapped.Width), ScaleEdge(part.Bottom, image.Height, mapped.Height));
+        if (mapped == image)
+        {
+            return part;
+        }
+        var (left, right) = ScaleEdges(part.Left, part.Right, image.Width, mapped.Width);
+        var (top, bottom) = ScaleEdges(part.Top, part.Bottom, image.Height, mapped.Height);
+        return new(left, top, right, bottom);
+    }
 
-        // Divide last so that a whole pixel stays whole when ImageLevels rounds out. Outside, avoid overflow for very large edges.
-        static double ScaleEdge(double edge, int from, int to) => edge >= 0 && edge <= from ? edge * to / from : edge * ((double)to / from);
+    /// <summary>Maps a nonempty interval to another size. Even far outside, it must still show the border.</summary>
+    public static (double First, double Last) ScaleEdges(double start, double end, int from, int to)
+    {
+        if (from == to)
+        {
+            return (start, end);
+        }
+        var first = ScaleEdge(start);
+        return (first, Math.Max(ScaleEdge(end), Math.BitIncrement(first)));
+
+        // Divide last for whole pixels. Outside, even the result can overflow. Leave room for the second edge.
+        double ScaleEdge(double edge) => edge >= 0 && edge <= from ? edge * to / from
+            : Math.Clamp(edge * ((double)to / from), double.MinValue, Math.BitDecrement(double.MaxValue));
     }
 }
 

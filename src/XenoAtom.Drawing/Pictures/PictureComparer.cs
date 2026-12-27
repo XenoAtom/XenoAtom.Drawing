@@ -682,6 +682,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             Changes = changes,
             ContentId = state.Content?.Id ?? 0,
             ValidArea = state.ValidArea,
+            DrawnArea = shown.ValidArea,
             IsWhole = shown.IsWhole,
             Visible = GetPixels(slot, shown, state.ValidArea),
             Scale = scale,
@@ -800,6 +801,59 @@ internal sealed class PictureComparer : ILiveImageVisitor
         return Rect32.Union(first, second);
     }
 
+    // A new row can change the level even far from it. A large bitmap can also cross the limit
+    // of a window. Only the renderer knows that limit, the scale of a filter layer and which fallback it draws.
+    private bool ChangesLevel(in Pair pair, in PictureCommand command, ImageSource slot)
+    {
+        var shown = Slots.Get(slot);
+        if (shown.Image is not { } image || !_lastImages.TryGetValue(slot.Id, out var last) || last.DrawnArea.IsEmpty
+            || last.DrawnArea == shown.ValidArea || last.ContentId != shown.State.Content?.Id)
+        {
+            return false;
+        }
+        var size = image.Size;
+        if (_way != 0 || image is not (Bitmap or WritableBitmap) || Math.Max(size.Width, size.Height) > MaxTextureSize)
+        {
+            return true;
+        }
+
+        // Use the same cut as the renderers. Even at a fixed scale, subtracting two distant edges
+        // can round the width of the destination differently and put a draw out of alignment.
+        var before = Part(shown with { ValidArea = last.DrawnArea }, pair.After, command);
+        var after = Part(shown, pair.After, command);
+        var transform = pair.After.GetTransform(command.Transform) * pair.Matrix;
+        if (before.Matrix != after.Matrix || !transform.TryInvert(out var toShape))
+        {
+            return true;
+        }
+
+        // A renderer can round a translation into alignment. Check both choices when the scale allows it.
+        var matrix = toShape * after.Matrix;
+        var scale = GpuImage.GetScale(matrix);
+        if (command.Filter is ImageFilter.Nearest or ImageFilter.Linear || !GpuImage.IsSmaller(scale))
+        {
+            return false;
+        }
+        matrix = new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0);
+        var count = ImageLevels.GetCount(size, ImageLevels.IsShared(size, image.IsLive));
+        return Levels(before.Pixels, scale, false) != Levels(after.Pixels, scale, false)
+            || (GpuImage.TryAlign(ref matrix, scale, out var step) && Levels(before.Pixels, step, true) != Levels(after.Pixels, step, true));
+
+        (RectF64 Pixels, Matrix3x2F64 Matrix) Part(in SlotContent item, in PictureContent content, in PictureCommand draw)
+        {
+            Span<double> numbers = stackalloc double[8];
+            return item.TryCreateCommand(content, draw, slot.Size, image, numbers, out var inner)
+                ? ImagePaints.GetPart(content with { Numbers = numbers }, inner, Matrix3x2F64.Identity)
+                : default;
+        }
+
+        (int, float) Levels(RectF64 pixels, double factor, bool aligned)
+        {
+            var levels = new ImageLevels(size, pixels, ImageLevels.GetLevel(size, count, pixels, factor, aligned));
+            return (levels.Level, levels.NextShare);
+        }
+    }
+
     // The place where some pixels of an image are drawn, with all that a filter mixes with them.
     private void AddChanges(in Pair pair, ImageSource image, Rect32 changes, in PictureCommand command)
     {
@@ -807,7 +861,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var (scaleX, scaleY) = (destination.Width / source.Width, destination.Height / source.Height);
         var matrix = new Matrix3x2F64(scaleX, 0, 0, scaleY, destination.Left - source.Left * scaleX, destination.Top - source.Top * scaleY)
             * pair.After.GetTransform(command.Transform) * pair.Matrix;
-        if (!matrix.TryInvert(out var inverse))
+        if (!matrix.TryInvert(out var inverse) || (image.IsSlot && ChangesLevel(pair, command, image)))
         {
             AddBounds(pair, pair.After, command);
             return;
@@ -857,6 +911,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         // Of a slot: its content, the valid pixels of it, and the pixels of the slot that show them. If there is a fallback to draw, this one is the content.
         public long ContentId;
         public Rect32 ValidArea;
+        public Rect32 DrawnArea; // In the image at the end of the chain of slots
         public Rect32 Visible;
 
         // Of a slot: whether it shows all pixels of its content, and whether it was not read, because no command draws it.
