@@ -383,8 +383,7 @@ internal readonly ref struct PictureContent
                 ref readonly var cmd = ref spaceContent.Commands[child.FirstCommand];
                 ref readonly var plane = ref GetPlane(cmd);
                 ref readonly var planeLayer = ref GetPlaneLayer(plane);
-                var childMatrix = cmd.Transform == 0 ? matrix : spaceContent.GetTransform(cmd.Transform) * matrix;
-                childBounds = PlaneMath.GetProjectedBoundsInPixels(planeLayer.Bounds, planeLayer.ClipReach, plane.Transform, childMatrix, plane.Options);
+                childBounds = PlaneMath.GetProjectedBoundsInPixels(planeLayer.Bounds, planeLayer.ClipReach, plane.Transform, matrix, plane.Options);
                 if (cmd.Clip != 0)
                 {
                     childBounds = spaceContent.GetVisible(cmd, matrix, childBounds);

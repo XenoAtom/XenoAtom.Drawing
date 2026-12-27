@@ -157,8 +157,7 @@ internal sealed partial class FrameBuilder
                     ref readonly var childCmd = ref spaceContent.Commands[childDesc.FirstCommand];
                     ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                     ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
-                    var childTransform = childCmd.Transform == 0 ? transform : spaceContent.GetTransform(childCmd.Transform) * transform;
-                    var combinedPass = plane.Transform * (Matrix4x4F64)childTransform;
+                    var combinedPass = plane.Transform * (Matrix4x4F64)transform;
                     if (!PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2DPass, out _))
                     {
                         continue;
@@ -377,8 +376,7 @@ internal sealed partial class FrameBuilder
             ref readonly var childDesc = ref children[piece.PlaneId];
             ref readonly var childCmd = ref spaceContent.Commands[childDesc.FirstCommand];
             ref readonly var plane = ref spaceContent.GetPlane(childCmd);
-            var childPassMatrix = childCmd.Transform == 0 ? passMatrix : spaceContent.GetTransform(childCmd.Transform) * passMatrix;
-            var combinedTarget = plane.Transform * (Matrix4x4F64)childPassMatrix;
+            var combinedTarget = plane.Transform * (Matrix4x4F64)passMatrix;
             var targetBounds = polyBounds.Offset(new(-_way.Width, -_way.Height));
             var originX = Math.Floor(targetBounds.Left);
             var originY = Math.Floor(targetBounds.Top);

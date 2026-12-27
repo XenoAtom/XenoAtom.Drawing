@@ -315,7 +315,7 @@ public sealed partial class PictureRecorder
         if (open.Plane < 0)
         {
             EndSpace(open);
-            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0);
+            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0, hasClips: false);
             return;
         }
         if (!open.Everything.IsEmpty && open.Style.Filter.HasGraph)

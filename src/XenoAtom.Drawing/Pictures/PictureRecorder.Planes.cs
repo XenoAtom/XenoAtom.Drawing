@@ -172,9 +172,10 @@ public sealed partial class PictureRecorder
             _effects |= planeOuterEffects;
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, innerEffects, default);
             var layerIndex = _layers.Add(content, commands, clips, clipReach, layerStyle);
-            var planeIndex = _layers.AddPlane(layerIndex, openPlane.Transform, openPlane.Options);
+            // Planes that are direct children of a space carry their whole matrix (including any 2D post-transform) in PicturePlane.Transform.
+            var planeIndex = _layers.AddPlane(layerIndex, isInSpace ? projection : openPlane.Transform, openPlane.Options);
             _commands.UnsafeSetCount(open.Command);
-            _commands.Add(new(PictureCommandKind.Plane, FillRule.NonZero, planeIndex, 0, AddTransform(open.Transform), _clip, default(Color)));
+            _commands.Add(new(PictureCommandKind.Plane, FillRule.NonZero, planeIndex, 0, isInSpace ? 0 : AddTransform(open.Transform), _clip, default(Color)));
             _depth = Math.Max(_depth, 1);
 
             if (isInSpace)

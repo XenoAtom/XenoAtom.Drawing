@@ -418,6 +418,62 @@ public sealed class PictureMarkTests
         Assert.IsTrue(ex.Message.Contains("space", StringComparison.OrdinalIgnoreCase), $"Unexpected message: {ex.Message}");
     }
 
+    [TestMethod]
+    public void MarksDirectlyInSpaceClipsAndFoldedLayers_StandOutsideSpaceClips()
+    {
+        var recorder = new PictureRecorder();
+        var planeTransform = Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(300) * Matrix4x4F64.CreateTranslation(20, 20, 0);
+
+        using (recorder.Clip(s_box))
+        using (recorder.Mark(1))
+        using (recorder.Space())
+        {
+            // Mark inside a clip of the space wrapping a flat run and a plane together:
+            // must stand outside the space's clips (Clip == 0) while marks inside the plane keep plane-local clips.
+            using (recorder.Clip(new RectF64(2, 2, 28, 28)))
+            using (recorder.Mark(2))
+            {
+                recorder.FillRect(s_box, Colors.SteelBlue);
+                using (recorder.Plane(planeTransform))
+                using (recorder.Clip(new RectF64(-8, -8, 8, 8)))
+                using (recorder.Mark(3))
+                {
+                    recorder.FillRect(new RectF64(-10, -10, 10, 10), Colors.Crimson);
+                }
+            }
+
+            // Folded layer with a clip of its own inside the space: its mark also moves into the space with Clip == 0.
+            using (recorder.Clip(new RectF64(4, 4, 26, 26)))
+            using (recorder.Layer(0.5))
+            using (recorder.Clip(new RoundedRectF64(s_box, 3)))
+            using (recorder.Mark(4))
+            {
+                recorder.FillEllipse(s_box, Colors.Gold);
+            }
+        }
+
+        var pic = recorder.Finish();
+        ref readonly var space = ref pic.Content.GetSpace(pic.Content.Commands[0]);
+        var spaceLayerNum = space.LayerIndex + 1;
+        var spaceContent = pic.Content.GetContent(pic.Content.GetSpaceLayer(space));
+        var planeLayerNum = spaceContent.GetPlane(spaceContent.Commands[1]).LayerIndex + 1;
+
+        var marks = pic.Marks;
+        Assert.AreEqual(8, marks.Length);
+        // Mark(1) outside the space keeps the picture's outer clip (1).
+        Assert.AreEqual(new PictureMark(1, 0, 0, 1, false), marks[0]);
+        // Mark(2) inside a clip of the space spans run command 0 and plane command 1, with Clip == 0.
+        Assert.AreEqual(new PictureMark(2, spaceLayerNum, 0, 0, false), marks[1]);
+        // Mark(3) inside a clip inside the plane keeps the plane's own clip (1).
+        Assert.AreEqual(new PictureMark(3, planeLayerNum, 0, 1, false), marks[2]);
+        Assert.AreEqual(new PictureMark(3, planeLayerNum, 1, 1, true), marks[3]);
+        Assert.AreEqual(new PictureMark(2, spaceLayerNum, 2, 0, true), marks[4]);
+        // Mark(4) inside a folded layer with clips inside the space stands at spaceLayerNum with Clip == 0.
+        Assert.AreEqual(new PictureMark(4, spaceLayerNum, 2, 0, false), marks[5]);
+        Assert.AreEqual(new PictureMark(4, spaceLayerNum, 3, 0, true), marks[6]);
+        Assert.AreEqual(new PictureMark(1, 0, 1, 1, true), marks[7]);
+    }
+
     private static void Check(Picture picture, string expected)
     {
         var r = picture.Read();

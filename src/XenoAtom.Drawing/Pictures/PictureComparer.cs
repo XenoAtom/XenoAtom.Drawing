@@ -458,8 +458,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 ref readonly var cmdBefore = ref spaceContentBefore.Commands[childBefore.FirstCommand];
                 ref readonly var cmdAfter = ref spaceContentAfter.Commands[childAfter.FirstCommand];
-                if (!HasSameClip(ref spacePair, cmdBefore.Clip, cmdAfter.Clip)
-                    || !HasSameTransform(in spacePair, cmdBefore.Transform, cmdAfter.Transform))
+                if (!HasSameClip(ref spacePair, cmdBefore.Clip, cmdAfter.Clip))
                 {
                     return false;
                 }

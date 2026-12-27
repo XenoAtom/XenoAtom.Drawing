@@ -2799,4 +2799,121 @@ public sealed class SpaceRenderingTests
             return result;
         }
     }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PlaneWithPostTransformInSpace_MatchesPreMultipliedProjection_InBothRenderers(PainterKind kind)
+    {
+        const int width = 128, height = 128;
+        var move = Matrix3x2F64.CreateRotation(0.18) * Matrix3x2F64.CreateScale(1.05, 0.95) * Matrix3x2F64.CreateTranslation(10, 6);
+        var move4 = (Matrix4x4F64)move;
+
+        var imgBytesA = new byte[16 * 16 * 4];
+        var imgBytesB = new byte[16 * 16 * 4];
+        for (var i = 0; i < imgBytesA.Length; i += 4)
+        {
+            imgBytesA[i] = 220; imgBytesA[i + 1] = 80; imgBytesA[i + 2] = 60; imgBytesA[i + 3] = 255;
+            imgBytesB[i] = 60; imgBytesB[i + 1] = 190; imgBytesB[i + 2] = 120; imgBytesB[i + 3] = 255;
+        }
+        var imgA = new Bitmap(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, imgBytesA);
+        var imgB = new Bitmap(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, imgBytesB);
+
+        var pCutA = Matrix4x4F64.CreateRotationY(0.65) * Matrix4x4F64.CreatePerspective(260) * Matrix4x4F64.CreateTranslation(56, 56, 0);
+        var pCutB = Matrix4x4F64.CreateRotationY(-0.65) * Matrix4x4F64.CreatePerspective(260) * Matrix4x4F64.CreateTranslation(56, 56, 0);
+        var pFlatBackdrop = Matrix4x4F64.CreateTranslation(0, 0, 40);
+        var pBackHiddenFront = Matrix4x4F64.CreateRotationX(0.4) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(92, 34, 20);
+        var pBackHiddenBack = Matrix4x4F64.CreateRotationY(Math.PI - 0.35) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(92, 34, 20);
+        var pScaled = Matrix4x4F64.CreateRotationX(-0.45) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(34, 92, 10);
+        var backdropFilter = new BlurFilter(2);
+
+        Picture RecordSpace(bool usePostTransform)
+        {
+            var r = new PictureRecorder();
+            RecordingScope OpenPlane(in Matrix4x4F64 p, in PlaneOptions opts)
+                => usePostTransform ? r.Plane(p, opts, move) : r.Plane(p * move4, opts);
+
+            using (r.Space())
+            {
+                // 1. Two planes that cut each other (one with an image).
+                using (OpenPlane(pCutA, default))
+                {
+                    r.FillRect(new RectF64(-26, -22, 26, 22), Colors.Crimson);
+                    r.DrawImage(imgA, new RectF64(-14, -12, 14, 12));
+                }
+                using (OpenPlane(pCutB, default))
+                {
+                    r.FillRect(new RectF64(-26, -22, 26, 22), Colors.RoyalBlue);
+                }
+
+                // 2. Flat plane over them with a backdrop filter and an image.
+                using (OpenPlane(pFlatBackdrop, default))
+                {
+                    r.FillRect(new RectF64(42, 42, 74, 74), Colors.Gold.WithAlpha(0.7));
+                    r.DrawImage(imgB, new RectF64(46, 46, 62, 62));
+                    using (r.Layer(new LayerOptions { BackdropFilter = backdropFilter, BackdropArea = new RectF64(50, 50, 70, 70) }))
+                    {
+                        r.FillRect(new RectF64(50, 50, 70, 70), Colors.White.WithAlpha(0.3));
+                    }
+                }
+
+                // 3. Planes with IsBackHidden (one front-facing, one back-facing).
+                using (OpenPlane(pBackHiddenFront, new PlaneOptions { IsBackHidden = true }))
+                {
+                    r.FillRect(new RectF64(-16, -14, 16, 14), Colors.SeaGreen);
+                }
+                using (OpenPlane(pBackHiddenBack, new PlaneOptions { IsBackHidden = true }))
+                {
+                    r.FillRect(new RectF64(-16, -14, 16, 14), Colors.Magenta);
+                }
+
+                // 4. Plane with an explicit Scale.
+                using (OpenPlane(pScaled, new PlaneOptions { Scale = 1.5 }))
+                {
+                    r.FillRoundedRect(new RoundedRectF64(new RectF64(-18, -14, 18, 14), 5), Colors.DarkOrange);
+                }
+            }
+            return r.Finish();
+        }
+
+        var viaPostTransform = RecordSpace(usePostTransform: true);
+        var viaPreMultiplied = RecordSpace(usePostTransform: false);
+
+        // 1. Pixels must be equal bit-for-bit in both GPU and CPU renderers.
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White };
+        var pixelsPost = DrawPicture(painter, viaPostTransform, options);
+        AssertNoMissedPlanes(painter);
+        var pixelsPre = DrawPicture(painter, viaPreMultiplied, options);
+        AssertNoMissedPlanes(painter);
+        AssertPixelsExact(pixelsPre, pixelsPost, $"Plane(p, opts, move) vs Plane(p * move, opts) in Space ({kind})");
+
+        // 2. VisibleImageFinder must discover the exact same set of images in both pictures.
+        var foundPost = FindVisibleImages(viaPostTransform, new RectF64(0, 0, width, height));
+        var foundPre = FindVisibleImages(viaPreMultiplied, new RectF64(0, 0, width, height));
+        Assert.AreEqual(2, foundPost.Count, "Expected both images in space to be found.");
+        Assert.IsTrue(foundPre.SetEquals(foundPost), "VisibleImageFinder found different images between post-transform and pre-multiplied plane.");
+
+        // 3. RedrawHistory must find no change between the two pictures.
+        var history = new RedrawHistory();
+        var size = new Size32(width, height);
+        history.Update(viaPreMultiplied, options);
+        Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
+        history.EndFrame();
+        history.Update(viaPostTransform, options);
+        Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty, "RedrawHistory reported a change between Plane(p, opts, move) and Plane(p * move, opts) in Space.");
+
+        static HashSet<ImageSource> FindVisibleImages(Picture picture, RectF64 view)
+        {
+            var found = new HashSet<ImageSource>();
+            var visits = VisibleImageFinder.MaxVisits;
+            VisibleImageFinder.TryFind(picture.Content, Matrix3x2F64.Identity, view, view, new CollectingImageVisitor(found), findsAll: true, ref visits);
+            return found;
+        }
+    }
+
+    private sealed class CollectingImageVisitor(HashSet<ImageSource> found) : IVisibleImageVisitor
+    {
+        public void Visit(ImageSource image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix) => found.Add(image);
+    }
 }
