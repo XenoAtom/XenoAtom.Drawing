@@ -2233,6 +2233,48 @@ public sealed class GainMapRenderingTests
         AssertHalfClose(GainMapFormula.ApplyRollOffLinearSrgb(Color.FromLinear(10, 10, 10), 4.0, peakNits).R, OutputColorReference.ReadRaw(target.ToBitmap(), 2, 2).R, "CPU PictureImage HDR fallback must redraw at H=4");
     }
 
+    [TestMethod]
+    public void Vulkan_LargeGainMap_IsCollectedByGcAndReclaimedByCache()
+    {
+        using var target = new GpuTarget(32, 16, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
+        var weak = DrawLargeGainMapOnce(target, renderer);
+        Assert.IsTrue(renderer.ImageCache.Pages.Any(static p => p.IsGainMap));
+
+        for (var i = 0; i < 6 && weak.IsAlive; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.IsFalse(weak.IsAlive, "LargeImage must not hold a strong reference to its GainMapImage source.");
+
+        var empty = new PictureRecorder().Finish();
+        for (var i = 0; i < ImageCache.SweepInterval + 5; i++)
+        {
+            target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, empty, new() { Background = Colors.Black }));
+        }
+        Assert.IsFalse(renderer.ImageCache.Pages.Any(static p => p.IsGainMap), "Reclaimed LargeImage must drop its applied pages.");
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference DrawLargeGainMapOnce(GpuTarget target, VulkanRenderer renderer)
+        {
+            var baseBmp = new Bitmap(new(1024, 512), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[1024 * 512 * 4]);
+            var mapBmp = new Bitmap(new(512, 256), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[512 * 256]);
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 32, 16));
+            target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } }));
+            return new WeakReference(gm);
+        }
+    }
+
     private static void AssertHalfClose(double expected, double actual, string message, double extraTol = 0.0)
     {
         var tol = Math.Max(0.005, Math.Abs(expected) * 0.006) + extraTol;

@@ -44,8 +44,8 @@ internal sealed class LargeImage(ImageSource source, ImageColors colors, bool is
     /// <summary>Gets the kind of applied shader processing for this large image.</summary>
     public AppliedImageKind AppliedKind { get; } = appliedKind != AppliedImageKind.None ? appliedKind : source is GainMapImage ? AppliedImageKind.GainMap : AppliedImageKind.None;
 
-    /// <summary>Gets whether its pixels can change.</summary>
-    public bool IsLive => source is WritableBitmap || IsApplied;
+    /// <summary>Gets whether its pixels can change. Evaluated in the constructor so the primary parameter <c>source</c> is never captured strongly.</summary>
+    public bool IsLive { get; } = source is WritableBitmap or GainMapImage || appliedKind != AppliedImageKind.None;
 
     /// <summary>Gets whether this large image is an applied gain map or highlight roll-off image.</summary>
     public bool IsApplied => AppliedKind != AppliedImageKind.None;
