@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Drawing.Helpers;
 
@@ -123,17 +124,22 @@ public sealed class GeometryPath
     public RectF64 Bounds { get; }
 
     /// <summary>Gets how much there is to draw. The path keeps it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal PathSize GetSize()
     {
-        var edgeCount = _edgeCount;
-        if (edgeCount == 0)
+        if (_edgeCount == 0)
         {
-            var size = PathData.GetSize(_verbs, _points);
-            (_contourCount, _length) = (size.ContourCount, size.Length);
-            _edgeCount = size.EdgeCount + 1;
-            return size;
+            FindSize();
         }
-        return new(edgeCount - 1, _contourCount, _length);
+        return new(_edgeCount - 1, _contourCount, _length);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void FindSize()
+    {
+        var size = PathData.GetSize(_verbs, _points);
+        (_contourCount, _length) = (size.ContourCount, size.Length);
+        _edgeCount = size.EdgeCount + 1;
     }
 
     internal double MaxContourLength => PathData.GetMaxContourLength(_controlBounds, _points.Length);

@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using System.Numerics;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Graphics;
@@ -483,6 +485,87 @@ public sealed class PictureLimitTests
             }
         }
         Assert.IsGreaterThan(150, walked);
+    }
+
+    [TestMethod]
+    public void TheCut_IsTheOneOfTheCommandsOneByOne()
+    {
+        // The first look asks for the price of whole pictures and of groups of commands. It never says that something fits which does not, and it never moves a cut.
+        var (random, slots, recorder) = (new Random(23), new FrameSlots(), new PictureRecorder());
+        var (limiter, exact) = (new WorkLimiter(), new WorkLimiter { IsExact = true });
+        var (walked, inner, cut) = (0, Matrix3x2F64.CreateScale(0.7) * Matrix3x2F64.CreateTranslation(5, 9), 0);
+        for (var seed = 0; seed < 200; seed++)
+        {
+            var parts = seed % 2 == 0 ? RandomSceneParts.All : RandomSceneParts.All | RandomSceneParts.PictureImages | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops;
+            var matrix = Matrix3x2F64.CreateScale(Math.Exp(random.NextDouble() * 3 - 1.5)) * Matrix3x2F64.CreateRotation(seed % 3 * random.NextDouble())
+                * Matrix3x2F64.CreateTranslation(random.Next(-Width / 2, Width / 2), random.Next(-Height / 2, Height / 2));
+
+            // A page with others in it, of which some have a limit of their own. They show the same images.
+            new RandomScene(seed + 1000, s_size, 30, parts).Record(recorder);
+            var small = recorder.Finish();
+            var limitOfSmall = (long)Math.Clamp(PictureWork.Get(small).Total.Total * random.NextDouble(), 1, 1e12);
+            new RandomScene(seed, s_size, 150, parts).Record(recorder);
+            recorder.Draw(small, inner, limitOfSmall);
+            new RandomScene(seed + 2000, s_size, 80, parts & ~RandomSceneParts.Layers).Record(recorder);
+            recorder.Draw(small);
+            var page = recorder.Finish();
+
+            // From no limit to the smallest one with which everything is there, and then on both sides of it.
+            double low = 1, high = 1e15;
+            var all = GetLook(exact, page, 1L << 60);
+            if (GetLook(exact, page, (long)high) != all)
+            {
+                continue; // It is endless
+            }
+            while (high - low > Math.Max(1, high * 1e-10))
+            {
+                var middle = (low + high) / 2;
+                (low, high) = GetLook(exact, page, (long)middle) == all ? (low, middle) : (middle, high);
+            }
+            walked++;
+            foreach (var part in (double[])[0.1, 0.5, 0.9, 0.999, 1 - 1e-5, 1 - 1e-6, 1 - 1e-7, 1 - 1e-8, 1 + 1e-8, 1 + 1e-7, 1 + 1e-6, 1 + 1e-5, 1.001, 2])
+            {
+                var limit = (long)Math.Max(1, high * part);
+                var expected = GetLook(exact, page, limit);
+                Assert.AreEqual(expected, GetLook(limiter, page, limit), $"Seed {seed}, {part} of {high}");
+                Assert.AreEqual(expected, GetLook(new WorkLimiter(), page, limit), $"Seed {seed}, {part} of {high}, again");
+                cut += expected != all ? 1 : 0;
+            }
+
+            string GetLook(WorkLimiter limiter, Picture picture, long limit)
+            {
+                recorder.Draw(picture, matrix, limit);
+                var look = new StringBuilder();
+                AddLook(look, limiter.Limit(recorder.Content, Matrix3x2F64.Identity, s_size, slots));
+                limiter.Clear();
+                recorder.Clear();
+                return look.ToString();
+            }
+        }
+        Assert.IsGreaterThan(50, walked);
+        Assert.IsGreaterThan(walked * 6, cut);
+
+        // The number of commands and what is missing, at each depth
+        static void AddLook(StringBuilder look, in PictureContent content)
+        {
+            look.Append(CultureInfo.InvariantCulture, $"({content.Commands.Length},{content.Clips.Length},{(content.Effects & PictureEffects.IsCut) != 0}");
+            foreach (ref readonly var command in content.Commands)
+            {
+                switch (command.Kind)
+                {
+                    case PictureCommandKind.Picture:
+                        AddLook(look, content.GetPicture(command).Content);
+                        break;
+                    case PictureCommandKind.Layer:
+                        AddLook(look, content.GetContent(content.GetLayer(command)));
+                        break;
+                    case PictureCommandKind.Plane:
+                        AddLook(look, content.GetContent(content.GetPlaneLayer(content.GetPlane(command))));
+                        break;
+                }
+            }
+            look.Append(')');
+        }
     }
 
     public static IEnumerable<object[]> ExpensiveNames => ExpensivePictures.All.Select(static picture => new object[] { picture.Name });

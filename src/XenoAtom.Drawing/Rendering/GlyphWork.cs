@@ -28,6 +28,7 @@ internal static class GlyphWork
     /// <param name="run">The run.</param>
     /// <param name="work">Gets the price in the space of the run.</param>
     /// <returns><c>false</c> if all its glyphs are simple.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool TryGet(GlyphRun run, out Work work)
     {
         var known = run.WorkOfGlyphs ??= Find(run);

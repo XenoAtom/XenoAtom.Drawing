@@ -14,6 +14,7 @@ partial class WorkLimiter
     private static double GetSmaller(double bound, double price) => bound < price ? bound : price; // The bound can be NaN
 
     // An infinite or NaN price never fits.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool TryPay(double price)
     {
         if (!(price <= _left))
@@ -24,19 +25,25 @@ partial class WorkLimiter
         return true;
     }
 
-    // All commands of a block at once, if the whole block can be seen, or nothing of it.
-    private bool TryPayBlock(in WorkBlock block, int count, in Space space)
+    // All commands of a block at once, if the whole block can be seen, or nothing of it. This is never less than what its commands cost one by one.
+    private bool TryPayBlock(in PictureContent content, in WorkBlock block, int count, in Space space, ref int clipsPaid)
     {
         if (block.IsWalked)
         {
             return false;
         }
-        var bounds = space.Matrix.TransformBounds(block.Bounds).Inflate(PictureContent.RoomOfGlyphs + Room);
+        // One pixel more than for a command, so that no rounding makes one of them visible
+        var bounds = space.Matrix.TransformBounds(block.Bounds).Inflate(PictureContent.RoomOfGlyphs + Room + 1);
         if (RectF64.Intersect(bounds, space.Visible).IsEmpty)
         {
-            return TryPay((count + block.ClipCount - block.FirstClip) * WorkPrices.HiddenCommand);
+            return TryPay(count * WorkPrices.HiddenCommand) && TryPayClips(content, block.ClipCount, space, ref clipsPaid); // The clips can still be visible
         }
-        return space.Visible.Contains(bounds) && TryPay(block.Work.Transform(space.Matrix).Total);
+        if (!space.Visible.Contains(bounds) || !TryPay(block.Work.Transform(space.Matrix).Total))
+        {
+            return false;
+        }
+        clipsPaid = Math.Max(clipsPaid, block.ClipCount);
+        return true;
     }
 
     // The first command that uses a clip pays for it, and for all before it.
@@ -44,7 +51,6 @@ partial class WorkLimiter
     {
         while (paid < count)
         {
-            // A block that was paid at once has clips that are not here yet
             ref readonly var clip = ref content.Clips[paid];
             if (!TryPay(GetPriceOfClip(content, clip, space)))
             {
@@ -83,7 +89,23 @@ partial class WorkLimiter
         return GetSmaller(price, sum);
     }
 
+    // A command that has nothing in it that could be cut.
+    private bool TryPayShape(in PictureContent content, in PictureCommand command, int clipShapes, in Space space)
+    {
+        var matrix = command.Transform == 0 ? space.Matrix : content.Transforms[command.Transform - 1] * space.Matrix;
+        var visible = command.Clip == 0 ? space.Visible : content.GetVisible(command, space.Matrix, space.Visible);
+        var bounds = matrix.TransformBounds(command.HasGlyphs ? content.GetGlyphBounds(command) : content.GetBoundsOfShape(command)).Inflate(PictureContent.RoomOfGlyphs + Room);
+        var isComplete = visible.Contains(bounds);
+        var seen = isComplete ? bounds : RectF64.Intersect(bounds, visible);
+        if (seen.IsEmpty)
+        {
+            return TryPay(WorkPrices.HiddenCommand);
+        }
+        return TryPay(GetPrice(content, command, matrix, clipShapes, seen, isComplete)) && (!command.HasSource || TryPayImage(content, command));
+    }
+
     // Gets what a command costs without other pictures in it and without the pixels of an image.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private double GetPrice(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clipShapes, RectF64 seen, bool isComplete)
     {
         if (command.Stroke != 0 && content.GetStroke(command.Stroke).Dashes.Length is > CommandWork.MaxFreeDashes and var length && !TryPay(length * WorkPrices.DashLength))
@@ -95,6 +117,7 @@ partial class WorkLimiter
         return price <= _small || (isComplete && double.IsFinite(price)) ? price : GetSmaller(price, GetVisiblePrice(content, command, matrix, seen, pixel));
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private double GetVisiblePrice(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, RectF64 seen, double pixel)
     {
         var things = WorkPrices.Command + (command.HasSource && !command.IsImage ? WorkPrices.GetPaint(content.GetSource(command)) : 0);
@@ -179,14 +202,15 @@ partial class WorkLimiter
         {
             return true; // A gradient, or a slot that shows nothing
         }
-        var price = WorkPrices.GetImage(image);
-        if (image is not PictureImage && price > WorkPrices.MaxPixelsOfWholeImage * WorkPrices.ImagePixel)
+        var (pixels, pixel) = (WorkPrices.GetPixelCount(image.Size), WorkPrices.GetPixelOf(image));
+        var price = pixels * pixel;
+        if (image is not PictureImage && pixels > WorkPrices.MaxPixelsOfWholeImage)
         {
             var size = image.Size;
             var part = command.Kind == PictureCommandKind.Image ? content.GetImageRects(command.Shape).Source : new(0, 0, size.Width, size.Height);
-            return TryPay(Math.Min(price, WorkPrices.GetArea(part, WorkPrices.ImagePixel).Total));
+            return TryPay(Math.Min(price, WorkPrices.GetArea(part, pixel).Total));
         }
-        if (!_images.Add(image.Id))
+        if (!_images.Add((image.Id, _payer)))
         {
             return true;
         }
@@ -194,7 +218,7 @@ partial class WorkLimiter
         {
             return true;
         }
-        _images.Remove(image.Id); // The command is left out, so another one can still need it
+        _images.Remove((image.Id, _payer)); // The command is left out, so another one can still need it
         return false;
     }
 

@@ -2,6 +2,8 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace XenoAtom.Drawing;
 
 /// <summary>
@@ -20,12 +22,15 @@ internal readonly record struct Work(double Things, double Lengths, double Areas
     public double Total => Things + Lengths + Areas;
 
     /// <summary>Adds what something else costs.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Work operator +(in Work left, in Work right) => new(left.Things + right.Things, left.Lengths + right.Lengths, left.Areas + right.Areas);
 
     /// <summary>Gets what the same costs after a matrix has moved it.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public Work Transform(in Matrix3x2F64 matrix) => matrix.IsTranslation ? this : new(Things, Lengths * GetScale(matrix), Areas * Math.Abs(matrix.Determinant));
 
     /// <summary>Gets how much longer a matrix makes a line, at most.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double GetScale(in Matrix3x2F64 matrix)
     {
         double first = matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12, second = matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22;

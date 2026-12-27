@@ -200,6 +200,75 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    public void AnImage_IsPaidByEachPictureWithALimit()
+    {
+        // The inner picture has a place for its image, but not for its price. It does not matter that the outer one has paid for the same image.
+        var image = CreateImage(100);
+        var inner = Record(recorder => recorder.DrawImage(image, s_rect));
+        var limit = (long)(100 * 100 * WorkPrices.ImagePixel);
+        foreach (var isFirst in (bool[])[false, true])
+        {
+            var picture = Record(recorder =>
+            {
+                if (isFirst)
+                {
+                    recorder.DrawImage(image, s_rect);
+                }
+                recorder.Draw(inner, Matrix3x2F64.Identity, limit);
+                recorder.Draw(inner, Matrix3x2F64.Identity, limit * 2);
+            });
+            foreach (var isExact in (bool[])[false, true])
+            {
+                Assert.AreEqual(isFirst ? 2 : 1, GetCount(picture, long.MaxValue, out var isCut, isExact));
+                Assert.IsTrue(isCut);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void ThePicturesOfABackdrop_GrowWithIt(bool isGroup)
+    {
+        // What a picture keeps is never less than what its commands cost one by one.
+        var inner = Repeat(static recorder => recorder.FillRect(new(0, 0, 40, 40), Colors.Red), 50);
+        var options = new LayerOptions { BackdropFilter = new PictureFilter(inner), BackdropArea = new RectF64(0, 0, 40, 40), Opacity = isGroup ? 0.5 : 1 };
+        foreach (var scale in (double[])[0.5, 1, 4])
+        {
+            var picture = Record(recorder =>
+            {
+                using var layer = recorder.Layer(options, Matrix3x2F64.CreateScale(scale));
+                recorder.FillRect(new(0, 0, 10, 10), Colors.Red);
+            });
+            var (exact, kept) = (GetSmallestLimit(picture), PictureWork.Get(picture).Total.Total);
+            Assert.IsGreaterThan(50 * 40 * 40 * scale * scale, exact);
+            Assert.IsLessThanOrEqualTo(kept + 1, exact, $"{scale}");
+        }
+    }
+
+    [TestMethod]
+    public void HiddenCommands_StillPayForTheirClips()
+    {
+        // The clips are visible and have many edges, but what is drawn in them is beside the target. Each group of commands is hidden, and its clips are not.
+        var picture = Record(static recorder =>
+        {
+            recorder.FillRect(s_rect, Colors.Red);
+            for (var i = 0; i < 200; i++)
+            {
+                using var clip = recorder.Clip(new PathBuilder().AddPolygon([new(10, 10 + i * 0.1), new(1000, 20), new(1000, 900), new(20, 100)]).Build());
+                recorder.FillRect(new(500, 500, 600, 600), Colors.Red);
+            }
+        });
+        var limit = GetSmallestLimit(picture);
+        Assert.IsGreaterThan(200 * WorkPrices.Command, limit);
+        foreach (var part in (double[])[0.5, 0.9, 0.999, 1])
+        {
+            Assert.AreEqual(GetCount(picture, (long)(limit * part), out var isCutByOne, isExact: true), GetCount(picture, (long)(limit * part), out var isCut), $"{part}");
+            Assert.AreEqual(isCutByOne, isCut);
+        }
+    }
+
+    [TestMethod]
     public void AVeryDeepChain_IsNoException()
     {
         // Each picture shows the one before it as an image, much deeper than a stack has room for.
@@ -253,12 +322,25 @@ public sealed class WorkLimiterTests
 
     private static int GetCount(Action<PictureRecorder> draw, int count, long limit) => GetCount(Repeat(draw, count), limit, out _);
 
+    // The smallest limit with which nothing is missing, if each command decides for itself
+    private static long GetSmallestLimit(Picture picture)
+    {
+        var low = 1L;
+        for (var high = 1L << 50; low < high;)
+        {
+            var middle = low + (high - low) / 2;
+            GetCount(picture, middle, out var isCut, isExact: true);
+            (low, high) = isCut ? (middle + 1, high) : (low, middle);
+        }
+        return low;
+    }
+
     // How many commands are left that draw something themselves
-    private static int GetCount(Picture picture, long limit, out bool isCut)
+    private static int GetCount(Picture picture, long limit, out bool isCut, bool isExact = false)
     {
         var recorder = new PictureRecorder();
         recorder.Draw(picture, Matrix3x2F64.Identity, limit);
-        var (limiter, slots) = (new WorkLimiter(), new FrameSlots());
+        var (limiter, slots) = (new WorkLimiter { IsExact = isExact }, new FrameSlots());
         var content = limiter.Limit(recorder.Content, Matrix3x2F64.Identity, s_size, slots);
         isCut = (content.Effects & PictureEffects.IsCut) != 0;
         var count = Count(content);

@@ -34,6 +34,22 @@ public sealed class WorkPricesTests
     }
 
     [TestMethod]
+    public void EachKindOfImage_HasAPrice()
+    {
+        // The pixels of an image are read once. With a gain map, there are two images, and the pixels are changed.
+        var (bitmap, channel) = (CreateImage(), new GainMapChannel(0, 1, 1, 0.01, 0.01));
+        var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 1, AlternateHeadroom = 4 };
+        ImageSource[] images = [bitmap, new GainMapImage(bitmap, CreateImage(), metadata), new PictureImage(new PictureRecorder().Finish(), s_rect, bitmap.Size)];
+        var pixels = WorkPrices.GetPixelCount(bitmap.Size);
+        foreach (var image in images)
+        {
+            Assert.IsGreaterThanOrEqualTo(WorkPrices.ImagePixel * pixels, WorkPrices.GetImage(image), $"{image}");
+            Assert.IsGreaterThan(WorkPrices.GetImage(image), GetPrice(recorder => recorder.DrawImage(image, s_rect)), $"{image}");
+        }
+        Assert.AreEqual((2 * WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[1]));
+    }
+
+    [TestMethod]
     public void EachPaint_HasAPrice()
     {
         PaintSource[] sources =

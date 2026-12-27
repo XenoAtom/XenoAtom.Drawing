@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -36,7 +37,7 @@ internal static class WorkPrices
     public const double Group = 32768;
 
     /// <summary>A step of a filter, which is a pass of its own on such a surface.</summary>
-    public const double FilterStep = 32768;
+    public const double FilterStep = 8192;
 
     /// <summary>A line or a curve of a path.</summary>
     public const double Edge = 1024;
@@ -68,6 +69,9 @@ internal static class WorkPrices
     /// <summary>A pixel that is read from an image. Each image is read once.</summary>
     public const double ImagePixel = 16;
 
+    /// <summary>A pixel of an image that its gain map changes, whether the screen needs it or not.</summary>
+    public const double GainMapPixel = 64;
+
     /// <summary>A pixel in one shape of a clip that is not a simple rectangle.</summary>
     public const double ClipPixel = 4;
 
@@ -83,6 +87,7 @@ internal static class WorkPrices
     /// <summary>Gets the price of a pixel of a shape with one color.</summary>
     /// <param name="kind">The shape, of a command or of a clip.</param>
     /// <returns>The price, or 0 for a command that only has others in it.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static double GetShapePixel(PictureCommandKind kind) => kind switch
     {
         PictureCommandKind.Rect or PictureCommandKind.Image or PictureCommandKind.ImageInParts => 1,
@@ -175,29 +180,48 @@ internal static class WorkPrices
         _ => throw new ArgumentOutOfRangeException(nameof(node), node.Kind, "This step of a filter has no price."),
     };
 
-    /// <summary>Gets the price of the pixels that are read from an image, once in a frame.</summary>
-    /// <param name="image">An image that is neither a slot nor a <see cref="PictureImage"/>.</param>
-    public static double GetImage(ImageSource image) => (double)image.Size.Width * image.Size.Height * ImagePixel;
+    /// <summary>Gets the price of a pixel that is read from an image, once in a frame.</summary>
+    /// <param name="image">An image that is not a slot.</param>
+    public static double GetPixelOf(ImageSource image) => image is GainMapImage { GainMap.Size: var map } ? GainMapPixel + ImagePixel * (1 + GetPixelCount(map) / GetPixelCount(image.Size)) : ImagePixel;
+
+    /// <summary>Gets the price of all pixels that are read from an image, once in a frame.</summary>
+    /// <param name="image">An image that is not a slot.</param>
+    public static double GetImage(ImageSource image) => GetPixelCount(image.Size) * GetPixelOf(image);
+
+    /// <summary>Gets how many pixels an image has.</summary>
+    /// <param name="size">The size of the image.</param>
+    public static double GetPixelCount(Size32 size) => (double)size.Width * size.Height;
 
     /// <summary>Gets the price of an area whose pixels all have the same price, in its own space.</summary>
     /// <param name="bounds">The area.</param>
     /// <param name="pixel">The price of a pixel.</param>
     /// <returns>The price. Also a narrow area touches a pixel all along its sides.</returns>
-    public static Work GetArea(RectF64 bounds, double pixel) => new(pixel, (bounds.Width + bounds.Height) * pixel, bounds.Width * bounds.Height * pixel);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Work GetArea(RectF64 bounds, double pixel) => GetArea(bounds.Width, bounds.Height, pixel);
+
+    /// <summary>Gets the price of an area whose pixels all have the same price, in its own space.</summary>
+    /// <param name="width">The width of the area.</param>
+    /// <param name="height">The height of the area.</param>
+    /// <param name="pixel">The price of a pixel.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Work GetArea(double width, double height, double pixel) => new(pixel, (width + height) * pixel, width * height * pixel);
 
     /// <summary>Gets the price of a path that is filled.</summary>
     /// <param name="size">How much there is of the path.</param>
-    /// <param name="bounds">Its bounds.</param>
+    /// <param name="width">The width of its bounds.</param>
+    /// <param name="height">The height of its bounds.</param>
     /// <param name="pixel">The price of a pixel.</param>
-    public static Work GetFill(in PathSize size, RectF64 bounds, double pixel)
-        => GetArea(bounds, pixel) + new Work(size.EdgeCount * Edge, size.Length * EdgePixel, 0);
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Work GetFill(PathSize size, double width, double height, double pixel)
+        => new(pixel + size.EdgeCount * Edge, (width + height) * pixel + size.Length * EdgePixel, width * height * pixel);
 
     /// <summary>Gets the price of a path that has a stroke.</summary>
     /// <param name="size">How much there is of the path.</param>
     /// <param name="stroke">The stroke.</param>
     /// <param name="pixel">The price of a pixel.</param>
     /// <param name="dashes">How many dashes it has: see <see cref="GetDashCount"/>.</param>
-    public static Work GetStroke(in PathSize size, in Stroke stroke, double pixel, double dashes)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Work GetStroke(PathSize size, in Stroke stroke, double pixel, double dashes)
     {
         var corners = size.EdgeCount * stroke.Width * GetCornerLength(stroke);
         return new(
@@ -223,6 +247,7 @@ internal static class WorkPrices
     }
 
     // A round join or a miter is about as long as the line is wide. Each edge has one, and two ends.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static double GetCornerLength(in Stroke stroke) => stroke.Join == LineJoin.Miter ? Math.Max(2, stroke.MiterLimit) : 2;
 
     /// <summary>Gets how many dashes a stroke has on a path, at most.</summary>

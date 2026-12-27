@@ -14,9 +14,12 @@ namespace XenoAtom.Drawing;
 /// </summary>
 /// <remarks>
 /// <para>
-/// First it asks what a picture costs with everything visible, which the picture knows. If this is more than the limit, it looks at the commands with their place on
-/// the target, in the order in which they are drawn. The first one that does not fit and all after it are left out. It looks at the whole target, also if a frame only
-/// draws an area of it, so that a cut never moves because of the area.
+/// First it asks what a picture costs with everything visible, which the picture knows. Then it asks what the part costs that can be seen, with blocks of commands that
+/// the picture knows too. Both can only say that all of it surely fits. If they do not, it looks at the commands one by one, in the order in which they are drawn. The
+/// first one that does not fit and all after it are left out. So the cut is at the same place in each frame, whatever a picture already knows.
+/// </para>
+/// <para>
+/// It looks at the whole target, also if a frame only draws an area of it, so that a cut never moves because of the area.
 /// </para>
 /// <para>
 /// A cut picture has the lists of its source, and only what is different is in lists of its own: see <see cref="PictureCuts"/>. They are used again in the next frame.
@@ -33,6 +36,9 @@ internal sealed partial class WorkLimiter
     // What costs less than this part of a limit is not measured exactly at the edges of the window.
     private const double PartOfSmall = 1.0 / 4096;
 
+    // Sums of the same prices in another order are not exactly the same. What fits with this margin fits in any order.
+    private const double SurelyFits = 1 - 1.0 / (1 << 20);
+
     // A little more than a renderer moves a glyph or an edge, so that it never sees what counts as hidden here.
     private const double Room = 4;
 
@@ -45,12 +51,18 @@ internal sealed partial class WorkLimiter
     private UnsafeList<Change> _changes = new();
     private UnsafeList<byte> _clipShapes = new();
 
-    // The images that the outermost picture with a limit has paid for.
-    private UnsafeHashSet<long> _images = new();
+    // Each picture with a limit pays once for an image, whether one around it does or not. So its cut does not depend on what is around it.
+    private UnsafeHashSet<(long Image, int Payer)> _images = new();
+    private int _payer;
+    private int _payerCount;
+
+    /// <summary>Whether it looks at the commands one by one, also if a picture surely fits. The result is the same, only slower: tests compare both.</summary>
+    public bool IsExact { get; init; }
 
     private FrameSlots? _slots;
     private PictureEffects _effects;
     private bool _isLimited;
+    private bool _isEstimate;
     private double _left;
     private double _small;
     private long _visitsLeft;
@@ -114,7 +126,8 @@ internal sealed partial class WorkLimiter
         _changes.Clear();
         _clipShapes.Clear();
         _images.Clear();
-        (_slots, _effects, _isLimited, _left, _small, _visitsLeft) = (slots, PictureEffects.None, false, double.PositiveInfinity, 0, MaxVisits);
+        (_slots, _effects, _isLimited, _isEstimate, _left, _small, _visitsLeft) = (slots, PictureEffects.None, false, false, double.PositiveInfinity, double.PositiveInfinity, MaxVisits);
+        (_payer, _payerCount) = (0, 0);
         var all = new RectF64(0, 0, size.Width, size.Height);
         return matrix.IsFinite ? Walk(content, -1, new(matrix, all, all), Modes.Cuts, ref overlay) : Rest.GetAll(content, 0);
     }
@@ -133,14 +146,13 @@ internal sealed partial class WorkLimiter
         }
 
         var firstShape = _clipShapes.Count;
-        var blocks = isPaid ? PictureWork.Get(content.Owner!).GetBlocks(content, layer) : null;
+        var blocks = _isEstimate ? PictureWork.Get(content.Owner!).GetBlocks(content, layer) : null;
         var (clipsPaid, clipsUsed) = (0, 0);
         var commands = content.Commands;
         for (var i = 0; i < commands.Length; i++)
         {
-            if (blocks is not null && i % WorkBlocks.Length == 0 && TryPayBlock(blocks[i], Math.Min(WorkBlocks.Length, commands.Length - i), space))
+            if (blocks is not null && i % WorkBlocks.Length == 0 && TryPayBlock(content, blocks[i], Math.Min(WorkBlocks.Length, commands.Length - i), space, ref clipsPaid))
             {
-                clipsPaid = clipsUsed = Math.Max(clipsPaid, blocks[i].ClipCount);
                 i += WorkBlocks.Length - 1;
                 continue;
             }
@@ -157,10 +169,19 @@ internal sealed partial class WorkLimiter
                     _clipShapes.Add(CommandWork.GetClipShapes(content, clip, _clipShapes.AsSpan()[firstShape..]));
                 }
             }
+            var isStopped = isPaid && command.Clip > clipsPaid && !TryPayClips(content, command.Clip, space, ref clipsPaid);
+            if (isPaid && !isStopped && CommandWork.IsShape(command))
+            {
+                // Most commands need no more than this
+                if (TryPayShape(content, command, command.Clip == 0 ? 0 : _clipShapes[firstShape + command.Clip - 1], space))
+                {
+                    clipsUsed = Math.Max(clipsUsed, command.Clip);
+                    continue;
+                }
+                isStopped = true;
+            }
             var changed = command;
-            var step = isPaid && !TryPayClips(content, command.Clip, space, ref clipsPaid)
-                ? Step.Stop
-                : Take(content, command, firstShape, space, modes, ref overlay, ref changed);
+            var step = isStopped ? Step.Stop : Take(content, command, firstShape, space, modes, ref overlay, ref changed);
             if (step == Step.Keep)
             {
                 clipsUsed = Math.Max(clipsUsed, command.Clip);
@@ -278,26 +299,23 @@ internal sealed partial class WorkLimiter
     // A picture with a limit. It gets the smaller one of its own limit and of what is left of the one around it.
     private Step TakeLimited(Picture picture, in PictureCommand command, in Space inner, Modes modes, in PictureContent content, ref PictureLayers? overlay, ref PictureCommand changed)
     {
-        var (left, small, isLimited) = (_left, _small, _isLimited);
-        if (!isLimited)
+        var isPaid = (modes & Modes.Pays) != 0;
+        if (isPaid && !TryPay(WorkPrices.LimitedPicture))
         {
-            _images.Clear();
-            _isLimited = true;
+            return Step.Stop;
         }
-        else if ((modes & Modes.Pays) != 0)
+        var price = PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
+        if (_isEstimate)
         {
-            if (!TryPay(WorkPrices.LimitedPicture))
-            {
-                return Step.Stop;
-            }
-            left = _left;
+            return TryPay(price < command.MaxWork ? price : command.MaxWork) ? Step.Keep : Step.Stop;
         }
 
+        var (left, small, isLimited, payer) = (_left, _small, _isLimited, _payer);
+        var limit = Math.Min(left, command.MaxWork);
+        (_isLimited, _small) = (true, Math.Min(small, command.MaxWork * PartOfSmall));
         Rest rest;
         PictureLayers? innerOverlay = null;
-        var limit = Math.Min(left, command.MaxWork);
-        var price = PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
-        if (price <= limit)
+        if ((isPaid || !IsExact) && (price <= limit * SurelyFits || (!isPaid && IsSureToFit(picture, inner, limit))))
         {
             // Another one in it can still have a smaller limit. For an image, nobody has to know: the price is not larger with it.
             _left = double.PositiveInfinity;
@@ -307,15 +325,26 @@ internal sealed partial class WorkLimiter
         }
         else
         {
-            (_left, _small) = (limit, limit * PartOfSmall);
+            (_left, _payer) = (limit, ++_payerCount);
             rest = Walk(picture.Content, -1, inner, modes | Modes.Pays, ref innerOverlay);
             price = limit - _left;
         }
-        (_left, _small, _isLimited) = ((modes & Modes.Pays) != 0 ? left - price : left, small, isLimited);
+        (_left, _small, _isLimited, _payer) = (isPaid ? left - price : left, small, isLimited, payer);
 
         // If the limit around it is the smaller one, nothing after this picture fits either
         var reason = rest.Reason == Reasons.Limit && command.MaxWork <= left ? Reasons.OwnLimit : rest.Reason;
         return ReplacePicture(picture, rest, reason, modes, innerOverlay, content, command, ref overlay, ref changed);
+    }
+
+    // Whether what can be seen of a picture fits. This is quick for a long page, and never says yes if its commands do not fit one by one. If the picture is in another
+    // one that pays for it, nobody asks: the other one needs the price of the commands.
+    private bool IsSureToFit(Picture picture, in Space space, double limit)
+    {
+        PictureLayers? overlay = null;
+        (_left, _payer, _isEstimate) = (limit * SurelyFits, ++_payerCount, true);
+        var rest = Walk(picture.Content, -1, space, Modes.Pays, ref overlay);
+        _isEstimate = false;
+        return rest.Reason == Reasons.None;
     }
 
     private Step ReplacePicture(

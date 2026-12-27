@@ -36,7 +36,7 @@ internal sealed class PictureWork
     /// <param name="command">The command.</param>
     /// <param name="clipShapes">How many shapes its clip has.</param>
     /// <returns>The price in the space of the content.</returns>
-    public Work GetWork(in PictureContent content, in PictureCommand command, int clipShapes) => GetWork(content, command, clipShapes, _layers);
+    public Work GetWork(in PictureContent content, in PictureCommand command, int clipShapes) => Find(content, command, clipShapes, _layers);
 
     /// <summary>Gets the blocks of the picture or of a layer, or null if there are too few commands.</summary>
     /// <param name="content">The picture or the layer.</param>
@@ -73,45 +73,65 @@ internal sealed class PictureWork
 
     private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<long> images)
     {
-        using var shapes = new PooledBuffer<byte>(content.Clips.Length);
+        using var buffer = new PooledBuffer<byte>(content.Clips.Length);
+        var shapes = buffer.Span;
         var sum = default(Work);
         for (var i = 0; i < content.Clips.Length; i++)
         {
-            shapes.Span[i] = CommandWork.GetClipShapes(content, i, shapes.Span);
+            shapes[i] = CommandWork.GetClipShapes(content, i, shapes);
             sum += CommandWork.GetClip(content, content.Clips[i]);
         }
+        var last = -1; // Many commands that follow each other often have the same source
         foreach (ref readonly var command in content.Commands)
         {
-            sum += GetWork(content, command, command.Clip == 0 ? 0 : shapes.Span[command.Clip - 1], layers);
-            if (command.HasSource && FrameSlots.GetImage(content, command) is { } image && images.Add(image.Id))
+            sum += Find(content, command, command.Clip == 0 ? 0 : shapes[command.Clip - 1], layers);
+            if (command.HasSource && command.Source != last)
             {
-                sum += new Work(GetImage(image), 0, 0);
+                last = command.Source;
+                sum += GetImage(content, command, ref images);
             }
         }
         return sum;
     }
 
-    private static Work GetWork(in PictureContent content, in PictureCommand command, int clipShapes, ReadOnlySpan<Work> layers)
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static Work GetImage(in PictureContent content, in PictureCommand command, ref UnsafeHashSet<long> images)
+        => FrameSlots.GetImage(content, command) is { } image && images.Add(image.Id) ? new(GetImage(image), 0, 0) : default;
+
+    // The loops above are only as fast as this one: a picture that is recorded in each frame goes through it each time.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Work Find(in PictureContent content, in PictureCommand command, int clipShapes, Work[] layers)
     {
         Work work;
-        if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane)
+        var pixel = 0.0;
+        if (CommandWork.IsShape(command))
         {
-            work = GetWorkOfContent(content, command, layers);
-            return command.Transform == 0 ? work : work.Transform(content.GetTransform(command.Transform));
+            work = CommandWork.GetShape(content, command, clipShapes, out pixel);
         }
-
-        work = CommandWork.Get(content, command, clipShapes, out var pixel);
-        work = command.Transform == 0 ? work : work.Transform(content.GetTransform(command.Transform));
-        if (command.Clip != 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } clip)
+        else if (command.Kind == PictureCommandKind.Picture && command.MaxWork == 0 && content.GetPicture(command).Work is { } known)
+        {
+            work = new(WorkPrices.Command + known.Total.Things, known.Total.Lengths, known.Total.Areas);
+        }
+        else
+        {
+            work = FindOther(content, command, clipShapes, layers, out pixel);
+        }
+        if (command.Transform != 0)
+        {
+            work = work.Transform(content.Transforms[command.Transform - 1]);
+        }
+        if (command.Clip != 0 && pixel > 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } clip)
         {
             work = work with { Areas = Math.Min(work.Areas, clip.Width * clip.Height * pixel) };
         }
-        return content.GetGraphWithPictures(command) is { } graph ? work + graph.WorkOfPictures : work;
+        return work;
     }
 
+    // What has others in it has no price for a pixel: a clip hides pixels of the command, but not of the pictures that its filter draws.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Work GetWorkOfContent(in PictureContent content, in PictureCommand command, ReadOnlySpan<Work> layers)
+    private static Work FindOther(in PictureContent content, in PictureCommand command, int clipShapes, Work[] layers, out double pixel)
     {
+        pixel = 0;
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
@@ -123,15 +143,22 @@ internal sealed class PictureWork
                 // It never costs more than its limit. Whether it costs less depends on the size on the screen.
                 return new Work(WorkPrices.LimitedPicture, 0, 0) + (work.Things < command.MaxWork && double.IsFinite(work.Total) ? work : new(command.MaxWork, 0, 0));
             case PictureCommandKind.Layer:
-                var index = command.Shape;
-                var sum = layers[index] + CommandWork.GetLayer(content, command);
+                var sum = layers[command.Shape] + CommandWork.GetLayer(content, command);
                 return content.GetGraphWithPictures(command) is { } graph ? sum + graph.WorkOfPictures : sum;
-            default:
+            case PictureCommandKind.Plane:
                 // Only a renderer knows how large a plane is.
                 ref readonly var plane = ref content.GetPlane(command);
                 return plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out var matrix, out _)
                     ? new Work(WorkPrices.Group, 0, 0) + layers[plane.LayerIndex].Transform(matrix)
                     : Work.Endless;
+            default:
+                var other = CommandWork.Get(content, command, clipShapes, out var pixelOfOther);
+                if (content.GetGraphWithPictures(command) is { } backdrop)
+                {
+                    return other + backdrop.WorkOfPictures;
+                }
+                pixel = pixelOfOther;
+                return other;
         }
     }
 
