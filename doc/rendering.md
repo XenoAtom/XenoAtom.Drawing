@@ -116,7 +116,7 @@ if (!result.IsComplete)
 | `Blending` | Blend modes and backdrops on top of each other, with a GPU | The last ones are missing |
 | `Paths` | Lines of one path, or dashes of one stroke | The path is missing, or the stroke is solid |
 | `SeamlessLayers` | Shapes on top of each other in a seamless layer, with a GPU | The layer has seams |
-| `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp |
+| `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp, or a slot has no valid pixel in the smaller copy and is left out |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and a very large one is less sharp |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).

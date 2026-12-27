@@ -49,6 +49,9 @@ internal readonly struct LargeImageDraw
     /// <summary>Gets the number of levels that it reads: 1 or 2.</summary>
     public int LevelCount => _image.NextShare > 0 ? 2 : 1;
 
+    /// <summary>Gets the longer side of the source before clipping, so a small view of a photo still has room to scroll.</summary>
+    public double SourceSide { get; private init; }
+
     /// <summary>Gets the pixels of the image that it needs. They are whole squares of the levels, or they end with the image.</summary>
     public Rect32 Area { get; }
 
@@ -135,7 +138,10 @@ internal readonly struct LargeImageDraw
                 NextShare = levels.NextShare,
             };
             var reduced = ImageReducer.GetPixels(new(Point32.Zero, image.Size), levels.Level).Size;
-            draw = new(paint, corner, pixels, nextPixels, area, isReduced: minLevel > Math.Max(wanted, image.MinLevel) && paint.Enlarges(reduced, image.Size));
+            draw = new(paint, corner, pixels, nextPixels, area, isReduced: minLevel > Math.Max(wanted, image.MinLevel) && paint.Enlarges(reduced, image.Size))
+            {
+                SourceSide = Math.Max(part.Width, part.Height),
+            };
             return true;
         }
         // No level that fits has a whole pixel of the part. Halve the part alone, not the rows or columns beside it.

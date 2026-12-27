@@ -118,7 +118,6 @@ public sealed class ImageCacheTests
     {
         var cache = new ImageCache(256);
         cache.BeginFrame();
-        cache.BeginBuild();
         var bitmap = CreateBitmap(new(512, 4));
         var image = cache[cache.GetImage(bitmap, false, false)].Large!;
         cache.Use(image);
@@ -126,7 +125,7 @@ public sealed class ImageCacheTests
         {
             Assert.IsTrue(LargeImageDraw.TryCreate(image, cache.WindowLimits, new(0, y, 512, y + 1), Matrix3x2F64.CreateScale(8, 1),
                 ImageFilter.Nearest, new(0, 0, 64, 4), new(64, 4), default, out var draw));
-            Assert.IsTrue(cache.GetWindow(image, draw)!.Window!.IsCrop);
+            Assert.IsTrue(cache.GetWindow(image, draw).Window!.IsCrop);
         }
         var copy = cache[cache.GetSmallCopy(image)].Page!;
         foreach (var page in image.Pages.Where(page => page != copy).ToArray())
@@ -136,7 +135,6 @@ public sealed class ImageCacheTests
         cache.BeginFrame();
         Assert.AreEqual(0, cache.Count);
         Assert.IsEmpty(cache.Pages);
-        Assert.IsFalse(cache.HasLargeImages);
         var first = cache.GetImage(bitmap, false, false);
         var second = cache.GetImage(CreateBitmap(new(20, 20)), false, false);
         Assert.AreNotEqual(first, second);

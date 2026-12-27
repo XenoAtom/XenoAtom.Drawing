@@ -43,32 +43,43 @@ internal enum ImageColors : byte
 /// How often the image was halved, if each pixel has 2^n × 2^n of the image, and only the last ones have fewer. If this is 0 and the image is larger, its
 /// smaller copy is stretched.
 /// </param>
-internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors, int reduction = 0)
+/// <param name="beforeReduction">The size of the bitmap before halving it, if it was halved.</param>
+internal readonly struct ImagePlace(Point32 place, Size32 size, int levels, ImageColors colors, int reduction = 0, Size32 beforeReduction = default)
 {
     public readonly Point32 Place = place;
     public readonly Size32 Size = size;
     public readonly int Levels = levels;
     public readonly ImageColors Colors = colors;
     public readonly int Reduction = reduction;
+    public readonly Size32 BeforeReduction = beforeReduction == default ? size : beforeReduction;
 
     /// <summary>Gets what shows a part of the image, in pixels of <see cref="Size"/>.</summary>
     /// <param name="part">The part, in pixels of the image. It is not empty.</param>
-    /// <param name="image">The size of the image.</param>
+    /// <param name="image">The size of the image of the command.</param>
     public RectF64 GetPart(RectF64 part, Size32 image)
     {
-        if (Reduction > 0)
+        // A fallback covers the original image, but its last column or row after halving can have fewer pixels.
+        part = MapPart(part, image, BeforeReduction);
+        if (BeforeReduction == Size)
         {
-            // As for each level, only pixels that show nothing outside of the part, if there is one.
-            var pixels = ImageLevels.GetHalvedPixels(ImageLevels.GetPixels(image, part), image, Reduction);
-            if (!pixels.IsEmpty)
-            {
-                return new(pixels.Left, pixels.Top, pixels.Right, pixels.Bottom);
-            }
-            var share = 1.0 / (1L << Reduction);
-            return new(part.Left * share, part.Top * share, part.Right * share, part.Bottom * share);
+            return part;
         }
-        return Size == image ? part : new(ScaleEdge(part.Left, image.Width, Size.Width), ScaleEdge(part.Top, image.Height, Size.Height),
-            ScaleEdge(part.Right, image.Width, Size.Width), ScaleEdge(part.Bottom, image.Height, Size.Height));
+        // A thin border can have no whole row, but still have whole columns, or the other way around.
+        var source = ImageLevels.GetPixels(BeforeReduction, part);
+        var pixels = Reduction > 0 ? ImageLevels.GetHalvedPixels(source, BeforeReduction, Reduction)
+            : ImageLevels.GetPixelsOfCopy(source, BeforeReduction, BeforeReduction, Size);
+        var x = Reduction > 0 ? 1.0 / (1L << Reduction) : (double)Size.Width / BeforeReduction.Width;
+        var y = Reduction > 0 ? x : (double)Size.Height / BeforeReduction.Height;
+        var (columns, rows) = (pixels.Left < pixels.Right, pixels.Top < pixels.Bottom);
+        return new(columns ? pixels.Left : part.Left * x, rows ? pixels.Top : part.Top * y,
+            columns ? pixels.Right : part.Right * x, rows ? pixels.Bottom : part.Bottom * y);
+    }
+
+    /// <summary>Maps the edges of a part to an image of another size.</summary>
+    public static RectF64 MapPart(RectF64 part, Size32 image, Size32 mapped)
+    {
+        return mapped == image ? part : new(ScaleEdge(part.Left, image.Width, mapped.Width), ScaleEdge(part.Top, image.Height, mapped.Height),
+            ScaleEdge(part.Right, image.Width, mapped.Width), ScaleEdge(part.Bottom, image.Height, mapped.Height));
 
         // Divide last so that a whole pixel stays whole when ImageLevels rounds out. Outside, avoid overflow for very large edges.
         static double ScaleEdge(double edge, int from, int to) => edge >= 0 && edge <= from ? edge * to / from : edge * ((double)to / from);
@@ -218,6 +229,7 @@ internal struct GpuImage
         (Level, NextShare) = ((uint)levels.Level, levels.NextShare);
     }
 
+    // Inlining this into ImagePaints.Create on ARM64 leaves a call for the filter and another for the flags of every image.
     /// <summary>Creates an image, without its texture.</summary>
     /// <param name="image">What the renderer has of it.</param>
     /// <param name="source">The image.</param>
@@ -227,20 +239,23 @@ internal struct GpuImage
     /// <param name="columns">What is at the left and at the right of the image.</param>
     /// <param name="rows">What is above and below the image.</param>
     /// <param name="target">What the target gets.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]
     public static GpuImage Create(in ImagePlace image, ImageSource source, RectF64 part, in Matrix3x2F64 matrix, ImageFilter filter, ImageTile columns, ImageTile rows, GpuPaintTarget target)
     {
         var size = source.Size;
         var toPixels = matrix;
-        if (image.Reduction > 0)
-        {
-            var share = 1.0 / (1L << image.Reduction);
-            part = image.GetPart(part, size);
-            toPixels *= Matrix3x2F64.CreateScale(share, share);
-        }
-        else if (image.Size != size)
+        if (image.Size != size || image.BeforeReduction != size)
         {
             part = image.GetPart(part, size);
-            toPixels *= Matrix3x2F64.CreateScale((double)image.Size.Width / size.Width, (double)image.Size.Height / size.Height);
+            var mapped = image.Reduction > 0 ? image.BeforeReduction : image.Size;
+            if (size != mapped)
+            {
+                toPixels *= Matrix3x2F64.CreateScale((double)mapped.Width / size.Width, (double)mapped.Height / size.Height);
+            }
+            if (image.Reduction > 0)
+            {
+                toPixels *= Matrix3x2F64.CreateScale(1.0 / (1L << image.Reduction));
+            }
         }
         var scale = GetScale(toPixels);
         if (!IsUsable(toPixels, scale))

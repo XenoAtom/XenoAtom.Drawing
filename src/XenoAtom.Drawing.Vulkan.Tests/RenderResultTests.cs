@@ -129,7 +129,7 @@ public sealed class RenderResultTests
         var slot = new ImageSlot(size);
         slot.SetContent(image, new(0, 0, size.Width, 1));
         var pixels = painter.Draw(recorder => recorder.DrawImage(slot, new RectF64(0, 0, size.Width, size.Height)));
-        Assert.AreEqual(isCpu ? reduced : default, painter.Result);
+        Assert.AreEqual(isCpu ? new RenderResult { OmittedBy = RenderLimitKinds.ImageSize } : default, painter.Result);
         Assert.AreEqual((isCpu ? 0 : 1, 0), (pixels[0].W, pixels[Width].W));
 
         // Each side counts for itself, also if the image is turned, or drawn in parts of which some are empty. If one of them needs a level that is smaller than

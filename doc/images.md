@@ -86,11 +86,11 @@ Draw `preview` until the picture needs more than 3000 pixels across, then draw `
 - **At small sizes,** the renderer keeps a small copy of the whole image. It keeps it while you zoom in, so that zooming out needs no new copy.
 - **On a screen from 3840 × 2160 pixels,** the [copy at 1/2](#smaller-copies) is read alone from 0.5 of the size and not from 0.35, because the part would need too much memory. A frame that still needs more than 256 MB gets it.
 - **`Linear` and `Nearest`** also read a smaller copy, if the part that they need would take too much memory. So they skip fewer pixels than with a usual image.
-- **A frame can show up to 16 parts** that are far from each other. The others are drawn from the small copy. If no pixel of that copy is entirely inside the valid area of a slot, the part is left out. On a first draw or after `Trim()`, a [partial redraw](redraw.md) can stay below this limit when a complete frame would reach it.
+- **Each part keeps its detail** when the same frame shows other parts of the image. Nearby parts can share a texture.
 - **[Patterns](#patterns-and-images-in-other-shapes) and [nine parts](#nine-parts)** read all of the image. If it is larger than a texture can be, they are drawn from the small copy.
 - **Without a GPU,** the renderer reads the bitmap where it is. Only an image with more than 65,535 pixels in one direction has to be drawn from a smaller copy.
 
-The [`RenderResult`](rendering.md#when-something-is-missing) has `ImageSize` if an image is less sharp because of its size.
+The [`RenderResult`](rendering.md#when-something-is-missing) has `ImageSize` in `ReducedBy` if an image is less sharp because of its size. When the renderer needs a smaller copy but no pixel of it lies entirely in the valid area of a slot, it leaves the slot out and reports `ImageSize` in `OmittedBy`.
 
 ### Nine parts
 

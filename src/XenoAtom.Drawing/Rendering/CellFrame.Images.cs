@@ -35,11 +35,12 @@ internal sealed partial class CellFrame
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip));
         }
         Span<double> numbers = stackalloc double[8];
-        if (!shown.TryCreateCommand(content, command, slot.Size, numbers, out var part))
+        var drawable = shown.Image?.FallbackBitmap ?? shown.Image;
+        if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var part))
         {
             return true;
         }
-        object image = shown.Image!;
+        object image = drawable;
         var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
         var innerContent = content with { Numbers = numbers, Objects = new(in image) };
         if (shown.Image is PictureImage inner && !HasPixels(inner, innerContent, part, transform, clip))
@@ -61,11 +62,11 @@ internal sealed partial class CellFrame
             {
                 first = 0; // It hides all that was there, so the list began anew
             }
-            ImagePaints.Cut(_paints.Paints[first..], innerContent, part, new(Point32.Zero, levels.Size, levels.LevelCount, colors), valid);
+            ImagePaints.Cut(_paints.Paints[first..], innerContent, part, new(Point32.Zero, levels.Size, levels.LevelCount, colors, beforeReduction: levels.ImageSize), valid);
         }
         else if (levels.Size != levels.ImageSize)
         {
-            _reducedBy |= RenderLimitKinds.ImageSize; // No pixel of the smaller copy only covers valid ones
+            AddLimit(RenderLimitKinds.ImageSize); // No pixel of the smaller copy only covers valid ones
         }
         return true;
     }
@@ -168,7 +169,7 @@ internal sealed partial class CellFrame
             index++;
             _images.Add(levels);
         }
-        return new(Point32.Zero, levels.Size, levels.LevelCount, colors);
+        return new(Point32.Zero, levels.Size, levels.LevelCount, colors, beforeReduction: levels.ImageSize);
     }
 
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
