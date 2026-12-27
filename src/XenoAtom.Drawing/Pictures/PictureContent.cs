@@ -426,14 +426,15 @@ internal readonly ref struct PictureContent
     /// </summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, matrix);
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, layer.Style.Effects, matrix);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
     /// <param name="filter">The filter.</param>
     /// <param name="bounds">The bounds of what it changes.</param>
+    /// <param name="effects">What is in that.</param>
     /// <param name="matrix">Moves both to pixels.</param>
-    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds) : filter.GetReach(matrix);
+    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, PictureEffects effects, in Matrix3x2F64 matrix)
+        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, bounds, effects) : filter.GetReach(matrix);
 
     /// <summary>Gets how many pixels beside a pixel a renderer can read for a backdrop. There are none for one that only changes single colors.</summary>
     /// <param name="command">The command of the backdrop.</param>

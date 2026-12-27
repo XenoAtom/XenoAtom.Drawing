@@ -537,6 +537,38 @@ public sealed class LayerBackdropRenderingTests
         });
     }
 
+    /// <summary>A region cuts the finished layer. A backdrop in this layer still sees all of its content, as if the region were not there.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ABackdropInALayer_SeesWhatARegionCuts(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var crop = new CropFilter(new(50, 10, 60, 110));
+        var ground = new FloodFilter(Colors.Black) { Region = new(0, 10, 100, 110) };
+        foreach (var inner in (LayerOptions[])[
+            new() { BackdropFilter = new OffsetFilter(new(40, 0)), BackdropArea = new RectF64(0, 0, 100, Height) },
+            new() { Filter = LayerFilter.Source, BackdropFilter = new OffsetFilter(new(40, 0)), BackdropArea = new RectF64(0, 0, 100, Height), Opacity = 0.5 }])
+        {
+            foreach (var filter in (LayerFilter[])[crop, new MergeFilter(ground, crop), new CropFilter(new(50, 10, 60, 110)) { Input = new BlurFilter(new SizeF64(0, 1)) }])
+            {
+                foreach (var area in (Rect32?[])[null, new(52, 40, 57, 80)])
+                {
+                    var pixels = painter.Draw(recorder =>
+                    {
+                        using var outer = recorder.Layer(new LayerOptions { Filter = filter });
+                        recorder.FillRect(new(10, 0, 20, Height), Colors.Red);
+                        recorder.FillRect(new(50, 0, 60, Height), Colors.Blue);
+                        using var layer = recorder.Layer(inner);
+                    }, new RenderOptions { BlendSpace = BlendSpace.Linear, Background = Colors.White, Area = area is { } part ? new PixelArea(part) : default });
+                    var expected = inner.Opacity < 1 ? new Vector4D(0.5, 0, 0.5, 1) : new Vector4D(1, 0, 0, 1);
+                    Assert.IsLessThan(0.004, Vector4D.GetError(expected, pixels[60 * Width + 55]), $"{filter}, {area}: {pixels[60 * Width + 55]}");
+                }
+            }
+        }
+    }
+
     [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]

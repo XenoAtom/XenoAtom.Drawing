@@ -281,6 +281,7 @@ internal sealed class FilterGraph
                     {
                         bounds = RectF64.Union(bounds, nodes[input].Bounds);
                     }
+                    area = inputs.Length == 1 && first.HasArea ? first.Area : null;
                     break;
                 case FilterNodeKind.Blend or FilterNodeKind.Arithmetic:
                     var above = nodes[inputs[1]].Bounds;

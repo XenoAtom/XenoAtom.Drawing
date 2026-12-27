@@ -94,7 +94,7 @@ public sealed class BlurRowsTests
 
         static void Build(FilterPlan plan, LayerFilter filter, int height, out LightSurface content)
         {
-            Assert.IsTrue(plan.TryBuild(filter.Graph, filter.Graph.Numbers, new(0, 0, 8, height), PictureEffects.None, new(0, 0, 8, height), Matrix3x2F64.Identity, canTurn: true,
+            Assert.IsTrue(plan.TryBuild(filter.Graph, filter.Graph.Numbers, new(0, 0, 8, height), PictureEffects.None, new(0, 0, 8, height), new(0, 0, 8, height), Matrix3x2F64.Identity, canTurn: true,
                 new(new(8, height), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength), isEncoded: false, isClipped: true));
             content = new(8 * height);
             content.Begin(plan.FirstStep.Pixels, default);

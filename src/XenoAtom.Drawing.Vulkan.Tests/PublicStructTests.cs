@@ -34,7 +34,7 @@ public sealed class PublicStructTests
     {
         Type[] expected =
         [
-            typeof(FilterChange), typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
+            typeof(ColorCurve), typeof(FilterChange), typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
             typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
             typeof(VisibleImage),
         ];
@@ -260,6 +260,7 @@ public sealed class PublicStructTests
             new Backdrop { Blur = 2, ColorMatrix = colors },
             new BitmapDecodeResult { Available = new(1, 2, 3, 5), Changed = new(1, 3, 3, 5), IsFinal = true },
             new BitmapFrameInfo { Duration = TimeSpan.FromSeconds(1), IsComplete = true, NeedsEarlierFrames = true },
+            ColorCurve.CreatePower(2, 3, 4),
             colors,
             new FilterChange(new BlurFilter(2), 3),
             new GlyphOptions { IsGray = true, IsExact = true },

@@ -19,9 +19,6 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal sealed class FilterKernels
 {
-    // What 0 has with an exponent below 0. This times the factor of a curve is still finite.
-    private const float LargestPower = 1e10f;
-
     // The stack: what is read, and what is mixed with it. A row has room for a multiple of four pixels.
     private UnsafeList<Vector4> _colors = new();
     private UnsafeList<Vector4> _others = new();
@@ -153,7 +150,7 @@ internal sealed class FilterKernels
                     (count++ == 0 ? below : top).Fill(item.Color);
                     break;
                 case FilterOperation.Cut:
-                    Cut(item.Color, left, y, pixels);
+                    Cut(item.Color, left - pass.Step.Pixels.Left, y - pass.Step.Pixels.Top, pixels);
                     break;
                 case FilterOperation.Curves:
                     var itemCount = (int)item.Color.X;
@@ -228,22 +225,28 @@ internal sealed class FilterKernels
     private static void ReadTurned(LightSurface surface, bool repeatsEdge, in Matrix3x2 matrix, int left, int y, Span<Vector4> pixels)
     {
         const float placesPerPixel = 256; // As many as a GPU has
-        var area = surface.Pixels;
+        var (area, lastRow) = (surface.Pixels, int.MinValue);
+        ReadOnlySpan<Vector4> above = GetRow(lastRow), below = GetRow(lastRow + 1);
         for (var x = 0; x < pixels.Length; x++)
         {
             var place = Vector2.Transform(new(left + x + 0.5f, y + 0.5f), matrix) - new Vector2(area.Left + 0.5f, area.Top + 0.5f);
             place = Vector2.Round(place * placesPerPixel) / placesPerPixel;
             var (first, share) = (new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y)), place - new Vector2(MathF.Floor(place.X), MathF.Floor(place.Y)));
             var (column, row) = ((int)first.X, (int)first.Y);
-            var above = Vector4.Lerp(Get(column, row), Get(column + 1, row), share.X);
-            pixels[x] = Vector4.Lerp(above, Vector4.Lerp(Get(column, row + 1), Get(column + 1, row + 1), share.X), share.Y);
+            if (row != lastRow)
+            {
+                above = GetRow(row);
+                below = GetRow(row + 1);
+                lastRow = row;
+            }
+            pixels[x] = Vector4.Lerp(Vector4.Lerp(Get(above, column), Get(above, column + 1), share.X), Vector4.Lerp(Get(below, column), Get(below, column + 1), share.X), share.Y);
         }
 
-        Vector4 Get(int column, int row)
-        {
-            var isInside = (uint)column < (uint)area.Width && (uint)row < (uint)area.Height;
-            return !isInside && !repeatsEdge ? default : surface.GetRow(area.Top + Math.Clamp(row, 0, area.Height - 1))[Math.Clamp(column, 0, area.Width - 1)];
-        }
+        // An empty row is beyond the picture.
+        ReadOnlySpan<Vector4> GetRow(int row) => repeatsEdge || (uint)row < (uint)area.Height ? surface.GetRow(area.Top + Math.Clamp(row, 0, area.Height - 1)) : default;
+
+        Vector4 Get(ReadOnlySpan<Vector4> row, int column)
+            => row.IsEmpty || (!repeatsEdge && (uint)column >= (uint)area.Width) ? default : row[Math.Clamp(column, 0, area.Width - 1)];
     }
 
     // What is beyond the picture is transparent, or as its last pixel.
@@ -272,7 +275,7 @@ internal sealed class FilterKernels
         }
     }
 
-    // Leaves nothing beside a rectangle.
+    // Leaves nothing beside a rectangle. All numbers begin at the first pixel of the pass.
     private static void Cut(Vector4 rectangle, int left, int y, Span<Vector4> pixels)
     {
         if (y < rectangle.Y || y >= rectangle.W)
@@ -317,7 +320,8 @@ internal sealed class FilterKernels
                 {
                     var number = Vector128.Create(numbers[i], numbers[i + 4], numbers[i + 8], numbers[i + 12]);
                     var isPositive = Vector128.GreaterThan(number, Vector128<float>.Zero);
-                    var power = Vector128.ConditionalSelect(isPositive, VectorMath.Pow(Vector128.Min(number, Vector128<float>.One), curve.Z), Vector128.Create(curve.Z > 0 ? 0 : LargestPower));
+                    var power = Vector128.ConditionalSelect(isPositive, VectorMath.Pow(Vector128.Min(number, Vector128<float>.One), curve.Z), Vector128.Create(curve.Z > 0 ? 0 : ColorCurve.LargestPower));
+                    power = Vector128.Min(power, Vector128.Create(ColorCurve.LargestPower)); // An infinite one times 0 is no number
                     var value = Vector128.Min(Vector128.Max(power * curve.Y + Vector128.Create(curve.W), Vector128<float>.Zero), Vector128<float>.One);
                     (numbers[i], numbers[i + 4], numbers[i + 8], numbers[i + 12]) = (value[0], value[1], value[2], value[3]);
                 }
@@ -343,8 +347,8 @@ internal sealed class FilterKernels
         {
             var place = number * last;
             var index = Math.Min((int)place, Math.Max(last - 1, 0));
-            var value = Get(values, index);
-            return value + (place - index) * (Get(values, Math.Min(index + 1, last)) - value);
+            var share = place - index;
+            return Get(values, index) * (1 - share) + Get(values, Math.Min(index + 1, last)) * share; // Exact at both ends, however large the other value is
         }
 
         // An item has four values, and a number that says what it is.

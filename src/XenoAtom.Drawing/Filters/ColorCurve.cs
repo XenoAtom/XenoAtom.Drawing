@@ -16,6 +16,9 @@ public readonly struct ColorCurve : IEquatable<ColorCurve>
     // A color on the way through the steps is a little beside its exact number. If it is so near below a step, it counts as on it.
     internal const double NearStep = 1.0 / 2048;
 
+    // The largest power, such as the one of 0 with an exponent below 0. For a shader, this times a factor is still finite.
+    internal const float LargestPower = 1e18f;
+
     private readonly double[]? _values;
 
     private ColorCurve(ColorCurveKind kind, double[]? values, double factor = 0, double exponent = 0, double start = 0)
@@ -72,7 +75,7 @@ public readonly struct ColorCurve : IEquatable<ColorCurve>
     /// <param name="exponent">The exponent. With one below 0, the number 0 gives the largest result.</param>
     /// <param name="start">What is added: <c>offset</c> of SVG.</param>
     public static ColorCurve CreatePower(double factor, double exponent, double start)
-        => factor == 0 || exponent == 0 ? CreateLine(0, factor + start) : exponent == 1 ? CreateLine(factor, start) : new(ColorCurveKind.Power, null, factor, exponent, start);
+        => exponent == 0 || (factor == 0 && double.IsFinite(exponent)) ? CreateLine(0, factor + start) : exponent == 1 ? CreateLine(factor, start) : new(ColorCurveKind.Power, null, factor, exponent, start);
 
     /// <summary>Gets the new value of a number.</summary>
     /// <param name="number">The number. One outside of 0 to 1 counts as 0 or 1.</param>
@@ -87,12 +90,12 @@ public readonly struct ColorCurve : IEquatable<ColorCurve>
                 value = Factor * number + Start;
                 break;
             case ColorCurveKind.Power:
-                value = Factor * Math.Pow(number, Exponent) + Start;
+                value = Factor * Math.Min(Math.Pow(number, Exponent), LargestPower) + Start;
                 break;
             case ColorCurveKind.Table:
                 var place = number * last;
                 var index = Math.Min((int)place, last - 1);
-                value = last == 0 ? Values[0] : Values[index] + (place - index) * (Values[index + 1] - Values[index]);
+                value = last == 0 ? Values[0] : double.Lerp(Values[index], Values[index + 1], place - index);
                 break;
             case ColorCurveKind.Steps:
                 value = Values[Math.Min((int)((number + NearStep) * Values.Length), last)];

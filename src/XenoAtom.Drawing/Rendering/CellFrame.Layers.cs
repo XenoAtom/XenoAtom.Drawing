@@ -145,7 +145,7 @@ internal sealed partial class CellFrame
             var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
             if (hasSteps)
             {
-                if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, out var hasBlur))
+                if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, visible, out var hasBlur))
                 {
                     Items.UnsafeSetCount(start);
                     return;

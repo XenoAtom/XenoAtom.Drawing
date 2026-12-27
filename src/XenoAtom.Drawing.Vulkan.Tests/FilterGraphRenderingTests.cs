@@ -276,6 +276,67 @@ public sealed class FilterGraphRenderingTests
         }
     }
 
+    /// <summary>What is so far away that a shader only knows each fourth pixel of it still moves to its exact place, with its edges.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void WhatIsFarAway_MovesToItsExactPlace(PainterKind kind)
+    {
+        const double far = 1 << 25;
+        using var painter = new TestPainter(kind, Width, Height);
+
+        // The same column at two places between the pixels: 3/4 - 1/4 of it is left in the first pixel.
+        var parts = new ArithmeticFilter(0, 1, -1, 0, new OffsetFilter(new(-far + 0.75, 0))) { Input = new OffsetFilter(new(-far + 0.25, 0)) };
+        var pixels = painter.Draw(recorder =>
+        {
+            using var layer = recorder.Layer(new LayerOptions { Filter = parts });
+            recorder.FillRect(new(far, 0, far + 1, Height), Colors.White);
+        });
+        Assert.AreEqual(default, painter.Result);
+        for (var x = 0; x < 4; x++)
+        {
+            Assert.AreEqual(x == 0 ? 0.5f : 0, pixels[20 * Width + x].W, 0.003f, $"Pixel {x}");
+        }
+
+        // The blur reads a picture that is still far away. Its program has the region.
+        var expected = painter.Draw(recorder => Draw(recorder, 0));
+        CollectionAssert.AreEqual(expected, painter.Draw(recorder => Draw(recorder, far)));
+        Assert.IsGreaterThan(0.9f, expected[30 * Width + 40].W);
+
+        static void Draw(PictureRecorder recorder, double far)
+        {
+            var flood = new FloodFilter(Colors.Red) { Region = new(far + 31, 10, far + 62, 50) };
+            using var layer = recorder.Layer(new LayerOptions { Filter = new OffsetFilter(new(-far, 0)) { Input = new BlurFilter(2) { Input = flood } } });
+        }
+    }
+
+    /// <summary>A step can make a tiny number large, and a huge one is not all that counts.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void TinyAndHugeNumbers_KeepTheirMeaning(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var (black, white) = (new FloodFilter(Colors.Black), new FloodFilter(Colors.White));
+        var faint = new BlendFilter(BlendMode.Lighten, black) { Input = new FloodFilter(Color.FromLinear(1, 1, 1, 1e-7f)) };
+        Check(1, new ColorCurveFilter { Input = faint, Red = ColorCurve.CreateLine(1e7, 0) });
+        Check(1, new ColorCurveFilter { Input = black, Red = ColorCurve.CreatePower(1e-12, -1, 0) });
+        Check(0.5f, new ColorCurveFilter { Input = new FloodFilter(Color.FromLinear(0.001f, 0, 0)), Red = ColorCurve.CreatePower(1e-60, -100, 0.5) });
+        Check(0.5f, new ColorCurveFilter { Input = black, Red = ColorCurve.CreatePower(1e-60, -100, 0.5) });
+        Check(0.5f, new ColorCurveFilter { Input = white, Red = ColorCurve.CreateTable(1e10, 0.5), Green = ColorCurve.CreateLine(0, 0), Blue = ColorCurve.CreateLine(0, 0) });
+
+        void Check(float red, LayerFilter filter)
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Filter = filter });
+            }, new RenderOptions { BlendSpace = BlendSpace.Linear });
+            Assert.IsLessThan(0.01, Vector4D.GetError(new Vector4D(red, 0, 0, 1), pixels[30 * Width + 30]), $"{GetText(filter)}: {pixels[30 * Width + 30]}");
+        }
+    }
+
     /// <summary>A region is a rectangle of the layer, and not of the target. So a turned layer shows its upright result, which is turned as a picture.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]

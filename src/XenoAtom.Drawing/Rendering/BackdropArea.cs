@@ -95,7 +95,11 @@ internal static class BackdropArea
                             GetReadable(content, backdrop, transform), ref area, ref hasMore);
                     }
                     var pixels = Inflate(outer, blur);
-                    if (!TryAdd(content.GetContent(layer), transform, pixels, pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
+
+                    // A region cuts the finished layer, but not what a backdrop in it can read.
+                    var filter = layer.Style.Filter;
+                    var readable = filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? Inflate(inner, blur) : pixels;
+                    if (!TryAdd(content.GetContent(layer), transform, pixels, readable, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;
                     }

@@ -33,9 +33,9 @@ const uint CurvePower = 2;
 const uint CurveTable = 3;
 const uint CurveSteps = 4;
 
-// The numbers of ColorCurve.NearStep and FilterKernels.LargestPower.
+// The numbers of ColorCurve.
 const float NearStep = 1.0 / 2048;
-const float LargestPower = 1e10;
+const float LargestPower = 1e18;
 
 // The pixel whose color this one gets.
 vec2 Place;
@@ -110,12 +110,11 @@ float ApplyCurve(uint first, uint index, float number)
     switch (uint(curve.x))
     {
         case CurvePower:
-            value = (number > 0 ? pow(number, curve.z) : curve.z > 0 ? 0 : LargestPower) * curve.y + curve.w;
+            value = min(number > 0 ? pow(number, curve.z) : curve.z > 0 ? 0 : LargestPower, LargestPower) * curve.y + curve.w; // An infinite power times 0 is no number
             break;
         case CurveTable:
             float place = number * last, start = min(floor(place), max(last - 1, 0));
-            value = GetValueOfTable(values, start);
-            value += (place - start) * (GetValueOfTable(values, min(start + 1, last)) - value);
+            value = mix(GetValueOfTable(values, start), GetValueOfTable(values, min(start + 1, last)), place - start);
             break;
         case CurveSteps:
             value = GetValueOfTable(values, min(floor((number + NearStep) * curve.y), last));
@@ -160,7 +159,7 @@ vec4 BlendColors(int mode, vec4 source, vec4 below)
     }
     vec4 result = source * (1 - below.a) + below * (1 - source.a);
     // Where one of them is empty, the product is 0 with any color. So the time is the same for all pixels.
-    result += mode == ModeMultiply ? source * below : source.a * below.a * vec4(Mix(mode, source.rgb / max(source.a, 1e-6), below.rgb / max(below.a, 1e-6)), 1);
+    result += mode == ModeMultiply ? source * below : source.a * below.a * vec4(Mix(mode, source.rgb / max(source.a, MinAlpha), below.rgb / max(below.a, MinAlpha)), 1);
     return CutColor(result);
 }
 

@@ -267,15 +267,16 @@ internal sealed partial class FrameBuilder
         page.HasFilter = true;
     }
 
-    // How a draw reads a step. Its place is moved in its own page, and 2^n of its pixels are one of the step, or 2^-n if they are larger.
-    private static GpuFilter CreateFilter(in FilterStep before, Size32 wayBefore, int halvingsX, int halvingsY, Size32 way)
+    // How a draw reads a step. Its place is moved in its own page, and 2^n of its pixels are one of the step, or 2^-n if they are larger. Both ways can be so long
+    // that a shader has no exact numbers for them, but not for what is left of them.
+    private static GpuFilter CreateFilter(in FilterStep before, Size32 wayBefore, int halvingsX, int halvingsY, SizeF64 way)
     {
-        var (scaleX, scaleY) = (MathF.ScaleB(1, -halvingsX), MathF.ScaleB(1, -halvingsY));
+        var (scaleX, scaleY) = (Math.ScaleB(1, -halvingsX), Math.ScaleB(1, -halvingsY));
         var (limits, border) = (before.Pixels.Offset(wayBefore), before.RepeatsEdge ? 0.5f : -0.5f);
         return new()
         {
-            Scale = new(scaleX, scaleY),
-            Offset = new(wayBefore.Width - way.Width * scaleX, wayBefore.Height - way.Height * scaleY),
+            Scale = new((float)scaleX, (float)scaleY),
+            Offset = new((float)(wayBefore.Width - way.Width * scaleX), (float)(wayBefore.Height - way.Height * scaleY)),
             Limits = new(limits.Left + border, limits.Top + border, limits.Right - border, limits.Bottom - border),
             Flags = (uint)GpuPaintKind.FilteredLayer,
         };

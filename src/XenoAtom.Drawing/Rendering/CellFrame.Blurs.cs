@@ -60,8 +60,8 @@ internal sealed partial class CellFrame
     }
 
     // Draws what is in a layer and its steps, and adds an item that shows the last picture. Returns false if there is no room for it. Then the whole layer must
-    // be left out: a mode such as DestinationIn would take a layer without pixels for a transparent one.
-    private bool TryAddSteps(in PictureContent content, in CellLayer layer, bool isLeftOut, in Matrix3x2F64 transform, Rect32 pixels, out bool hasBlur)
+    // be left out: a mode such as DestinationIn would take a layer without pixels for a transparent one. The area has all pixels in the clip around the layer.
+    private bool TryAddSteps(in PictureContent content, in CellLayer layer, bool isLeftOut, in Matrix3x2F64 transform, Rect32 pixels, Rect32 area, out bool hasBlur)
     {
         // First all pixels of the layer: what is decided with them is the same in each part of a frame.
         var way = _options.Way;
@@ -76,7 +76,7 @@ internal sealed partial class CellFrame
         {
             return false;
         }
-        if (!TryFindSteps(content, layer, matrix, pixels.Offset(back), out var first, out hasBlur))
+        if (!TryFindSteps(content, layer, matrix, pixels.Offset(back), area.Offset(back), out var first, out hasBlur))
         {
             hasBlur = false;
             return true;
@@ -102,7 +102,7 @@ internal sealed partial class CellFrame
         _below = null;
         options.MaxBlurredPixels = _blurredPixelsLeft;
         var visible = Rect32.Intersect(backdrop.Pixels, _view);
-        var isVisible = !isLeftOut && !visible.IsEmpty && HasPlace() && TryFindSteps(content, layer, matrix, visible.Offset(back), out first, out _);
+        var isVisible = !isLeftOut && !visible.IsEmpty && HasPlace() && TryFindSteps(content, layer, matrix, visible.Offset(back), Rect32.Intersect(area, _view).Offset(back), out first, out _);
         var hasRoom = true;
         var picture = default(CellBlur);
         if (isVisible && !isWaiting)
@@ -122,7 +122,7 @@ internal sealed partial class CellFrame
         if (isWaiting)
         {
             backdrop.WaitingLayer = _waitingLayers.Count;
-            _waitingLayers.Add(new(layer, options));
+            _waitingLayers.Add(new(layer, options, area));
             AddPicture(backdrop, content, default);
         }
         else if (picture.Surface is not null)
@@ -141,7 +141,7 @@ internal sealed partial class CellFrame
 
     // How far the content of a layer reads what is below it, for the pixels of the finished layer. A backdrop in the content can read the whole layer.
     private static Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
-        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, transform);
+        => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, content.Effects, transform);
 
     // Draws the content of a layer, and its steps. There is no picture if nothing can be seen. Returns false if there is no room for one.
     private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, in CellBlur below, out CellBlur picture)
@@ -182,8 +182,9 @@ internal sealed partial class CellFrame
         return hasContent;
     }
 
-    // Finds the steps for some pixels, and the first one, which is the content. It has no pixels if a graph reads nothing of it. Returns false if nothing can be seen.
-    private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, out FilterStep first, out bool hasBlur)
+    // Finds the steps for some pixels, and the first one, which is the content. It has no pixels if a graph reads nothing of it. A backdrop in the content can see
+    // more pixels than are visible. Returns false if nothing can be seen.
+    private bool TryFindSteps(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix, Rect32 visible, Rect32 seen, out FilterStep first, out bool hasBlur)
     {
         bool isVisible;
         if (layer.Steps.HasGraph)
@@ -191,7 +192,7 @@ internal sealed partial class CellFrame
             _plan ??= new();
             var graph = content.GetFilterGraph(layer.Steps, out var numbers);
             var canTurn = content.Commands is not [{ Kind: PictureCommandKind.BackdropOfLayer }, ..];
-            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, content.Effects, visible, matrix, canTurn, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, _options.IsEncoded, _options.IsClipped);
             _shared.AddListSize(_plan.ListSize);
             (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
             return isVisible;

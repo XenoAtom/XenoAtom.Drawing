@@ -417,10 +417,11 @@ internal sealed partial class CellFrame
     private bool TryDrawWaitingLayer(in CellBackdrop backdrop, in PictureContent content, in CellBlur below, out CellBlur picture)
     {
         ref readonly var waiting = ref _waitingLayers.UnsafeGetRefAt(backdrop.WaitingLayer);
-        var (layer, way) = (waiting.Layer, _options.Way);
+        var (layer, back) = (waiting.Layer, new Size32(-_options.Way.Width, -_options.Way.Height));
+        var seen = Rect32.Union(backdrop.Pixels, Rect32.Intersect(waiting.Area, _view));
         var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
         owner = owner.GetContent(owner.Layers!.Layers[layer.Index]);
-        TryFindSteps(owner, layer, backdrop.Matrix, backdrop.Pixels.Offset(new(-way.Width, -way.Height)), out var first, out _);
+        TryFindSteps(owner, layer, backdrop.Matrix, backdrop.Pixels.Offset(back), seen.Offset(back), out var first, out _);
         var hasRoom = TryDrawSteps(owner, layer, waiting.Options, first, below, out picture);
         if (!hasRoom)
         {
@@ -454,6 +455,6 @@ internal sealed partial class CellFrame
         }
     }
 
-    /// <summary>A layer with steps, and how its content is drawn as soon as there is a picture of what is below it.</summary>
-    private readonly record struct WaitingLayer(CellLayer Layer, CellFrameOptions Options);
+    /// <summary>A layer with steps, how its content is drawn as soon as there is a picture of what is below it, and all pixels in the clip around it.</summary>
+    private readonly record struct WaitingLayer(CellLayer Layer, CellFrameOptions Options, Rect32 Area);
 }

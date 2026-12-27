@@ -32,12 +32,12 @@ internal sealed partial class FrameBuilder
         var graph = content.GetFilterGraph(layer.Style.Filter, out var numbers);
         var (effects, canTurn, back) = (layer.Style.Effects, !content.TryGetBackdropOfLayer(layer, out _), new Size32(-_way.Width, -_way.Height));
         var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
-        var allPixels = default(Rect32);
-        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, effects, use.Pixels.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
+        var (allPixels, around) = (default(Rect32), _clips[clip].Pixels);
+        if (visible != use.Pixels && plan.TryBuild(graph, numbers, layer.Bounds, effects, use.Pixels.Offset(back), around.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
         {
             allPixels = plan.Passes[0].Step.Pixels;
         }
-        if (plan.TryBuild(graph, numbers, layer.Bounds, effects, visible.Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
+        if (plan.TryBuild(graph, numbers, layer.Bounds, effects, visible.Offset(back), GetVisible(around).Offset(back), matrix, canTurn, limits, IsEncoded, _isClipped))
         {
             plan.Passes[0].Step.AllPixels = allPixels;
             AddPlacesOfPasses(plan);
@@ -254,7 +254,7 @@ internal sealed partial class FrameBuilder
         var (first, second) = (Create(pass.First, ref firstPage), Create(pass.Second, ref secondPage));
         first.Step = pass.IsTurned ? Vector2.One : first.Step;
         (first.FirstStop, first.Count) = ((uint)Paints.AddProgram(plan.Program.Slice(pass.FirstItem, pass.ItemCount)), (uint)pass.ItemCount);
-        FilterPlan.MoveProgram(Paints.Stops.AsSpan().Slice((int)first.FirstStop, pass.ItemCount), place.Way);
+        FilterPlan.MoveProgram(Paints.Stops.AsSpan().Slice((int)first.FirstStop, pass.ItemCount), pass.Step.Pixels, place.Way);
         var paint = Paints.Add(first);
         Paints.Add(second);
         if (firstPage is not null)
@@ -274,8 +274,7 @@ internal sealed partial class FrameBuilder
             ReadPass(source);
             page = source.Place.Page;
             page.HasFilter = true;
-            var filter = CreateFilter(step, source.Place.Way, step.HalvingsX, step.HalvingsY, place.Way);
-            filter.Offset -= new Vector2((float)(read.ShiftX * filter.Scale.X), (float)(read.ShiftY * filter.Scale.Y));
+            var filter = CreateFilter(step, source.Place.Way, step.HalvingsX, step.HalvingsY, new(place.Way.Width + read.ShiftX, place.Way.Height + read.ShiftY));
             filter.Step = new(IsMixed(read.ShiftX, step.HalvingsX) ? 1 : 0, IsMixed(read.ShiftY, step.HalvingsY) ? 1 : 0);
             return filter;
         }

@@ -89,6 +89,10 @@ public sealed class FilterGraphRecordingTests
         Check(ColorCurve.CreateTable(), 0, 0.25, 0.5, 0.75, 1);
         Assert.AreEqual((default(ColorCurve), default), (ColorCurve.CreateTable(), ColorCurve.CreateSteps()));
 
+        // A huge number is not all that counts: the power of 0 times a tiny factor, and the value at the other end of a table.
+        Check(ColorCurve.CreatePower(1e-12, -1, 0), 1, 4e-12, 2e-12, 1e-12 / 0.75, 1e-12);
+        Check(ColorCurve.CreateTable(1e10, 0.5), 1, 1, 1, 1, 0.5);
+
         // The values are copied, and have a limit.
         double[] values = [0, 1];
         var curve = ColorCurve.CreateTable(values);
@@ -271,7 +275,8 @@ public sealed class FilterGraphRecordingTests
 
         // Also the ones of a step that can only be made of them, and the ones of a region.
         foreach (var filter in (LayerFilter[])[
-            new ColorCurveFilter { Blue = ColorCurve.CreateLine(double.NaN, 0) }, new ColorCurveFilter { Alpha = ColorCurve.CreateTable(0, double.PositiveInfinity) }, new CropFilter(new(0, 0, double.NaN, 10)),
+            new ColorCurveFilter { Blue = ColorCurve.CreateLine(double.NaN, 0) }, new ColorCurveFilter { Alpha = ColorCurve.CreateTable(0, double.PositiveInfinity) },
+            new ColorCurveFilter { Red = ColorCurve.CreatePower(0, double.NaN, 1) }, new ColorCurveFilter { Red = ColorCurve.CreatePower(0, double.PositiveInfinity, 1) }, new CropFilter(new(0, 0, double.NaN, 10)),
             new CropFilter(new(0, 0, double.PositiveInfinity, 10)), new OffsetFilter(new(double.NaN, 0)), new ArithmeticFilter(0, 0, 0, double.NaN, LayerFilter.Source)])
         {
             Assert.AreEqual("", GetKinds(Record(new() { Filter = filter })), $"{filter}");
@@ -340,6 +345,7 @@ public sealed class FilterGraphRecordingTests
         Check(RectF64.Intersect(s_rect, region), new ArithmeticFilter(1, 0, 0, 0, LayerFilter.Source) { Input = new FloodFilter(Colors.Red) { Region = region } });
         Check(region, new BlurFilter(4) { Input = new CropFilter(region), Edges = ImageTile.Clamp });
         Check(new(0, 0, 200, 300), new BlurFilter(4) { Input = new CropFilter(region), Edges = ImageTile.Clamp, Region = new(0, 0, 200, 300) });
+        Check(new(100, 0, 110, 5), new BlurFilter(2) { Input = new MergeFilter(new CropFilter(region)), Edges = ImageTile.Repeat, Region = new(100, 0, 110, 5) });
         foreach (var empty in (LayerFilter[])[
             new CropFilter(new(0, 0, 5, 5)), new CropFilter(new(50, 60, 40, 50)), new FloodFilter(Colors.Transparent), new BlendFilter(BlendMode.Clear, LayerFilter.Source), new MergeFilter(),
             new ArithmeticFilter(0, 0, 0, -1, LayerFilter.Source)])

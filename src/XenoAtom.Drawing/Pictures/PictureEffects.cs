@@ -50,7 +50,9 @@ internal enum PictureEffects : ushort
 /// <summary>What the effects of a picture mean to a renderer and to a comparison of frames.</summary>
 internal static class PictureEffectsExtensions
 {
-    // Each step that moves or turns its picture shows at most two more.
+    // A step that moves or turns its picture shows at most two more, with a small part of the color. This is enough for the usual filters, and no limit for all of
+    // them: a long chain of moves by a part of a pixel spreads farther if the steps between them need a picture. What is farther away is cut here, always at the
+    // same pixels, whatever part of a frame is drawn.
     private const int PixelsBesideBounds = 4;
 
     /// <summary>Gets the pixels that something with these effects can change, unless it <see cref="PictureEffects.ReachesOut"/>.</summary>
