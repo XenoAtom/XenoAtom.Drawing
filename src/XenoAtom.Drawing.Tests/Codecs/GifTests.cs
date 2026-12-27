@@ -62,6 +62,22 @@ public sealed class GifTests
     }
 
     [TestMethod]
+    public void ADecoderWithAWriterFromTheLastFrame_DoesNotChangeASnapshot()
+    {
+        var file = new GifBuilder(1, 1, s_blackAndWhite)
+            .AddFrame(new(0, 0, 1, 1), [0], 1)
+            .AddFrame(new(0, 0, 1, 1), [1], 1).ToArray();
+        using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
+        decoder.Update(file, isComplete: true);
+        var target = decoder.CreateTarget();
+        decoder.Decode(0, target);
+        var first = target.Snapshot();
+        decoder.Decode(1, target);
+        Assert.AreEqual("000000FF", Convert.ToHexString(first.Pixels));
+        Assert.AreEqual("FFFFFFFF", Convert.ToHexString(target.Snapshot().Pixels));
+    }
+
+    [TestMethod]
     public void Animations_AreDrawnLikeTheModel()
     {
         var random = new Random(3);

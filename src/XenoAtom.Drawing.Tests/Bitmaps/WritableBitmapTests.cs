@@ -38,6 +38,53 @@ public sealed class WritableBitmapTests
     }
 
     [TestMethod]
+    public void ASharedSnapshot_DetachesBeforeGivingOutTheFirstRow()
+    {
+        var bitmap = Create(2, 1);
+        bitmap.Write(new(0, 0, 2, 1), [11, 12], 2);
+        var revision = bitmap.Revision;
+        var first = bitmap.Snapshot();
+        var second = bitmap.Snapshot();
+        using (var reader = bitmap.LockRead())
+        {
+            Assert.IsTrue(first.Pixels == reader.Pixels && second.Pixels == reader.Pixels);
+        }
+        Assert.AreEqual(revision, bitmap.Revision);
+        using (var writer = bitmap.LockWrite(new(0, 0, 1, 1)))
+        {
+            writer.GetRow(0)[0] = 4;
+            Assert.ThrowsExactly<InvalidOperationException>(() => bitmap.Snapshot());
+        }
+        var third = bitmap.Snapshot();
+        bitmap.Write(new(1, 0, 2, 1), [5], 1);
+        Assert.IsTrue(first.Pixels.SequenceEqual((byte[])[11, 12]));
+        Assert.IsTrue(second.Pixels.SequenceEqual(first.Pixels));
+        Assert.IsTrue(third.Pixels.SequenceEqual((byte[])[4, 12]));
+        Assert.IsTrue(bitmap.ToBitmap().Pixels.SequenceEqual((byte[])[4, 5]));
+    }
+
+    [TestMethod]
+    public void AWriteOfAllPixels_ReplacesTheArraySharedWithASnapshot()
+    {
+        var bitmap = Create(2, 2);
+        var all = new Rect32(0, 0, 2, 2);
+        bitmap.Write(all, [1, 2, 3, 4], 2);
+        var old = bitmap.Snapshot();
+        Assert.ThrowsExactly<ArgumentException>(() => bitmap.Write(all, [10, 20], 2));
+        using (var reader = bitmap.LockRead())
+        {
+            Assert.IsTrue(old.Pixels == reader.Pixels);
+        }
+        bitmap.Write(all, [5, 6, 0, 7, 8], 3);
+        Assert.IsTrue(old.Pixels.SequenceEqual((byte[])[1, 2, 3, 4]));
+        var next = bitmap.Snapshot();
+        bitmap.Write(all, next.Pixels, 2);
+        using var result = bitmap.LockRead();
+        Assert.IsTrue(result.Pixels.SequenceEqual((byte[])[5, 6, 7, 8]));
+        Assert.IsTrue(result.Pixels != next.Pixels);
+    }
+
+    [TestMethod]
     public void Writer_ReachesOnlyItsArea()
     {
         var bitmap = Create();

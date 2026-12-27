@@ -64,7 +64,10 @@ Steps:
 - [x] Text has gray edges throughout a continuation. Opaque targets keep alpha one after each root draw. Tests divide random draws between recordings and check the bounds of blurs, shadows and filter graphs.
 - [x] A mode can replace a faint color in a bitmap. Pixels beside it keep their bytes, including colors behind zero alpha.
 - [x] A continued frame keeps the target format for 16-bit UNorm and 32-bit floats. Before a blur, a backdrop copies whole pixels to a page with 16-bit floats.
-- [ ] `DrawingSurface` with a live view and snapshots, including drawing into itself, in both renderers. `WritableBitmap.Snapshot` shares pixels until the next write.
+- [x] [`DrawingSurface`](../../doc/surfaces.md) with a live view and snapshots, including drawing into itself, in both renderers. `WritableBitmap.Snapshot` shares pixels until the next write.
+  - A snapshot, a redraw history or GPU commands can still read an earlier version. Only a complete recording replaces it. The GPU can divide long series of modes between submissions when no live image needs to be read twice.
+  - 160 focused checks passed, including disposal, replay, incomplete recordings, division into cells and the examples in the docs. Drawing and showing a surface allocated no managed memory on the calling thread after warmup.
+- [ ] Support `BlendSpace.EncodedSrgb` for HTML canvases in both renderers once plan 14 adds `BitmapAlpha.PremultipliedEncoded`. Until then surfaces mix linear light.
 - [ ] `Write`, and `BeginRead` that asks whether it is finished, without a wait. Its memory is kept for the next call, until the GPU is done and the caller has let go of it.
 - [x] The GPU reuses one copy per working format. A frame allows 4,096 extra passes in a row for modes and backdrops. A test draws 301 overlapping layers with `Difference`, beyond the old limit of 256.
   - Even with a shared copy, too many passes in one command buffer can lose the device. In isolated runs on an M4 Pro with KosmicKrisp, both sizes completed 16,384 passes and timed out at 32,768. At 65,536 on the small target the driver aborted the test host.

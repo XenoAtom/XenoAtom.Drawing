@@ -1,0 +1,104 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+using XenoAtom.Drawing.Helpers;
+
+namespace XenoAtom.Drawing;
+
+public sealed partial class BitmapRenderer
+{
+    /// <summary>Creates a transparent surface that mixes linear light.</summary>
+    /// <param name="size">The width and height in pixels.</param>
+    /// <returns>A surface that draws with this renderer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    public DrawingSurface CreateSurface(Size32 size) => CreateSurface(size, default);
+
+    /// <summary>Creates a surface that keeps its pixels in memory, for example when the application often reads them.</summary>
+    /// <param name="size">The width and height in pixels.</param>
+    /// <param name="options">How to store and mix the colors.</param>
+    /// <returns>A surface that draws with this renderer.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The width or height is not positive.</exception>
+    /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
+    /// <exception cref="NotSupportedException">The blend space is not <see cref="BlendSpace.Linear"/>.</exception>
+    public DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options) => new(new BitmapView(this, size, options));
+
+    private sealed class BitmapView : SurfaceView
+    {
+        private readonly BitmapRenderer _renderer;
+
+        public BitmapView(BitmapRenderer renderer, Size32 size, in SurfaceOptions options) : base(size, options)
+        {
+            _renderer = renderer;
+            Current = CreatePixels();
+        }
+
+        protected override SurfacePixels CreatePixels() => new Pixels(new(Size, BitmapFormat.Rgba8Srgb, IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear));
+
+        protected override RenderResult Render(SurfacePixels previous, SurfacePixels target, in PictureContent content)
+        {
+            var bitmap = (WritableBitmap)target.Image;
+            var all = new Rect32(Point32.Zero, Size);
+            var missing = target.Missing;
+            if (previous != target && !missing.IsEmpty && !PictureBackground.Clears(content, all) && PictureBackground.Find(content, Matrix3x2F64.Identity, all) is null)
+            {
+                using var reader = ((WritableBitmap)previous.Image).LockRead();
+                var start = missing.Top * bitmap.Stride + missing.Left * bitmap.Format.BytesPerPixel;
+                bitmap.Write(missing, reader.Pixels[start..], bitmap.Stride);
+            }
+            return _renderer.DrawSurface(bitmap, content, RenderOptions);
+        }
+
+        private sealed class Pixels(WritableBitmap image) : SurfacePixels(image);
+    }
+
+    // One batch is indivisible. For a single part we know all omissions before we begin to paint. For several, commit a copy at the end.
+    private RenderResult DrawSurface(WritableBitmap bitmap, in PictureContent content, in RenderOptions options)
+    {
+        var all = new Rect32(Point32.Zero, bitmap.Size);
+        const FrameExtent extent = FrameExtent.Small;
+        try
+        {
+            _shared.Begin(content, all, options, extent);
+            DrawPictureImages(options);
+            var frame = GetFrameOptions(all, bitmap.Format, options);
+            var writer = bitmap.LockWrite();
+            var changes = Rect32.Empty;
+            try
+            {
+                var target = writer.Target;
+                var cells = GetCells(target, all, options);
+                if (_renderer.TryBuild(content, frame, all, cells))
+                {
+                    var result = _renderer.Result.Add(content.Effects);
+                    if (result.IsComplete && !_renderer.Frame.Bounds.IsEmpty)
+                    {
+                        _renderer.DrawRows(cells);
+                        changes = _renderer.Frame.Bounds;
+                    }
+                    return result;
+                }
+                using var copy = new PooledBuffer<byte>(target.Pixels.Length);
+                target.Pixels.CopyTo(copy.Span);
+                var scratch = new BitmapSpan(copy.Span, target.Size, target.Stride, target.Format, target.Alpha);
+                _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options), cells);
+                var split = _renderer.Result.Add(content.Effects);
+                if (split.IsComplete)
+                {
+                    copy.Span.CopyTo(target.Pixels);
+                    changes = all;
+                }
+                return split;
+            }
+            finally
+            {
+                writer.End(changes);
+            }
+        }
+        finally
+        {
+            EndFrame(extent);
+        }
+    }
+}

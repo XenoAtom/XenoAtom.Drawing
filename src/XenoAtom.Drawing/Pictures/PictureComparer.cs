@@ -602,6 +602,14 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var all = new Rect32(Point32.Zero, slot.Size);
         var shown = Slots.Get(slot);
         var state = shown.State;
+        if (slot is SurfaceView && state.Content is SurfacePixels pixels)
+        {
+            // A snapshot can make the surface move to another array or texture. Only the writes changed its image.
+            var written = last.Revision == state.Revision ? Rect32.Empty
+                : last.Revision > 0 && last.Revision + 1 == state.Revision ? pixels.Changes : all;
+            _images[slot.Id] = new() { Revision = state.Revision, Changes = written, IsWhole = true, Visible = all, ValidArea = all, LargestScale = (1, 1) };
+            return written;
+        }
         if (shown.IsCyclic)
         {
             // It draws nothing. Any slot of the cycle can have closed it, and this one looks unchanged then. Such a picture has an error, so nobody looks for it.

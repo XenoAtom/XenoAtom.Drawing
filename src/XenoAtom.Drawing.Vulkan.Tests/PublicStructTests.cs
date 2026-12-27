@@ -275,6 +275,7 @@ public sealed class PublicStructTests
                 SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
+            new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
             new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),

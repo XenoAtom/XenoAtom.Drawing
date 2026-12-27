@@ -54,7 +54,7 @@ namespace XenoAtom.Drawing;
 /// the pictures of somebody else has to limit them itself.
 /// </para>
 /// </remarks>
-public sealed class BitmapRenderer
+public sealed partial class BitmapRenderer
 {
     private readonly CellLimits _limits;
     private readonly int _costPerHelper;

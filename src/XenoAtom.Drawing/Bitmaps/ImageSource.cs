@@ -6,7 +6,7 @@ namespace XenoAtom.Drawing;
 
 /// <summary>
 /// An image that a picture can draw: a <see cref="Bitmap"/>, a <see cref="WritableBitmap"/>, an <see cref="ImageSlot"/>, a <see cref="PictureImage"/>, or
-/// one that a renderer offers.
+/// a <see cref="DrawingSurface.View"/>, a <see cref="SurfaceSnapshot"/> or one that a renderer offers.
 /// </summary>
 public abstract class ImageSource
 {

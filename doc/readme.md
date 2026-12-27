@@ -17,6 +17,7 @@ This project is in development.
 - **[Paths and strokes](paths.md)**: lines and curves, joins, caps and dashes, and what is below the mouse.
 - **[Paints](paints.md)**: gradients and patterns.
 - **[Images](images.md)**: bitmaps, how they are scaled, borders in nine parts, and pixels that change.
+- **[Surfaces](surfaces.md)** keep pixels between recordings and let you take snapshots.
 - **[Layers](layers.md)**: an opacity for several shapes, blend modes and masks.
 - **[Effects](effects.md)**: shadows, blur, frosted glass and other colors.
 

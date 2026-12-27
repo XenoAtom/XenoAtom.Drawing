@@ -89,6 +89,10 @@ internal sealed class ImageArray : IDisposable
             foreach (var page in CollectionsMarshal.AsSpan(images.Pages).Slice(batch.FirstPage, batch.PageCount))
             {
                 _resources.Add(page.Resource);
+                if (page is ImagePage { SurfaceReaders: { } readers })
+                {
+                    readers.Add(commands.CurrentRecording);
+                }
             }
             if (batch.PageCount == 0)
             {

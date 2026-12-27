@@ -28,6 +28,7 @@ internal sealed class AnimationTarget(WritableBitmap bitmap, RowWriter writer) :
             if (!missing.IsEmpty)
             {
                 changes = orientation.Turn(missing, size);
+                writer.SetTarget(Bitmap);
                 animation.WriteRows(writer, missing.Top, missing.Bottom);
                 writer.Flush();
             }

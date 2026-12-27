@@ -254,6 +254,10 @@ internal sealed partial class FrameBuilder
         {
             source = Slots.Get(source).Image!;
         }
+        if (source is VulkanRenderer.SurfaceTexture texture)
+        {
+            source = texture.Image;
+        }
         return source switch
         {
             TextureImage image when image.IsDisposed || image.Texture.Device != _device => GetFallback(image, nameof(TextureImage), image.IsDisposed),
