@@ -81,6 +81,9 @@ public sealed partial class BitmapRenderer
         _renderer = new(limits, _shared);
     }
 
+    /// <summary>Gets how often the last frame, or the last image in it, could still have been divided because of its memory.</summary>
+    internal int DivisionsLeft => _shared.DivisionsLeft;
+
     /// <summary>Gets or sets how many threads draw a picture at most. At first, this is the number of processors.</summary>
     /// <remarks>
     /// <para>

@@ -121,7 +121,7 @@ public sealed class PictureReserveTests
             renderer?.Layers.MaxInterrupts = 1024;
             var expected = Draw(DrawToolbar, out var result);
             Assert.AreEqual(default, result, $"{kind}");
-            foreach (var place in (Place[])[Place.Alone, Place.AfterAnother, Place.InPicture, Place.InLayer])
+            foreach (var place in (Place[])[Place.Alone, Place.AfterAnother, Place.InPicture, Place.InLayer, .. name == "paths" ? (Place[])[Place.AfterMany] : []])
             {
                 var actual = Draw(recorder =>
                 {
@@ -160,6 +160,10 @@ public sealed class PictureReserveTests
     [DataRow("stops", true)]
     [DataRow("glyphs", false)]
     [DataRow("glyphs", true)]
+    [DataRow("blurs", false)]
+    [DataRow("blurs", true)]
+    [DataRow("backdrops", false)]
+    [DataRow("backdrops", true)]
     public void WhatComesAfterAPictureInTheSameCell_HasRoom(string name, bool isOverWhite)
     {
         // White hides all that is below it, so a renderer without a GPU forgets that. It still knows what the picture has to leave.
@@ -168,6 +172,7 @@ public sealed class PictureReserveTests
         {
             "edges" => CellLimits.Default with { Edges = 128 },
             "stops" => CellLimits.Default with { Items = 64 },
+            "blurs" or "backdrops" => CellLimits.Default with { SurfacePixels = 1 << 17 }, // Each picture counts for 4096 pixels
             _ => CellLimits.Default with { GlyphBytes = 1024 },
         };
         var page = Record(recorder =>
@@ -182,6 +187,15 @@ public sealed class PictureReserveTests
                         break;
                     case "stops":
                         recorder.FillRect(new(2, 2, 6, 6), CreateGradient(i < 50 ? 20 : 2, i)); // The short ones take the last places
+                        break;
+                    case "blurs":
+                        using (recorder.Layer(new LayerOptions { Blur = 0.5 }))
+                        {
+                            recorder.FillRect(new(2, 2, 5, 5), s_glass);
+                        }
+                        break;
+                    case "backdrops":
+                        recorder.DrawBackdrop(new RectF64(1, 1, 6, 6), new Backdrop { Blur = 0.5 });
                         break;
                     default:
                         recorder.DrawGlyphs(GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "a", 8 + i * 0.01), s_glass, Matrix3x2F64.CreateTranslation(1, 8));
@@ -204,8 +218,17 @@ public sealed class PictureReserveTests
                     using var clip = recorder.Clip(new RectF64(0, 0, 16, 16)); // It hides nothing
                     recorder.Draw(page, Matrix3x2F64.Identity, Limit);
                 }
+                else if (isOverWhite)
+                {
+                    recorder.FillRect(new(0, 0, 16, 16), Colors.White);
+                }
                 recorder.Fill(new PathBuilder().AddPolygon([new(8, 16), new(16, 8), new(16, 16)]).Build(), Colors.Blue);
                 recorder.FillRect(new(9, 1, 15, 7), CreateGradient(20, 1000));
+                using (recorder.Layer(new LayerOptions { Blur = 0.5 }))
+                {
+                    recorder.FillRect(new(11, 9, 14, 11), Colors.Red);
+                }
+                recorder.DrawBackdrop(new RectF64(12, 5, 15, 14), new Backdrop { Blur = 0.5 });
             }), new RenderOptions { Background = Colors.White });
             return [.. Enumerable.Range(0, 16).SelectMany(y => target.ToBitmap().Pixels.Slice(y * 64 + 36, 28).ToArray())]; // Right of the page
         }
@@ -215,6 +238,7 @@ public sealed class PictureReserveTests
     {
         Alone,
         AfterAnother,
+        AfterMany,
         InPicture,
         InLayer,
     }
@@ -230,6 +254,11 @@ public sealed class PictureReserveTests
             case Place.AfterAnother:
                 recorder.Draw(page, Matrix3x2F64.Identity, Limit);
                 recorder.Draw(page, Matrix3x2F64.CreateTranslation(1, 0), Limit);
+                break;
+            case Place.AfterMany:
+                var small = Record(static recorder => recorder.FillRect(new(0, 0, 2, 2), s_glass));
+                Repeat(recorder, 20, (recorder, _) => recorder.Draw(small, Matrix3x2F64.Identity, 100_000));
+                recorder.Draw(page, Matrix3x2F64.Identity, Limit);
                 break;
             case Place.InPicture:
                 recorder.Draw(Record(recorder => recorder.Draw(page, Matrix3x2F64.Identity, Limit)));

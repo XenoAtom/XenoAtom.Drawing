@@ -119,6 +119,10 @@ partial class WorkLimiter
             }
         }
         var one = PaintedAgain * price / Math.Max(count, 1);
+
+        // In a line of text, some glyphs after each other are in the same parts. So these are only found for the first of them.
+        var (parts, places) = (default(Rect32), default(RectF64));
+        count = 0;
         foreach (var position in run.Positions)
         {
             var place = matrix.Transform(position);
@@ -126,15 +130,33 @@ partial class WorkLimiter
             {
                 continue;
             }
-            var parts = GetParts(new RectF64(place, place).Inflate(reach));
-            for (var y = parts.Top; y < parts.Bottom; y++)
+            if (!places.Contains(place))
             {
-                foreach (ref var part in _painted.AsSpan(y * PartsPerRow + parts.Left, parts.Width))
-                {
-                    part += one;
-                }
-                _painted[y * PartsPerRow + PartsPerSide] += _look;
+                AddGlyphs(parts, count, one);
+                parts = GetParts(new RectF64(place, place).Inflate(reach));
+                var (left, right) = GetPlaces(parts.Left, parts.Right - 1, _part.Width, reach);
+                var (top, bottom) = GetPlaces(parts.Top, parts.Bottom - 1, _part.Height, reach);
+                (places, count) = (new(left, top, right, bottom), 0);
             }
+            count++;
+        }
+        AddGlyphs(parts, count, one);
+
+        // Where a glyph can be whose first part and last one are these. The ones at the edges have no end.
+        static (double Start, double End) GetPlaces(int first, int last, double length, double reach)
+            => (Math.Max(first == 0 ? double.NegativeInfinity : first * length + reach, last == 0 ? double.NegativeInfinity : last * length - reach),
+                Math.Min(first == PartsPerSide - 1 ? double.PositiveInfinity : (first + 1) * length + reach, last == PartsPerSide - 1 ? double.PositiveInfinity : (last + 1) * length - reach));
+    }
+
+    private void AddGlyphs(Rect32 parts, int count, double price)
+    {
+        for (var y = parts.Top; y < parts.Bottom; y++)
+        {
+            foreach (ref var part in _painted.AsSpan(y * PartsPerRow + parts.Left, parts.Width))
+            {
+                part += count * price;
+            }
+            _painted[y * PartsPerRow + PartsPerSide] += count * _look;
         }
     }
 
