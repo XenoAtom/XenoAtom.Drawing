@@ -47,12 +47,23 @@ Use the properties in the row for the current `Kind`. The table writes `m` for `
 | `Layer` | `Layer(LayerOptions, m, changes)` with the changes below |
 | `SharpEdges` | `SharpEdges(m)` |
 | `Plane` | `Plane(PlaneTransform, PlaneOptions, m)` |
+| `Space` | `Space(m)` |
 | `Mark` | `Mark(MarkId)` |
-| `EndClip`, `EndLayer`, `EndSharpEdges`, `EndPlane`, `EndMark` | `Dispose()` on the last scope still open |
+| `EndClip`, `EndLayer`, `EndSharpEdges`, `EndPlane`, `EndSpace`, `EndMark` | `Dispose()` on the last scope still open |
 
 - **Clips** with `IsClipOut` use `ClipOut` in place of `Clip`. A union shows the inside of any of its `ClipShapeCount` paths. Each `ClipShape` has its own `Path`, `Transform` and `FillRule`.
 - **Scopes** always have an end, even if they contain no items. Keep a stack of the `RecordingScope` values returned by the opening calls.
 - **New kinds** can appear in later versions. For an exact copy, ignore an unknown item only if `CanSkip` is true. Otherwise stop and report the unsupported kind. An unknown clip could change every draw that follows it.
+
+## Spaces
+
+Between `Space` and `EndSpace`, the reader gives the planes and the draws between them in recording order. The renderer sorts the planes by depth and cuts them where they cross. Draws between planes form a flat plane at depth zero. Record them directly in the space.
+
+For a plane directly in the space, `PlaneTransform` includes the matrix applied after projection and `Transform` is the identity. The space itself has its own `Transform`.
+
+A clip around several children can appear again for each child. A mark directly in the space stands outside those clips, so the reader closes them before the mark and opens them again where needed. A mark inside a plane keeps the clips of that plane. Repeated clips can make a copy reach the [limits of a frame](rendering.md#when-something-is-missing) sooner.
+
+Two details keep the same depth and blending on replay. A plane in a flat run comes inside a layer with default options so it stays part of that run. An empty plane can separate two flat runs. Keep it even though it draws nothing, or a `ClearRect` in the second run could erase part of the first.
 
 ## Marks
 
@@ -74,7 +85,7 @@ Both boundaries have `CanSkip` set. Marks leave runs and layer folding alone. Th
 
 The recorder keeps what it needs to draw. It can turn a path into a rectangle or a line. A dashed stroke keeps the direction and starting point of the path. A matrix on the path alone has already moved its points. A path from a builder becomes a `GeometryPath`, and a `GlyphSpan` becomes a `GlyphRun`.
 
-- A folded layer leaves its opacity on the draw and its matrix on the draws and clips. A flat plane can become an ordinary layer or draw. The copy can have other bounds.
+- A folded layer leaves its opacity on the draw and its matrix on the draws and clips. A flat plane can become an ordinary layer or draw. The copy can have other bounds. A plane is drawn through a page whose grid fits those bounds, so its pixels can then differ a little.
 - When the recorder finds a draw outside a clip on the second recording, it can leave out a layer or simplify a clip. An edge that coincides with another can then be cut once instead of twice. For example, at a half-covered pixel, the alpha of a layer with opacity 0.5 can go from 32 to 64 out of 255.
 - `ClearRect` gives a rectangular clip around an empty layer with `BlendMode.Clear`. This layer erases even though it has no content.
 - An unblurred shadow gives a fill, with a cutout for an inner shadow. A blurred outer shadow gives the rectangle after spread and offset. A blurred inner shadow gives the original shape and the whole `Shadow`.

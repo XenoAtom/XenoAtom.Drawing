@@ -409,13 +409,8 @@ public sealed class PictureMarkTests
         Assert.AreEqual(new PictureMark(30, spaceLayerNum, 2, 0, true), marks[6]);
         Assert.AreEqual(new PictureMark(10, 0, 1, 0, true), marks[7]);
 
-        // 3. Reading a picture with a non-empty Space throws a clear NotSupportedException (never silently corrupts).
-        var ex = Assert.ThrowsExactly<NotSupportedException>(() =>
-        {
-            var reader = spacePic.Read();
-            while (reader.MoveNext()) { }
-        });
-        Assert.IsTrue(ex.Message.Contains("space", StringComparison.OrdinalIgnoreCase), $"Unexpected message: {ex.Message}");
+        Check(spacePic, "Mark(10) Space Mark(20) FillRect EndMark(20) Mark(30) Plane Mark(40) FillRect EndMark(40) "
+            + "EndPlane EndMark(30) EndSpace EndMark(10)");
     }
 
     [TestMethod]
@@ -472,6 +467,40 @@ public sealed class PictureMarkTests
         Assert.AreEqual(new PictureMark(4, spaceLayerNum, 2, 0, false), marks[5]);
         Assert.AreEqual(new PictureMark(4, spaceLayerNum, 3, 0, true), marks[6]);
         Assert.AreEqual(new PictureMark(1, 0, 1, 1, true), marks[7]);
+        Check(pic, "ClipRect Mark(1) Space Mark(2) ClipRect FillRect EndClip ClipRect Plane ClipRect Mark(3) FillRect EndMark(3) "
+            + "EndClip EndPlane EndClip EndMark(2) Mark(4) ClipRect ClipRoundedRect FillEllipse EndClip EndClip EndMark(4) EndSpace EndMark(1) EndClip");
+    }
+
+    [TestMethod]
+    public void ARunWithoutBoundsDoesNotHideTheFollowingMarks()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Mark(1))
+        using (recorder.Space())
+        using (recorder.Mark(7)) // Starts in the discarded run but still covers the plane.
+        {
+            using (recorder.Mark(6))
+            {
+                recorder.ClearRect(s_box);
+            }
+            using (recorder.SharpEdges())
+            using (recorder.Mark(2))
+            {
+                recorder.ClearRect(s_box);
+            }
+            using (recorder.Mark(3))
+            using (recorder.Plane(Matrix4x4F64.Identity))
+            using (recorder.Mark(4))
+            {
+                recorder.FillRect(s_box, Colors.Red);
+            }
+        }
+        using (recorder.Mark(5))
+        {
+            recorder.FillRect(s_box, Colors.Blue);
+        }
+        Check(recorder.Finish(), "Mark(1) Space Mark(7) Mark(3) Plane Mark(4) FillRect EndMark(4) EndPlane EndMark(3) EndMark(7) EndSpace EndMark(1) "
+            + "Mark(5) FillRect EndMark(5)");
     }
 
     private static void Check(Picture picture, string expected)
