@@ -72,9 +72,9 @@ public enum RenderLimitKinds
     SeamlessLayers = 32,
 
     /// <summary>
-    /// A <see cref="PictureImage"/> with too many pixels, which is drawn with fewer. Or an image that is drawn from a smaller copy, which is less sharp. With a
-    /// GPU, this is one that is larger than a texture can be, as a pattern or in nine parts, or that is seen in too many parts of a frame. Without a GPU, it is
-    /// one with more than 65,535 pixels in one direction.
+    /// A <see cref="PictureImage"/> drawn with fewer pixels, or a large image drawn from a smaller copy that is less sharp.
+    /// This can happen when a part, a pattern or a nine-slice image is larger than a texture, or without a GPU above 65,535 pixels
+    /// in one direction. A slot is omitted if no pixel of the required copy is entirely inside its valid area.
     /// </summary>
     ImageSize = 64,
 

@@ -68,8 +68,20 @@ public sealed class ImageSlotRenderingTests
             var message = $"Image {i}, {valid} of {size}, scale {scale}, {filter}, {(matrix.IsIdentity ? "not turned" : "turned")}";
             seenByGpu += Check(target.Draw(commands => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, default).IsComplete)), "GPU: " + message);
             var pixels = new byte[Width * Height * 8];
-            Assert.IsTrue(bitmapRenderer.Render(new BitmapSpan(pixels, s_size, Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, default).IsComplete);
-            seenByCpu += Check(ToColors(pixels), "CPU: " + message);
+            var result = bitmapRenderer.Render(new BitmapSpan(pixels, s_size, Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, default);
+            var seen = Check(ToColors(pixels), "CPU: " + message);
+            // Only the 70,001-column case needs a smaller copy on the CPU. At least one row and one column must be wholly valid.
+            if (size.Width > ushort.MaxValue && (!Resize(GetValid(size.Width, valid.Left, valid.Right), size.Width / 2).Contains(true)
+                || !Resize(GetValid(size.Height, valid.Top, valid.Bottom), size.Height / 2).Contains(true)))
+            {
+                Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.ImageSize }, result, message);
+                Assert.AreEqual(0, seen, message);
+            }
+            else
+            {
+                Assert.IsTrue(result.IsComplete, message);
+            }
+            seenByCpu += seen;
         }
 
         // Or the test shows nothing. A few valid rows of an image with a smaller copy often have no pixel of it for themselves.

@@ -330,13 +330,12 @@ public sealed class ImageStoreTests
         for (var part = 0; part < 2; part++)
         {
             cache.BeginFrame(isPart: true);
-            cache.BeginBuild();
             var image = images.Get(live).Large!;
             cache.Use(image);
             var whole = cache[cache.GetWholeImage(image)].Page!;
             Assert.IsTrue(LargeImageDraw.TryCreate(image, cache.WindowLimits, new(0, 0, 1536, 128), Matrix3x2F64.Identity, ImageFilter.Nearest,
                 new(0, 0, 64, 32), new(64, 32), default, out var draw));
-            var window = cache.GetWindow(image, draw)!;
+            var window = cache.GetWindow(image, draw);
             cache.EndFrame();
             images.Store.Upload(cache, commands);
             Assert.AreEqual(whole.Texture!.Revision, window.Texture!.Revision);

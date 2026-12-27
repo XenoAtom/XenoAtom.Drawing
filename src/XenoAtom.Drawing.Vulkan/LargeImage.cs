@@ -2,7 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
-using XenoAtom.Collections;
+using System.Numerics;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Vulkan;
@@ -19,15 +19,8 @@ internal readonly record struct ImageWindowLimits(int MaxTextureSize, long Budge
 /// <param name="smallLevel">The level of the small copy.</param>
 internal sealed class LargeImage(ImageSource source, ImageColors colors, bool isFloat, int smallLevel)
 {
-    /// <summary>How many windows a frame can need. All other draws of the image get the small copy.</summary>
-    public const int MaxWindows = 16;
-
     // The least size of a window, in pixels of its level: small parts that are near each other share one.
     private const int MinSize = 1024;
-
-    // The windows that the frame would need if there were none yet. They decide whether it has too many, so this does not depend on the frames before.
-    private UnsafeList<(int Level, int LevelCount, Rect32 Area)> _planned = new();
-    private long _build;
 
     /// <summary>Gets the image. This does not keep it alive.</summary>
     public WeakReference<ImageSource> Source { get; } = new(source);
@@ -71,61 +64,42 @@ internal sealed class LargeImage(ImageSource source, ImageColors colors, bool is
 
     /// <summary>Finds a window that has all that a draw reads.</summary>
     /// <param name="draw">What it reads.</param>
-    /// <param name="limits">What a window can have.</param>
-    /// <param name="build">The number of the build. A frame can be built several times.</param>
-    /// <param name="page">The page of the window, or null if it needs a new one.</param>
-    /// <param name="next">The window for this page.</param>
-    /// <returns>False if the frame needs too many windows of this image.</returns>
-    public bool TryGetWindow(in LargeImageDraw draw, in ImageWindowLimits limits, long build, out ImagePage? page, out (int Level, int LevelCount, Rect32 Area) next)
+    /// <returns>The page, or null if a new window is needed.</returns>
+    public ImagePage? FindWindow(in LargeImageDraw draw)
     {
-        (page, next) = (null, default);
-        if (_build != build)
-        {
-            _planned.Clear();
-            _build = build;
-        }
-        foreach (ref readonly var planned in _planned.AsSpan())
-        {
-            if (HasAll(planned.Level, planned.LevelCount, planned.Area, draw))
-            {
-                next = planned;
-                break;
-            }
-        }
-        if (next.LevelCount == 0)
-        {
-            if (_planned.Count == MaxWindows)
-            {
-                return false;
-            }
-            next = (draw.Level, draw.LevelCount > 1 ? 3 : 1, GetArea(draw, limits));
-            _planned.Add(next);
-        }
-
         // The last one has more room around a view that moves, and the others can leave.
         for (var i = Pages.Count - 1; i >= 0; i--)
         {
-            if (Pages[i].Window is { IsSmallCopy: false } window && HasAll(window.Level, Pages[i].Levels, window.Area, draw))
+            var page = Pages[i];
+            if (page.Window is { IsSmallCopy: false } window && (draw.Level == SmallLevel
+                ? window.IsCrop && window.Area == draw.Area
+                : draw.Level >= window.Level && draw.Level + draw.LevelCount <= window.Level + page.Levels && window.Area.Contains(draw.Area)))
             {
-                page = Pages[i];
-                break;
+                return page;
             }
         }
-        return true;
+        return null;
     }
 
-    private bool HasAll(int level, int levelCount, Rect32 area, in LargeImageDraw draw)
-        => draw.Level == SmallLevel ? level == SmallLevel && area == draw.Area
-            : draw.Level >= level && draw.Level + draw.LevelCount <= level + levelCount && area.Contains(draw.Area);
-
-    // What a new window has room for: a quarter more on each side, so that a view can move.
-    private Rect32 GetArea(in LargeImageDraw draw, in ImageWindowLimits limits)
+    /// <summary>Gets the area of a new window, with up to a quarter more on each side so that a view can move.</summary>
+    public Rect32 GetArea(in LargeImageDraw draw, in ImageWindowLimits limits)
     {
         if (draw.Level == SmallLevel)
         {
             return draw.Area; // A copy of the part alone
         }
         var (level, needed) = (draw.Level, ImageWindow.Align(draw.Area, draw.Level, Size));
+        // A grid of overlapping windows lets many small parts share one. Each part fits in the window where it begins.
+        var gridSize = (long)Math.Min(MinSize, limits.MaxTextureSize & ~3) << level;
+        var overlap = Math.Max(4L << level, BitOperations.RoundUpToPowerOf2((uint)Math.Max(draw.Area.Width, draw.Area.Height)));
+        if (Math.Max(draw.SourceSide, overlap) <= gridSize / 4)
+        {
+            var step = gridSize - overlap;
+            var x = (int)(draw.Area.Left / step * step);
+            var y = (int)(draw.Area.Top / step * step);
+            return new(x, y, (int)Math.Min(x + gridSize, Size.Width), (int)Math.Min(y + gridSize, Size.Height));
+        }
+
         var bytes = (double)needed.Width * needed.Height / (1L << (2 * level)) * BytesPerPixel * LargeImageDraw.BytesOfLevels;
         var share = Math.Clamp(Math.Sqrt(limits.Budget * 0.25 / bytes), 1 + 2 * LargeImageDraw.MinMargin, 1.5);
         var (left, right) = GetRange(needed.Left, needed.Right, Size.Width, limits.MaxTextureSize);

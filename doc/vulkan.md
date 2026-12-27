@@ -207,7 +207,6 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | All layers of a frame | 64 times the pixels of the target, or 67,108,864 if this is more. A layer that needs a texture of its own counts as 65,536 at least. One as large as a 4K target needs 66 MB | `LayerPixels` |
 | [Seamless layers](layers.md#shapes-that-share-an-edge) in a frame | 32 MB for the lists of their shapes. A layer that does not fit has seams | `SeamlessLayers` |
 | Pixels of an image in one direction, as a pattern or in nine parts | The limit of the device, at least 4,096 and mostly 16,384. A larger one is drawn from a smaller copy | `ImageSize` |
-| Parts of a [very large image](images.md#very-large-images) in a frame | 16 that are far from each other. The others are drawn from a smaller copy | `ImageSize` |
 | Pixels of a [`VideoImage`](images.md#video) in one direction | The limit of the device. A larger one is not drawn | `Memory` |
 | Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |
 
