@@ -98,13 +98,20 @@ internal sealed class VideoWriter : IDisposable
         batch.Submit();
     }
 
-    /// <inheritdoc />
-    public void Dispose()
+    /// <summary>Releases the conversion tables. Recordings keep the buffers they need.</summary>
+    public void Trim()
     {
         foreach (var curves in _curves)
         {
             curves.Buffer.Dispose();
         }
+        _curves.Clear();
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        Trim();
         _objects.Dispose();
     }
 

@@ -56,8 +56,12 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     /// <summary>The workers that halve parts of large images. They keep the memory for the next part.</summary>
     internal ImageReducer Reducer { get; private set; } = new() { MaxHelpers = Math.Min(Environment.ProcessorCount - 1, TileBatch.MostHelpers) };
 
-    /// <summary>Releases the memory that the workers kept. A late helper only knows the old reducer.</summary>
-    public void Trim() => Reducer = new() { MaxHelpers = Reducer.MaxHelpers };
+    /// <summary>Releases the video conversion tables and the memory that the workers kept.</summary>
+    public void Trim()
+    {
+        _videoWriter?.Trim();
+        Reducer = new() { MaxHelpers = Reducer.MaxHelpers }; // A late helper only knows the old reducer.
+    }
 
     /// <summary>How many pixels of large images have been read from their bitmaps, not copied on the GPU. For tests.</summary>
     internal long PixelsRead { get; private set; }

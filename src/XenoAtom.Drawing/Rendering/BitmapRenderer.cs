@@ -121,8 +121,8 @@ public sealed partial class BitmapRenderer
     /// <summary>Frees the memory that the next frame can get again: lists, images of glyphs, copies of bitmaps, and pictures of blurs.</summary>
     /// <remarks>
     /// Call it when nothing will be drawn for a while, or when the system asks for memory. A renderer only looks for old things when it draws, so without this
-    /// call, it keeps what the last frames had. The next frame has the same pixels as without this call, but it takes as long as a first one. The garbage
-    /// collector frees the memory when it runs next. <see cref="MaxThreads"/> stays.
+    /// call, it keeps what the last frames had. Complete frames at full quality have the same pixels after a trim. The next frame takes as long as a first one.
+    /// The garbage collector frees the memory when it runs next. <see cref="MaxThreads"/> stays.
     /// </remarks>
     public void Trim()
     {

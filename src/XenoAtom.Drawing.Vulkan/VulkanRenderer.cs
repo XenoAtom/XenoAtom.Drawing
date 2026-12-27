@@ -365,8 +365,8 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <remarks>
     /// <para>
     /// Call it when the window is hidden or minimized, or when the system asks for memory. A renderer only looks for old things when it draws, so
-    /// without this call, it keeps what the last frames had. The next frame has the same pixels as without this call, but it takes as long as
-    /// a first one, except for the pipelines.
+    /// without this call, it keeps what the last frames had. Complete frames at full quality have the same pixels after a trim.
+    /// The next frame takes as long as a first one, except for the pipelines.
     /// </para>
     /// <para>
     /// The GPU can still draw the frames before: what they need goes when they are done. A command buffer can be submitted again, so it also

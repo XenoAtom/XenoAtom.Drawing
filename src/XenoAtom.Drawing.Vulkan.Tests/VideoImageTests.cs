@@ -896,6 +896,11 @@ public sealed class VideoImageTests
                 AssertGray(235, target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default)));
             }
             Assert.HasCount(13, curves);
+            renderer.Trim();
+            Assert.IsTrue(curves.TrueForAll(static buffer => buffer.IsDisposed));
+            curves.Clear();
+            AssertGray(235, target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, default)));
+            Assert.HasCount(13, curves);
         }
 
         // With ever new profiles, the old ones leave.
