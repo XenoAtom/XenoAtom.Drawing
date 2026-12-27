@@ -130,8 +130,7 @@ internal sealed partial class FilterKernels
         {
             foreach (ref var pixel in pixels)
             {
-                var alpha = pixel.W + bias; // Not cut yet
-                pixel = CutColor((pixel + new Vector4(bias * alpha)) with { W = alpha });
+                pixel = CutColor(pixel + new Vector4(bias));
             }
             return;
         }
@@ -139,8 +138,7 @@ internal sealed partial class FilterKernels
         ReadRowOrNothing(surface, left, y, source);
         for (var x = 0; x < pixels.Length; x++)
         {
-            var alpha = source[x].W;
-            pixels[x] = Vector4.Clamp((pixels[x] + new Vector4(bias * alpha)) with { W = 1 }, Vector4.Zero, Vector4.One) * alpha;
+            pixels[x] = Vector4.Clamp((pixels[x] + new Vector4(bias)) with { W = 1 }, Vector4.Zero, Vector4.One) * source[x].W;
         }
     }
 
