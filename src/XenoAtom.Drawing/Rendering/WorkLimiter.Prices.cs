@@ -246,7 +246,7 @@ partial class WorkLimiter
         return TryPayClips(planes, planes.Clips.Length, space, ref clipsPaid) && TryPay((before - _left) * groups);
     }
 
-    // The pixels of an image are read once in a frame, whatever draws them. With another limit for its headroom, its colors are found again.
+    // An image is read once in a frame, whatever draws it. With another limit for its headroom, its colors are found again.
     private bool TryPayImage(in PictureContent content, in PictureCommand command)
     {
         if (FrameSlots.GetImage(content, command) is not { } source || _slots!.GetDrawn(source, needsAllPixels: false) is not { } image)
@@ -259,15 +259,14 @@ partial class WorkLimiter
             _patterns.Remove((pattern, _payer));
             return false;
         }
-        var (pixels, pixel) = (WorkPrices.GetPixelCount(image.Size), WorkPrices.GetPixelOf(image));
-        var price = pixels * pixel;
-        if (pixels > WorkPrices.MaxPixelsOfWholeImage && image is not (PictureImage or WritableBitmap))
+        var price = WorkPrices.GetImage(image);
+        if (WorkPrices.GetPixelCount(image.Size) > WorkPrices.MaxPixelsOfWholeImage && image is not (PictureImage or WritableBitmap))
         {
             // The part is in the space of the slot, which can have another size
             var all = new RectF64(PointF64.Zero, source.Size);
             var part = pattern?.Part ?? (command.Kind == PictureCommandKind.Image ? content.GetImageRects(command.Shape).Source : all);
             var (scaleX, scaleY) = ((double)image.Size.Width / source.Size.Width, (double)image.Size.Height / source.Size.Height);
-            return TryPay(Math.Min(price, WorkPrices.GetArea(part.Width * scaleX, part.Height * scaleY, pixel).Total));
+            return TryPay(Math.Min(price, WorkPrices.GetPlace(image) + WorkPrices.GetArea(part.Width * scaleX, part.Height * scaleY, WorkPrices.GetPixelOf(image)).Total));
         }
         var key = (image.Id, WorkPrices.GetHeadroom(content, command, image), _payer);
         if (!_images.Add(key))

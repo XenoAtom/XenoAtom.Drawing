@@ -69,6 +69,12 @@ internal static class WorkPrices
     /// <summary>A pixel that is read from an image. Each image is read once.</summary>
     public const double ImagePixel = 16;
 
+    /// <summary>An image that shares a texture with others on a GPU. It needs a place there, and its pixels are copied on their own.</summary>
+    public const double SmallImage = 4096;
+
+    /// <summary>A texture for one image. To create it takes longer than to copy its pixels, if the image is not large.</summary>
+    public const double Texture = 524288;
+
     /// <summary>A pixel of an image whose colors depend on the headroom of the screen, whether this screen changes them or not.</summary>
     public const double GainMapPixel = 64;
 
@@ -213,14 +219,32 @@ internal static class WorkPrices
     public static double GetHeadroom(in PictureContent content, in PictureCommand command, ImageSource image)
         => !DependsOnHeadroom(image) ? 0 : (command.IsImage ? content.GetMaxHeadroom(command) : ((ImagePattern)content.GetSource(command)).MaxHeadroom) ?? double.PositiveInfinity;
 
-    /// <summary>Gets the price of all pixels that are read from an image, once in a frame.</summary>
+    /// <summary>Gets what an image costs once in a frame for each <see cref="GetHeadroom"/>: a place for it, and all its pixels.</summary>
     /// <param name="image">An image that is not a slot.</param>
-    public static double GetImage(ImageSource image) => GetPixelCount(image.Size) * GetPixelOf(image);
+    public static double GetImage(ImageSource image) => GetPlace(image) + GetPixelCount(image.Size) * GetPixelOf(image);
+
+    /// <summary>Gets what an image costs besides its pixels, however small it is.</summary>
+    /// <param name="image">An image that is not a slot.</param>
+    /// <remarks>
+    /// Small images share textures if their pixels never change. One whose colors depend on the headroom has a texture for what it is made of, and one for the result.
+    /// A picture is drawn into its place.
+    /// </remarks>
+    public static double GetPlace(ImageSource image) => image switch
+    {
+        _ when DependsOnHeadroom(image) => 2 * Texture,
+        Bitmap => GetPlace(image.Size),
+        PictureImage { Picture.HasLiveImages: var isLive } => Group + (isLive ? Texture : GetPlace(image.Size)),
+        _ => Texture,
+    };
+
+    private static double GetPlace(Size32 size) => ImageLevels.IsShared(size, isLive: false) ? SmallImage : Texture;
 
     /// <summary>Gets what a pattern costs once besides its image: a renderer can need a copy of the pixels that repeat.</summary>
     /// <param name="pattern">The pattern.</param>
     public static double GetPart(ImagePattern pattern)
-        => pattern is { Source: not null, Image: Bitmap } && pattern.Part is var part ? GetArea(part, ImagePixel).Total : 0;
+        => pattern is { Source: not null, Image: Bitmap } && pattern.Part is var part
+            ? GetPlace(new Size32((int)part.Width + 2, (int)part.Height + 2)) + GetArea(part, ImagePixel).Total // It begins and ends at whole pixels
+            : 0;
 
     /// <summary>Gets how many pixels an image has.</summary>
     /// <param name="size">The size of the image.</param>

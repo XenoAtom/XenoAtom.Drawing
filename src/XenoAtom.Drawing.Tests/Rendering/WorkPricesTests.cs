@@ -47,8 +47,8 @@ public sealed class WorkPricesTests
             Assert.IsGreaterThanOrEqualTo(WorkPrices.ImagePixel * pixels, WorkPrices.GetImage(image), $"{image}");
             Assert.IsGreaterThan(WorkPrices.GetImage(image), GetPrice(recorder => recorder.DrawImage(image, s_rect)), $"{image}");
         }
-        Assert.AreEqual((2 * WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[1]));
-        Assert.AreEqual((WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[3]));
+        Assert.AreEqual(2 * WorkPrices.Texture + (2 * WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[1]));
+        Assert.AreEqual(2 * WorkPrices.Texture + (WorkPrices.ImagePixel + WorkPrices.GainMapPixel) * pixels, WorkPrices.GetImage(images[3]));
 
         // Another limit for the headroom gives other colors, so a renderer finds them again. This is only so for images that depend on it.
         foreach (var image in images)
@@ -63,6 +63,34 @@ public sealed class WorkPricesTests
             recorder.DrawImage(image, s_rect, new ImageOptions { MaxHeadroom = second });
             recorder.FillRect(s_rect, new ImagePattern(image) { MaxHeadroom = second });
         });
+    }
+
+    [TestMethod]
+    public void AnImage_PaysForItsTexture()
+    {
+        // With a GPU, the texture of an image takes longer than a few pixels. Small images share one if their pixels never change.
+        var writable = new WritableBitmap(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        Assert.AreEqual(WorkPrices.SmallImage, WorkPrices.GetPlace(Create(256, 256)));
+        Assert.AreEqual(WorkPrices.Texture, WorkPrices.GetPlace(Create(257, 1)));
+        Assert.AreEqual(WorkPrices.Texture, WorkPrices.GetPlace(writable));
+        Assert.AreEqual(WorkPrices.Group + WorkPrices.SmallImage, WorkPrices.GetPlace(Draw(Create(2, 2), 256)));
+        Assert.AreEqual(WorkPrices.Group + WorkPrices.Texture, WorkPrices.GetPlace(Draw(Create(2, 2), 257)));
+        Assert.AreEqual(WorkPrices.Group + WorkPrices.Texture, WorkPrices.GetPlace(Draw(writable, 256)));
+
+        // So does the copy of a pattern that repeats a part of an image
+        var image = Create(1000, 1000);
+        Assert.AreEqual(0, WorkPrices.GetPart(new ImagePattern(image)));
+        Assert.IsLessThan(WorkPrices.Texture, WorkPrices.GetPart(new ImagePattern(image) { Source = new RectF64(1, 1, 101, 101) }));
+        Assert.IsGreaterThan(WorkPrices.Texture, WorkPrices.GetPart(new ImagePattern(image) { Source = new RectF64(1, 1, 301, 2) }));
+
+        static Bitmap Create(int width, int height) => Bitmap.Create(new(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (_, _) => { });
+
+        static PictureImage Draw(ImageSource image, int size)
+        {
+            var recorder = new PictureRecorder();
+            recorder.DrawImage(image, s_rect);
+            return new(recorder.Finish(), s_rect, new(size, size));
+        }
     }
 
     [TestMethod]
