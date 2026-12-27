@@ -63,7 +63,7 @@ A path is cut into cells again in each frame, also if the same object comes back
 
 The names in brackets are the kinds of limits in the [`RenderResult`](rendering.md#when-something-is-missing) of a frame that lacks something.
 
-- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. After 64 parts, what does not fit is left out: the last ones of more than a million shapes in the same place, for example (`Shapes`), or a blur (`LayerPixels`). So are the last ones of many backdrops above each other: smaller parts would not help, because each of them reads nearly the whole pile.
+- **A frame** takes about 1 GB at most, and 640 MB for its blurs. A picture that needs more is drawn in parts, with the same pixels, but slower. Before it divides a part, the renderer asks if smaller ones need less. If they do not, or after 64 parts, what does not fit is left out: the last ones of more than a million shapes that all cover the window, for example (`Shapes`), or of many planes or backdrops above each other (`LayerPixels`).
 - **What a renderer keeps** for the next frame is in [Memory](memory.md#what-is-kept).
 - **A picture** is drawn up to its first 4,194,304 commands (`Shapes`). A `PictureImage` that only comes after them is missing too, because the renderer draws the images first. What is in more than 64 clips or 64 layers is not drawn (`Nesting`).
 - **An image** has up to 65,535 pixels in one direction. A larger one is drawn from a smaller copy, and is less sharp (`ImageSize`). For a [preview of a very large bitmap](images.md#very-large-images) the renderer can skip the levels between the bitmap and the ones the draw reads.
