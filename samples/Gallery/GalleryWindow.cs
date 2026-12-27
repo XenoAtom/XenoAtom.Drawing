@@ -9,16 +9,16 @@ using XenoAtom.Graphics;
 
 namespace Gallery;
 
-/// <summary>A window with the pages. The arrow keys change the page, and Escape closes it.</summary>
+/// <summary>A window with the pages. The arrow keys change the page, C cycles the color mode, and Escape closes it.</summary>
 [SupportedOSPlatform("windows")]
 internal static class GalleryWindow
 {
-    public static void Run((string Name, Func<Page> Create)[] pages)
+    public static void Run((string Name, Func<Page> Create)[] pages, WindowColorMode colorMode = WindowColorMode.Srgb)
     {
         var window = Window.Create(new() { StartPosition = WindowStartPosition.CenterScreen });
         using var manager = GraphicsManager.Create();
         using var device = manager.GetBestAdapter().CreateDevice();
-        using var presenter = new PagePresenter(device, SwapchainSource.CreateWin32(window.Handle, NativeLibrary.GetMainProgramHandle()));
+        using var presenter = new PagePresenter(device, SwapchainSource.CreateWin32(window.Handle, NativeLibrary.GetMainProgramHandle()), colorMode);
 
         var index = 0;
         var page = pages[0].Create();
@@ -26,7 +26,7 @@ internal static class GalleryWindow
         var mustDraw = true;
         var isDrawing = false;
         var isHidden = false;
-        window.Title = $"XenoAtom.Drawing: {pages[0].Name}";
+        UpdateTitle();
 
         window.Events.Frame += (_, e) =>
         {
@@ -65,6 +65,12 @@ internal static class GalleryWindow
                 case Key.Left or Key.PageUp:
                     Open(index + pages.Length - 1);
                     break;
+                case Key.C:
+                    colorMode = (WindowColorMode)(((int)colorMode + 1) % 4);
+                    presenter.SetColorMode(colorMode);
+                    UpdateTitle();
+                    mustDraw = true;
+                    break;
                 default:
                     return;
             }
@@ -90,10 +96,12 @@ internal static class GalleryWindow
         {
             index = next % pages.Length;
             page = pages[index].Create();
-            window.Title = $"XenoAtom.Drawing: {pages[index].Name}";
+            UpdateTitle();
             clock.Restart();
             mustDraw = true;
         }
+
+        void UpdateTitle() => window.Title = $"XenoAtom.Drawing: {pages[index].Name} [{presenter.ActiveColorDescription}]";
 
         void Draw()
         {

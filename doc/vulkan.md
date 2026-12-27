@@ -90,7 +90,7 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 | `B8_G8_R8_A8_UNorm_SRgb` | sRGB | **direct** | converted | `Bgra8Srgb` |
 | `R8_G8_B8_A8_UNorm` | sRGB | converted | **direct** | `Rgba8Srgb`, only if it is opaque |
 | `B8_G8_R8_A8_UNorm` | sRGB | converted | **direct** | `Bgra8Srgb`, only if it is opaque |
-| `R10_G10_B10_A2_UNorm` | sRGB | converted | **direct** | `Rgb10Srgb`, only if it is opaque |
+| `R10_G10_B10_A2_UNorm`, `B10_G10_R10_A2_UNorm` | sRGB | converted | **direct** | `Rgb10Srgb` (for `R10`), only if it is opaque |
 | `R16_G16_B16_A16_UNorm`, `R5_G6_B5_UNorm` | sRGB | converted | **direct** | |
 | `R16_G16_B16_A16_Float` | linear light | **direct** | converted | `RgbaF16Linear` |
 | `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted | |
@@ -102,6 +102,64 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 - **The alpha of the bitmap** is `Opaque` if the `Background` is, and otherwise `PremultipliedLinear`. The formats that are only for opaque pictures multiply the colors after they were encoded, and no `BitmapAlpha` says that.
 - A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
 - LCD text needs a device with `GraphicsFeatures.DualSourceBlend`.
+
+## Wide gamut and HDR
+
+Request a wide-gamut or HDR format on the swapchain with `PreferredFormat`, check `ActiveFormat` after `Acquire`, and pass the matching [`OutputColor`](rendering.md#wide-gamut-and-hdr) in `RenderOptions.Output`:
+
+```csharp
+SwapchainSource source = SwapchainSource.CreateWin32(windowHandle, System.Runtime.InteropServices.NativeLibrary.GetMainProgramHandle());
+var wanted = new SwapchainFormat(PixelFormat.R16_G16_B16_A16_Float, SwapchainColorSpace.ScRgb);
+using var hdrSwapchain = device.CreateSwapchain(new SwapchainDescription(source, 1280, 720, PixelFormat.R32_Float, syncToVerticalBlank: true)
+{
+    ColorSrgb = true,
+    PreferredFormat = wanted,
+});
+
+if (hdrSwapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+{
+    var output = hdrSwapchain.ActiveFormat switch
+    {
+        { ColorSpace: SwapchainColorSpace.DisplayP3 } => new OutputColor { Primaries = ColorPrimaries.DisplayP3 },
+        { ColorSpace: SwapchainColorSpace.ScRgb } => new OutputColor { Curve = OutputCurve.ScRgb, WhiteLevel = 203, Headroom = 4 },
+        { ColorSpace: SwapchainColorSpace.Rec2020Pq } => new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Pq },
+        _ => default,
+    };
+
+    commands.Begin();
+    renderer.Render(commands, hdrSwapchain.Framebuffer, recorder, new RenderOptions { Background = Colors.Black, Output = output });
+    commands.End();
+    device.Submit(commands, hdrSwapchain);
+    hdrSwapchain.Present();
+}
+```
+
+- **Format rule:** `Srgb` goes with every format (except `R11_G11_B10_Float`, which holds linear light only), `Linear` and `ScRgb` need floats, and `Pq` and `Hlg` need 10 bits or more without an `_SRgb` format (plus a `Background`). `ScRgb` requires `Srgb` primaries.
+- **Cost of the last pass:** with `default`, there is no working target and no extra pass. With a non-default `Output`, the renderer draws into a working target with depth and runs one conversion pass at the end (lazily created on first use). On an Apple M4 Pro with KosmicKrisp at 3072 × 2048 pixels (other programs using 1.2 cores and 0.1 % GPU):
+
+| Mode at 3072 × 2048 | Working target | Full frame GPU delta | 64 × 64 `Area` total GPU |
+| :--- | :--- | ---: | ---: |
+| Display P3, 8-bit (`B8_G8_R8_A8_UNorm_SRgb`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.11 ms (p10), +0.13 ms (median) | 0.034 ms (+0.000 ms) |
+| Linear, 16-bit float (`Headroom = 4`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.13 ms (p10), +0.17 ms (median) | 0.034 ms (+0.000 ms) |
+| Rec. 2020 `Pq`, 10-bit (`R10_G10_B10_A2_UNorm`) | 32-bit float + depth, 120.5 MiB (20 bytes/px) | +0.26 ms (p10), +0.34 ms (median) | 0.034 ms (+0.000 ms) |
+
+`Pq` and `Hlg` use a 32-bit float working target so dark Rec. 2020 colors do not pick up quantization noise through 16-bit floats before the steep shadow slope of PQ and HLG. Partial redraws (`Area`) restrict both passes to the dirty rectangle.
+
+### Where each platform reports display colors
+
+Vulkan does not report the live SDR white level or display headroom, so the application reads them from the windowing system and passes them in `OutputColor`. Changing `WhiteLevel` or `Headroom` updates push constants only and allocates no managed memory.
+
+| Platform | Swapchain `PreferredFormat` | `OutputColor` | Where the application reads `WhiteLevel` and `Headroom` | Verified on a real screen |
+| :--- | :--- | :--- | :--- | :--- |
+| Windows (HDR) | `R16_G16_B16_A16_Float` + `ScRgb` | `Curve = OutputCurve.ScRgb`, `WhiteLevel`, `Headroom` | `AdvancedColorInfo.SdrWhiteLevelInNits` and `MaxLuminanceInNits / SdrWhiteLevelInNits` | Not tried on a real screen |
+| Windows (PQ) | `R10_G10_B10_A2_UNorm` + `Rec2020Pq` | `Primaries = ColorPrimaries.Rec2020`, `Curve = OutputCurve.Pq`, `WhiteLevel`, `Headroom` | Same as above; pass mastering metadata via `Swapchain.TrySetHdrMetadata` | Not tried on a real screen |
+| Windows (SDR) | Default sRGB, or `DisplayP3` if listed | `default`, or `Primaries = ColorPrimaries.DisplayP3` | `WhiteLevel` and `Headroom` not needed (`OutputCurve.Srgb`) | Not tried on a real screen |
+| macOS (EDR) | `R16_G16_B16_A16_Float` + `ScRgb` (without HDR metadata) | `Curve = OutputCurve.Linear`, `Headroom` | `NSScreen.maximumExtendedDynamicRangeColorComponentValue` (`1.0` = normal screen white) | Not tried on a real screen |
+| macOS (P3 SDR) | `B8_G8_R8_A8_UNorm_SRgb` + `DisplayP3` | `Primaries = ColorPrimaries.DisplayP3` | None needed | Not tried on a real screen |
+| Wayland | `color-management-v1` + matching `SwapchainFormat` | Matching `Primaries`, `Curve`, `Headroom` | `wp_image_description_info_v1`: `target_luminance.max_lum / luminances.reference_lum` (estimate) | Not tried on a real screen |
+| X11 | Default sRGB (or `DisplayP3` if listed) | `default` | No standard live HDR headroom API | Not tried on a real screen |
+
+On macOS with KosmicKrisp, do not call `Swapchain.TrySetHdrMetadata` on an `ScRgb` swapchain unless you want macOS system tone mapping where 1.0 means 1 cd/m²; without metadata, 1.0 is normal screen white (`OutputCurve.Linear`). On KosmicKrisp, `Pq` and `Hlg` swapchains also need `R16_G16_B16_A16_Float` for extended range.
 
 ## Textures of the application
 

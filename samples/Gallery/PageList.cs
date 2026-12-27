@@ -31,6 +31,7 @@ internal static class PageList
         ("strokes", static () => new StrokesPage()),
         ("gradients", static () => new GradientsPage()),
         ("color-mixing", static () => new ColorMixingPage()),
+        ("wide-gamut", static () => new WideGamutPage()),
         ("images", static () => new ImagesPage()),
         ("patterns", static () => new PatternsPage()),
         ("layers", static () => new LayersPage()),

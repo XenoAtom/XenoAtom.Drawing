@@ -80,10 +80,10 @@ Colors are already right inside: `Color` holds every gamut, layers have 16-bit f
 ```csharp
 public readonly struct OutputColor // default: as today
 {
-    public OutputPrimaries Primaries { get; init; } // Srgb, DisplayP3, Rec2020
-    public OutputCurve Curve { get; init; }         // Automatic, Srgb, Linear, Pq, Hlg
-    public double WhiteLevel { get; init; }         // cd/m². 203 if it is not set
-    public double Headroom { get; init; }           // the brightest white, divided by the normal one
+    public ColorPrimaries Primaries { get; init; } // Automatic, Srgb, DisplayP3, Rec2020
+    public OutputCurve Curve { get; init; }        // Automatic, Srgb, Linear, ScRgb, Pq, Hlg
+    public double WhiteLevel { get; init; }        // cd/m². 203 by default
+    public double? Headroom { get; init; }         // peak white divided by normal white, >= 1 when set
 }
 ```
 
@@ -99,7 +99,11 @@ Steps in XenoAtom.Graphics, on a branch and then as a package:
 
 Steps here:
 
-- [ ] `OutputColor` in both renderers, compared with exact formulas. A sample shows a P3 and an HDR picture in a window.
+- [x] `OutputColor` in both renderers, compared with exact formulas. A sample shows a P3 and an HDR picture in a window.
+  - Apple M4 Pro, Release, KosmicKrisp: `B10_G10_R10_A2_UNorm` target support, `ColorPrimaries`, `OutputCurve`, `OutputColor`, exact `double` reference (`OutputColorReference`), lazy `OutputPass` on Vulkan, Display P3 dithering without clipping out-of-sRGB colors, `Gallery` `wide-gamut` page + `--p3`/`--hdr`/`--pq` window modes. Zero managed allocations in steady state when `Headroom` changes every frame.
+  - Five-scene instruction counts against `fb76b7e5` (Dashboard, Moving shapes, Map, Board, Icons): `-0.0015, -0.0014, +0.0286, +0.0527, +0.0079 %` without PGO; `+0.0037, -0.0024, -0.0064, +0.0082, -0.0732 %` with PGO (Map and Icons from 5 alternating pairs; all within +0.1 %).
+  - Last pass at 3072 × 2048 on Apple M4 Pro (KosmicKrisp; other programs used 1.2 cores and 0.1 % GPU): Display P3 8-bit working target 72.5 MiB, full frame +0.11 ms (p10) / +0.13 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 16-bit float `Linear` (`Headroom = 4`) working target 72.5 MiB, full frame +0.13 ms (p10) / +0.17 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 10-bit Rec. 2020 `Pq` working target 120.5 MiB (32-bit float), full frame +0.26 ms (p10) / +0.34 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms).
+  - Lavapipe CI on `ci/output-color` (`b7ed66a7`) passed. Real wide-gamut/HDR screens were not inspected by hand yet.
 - [ ] A canvas in Display P3 and one with 16-bit floats. Tests: a red that sRGB does not have, a transparent gradient between two such colors, reading back as P3 and as sRGB.
 - [ ] Photos with a gain map, made once for each image and headroom, and `dynamic-range-limit` of CSS.
 
