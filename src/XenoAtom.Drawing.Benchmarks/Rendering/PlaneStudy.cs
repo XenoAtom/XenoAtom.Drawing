@@ -287,7 +287,7 @@ internal static class PlaneStudy
         return (times[times.Count / 2], bytes / runs);
     }
 
-    // Step (2) benchmarks (Point 12): 3072 x 2048, all cards turning, CPU and GPU apart.
+    // 3D space benchmarks: 3072 x 2048, all cards turning, CPU and GPU apart.
     private static void RunSpaces()
     {
         SceneText.LoadFonts();
@@ -438,7 +438,8 @@ internal static class PlaneStudy
         var wallTimes = new List<double>(64);
         var gpuTimes = new List<double>(64);
         long bytes = 0;
-        const int warmup = 20, runs = 20;
+        // Warm up one full 2*pi rotation cycle (~210 frames at 0.03 rad/frame) so all scale-step PlaneTargets and EdgeStore pages are pooled.
+        const int warmup = 220, runs = 20;
         for (var i = 0; i < warmup + runs; i++)
         {
             var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
@@ -481,8 +482,14 @@ internal static class PlaneStudy
 
         var times = new List<double>(32);
         long bytes = 0;
-        const int warmup = 3, runs = 10;
-        for (var i = 0; i < warmup + runs; i++)
+        // Warm up the exact 20-frame turning window before measuring it so all LightSurface capacity buckets stay within MaxIdleFrames (60).
+        const int runs = 20;
+        for (var i = 0; i < runs; i++)
+        {
+            record(rec, 0.1 + i * 0.03);
+            renderer.Render(target, rec, options);
+        }
+        for (var i = 0; i < runs; i++)
         {
             var beforeBytes = GC.GetAllocatedBytesForCurrentThread();
             var start = Stopwatch.GetTimestamp();
@@ -490,11 +497,8 @@ internal static class PlaneStudy
             renderer.Render(target, rec, options);
             var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
             var afterBytes = GC.GetAllocatedBytesForCurrentThread();
-            if (i >= warmup)
-            {
-                times.Add(elapsed);
-                bytes += afterBytes - beforeBytes;
-            }
+            times.Add(elapsed);
+            bytes += afterBytes - beforeBytes;
         }
         times.Sort();
         return (times[times.Count / 2], bytes / runs);
