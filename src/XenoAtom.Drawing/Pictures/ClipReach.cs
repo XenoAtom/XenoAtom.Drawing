@@ -16,6 +16,9 @@ namespace XenoAtom.Drawing;
 /// This depends on the size of a pixel, which only a renderer knows. So it is a matrix without a unit: from how far a pixel reaches along the two axes of the
 /// content, it gives how far such pixels are outside of the bounds.
 /// </para>
+/// <para>
+/// It says nothing about a shape and a clip that have nothing in common. A recorder leaves such a shape out, also if both touch the same pixel.
+/// </para>
 /// </remarks>
 /// <param name="XX">Along x, for each unit that a pixel reaches along x. It is 0 if the content has no clip, and at least 1 if it has one.</param>
 /// <param name="XY">Along x, for each unit that a pixel reaches along y.</param>

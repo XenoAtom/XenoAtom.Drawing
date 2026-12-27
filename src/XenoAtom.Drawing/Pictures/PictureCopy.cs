@@ -17,6 +17,7 @@ internal sealed class PictureCopy
     private UnsafeList<Stroke> _strokes = new();
     private UnsafeList<object> _objects = new();
     private PictureEffects _effects;
+    private ClipReach _clipReach;
     private bool _hasImages;
     private bool _hasLiveImages;
 
@@ -31,6 +32,7 @@ internal sealed class PictureCopy
         Objects = _objects.AsSpan(),
         Layers = _layers,
         Effects = _effects,
+        ClipReach = _clipReach,
         HasImages = _hasImages,
         HasLiveImages = _hasLiveImages,
     };
@@ -49,7 +51,7 @@ internal sealed class PictureCopy
         {
             _layers.Append(layers);
         }
-        (_effects, _hasImages, _hasLiveImages) = (content.Effects, content.HasImages, content.HasLiveImages);
+        (_effects, _clipReach, _hasImages, _hasLiveImages) = (content.Effects, content.ClipReach, content.HasImages, content.HasLiveImages);
     }
 
     /// <summary>Forgets the copy with all its objects. The memory stays.</summary>
@@ -64,6 +66,6 @@ internal sealed class PictureCopy
         _layers.Paths!.RemoveFrom(0);
         _layers.RemoveFrom(0);
         _layers.Runs!.RemoveFrom(0);
-        (_effects, _hasImages, _hasLiveImages) = (PictureEffects.None, false, false);
+        (_effects, _clipReach, _hasImages, _hasLiveImages) = (PictureEffects.None, default, false, false);
     }
 }

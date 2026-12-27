@@ -494,6 +494,29 @@ public sealed class SlantedShapeTests
     [TestMethod]
     [DataRow(PainterKind.GpuWithDepth)]
     [DataRow(PainterKind.Cpu)]
+    public void AShapeInTwoClipsOfASlantedLayer_IsInTheChanges(PainterKind kind)
+    {
+        // The recorder removes a layer with one shape, but what its clips have in common was cut in the space of the layer. It begins eight pixels to the right.
+        const int x = 42, y = 30;
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(default, new Matrix3x2F64(1, 0, 50, 1, 50, 30.17)))
+        using (recorder.Clip(new RectF64(-100, 0, 100, 10)))
+        using (recorder.Clip(new RectF64(0, -1, 20, 2)))
+        {
+            recorder.FillRect(new(-100, -1, 100, 10), Colors.White);
+        }
+        Assert.AreEqual(PictureCommandKind.Rect, recorder.Content.Commands[0].Kind);
+
+        var alpha = painter.Draw(recorder)[y * Width + x].W;
+        Assert.IsGreaterThan(0.01f, alpha);
+        Assert.AreEqual(alpha, painter.Draw(recorder, new() { Background = default(Color), Area = new Rect32(x, y, x + 1, y + 1) })[y * Width + x].W, 1e-6f);
+        Assert.IsTrue(RedrawRenderingTests.Contains(GetChanges(new(), recorder), x, y));
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
     public void UnitsOfAnySize_GiveTheSamePicture(PainterKind kind)
     {
         // A picture in small units, drawn large again. Its bounds must not have the room of a pixel in these units, or each of its layers would be as large as the target.

@@ -281,7 +281,8 @@ internal readonly struct PictureClip(PictureClipKind kind, PictureCommandKind sh
 internal readonly ref struct PictureContent
 {
     /// <summary>
-    /// How many pixels a renderer can change around the bounds of glyphs, at most: rounding, the fit and the subpixels change less than two.
+    /// How many pixels a renderer can change around the bounds of glyphs, at most: rounding, the fit and the subpixels change less than two. This is also enough
+    /// for the clips in a painting, unless a matrix slants the text by more than 45 degrees: a recorder does not know which glyphs are paintings.
     /// </summary>
     public const int RoomOfGlyphs = 2;
 
@@ -300,6 +301,9 @@ internal readonly ref struct PictureContent
 
     /// <summary>What is in it, and what it does with the pixels below it.</summary>
     public required PictureEffects Effects { get; init; }
+
+    /// <summary>How far outside of its bounds, and of the ones of its clips, pixels can change.</summary>
+    public required ClipReach ClipReach { get; init; }
 
     /// <summary>Whether it can have an image, also in a pattern, and in the pictures and the layers in it.</summary>
     public required bool HasImages { get; init; }
@@ -325,6 +329,7 @@ internal readonly ref struct PictureContent
         Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount),
         Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
         Effects = layer.Style.Effects,
+        ClipReach = layer.ClipReach,
     };
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];
@@ -535,7 +540,7 @@ internal readonly ref struct PictureContent
         {
             return visible;
         }
-        var pixels = ClipReach.OfClip.GetPixels(clip, matrix); // The clips around it have cut its bounds too
+        var pixels = ClipReach.GetPixels(clip, matrix); // The clips around it have cut its bounds too
         return pixels.IsEmpty ? default : RectF64.Intersect(visible, new(Math.Floor(pixels.Left), Math.Floor(pixels.Top), Math.Ceiling(pixels.Right), Math.Ceiling(pixels.Bottom)));
     }
 

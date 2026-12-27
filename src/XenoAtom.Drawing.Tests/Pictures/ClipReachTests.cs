@@ -152,4 +152,32 @@ public sealed class ClipReachTests
             Assert.AreEqual(expected.YY, actual.YY, 1e-5f);
         }
     }
+
+    /// <summary>From some size on, a renderer halves a whole filter and reads farther. The room beside a clip counts for this size.</summary>
+    [TestMethod]
+    public void AFilterOfALayer_HasTheReachForItsContentInPixels()
+    {
+        var turn = Matrix3x2F64.CreateRotation(Math.PI / 4);
+        var filter = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Input = new BlurFilter(31) };
+        var (recorder, count) = (new PictureRecorder(), 0);
+        for (var size = 850.0; size < 1025; size += 0.25) // The blur needs room too
+        {
+            using (recorder.Layer(new LayerOptions { Filter = filter }))
+            using (recorder.Clip(new RectF64(0, 0, size, size)))
+            {
+                recorder.FillRect(new(-10, -10, 2000, 2000), Colors.Red);
+            }
+            var content = recorder.Finish().Content;
+            ref readonly var layer = ref content.GetLayer(content.Commands[0]);
+            var pixels = layer.GetContentInPixels(turn);
+            var expected = GetReach(pixels);
+            Assert.IsGreaterThan(turn.TransformBounds(layer.Bounds).Width + 2, pixels.Width);
+            Assert.AreEqual(expected, content.GetReach(layer, turn));
+            count += GetReach(turn.TransformBounds(layer.Bounds)) == expected ? 0 : 1;
+        }
+        Assert.IsGreaterThan(3, count);
+
+        // The blur is as large in all directions, so a turn changes nothing of it
+        Size32 GetReach(RectF64 pixels) => FilterPlan.GetReach(filter.Graph, filter.Graph.Numbers, Matrix3x2F64.Identity, pixels, default, PictureEffects.None);
+    }
 }

@@ -37,7 +37,7 @@ public sealed class Picture
     private readonly object[] _objects;
     private readonly PictureLayers? _layers;
 
-    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, ClipReach clipReach, int depth)
+    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, int depth)
     {
         _commands = content.Commands.ToArray();
         _numbers = content.Numbers.ToArray();
@@ -59,7 +59,7 @@ public sealed class Picture
         HasLiveImages = content.HasLiveImages;
         Bounds = bounds;
         OuterBounds = outerBounds;
-        ClipReach = clipReach;
+        ClipReach = content.ClipReach;
         Depth = depth;
     }
 
@@ -215,6 +215,7 @@ public sealed class Picture
         Objects = _objects,
         Layers = _layers,
         Effects = Effects,
+        ClipReach = ClipReach,
         HasImages = HasImages,
         HasLiveImages = HasLiveImages,
     };
