@@ -47,38 +47,22 @@ public sealed class AllocatedBytesTests
     }
 
     [TestMethod]
-    [DataRow(6_192)]
-    [DataRow(12_336)]
-    [DataRow(24_624)]
-    [DataRow(49_200)]
-    [DataRow(98_352)]
-    [DataRow(40)]
-    [DataRow(536)]
-    [DataRow(1_072)]
-    [DataRow(1_584)]
-    [DataRow(65_560)]
-    public void TableOfCastsOrArraysOfThePool_AreNotCounted(int size)
+    [DataRow(0, 1, 0)]
+    [DataRow(1, 2, 0)]
+    [DataRow(2, 3, 0)]
+    [DataRow(3, 3, 1024)]
+    public void OnlyWhatEachRunAllocates_IsCounted(int runsThatAllocate, int runs, int expected)
     {
         const int header = 24;
         var (preparedCount, runCount) = (0, 0);
-        Assert.AreEqual(0, AllocatedBytes.Count(() => preparedCount++, () => AllocateOnce(size)));
-        Assert.AreEqual((2, 2), (preparedCount, runCount));
-
-        // What each run allocates is none of them
-        Assert.AreEqual(size, AllocatedBytes.Count(() => { }, () => Allocate(size - header)));
-
-        // Another size counts at once
-        (preparedCount, runCount) = (0, 0);
-        Assert.AreEqual(size + 8, AllocatedBytes.Count(() => preparedCount++, () => AllocateOnce(size + 8)));
-        Assert.AreEqual((1, 1), (preparedCount, runCount));
-
-        void AllocateOnce(int bytes)
+        Assert.AreEqual(expected, AllocatedBytes.Count(() => preparedCount++, () =>
         {
-            if (runCount++ == 0)
+            if (runCount++ < runsThatAllocate)
             {
-                Allocate(bytes - header);
+                Allocate(1024 - header);
             }
-        }
+        }));
+        Assert.AreEqual((runs, runs), (preparedCount, runCount));
     }
 
     private static void Allocate(int length) => s_last = new byte[length];
