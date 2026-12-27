@@ -210,7 +210,7 @@ var card = new BlendFilter(BlendMode.DestinationIn, below: print); // Only where
 - **A `DisplacementFilter` moves pixels** as far as the colors of another picture say. With a noise as this picture, it makes waves or rough edges.
 - **A light takes the alpha of its input as the height of a surface.** Blur the alpha before for round edges.
 - **A noise and a `DiffuseLightFilter` fill everything**, up to the clip around the layer. Give them a `Region`, or blend them with the layer as above.
-- **These steps cost more than a color.** A convolution reads as many pixels as its table has factors, and a noise calculates each octave for each pixel. For a large noise that stays, draw it once into a [bitmap](images.md).
+- **These steps cost more than a color.** A convolution reads as many pixels as its table has factors. With 32 × 32 of them, a layer of 3072 × 2048 pixels takes 130 ms on an Apple M4 Pro, and only a few such layers fit in the [limits](vulkan.md#limits) of a frame. A noise calculates each octave for each pixel. For a large noise that stays, draw it once into a [bitmap](images.md).
 
 ### Numbers that move
 

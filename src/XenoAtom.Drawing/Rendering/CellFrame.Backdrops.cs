@@ -289,8 +289,8 @@ internal sealed partial class CellFrame
         {
             return false;
         }
-        TryFindSource(backdrop, content, out var source);
-        if (!TryTakePixels(source.IsEmpty ? backdrop.Pixels : source, backdrop.HasGraph ? GetDepthOfBackdrops(backdrop.Pixels) : 0))
+        var morePixels = TryFindSource(backdrop, content, out var source) && backdrop.HasGraph ? _plan!.MorePixels : 0;
+        if (!TryTakePixels(source.IsEmpty ? backdrop.Pixels : source, morePixels, backdrop.HasGraph ? GetDepthOfBackdrops(backdrop.Pixels) : 0))
         {
             return false;
         }

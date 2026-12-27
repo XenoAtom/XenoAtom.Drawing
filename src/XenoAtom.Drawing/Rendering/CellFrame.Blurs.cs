@@ -33,10 +33,10 @@ internal sealed partial class CellFrame
     /// <summary>Gets or sets whether there was no place for the picture of a blur. In a smaller part of the frame, there can be one.</summary>
     public bool LacksMemory { get; private set; }
 
-    // Counts the pixels that a blur reads in a complete frame, so that each part of one leaves out the same ones.
-    private bool TryTakePixels(Rect32 pixels, int copiesBelow = 0)
+    // Counts the pixels that a filter reads in a complete frame, so that each part of one leaves out the same ones. Large tables count more of them.
+    private bool TryTakePixels(Rect32 pixels, long morePixels, int copiesBelow = 0)
     {
-        var count = (long)((double)pixels.Width * pixels.Height * (1 + (double)copiesBelow / CopiesPerBlur));
+        var count = (long)((double)pixels.Width * pixels.Height * (1 + (double)copiesBelow / CopiesPerBlur)) + morePixels;
         if (count > _blurredPixelsLeft)
         {
             // It takes something all the same. So a million of them do not all look for their pixels, only to find no room for them.
@@ -85,7 +85,7 @@ internal sealed partial class CellFrame
         // Some graphs read nothing of the content. Then it is not drawn at all.
         var readsContent = !first.Pixels.IsEmpty;
         var options = readsContent ? GetOptions(content, layer, matrix, transform, first) : default;
-        if (!TryTakePixels(readsContent ? options.Cut : _plan!.LastStep.Pixels))
+        if (!TryTakePixels(readsContent ? options.Cut : _plan!.LastStep.Pixels, layer.Steps.HasGraph ? _plan!.MorePixels : 0))
         {
             return false;
         }

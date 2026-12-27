@@ -28,6 +28,10 @@ namespace XenoAtom.Drawing;
 public sealed class ConvolutionFilter : LayerFilter
 {
     /// <summary>The most columns, and the most rows.</summary>
+    /// <remarks>
+    /// The time grows with the number of factors. So a table with more than 64 of them, such as one larger than 8 × 8, takes more of the limit for the pixels of all
+    /// layers, <see cref="RenderLimitKinds.LayerPixels"/>: each of its pixels counts once for every 64 factors.
+    /// </remarks>
     public const int MaxLength = 32;
 
     // A number that was a float is off by at most 2^-24 of its size, and so a sum by this part of all sizes together. This is twice as much, which leaves room for

@@ -325,7 +325,6 @@ public sealed class LayerBackdropRenderingTests
         }
     }
 
-    /// <summary>A step can give a color to pixels without one. Then nothing has to be below the layer, and the clip can hide the place of the panel itself.</summary>
     /// <summary>A window with several passes reads all pixels of a backdrop up to its edges, and none beside them.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
@@ -362,6 +361,7 @@ public sealed class LayerBackdropRenderingTests
         }
     }
 
+    /// <summary>A step can give a color to pixels without one. Then nothing has to be below the layer, and the clip can hide the place of the panel itself.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]

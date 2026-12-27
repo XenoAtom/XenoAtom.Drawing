@@ -144,6 +144,26 @@ public sealed class LayerPlanTests
         Assert.AreEqual(2, plan.Passes.Length);
     }
 
+    /// <summary>A pass that reads more than 64 pixels for each one of its own counts them, so there is room for fewer.</summary>
+    [TestMethod]
+    [DataRow(0, 64)]
+    [DataRow(64, 64)]
+    [DataRow(65, 63)]
+    [DataRow(1024, 4)]
+    [DataRow(1025, 3)]
+    public void PassesThatReadMuch_CountMore(int reads, int expected)
+    {
+        var plan = new LayerPlan();
+        plan.Begin(s_window);
+        var count = 0;
+        for (; count < 1000 && plan.TryBeginResult(s_window, count, isSeamless: false, [], out _, out _, reads); count++)
+        {
+            plan.EndResult(count + 1);
+        }
+        Assert.AreEqual(expected, count);
+        Assert.AreEqual(RenderLimitKinds.LayerPixels, plan.OmittedBy);
+    }
+
     [TestMethod]
     [DataRow(16, 1024)] // Each one needs a page, and a pass
     [DataRow(300, 745)] // As a step of a blur, which is larger than the target
