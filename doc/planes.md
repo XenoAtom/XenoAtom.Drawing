@@ -91,4 +91,3 @@ Where planes do not cross, each plane is drawn directly with smooth outer edges.
 - **Cuts in one space:** up to 256 planes are cut, producing at most 16,384 pieces. Beyond that, planes are sorted by depth without cutting and `RenderResult.ReducedBy` has `RenderLimitKinds.Planes`.
 - **Page size and memory:** each plane's page is capped by the device's texture limit and the shared layer-pixel budget. A reduced page scale sets `RenderResult.ReducedBy` to `RenderLimitKinds.ImageSize`; an omitted page or cut group sets `RenderResult.OmittedBy` to `RenderLimitKinds.LayerPixels`.
 - **Behind the viewer:** geometry with $w \le 0$ is clipped before projection. A matrix with `NaN` or infinity draws nothing.
-- **Reading a picture:** [`Picture.Read()`](reading.md) reads standalone `Plane` scopes, and throws `NotSupportedException` when a picture contains a `Space`.
