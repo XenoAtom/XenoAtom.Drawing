@@ -499,17 +499,17 @@ public sealed partial class VulkanRenderer : IDisposable
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
-        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw);
+        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw, isLastPart: true);
         _hasFailed = false;
         return result;
     }
 
     // Draws a frame, or a picture that it shows as an image.
-    private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
+    private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw, bool isLastPart = false)
     {
         try
         {
-            return DrawFrameCore(commands, frameTarget, content, options, area, areaToDraw);
+            return DrawFrameCore(commands, frameTarget, content, options, area, areaToDraw, isLastPart);
         }
         finally
         {
@@ -519,7 +519,7 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
+    private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw, bool isLastPart)
     {
         var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels) = frameTarget;
         var target = framebuffer.OutputDescription;
@@ -590,7 +590,7 @@ public sealed partial class VulkanRenderer : IDisposable
             ForgetTiles();
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
-        _images.EndFrame();
+        _images.EndFrame(isLastPart);
         for (var failures = (0, 0, false); ;)
         {
             _imageStore.Upload(_images, commands, isPicture: commands == _pictureCommands);

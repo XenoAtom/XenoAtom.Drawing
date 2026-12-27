@@ -846,6 +846,48 @@ public sealed class ImageRenderingTests
         }
     }
 
+    [TestMethod]
+    public void LivePictureBeforeBitmapUnderSmallBudget_KeepsBitmapTexture()
+    {
+        // A PictureImage sub-pass under a small budget must not evict an ordinary bitmap drawn in the previous frame's main pass.
+        var bitmap = CreateImage(1, new(512, 512), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var live = new WritableBitmap(new(256, 256), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var picRec = new PictureRecorder();
+        picRec.DrawImage(live, new(0, 0, 256, 256));
+        var livePic = new PictureImage(picRec.Finish(), new(0, 0, 256, 256), new(256, 256));
+
+        var mainRec = new PictureRecorder();
+        mainRec.DrawImage(livePic, new(0, 0, 128, 128));
+        mainRec.DrawImage(bitmap, new(128, 0, 256, 128));
+        var mainPic = mainRec.Finish();
+
+        using var target = new GpuTarget(256, 128);
+        // Budget 1.5 MiB: bitmap (1.33 MiB with levels) + live (256 KiB) + picture image (256 KiB) exceed 1.5 MiB during the picture sub-pass.
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 1536 << 10);
+        var created = 0;
+        renderer.ImageStore.TextureCreated += _ => created++;
+
+        for (var i = 0; i < 6; i++)
+        {
+            using (var w = live.LockWrite())
+            {
+                w.GetRow(0).Fill((byte)(i * 20));
+            }
+            target.Draw<uint>(c => renderer.Render(c, target.Framebuffer, mainPic, default));
+        }
+
+        created = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            using (var w = live.LockWrite())
+            {
+                w.GetRow(0).Fill((byte)(100 + i * 20));
+            }
+            target.Draw<uint>(c => renderer.Render(c, target.Framebuffer, mainPic, default));
+        }
+        Assert.AreEqual(0, created, "PictureImage sub-pass must not evict the main pass's bitmap page under budget pressure.");
+    }
+
     // New textures have what a driver can leave in their memory: numbers that no color survives. Bytes cannot be NaN, so these are white.
     internal static void LeaveOldMemory(VulkanRenderer renderer)
         => renderer.ImageStore.TextureCreated = static texture => Fill(texture, texture.IsFloat ? BitConverter.GetBytes(Half.NaN) : [255]);

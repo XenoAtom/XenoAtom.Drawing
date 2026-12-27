@@ -170,7 +170,7 @@ internal sealed partial class ImageCache
     {
         if (page?.GainMapSources is { } sources)
         {
-            sources.LastWeightChangeFrame = _frame;
+            sources.LastWeightChangeFrame = _topFrame;
         }
     }
 

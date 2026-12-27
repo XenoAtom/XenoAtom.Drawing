@@ -296,6 +296,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
     private long _frame;
     private long _firstFrame; // The first part of the current one
     private long _previousFrame; // The first part of the previous frame
+    private long _topFrame; // Incremented once per top-level frame (not per sub-pass)
     private int _framesSinceSweep;
     private FrameSlots? _slots;
     private RenderOptions _options;
@@ -398,8 +399,8 @@ internal sealed partial class ImageCache : IPictureImagePixels
     /// <summary>Gets the dropped gain map sources waiting for disposal.</summary>
     public List<GainMapPageSources> OldSources => _oldSources;
 
-    /// <summary>Gets the current frame number.</summary>
-    public long Frame => _frame;
+    /// <summary>Gets the current top-level frame count (incremented once per render, not per sub-pass).</summary>
+    public long TopFrame => _topFrame;
 
     /// <summary>Gets an image by the index that <see cref="GetImage"/> returned.</summary>
     public ref CachedImage this[int index] => ref _images.UnsafeGetRefAt(index);
@@ -413,6 +414,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
         {
             _previousFrame = _firstFrame;
             _firstFrame = _frame;
+            _topFrame++;
         }
         _liveImages.Clear();
         _imagesWithoutLevels.Clear();
@@ -703,8 +705,8 @@ internal sealed partial class ImageCache : IPictureImagePixels
         return index;
     }
 
-    /// <summary>Lets pages leave until there are not too many bytes. The ones of this frame stay.</summary>
-    public void EndFrame()
+    /// <summary>Lets pages leave until there are not too many bytes. The ones of this frame stay; while more parts follow, the ones of the previous frame stay too.</summary>
+    public void EndFrame(bool isLastPart = true)
     {
         if (_newImages.Count > 1)
         {
@@ -714,20 +716,24 @@ internal sealed partial class ImageCache : IPictureImagePixels
         {
             _imagesWithoutLevels.AsSpan().Sort(_comparison);
         }
-        foreach (var page in _pages)
+        var keepSince = isLastPart ? _firstFrame : _previousFrame;
+        if (isLastPart)
         {
-            if (page.GainMapSources is { } sources && _frame - sources.LastWeightChangeFrame >= SweepInterval)
+            foreach (var page in _pages)
             {
-                DropGainMapSources(page);
+                if (page.GainMapSources is { } sources && _topFrame - sources.LastWeightChangeFrame >= SweepInterval)
+                {
+                    DropGainMapSources(page);
+                }
             }
         }
-        for (var bytes = ReleaseOldCopies(); bytes > _maxBytes;)
+        for (var bytes = ReleaseOldCopies(keepSince); bytes > _maxBytes;)
         {
             // Drop steady gain map sources before evicting any page, except those whose weight changed in this frame or the one before.
             ImagePage? oldestSourcePage = null;
             foreach (var page in _pages)
             {
-                if (page.GainMapSources is { } sources && sources.LastWeightChangeFrame < _previousFrame
+                if (page.GainMapSources is { } sources && _topFrame - sources.LastWeightChangeFrame > 1
                     && (oldestSourcePage is null || sources.LastWeightChangeFrame < oldestSourcePage.GainMapSources!.LastWeightChangeFrame))
                 {
                     oldestSourcePage = page;
@@ -743,7 +749,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
-                if (page.LastUse < _firstFrame && page.Bytes > 0 && (oldest is null || page.LastUse < oldest.LastUse
+                if (page.LastUse < keepSince && page.Bytes > 0 && (oldest is null || page.LastUse < oldest.LastUse
                     || page.LastUse == oldest.LastUse && oldest.Window is { IsSmallCopy: true } && page.Window is { IsSmallCopy: false }))
                 {
                     oldest = page;
@@ -808,13 +814,13 @@ internal sealed partial class ImageCache : IPictureImagePixels
     }
 
     // Release versions that nobody reads and count the bytes that are left in the same pass.
-    private long ReleaseOldCopies()
+    private long ReleaseOldCopies(long keepSince)
     {
         var bytes = 0L;
         foreach (var page in _pages)
         {
             // A zoom keeps the small copy, but old recordings need its other versions only until they finish.
-            if (page.Window is not null && page.LastFrame < _firstFrame && page.Textures.Count > 1)
+            if (page.Window is not null && page.LastFrame < keepSince && page.Textures.Count > 1)
             {
                 page.DisposeFreeTextures(page.Texture, keep: 1);
             }

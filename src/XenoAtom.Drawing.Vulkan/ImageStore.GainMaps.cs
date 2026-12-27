@@ -48,7 +48,7 @@ internal sealed partial class ImageStore
             return;
         }
 
-        var sources = GetOrCreateSources(page, cache.Frame);
+        var sources = GetOrCreateSources(page, cache.TopFrame);
         if (!TryEnsureWholeBaseTexture(sources, gainMap.Base, page.Levels, out var baseTex))
         {
             cache.Fail(page);
@@ -146,7 +146,7 @@ internal sealed partial class ImageStore
 
     private bool TryWriteGainMapWindow(ImageCache cache, ImagePage page, GainMapImage gainMap, double weight, ImageTexture target, ImageWindow window, Rect32 area, Rect32 old)
     {
-        var sources = GetOrCreateSources(page, cache.Frame);
+        var sources = GetOrCreateSources(page, cache.TopFrame);
         if (!TryEnsureWindowBaseTexture(sources, gainMap.Base, target, window, area, out var baseTex))
         {
             return false;
