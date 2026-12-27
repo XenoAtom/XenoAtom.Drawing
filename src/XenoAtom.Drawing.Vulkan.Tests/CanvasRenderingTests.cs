@@ -193,13 +193,15 @@ public sealed class CanvasRenderingTests
                 recorder.ClearRect(s_all);
                 recorder.FillRect(s_all, Colors.Lime.WithAlpha(0.5));
                 Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
+                Check(canvas, (_, _) => new(0, 255, 0, 128), tolerance: 1); // Half of a color is between two steps of 8 bits
+                var old = Read(canvas);
                 using (recorder.Clip(new RectF64(0, 0, width, 50)))
                 using (recorder.Layer(new LayerOptions { BlendMode = mode }))
                 {
                     recorder.FillRect(new(0, 50, 100, 100), Colors.Blue.WithAlpha(0.75), Matrix3x2F64.CreateTranslation(0, 25));
                 }
                 Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
-                Check(canvas, (x, _) => x < width ? default : new(0, 255, 0, 128), alphaTolerance: 1);
+                Check(canvas, (x, y) => x < width ? default : old[y * s_all.Width + x]);
             }
         }
     }
@@ -246,23 +248,30 @@ public sealed class CanvasRenderingTests
         recorder.ClearRect(s_all);
         recorder.FillRect(s_all, Colors.Black.WithAlpha(0.5));
         Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
-        Check(canvas, (_, _) => new(0, 0, 0, 128), alphaTolerance: 1);
+        Check(canvas, (_, _) => new(0, 0, 0, 128), tolerance: 1);
     }
 
     private static DrawingSurface Create(VulkanRenderer? renderer)
         => renderer is null ? new BitmapRenderer().CreateSurface(s_all.Size) : renderer.CreateSurface(s_all.Size);
 
-    private static void Check(DrawingSurface canvas, Func<int, int, ColorRgba8> expected, int alphaTolerance = 0)
+    private static ColorRgba8[] Read(DrawingSurface canvas)
     {
         using var read = canvas.BeginRead(s_all, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var pixels = new ColorRgba8[s_all.Width * s_all.Height];
         read.CopyTo(MemoryMarshal.AsBytes(pixels.AsSpan()));
+        return pixels;
+    }
+
+    private static void Check(DrawingSurface canvas, Func<int, int, ColorRgba8> expected, int tolerance = 0)
+    {
+        var pixels = Read(canvas);
         for (var i = 0; i < pixels.Length; i++)
         {
             var (x, y) = (i % s_all.Width, i / s_all.Width);
             var color = expected(x, y);
             var actual = pixels[i];
-            if (color.R != actual.R || color.G != actual.G || color.B != actual.B || Math.Abs(color.A - actual.A) > alphaTolerance)
+            if (Math.Abs(color.R - actual.R) > tolerance || Math.Abs(color.G - actual.G) > tolerance || Math.Abs(color.B - actual.B) > tolerance
+                || Math.Abs(color.A - actual.A) > tolerance)
             {
                 Assert.Fail($"At ({x}, {y}) expected {color} and got {actual}.");
             }
