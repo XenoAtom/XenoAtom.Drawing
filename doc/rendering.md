@@ -128,7 +128,7 @@ Each pixel of most screens has a red, a green and a blue part side by side. With
 - Everything below the text is opaque. With an opaque `Background`, a window is.
 - The target goes to the screen as it is: not a texture that is drawn again at another size, or moved by parts of a pixel.
 
-Text is still gray if it is turned, slanted or larger than 64 pixels, and in a [layer](layers.md). So is a glyph at the edge of a clip that ends in the middle of a pixel. For one text over something else, such as a video, `GlyphOptions.IsGray` does the same.
+Text is still gray if it is turned, slanted or larger than 64 pixels, and in a [layer](layers.md). Where a path clip cuts a glyph, Vulkan draws the whole glyph in gray. The CPU keeps the colors in cells that the clip leaves whole. For one text over something else, such as a video, `GlyphOptions.IsGray` makes it gray everywhere.
 
 ### The weight of text
 

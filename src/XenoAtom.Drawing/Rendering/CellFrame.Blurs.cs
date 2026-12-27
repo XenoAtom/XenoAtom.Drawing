@@ -245,6 +245,7 @@ internal sealed partial class CellFrame
             DitheredBits = 0, // Only the last target gets a pattern
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
             SeamlessBounds = layer.IsSeamless ? content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, toPixels)) : null,
+            HasSharpEdges = _isSharp,
             Blurs = _options.Blurs with { View = view },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,

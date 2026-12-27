@@ -46,7 +46,7 @@ The first frame for a new format of the target creates the pipelines that it nee
 
 **Rare shapes need a still larger shader:**
 
-- a `Clip` with a path, and every `ClipOut`,
+- a `Clip` with a path or several shapes, and every `ClipOut`,
 - gradients that repeat, reflect or lie between two different circles,
 - images with tiles, in nine parts, with a tint, with the filter `Cubic` or `Pixelated`, with floats, or with `BitmapAlpha.PremultipliedEncoded` in a texture of yours.
 

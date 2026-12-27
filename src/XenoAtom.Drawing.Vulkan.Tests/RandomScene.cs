@@ -30,9 +30,15 @@ public enum RandomSceneParts
     /// <summary>Images and patterns with a tint, a part of the image, or sharp squares. Nothing else of a scene with <see cref="Images"/> changes.</summary>
     RareImages = 262144,
 
+    /// <summary>Half of the clips by a path get several shapes. Nothing else of a scene with <see cref="Clips"/> changes.</summary>
+    ClipShapes = 524288,
+
+    /// <summary>A third of the shapes, clips, layers and pictures is in a scope with sharp edges. Nothing else changes.</summary>
+    SharpEdges = 1048576,
+
     AnyImages = Images | RareImages,
 
-    All = 4095 | Copies | RareImages,
+    All = 4095 | Copies | RareImages | ClipShapes | SharpEdges,
 
     /// <summary>Images whose content changes, besides those of <see cref="Images"/>. They are not in <see cref="All"/>, so that its scenes stay the same.</summary>
     Slots = 4096,
@@ -266,6 +272,13 @@ internal sealed class RandomScene
     // From 0 to 95. This is not one of the random numbers, so that all shapes of a scene stay the same with a new part.
     private static int GetNumber(PointF64 center) => (int)Math.Abs(center.X * 83 % 96);
 
+    private bool IsSharp(PointF64 center)
+    {
+        var isSharp = Has(RandomSceneParts.SharpEdges) && GetNumber(center) % 3 == 0;
+        Use(RandomSceneParts.SharpEdges, isSharp);
+        return isSharp;
+    }
+
     // Every second image is a rare one.
     private bool IsRare(PointF64 center, out int number, out RectF64 part, ImageSource image)
     {
@@ -302,7 +315,7 @@ internal sealed class RandomScene
     {
         GroupKind[] kinds =
         [
-            .. Has(RandomSceneParts.Clips) ? (GroupKind[])[GroupKind.ClipRect, GroupKind.ClipPath, GroupKind.ClipOut] : [],
+            .. Has(RandomSceneParts.Clips) ? (GroupKind[])[GroupKind.ClipRect, GroupKind.ClipPath, GroupKind.ClipOut] : Has(RandomSceneParts.ClipShapes) ? [GroupKind.ClipPath] : [],
             .. Has(RandomSceneParts.Layers | RandomSceneParts.Modes | RandomSceneParts.Seamless | RandomSceneParts.Filters | RandomSceneParts.FilterGraphs | RandomSceneParts.LayerBackdrops) ? (GroupKind[])[GroupKind.Layer, GroupKind.Layer] : [],
             .. Has(RandomSceneParts.Pictures) ? (GroupKind[])[GroupKind.Picture] : [],
         ];
@@ -324,6 +337,7 @@ internal sealed class RandomScene
     {
         var center = NextPoint();
         group.Rect = NextRect(center, 100);
+        group.Rectangle = new PathBuilder().AddRect(group.Rect).Build();
         group.Path = NextPath(center, 150);
         group.Matrix = NextMatrix(center);
         if (Has(RandomSceneParts.LongPaths) && group.Kind != GroupKind.Layer && _random.Next(4) == 0)
@@ -331,6 +345,9 @@ internal sealed class RandomScene
             (group.Path, group.Matrix, _) = NextLongPath(center);
         }
         group.CopiedPath = group.Kind == GroupKind.ClipPath && IsCopied(group.Path) ? new PathBuilder().AddPath(group.Path) : null;
+        group.HasSeveralShapes = group.Kind == GroupKind.ClipPath && Has(RandomSceneParts.ClipShapes) && GetNumber(center) % 2 == 0;
+        Use(RandomSceneParts.ClipShapes, group.HasSeveralShapes);
+        group.HasSharpEdges = IsSharp(center);
         group.Options = new()
         {
             Opacity = _random.Next(3) == 0 ? 1 : (float)Next(0.1, 1),
@@ -403,6 +420,22 @@ internal sealed class RandomScene
     private Action<PictureRecorder> CreateShape()
     {
         var center = NextPoint();
+        var draw = CreateShape(center);
+        if (!IsSharp(center))
+        {
+            return draw;
+        }
+        return recorder =>
+        {
+            using (recorder.SharpEdges())
+            {
+                draw(recorder);
+            }
+        };
+    }
+
+    private Action<PictureRecorder> CreateShape(PointF64 center)
+    {
         if (Has(RandomSceneParts.Backdrops) && _random.Next(6) == 0)
         {
             Use(RandomSceneParts.Backdrops);
@@ -517,7 +550,10 @@ internal sealed class RandomScene
         public readonly List<Item> Items = [];
         public RectF64 Rect;
         public GeometryPath? Path;
+        public GeometryPath? Rectangle;
         public PathBuilder? CopiedPath;
+        public bool HasSeveralShapes;
+        public bool HasSharpEdges;
         public Matrix3x2F64 Matrix;
         public LayerOptions Options;
 
@@ -526,6 +562,7 @@ internal sealed class RandomScene
 
         public override void Draw(PictureRecorder recorder)
         {
+            using var edges = HasSharpEdges ? recorder.SharpEdges() : default;
             if (Kind == GroupKind.Picture)
             {
                 if (Picture is null)
@@ -541,6 +578,7 @@ internal sealed class RandomScene
             using var scope = Kind switch
             {
                 GroupKind.ClipRect => recorder.Clip(Rect, Matrix),
+                GroupKind.ClipPath when HasSeveralShapes => recorder.Clip([new(Path!) { FillRule = FillRule.EvenOdd }, new(Rectangle!), new(Path!) { Transform = Matrix }], Matrix),
                 GroupKind.ClipPath when CopiedPath is not null => recorder.Clip(CopiedPath, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipPath => recorder.Clip(Path!, FillRule.EvenOdd, Matrix),
                 GroupKind.ClipOut => recorder.ClipOut(Rect, Matrix),

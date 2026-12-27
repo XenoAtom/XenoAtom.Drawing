@@ -88,19 +88,39 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
 
     private void DrawShape(SvgNode node, SvgStyle style, GeometryPath path, in Matrix3x2F64 matrix)
     {
-        if (style.GetWord(node.IsPiece ? "text-rendering" : "shape-rendering", "auto", "geometricPrecision", "optimizeLegibility", "optimizeSpeed", "crispEdges") is "optimizeSpeed" or "crispEdges")
-        {
-            throw new SvgNotSupportedException("shapes without smooth edges");
-        }
-        if (style.GetText("paint-order") is not ("none" or "normal"))
-        {
-            throw new SvgNotSupportedException("paint-order");
-        }
         if (style.GetText("vector-effect") != "none")
         {
             throw new SvgNotSupportedException("vector-effect");
         }
+        var edges = style.GetWord(node.IsPiece ? "text-rendering" : "shape-rendering", "auto", "geometricPrecision", "optimizeLegibility", "optimizeSpeed", "crispEdges");
+        using var sharp = edges is "optimizeSpeed" or "crispEdges" ? recorder.SharpEdges() : default;
 
+        if (IsStrokeFirst(style))
+        {
+            DrawStroke(node, style, path, matrix);
+            DrawFill(node, style, path, matrix);
+        }
+        else
+        {
+            DrawFill(node, style, path, matrix);
+            DrawStroke(node, style, path, matrix);
+        }
+    }
+
+    // What the property does not name comes later, in the usual order.
+    private static bool IsStrokeFirst(SvgStyle style)
+    {
+        var order = style.Get("paint-order", [], static (string text, SvgStyle _, out string[] names) =>
+        {
+            names = text.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries);
+            return names is ["normal"] || (names.Length is > 0 and <= 3 && names.Distinct().Count() == names.Length && names.All(static name => name is "fill" or "stroke" or "markers"));
+        });
+        var (fill, stroke) = (Array.IndexOf(order, "fill"), Array.IndexOf(order, "stroke"));
+        return stroke >= 0 && (fill < 0 || stroke < fill);
+    }
+
+    private void DrawFill(SvgNode node, SvgStyle style, GeometryPath path, in Matrix3x2F64 matrix)
+    {
         var fill = GetPaint(node, style, "fill", "black", out var pattern);
         if (pattern is not null)
         {
@@ -110,8 +130,11 @@ internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recor
         {
             recorder.Fill(path, GetRule(node, style, "fill-rule"), paint, matrix);
         }
+    }
 
-        var line = GetPaint(node, style, "stroke", "none", out pattern);
+    private void DrawStroke(SvgNode node, SvgStyle style, GeometryPath path, in Matrix3x2F64 matrix)
+    {
+        var line = GetPaint(node, style, "stroke", "none", out var pattern);
         if (pattern is not null)
         {
             var outline = PathStroker.Stroke(path, GetStroke(node, style, path), Matrix3x2F64.Identity, tolerance: 0.01);

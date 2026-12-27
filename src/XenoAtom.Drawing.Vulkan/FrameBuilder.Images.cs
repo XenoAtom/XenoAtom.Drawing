@@ -213,6 +213,10 @@ internal sealed partial class FrameBuilder
             AddLimit(RenderLimitKinds.Shapes);
             _commandsLeft = 0;
         }
+        else if (_isSharp)
+        {
+            AddSharpShape(content, command, transform, clip);
+        }
         else if (transform.IsAxisAligned)
         {
             AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);

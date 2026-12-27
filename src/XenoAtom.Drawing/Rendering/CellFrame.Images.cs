@@ -97,7 +97,11 @@ internal sealed partial class CellFrame
     // An image is a rectangle with a paint.
     private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
-        if (transform.IsAxisAligned)
+        if (_isSharp)
+        {
+            AddSharp(content, command, transform, clip);
+        }
+        else if (transform.IsAxisAligned)
         {
             AddRect(transform.TransformBounds(content.GetRect(command.Shape)), content, command, transform, clip);
         }

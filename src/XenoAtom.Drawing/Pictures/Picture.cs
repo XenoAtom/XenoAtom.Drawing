@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 
 namespace XenoAtom.Drawing;
 
@@ -92,6 +93,13 @@ public sealed class Picture
                 if (clip.ShapeKind == PictureCommandKind.PathCopy)
                 {
                     clip = clip.WithPath(count + clip.Shape);
+                }
+                else if (clip.ShapeKind == PictureCommandKind.Paths)
+                {
+                    foreach (ref var path in MemoryMarshal.Cast<double, (double Shape, double Kind, double FillRule, double Transform)>(_numbers.AsSpan(clip.Shape + 1, (int)_numbers[clip.Shape] * 4)))
+                    {
+                        path = path.Kind == (int)PictureCommandKind.PathCopy ? path with { Shape = count + path.Shape, Kind = (int)PictureCommandKind.Path } : path;
+                    }
                 }
             }
         }

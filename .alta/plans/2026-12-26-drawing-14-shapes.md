@@ -33,9 +33,10 @@ See [Gradients](../../doc/paints.md) and [Colors](../../doc/primitives.md).
 - [x] `ImagePattern.Source` repeats a part of an image. With `ImageOptions.ReadsBesideSource`, an image command can also read the pixels beside its source, as a canvas does.
 - [x] `ImageOptions.TintColor` paints an image in a single color with the alpha of each pixel.
 - [x] `ImageFilter.Pixelated` uses the nearest pixel up to a whole multiple of the size and smooths the remaining stretch.
-- [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
+- [x] `ClipShape` joins shapes with their own rules and matrices in one clip, as in an SVG `clipPath`. The tiles combine their coverage before the renderer applies the clip.
+  - The five shapes of the paw in the Gallery added 7.72 µs per CPU frame on the M4 Pro. Building the frame with the same image took 0.57 µs without the clip and 8.28 µs with it, on one thread without PGO. The renderer makes the tiles of a joined clip again in each frame.
 - [x] `BitmapAlpha.PremultipliedEncoded` describes pixels multiplied by alpha after encoding, as in Skia, WPF, Cairo and WebGL. It applies to bitmaps and textures.
-- [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.
+- [x] `recorder.SharpEdges()` selects pixels by their centers. The existing tile shaders draw the resulting whole pixels.
 - [x] **A stroke that does not scale** (`non-scaling-stroke`): `Stroke(path, pathTransform, stroke, paint)` with a matrix for the path alone. The path stays the same object.
   - The paint is in the space of the pen, as the width and the dashes.
   - A matrix that is not finite or cannot be inverted draws nothing. A canvas with `scale(0, 1)` gets there, so it is no exception.

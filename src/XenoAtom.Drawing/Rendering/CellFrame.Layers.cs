@@ -80,9 +80,12 @@ internal sealed partial class CellFrame
         var (style, filter, bounds) = (layer.Style, layer.Style.Filter, content.GetBoundsInPixels(layer, transform));
         if (content.IsOnlyMoved(command))
         {
-            if (!RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
+            if (style.ReachesOut || !RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
             {
+                var isSharp = _isSharp;
+                _isSharp |= style.HasSharpEdges;
                 Add(content.GetContent(layer), transform, clip);
+                _isSharp = isSharp;
             }
             return;
         }
