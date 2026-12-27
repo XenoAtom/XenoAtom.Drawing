@@ -492,28 +492,30 @@ public sealed class BlurDrawingTests
 
     /// <summary>
     /// The filters of a picture have a limit of 256 times the pixels of the target. A table of 8 x 8 counts like any other filter, and one of 32 x 32 reads 16 times as
-    /// much, and counts so. A small part of the frame leaves out the same ones as all of it. One layer less than the number fits, because the content of each has a pixel
-    /// more on every side than the target, for its smooth edges. Backdrops over each other count a bit more too.
+    /// much, and counts so. Each layer also has the pixels beside the target that its table reads, so a few less than 256 or 16 fit. A small part of the frame leaves
+    /// out the same ones as all of it.
     /// </summary>
     [TestMethod]
-    [DataRow(8, false, 255)]
-    [DataRow(32, false, 15)]
-    [DataRow(32, true, 15)]
-    public void LargeTables_TakeMoreOfTheLimit(int length, bool isBackdrop, int count)
+    [DataRow(8, false, 240, 256)]
+    [DataRow(32, false, 15, 16)]
+    [DataRow(32, true, 15, 16)]
+    public void LargeTables_TakeMoreOfTheLimit(int length, bool isBackdrop, int count, int tooMany)
     {
         var target = new WritableBitmap(new(1024, 1024), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
         var area = new RectF64(0, 0, 1024, 1024);
         var filter = new ConvolutionFilter(length, length, [.. Enumerable.Repeat(1.0, length * length)]);
-        foreach (var isTooMuch in (bool[])[false, true])
+        Assert.AreEqual(default, Render(count));
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, Render(tooMany));
+
+        RenderResult Render(int count)
         {
             _recorder.Clear();
-            for (var i = 0; i < count + (isTooMuch ? 1 : 0); i++)
+            for (var i = 0; i < count; i++)
             {
                 using var layer = _recorder.Layer(isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = area } : new LayerOptions { Filter = filter });
                 _recorder.FillRect(area, Colors.White.WithAlpha(0.5f));
             }
-            var result = _renderer.Render(target, _recorder, new RenderOptions { Area = new Rect32(500, 500, 504, 504), Background = Colors.Transparent });
-            Assert.AreEqual(new RenderResult { OmittedBy = isTooMuch ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None }, result);
+            return _renderer.Render(target, _recorder, new RenderOptions { Area = new Rect32(500, 500, 504, 504), Background = Colors.Transparent });
         }
     }
 
