@@ -81,20 +81,15 @@ internal sealed partial class FrameBuilder
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        if (content.TryGetBackdropOfLayer(layer, out _))
+        var hasBackdrop = content.TryGetBackdropOfLayer(layer, out _);
+        if (hasBackdrop)
         {
             _below = GetBelow(transform);
-            DrawLayer(content, command, layer, transform, clip);
-            ContinueSeamless(); // The backdrop can have interrupted what is around the layer
         }
-        else if (layer.Style.IsOpen)
+        DrawLayer(content, command, layer, transform, clip);
+        if (hasBackdrop || layer.Style.IsOpen)
         {
-            DrawLayer(content, command, layer, transform, clip);
-            ContinueSeamless(); // The ones in it can have done so
-        }
-        else
-        {
-            DrawLayer(content, command, layer, transform, clip);
+            ContinueSeamless(); // Its backdrop or the ones in it can have interrupted what is around the layer
         }
     }
 
