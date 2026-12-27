@@ -87,6 +87,30 @@ public sealed class DividedFrameTests
     }
 
     /// <summary>
+    /// The shapes are over the whole target, so their number is no reason to divide it. But the backdrops at each side have a place in one half only. Each limit
+    /// ends the items at another one, and one of them ends with the first backdrop that has no surface.
+    /// </summary>
+    [TestMethod]
+    public void TooManyShapes_DoNotHideThatBackdropsHaveAPlaceInTheHalves()
+    {
+        const int shapes = 900;
+        for (var i = 0; i < shapes; i++)
+        {
+            _recorder.FillRect(new(i % 7, i % 5, 512 - i % 3, 256 - i % 11), Color.FromSrgb((byte)i, (byte)(i * 7), 90, 20));
+        }
+        for (var i = 0; i < 12; i++)
+        {
+            _recorder.DrawBackdrop(RectF64.FromSize(i % 2 == 0 ? 20 : 312, 28 + i, 180, 180), new Backdrop { Blur = 3 });
+        }
+        for (var items = shapes + 1; items <= shapes + 16; items++)
+        {
+            Render(CellLimits.Default with { Items = items, SurfacePixels = 3 << 17 }, out var divisions); // For about eight of the backdrops
+            Assert.AreEqual(RenderLimitKinds.None, _result.OmittedBy & ~RenderLimitKinds.Shapes, $"{items}");
+            Assert.IsLessThanOrEqualTo(3, divisions, $"{items}");
+        }
+    }
+
+    /// <summary>
     /// What a wide shadow reads around a single cell has more pixels than a surface can have. So the filter is halved, and the layer is not missing. A smaller part of
     /// the frame would not help.
     /// </summary>

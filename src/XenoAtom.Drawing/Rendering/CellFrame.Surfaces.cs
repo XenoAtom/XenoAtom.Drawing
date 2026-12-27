@@ -46,18 +46,18 @@ internal sealed partial class CellFrame
 
     /// <summary>Finds out if it helps to divide a view that has too little memory. What was built is gone then.</summary>
     /// <param name="content">What was built.</param>
-    /// <param name="missing">What there is too little of.</param>
+    /// <param name="missing">What there is too little of. It helps if there is more of one of these.</param>
     /// <param name="view">The view.</param>
     /// <param name="halves">Its halves, which are replaced by the others if these do not help.</param>
     /// <param name="others">Its halves in the other direction, or the same ones.</param>
     /// <returns>Whether the halves have enough, or need clearly less than the view.</returns>
     public bool HelpsToDivide(in PictureContent content, CellMemory missing, Rect32 view, ref (Rect32 First, Rect32 Second) halves, (Rect32 First, Rect32 Second) others)
     {
-        if ((missing & CellMemory.Items) != CellMemory.None)
+        if ((missing & CellMemory.Items) != CellMemory.None && !HasSameItemsInEachCell(view))
         {
-            return !HasSameItemsInEachCell(view);
+            return true;
         }
-        if (!TryCountSurfaces(content, [view, halves.First, halves.Second, others.First, others.Second]))
+        if ((missing & CellMemory.Surfaces) == CellMemory.None || !TryCountSurfaces(content, [view, halves.First, halves.Second, others.First, others.Second]))
         {
             return false;
         }
