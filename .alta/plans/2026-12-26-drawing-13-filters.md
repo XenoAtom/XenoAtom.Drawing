@@ -118,7 +118,8 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
 - [x] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
   - The five scenes, which have no filter, need between 0.005 % less and 0.005 % more instructions, and no picture of the Gallery changes.
   - A region does not end what a backdrop in a picture of the filter reads, and neither does the area of a `BackdropFilter`. All pictures of such a filter then have the same pixels, also what is beside the region or the area.
-  - A picture in a filter shows all that one in the layer shows, also planes, and images that change while the picture stays.
+  - A picture in a filter shows all that one in the layer shows, also planes, and images that change while the picture stays. It keeps its own edges in a scope with sharp ones.
+  - With pictures, and with the planes, canvases and sharp edges that they can have, the five scenes need between 0.003 % less and 0.012 % more instructions, and no picture of the Gallery changes.
   - The noise is the one of browsers. They keep the long directions of its table, which the current text of the specification leaves out.
   - On an Apple M4 Pro, 16 layers of 3072 × 2048 pixels with a table of 32 × 32 took 2.06 s, and 5.9 s without a GPU. With 8 × 8 they took 157 ms and 525 ms. So a pass with more than 64 factors counts its reads for `LayerPixels`: its pixels, times the factors divided by 64. With a GPU, a frame then has three such layers, by these numbers about 0.4 s. Without one it has 15, by these numbers about 5.5 s, and 250 with a table of 8 × 8, about 8 s.
 - [x] All of it without a GPU, with threads and `Vector128`.
