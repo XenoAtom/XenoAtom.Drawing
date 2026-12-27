@@ -22,10 +22,6 @@ internal sealed class PlaneTexturePage(ImageTexture texture) : TexturePage, IDis
 /// <summary>Pools mipmapped <c>R16_G16_B16_A16_Float</c> textures for rasterized plane pages so steady-state frames allocate nothing.</summary>
 internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
 {
-    private const int MaxAgeWhileGrowing = 8;
-    private const long MaxFreePixels = 1 << 22;
-    private const int MaxTimesTooLarge = 4;
-
     private readonly GraphicsDevice _device = device;
     private readonly int _maxLength = (int)Math.Min(device.Adapter.Limits.MaxTextureSize, PlaneMath.DefaultMaxSide);
     private readonly List<PlaneTexturePage> _free = [];
@@ -34,11 +30,13 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
 
     public int MaxTextureSize => _maxLength;
 
+    internal int Count => _free.Count + _taken.Count;
+
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
         ReleaseTaken();
-        RemoveOlderThan(WorkingTargets.MaxAge);
+        RemoveOlderThan(LayerTargets.MaxAge);
     }
 
     private void ReleaseTaken()
@@ -77,6 +75,7 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
+            RemoveOlderThan(1);
             return null;
         }
     }
@@ -99,7 +98,7 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
 
     private PlaneTexturePage Take(Size32 size, int levels)
     {
-        var (best, bestArea) = (-1, (long)size.Width * size.Height * MaxTimesTooLarge + 1);
+        var (best, bestArea) = (-1, (long)size.Width * size.Height * LayerTargets.MaxTimesTooLarge + 1);
         for (var i = 0; i < _free.Count; i++)
         {
             var tex = _free[i].ImageTexture;
@@ -122,13 +121,10 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
         }
         else
         {
-            if (TotalFreePixels() > MaxFreePixels)
-            {
-                RemoveOlderThan(MaxAgeWhileGrowing);
-            }
             var allocSize = new Size32(GetLength(size.Width), GetLength(size.Height));
             var allocLevels = Math.Max(levels, ImageLevels.GetCount(allocSize, isShared: false));
             result = new PlaneTexturePage(new ImageTexture(_device, allocSize, allocLevels, isFloat: true));
+            RemoveOlderThan(LayerTargets.MaxAgeWhileGrowing, result.ImageTexture);
         }
         result.LastUse = _clock.Use(result.LastUse);
         _taken.Add(result);
@@ -142,24 +138,16 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
         return (int)Math.Min(((long)length + step - 1) / step * step, _maxLength);
     }
 
-    private long TotalFreePixels()
-    {
-        var sum = 0L;
-        for (var i = 0; i < _free.Count; i++)
-        {
-            var s = _free[i].ImageTexture.Size;
-            sum += (long)s.Width * s.Height;
-        }
-        return sum;
-    }
-
-    private void RemoveOlderThan(int age)
+    private void RemoveOlderThan(int age, ImageTexture? replacement = null)
     {
         for (var i = _free.Count - 1; i >= 0; i--)
         {
-            if (_clock.IsOld(_free[i].LastUse, age) && !_free[i].ImageTexture.Readers.HasAny())
+            var page = _free[i];
+            var old = page.ImageTexture;
+            if (_clock.IsOld(page.LastUse, age) && !old.Readers.HasAny()
+                && (replacement is null || (replacement.Levels >= old.Levels && LayerTargets.CanReplace(old.Texture, replacement.Texture))))
             {
-                _free[i].Dispose();
+                page.Dispose();
                 _free.RemoveAt(i);
             }
         }

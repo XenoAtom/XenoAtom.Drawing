@@ -40,22 +40,22 @@ public sealed class CacheBudgetTests
         using var planes = new PlaneTargets(GpuTarget.Device);
         layers.BeginFrame();
         planes.BeginFrame();
-        var layer = layers.TryTake(new(2048, 2048), hasDepth: false)!;
-        var plane = planes.TryTake(new(2048, 2048), 1)!;
+        var layer = layers.TryTake(new(128, 128), hasDepth: false)!;
+        var plane = planes.TryTake(new(128, 128), 1)!;
         for (var i = 0; i < 10; i++)
         {
             layers.BeginFrame();
             planes.BeginFrame();
         }
-        // Exactly 4,194,304 free pixels. A little more makes each pool drop its old page on the next growth.
+        // A smaller page cannot replace the old one.
         layers.TryTake(new(16, 16), hasDepth: false);
         planes.TryTake(new(16, 16), 1);
         Assert.IsFalse(layer.Texture.IsDisposed);
         Assert.IsFalse(plane.ImageTexture.Texture.IsDisposed);
         layers.BeginFrame();
         planes.BeginFrame();
-        layers.TryTake(new(64, 64), hasDepth: false);
-        planes.TryTake(new(64, 64), 1);
+        Assert.IsNotNull(layers.TryTake(new(192, 192), hasDepth: false));
+        Assert.IsNotNull(planes.TryTake(new(192, 192), 1));
         Assert.IsTrue(layer.Texture.IsDisposed);
         Assert.IsTrue(plane.ImageTexture.Texture.IsDisposed);
     }

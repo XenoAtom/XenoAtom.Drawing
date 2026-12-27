@@ -17,13 +17,13 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     /// <summary>Gets what a pipeline has to know about the page of a layer, or of a step of a filter.</summary>
     internal static OutputDescription Output { get; } = WorkingTarget.GetOutput(Format);
 
-    // A layer that grows needs a new texture again and again. Then the ones that nobody has used for some frames leave at once, if together they have
-    // more pixels than the target and than this. An animation that starts again would miss the small ones.
-    private const int MaxAgeWhileGrowing = 8;
-    private const long MaxFreePixels = 1 << 22;
+    // A zoom can take hundreds of frames to come back. When a window grows every frame,
+    // a new page can take the place of older ones much sooner.
+    internal const int MaxAge = 600;
+    internal const int MaxAgeWhileGrowing = 8;
 
     // To clear a much larger texture costs more time than to create one.
-    private const int MaxTimesTooLarge = 4;
+    internal const int MaxTimesTooLarge = 4;
 
     private readonly GraphicsDevice _device = device;
     private readonly int _maxLength = (int)Math.Min(device.Adapter.Limits.MaxRenderTargetSize, int.MaxValue);
@@ -46,7 +46,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     {
         _clock.Begin(extent);
         ReleaseTaken();
-        RemoveOlderThan(WorkingTargets.MaxAge);
+        RemoveOlderThan(MaxAge);
     }
 
     /// <summary>Returns taken textures to the free list after all passes that read them have been recorded, without advancing the frame clock.</summary>
@@ -175,6 +175,8 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
+            // The GPU may still have the memory. Make room for the next frame.
+            RemoveOlderThan(1);
             return null;
         }
     }
@@ -187,7 +189,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
             var texture = _free[i].Texture;
             var area = (long)texture.Width * texture.Height;
             if (texture.Width >= size.Width && texture.Height >= size.Height && texture.Format == format && _free[i].HasDepth == hasDepth && area < bestArea
-                && (!isExact || (GetExactLength(texture.Width) == texture.Width && GetExactLength(texture.Height) == texture.Height)))
+                && (!isExact || IsExact(texture)))
             {
                 (best, bestArea) = (i, area);
             }
@@ -200,14 +202,14 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
         }
         else
         {
-            if (_free.Sum(static target => (long)target.Texture.Width * target.Texture.Height) > Math.Max((long)maxSize.Width * maxSize.Height, MaxFreePixels))
-            {
-                RemoveOlderThan(MaxAgeWhileGrowing);
-            }
-            var (width, height) = (GetLength(size.Width, maxSize.Width), GetLength(size.Height, maxSize.Height));
-            (width, height) = isExact ? (Math.Min(GetExactLength(width), (uint)_maxLength), Math.Min(GetExactLength(height), (uint)_maxLength)) : (width, height);
+            // A blur that reaches past the target can grow in both directions. Leave a little room
+            // in both before rounding to exact lengths, or one more pixel can cost a second full page.
+            var extends = isExact && (size.Width > maxSize.Width || size.Height > maxSize.Height);
+            var width = GetLength(size.Width, maxSize.Width, isExact, extends);
+            var height = GetLength(size.Height, maxSize.Height, isExact, extends);
             var sibling = hasDepth ? _free.Concat(_taken).FirstOrDefault(target => target.HasDepth && target.Texture.Width == width && target.Texture.Height == height) : null;
             result = new(_device, width, height, format, hasDepth, sibling);
+            RemoveOlderThan(MaxAgeWhileGrowing, result);
         }
         result.LastUse = _clock.Use(result.LastUse);
         _taken.Add(result);
@@ -216,20 +218,37 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 
     // A little more than needed, so that a layer can grow in the same texture. But a layer as large as the target cannot grow, and a very small one gets
     // no texture that is too large to be taken again.
-    private uint GetLength(int length, int maxLength)
+    private uint GetLength(int length, int maxLength, bool isExact, bool extends)
     {
+        if (extends)
+        {
+            return Math.Min(GetExactLength((uint)length + (uint)length / 16), (uint)_maxLength);
+        }
         var power = (int)BitOperations.RoundUpToPowerOf2((uint)length);
         var step = Math.Min(power, Math.Max(power / 8, 16));
-        return (uint)Math.Min((length + (long)step - 1) / step * step, length <= maxLength ? maxLength : Math.Max(length, _maxLength));
+        var rounded = (uint)Math.Min((length + (long)step - 1) / step * step, length <= maxLength ? maxLength : Math.Max(length, _maxLength));
+        return isExact ? Math.Min(GetExactLength(rounded), (uint)_maxLength) : rounded;
     }
 
-    private void RemoveOlderThan(int age)
+    private static bool IsExact(Texture texture)
+        => GetExactLength(texture.Width) == texture.Width && GetExactLength(texture.Height) == texture.Height;
+
+    internal static bool CanReplace(Texture old, Texture replacement)
+        => replacement.Width >= old.Width && replacement.Height >= old.Height && replacement.Format == old.Format
+            && (long)replacement.Width * replacement.Height <= (long)old.Width * old.Height * MaxTimesTooLarge;
+
+    private static bool CanReplace(WorkingTarget old, WorkingTarget replacement)
+        => replacement.HasDepth == old.HasDepth && CanReplace(old.Texture, replacement.Texture)
+            && (!IsExact(old.Texture) || IsExact(replacement.Texture));
+
+    private void RemoveOlderThan(int age, WorkingTarget? replacement = null)
     {
         for (var i = _free.Count - 1; i >= 0; i--)
         {
-            if (_clock.IsOld(_free[i].LastUse, age))
+            var old = _free[i];
+            if (_clock.IsOld(old.LastUse, age) && (replacement is null || CanReplace(old, replacement)))
             {
-                _free[i].Dispose();
+                old.Dispose();
                 _free.RemoveAt(i);
             }
         }

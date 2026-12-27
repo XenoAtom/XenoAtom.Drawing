@@ -356,7 +356,7 @@ public sealed class SeamlessLayerTests
         CollectionAssert.AreEqual(expected, Draw(target, renderer, picture));
         Assert.AreEqual(1, renderer.ListsCount);
 
-        // As a texture, they are freed by the frame after as many without them.
+        // The frame after this many without the lists frees them.
         for (var i = 0; i < WorkingTargets.MaxAge; i++)
         {
             Draw(target, renderer, Picture.Empty);
@@ -722,7 +722,7 @@ public sealed class SeamlessLayerTests
         }
         Draw(target, renderer, recorder);
         Assert.AreEqual(21, renderer.LayerTargetCount);
-        for (var i = 0; i < WorkingTargets.MaxAge; i++)
+        for (var i = 0; i < LayerTargets.MaxAge; i++)
         {
             Draw(target, renderer, Picture.Empty);
         }

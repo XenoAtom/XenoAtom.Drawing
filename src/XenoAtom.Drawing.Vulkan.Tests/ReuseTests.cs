@@ -648,6 +648,33 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
+    public void AtlasThatFillsAtTwoScales_ReusesBothSizes()
+    {
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
+        Assert.AreEqual(0L, AllocatedBytes.Count(Cycle, Cycle));
+
+        void Cycle()
+        {
+            atlas.Replace(MinAtlasCapacity * 2);
+            atlas.Replace(MinAtlasCapacity * 2);
+            atlas.Replace(MinAtlasCapacity);
+        }
+    }
+
+    [TestMethod]
+    public void ReplacingASmallAtlas_DoesNotKeepAHugeSpareAlive()
+    {
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity * 8);
+        var large = atlas.Texture;
+        for (var i = 0; i < ListUse.FrameCount; i++)
+        {
+            atlas.BeginFrame();
+            atlas.Replace(MinAtlasCapacity);
+        }
+        Assert.IsTrue(large.IsDisposed);
+    }
+
+    [TestMethod]
     public void MuchLargerPagesFromBefore_Go()
     {
         using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);

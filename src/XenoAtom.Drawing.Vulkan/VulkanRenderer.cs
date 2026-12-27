@@ -545,6 +545,7 @@ public sealed partial class VulkanRenderer : IDisposable
             ImageStore.DisposeOldPages(_images);
         }
         _targets.BeginFrame(extent);
+        _layerTargets.BeginFrame(extent);
         _pictureTargets.BeginFrame(extent);
         _planeTargets.BeginFrame(extent);
         _preparedPlanes.Clear();
@@ -610,7 +611,6 @@ public sealed partial class VulkanRenderer : IDisposable
         var isComplete = IsEverything(area, view);
         if (!isPartOfFrame)
         {
-            _layerTargets.BeginFrame(extent);
             _edges.BeginFrame();
             _atlas?.BeginFrame();
             if (_listUse.EndFrame(_maxFrameListSize, _lastExtent))

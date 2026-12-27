@@ -668,6 +668,42 @@ public sealed class PictureImageRenderingTests
     }
 
     [TestMethod]
+    public void FailedLayerAllocation_KeepsThePreviousFramesPictureLayers()
+    {
+        var fail = false;
+        using var device = Device.Adapter.CreateDevice(new GraphicsDeviceOptions
+        {
+            OnResourceCreated = resource =>
+            {
+                if (fail && resource is Texture { Format: LayerTargets.Format })
+                {
+                    throw new GraphicsException("There is no memory.");
+                }
+            },
+        });
+        using var target = new GpuTarget(Width, Height, hasDepth: true, device: device);
+        using var renderer = new VulkanRenderer(device);
+        var picture = Record(r =>
+        {
+            using var layer = r.Layer(0.5f);
+            r.FillRect(s_all, Colors.Red);
+            r.FillRect(new(10, 10, 80, 80), Colors.Blue);
+        });
+        var image = new PictureImage(picture, s_all, new(40, 30));
+        var first = Record(r => r.DrawImage(image, new RectF64(0, 0, 40, 30)));
+        var result = default(RenderResult);
+        target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, first, default));
+        Assert.IsTrue(result.IsComplete);
+        Assert.AreEqual(1, renderer.LayerTargetCount);
+
+        // Only the image used a layer in the first frame. The second frame needs a larger one.
+        fail = true;
+        target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, picture, default));
+        Assert.AreEqual(RenderLimitKinds.Memory, result.OmittedBy);
+        Assert.AreEqual(1, renderer.LayerTargetCount);
+    }
+
+    [TestMethod]
     public void TwelveChangingPictureImages_150Frames_AllocatesNothingAndKeepsLayerTargets()
     {
         // Only the caller's frame may advance internal clocks (LayerTargets, TileCache, EdgeStore, AtlasStore, FrameBuilder).

@@ -40,6 +40,273 @@ public sealed class LayerTargetsTests
     }
 
     [TestMethod]
+    [DataRow(1)]
+    [DataRow(5)]
+    public void Zoom_ReusesLayerPagesAfterTwoCycles(int steps)
+    {
+        var size = new Size32(3072, 2048);
+        var plan = new LayerPlan();
+        using var targets = new LayerTargets(GpuTarget.Device);
+        Cycle();
+        Cycle();
+        var count = targets.Count;
+        var bytes = AllocatedBytes.Count(static () => { }, Cycle);
+        Assert.AreEqual(0L, bytes);
+        Assert.AreEqual(count, targets.Count);
+
+        void Cycle()
+        {
+            for (var i = 0; i < 500; i++)
+            {
+                var layer = ZoomSize(i);
+                targets.BeginFrame();
+                plan.Begin(size);
+                // A layer alone, or a blur that halves it at each step.
+                for (var step = steps - 1; step >= 0; step--)
+                {
+                    var pixels = new Size32(layer.Width >> step, layer.Height >> step);
+                    Assert.IsTrue(plan.TryBeginLayer(pixels, 0, false, out var page, out _));
+                    page.HasFilter = steps > 1;
+                }
+                for (var draw = 1; draw <= steps; draw++)
+                {
+                    plan.EndLayer(draw);
+                }
+                plan.Complete(steps + 1);
+                Assert.IsTrue(targets.TryTakeAll(plan, size));
+            }
+        }
+    }
+
+    // From 10 % to 100 % and back, 250 frames each way.
+    private static Size32 ZoomSize(int frame)
+    {
+        var scale = 0.1 + 0.9 * Math.Min(frame, 500 - frame) / 250;
+        return new((int)Math.Round(3072 * scale), (int)Math.Round(2048 * scale));
+    }
+
+    [TestMethod]
+    public void ABlurPastTheWindow_CanGrowInBothDirections()
+    {
+        var size = new Size32(192, 128);
+        var plan = new LayerPlan();
+        using var targets = new LayerTargets(GpuTarget.Device);
+        for (var i = 0; i < 2; i++)
+        {
+            targets.BeginFrame();
+            plan.Begin(size);
+            Assert.IsTrue(plan.TryBeginLayer(new(192 + i, 129 + i), 0, false, out var page, out _));
+            page.HasFilter = true;
+            plan.EndLayer(1);
+            plan.Complete(2);
+            Assert.IsTrue(targets.TryTakeAll(plan, size));
+            Assert.AreEqual(1, targets.Count);
+            var texture = page.Target!.Texture;
+            Assert.AreEqual(texture.Width, LayerTargets.GetExactLength(texture.Width));
+            Assert.AreEqual(texture.Height, LayerTargets.GetExactLength(texture.Height));
+        }
+    }
+
+    [TestMethod]
+    public void Zoom_ReusesPlanePagesAfterTwoCycles()
+    {
+        using var planes = new PlaneTargets(GpuTarget.Device);
+        Cycle();
+        Cycle();
+        var count = planes.Count;
+        Assert.AreEqual(0L, AllocatedBytes.Count(static () => { }, Cycle));
+        Assert.AreEqual(count, planes.Count);
+
+        void Cycle()
+        {
+            for (var i = 0; i < 500; i++)
+            {
+                planes.BeginFrame();
+                Assert.IsNotNull(planes.TryTake(ZoomSize(i), 2));
+            }
+        }
+    }
+
+    [TestMethod]
+    public void SmallerFrames_ReleaseTheLargerPagesAfter600Frames()
+    {
+        using var layers = new LayerTargets(GpuTarget.Device);
+        using var planes = new PlaneTargets(GpuTarget.Device);
+        layers.BeginFrame();
+        planes.BeginFrame();
+        var small = new Size32(160, 160);
+        var smallLayer = layers.TryTake(small, hasDepth: true)!;
+        var smallPlane = planes.TryTake(small, 1)!;
+        var layer = layers.TryTake(new(256, 256), hasDepth: true)!;
+        var plane = planes.TryTake(new(256, 256), 1)!;
+        for (var i = 0; i < 600; i++)
+        {
+            layers.BeginFrame();
+            planes.BeginFrame();
+            Assert.AreSame(smallLayer, layers.TryTake(small, hasDepth: true));
+            Assert.AreSame(smallPlane, planes.TryTake(small, 1));
+        }
+        Assert.IsFalse(layer.Texture.IsDisposed || plane.ImageTexture.Texture.IsDisposed);
+        layers.BeginFrame();
+        planes.BeginFrame();
+        Assert.IsTrue(layer.Texture.IsDisposed && plane.ImageTexture.Texture.IsDisposed);
+        Assert.AreEqual(1, layers.Count);
+        Assert.AreEqual(1, planes.Count);
+    }
+
+    [TestMethod]
+    public void ALayerGrowingWithItsWindow_DoesNotKeepEverySize()
+    {
+        using var layers = new LayerTargets(GpuTarget.Device);
+        var plan = new LayerPlan();
+        for (var i = 0; i <= 48 + LayerTargets.MaxAge; i++)
+        {
+            var size = new Size32(768 + Math.Min(i, 47), 768);
+            layers.BeginFrame();
+            plan.Begin(size);
+            Assert.IsTrue(plan.TryBeginLayer(size, 0, false, out _, out _));
+            plan.EndLayer(1);
+            plan.Complete(2);
+            Assert.IsTrue(layers.TryTakeAll(plan, size));
+            Assert.IsLessThanOrEqualTo(12, layers.Count);
+        }
+        Assert.AreEqual(1, layers.Count);
+    }
+
+    [TestMethod]
+    public void ANewPage_KeepsIncompatibleSizesAndDepths()
+    {
+        using var layers = new LayerTargets(GpuTarget.Device);
+        layers.BeginFrame();
+        var wide = layers.TryTake(new(256, 112), hasDepth: false)!;
+        var depth = layers.TryTake(new(128, 112), hasDepth: true)!;
+        var tiny = layers.TryTake(new(48, 112), hasDepth: false)!;
+        var exact = layers.TryTake(new(128, 128), hasDepth: false)!;
+        for (var i = 0; i < 8; i++)
+        {
+            layers.BeginFrame();
+        }
+        layers.BeginFrame();
+        Assert.IsNotNull(layers.TryTake(new(224, 224), hasDepth: false));
+        Assert.IsFalse(wide.Texture.IsDisposed || depth.Texture.IsDisposed || tiny.Texture.IsDisposed || exact.Texture.IsDisposed);
+    }
+
+    [TestMethod]
+    public void GrowthAndExpiry_KeepProtectedPages()
+    {
+        using var layers = new LayerTargets(GpuTarget.Device);
+        using var planes = new PlaneTargets(GpuTarget.Device);
+        using var commands = GpuTarget.Device.CreateCommandBuffer();
+        commands.Begin();
+        layers.BeginFrame();
+        planes.BeginFrame();
+        var complete = layers.TryTake(new(128, 128), hasDepth: true)!;
+        var read = planes.TryTake(new(128, 128), 1)!;
+        read.ImageTexture.Readers.Add(commands.CurrentRecording);
+        layers.BeginFrame(FrameExtent.Large);
+        var large = layers.TryTake(new(160, 160), hasDepth: true)!;
+        for (var i = 0; i <= LayerTargets.MaxAge; i++)
+        {
+            layers.BeginFrame(FrameExtent.Small);
+            planes.BeginFrame();
+            if (i == 9)
+            {
+                Assert.IsNotNull(layers.TryTake(new(192, 192), hasDepth: true));
+                Assert.IsNotNull(planes.TryTake(new(192, 192), 1));
+            }
+        }
+        Assert.IsFalse(complete.Texture.IsDisposed || large.Texture.IsDisposed || read.ImageTexture.Texture.IsDisposed);
+        commands.Reset();
+        planes.BeginFrame();
+        Assert.IsTrue(read.ImageTexture.Texture.IsDisposed);
+    }
+
+    [TestMethod]
+    public void FailedLayerAllocation_ReleasesOnlyOlderSpares()
+    {
+        using var device = new TrackedDevice();
+        using var layers = new LayerTargets(device.Device);
+        layers.BeginFrame();
+        var old = layers.TryTake(new(16, 16), hasDepth: true)!;
+        layers.BeginFrame();
+        var complete = layers.TryTake(new(32, 32), hasDepth: true)!;
+        layers.BeginFrame(FrameExtent.Large);
+        var large = layers.TryTake(new(48, 48), hasDepth: true)!;
+        layers.BeginFrame(FrameExtent.Small);
+        var previous = layers.TryTake(new(64, 64), hasDepth: true)!;
+        layers.BeginFrame(FrameExtent.Small);
+        var current = layers.TryTake(new(80, 80), hasDepth: true)!;
+        layers.Return(current);
+
+        Assert.IsTrue(device.Fail(0, () => Assert.IsNull(layers.TryTake(new(128, 128), hasDepth: true))));
+        Assert.IsTrue(old.Texture.IsDisposed);
+        Assert.IsFalse(complete.Texture.IsDisposed || large.Texture.IsDisposed || previous.Texture.IsDisposed || current.Texture.IsDisposed);
+    }
+
+    [TestMethod]
+    public void FailedPlaneAllocation_KeepsReadersAndRecentPages()
+    {
+        using var planes = new PlaneTargets(GpuTarget.Device);
+        using var commands = GpuTarget.Device.CreateCommandBuffer();
+        commands.Begin();
+        planes.BeginFrame();
+        var old = planes.TryTake(new(16, 16), 1)!;
+        var read = planes.TryTake(new(16, 16), 1)!;
+        read.ImageTexture.Readers.Add(commands.CurrentRecording);
+        planes.BeginFrame();
+        var previous = planes.TryTake(new(32, 32), 1)!;
+        planes.BeginFrame();
+
+        // A 64 × 64 texture has at most seven levels.
+        Assert.IsNull(planes.TryTake(new(64, 64), 8));
+        Assert.IsTrue(old.ImageTexture.Texture.IsDisposed);
+        Assert.IsFalse(read.ImageTexture.Texture.IsDisposed || previous.ImageTexture.Texture.IsDisposed);
+        commands.Reset();
+    }
+
+    [TestMethod]
+    public void TwoSimultaneousLayers_SettleAfterOneLargerPageReplacesBoth()
+    {
+        using var layers = new LayerTargets(GpuTarget.Device);
+        Cycle();
+        Assert.AreEqual(1, layers.Count);
+        Cycle();
+        Assert.AreEqual(2, layers.Count);
+        Assert.AreEqual(0L, AllocatedBytes.Count(static () => { }, Cycle));
+        Assert.AreEqual(2, layers.Count);
+
+        void Cycle()
+        {
+            layers.BeginFrame();
+            var first = layers.TryTake(new(128, 128), hasDepth: true);
+            var second = layers.TryTake(new(129, 128), hasDepth: true);
+            Assert.IsNotNull(first);
+            Assert.IsNotNull(second);
+            Assert.AreNotSame(first, second);
+            for (var i = 0; i < 9; i++)
+            {
+                layers.BeginFrame();
+            }
+            Assert.IsNotNull(layers.TryTake(new(192, 192), hasDepth: true));
+        }
+    }
+
+    [TestMethod]
+    public void AByteBudgetCanDropTheOtherSizesOfAnAnimation()
+    {
+        using var layers = new LayerTargets(GpuTarget.Device);
+        var small = layers.TryTake(new(128, 128), hasDepth: true)!;
+        layers.Return(small);
+        layers.BeginFrame();
+        var large = layers.TryTake(new(192, 192), hasDepth: true)!;
+        layers.Return(large);
+        Assert.AreEqual(2, layers.Count);
+        Assert.AreEqual(0L, layers.TrimTo(192 * 192 * 12));
+        Assert.IsTrue(small.Texture.IsDisposed);
+        Assert.AreSame(large, layers.TryTake(new(128, 128), hasDepth: true));
+    }
+
+    [TestMethod]
     public void WithoutTheTextureOfAResult_AllItsReadersAreLeftOut()
     {
         // A step reads it, and the target shows the step and the result. Another layer stays.

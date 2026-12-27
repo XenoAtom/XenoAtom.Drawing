@@ -111,11 +111,18 @@ internal sealed class AtlasStore : IDisposable
                 next = page;
                 _freePages.RemoveAt(i);
             }
-            else if (page.Capacity != capacity || _freePages.Count >= MaxFreePages)
+            else if (page.Capacity / ListUse.MaxTimesTooLarge > capacity)
             {
+                // Frequent replacements restart the clock of BeginFrame.
                 page.Texture.Dispose();
                 _freePages.RemoveAt(i);
             }
+        }
+        // A change of scale can alternate between two sizes. Keep both until we need the room.
+        if (_freePages.Count == MaxFreePages)
+        {
+            _freePages[0].Texture.Dispose();
+            _freePages.RemoveAt(0);
         }
         next ??= new(_device, capacity);
         _freePages.Add(_page);

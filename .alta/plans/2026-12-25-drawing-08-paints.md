@@ -101,7 +101,7 @@ A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pi
 
 ### Memory and limits
 
-- **Pages come from a pool.** Their coordinates are pixels, so a page can be larger than needed, and its size is only known when the frame is built. A page is used again in the same frame after its last reader. What no frame has used for 120 frames is freed, as with the working targets.
+- **Pages come from a pool.** Their coordinates are pixels, so a page can be larger than needed, and its size is only known when the frame is built. A page is used again in the same frame after its last reader. [When a scale comes back](#when-a-scale-comes-back) explains which sizes stay.
 - **If the layers beside each other need more than four times the area of the target**, the segment of their parent ends, and their pages are free again. This is the other case in which a target is entered twice.
 - **A frame has a limit for the area of all its layers** (64 times the target, or 67,108,864 pixels if this is more), and one for their nesting (64). What is above is not drawn. Pictures that draw copies of each other make this necessary. The smallest number is the one of the renderer without a GPU. Until December 26 there was none, and a target of 128 × 96 pixels lost its later layers after a few large blurs, because the steps of a blur are as large as its reach. A page counts as 65,536 pixels at least, so that a tiny target cannot have hundreds of thousands of passes.
 - **The reach of a filter**, such as the radius of a blur, is known to `FrameBuilder`. Plan 10 redraws only what changed, and has to grow that area by it.
@@ -115,6 +115,40 @@ A rectangle of whole pixels that no clip cuts, and that is not opaque, gets a pi
 ### What is measured
 
 The scenes of plan 4 before and after, because they must not get slower, and a frame without layers does not pay for them. The memory of a layer over a whole 4K target, and whether a page needs its depth. New scenes: a list whose rows have an opacity, a page with 200 small groups, nested layers over the whole target, cards with a backdrop. Each with its number of passes, and against Skia.
+
+### When a scale comes back
+
+A zoom needs the large textures again after hundreds of frames at smaller sizes. A growing window can leave a different size behind in every frame. The pools of layers and planes use two rules.
+
+1. When a new texture is ready, free the ones unused for eight frames that it can replace. It must be at least as wide and as high, have at most four times as many pixels, and have the same format and depth. An exact size needs another exact size. A plane needs at least as many levels. This way, making a small texture never throws out the large ones.
+2. Free other textures after 600 frames without use, even if the rest of the pool is busy. If a texture cannot be made, the pool drops spares unused in this frame and the previous one to make room for the next attempt. The last complete frame and the last large area still count, and a plane stays while a recording can read it. [Budgets and Trim](../../doc/memory.md) can release memory sooner.
+
+Counting the share of the pool used by recent frames kept some large pages indefinitely and still created five layer targets on the third zoom from 10 % to 100 % and back.
+
+On an Apple M4 Pro with KosmicKrisp, at 3072 × 2048 pixels, against `e9c67cd6`. Each scene ran for 45 seconds. The table leaves out the first eight. The first two scenes change, the next two scroll. The zoom scales Blurred window from 10 % to 100 % in 250 frames and back in 250. Memory counts targets at the end of each frame, including shared depth once.
+
+| Scene | New targets | Targets kept, median / peak | MB kept, median / peak |
+| :--- | ---: | ---: | ---: |
+| Web animations | 821 → 0 | 10 / 12 → 17 / 17 | 177.9 / 223.7 → 228.9 / 228.9 |
+| Blurred window | 580 → 0 | 6 / 8 → 11 / 11 | 127.4 / 342.9 → 285.1 / 285.1 |
+| Glass cards | 0 → 0 | 5 / 5 → 5 / 5 | 101.3 / 101.3 → 101.3 / 101.3 |
+| Web feed | 0 → 0 | 6 / 6 → 6 / 6 | 80.9 / 80.9 → 80.9 / 80.9 |
+| Zoom | 889 → 0 | 7 / 11 → 9 / 9 | 110.9 / 245.7 → 223 / 223 |
+
+- All 821 missing targets of Web animations had gone after eight frames. Its atlas also made 392 textures as it went between 4,096 and 8,192 slots. Its two spares can have different sizes now. This keeps 5.2 MB instead of 3.1 to 4.2 MB, beside the targets in the table.
+- In Blurred window 232 targets had gone after eight frames and 348 after 120. A blur that reaches past the target gets room to grow by 1/16 in both dimensions before rounding to exact lengths. One texture then covers both 3072 × 2049 and 3073 × 2049.
+- One layer grew with a window from 1024 × 768 to 2048 × 1536 in 256 steps. The peak went from nine targets and 334.5 MB to ten and 354.4 MB. After 600 frames at the final size only one remained in both cases, 37.7 MB.
+- The layer pool allocated nothing after warm-up in all five runs. The whole frame can still allocate, especially during the wide zoom. Tests of the pools alone zoom a layer, five steps of a blur and a plane. Each allocates nothing in the third cycle.
+
+Time per frame in ms, median of three runs of 2,500 submissions and 250 GPU measurements each. The pass counts stayed the same. Eight frames of Web animations and 23 frames each of the layer, blur and plane zooms gave the same pixels.
+
+| Scene | CPU median | CPU 95th percentile | GPU median |
+| :--- | ---: | ---: | ---: |
+| Web animations | 0.3541 → 0.3502 | 0.4827 → 0.4346 | 1.4896 → 1.4896 |
+| Blurred window | 0.3420 → 0.3398 | 0.4693 → 0.3916 | 1.2042 → 1.1899 |
+| Glass cards | 0.1377 → 0.1398 | 0.1829 → 0.1951 | 1.2084 → 1.2076 |
+
+Instructions of `FrameBenchmarks.Build` against `5ec03446`, two rounds in opposite orders without PGO. Dashboard +0.0008 %, Moving shapes −0.0012 %, Map +0.0007 %, Board −0.0038 % and Icons −0.0002 %.
 
 ## The design of the effects
 

@@ -553,7 +553,7 @@ public sealed class LayerRenderingTests
         }
 
         // Without layers, they leave after some time.
-        for (var i = 0; i <= WorkingTargets.MaxAge; i++)
+        for (var i = 0; i <= LayerTargets.MaxAge; i++)
         {
             Draw(target, renderer, recorder => recorder.FillRect(new(0, 0, 10, 10), Colors.Red));
         }
