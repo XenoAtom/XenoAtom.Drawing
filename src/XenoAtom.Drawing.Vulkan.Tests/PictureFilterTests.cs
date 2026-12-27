@@ -450,6 +450,32 @@ public sealed class PictureFilterTests
         static PointF64 GetPlace(int index) => new(-24 + index % 3 * 24, index < 3 ? -14 : 14);
     }
 
+    /// <summary>Each halving of a filter makes the error of a rounded number twice as large, so the page of a plane is found with the matrix as it is.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void APlaneInAFilterWithHugePixels_HasItsPage(PainterKind kind)
+    {
+        const double far = 1 << 22;
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(400), new PlaneOptions { Scale = 0.25 }))
+        {
+            recorder.FillRect(new(0, 0, Width, Height), Colors.Red);
+        }
+        var picture = recorder.Finish();
+        using (recorder.Layer(new LayerOptions { Filter = new MergeFilter(LayerFilter.Source, new OffsetFilter(new(far, far)), new PictureFilter(picture)) }))
+        {
+            recorder.FillRect(new(-far, -far, 8192, 8192), Colors.Blue);
+        }
+        for (var i = 1; i < 8; i++)
+        {
+            painter.Draw(recorder, new RenderOptions { Transform = Matrix3x2F64.CreateTranslation(i / 512.0, 0) });
+            Assert.AreEqual(RenderLimitKinds.LayerPixels, painter.Result.ReducedBy);
+            Assert.AreEqual(0, painter.Renderer!.MissedPlanes, $"{i}");
+        }
+    }
+
     /// <summary>What the picture has can be beside all pixels that are needed of it. Then it is as transparent as a fill without a color.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]

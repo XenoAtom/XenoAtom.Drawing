@@ -293,8 +293,9 @@ internal sealed partial class FrameBuilder
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
 
         // Lookup maps from the current pass back to the root target matrix used during preparation (cancelling any halving or FilterPlan turn).
+        // Halvings make each error larger, so that way back has no rounded numbers.
         var passMatrix = GetMatrixInTarget(transform);
-        var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : passMatrix * _planeToTarget;
+        var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : transform * Matrix3x2F64.CreateTranslation(-(double)_way.Width, -(double)_way.Height) * _planeToTarget;
 
         if (!PreparedPlanes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
