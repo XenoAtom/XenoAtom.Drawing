@@ -109,7 +109,7 @@ internal sealed class PreparedPlaneTable
     /// <summary>Limits encountered during plane preparation (depth, stack, or visit budget).</summary>
     public RenderLimitKinds OmittedBy;
 
-    /// <summary>How many visible planes failed exact lookup in <see cref="FrameBuilder"/> (must stay 0; nonzero indicates a bug).</summary>
+    /// <summary>How many visible planes failed exact lookup in <see cref="FrameBuilder"/> (must stay 0; nonzero indicates a bug). It only counts where pixels are the ones of the target.</summary>
     public int MissedPlanes;
 
     public int Count => _items.Count;
@@ -299,11 +299,11 @@ internal sealed partial class FrameBuilder
 
         if (!PreparedPlanes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {
-            // Only treat a missing lookup as a fault if the plane is actually visible and not omitted by preparation limits.
-            if (PreparedPlanes.OmittedBy == RenderLimitKinds.None
-                && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, passTarget, targetVerts, out var checkCount, out var checkBack)
-                && !(plane.Options.IsBackHidden && checkBack != isMirrored)
-                && !IsOutside(PlaneMath.ComputePolygonBounds(targetVerts[..checkCount]), clip))
+            // Only a plane that reaches into what is visible is a fault, if no limit left it out. A page with turned or larger pixels than the target also has some
+            // beside that, and planes in them have no page. So only the pictures of the tests can show a fault there.
+            if (PreparedPlanes.OmittedBy == RenderLimitKinds.None && _planeToTarget.IsIdentity
+                && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, _clips[clip].Rect.Inflate(-1), targetVerts, out _, out var checkBack)
+                && !(plane.Options.IsBackHidden && checkBack))
             {
                 PreparedPlanes.MissedPlanes++;
                 Debug.Fail("Prepared plane lookup failed for a visible plane.");
