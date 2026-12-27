@@ -232,6 +232,11 @@ public sealed class FilterPlanTests
             }
             visibleCount++;
             Assert.IsLessThan(10 * 25, plan.Passes.Length);
+
+            // A backdrop in the content is only drawn for the pixels of this view.
+            var (first, view) = (plan.FirstStep.Pixels, plan.ContentView);
+            Assert.IsTrue(first.IsEmpty || view.Pixels.Contains(first),
+                $"Filter {i}, {GetText(filter)}: {first} with {plan.Halvings} halvings and a view of {view} for {visible} of {target}");
             for (var j = 0; j < plan.Passes.Length; j++)
             {
                 ref readonly var pass = ref plan.Passes[j];
