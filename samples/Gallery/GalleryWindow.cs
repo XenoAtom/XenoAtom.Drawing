@@ -88,20 +88,32 @@ internal static class GalleryWindow
             e.SkipWaitForNextMessage = NeedsFrame();
             e.Handled = true;
         };
-        Dispatcher.Current.Run();
+        try
+        {
+            Dispatcher.Current.Run();
+        }
+        finally
+        {
+            page.Dispose();
+        }
 
         bool NeedsFrame() => !window.IsDisposed && window.State != WindowState.Minimized && (mustDraw || (page.IsAnimated && !isHidden));
 
         void Open(int next)
         {
             index = next % pages.Length;
+            page.Dispose();
             page = pages[index].Create();
             UpdateTitle();
             clock.Restart();
             mustDraw = true;
         }
 
-        void UpdateTitle() => window.Title = $"XenoAtom.Drawing: {pages[index].Name} [{presenter.ActiveColorDescription}]";
+        void UpdateTitle()
+        {
+            var color = presenter.ActiveFormat is { } format ? $"{format.ColorSpace} ({format.Format})" : colorMode.ToString();
+            window.Title = $"XenoAtom.Drawing: {pages[index].Name} [{color}]";
+        }
 
         void Draw()
         {
@@ -121,10 +133,10 @@ internal static class GalleryWindow
             var (size, scale) = (window.ClientSize, window.Dpi.ScaleLogicalToPixel);
             mustDraw = false;
             isDrawing = true;
-            var colorBefore = presenter.ActiveColorDescription;
+            var formatBefore = presenter.ActiveFormat;
             var status = presenter.Show(page, clock.Elapsed.TotalSeconds, (uint)Math.Round(size.Width * scale.X), (uint)Math.Round(size.Height * scale.Y));
             isDrawing = false;
-            if (presenter.ActiveColorDescription != colorBefore)
+            if (presenter.ActiveFormat != formatBefore)
             {
                 UpdateTitle();
             }

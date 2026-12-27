@@ -132,6 +132,12 @@ On a screen with Display P3 the upper halves are stronger. A window on HDR hardw
 
 Bitmaps in any size, whole or in parts, from a file or with pixels that a program writes. [Source](../samples/Gallery/Pages/ImagesPage.cs) · [Images](images.md), [Animations](image-files.md#animations)
 
+### Images that arrive and change
+
+![Three photos at different stages of loading, a van on a mountain road at sunset and the same little house in three shapes](img/gallery/live-images.png)
+
+The page reserves a place for each image with an [`ImageSlot`](images.md#images-that-are-replaced). On the left, [rows of a JPEG](image-files.md#files-that-arrive-in-parts) cover a blurry preview as they arrive. On the right, a [video](images.md#video) plays in one slot and three views of an [animated GIF](image-files.md#animations) share another. The picture that draws them is recorded just once. [Source](../samples/Gallery/Pages/LiveImagesPage.cs)
+
 ### Surfaces
 
 ![One koi in a pond, then two more fish, and finally water lilies and ripples](img/gallery/surfaces.png)
