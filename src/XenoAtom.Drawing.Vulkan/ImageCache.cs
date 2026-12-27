@@ -830,6 +830,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             {
                 continue;
             }
+            RemoveVersion(i);
             this[i].Page = null;
             if (this[i].State is { } state)
             {
@@ -844,6 +845,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
         if (page.Window is { Image: { } large } && _indices.TryGetValue(large.Key, out var index) && this[index].Page is not null)
         {
             // There is nothing smaller, so nothing of the image is drawn.
+            RemoveVersion(index);
             this[index].Page = null;
             _failedImages.Add(index);
         }
@@ -1098,10 +1100,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 }
             }
         }
-        if (image.GainMapSourceId != 0)
-        {
-            RemoveGainMapEntry(index, image.GainMapSourceId);
-        }
+        RemoveVersion(index);
         _indices.Remove(image.Id);
         image = default;
         _freeIndices.Add(index);

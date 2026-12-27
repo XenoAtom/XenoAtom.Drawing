@@ -27,7 +27,8 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private readonly FrameSlots _ownSlots = new(); // If nobody else has read the slots
     private readonly PictureImagePlan _plan;
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
-    private UnsafeDictionary<long, List<KeptGainMap>> _gainMaps = new();
+    private readonly ImageVersions<KeptGainMap> _gainMaps = new();
+    private UnsafeList<ImageVersion<KeptGainMap>> _oldGainMaps = new();
     private RenderOptions _options;
     private double? _headroom;
     private FrameClock _clock;
@@ -153,43 +154,26 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     public ImagePyramid GetRollOff(Bitmap image, double headroom)
         => GetApplied(image, headroom);
 
-    private ImagePyramid GetApplied(ImageSource source, double keyValue)
+    private ImagePyramid GetApplied(ImageSource source, double number)
     {
-        if (!_gainMaps.TryGetValue(source.Id, out var list))
+        var version = _gainMaps.Find(source.Id, number);
+        if (version is null && _gainMaps.FindOldest(source.Id) is { } oldest && oldest.Value.LastUse.Frame != _clock.Frame)
         {
-            list = [];
-            _gainMaps.Add(source.Id, list);
+            // This frame has not used it, so a headroom that moves allocates nothing.
+            version = oldest;
+            version.Value.Levels.SetGainMapWeight(number);
         }
-
-        // First look for an exact key match.
-        for (var i = 0; i < list.Count; i++)
+        if (version is null)
         {
-            var entry = list[i];
-            if (entry.Weight == keyValue)
-            {
-                entry.LastUse = _clock.Use(entry.LastUse);
-                return entry.Levels;
-            }
+            var levels = source is GainMapImage gainMap ? new ImagePyramid(gainMap, number) : new ImagePyramid((Bitmap)source, number);
+            version = _gainMaps.Add(source.Id, number, new(levels));
         }
-
-        // Next reuse an entry not used in this frame so moving headroom allocates nothing.
-        for (var i = 0; i < list.Count; i++)
+        else
         {
-            var entry = list[i];
-            if (entry.LastUse.Frame != _clock.Frame)
-            {
-                entry.Levels.SetGainMapWeight(keyValue);
-                entry.Weight = keyValue;
-                entry.LastUse = _clock.Use(entry.LastUse);
-                return entry.Levels;
-            }
+            _gainMaps.Use(version, number);
         }
-
-        // Different weights/caps for the same image in one frame each get their own pyramid.
-        var levels = source is GainMapImage gainMap ? new ImagePyramid(gainMap, keyValue) : new ImagePyramid((Bitmap)source, keyValue);
-        var created = new KeptGainMap(levels, keyValue) { LastUse = _clock.Use(default) };
-        list.Add(created);
-        return created.Levels;
+        version.Value.LastUse = _clock.Use(version.Value.LastUse);
+        return version.Value.Levels;
     }
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)
@@ -307,32 +291,23 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     private void RemoveOldGainMaps()
     {
-        foreach (var (id, list) in _gainMaps)
+        foreach (var version in _gainMaps)
         {
-            for (var i = list.Count - 1; i >= 0; i--)
+            if (_clock.IsOld(version.Value.LastUse, MaxAge))
             {
-                if (_clock.IsOld(list[i].LastUse, MaxAge))
-                {
-                    list.RemoveAt(i);
-                }
-            }
-            if (list.Count == 0)
-            {
-                _oldImages.Add(id);
+                _oldGainMaps.Add(version);
             }
         }
-        foreach (var id in _oldImages.AsSpan())
+        foreach (var version in _oldGainMaps.AsSpan())
         {
-            _gainMaps.Remove(id);
+            _gainMaps.Remove(version);
         }
-        _oldImages.Clear();
+        _oldGainMaps.Clear();
     }
 
-    private sealed class KeptGainMap(ImagePyramid levels, double weight)
+    private sealed class KeptGainMap(ImagePyramid levels)
     {
         public ImagePyramid Levels { get; } = levels;
-
-        public double Weight { get; set; } = weight;
 
         public FrameUse LastUse { get; set; }
     }
