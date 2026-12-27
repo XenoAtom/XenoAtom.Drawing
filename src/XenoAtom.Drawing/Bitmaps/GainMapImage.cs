@@ -20,6 +20,9 @@ namespace XenoAtom.Drawing;
 /// <see cref="GainMap"/> stores logarithmic gain values encoded with <see cref="GainMapChannel.Gamma"/>, not colors: its bytes are never decoded
 /// with the sRGB curve or a color profile.
 /// </para>
+/// <para>
+/// A smaller copy is made of the base and of the map, each for itself, so a light of one pixel can become darker than the same photo that was made smaller after the gain.
+/// </para>
 /// </remarks>
 [DebuggerDisplay("{Base.Width} × {Base.Height}, GainMap {GainMap.Width} × {GainMap.Height}")]
 public sealed class GainMapImage : ImageSource
@@ -81,11 +84,24 @@ public sealed class GainMapImage : ImageSource
 
     internal override bool IsOpaque => Base.IsOpaque;
 
-    internal override bool IsLive => false;
+    internal override bool IsLive => true;
 
     internal override ImageColors Colors => Base.Colors;
 
-    internal override Bitmap? FallbackBitmap => Base;
+    private GainMapRawPyramid? _rawMapLevels;
+
+    /// <summary>Gets the non-sRGB raw byte pyramid of <see cref="GainMap"/>.</summary>
+    internal GainMapRawPyramid RawGainMapLevels => _rawMapLevels ?? Interlocked.CompareExchange(ref _rawMapLevels, new(GainMap), null) ?? _rawMapLevels;
+
+    internal override Rect32 GetChangesSince(ref long revision)
+    {
+        if (revision == 1)
+        {
+            return Rect32.Empty;
+        }
+        revision = 1;
+        return new(Point32.Zero, Size);
+    }
 
     /// <summary>Loads an image with a gain map from a file, decoding the base as <see cref="BitmapFormat.Rgba8Srgb"/>.</summary>
     /// <param name="path">The path of the file.</param>
@@ -212,11 +228,6 @@ public sealed class GainMapImage : ImageSource
     {
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
-        if (data.Length > options.MaxMemory)
-        {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture,
-                $"The file has more than {options.MaxMemory:N0} bytes, the most that {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows."));
-        }
         var codec = BitmapCodecs.FindOrThrow(data);
         if (codec != JpegCodec.Instance)
         {

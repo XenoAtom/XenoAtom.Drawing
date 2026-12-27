@@ -36,6 +36,9 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     /// <summary>Gets the resolved transfer curve of the target.</summary>
     public OutputCurve OutputCurve { get; private init; }
 
+    /// <summary>Gets the effective display headroom for gain maps and HDR roll-off, or <c>null</c> when none is set.</summary>
+    public double? EffectiveHeadroom { get; init; }
+
     private enum Kind
     {
         /// <summary>Numbers of sRGB, but the GPU reads and writes linear light.</summary>
@@ -106,6 +109,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             }
         }
 
+        var effectiveHeadroom = GainMapFormula.GetTargetHeadroom(output.Headroom, curve);
         var isDefaultPath = (kind != Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb)
             || (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null);
         if (isDefaultPath)
@@ -114,11 +118,11 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
             if (isDirect && (!options.IsPrecise || kind == Kind.Float))
             {
-                plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+                plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
             }
             else
             {
-                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits, EffectiveHeadroom = effectiveHeadroom };
             }
             return true;
         }
@@ -131,6 +135,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             UsesOutputPass = true,
             OutputPrimaries = primaries,
             OutputCurve = curve,
+            EffectiveHeadroom = effectiveHeadroom,
         };
         return true;
     }

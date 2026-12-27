@@ -53,7 +53,7 @@ internal sealed partial class CellFrame
             AddImageShape(innerContent, part, transform, clip);
             return true;
         }
-        var (levels, size, _) = GetLevels(shown.Image!);
+        var (levels, size, _) = GetLevels(shown.Image!, skipGainMap: command.HasTint);
         var valid = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, size, size);
         if (levels.Reduction > 0)
         {
@@ -140,7 +140,7 @@ internal sealed partial class CellFrame
         {
             return -1;
         }
-        var image = GetPlace(content.GetImage(command), out var index);
+        var image = GetPlace(content.GetImage(command), out var index, skipGainMap: tint >= 0);
         Span<GpuPaint> paints = stackalloc GpuPaint[command.Kind == PictureCommandKind.Image ? 1 : PaintTable.PaintsOfParts];
         if (paints.Length == 1)
         {
@@ -185,9 +185,9 @@ internal sealed partial class CellFrame
     }
 
     // Finds the pixels of an image, and puts it into the list of the frame.
-    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false)
+    private ImagePlace GetPlace(ImageSource source, out int index, bool isPattern = false, bool skipGainMap = false)
     {
-        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source);
+        var (levels, _, colors) = GetLevels(source.IsSlot ? _shared.Images.Slots.Get(source).Image! : source, skipGainMap);
         index = _images.Count - 1;
         if (index < 0 || _images[index] != levels)
         {
@@ -199,13 +199,27 @@ internal sealed partial class CellFrame
     }
 
     // The pixels of an image, and the size of what they come from. The largest level of a very large image is smaller.
-    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source) => source switch
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetLevels(ImageSource source, bool skipGainMap = false) => source switch
     {
         Bitmap bitmap => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         WritableBitmap bitmap => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         SurfacePixels { Image: WritableBitmap bitmap } => (_shared.Images.Get(bitmap), bitmap.Size, bitmap.Colors),
         PictureImage image => (_shared.Images.Get(image), image.PixelSize, image.Colors),
+        GainMapImage gainMap => skipGainMap ? (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors) : GetGainMapLevels(gainMap),
         { FallbackBitmap: { } bitmap } => (bitmap.Levels, bitmap.Size, bitmap.Colors),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
+
+    private (ImagePyramid Levels, Size32 Size, ImageColors Colors) GetGainMapLevels(GainMapImage gainMap)
+    {
+        if (_options.Headroom is { } headroom)
+        {
+            var weight = GainMapFormula.GetWeight(headroom, gainMap.Metadata.BaseHeadroom, gainMap.Metadata.AlternateHeadroom);
+            if (weight != 0.0)
+            {
+                return (_shared.Images.Get(gainMap, weight), gainMap.Base.Size, ImageColors.Extended);
+            }
+        }
+        return (gainMap.Base.Levels, gainMap.Base.Size, gainMap.Base.Colors);
+    }
 }

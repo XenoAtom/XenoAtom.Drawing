@@ -51,6 +51,12 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets whether it has a video.</summary>
     public bool IsVideo { get; init; }
 
+    /// <summary>Gets whether it has an applied gain map image.</summary>
+    public bool IsGainMap { get; init; }
+
+    /// <summary>Source textures (base and per-level raw maps) owned by this applied gain map page, or null.</summary>
+    public GainMapPageSources? GainMapSources;
+
     /// <summary>Gets how many levels of a video this frame reads until now. Most frames need only the largest one.</summary>
     public int NeededLevels { get; private set; }
 
@@ -96,8 +102,8 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>All textures of ours. There are several only if the pixels change while recordings still need the old ones.</summary>
     public readonly List<ImageTexture> Textures = [];
 
-    /// <summary>Gets how many bytes all textures have, with their levels.</summary>
-    public long Bytes => _bytes * Math.Max(1, Textures.Count);
+    /// <summary>Gets how many bytes all textures have, with their levels and any owned gain map sources.</summary>
+    public long Bytes => _bytes * Math.Max(1, Textures.Count) + (GainMapSources?.Bytes ?? 0);
 
     /// <summary>Keeps the next texture and the ones that recordings still read. An active page can also keep spare textures for writes.</summary>
     public void DisposeFreeTextures(ImageTexture? next, int keep = 3)
@@ -234,6 +240,12 @@ internal struct CachedImage
 
     /// <summary>Whether a picture was drawn into its place. Recordings can read it there.</summary>
     public bool IsDrawn;
+
+    /// <summary>For an applied <see cref="GainMapImage"/>, the signed weight currently assigned to this entry.</summary>
+    public double GainMapWeight;
+
+    /// <summary>For an applied <see cref="GainMapImage"/>, its <see cref="ImageSource.Id"/>, or 0 for all other images.</summary>
+    public long GainMapSourceId;
 }
 
 /// <summary>
@@ -265,7 +277,7 @@ internal struct CachedImage
 /// the others.
 /// </para>
 /// </remarks>
-internal sealed class ImageCache : IPictureImagePixels
+internal sealed partial class ImageCache : IPictureImagePixels
 {
     /// <summary>What the textures can have if nobody says something else: 256 MB.</summary>
     public const long DefaultMaxBytes = ImageLevels.DefaultMaxBytes;
@@ -288,6 +300,7 @@ internal sealed class ImageCache : IPictureImagePixels
     private readonly Comparison<int> _comparison;
     private readonly List<ImagePage> _pages = [];
     private readonly List<ImagePage> _oldPages = [];
+    private readonly List<GainMapPageSources> _oldSources = [];
     private readonly ImagePage _pageOfLargeImages = new(-1, default, 1, isFloat: false, isShared: false); // It has nothing
     private readonly List<LargeImage> _largeImages = [];
     private UnsafeDictionary<long, int> _indices = new();
@@ -300,9 +313,12 @@ internal sealed class ImageCache : IPictureImagePixels
     private UnsafeList<int> _failedImages = new();
     private long _frame;
     private long _firstFrame; // The first part of the current one
+    private long _previousFrame; // The first part of the previous frame
+    private long _topFrame; // Incremented once per top-level frame (not per sub-pass)
     private int _framesSinceSweep;
     private FrameSlots? _slots;
     private RenderOptions _options;
+    private double? _pictureHeadroom;
     private long _pageCount;
 
     /// <summary>Creates a cache without images.</summary>
@@ -315,8 +331,14 @@ internal sealed class ImageCache : IPictureImagePixels
         _comparison = (left, right) => this[left].Page!.Order.CompareTo(this[right].Page!.Order);
     }
 
+    /// <summary>Gets the largest texture side for a gain map page so a 1.5x map window still fits within <c>_maxTextureSize</c>.</summary>
+    private int MaxGainMapTextureSize => Math.Max(1, (_maxTextureSize - 4) * 2 / 3);
+
     /// <summary>Gets what the windows of large images can have.</summary>
     public ImageWindowLimits WindowLimits => new(_maxTextureSize, _maxBytes);
+
+    /// <summary>Gets what the windows of <paramref name="image"/> can have.</summary>
+    public ImageWindowLimits GetWindowLimits(LargeImage image) => new(image.IsGainMap ? MaxGainMapTextureSize : _maxTextureSize, _maxBytes);
 
     /// <summary>Gets the largest width and height of a picture image: one that the GPU can also draw into.</summary>
     public int MaxPictureSize { get; init; } = ushort.MaxValue;
@@ -408,6 +430,12 @@ internal sealed class ImageCache : IPictureImagePixels
         }
     }
 
+    /// <summary>Gets the dropped gain map sources waiting for disposal.</summary>
+    public List<GainMapPageSources> OldSources => _oldSources;
+
+    /// <summary>Gets the current top-level frame count (incremented once per render, not per sub-pass).</summary>
+    public long TopFrame => _topFrame;
+
     /// <summary>Gets an image by the index that <see cref="GetImage"/> returned.</summary>
     public ref CachedImage this[int index] => ref _images.UnsafeGetRefAt(index);
 
@@ -416,7 +444,12 @@ internal sealed class ImageCache : IPictureImagePixels
     public void BeginFrame(bool isPart = false)
     {
         _frame++;
-        _firstFrame = isPart ? _firstFrame : _frame;
+        if (!isPart)
+        {
+            _previousFrame = _firstFrame;
+            _firstFrame = _frame;
+            _topFrame++;
+        }
         _liveImages.Clear();
         _imagesWithoutLevels.Clear();
         _largeImages.Clear();
@@ -479,13 +512,14 @@ internal sealed class ImageCache : IPictureImagePixels
         var page = image.FindWindow(draw);
         if (page is null)
         {
-            var area = image.GetArea(draw, WindowLimits);
+            var area = image.GetArea(draw, GetWindowLimits(image));
             var window = new ImageWindow(image, draw.Level, area, isSmallCopy: false);
             var size = window.IsCrop ? ImageReducer.GetPixels(new(Point32.Zero, area.Size), draw.Level).Size : ImageWindow.GetTextureSize(area, draw.Level);
             // The third level also serves a view just beyond the next change of level.
             page = new(_pageCount++, size, draw.LevelCount > 1 ? 3 : 1, image.IsFloat, isShared: false)
             {
                 Window = window,
+                IsGainMap = image.IsGainMap,
                 LiveArea = 1, // It stays until its image leaves
             };
             _pages.Add(page);
@@ -501,20 +535,24 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <returns>Its index, until the next frame begins.</returns>
     public int GetSmallCopy(LargeImage image)
     {
-        var source = GetSource(image);
-        if (!_indices.TryGetValue(source.Id | SmallCopyKey, out var index))
+        var key = image.Key | SmallCopyKey;
+        if (!_indices.TryGetValue(key, out var index))
         {
             var area = new Rect32(Point32.Zero, image.Size);
             var size = ImageReducer.GetPixels(area, image.SmallLevel).Size;
             var levels = ImageLevels.GetCount(size, isShared: false);
-            var page = new ImagePage(_pageCount++, size, levels, image.IsFloat, isShared: false) { Window = new(image, image.SmallLevel, area, isSmallCopy: true) };
+            var page = new ImagePage(_pageCount++, size, levels, image.IsFloat, isShared: false)
+            {
+                Window = new(image, image.SmallLevel, area, isSmallCopy: true),
+                IsGainMap = image.IsGainMap,
+            };
             _pages.Add(page);
             image.Pages.Add(page);
             index = AddImage(new()
             {
-                Source = image.Source, Id = source.Id | SmallCopyKey, Page = page, Size = size, Levels = levels, HasLevels = true, Colors = image.Colors, Area = (long)size.Width * size.Height,
+                Source = image.Source, Id = key, Page = page, Size = size, Levels = levels, HasLevels = true, Colors = image.Colors, Area = (long)size.Width * size.Height,
             });
-            _indices.Add(source.Id | SmallCopyKey, index);
+            _indices.Add(key, index);
         }
         Use(index, isLive: false); // Whoever writes the windows also writes the copy
         return index;
@@ -525,20 +563,47 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <returns>Its index, until the next frame begins.</returns>
     public int GetWholeImage(LargeImage image)
     {
-        if (IsLargerThanTexture(image.Size))
+        if (IsLargerThanTexture(image.Size, image.IsGainMap))
         {
             return GetSmallCopy(image);
         }
         var source = GetSource(image);
-        var isLive = source is WritableBitmap;
-        if (!_indices.TryGetValue(source.Id | WholeImageKey, out var index))
+        var isLive = source is WritableBitmap or GainMapImage;
+        var key = image.Key | WholeImageKey;
+        if (!_indices.TryGetValue(key, out var index))
         {
-            index = AddImage(Create(source, image.Size, image.IsFloat, isLive) with { Id = source.Id | WholeImageKey });
-            _indices.Add(source.Id | WholeImageKey, index);
+            CachedImage entry;
+            if (image.IsGainMap)
+            {
+                var page = CreateGainMapPage(image.Size);
+                entry = new()
+                {
+                    Source = new(source),
+                    Id = key,
+                    Page = page,
+                    Size = image.Size,
+                    Levels = page.Levels,
+                    HasLevels = true,
+                    Colors = image.Colors,
+                    Area = (long)image.Size.Width * image.Size.Height,
+                    GainMapWeight = image.GainMapWeight,
+                };
+            }
+            else
+            {
+                entry = Create(source, image.Size, image.IsFloat, isLive) with { Id = key, Colors = image.Colors };
+            }
+            index = AddImage(entry);
+            _indices.Add(key, index);
             if (!isLive)
             {
                 _newImages.Add(index);
             }
+        }
+        else if (image.IsGainMap && this[index].GainMapWeight != image.GainMapWeight)
+        {
+            this[index].GainMapWeight = image.GainMapWeight;
+            TouchGainMapSources(this[index].Page);
         }
         Use(index, isLive: false); // The windows and the whole image are updated together
         if (isLive)
@@ -579,7 +644,8 @@ internal sealed class ImageCache : IPictureImagePixels
     /// <summary>Says for which frame <see cref="IPictureImagePixels"/> is asked, until the next call.</summary>
     /// <param name="options">Its options.</param>
     /// <param name="slots">Its table.</param>
-    public void SetPictureOptions(in RenderOptions options, FrameSlots? slots) => (_options, _slots) = (options, slots);
+    /// <param name="headroom">The effective display headroom of the target, or null when unset.</param>
+    public void SetPictureOptions(in RenderOptions options, FrameSlots? slots, double? headroom = null) => (_options, _slots, _pictureHeadroom) = (options, slots, headroom);
 
     /// <summary>Gets a picture image that this frame has looked for, or -1. It has no pixels unless <see cref="PictureImageState.HasPixels"/> says so.</summary>
     /// <returns>Its index, until the next frame begins.</returns>
@@ -615,7 +681,7 @@ internal sealed class ImageCache : IPictureImagePixels
         {
             ref var old = ref this[index];
             state = old.State!;
-            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture, _pictureHeadroom);
             var isInPlace = old.Page is { } page && page.IsDrawnByFrames == info.HasTexture && (state.HasPixels || !page.IsShared || !old.IsDrawn);
             if (isInPlace)
             {
@@ -637,7 +703,7 @@ internal sealed class ImageCache : IPictureImagePixels
         else
         {
             state = new(drawsFallbacks: false);
-            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture);
+            state.Update(image, size, _options, _slots!, turn, canBeKept: !info.HasTexture, _pictureHeadroom);
         }
         var next = Create(image, size, isFloat: true, isLive, info.HasTexture);
         next.State = state;
@@ -673,8 +739,8 @@ internal sealed class ImageCache : IPictureImagePixels
         return index;
     }
 
-    /// <summary>Lets pages leave until there are not too many bytes. The ones of this frame stay.</summary>
-    public void EndFrame()
+    /// <summary>Lets pages leave until there are not too many bytes. The ones of this frame stay; while more parts follow, the ones of the previous frame stay too.</summary>
+    public void EndFrame(bool isLastPart = true)
     {
         if (_newImages.Count > 1)
         {
@@ -684,12 +750,40 @@ internal sealed class ImageCache : IPictureImagePixels
         {
             _imagesWithoutLevels.AsSpan().Sort(_comparison);
         }
-        for (var bytes = ReleaseOldCopies(); bytes > _maxBytes;)
+        var keepSince = isLastPart ? _firstFrame : _previousFrame;
+        if (isLastPart)
         {
+            foreach (var page in _pages)
+            {
+                if (page.GainMapSources is { } sources && _topFrame - sources.LastWeightChangeFrame >= SweepInterval)
+                {
+                    DropGainMapSources(page);
+                }
+            }
+        }
+        for (var bytes = ReleaseOldCopies(keepSince); bytes > _maxBytes;)
+        {
+            // Drop steady gain map sources before evicting any page, except those whose weight changed in this frame or the one before.
+            ImagePage? oldestSourcePage = null;
+            foreach (var page in _pages)
+            {
+                if (page.GainMapSources is { } sources && _topFrame - sources.LastWeightChangeFrame > 1
+                    && (oldestSourcePage is null || sources.LastWeightChangeFrame < oldestSourcePage.GainMapSources!.LastWeightChangeFrame))
+                {
+                    oldestSourcePage = page;
+                }
+            }
+            if (oldestSourcePage is not null)
+            {
+                bytes -= oldestSourcePage.GainMapSources!.Bytes;
+                DropGainMapSources(oldestSourcePage);
+                continue;
+            }
+
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
-                if (page.LastUse < _firstFrame && page.Bytes > 0 && (oldest is null || page.LastUse < oldest.LastUse
+                if (page.LastUse < keepSince && page.Bytes > 0 && (oldest is null || page.LastUse < oldest.LastUse
                     || page.LastUse == oldest.LastUse && oldest.Window is { IsSmallCopy: true } && page.Window is { IsSmallCopy: false }))
                 {
                     oldest = page;
@@ -738,7 +832,7 @@ internal sealed class ImageCache : IPictureImagePixels
             }
         }
         RemovePage(page);
-        if (page.Window is { Image: { } large } && _indices.TryGetValue(GetSource(large).Id, out var index) && this[index].Page is not null)
+        if (page.Window is { Image: { } large } && _indices.TryGetValue(large.Key, out var index) && this[index].Page is not null)
         {
             // There is nothing smaller, so nothing of the image is drawn.
             this[index].Page = null;
@@ -754,13 +848,13 @@ internal sealed class ImageCache : IPictureImagePixels
     }
 
     // Release versions that nobody reads and count the bytes that are left in the same pass.
-    private long ReleaseOldCopies()
+    private long ReleaseOldCopies(long keepSince)
     {
         var bytes = 0L;
         foreach (var page in _pages)
         {
             // A zoom keeps the small copy, but old recordings need its other versions only until they finish.
-            if (page.Window is not null && page.LastFrame < _firstFrame && page.Textures.Count > 1)
+            if (page.Window is not null && page.LastFrame < keepSince && page.Textures.Count > 1)
             {
                 page.DisposeFreeTextures(page.Texture, keep: 1);
             }
@@ -789,6 +883,15 @@ internal sealed class ImageCache : IPictureImagePixels
         page.Window?.Image.Pages.Remove(page);
     }
 
+    private void DropGainMapSources(ImagePage page)
+    {
+        if (page.GainMapSources is { } sources)
+        {
+            _oldSources.Add(sources);
+            page.GainMapSources = null;
+        }
+    }
+
     /// <summary>
     /// Forgets everything. This is needed after a frame that ended with an exception, because nobody knows which images have their pixels.
     /// </summary>
@@ -805,11 +908,13 @@ internal sealed class ImageCache : IPictureImagePixels
         _imagesWithoutLevels.Clear();
         _failedImages.Clear();
         _largeImages.Clear();
+        ClearGainMaps();
         HasFailedLevels = false;
     }
 
     /// <summary>Gets whether no texture can have a size.</summary>
-    public bool IsLargerThanTexture(Size32 size) => Math.Max(size.Width, size.Height) > _maxTextureSize;
+    public bool IsLargerThanTexture(Size32 size, bool isGainMap = false)
+        => Math.Max(size.Width, size.Height) > (isGainMap ? MaxGainMapTextureSize : _maxTextureSize);
 
     // The picture that is drawn keeps it alive.
     private static ImageSource GetSource(LargeImage image)
@@ -968,6 +1073,21 @@ internal sealed class ImageCache : IPictureImagePixels
                     RemovePage(page);
                 }
             }
+            if (_indices.TryGetValue(large.Key | WholeImageKey, out var wholeIndex))
+            {
+                if (this[wholeIndex].Page is { } wholePage)
+                {
+                    Leave(wholePage);
+                }
+                else
+                {
+                    Remove(wholeIndex);
+                }
+            }
+        }
+        if (image.GainMapSourceId != 0)
+        {
+            RemoveGainMapEntry(index, image.GainMapSourceId);
         }
         _indices.Remove(image.Id);
         image = default;

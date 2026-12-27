@@ -2,7 +2,126 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
+
 namespace XenoAtom.Drawing;
+
+/// <summary>
+/// Maps local pixels of a base level (whole, window, small copy, or crop) onto the single reduced level of a gain map.
+/// Shared by both the CPU and Vulkan renderers so whole images, windows, small copies and crops evaluate the exact same formula.
+/// </summary>
+internal readonly struct GainMapMapping
+{
+    public readonly int MapLevel;
+    public readonly Size32 MapLevelSize;
+    public readonly float OriginX;
+    public readonly float OriginY;
+    public readonly float ScaleX;
+    public readonly float ScaleY;
+
+    private GainMapMapping(int mapLevel, Size32 mapLevelSize, float originX, float originY, float scaleX, float scaleY)
+        => (MapLevel, MapLevelSize, OriginX, OriginY, ScaleX, ScaleY) = (mapLevel, mapLevelSize, originX, originY, scaleX, scaleY);
+
+    /// <summary>
+    /// Computes the signed integer offset <c>k</c> such that <c>k</c> is the smallest integer satisfying
+    /// <c>2 * mapSize &lt;= 3 * baseSize * 2^k</c> on both axes. Uses pure <see cref="long"/> shifts so nothing overflows.
+    /// </summary>
+    public static int GetLevelOffset(Size32 baseSize, Size32 mapSize)
+        => Math.Max(GetAxisOffset(baseSize.Width, mapSize.Width), GetAxisOffset(baseSize.Height, mapSize.Height));
+
+    private static int GetAxisOffset(int baseLength, int mapLength)
+    {
+        var m = 2L * mapLength;
+        var b = 3L * baseLength;
+        var k = 0;
+        if (m > b)
+        {
+            while (m > b)
+            {
+                b <<= 1;
+                k++;
+            }
+        }
+        else
+        {
+            while ((m << 1) <= b)
+            {
+                m <<= 1;
+                k--;
+            }
+        }
+        return k;
+    }
+
+    /// <summary>Creates a mapping for image level <paramref name="baseLevel"/> with <paramref name="scaleX"/> × <paramref name="scaleY"/> base pixels per level pixel.</summary>
+    public static GainMapMapping Create(Size32 baseSize, Size32 mapSize, int baseLevel, double scaleX, double scaleY, double originX = 0, double originY = 0)
+    {
+        var maxLevel = GetMaxPartialLevel(mapSize);
+        var mapLevel = Math.Clamp(baseLevel + GetLevelOffset(baseSize, mapSize), 0, maxLevel);
+        var invMapScale = 1.0 / (1L << mapLevel);
+        var rx = scaleX * mapSize.Width / baseSize.Width * invMapScale;
+        var ry = scaleY * mapSize.Height / baseSize.Height * invMapScale;
+        var mapLevelSize = ImageReducer.GetPixels(new(Point32.Zero, mapSize), mapLevel).Size;
+        return new(mapLevel, mapLevelSize, (float)originX, (float)originY, (float)rx, (float)ry);
+    }
+
+    /// <summary>Creates a mapping for whole mip level <paramref name="baseLevel"/> of size <paramref name="baseLevelSize"/>.</summary>
+    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, int baseLevel, Size32 baseLevelSize)
+        => Create(baseSize, mapSize, baseLevel, (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
+
+    /// <summary>Creates a mapping for a window or crop strip at <paramref name="baseLevel"/> beginning at level-0 pixel <paramref name="stripOrigin"/>.</summary>
+    public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin)
+    {
+        var s = (double)(1L << baseLevel);
+        return Create(baseSize, mapSize, baseLevel, s, s, stripOrigin.X / s, stripOrigin.Y / s);
+    }
+
+    /// <summary>Creates a mapping for mip <paramref name="mipIndex"/> of size <paramref name="mipSize"/> inside a small copy built at <paramref name="smallLevel"/>.</summary>
+    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, int mipIndex, Size32 smallCopySize, Size32 mipSize)
+    {
+        var s = (double)(1L << smallLevel);
+        return Create(baseSize, mapSize, smallLevel + mipIndex, s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
+    }
+
+    /// <summary>
+    /// Evaluates the bilinear map coordinate for local index <paramref name="local"/> using the exact float operations of <c>GainMap.comp</c>.
+    /// Float precision limits individual pixel coordinates to 2^23 (~8 million pixels) per side.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float GetCoord(int local, float origin, float scale) => ((origin + local) + 0.5f) * scale - 0.5f;
+
+    /// <summary>Gets the exact global map pixel rectangle needed for an output area of <paramref name="areaSize"/> pixels.</summary>
+    public Rect32 GetMapBounds(Size32 areaSize)
+    {
+        var (minX, maxX) = GetRange(areaSize.Width, OriginX, ScaleX, MapLevelSize.Width);
+        var (minY, maxY) = GetRange(areaSize.Height, OriginY, ScaleY, MapLevelSize.Height);
+        return new(minX, minY, maxX + 1, maxY + 1);
+
+        static (int Min, int Max) GetRange(int length, float origin, float scale, int mapFull)
+        {
+            var mFirst = GetCoord(0, origin, scale);
+            var mLast = GetCoord(length - 1, origin, scale);
+            var min = Math.Clamp((int)MathF.Floor(mFirst), 0, mapFull - 1);
+            var max = Math.Clamp((int)MathF.Floor(mLast) + 1, min, mapFull - 1);
+            return (min, max);
+        }
+    }
+
+    /// <summary>Gets the largest partial-pixel reduction level (where the reduced size reaches 1 × 1).</summary>
+    public static int GetMaxPartialLevel(Size32 size)
+    {
+        var level = 0;
+        var (w, h) = (size.Width, size.Height);
+        while (w > 1 || h > 1)
+        {
+            w = (int)(((long)w + 1) / 2);
+            h = (int)(((long)h + 1) / 2);
+            level++;
+        }
+        return level;
+    }
+}
 
 /// <summary>
 /// Gain map evaluation (ISO/IEC 21496-1 Clause 6.4) and HDR highlight roll-off in linear Rec. 2020.
@@ -63,6 +182,66 @@ internal static class GainMapFormula
         }
         var raw = Math.Clamp((Math.Log2(h) - logBase) / (logAlt - logBase), 0.0, 1.0);
         return alternateHeadroom < baseHeadroom ? -raw : raw;
+    }
+
+    /// <summary>
+    /// Gets the effective display headroom for a resolved output curve, or <c>null</c> when no headroom was specified.
+    /// An sRGB target caps headroom at 1; an HLG target caps headroom at <see cref="ToneCurve.HlgPeak"/>.
+    /// </summary>
+    public static double? GetTargetHeadroom(double? headroom, OutputCurve resolvedCurve)
+        => headroom is not { } h ? null : resolvedCurve switch
+        {
+            OutputCurve.Srgb => 1.0,
+            OutputCurve.Hlg => Math.Min(h, ToneCurve.HlgPeak),
+            _ => h,
+        };
+
+    /// <summary>
+    /// Computes the conversion matrices from the base bitmap's linear primaries to the gain application primaries,
+    /// and from the gain application primaries to extended linear sRGB.
+    /// </summary>
+    public static void GetMatrices(
+        ColorPrimaries primaries,
+        BitmapFormat baseFormat,
+        out ColorSpaceMatrix baseToGain,
+        out bool hasBaseToGain,
+        out ColorSpaceMatrix gainToSrgb,
+        out bool hasGainToSrgb)
+    {
+        var basePrimaries = baseFormat == BitmapFormat.Rgba8DisplayP3 ? ColorPrimaries.DisplayP3 : ColorPrimaries.Srgb;
+        var gainPrimaries = ResolvePrimaries(primaries, baseFormat);
+        var identity = new ColorSpaceMatrix(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1));
+
+        if (basePrimaries == gainPrimaries)
+        {
+            baseToGain = identity;
+            hasBaseToGain = false;
+        }
+        else
+        {
+            hasBaseToGain = true;
+            baseToGain = (basePrimaries, gainPrimaries) switch
+            {
+                (ColorPrimaries.Srgb, ColorPrimaries.DisplayP3) => ColorSpaceMatrix.SrgbToDisplayP3,
+                (ColorPrimaries.Srgb, ColorPrimaries.Rec2020) => ColorSpaceMatrix.SrgbToRec2020,
+                (ColorPrimaries.DisplayP3, ColorPrimaries.Srgb) => ColorSpaceMatrix.DisplayP3ToSrgb,
+                (ColorPrimaries.DisplayP3, ColorPrimaries.Rec2020) => ColorSpaceMatrix.SrgbToRec2020 * ColorSpaceMatrix.DisplayP3ToSrgb,
+                _ => identity,
+            };
+        }
+
+        if (gainPrimaries == ColorPrimaries.Srgb)
+        {
+            gainToSrgb = identity;
+            hasGainToSrgb = false;
+        }
+        else
+        {
+            hasGainToSrgb = true;
+            gainToSrgb = gainPrimaries == ColorPrimaries.DisplayP3
+                ? ColorSpaceMatrix.DisplayP3ToSrgb
+                : ColorSpaceMatrix.Rec2020ToSrgb;
+        }
     }
 
     /// <summary>Resolves <see cref="ColorPrimaries.Automatic"/> against the format of the base bitmap.</summary>

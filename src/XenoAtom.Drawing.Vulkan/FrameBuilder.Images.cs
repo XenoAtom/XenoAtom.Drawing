@@ -21,6 +21,7 @@ internal sealed partial class FrameBuilder
     public FrameSlots Slots = new();
 
     private int _clipOfImage;
+    private double? _headroom;
 
     // A partly valid slot can be missing altogether. Choose its window or its valid pixels before adding the shape.
     private LargeImageDraw _slotWindow;
@@ -110,7 +111,7 @@ internal sealed partial class FrameBuilder
             AddImageShape(innerContent, inner, transform, clip);
             return true;
         }
-        var index = GetImage(drawable);
+        var index = GetImage(drawable, skipGainMap: command.HasTint);
         if (_images[index].Large is { } large)
         {
             var available = ImageLevels.GetPixelsOfCopy(shown.ValidArea, shown.Image!.Size, large.Size, large.Size);
@@ -194,7 +195,22 @@ internal sealed partial class FrameBuilder
             return false;
         }
         var image = GetDrawable(source);
-        if (_images.IsPrepared(image is VideoFrame frame ? frame.Video : image, isWhole: command.Kind != PictureCommandKind.Image))
+        var isWhole = command.Kind != PictureCommandKind.Image;
+        if (image is GainMapImage gainMap)
+        {
+            var weight = command.HasTint ? 0.0 : GetGainMapWeight(gainMap);
+            if (weight != 0.0)
+            {
+                if (_images.IsGainMapPrepared(gainMap, weight, isWhole))
+                {
+                    return false;
+                }
+                AddLimit(RenderLimitKinds.Memory);
+                return true;
+            }
+            image = gainMap.Base;
+        }
+        if (_images.IsPrepared(image is VideoFrame frame ? frame.Video : image, isWhole))
         {
             return false;
         }
@@ -257,7 +273,7 @@ internal sealed partial class FrameBuilder
         {
             return AddParts(content, command, transform);
         }
-        var image = GetImage(content.GetImage(command));
+        var image = GetImage(content.GetImage(command), skipGainMap: command.HasTint);
         if (_images[image].Large is { } large)
         {
             return AddLargeImage(large, content, command, transform);
@@ -303,7 +319,7 @@ internal sealed partial class FrameBuilder
     private int AddParts(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         var source = content.GetImage(command);
-        var image = GetWholeImage(source);
+        var image = GetWholeImage(source, skipGainMap: command.HasTint);
         Span<GpuPaint> paints = stackalloc GpuPaint[PaintTable.PaintsOfParts];
         ImagePaints.CreateParts(content, command, transform, GetPlace(image, canBeReduced: true), Paints.Target, Paints.Paints.Length, paints);
         var index = Paints.Add(paints[0]); // The paint before the parts has no texture.
@@ -346,7 +362,7 @@ internal sealed partial class FrameBuilder
         {
             part = ImagePaints.Cut(part, valid);
         }
-        return LargeImageDraw.TryCreate(image, _images.WindowLimits, part, matrix, command.Filter, visible, _view.Size, Paints.Target, out draw);
+        return LargeImageDraw.TryCreate(image, _images.GetWindowLimits(image), part, matrix, command.Filter, visible, _view.Size, Paints.Target, out draw);
     }
 
     // Adds an image to the draw that comes next.
@@ -374,9 +390,9 @@ internal sealed partial class FrameBuilder
 
     // The index of an image for a draw that can read all of it, and not only the visible part. A large image then has a smaller copy, or a texture of its own.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private int GetWholeImage(ImageSource source)
+    private int GetWholeImage(ImageSource source, bool skipGainMap = false)
     {
-        var index = GetImage(source);
+        var index = GetImage(source, skipGainMap);
         if (_images[index].Large is not { } large)
         {
             return index;
@@ -386,15 +402,25 @@ internal sealed partial class FrameBuilder
     }
 
     // The index of an image in the cache.
-    private int GetImage(ImageSource source) => GetDrawable(source) switch
+    private int GetImage(ImageSource source, bool skipGainMap = false) => GetDrawable(source) switch
     {
         Bitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: false),
         WritableBitmap bitmap => _images.GetImage(bitmap, bitmap.Format.NeedsFloat, isLive: true),
         TextureImage texture => _images.GetTexture(texture),
         PictureImage picture => _images.GetPicture(picture),
         VideoFrame frame => GetVideo(frame.Video),
+        GainMapImage gainMap => skipGainMap ? GetImage(gainMap.Base) : GetGainMap(gainMap),
         _ => throw new NotSupportedException($"The renderer does not know {source.GetType()}."),
     };
+
+    private int GetGainMap(GainMapImage source)
+    {
+        var weight = GetGainMapWeight(source);
+        return weight == 0.0 ? GetImage(source.Base) : _images.GetGainMap(source, weight);
+    }
+
+    private double GetGainMapWeight(GainMapImage source)
+        => _headroom is { } h ? GainMapFormula.GetWeight(h, source.Metadata.BaseHeadroom, source.Metadata.AlternateHeadroom) : 0.0;
 
     private int GetVideo(VideoImage video)
     {

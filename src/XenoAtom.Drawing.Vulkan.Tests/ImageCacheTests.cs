@@ -380,5 +380,48 @@ public sealed class ImageCacheTests
         }
     }
 
+    [TestMethod]
+    public void SubframeEndFrame_KeepsPagesUsedInPreviousFrameUntilLastPart()
+    {
+        var cache = new ImageCache(MaxTextureSize, maxBytes: 1536 << 10);
+        var mainBitmap = CreateBitmap(new(512, 512)); // 1 MiB
+        var staleBitmap = CreateBitmap(new(512, 512)); // 1 MiB
+        var subBitmap = CreateBitmap(new(512, 512)); // 1 MiB
+
+        // Frame 1: staleBitmap used.
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(staleBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+
+        // Frame 2: mainBitmap used (staleBitmap is no longer used -> evicted at last part).
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(mainBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+        var mainPage = cache.Find(mainBitmap).Page!;
+        Assert.Contains(mainPage, cache.Pages);
+
+        // Frame 3, part 1 (e.g. PictureImage sub-pass): uses subBitmap -> exceeds 1.5 MiB budget, but must keep mainBitmap from Frame 2.
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(subBitmap, false, false);
+        cache.EndFrame(isLastPart: false);
+        Assert.Contains(mainPage, cache.Pages);
+
+        // Frame 3, part 2 (main pass): uses mainBitmap -> stays.
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(mainBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+        Assert.Contains(mainPage, cache.Pages);
+
+        // Frame 4: only subBitmap is used -> mainBitmap IS evicted at last part.
+        cache.BeginFrame();
+        cache.BeginFrame(isPart: true);
+        cache.GetImage(subBitmap, false, false);
+        cache.EndFrame(isLastPart: true);
+        Assert.DoesNotContain(mainPage, cache.Pages);
+    }
+
     private static Bitmap CreateBitmap(Size32 size) => Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (_, _) => { });
 }

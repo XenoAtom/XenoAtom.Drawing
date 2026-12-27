@@ -8,6 +8,7 @@ const uint FormatRgba8 = 0;
 const uint FormatBgra8 = 1;
 const uint FormatGray8 = 2;
 const uint FormatRgb10 = 3;
+const uint FormatRgbaF16 = 4;
 const uint AlphaOpaque = 0;
 const uint AlphaStraight = 1;
 const uint AlphaPremultipliedEncoded = 3;
@@ -75,11 +76,34 @@ void main()
         uint bits = Pixels[row + uint(source.x)];
         color = vec4(Decode(vec3(bits & 1023u, (bits >> 10) & 1023u, (bits >> 20) & 1023u) / 1023.0), 1);
     }
-    else
+    else if (format == FormatRgbaF16)
     {
         color = vec4(UnpackFinite(Pixels[row + uint(source.x) * 2]), UnpackFinite(Pixels[row + uint(source.x) * 2 + 1]));
         color.a = alpha == AlphaOpaque ? 1 : clamp(color.a, 0, 1);
         color.rgb *= alpha == AlphaStraight ? color.a : 1;
+    }
+    else if (format == FormatGray8)
+    {
+        uint gray = (Pixels[row + uint(source.x) / 4] >> ((uint(source.x) & 3u) * 8)) & 0xFFu;
+        color = vec4(Decode(vec3(gray / 255.0)), 1);
+    }
+    else
+    {
+        color = unpackUnorm4x8(Pixels[row + uint(source.x)]);
+        color = format == FormatBgra8 ? color.bgra : color;
+        if (alpha == AlphaStraight)
+        {
+            color = vec4(Decode(color.rgb) * color.a, color.a);
+        }
+        else if (alpha == AlphaPremultipliedEncoded)
+        {
+            vec3 numbers = min(color.rgb, color.a) / max(color.a, 1 / 255.0);
+            color = vec4(Decode(numbers) * color.a, color.a);
+        }
+        else
+        {
+            color = vec4(Decode(color.rgb), alpha == AlphaOpaque ? 1 : color.a);
+        }
     }
     Store(place, color);
 #endif
