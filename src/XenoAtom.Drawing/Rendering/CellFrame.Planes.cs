@@ -115,7 +115,7 @@ internal sealed partial class CellFrame
 
         // Count plane page pixels against the shared layer pixel budget (independent of Area).
         var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
-        if (!TryTakePixels(pageRect))
+        if (!TryTakePixels(pageRect, morePixels: 0))
         {
             return;
         }
