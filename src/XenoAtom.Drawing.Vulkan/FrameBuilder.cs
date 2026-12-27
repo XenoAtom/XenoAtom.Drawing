@@ -221,7 +221,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // Of a large map or a long page, most is outside of the window. The methods behind this question are large, so it does not get there.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsOutside(RectF64 bounds, int clip) => RectF64.Intersect(bounds.Inflate(RoomOfGlyphs), _clips[clip].Rect).IsEmpty;
+    private bool IsOutside(RectF64 bounds, int clip) => !bounds.Inflate(RoomOfGlyphs).IntersectsWith(_clips[clip].Rect);
 
     // A rectangle around what is neither a plain shape nor a path that is an object.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
