@@ -18,7 +18,7 @@ internal static class VisibleImageFinder
     /// </summary>
     public const int MaxVisits = CellFrame.MaxCommands;
 
-    // As in BackdropArea: a thread can have too little stack.
+    // As in BackdropArea: a thread can have too little stack. A layer that is only moved does not count: a renderer draws what is in it as if there was no layer.
     private const int MaxDepth = 128;
 
     /// <summary>Gives the images to a visitor, in the order in which they are drawn. The same one can come several times.</summary>
@@ -97,7 +97,8 @@ internal static class VisibleImageFinder
                     ref readonly var layer = ref content.GetLayer(command);
                     var reach = content.GetReach(layer, transform);
                     var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
-                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref search);
+                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll,
+                        content.IsOnlyMoved(command) ? depth : depth + 1, ref search);
                 }
                 else if (command.Kind == PictureCommandKind.Plane)
                 {
@@ -125,7 +126,8 @@ internal static class VisibleImageFinder
     private static bool TryFindInLimited(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref Search search)
     {
         var reserve = PictureReserve.Take(ref search.VisitsLeft);
-        search.IsTooLong |= !TryFind(content, matrix, visible, target, visitor, findsAll, depth, ref search);
+        var isComplete = TryFind(content, matrix, visible, target, visitor, findsAll, depth, ref search); // It can set IsTooLong too
+        search.IsTooLong |= !isComplete;
         search.VisitsLeft = Math.Max(search.VisitsLeft, 0) + reserve;
         return true;
     }

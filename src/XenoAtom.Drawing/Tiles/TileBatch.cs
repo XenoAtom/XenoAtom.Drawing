@@ -259,6 +259,14 @@ internal sealed class TileBatch : SharedWork
     /// </summary>
     public int Picture { get; set; }
 
+    /// <summary>Says that the current <see cref="Picture"/> needs a shape too that another one has added. Then it belongs to the one that can have more edges.</summary>
+    /// <param name="index">What <c>Add</c> returned.</param>
+    public void Share(int index)
+    {
+        ref var job = ref _jobs.UnsafeGetRefAt(index);
+        job.Picture = job.Picture == 0 || Picture == 0 ? (byte)0 : (byte)Math.Max(job.Picture, Math.Min(Picture, byte.MaxValue));
+    }
+
     // The caller writes the rest into the job in its place. A copy of so many small parts waits for all of them.
     private ref Job AddJob(in Matrix3x2F64 matrix, Rect32 view, int pointCount, bool hasStroke)
     {

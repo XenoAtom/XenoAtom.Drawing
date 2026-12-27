@@ -38,8 +38,8 @@ internal readonly struct PictureLayer(RectF64 bounds, int firstCommand, int comm
 /// <param name="Filter">What changes the finished layer before all that.</param>
 internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode BlendMode, PictureEffects Effects, PictureLayerFilter Filter)
 {
-    // What a backdrop does with the pixels below it.
-    private const PictureEffects EffectsOfBackdrops = PictureEffects.Blends | PictureEffects.HasBackdrop;
+    // What an open layer does with the pixels below it because of its backdrops.
+    private const PictureEffects EffectsOfBackdrops = PictureEffects.Blends | PictureEffects.HasBackdrop | PictureEffects.HasLimitedBackdrop;
 
     /// <summary>Gets whether a backdrop in it also sees what is below the layer.</summary>
     public bool IsOpen => (Effects & PictureEffects.IsOpen) != 0;
@@ -55,7 +55,7 @@ internal readonly record struct PictureLayerStyle(bool IsSeamless, BlendMode Ble
 
     /// <summary>Gets what is in a picture because of the layer.</summary>
     public PictureEffects OuterEffects
-        => HasSharpEdges ? Effects : BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None) | (IsOpen ? EffectsOfBackdrops : PictureEffects.None);
+        => HasSharpEdges ? Effects : BlendMode.GetEffects() | (Effects & PictureEffects.AlsoInLayers) | (Filter.Deviation > 0 ? PictureEffects.HasSlowChanges : PictureEffects.None) | (IsOpen ? Effects & EffectsOfBackdrops : PictureEffects.None);
 
     /// <summary>Gets whether it also changes pixels in which nothing of it is.</summary>
     public bool ReachesOut => HasSharpEdges ? (Effects & PictureEffects.ReachesOut) != 0 : BlendMode.ReachesOut();

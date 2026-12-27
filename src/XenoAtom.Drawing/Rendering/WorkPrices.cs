@@ -69,6 +69,17 @@ internal static class WorkPrices
     /// <summary>A pixel that is read from an image. Each image is read once.</summary>
     public const double ImagePixel = 16;
 
+    /// <summary>
+    /// A pixel of an image with more than <see cref="MaxPixelsOfWholeImage"/> if something needs all of them, although only a part is drawn: see <see cref="GetWhole"/>.
+    /// </summary>
+    public const double PixelOfLargeImage = 8;
+
+    /// <summary>
+    /// A command in a picture that is drawn as an image, if there can be other images in it whose pixels change. A renderer looks for them in all commands, also in the ones
+    /// that nobody sees or that a limit cuts, and compares them with the last frame.
+    /// </summary>
+    public const double LiveCommand = 256;
+
     /// <summary>An image that shares a texture with others on a GPU. It needs a place there, and its pixels are copied on their own.</summary>
     public const double SmallImage = 8192;
 
@@ -86,6 +97,11 @@ internal static class WorkPrices
     /// only a few pixels in each.
     /// </summary>
     public const double SidePixel = 64;
+
+    /// <summary>
+    /// Something in a row of cells below a backdrop. Without a GPU, a renderer looks at all that is in the row, however far it is from the backdrop.
+    /// </summary>
+    public const double ItemInRow = 32;
 
     /// <summary>A pixel in one shape of a clip that is not a simple rectangle.</summary>
     public const double ClipPixel = 4;
@@ -262,6 +278,15 @@ internal static class WorkPrices
     /// <param name="height">The height of the part.</param>
     /// <param name="pixel">The price of a pixel.</param>
     public static double GetPartOfImage(double width, double height, double pixel) => (width + 1) * (height + 1) * pixel;
+
+    /// <summary>
+    /// Gets what a large image costs once besides the parts that are drawn. Without a GPU, a renderer makes a smaller copy of all of it for a part that is drawn smaller, and
+    /// changes all colors for a headroom.
+    /// </summary>
+    /// <param name="image">An image that is not a slot.</param>
+    /// <param name="isSmaller">Whether the part is drawn with fewer pixels than it has.</param>
+    public static double GetWhole(ImageSource image, bool isSmaller)
+        => (DependsOnHeadroom(image) ? 3 * PixelOfLargeImage : isSmaller ? PixelOfLargeImage : 0) * GetPixelCount(image.Size); // It is paid once, so it has both for a headroom
 
     /// <summary>Gets how many pixels an image has.</summary>
     /// <param name="size">The size of the image.</param>

@@ -20,20 +20,16 @@ internal sealed class PictureWork
 
     private readonly Work[] _layers;
     private readonly (WorkBlocks? Blocks, bool IsWalked)[] _blocks;
+    private double _look = -1;
 
-    private PictureWork(Work total, Work[] layers, bool hasBackdrops)
+    private PictureWork(Work total, Work[] layers)
     {
-        (Total, _layers, HasBackdrops) = (total, layers, hasBackdrops);
+        (Total, _layers) = (total, layers);
         _blocks = new (WorkBlocks?, bool)[layers.Length + 1];
     }
 
     /// <summary>Gets what all of it costs, without the command that draws the picture.</summary>
     public Work Total { get; }
-
-    /// <summary>
-    /// Gets whether something in it is a backdrop, also in another picture that it draws. What a backdrop costs depends on what is below it, which only a frame knows.
-    /// </summary>
-    public bool HasBackdrops { get; }
 
     /// <summary>Gets what is in a layer costs, without the layer itself.</summary>
     /// <param name="index">The index of the layer in <see cref="PictureLayers.Layers"/>.</param>
@@ -85,7 +81,7 @@ internal sealed class PictureWork
             // Pictures that are images of each other can be very deep. The picture keeps this too, because otherwise each one around it would try again. Then a
             // frame looks at its commands, which has the same result.
             Array.Fill(layers, Work.Endless);
-            return picture.Work = new(Work.Endless, layers, hasBackdrops: true);
+            return picture.Work = new(Work.Endless, layers);
         }
         var images = new UnsafeHashSet<(long Image, double Headroom)>();
         var spaces = content.Layers?.Planes is { } planes ? planes.Spaces.AsSpan() : default;
@@ -100,43 +96,55 @@ internal sealed class PictureWork
             }
             layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images); // The ones in it come before it
         }
-        var total = GetWork(content, layers, ref images);
-        return picture.Work = new(total, layers, !double.IsFinite(total.Total) && HasBackdrop(content));
+        return picture.Work = new(GetWork(content, layers, ref images), layers);
     }
 
-    // With a backdrop, the sum is always endless. So nobody else asks.
-    private static bool HasBackdrop(in PictureContent content)
+    /// <summary>Gets what it costs to look for all images in a picture that is drawn as an image, and in the pictures of these images: see <see cref="WorkPrices.LiveCommand"/>.</summary>
+    /// <param name="picture">A picture that is not cut.</param>
+    public static double GetLook(Picture picture)
     {
-        if (HasOne(content))
+        if (!picture.HasLiveImages)
         {
-            return true;
+            return 0;
         }
+        var work = Get(picture);
+        if (work._look >= 0)
+        {
+            return work._look;
+        }
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return work._look = double.PositiveInfinity;
+        }
+
+        // The same picture or image can be there several times. Then it counts each time, although a renderer looks at it once.
+        var content = picture.Content;
+        var sum = GetSum(content);
         for (var i = 0; i < content.Layers?.Layers.Count; i++)
         {
-            if (HasOne(content.GetContent(content.GetLayer(i))))
-            {
-                return true;
-            }
+            sum += GetSum(content.GetContent(content.GetLayer(i)));
         }
-        return false;
+        return work._look = sum;
 
-        static bool HasOne(in PictureContent content)
+        static double GetSum(in PictureContent content)
         {
+            var sum = content.Commands.Length * WorkPrices.LiveCommand;
             foreach (ref readonly var command in content.Commands)
             {
-                if (command.Kind is PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer || (command.Kind == PictureCommandKind.Picture && Get(content.GetPicture(command)).HasBackdrops))
+                foreach (var inner in content.GetGraphWithPictures(command) is { } graph ? graph.Pictures : [])
                 {
-                    return true;
+                    sum += GetLook(inner);
                 }
-                foreach (var picture in content.GetGraphWithPictures(command) is { } graph ? graph.Pictures : [])
+                if (command.Kind == PictureCommandKind.Picture)
                 {
-                    if (Get(picture).HasBackdrops)
-                    {
-                        return true;
-                    }
+                    sum += GetLook(content.GetPicture(command));
+                }
+                else if (LiveImageFinder.GetImage(content, command) is PictureImage image)
+                {
+                    sum += GetLook(image.Picture);
                 }
             }
-            return false;
+            return sum;
         }
     }
 
@@ -248,7 +256,7 @@ internal sealed class PictureWork
     private static double GetImage(ImageSource image) => image switch
     {
         { IsSlot: true } => double.PositiveInfinity, // Only a frame knows what it shows
-        PictureImage picture => WorkPrices.GetImage(picture) + Get(picture.Picture).Total.Transform(picture.GetMatrix(picture.PixelSize)).Total,
+        PictureImage picture => WorkPrices.GetImage(picture) + GetLook(picture.Picture) + Get(picture.Picture).Total.Transform(picture.GetMatrix(picture.PixelSize)).Total,
         _ => (long)image.Size.Width * image.Size.Height > WorkPrices.MaxPixelsOfWholeImage ? double.PositiveInfinity : WorkPrices.GetImage(image), // Each draw pays for its part
     };
 }
@@ -285,8 +293,7 @@ internal sealed class WorkBlocks
                 {
                     sum += CommandWork.GetClip(content, content.Clips[clip]);
                 }
-                var place = content.GetBoundsInPixels(command, Matrix3x2F64.Identity);
-                place = command.Clip != 0 && content.GetClip(command.Clip).Bounds is { IsFinite: true } visible ? RectF64.Intersect(place, visible) : place;
+                var place = content.GetBoundsInPixels(command, Matrix3x2F64.Identity); // Without its clip: turned, their bounds can meet where neither of them is
                 bounds = RectF64.Union(bounds, place);
                 isWalked |= IsWalked(content, command);
                 hasPlace &= place.IsFinite && HasPlace(content, command);

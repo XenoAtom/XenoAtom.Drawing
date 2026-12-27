@@ -289,7 +289,14 @@ internal sealed partial class TileCache(TileBatch batch)
     public int Picture
     {
         get => _batch.Picture;
-        set => _batch.Picture = value;
+        set
+        {
+            if (value != _batch.Picture && HasWaitingImages)
+            {
+                Generation++; // A run that is kept asks for its images again, so that they also belong to this picture
+            }
+            _batch.Picture = value;
+        }
     }
 
     /// <summary>Gets how many edges the buffer on the GPU has.</summary>
@@ -684,6 +691,10 @@ internal sealed partial class TileCache(TileBatch batch)
                     {
                         tiles.IsReused = true;
                         tiles.LastUse = _clock.Use(tiles.LastUse);
+                    }
+                    else if (tiles.Job >= 0)
+                    {
+                        _batch.Share(tiles.Job);
                     }
                     isNew = false;
                     return index;

@@ -66,6 +66,9 @@ internal enum PictureEffects : ushort
     /// <summary>Something in it was left out because of such a limit. Only the <see cref="WorkLimiter"/> makes such a picture, for one frame.</summary>
     IsCut = 4096,
 
+    /// <summary>A picture with a limit in it <see cref="HasBackdrop"/>. So the <see cref="WorkLimiter"/> has to know what the ones before it paint.</summary>
+    HasLimitedBackdrop = 8192,
+
     /// <summary>What a layer does not keep to itself.</summary>
     AlsoInLayers = HasSlowChanges | HasBlurredBackdrop | LacksPicture | LeavesBounds | HasPlanes | HasLimits | IsCut,
 }

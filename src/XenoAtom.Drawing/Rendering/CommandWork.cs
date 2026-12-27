@@ -201,6 +201,10 @@ internal static class CommandWork
     /// <returns>The price in the space of the content.</returns>
     public static Work GetClip(in PictureContent content, in PictureClip clip)
     {
+        if (clip.Bounds.IsEmpty)
+        {
+            return new(WorkPrices.Command, 0, 0); // Nobody looks at its shape
+        }
         if (clip.ShapeKind == PictureCommandKind.Paths)
         {
             var (sum, count) = (default(Work), content.GetPathCount(clip));

@@ -561,6 +561,10 @@ public sealed partial class PictureRecorder : ITextTarget
     /// The limit is only for this picture: what is drawn after it is always there. If the picture draws others with a limit, each of them gets the smaller one of
     /// its limit and of what is left of this one. With a GPU, without one and for each <see cref="RenderOptions.Area"/>, the same commands are missing.
     /// </para>
+    /// <para>
+    /// A <see cref="Backdrop"/> of the picture also pays for what pictures with a limit have drawn below it, because a renderer can paint it again. What the program
+    /// itself draws there is not counted. In a layer of its own, the backdrops of the picture only see the picture, as those of a frame of another site must.
+    /// </para>
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxWork"/> is less than 1.</exception>
@@ -579,7 +583,11 @@ public sealed partial class PictureRecorder : ITextTarget
         {
             _commands.Add(new(AddObject(picture), maxWork, AddTransform(transform), _clip));
             _depth = Math.Max(_depth, picture.Depth + 1);
-            _effects |= picture.Effects | (maxWork > 0 ? PictureEffects.HasLimits : PictureEffects.None);
+            _effects |= picture.Effects;
+            if (maxWork > 0)
+            {
+                _effects |= PictureEffects.HasLimits | ((picture.Effects & PictureEffects.HasBackdrop) != 0 ? PictureEffects.HasLimitedBackdrop : PictureEffects.None);
+            }
             _clipReach = ClipReach.Union(_clipReach, picture.ClipReach.Transform(transform));
             _hasImages |= picture.HasImages;
             _hasLiveImages |= picture.HasLiveImages;

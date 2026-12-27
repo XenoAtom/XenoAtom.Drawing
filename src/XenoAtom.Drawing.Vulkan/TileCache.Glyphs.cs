@@ -135,6 +135,10 @@ internal sealed partial class TileCache
             index = _images.Count;
             AddImage(source, glyph, SmallGlyphs.GetMatrix(matrix, fraction), look);
         }
+        else if (_waitingImages.Count > 0 && index >= _waitingImages[0].Image)
+        {
+            Share(index);
+        }
         ref var image = ref _images.UnsafeGetRefAt(index);
         if (image.LastFrame != (int)_clock.Frame)
         {
@@ -145,6 +149,22 @@ internal sealed partial class TileCache
             LacksSubpixels |= look.Order != SubpixelOrder.None && image.Place == GlyphImage.NoPlace && image.Size is not (0 or GlyphImage.LargeSize or GlyphImage.PaintingSize);
         }
         return ref image;
+    }
+
+    // The images wait in the order of their numbers. One with several colors is there for each of them.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void Share(int image)
+    {
+        var (first, end) = (0, _waitingImages.Count);
+        while (first < end)
+        {
+            var middle = (first + end) >>> 1;
+            (first, end) = _waitingImages[middle].Image < image ? (middle + 1, end) : (first, middle);
+        }
+        for (; first < _waitingImages.Count && _waitingImages[first].Image == image; first++)
+        {
+            _batch.Share(_waitingImages[first].Job);
+        }
     }
 
     // Gets the object that stands for a source in the keys.
