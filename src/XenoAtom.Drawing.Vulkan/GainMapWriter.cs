@@ -8,68 +8,85 @@ using XenoAtom.Graphics;
 namespace XenoAtom.Drawing.Vulkan;
 
 /// <summary>
-/// A non-sRGB texture (<see cref="PixelFormat.R8_UNorm"/> or <see cref="PixelFormat.R8_G8_B8_A8_UNorm"/>) storing raw gain map bytes.
-/// Never uses an sRGB format or enters the color sampling pipeline.
+/// A single-level non-sRGB texture (<see cref="PixelFormat.R8_UNorm"/> or <see cref="PixelFormat.R8_G8_B8_A8_UNorm"/>)
+/// storing raw gain map bytes for one level of an applied page. Never uses an sRGB format or enters the color pipeline.
 /// </summary>
 internal sealed class RawMapTexture : IDisposable
 {
-    private readonly TextureView[] _levels;
-
-    public ReaderList Readers = new();
-
-    /// <summary>How many mip levels (0..WrittenLevels-1) have been uploaded for a whole-map texture.</summary>
-    public int WrittenLevels;
-
-    /// <summary>For a window map texture, the global map pixel rect currently uploaded at level 0.</summary>
-    public Rect32 WrittenArea;
-
-    public RawMapTexture(GraphicsDevice device, Size32 size, int levels, bool isGray)
+    public RawMapTexture(GraphicsDevice device, Size32 size, bool isGray)
     {
         (Size, IsGray) = (size, isGray);
         var format = isGray ? PixelFormat.R8_UNorm : PixelFormat.R8_G8_B8_A8_UNorm;
-        Texture = device.CreateTexture(TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, (uint)levels, 1, format, TextureUsage.Sampled));
-        _levels = new TextureView[levels];
+        Texture = device.CreateTexture(TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, 1, 1, format, TextureUsage.Sampled));
         try
         {
-            for (var i = 0; i < levels; i++)
-            {
-                _levels[i] = device.CreateTextureView(new TextureViewDescription(Texture, format, (uint)i, 1, 0, 1));
-            }
+            View = device.CreateTextureView(new TextureViewDescription(Texture, format, 0, 1, 0, 1));
         }
         catch
         {
-            Dispose();
+            Texture.Dispose();
             throw;
         }
     }
 
     public Texture Texture { get; }
 
-    public Size32 Size { get; }
+    public TextureView View { get; }
 
-    public int Levels => _levels.Length;
+    public Size32 Size { get; }
 
     public bool IsGray { get; }
 
-    public TextureView GetLevel(int level) => _levels[level];
+    /// <summary>Global pixel rectangle currently uploaded at level <see cref="MapLevel"/>.</summary>
+    public Rect32 WrittenArea;
 
-    public static long GetBytes(Size32 size, int levels, bool isGray)
+    /// <summary>Reduction level of the gain map currently uploaded.</summary>
+    public int MapLevel = -1;
+
+    public long Bytes => (long)Size.Width * Size.Height * (IsGray ? 1 : 4);
+
+    public void Dispose()
     {
-        var area = 0L;
-        for (var i = 0; i < levels; i++)
+        View.Dispose();
+        Texture.Dispose();
+    }
+}
+
+/// <summary>
+/// Source textures owned by an applied <see cref="GainMapImage"/> page: the base texture (same size and levels as the page)
+/// and one single-level raw map texture per level of the page. Dropped when the page leaves, ages out, or under budget pressure.
+/// </summary>
+internal sealed class GainMapPageSources(int levels) : IDisposable
+{
+    public ImageTexture? BaseTexture;
+    public readonly RawMapTexture?[] Maps = new RawMapTexture?[levels];
+    public long LastWeightChangeFrame;
+
+    public long Bytes
+    {
+        get
         {
-            area += (long)Math.Max(1, size.Width >> i) * Math.Max(1, size.Height >> i);
+            var total = BaseTexture is { } b ? ImagePage.GetBytes(b.Size, b.Levels, b.IsFloat) : 0L;
+            foreach (var map in Maps)
+            {
+                if (map is not null)
+                {
+                    total += map.Bytes;
+                }
+            }
+            return total;
         }
-        return area * (isGray ? 1 : 4);
     }
 
     public void Dispose()
     {
-        foreach (var view in _levels)
+        BaseTexture?.Dispose();
+        BaseTexture = null;
+        for (var i = 0; i < Maps.Length; i++)
         {
-            view?.Dispose();
+            Maps[i]?.Dispose();
+            Maps[i] = null;
         }
-        Texture.Dispose();
     }
 }
 
@@ -175,15 +192,13 @@ internal sealed class GainMapWriter : IDisposable
             ImageTexture baseTexture,
             int baseTexLevel,
             RawMapTexture mapTexture,
-            int mapTexLevel,
             Size32 areaSize)
         {
             var commands = _writer._commands;
             var jobResource = commands.WriteTransient(new ReadOnlySpan<GpuGainMapJob>(in job));
-            commands.SetComputeResources(0, jobResource, _target.GetTarget(targetLevel), baseTexture.GetTarget(baseTexLevel), mapTexture.GetLevel(mapTexLevel));
+            commands.SetComputeResources(0, jobResource, _target.GetTarget(targetLevel), baseTexture.GetTarget(baseTexLevel), mapTexture.View);
             commands.Dispatch((uint)(areaSize.Width + GroupSize - 1) / GroupSize, (uint)(areaSize.Height + GroupSize - 1) / GroupSize, 1);
             baseTexture.Readers.Add(commands.CurrentRecording);
-            mapTexture.Readers.Add(commands.CurrentRecording);
         }
 
         public void Submit()

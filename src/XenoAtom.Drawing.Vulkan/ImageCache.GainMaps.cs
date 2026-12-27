@@ -6,27 +6,12 @@ using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Vulkan;
 
-internal enum GainMapSourceKind : byte
-{
-    None = 0,
-    WholeRawMap = 1,
-    BaseWindow = 2,
-    RawMapWindow = 3,
-    BaseSmallCopy = 4,
-    RawMapSmallCopy = 5,
-    BaseCrop = 6,
-    RawMapCrop = 7,
-}
-
-internal readonly record struct GainMapSourceKey(GainMapSourceKind Kind, long Id, int Level, Rect32 Area);
-
 internal sealed partial class ImageCache
 {
     // Synthetic keys for applied gain map entries. Bits 61 and 62 are reserved for WholeImageKey and SmallCopyKey.
     private const long GainMapKeyStart = 1L << 58;
 
     private Dictionary<long, List<int>>? _gainMaps;
-    private Dictionary<GainMapSourceKey, ImagePage>? _gainMapSources;
     private long _gainMapKeyCount;
 
     /// <summary>Gets or creates an applied entry for a <see cref="GainMapImage"/> at a non-zero <paramref name="weight"/>.</summary>
@@ -88,9 +73,7 @@ internal sealed partial class ImageCache
         }
         else
         {
-            var levels = ImageLevels.GetCount(source.Size, ImageLevels.IsShared(source.Size, isLive: false));
-            var page = new ImagePage(_pageCount++, source.Size, levels: 1, isFloat: true, isShared: false) { IsGainMap = true };
-            _pages.Add(page);
+            var page = CreateGainMapPage(source.Size);
             created = AddImage(new()
             {
                 Source = new(source),
@@ -98,7 +81,8 @@ internal sealed partial class ImageCache
                 GainMapSourceId = source.Id,
                 Page = page,
                 Size = source.Size,
-                Levels = levels,
+                Levels = page.Levels,
+                HasLevels = true,
                 Colors = ImageColors.Extended,
                 Area = (long)source.Size.Width * source.Size.Height,
                 GainMapWeight = weight,
@@ -134,69 +118,12 @@ internal sealed partial class ImageCache
         return false;
     }
 
-    /// <summary>
-    /// Gets or creates the ordinary <see cref="ImageCache"/> entry for <paramref name="baseBitmap"/> so a gain map shares
-    /// the exact same page as a direct draw of <see cref="GainMapImage.Base"/>.
-    /// </summary>
-    public int GetOrCreateBaseForGainMap(Bitmap baseBitmap, int neededLevels, out bool needsUpload, out bool needsLevels)
+    // Creates a dedicated applied page with all mip levels from the start so it never enters AddLevels.
+    private ImagePage CreateGainMapPage(Size32 size)
     {
-        needsUpload = false;
-        needsLevels = false;
-        var index = GetImage(baseBitmap, baseBitmap.Format.NeedsFloat, isLive: false);
-        ref var entry = ref this[index];
-        if (entry.Large is { } large)
-        {
-            Use(large);
-            index = GetWholeImage(large);
-            entry = ref this[index];
-        }
-        if (entry.Page is { } page)
-        {
-            // Remove from _newImages because ImageStore uploads it immediately for GainMap.comp.
-            for (var i = _newImages.Count - 1; i >= 0; i--)
-            {
-                if (_newImages[i] == index)
-                {
-                    _newImages.RemoveAt(i);
-                    needsUpload = true;
-                    break;
-                }
-            }
-            if (page.Texture is null)
-            {
-                needsUpload = true;
-            }
-            if (neededLevels > 1 && !entry.HasLevels)
-            {
-                if (!page.IsShared && page.Levels < entry.Levels)
-                {
-                    page.SetLevels(entry.Levels);
-                }
-                needsLevels = true;
-            }
-        }
-        return index;
-    }
-
-    /// <summary>Gets or creates an ordinary cache page for a gain map source (raw map or window slice).</summary>
-    public ImagePage GetOrCreateGainMapSourcePage(in GainMapSourceKey key, Size32 size, int levels, bool isFloat, bool isRawMap, bool isGrayRawMap = false)
-    {
-        _gainMapSources ??= [];
-        if (!_gainMapSources.TryGetValue(key, out var page))
-        {
-            page = new ImagePage(_pageCount++, size, levels, isFloat, isShared: false)
-            {
-                SourceKey = key,
-                LiveArea = 1,
-            };
-            if (isRawMap)
-            {
-                page.SetRawBytes(levels, isGrayRawMap);
-            }
-            _pages.Add(page);
-            _gainMapSources.Add(key, page);
-        }
-        page.LastFrame = _frame;
+        var levels = ImageLevels.GetCount(size, ImageLevels.IsShared(size, isLive: false));
+        var page = new ImagePage(_pageCount++, size, levels, isFloat: true, isShared: false) { IsGainMap = true };
+        _pages.Add(page);
         return page;
     }
 
@@ -218,15 +145,32 @@ internal sealed partial class ImageCache
 
     private static double GetGainMapWeight(in CachedImage entry) => entry.Large is { } large ? large.GainMapWeight : entry.GainMapWeight;
 
-    private static void SetGainMapWeight(ref CachedImage entry, double weight)
+    private void SetGainMapWeight(ref CachedImage entry, double weight)
     {
         if (entry.Large is { } large)
         {
             large.GainMapWeight = weight;
+            foreach (var page in large.Pages)
+            {
+                TouchGainMapSources(page);
+            }
+            if (_indices.TryGetValue(large.Key | WholeImageKey, out var whole))
+            {
+                TouchGainMapSources(this[whole].Page);
+            }
         }
         else
         {
             entry.GainMapWeight = weight;
+            TouchGainMapSources(entry.Page);
+        }
+    }
+
+    private void TouchGainMapSources(ImagePage? page)
+    {
+        if (page?.GainMapSources is { } sources)
+        {
+            sources.LastWeightChangeFrame = _frame;
         }
     }
 
@@ -242,11 +186,5 @@ internal sealed partial class ImageCache
         }
     }
 
-    private void RemoveGainMapSourcePage(ImagePage page) => _gainMapSources?.Remove(page.SourceKey);
-
-    private void ClearGainMaps()
-    {
-        _gainMaps?.Clear();
-        _gainMapSources?.Clear();
-    }
+    private void ClearGainMaps() => _gainMaps?.Clear();
 }

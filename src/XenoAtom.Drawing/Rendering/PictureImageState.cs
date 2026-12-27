@@ -58,15 +58,13 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     /// <param name="image">The image, or one of several that are drawn together.</param>
     /// <param name="options">The options of the frame that shows the image.</param>
     /// <param name="transform">Moves the picture to pixels.</param>
-    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
-    public static RenderOptions GetOptions(PictureImage image, in RenderOptions options, in Matrix3x2F64 transform, double? headroom = null) => new()
+    public static RenderOptions GetOptions(PictureImage image, in RenderOptions options, in Matrix3x2F64 transform) => new()
     {
         Transform = transform,
         Background = default(Color),
         BlendSpace = image.BlendSpace ?? options.BlendSpace,
         TextWeightCorrection = options.TextWeightCorrection,
         IsSmallTextFitted = options.IsSmallTextFitted,
-        Output = headroom is { } h ? new OutputColor { Headroom = h } : default,
     };
 
     // There can be more memory now, and another thread can have more stack for what is deep. If it had its turn in between, it can also have drawn an image in

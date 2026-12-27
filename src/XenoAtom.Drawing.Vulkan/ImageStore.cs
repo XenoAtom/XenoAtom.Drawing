@@ -68,9 +68,9 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
     public void Upload(ImageCache cache, CommandBuffer commands, bool isPicture = false)
     {
         // A window that has just left can still have most of the pixels of the new one.
-        foreach (var image in cache.LargeImages)
+        for (var i = 0; i < cache.LargeImages.Count; i++)
         {
-            Update(cache, image);
+            Update(cache, cache.LargeImages[i]);
         }
         DisposeOldPages(cache);
         for (var images = cache.NewImages; !images.IsEmpty;)
@@ -218,7 +218,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
         }
     }
 
-    /// <summary>Disposes the textures and views of the pages that have left.</summary>
+    /// <summary>Disposes the textures, views and gain map sources of the pages that have left.</summary>
     public static void DisposeOldPages(ImageCache cache)
     {
         foreach (var page in cache.OldPages)
@@ -229,12 +229,17 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             }
             page.Textures.Clear();
             page.Texture = null;
-            page.RawMap?.Dispose();
-            page.RawMap = null;
+            page.GainMapSources?.Dispose();
+            page.GainMapSources = null;
             page.View?.Dispose();
             page.View = null;
         }
         cache.OldPages.Clear();
+        foreach (var sources in cache.OldSources)
+        {
+            sources.Dispose();
+        }
+        cache.OldSources.Clear();
     }
 
     /// <inheritdoc />
@@ -660,9 +665,9 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
             }
             if (reducedCount > 0)
             {
-                var target = batch.AddLevels(ImageReducer.GetFormat(format), alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.PremultipliedLinear,
+                var target = batch.AddLevels(ImageReducer.GetFormat(format, texture.IsFloat), alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.PremultipliedLinear,
                     ImageReducer.GetPixels(part.Offset(way), firstLevel), firstLevel - window.Level, reducedCount);
-                Reducer.Reduce(pixels, size, format, alpha, part, firstLevel, reducedCount, image.SmallLevel + 1, target, image.Size.Width);
+                Reducer.Reduce(pixels, size, format, alpha, part, firstLevel, reducedCount, image.SmallLevel + 1, target, image.Size.Width, texture.IsFloat);
             }
             if (window.IsSmallCopy && top == area.Bottom)
             {
@@ -673,7 +678,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
 
         Rect32 GetRows(int top, long count) => new(area.Left, top, area.Right, (int)Math.Min(top + count, area.Bottom));
 
-        long GetLength(Rect32 part) => (hasImage ? ImageWriter.GetLength(format, part.Size) : 0) + ImageReducer.GetLength(format, part, firstLevel, reducedCount);
+        long GetLength(Rect32 part) => (hasImage ? ImageWriter.GetLength(format, part.Size) : 0) + ImageReducer.GetLength(format, part, firstLevel, reducedCount, texture.IsFloat);
     }
 
     // One that no recording needs and that has all levels, or null. The one with the newest pixels needs the smallest area.

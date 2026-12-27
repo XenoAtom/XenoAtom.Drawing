@@ -1234,6 +1234,7 @@ public sealed class GainMapTests
     [TestMethod]
     [DataRow(100, 100, 200, 200)] // map larger than base (2x)
     [DataRow(100, 100, 150, 150)] // map larger than base (1.5x)
+    [DataRow(512, 512, 1025, 512)] // odd map larger than base
     [DataRow(100, 100, 100, 100)] // same size
     [DataRow(4080, 3072, 2040, 1536)] // 1/2 map
     [DataRow(4080, 3072, 1020, 768)] // 1/4 map
@@ -1242,70 +1243,54 @@ public sealed class GainMapTests
     [DataRow(13, 7, 5, 3)] // small odd base and odd map
     [DataRow(13, 7, 29, 17)] // odd map larger than odd base
     [DataRow(100, 10, 50, 50)] // asymmetric aspect ratio
-    public void GetMapLevel_SelectsValidLevelNeverLargerThanBase(int baseW, int baseH, int mapW, int mapH)
+    public void GainMapMapping_SelectsMinimalLevelWithin1_5RatioAndMatchesWindow(int baseW, int baseH, int mapW, int mapH)
     {
+        var baseSize = new Size32(baseW, baseH);
         var mapSize = new Size32(mapW, mapH);
-        foreach (var hasPartialPixels in new[] { false, true })
+        var maxMapLevel = GainMapMapping.GetMaxPartialLevel(mapSize);
+
+        // At level 0, whole and window mappings must always agree completely (even for odd larger maps like 1025x512).
+        var whole0 = GainMapMapping.ForWholeLevel(baseSize, mapSize, baseSize);
+        var win0 = GainMapMapping.ForWindow(baseSize, mapSize, 0, Point32.Zero);
+        Assert.AreEqual(whole0.MapLevel, win0.MapLevel);
+        Assert.AreEqual(whole0.MapLevelSize, win0.MapLevelSize);
+        Assert.AreEqual(whole0.ScaleX, win0.ScaleX);
+        Assert.AreEqual(whole0.ScaleY, win0.ScaleY);
+
+        var (bw, bh) = (baseW, baseH);
+        var baseLevel = 0;
+        while (true)
         {
-            var maxMapLevels = hasPartialPixels
-                ? GetPartialLevelCount(mapSize)
-                : ImageLevels.GetCount(mapSize, isShared: false);
+            var levelSize = new Size32(bw, bh);
+            var m = GainMapMapping.ForWholeLevel(baseSize, mapSize, levelSize);
+            Assert.IsGreaterThanOrEqualTo(0, m.MapLevel);
+            Assert.IsLessThanOrEqualTo(maxMapLevel, m.MapLevel);
 
-            var bw = baseW;
-            var bh = baseH;
-            var baseLevel = 0;
-            while (true)
+            var rx = ((double)baseW / bw) * mapW / baseW;
+            var ry = ((double)baseH / bh) * mapH / baseH;
+            var factor = 1.0 / (1L << m.MapLevel);
+            if (m.MapLevel < maxMapLevel)
             {
-                var baseLevelSize = new Size32(bw, bh);
-                var mapLevel = GainMapFormula.GetMapLevel(baseLevelSize, mapSize, hasPartialPixels);
-                Assert.IsGreaterThanOrEqualTo(0, mapLevel);
-                Assert.IsLessThan(maxMapLevels, mapLevel, $"base=({baseW}x{baseH}) L{baseLevel} ({bw}x{bh}) map=({mapW}x{mapH}) partial={hasPartialPixels}");
-
-                var chosen = GetLevelSize(mapSize, mapLevel, hasPartialPixels);
-                Assert.IsLessThanOrEqualTo(Math.Max(1, bw), chosen.Width, $"Width exceeds base at L{baseLevel}: chosen={chosen} vs base={baseLevelSize}");
-                Assert.IsLessThanOrEqualTo(Math.Max(1, bh), chosen.Height, $"Height exceeds base at L{baseLevel}: chosen={chosen} vs base={baseLevelSize}");
-
-                // Must not over-shrink: if mapLevel > 0, the previous level had at least one side larger than baseLevelSize.
-                if (mapLevel > 0)
-                {
-                    var prev = GetLevelSize(mapSize, mapLevel - 1, hasPartialPixels);
-                    Assert.IsTrue(prev.Width > bw || prev.Height > bh,
-                        $"Over-shrank map at L{baseLevel}: prev={prev} already fits base={baseLevelSize}");
-                }
-
-                if (bw == 1 && bh == 1)
-                {
-                    Assert.AreEqual(new Size32(1, 1), chosen);
-                    break;
-                }
-                bw = hasPartialPixels ? (int)(((long)bw + 1) / 2) : Math.Max(1, bw / 2);
-                bh = hasPartialPixels ? (int)(((long)bh + 1) / 2) : Math.Max(1, bh / 2);
-                baseLevel++;
+                Assert.IsLessThanOrEqualTo(1.5, rx * factor, $"rx/2^L > 1.5 at L{baseLevel}");
+                Assert.IsLessThanOrEqualTo(1.5, ry * factor, $"ry/2^L > 1.5 at L{baseLevel}");
             }
-        }
-
-        static Size32 GetLevelSize(Size32 size, int level, bool partial)
-        {
-            var (w, h) = (size.Width, size.Height);
-            for (var i = 0; i < level; i++)
+            if (m.MapLevel > 0)
             {
-                w = partial ? (int)(((long)w + 1) / 2) : Math.Max(1, w / 2);
-                h = partial ? (int)(((long)h + 1) / 2) : Math.Max(1, h / 2);
+                var prevFactor = 1.0 / (1L << (m.MapLevel - 1));
+                Assert.IsTrue(rx * prevFactor > 1.5 || ry * prevFactor > 1.5, $"Over-shrank map at L{baseLevel}");
             }
-            return new(w, h);
-        }
 
-        static int GetPartialLevelCount(Size32 size)
-        {
-            var (w, h) = (size.Width, size.Height);
-            var count = 1;
-            while (w > 1 || h > 1)
+            var bounds = m.GetMapBounds(levelSize);
+            Assert.IsFalse(bounds.IsEmpty);
+            Assert.IsTrue(new Rect32(Point32.Zero, m.MapLevelSize).Contains(bounds));
+
+            if (bw == 1 && bh == 1)
             {
-                w = (int)(((long)w + 1) / 2);
-                h = (int)(((long)h + 1) / 2);
-                count++;
+                break;
             }
-            return count;
+            bw = Math.Max(1, bw / 2);
+            bh = Math.Max(1, bh / 2);
+            baseLevel++;
         }
     }
 

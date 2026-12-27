@@ -74,12 +74,13 @@ internal struct GpuGainMapJob
     public Vector4 InvGamma;
     public Vector4 BaseOffset;
     public Vector4 AlternateOffset;
+    public Vector4 MapCoords;
     public uint TargetOrigin;
     public uint AreaSize;
-    public uint BaseGlobalOrigin;
-    public uint BaseFullSize;
     public uint BaseLocalOrigin;
-    public uint MapGlobalOrigin;
-    public uint MapFullSize;
     public GpuGainMapFlags Flags;
+    public int MapOriginX;
+    public int MapOriginY;
+    public int MapFullWidth;
+    public int MapFullHeight;
 }

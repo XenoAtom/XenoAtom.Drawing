@@ -2,7 +2,97 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
+
 namespace XenoAtom.Drawing;
+
+/// <summary>
+/// Maps local pixels of a base level (whole, window, small copy, or crop) onto the single reduced level of a gain map.
+/// Shared by both the CPU and Vulkan renderers so whole images, windows, small copies and crops evaluate the exact same formula.
+/// </summary>
+internal readonly struct GainMapMapping
+{
+    public readonly int MapLevel;
+    public readonly Size32 MapLevelSize;
+    public readonly float OriginX;
+    public readonly float OriginY;
+    public readonly float ScaleX;
+    public readonly float ScaleY;
+
+    private GainMapMapping(int mapLevel, Size32 mapLevelSize, float originX, float originY, float scaleX, float scaleY)
+        => (MapLevel, MapLevelSize, OriginX, OriginY, ScaleX, ScaleY) = (mapLevel, mapLevelSize, originX, originY, scaleX, scaleY);
+
+    /// <summary>Creates a mapping for a level with <paramref name="scaleX"/> × <paramref name="scaleY"/> base pixels per level pixel.</summary>
+    public static GainMapMapping Create(Size32 baseSize, Size32 mapSize, double scaleX, double scaleY, double originX = 0, double originY = 0)
+    {
+        var rx = scaleX * mapSize.Width / baseSize.Width;
+        var ry = scaleY * mapSize.Height / baseSize.Height;
+        var maxLevel = GetMaxPartialLevel(mapSize);
+        var mapLevel = 0;
+        while (mapLevel < maxLevel && (rx > 1.5 || ry > 1.5))
+        {
+            rx *= 0.5;
+            ry *= 0.5;
+            mapLevel++;
+        }
+        var mapLevelSize = ImageReducer.GetPixels(new(Point32.Zero, mapSize), mapLevel).Size;
+        return new(mapLevel, mapLevelSize, (float)originX, (float)originY, (float)rx, (float)ry);
+    }
+
+    /// <summary>Creates a mapping for a whole mip level of size <paramref name="baseLevelSize"/>.</summary>
+    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, Size32 baseLevelSize)
+        => Create(baseSize, mapSize, (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
+
+    /// <summary>Creates a mapping for a window or crop strip at <paramref name="baseLevel"/> beginning at level-0 pixel <paramref name="stripOrigin"/>.</summary>
+    public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin)
+    {
+        var s = (double)(1L << baseLevel);
+        return Create(baseSize, mapSize, s, s, stripOrigin.X / s, stripOrigin.Y / s);
+    }
+
+    /// <summary>Creates a mapping for mip <paramref name="mipSize"/> of a small copy built at <paramref name="smallLevel"/> with mip-0 size <paramref name="smallCopySize"/>.</summary>
+    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, Size32 smallCopySize, Size32 mipSize)
+    {
+        var s = (double)(1L << smallLevel);
+        return Create(baseSize, mapSize, s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
+    }
+
+    /// <summary>Evaluates the bilinear map coordinate for local index <paramref name="local"/> using the exact float operations of <c>GainMap.comp</c>.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float GetCoord(int local, float origin, float scale) => ((origin + local) + 0.5f) * scale - 0.5f;
+
+    /// <summary>Gets the exact global map pixel rectangle needed for an output area of <paramref name="areaSize"/> pixels.</summary>
+    public Rect32 GetMapBounds(Size32 areaSize)
+    {
+        var (minX, maxX) = GetRange(areaSize.Width, OriginX, ScaleX, MapLevelSize.Width);
+        var (minY, maxY) = GetRange(areaSize.Height, OriginY, ScaleY, MapLevelSize.Height);
+        return new(minX, minY, maxX + 1, maxY + 1);
+
+        static (int Min, int Max) GetRange(int length, float origin, float scale, int mapFull)
+        {
+            var mFirst = GetCoord(0, origin, scale);
+            var mLast = GetCoord(length - 1, origin, scale);
+            var min = Math.Clamp((int)MathF.Floor(mFirst), 0, mapFull - 1);
+            var max = Math.Clamp((int)MathF.Floor(mLast) + 1, min, mapFull - 1);
+            return (min, max);
+        }
+    }
+
+    /// <summary>Gets the largest partial-pixel reduction level (where the reduced size reaches 1 × 1).</summary>
+    public static int GetMaxPartialLevel(Size32 size)
+    {
+        var level = 0;
+        var (w, h) = (size.Width, size.Height);
+        while (w > 1 || h > 1)
+        {
+            w = (int)(((long)w + 1) / 2);
+            h = (int)(((long)h + 1) / 2);
+            level++;
+        }
+        return level;
+    }
+}
 
 /// <summary>
 /// Gain map evaluation (ISO/IEC 21496-1 Clause 6.4) and HDR highlight roll-off in linear Rec. 2020.
@@ -76,45 +166,6 @@ internal static class GainMapFormula
             OutputCurve.Hlg => Math.Min(h, ToneCurve.HlgPeak),
             _ => h,
         };
-
-    /// <summary>
-    /// Selects the non-sRGB mip level of the gain map for a base level of size <paramref name="baseLevelSize"/>.
-    /// A smaller map waits at level 0 until the base level shrinks below its dimensions, while a larger map is halved
-    /// so the chosen map level is never larger than <paramref name="baseLevelSize"/> (except at 1).
-    /// </summary>
-    public static int GetMapLevel(Size32 baseLevelSize, Size32 mapSize, bool hasPartialPixels = false)
-    {
-        var mapLevel = 0;
-        var mw = mapSize.Width;
-        var mh = mapSize.Height;
-        while ((mw > baseLevelSize.Width || mh > baseLevelSize.Height) && (mw > 1 || mh > 1))
-        {
-            mw = hasPartialPixels ? (int)(((long)mw + 1) / 2) : Math.Max(1, mw / 2);
-            mh = hasPartialPixels ? (int)(((long)mh + 1) / 2) : Math.Max(1, mh / 2);
-            mapLevel++;
-        }
-        return mapLevel;
-    }
-
-    /// <summary>
-    /// Computes the exact range of global map pixels touched when evaluating <paramref name="basePixels"/> in a base level
-    /// of whole size <paramref name="baseFullSize"/> against a map level of whole size <paramref name="mapFullSize"/>.
-    /// </summary>
-    public static Rect32 GetMapWindowBounds(Rect32 basePixels, Size32 baseFullSize, Size32 mapFullSize)
-    {
-        var (minX, maxX) = GetRange(basePixels.Left, basePixels.Right - 1, baseFullSize.Width, mapFullSize.Width);
-        var (minY, maxY) = GetRange(basePixels.Top, basePixels.Bottom - 1, baseFullSize.Height, mapFullSize.Height);
-        return new(minX, minY, maxX + 1, maxY + 1);
-
-        static (int Min, int Max) GetRange(int firstBase, int lastBase, int baseFull, int mapFull)
-        {
-            var mFirst = ((firstBase + 0.5f) * mapFull) / baseFull - 0.5f;
-            var mLast = ((lastBase + 0.5f) * mapFull) / baseFull - 0.5f;
-            var min = Math.Clamp((int)MathF.Floor(mFirst), 0, mapFull - 1);
-            var max = Math.Clamp((int)MathF.Floor(mLast) + 1, min, mapFull - 1);
-            return (min, max);
-        }
-    }
 
     /// <summary>
     /// Computes the conversion matrices from the base bitmap's linear primaries to the gain application primaries,

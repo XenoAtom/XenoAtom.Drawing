@@ -2,10 +2,9 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "Srgb.glsl"
 
-// Applies an ISO/IEC 21496-1 gain map to one mip level (or window of a mip level) of a base image,
+// Applies an ISO/IEC 21496-1 gain map to one mip level (or window/crop of a mip level) of a base image,
 // writing premultiplied extended linear sRGB into a 16-bit float storage texture.
-// Map coordinates are computed from whole-level integer coordinates via texelFetch + own bilinear weights,
-// so windows at different origins match the whole level bit-for-bit and match GainMapKernels on the CPU.
+// Uses precise float products/sums matching GainMapMapping.GetCoord on the CPU, with texelFetch + own bilinear weights.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -28,14 +27,15 @@ struct GainMapJob
     vec4 InvGamma;        // Per-channel (1 / Gamma) in xyz
     vec4 BaseOffset;      // Per-channel BaseOffset in xyz
     vec4 AlternateOffset; // Per-channel AlternateOffset in xyz
+    vec4 MapCoords;       // OriginX, OriginY, ScaleX, ScaleY (from GainMapMapping)
     uint TargetOrigin;    // Local pixel origin to write in Target (x | y << 16)
     uint AreaSize;        // Width and height to compute (w | h << 16)
-    uint BaseGlobalOrigin;// Global pixel origin of TargetOrigin in the whole base level
-    uint BaseFullSize;    // Whole-level width and height of the base level
-    uint BaseLocalOrigin; // Local pixel origin of BaseGlobalOrigin in BaseTexture
-    uint MapGlobalOrigin; // Global pixel origin of (0, 0) in MapTexture
-    uint MapFullSize;     // Whole-level width and height of the map level
+    uint BaseLocalOrigin; // Local pixel origin in BaseTexture (x | y << 16)
     uint Flags;
+    int MapOriginX;       // Global map pixel origin stored at (0, 0) of MapTexture
+    int MapOriginY;
+    int MapFullWidth;     // Full size of the reduced map level
+    int MapFullHeight;
 };
 
 layout(set = 0, binding = 0, std430) readonly buffer JobBuffer { GainMapJob Jobs[]; };
@@ -59,11 +59,7 @@ void main()
     }
 
     ivec2 targetOrigin = Unpack(job.TargetOrigin);
-    ivec2 baseGlobalOrigin = Unpack(job.BaseGlobalOrigin);
     ivec2 baseLocalOrigin = Unpack(job.BaseLocalOrigin);
-    ivec2 baseFullSize = Unpack(job.BaseFullSize);
-    ivec2 mapGlobalOrigin = Unpack(job.MapGlobalOrigin);
-    ivec2 mapFullSize = Unpack(job.MapFullSize);
 
     // 1. Read base pixel in its own linear primaries, premultiplied by alpha.
     vec4 baseColor = texelFetch(BaseTexture, baseLocalOrigin + local, 0);
@@ -72,13 +68,17 @@ void main()
         baseColor.rgb = Decode(baseColor.rgb);
     }
 
-    // 2. Sample raw non-color gain map using exact whole-level coordinates and own bilinear weights.
-    ivec2 globalPixel = baseGlobalOrigin + local;
-    vec2 m = ((vec2(globalPixel) + 0.5) * vec2(mapFullSize)) / vec2(baseFullSize) - 0.5;
-    ivec2 i0 = ivec2(floor(m));
-    vec2 f = m - vec2(i0);
-    ivec2 p0 = clamp(i0, ivec2(0), mapFullSize - 1) - mapGlobalOrigin;
-    ivec2 p1 = clamp(i0 + 1, ivec2(0), mapFullSize - 1) - mapGlobalOrigin;
+    // 2. Sample raw non-color gain map using precise float products/sums matching GainMapMapping.GetCoord on CPU.
+    precise vec2 pos = (job.MapCoords.xy + vec2(local)) + 0.5;
+    precise vec2 m = pos * job.MapCoords.zw - 0.5;
+    precise vec2 mFloor = floor(m);
+    precise vec2 f = m - mFloor;
+    ivec2 i0 = ivec2(mFloor);
+    ivec2 mapOrigin = ivec2(job.MapOriginX, job.MapOriginY);
+    ivec2 mapFullSize = ivec2(job.MapFullWidth, job.MapFullHeight);
+    ivec2 mapMax = textureSize(MapTexture, 0) - 1;
+    ivec2 p0 = clamp(clamp(i0, ivec2(0), mapFullSize - 1) - mapOrigin, ivec2(0), mapMax);
+    ivec2 p1 = clamp(clamp(i0 + 1, ivec2(0), mapFullSize - 1) - mapOrigin, ivec2(0), mapMax);
 
     vec3 m00 = texelFetch(MapTexture, ivec2(p0.x, p0.y), 0).rgb;
     vec3 m10 = texelFetch(MapTexture, ivec2(p1.x, p0.y), 0).rgb;

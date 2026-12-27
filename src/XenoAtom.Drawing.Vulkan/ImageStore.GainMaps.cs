@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics.CodeAnalysis;
+using System.Numerics;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Graphics;
 
@@ -12,32 +13,29 @@ internal sealed partial class ImageStore
 {
     private void UpdateGainMap(ImageCache cache, int index)
     {
-        ref var image = ref cache[index];
-        if (image.Page is not { } page || !image.Source.TryGetTarget(out var source) || source is not GainMapImage gainMap)
+        var entry = cache[index];
+        if (entry.Page is not { } page || !entry.Source.TryGetTarget(out var source) || source is not GainMapImage gainMap)
         {
             return;
         }
 
-        var weight = image.GainMapWeight;
+        var weight = entry.GainMapWeight;
         var weightBits = BitConverter.DoubleToInt64Bits(weight);
-        var neededLevels = page.Levels;
 
-        // If the current texture already has this weight and all needed levels, do nothing and leave source pages untouched so they age out first.
-        if (page.Texture is { } current && current.Revision == weightBits && current.Levels >= neededLevels)
+        // If the current texture already has this weight, do nothing and let owned sources age out naturally.
+        if (page.Texture is { } current && current.Revision == weightBits)
         {
             page.DisposeFreeTextures(current);
-            image.HasLevels = current.Levels > 1;
             return;
         }
 
-        // Reuse an existing texture in the page if it already holds this exact weight (e.g. alternating between two headrooms).
+        // Reuse an existing texture in the page if it already holds this exact weight.
         foreach (var existing in page.Textures)
         {
-            if (existing.Revision == weightBits && existing.Levels == neededLevels)
+            if (existing.Revision == weightBits)
             {
                 page.Texture = existing;
                 page.DisposeFreeTextures(existing);
-                image.HasLevels = existing.Levels > 1;
                 return;
             }
         }
@@ -50,8 +48,8 @@ internal sealed partial class ImageStore
             return;
         }
 
-        if (!TryEnsureWholeBase(cache, gainMap.Base, neededLevels, out var baseTex, out var basePlace)
-            || !TryEnsureWholeRawMap(cache, gainMap, neededLevels, out var rawMap))
+        var sources = GetOrCreateSources(page, cache.Frame);
+        if (!TryEnsureWholeBaseTexture(sources, gainMap.Base, page.Levels, out var baseTex))
         {
             cache.Fail(page);
             return;
@@ -63,23 +61,28 @@ internal sealed partial class ImageStore
             var template = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
             var baseSize = gainMap.Base.Size;
             var mapSize = gainMap.GainMap.Size;
-            using var batch = writer.Begin(next);
-            for (var level = 0; level < neededLevels; level++)
+            var batch = writer.Begin(next);
+            try
             {
-                var baseLevelSize = GetMipSize(baseSize, level);
-                var mapLevel = GainMapFormula.GetMapLevel(baseLevelSize, mapSize);
-                var mapLevelSize = GetMipSize(mapSize, mapLevel);
-                var job = template;
-                job.TargetOrigin = 0;
-                job.AreaSize = GpuImage.Pack(baseLevelSize.Width, baseLevelSize.Height);
-                job.BaseGlobalOrigin = 0;
-                job.BaseFullSize = job.AreaSize;
-                job.BaseLocalOrigin = GpuImage.Pack(basePlace.X >> level, basePlace.Y >> level);
-                job.MapGlobalOrigin = 0;
-                job.MapFullSize = GpuImage.Pack(mapLevelSize.Width, mapLevelSize.Height);
-                batch.Dispatch(job, level, baseTex, level, rawMap, mapLevel, baseLevelSize);
+                for (var level = 0; level < page.Levels; level++)
+                {
+                    var baseLevelSize = GetMipSize(baseSize, level);
+                    var mapping = GainMapMapping.ForWholeLevel(baseSize, mapSize, baseLevelSize);
+                    var mapBounds = mapping.GetMapBounds(baseLevelSize);
+                    if (!TryEnsureLevelMap(sources, level, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
+                    {
+                        cache.Fail(page);
+                        return;
+                    }
+                    var job = CreateLevelJob(template, mapping, Point32.Zero, Point32.Zero, baseLevelSize, new(mapBounds.Left, mapBounds.Top));
+                    batch.Dispatch(job, level, baseTex, level, rawMap, baseLevelSize);
+                }
+                batch.Submit();
             }
-            batch.Submit();
+            finally
+            {
+                batch.Dispose();
+            }
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
@@ -89,7 +92,6 @@ internal sealed partial class ImageStore
 
         next.Revision = weightBits;
         page.Texture = next;
-        image.HasLevels = next.Levels > 1;
     }
 
     private void UpdateLargeGainMap(ImageCache cache, LargeImage image, GainMapImage gainMap)
@@ -110,46 +112,28 @@ internal sealed partial class ImageStore
                 continue;
             }
             var window = page.Window!;
-
-            // Fast path: current texture already covers NeededArea at this weight. Do not touch source pages so they age out first.
-            if (page.Texture is { } current && current.Revision == weightBits && window.GetAreaToWrite(current.WrittenArea) == current.WrittenArea)
-            {
-                page.DisposeFreeTextures(current);
-                continue;
-            }
-
-            // Check if another texture on the page already holds this weight and area.
-            ImageTexture? ready = null;
-            foreach (var candidate in page.Textures)
-            {
-                if (candidate.Revision == weightBits && candidate.Levels == page.Levels && window.GetAreaToWrite(candidate.WrittenArea) == candidate.WrittenArea)
-                {
-                    ready = candidate;
-                    break;
-                }
-            }
-            if (ready is not null)
-            {
-                page.Texture = ready;
-                page.DisposeFreeTextures(ready);
-                continue;
-            }
-
-            // If weight changed, pick a free texture whose readers are finished (never overwrite a texture still read by an older recording).
             var texture = page.Texture;
-            if (texture is null || texture.Revision != weightBits || texture.Readers.HasAny())
+            if (texture is not null && texture.Revision == weightBits && texture.WrittenArea.Contains(window.NeededArea))
+            {
+                page.DisposeFreeTextures(texture);
+                continue;
+            }
+
+            // Same weight: keep the texture in place and write only newly exposed scroll strips (never overwritten).
+            // Different weight: pick a free texture so recordings referencing the old headroom stay intact.
+            if (texture is null || texture.Revision != weightBits)
             {
                 texture = GetFreeTexture(page);
                 page.DisposeFreeTextures(texture);
-            }
-            if (texture is null && !TryCreateLargeTexture(cache, page, out texture))
-            {
-                continue;
+                if (texture is null && !TryCreateLargeTexture(cache, page, out texture))
+                {
+                    continue;
+                }
             }
 
             var old = texture.Revision == weightBits ? texture.WrittenArea : default;
             var area = window.GetAreaToWrite(old);
-            if (!TryWriteGainMapWindow(cache, gainMap, weight, texture, window, area, old))
+            if (!TryWriteGainMapWindow(cache, page, gainMap, weight, texture, window, area, old))
             {
                 cache.Fail(page);
                 continue;
@@ -160,64 +144,63 @@ internal sealed partial class ImageStore
         }
     }
 
-    private bool TryWriteGainMapWindow(ImageCache cache, GainMapImage gainMap, double weight, ImageTexture target, ImageWindow window, Rect32 area, Rect32 old)
+    private bool TryWriteGainMapWindow(ImageCache cache, ImagePage page, GainMapImage gainMap, double weight, ImageTexture target, ImageWindow window, Rect32 area, Rect32 old)
     {
-        if (window.IsSmallCopy)
+        var sources = GetOrCreateSources(page, cache.Frame);
+        if (!TryEnsureWindowBaseTexture(sources, gainMap.Base, target, window, area, out var baseTex))
         {
-            return TryWriteGainMapSmallCopy(cache, gainMap, weight, target, window);
-        }
-        if (window.IsCrop)
-        {
-            return TryWriteGainMapCrop(cache, gainMap, weight, target, window);
-        }
-
-        // Regular window: ensure base source window covers area (reused across frames while headroom moves).
-        var baseKey = new GainMapSourceKey(GainMapSourceKind.BaseWindow, gainMap.Base.Id, window.Level, window.Area);
-        var basePage = cache.GetOrCreateGainMapSourcePage(baseKey, target.Size, target.Levels, gainMap.Base.Format.NeedsFloat, isRawMap: false);
-        if (basePage.Texture is null && !TryCreateTexture(basePage))
-        {
-            cache.Fail(basePage);
             return false;
-        }
-        var baseTex = basePage.Texture!;
-        var baseOld = baseTex.WrittenArea;
-        if (!baseOld.Contains(area))
-        {
-            var baseTargetArea = baseOld.IsEmpty ? area : Rect32.Union(baseOld, area);
-            if (baseOld.IsEmpty)
-            {
-                WriteArea(baseTex, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, baseTargetArea);
-            }
-            else if (baseTargetArea != baseOld)
-            {
-                WriteArea(baseTex, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, new(baseTargetArea.Left, baseTargetArea.Top, baseTargetArea.Right, baseOld.Top));
-                WriteArea(baseTex, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, new(baseTargetArea.Left, baseOld.Top, baseOld.Left, baseOld.Bottom));
-                WriteArea(baseTex, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, new(baseOld.Right, baseOld.Top, baseTargetArea.Right, baseOld.Bottom));
-                WriteArea(baseTex, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, new(baseTargetArea.Left, baseOld.Bottom, baseTargetArea.Right, baseTargetArea.Bottom));
-            }
-            baseTex.WrittenArea = baseTargetArea;
         }
 
         try
         {
             var writer = _gainMapWriter ??= new(_device);
             var template = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
+            var baseSize = gainMap.Base.Size;
+            var mapSize = gainMap.GainMap.Size;
             var batch = writer.Begin(target);
             try
             {
-                if (old.IsEmpty)
+                if (window.IsSmallCopy)
                 {
-                    if (!DispatchWindowStrip(cache, gainMap, window, baseTex, template, target.Levels, area, ref batch))
+                    for (var i = 0; i < target.Levels; i++)
+                    {
+                        var mipSize = GetMipSize(target.Size, i);
+                        var mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, target.Size, mipSize);
+                        var mapBounds = mapping.GetMapBounds(mipSize);
+                        if (!TryEnsureLevelMap(sources, i, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
+                        {
+                            return false;
+                        }
+                        var job = CreateLevelJob(template, mapping, Point32.Zero, Point32.Zero, mipSize, new(mapBounds.Left, mapBounds.Top));
+                        batch.Dispatch(job, i, baseTex, i, rawMap, mipSize);
+                    }
+                }
+                else if (window.IsCrop)
+                {
+                    var mapping = GainMapMapping.ForWindow(baseSize, mapSize, window.Level, new(window.Area.Left, window.Area.Top));
+                    var mapBounds = mapping.GetMapBounds(target.Size);
+                    var sourceClip = GetStrictMapCrop(window.Area, baseSize, mapSize);
+                    if (!TryEnsureLevelMap(sources, 0, gainMap.GainMap, mapping.MapLevel, mapBounds, sourceClip, out var rawMap))
+                    {
+                        return false;
+                    }
+                    var job = CreateLevelJob(template, mapping, Point32.Zero, Point32.Zero, target.Size, new(mapBounds.Left, mapBounds.Top));
+                    batch.Dispatch(job, 0, baseTex, 0, rawMap, target.Size);
+                }
+                else if (old.IsEmpty)
+                {
+                    if (!DispatchWindowStrip(sources, gainMap, window, baseTex, template, target.Levels, area, ref batch))
                     {
                         return false;
                     }
                 }
                 else if (area != old)
                 {
-                    if (!DispatchWindowStrip(cache, gainMap, window, baseTex, template, target.Levels, new(area.Left, area.Top, area.Right, old.Top), ref batch)
-                        || !DispatchWindowStrip(cache, gainMap, window, baseTex, template, target.Levels, new(area.Left, old.Top, old.Left, old.Bottom), ref batch)
-                        || !DispatchWindowStrip(cache, gainMap, window, baseTex, template, target.Levels, new(old.Right, old.Top, area.Right, old.Bottom), ref batch)
-                        || !DispatchWindowStrip(cache, gainMap, window, baseTex, template, target.Levels, new(area.Left, old.Bottom, area.Right, area.Bottom), ref batch))
+                    if (!DispatchWindowStrip(sources, gainMap, window, baseTex, template, target.Levels, new(area.Left, area.Top, area.Right, old.Top), ref batch)
+                        || !DispatchWindowStrip(sources, gainMap, window, baseTex, template, target.Levels, new(area.Left, old.Top, old.Left, old.Bottom), ref batch)
+                        || !DispatchWindowStrip(sources, gainMap, window, baseTex, template, target.Levels, new(old.Right, old.Top, area.Right, old.Bottom), ref batch)
+                        || !DispatchWindowStrip(sources, gainMap, window, baseTex, template, target.Levels, new(area.Left, old.Bottom, area.Right, area.Bottom), ref batch))
                     {
                         return false;
                     }
@@ -237,7 +220,7 @@ internal sealed partial class ImageStore
     }
 
     private bool DispatchWindowStrip(
-        ImageCache cache,
+        GainMapPageSources sources,
         GainMapImage gainMap,
         ImageWindow window,
         ImageTexture baseTex,
@@ -251,315 +234,157 @@ internal sealed partial class ImageStore
             return true;
         }
 
-        var baseFull0 = new Rect32(Point32.Zero, gainMap.Base.Size);
-        var mapFull0 = new Rect32(Point32.Zero, gainMap.GainMap.Size);
+        var baseSize = gainMap.Base.Size;
+        var mapSize = gainMap.GainMap.Size;
         for (var i = 0; i < levels; i++)
         {
             var imgLevel = window.Level + i;
-            var baseFullSize = ImageReducer.GetPixels(baseFull0, imgLevel).Size;
-            var mapLevel = GainMapFormula.GetMapLevel(baseFullSize, gainMap.GainMap.Size, hasPartialPixels: true);
-            var mapFullSize = ImageReducer.GetPixels(mapFull0, mapLevel).Size;
-
-            // Compute global base pixels for this strip and for the whole window (so raw map source is allocated once for the window).
-            var stripBasePixels = ImageReducer.GetPixels(strip, imgLevel);
-            var windowBasePixels = ImageReducer.GetPixels(window.Area, imgLevel);
-            var windowMapBounds = GainMapFormula.GetMapWindowBounds(windowBasePixels, baseFullSize, mapFullSize);
-
-            if (!TryEnsureWindowRawMap(cache, gainMap, mapLevel, windowMapBounds, out var rawMap))
+            var windowBaseSize = ImageReducer.GetPixels(window.Area, imgLevel).Size;
+            var windowMapping = GainMapMapping.ForWindow(baseSize, mapSize, imgLevel, new(window.Area.Left, window.Area.Top));
+            var windowMapBounds = windowMapping.GetMapBounds(windowBaseSize);
+            if (!TryEnsureLevelMap(sources, i, gainMap.GainMap, windowMapping.MapLevel, windowMapBounds, default, out var rawMap))
             {
                 return false;
             }
 
+            var stripBaseSize = ImageReducer.GetPixels(strip, imgLevel).Size;
+            var stripMapping = GainMapMapping.ForWindow(baseSize, mapSize, imgLevel, new(strip.Left, strip.Top));
             var localOrigin = new Point32((strip.Left - window.Area.Left) >> imgLevel, (strip.Top - window.Area.Top) >> imgLevel);
-            var job = template;
-            job.TargetOrigin = GpuImage.Pack(localOrigin.X, localOrigin.Y);
-            job.AreaSize = GpuImage.Pack(stripBasePixels.Width, stripBasePixels.Height);
-            job.BaseGlobalOrigin = GpuImage.Pack(stripBasePixels.Left, stripBasePixels.Top);
-            job.BaseFullSize = GpuImage.Pack(baseFullSize.Width, baseFullSize.Height);
-            job.BaseLocalOrigin = job.TargetOrigin;
-            job.MapGlobalOrigin = GpuImage.Pack(windowMapBounds.Left, windowMapBounds.Top);
-            job.MapFullSize = GpuImage.Pack(mapFullSize.Width, mapFullSize.Height);
-            batch.Dispatch(job, i, baseTex, i, rawMap, 0, stripBasePixels.Size);
+            var job = CreateLevelJob(template, stripMapping, localOrigin, localOrigin, stripBaseSize, new(windowMapBounds.Left, windowMapBounds.Top));
+            batch.Dispatch(job, i, baseTex, i, rawMap, stripBaseSize);
         }
         return true;
     }
 
-    private bool TryWriteGainMapSmallCopy(ImageCache cache, GainMapImage gainMap, double weight, ImageTexture target, ImageWindow window)
+    private static GainMapPageSources GetOrCreateSources(ImagePage page, long frame)
     {
-        var baseKey = new GainMapSourceKey(GainMapSourceKind.BaseSmallCopy, gainMap.Base.Id, window.Level, window.Area);
-        var basePage = cache.GetOrCreateGainMapSourcePage(baseKey, target.Size, target.Levels, gainMap.Base.Format.NeedsFloat, isRawMap: false);
-        if (basePage.Texture is null)
-        {
-            if (!TryCreateTexture(basePage))
-            {
-                cache.Fail(basePage);
-                return false;
-            }
-            WriteArea(basePage.Texture!, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, window.Area);
-            basePage.Texture!.WrittenArea = window.Area;
-        }
-        var baseTex = basePage.Texture!;
+        var sources = page.GainMapSources ??= new(page.Levels);
+        sources.LastWeightChangeFrame = frame;
+        return sources;
+    }
 
-        // Raw non-sRGB small copy of the gain map.
-        var mapSmallLevel = GainMapFormula.GetMapLevel(target.Size, gainMap.GainMap.Size, hasPartialPixels: true);
-        var mapSmallPixels = ImageReducer.GetPixels(new(Point32.Zero, gainMap.GainMap.Size), mapSmallLevel);
-        var mapLevels = ImageLevels.GetCount(mapSmallPixels.Size, isShared: false);
-        var isGray = gainMap.GainMap.Format == BitmapFormat.Gray8Srgb;
-        var mapKey = new GainMapSourceKey(GainMapSourceKind.RawMapSmallCopy, gainMap.Id, mapSmallLevel, mapSmallPixels);
-        var mapPage = cache.GetOrCreateGainMapSourcePage(mapKey, mapSmallPixels.Size, mapLevels, isFloat: false, isRawMap: true, isGrayRawMap: isGray);
-        if (mapPage.RawMap is null)
+    private bool TryEnsureWholeBaseTexture(GainMapPageSources sources, Bitmap baseBitmap, int levels, [NotNullWhen(true)] out ImageTexture? baseTex)
+    {
+        baseTex = sources.BaseTexture;
+        if (baseTex is not null)
         {
-            try
-            {
-                var raw = new RawMapTexture(_device, mapSmallPixels.Size, mapLevels, isGray);
-                var bpp = gainMap.GainMap.Format.BytesPerPixel;
-                var level0 = GC.AllocateUninitializedArray<byte>(checked(mapSmallPixels.Width * mapSmallPixels.Height * bpp));
-                GainMapKernels.ReduceRawRegion(gainMap.GainMap.Pixels, gainMap.GainMap.Size, gainMap.GainMap.Format, mapSmallLevel, mapSmallPixels, level0);
-                _device.UpdateTexture<byte>(raw.Texture, level0, 0, 0, 0, (uint)mapSmallPixels.Width, (uint)mapSmallPixels.Height, 1, 0, 0);
-                var prev = new ImagePixels(level0, mapSmallPixels.Size, gainMap.GainMap.Format, BitmapAlpha.Opaque);
-                for (var lvl = 1; lvl < mapLevels; lvl++)
-                {
-                    prev = GainMapKernels.HalveRaw(prev.Bytes, prev.Size, prev.Format);
-                    _device.UpdateTexture<byte>(raw.Texture, prev.Bytes, 0, 0, 0, (uint)prev.Size.Width, (uint)prev.Size.Height, 1, (uint)lvl, 0);
-                }
-                raw.WrittenLevels = mapLevels;
-                mapPage.RawMap = raw;
-            }
-            catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
-            {
-                cache.Fail(mapPage);
-                return false;
-            }
+            return true;
         }
-        var rawMap = mapPage.RawMap!;
-
         try
         {
-            var writer = _gainMapWriter ??= new(_device);
-            var template = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
-            using var batch = writer.Begin(target);
-            for (var i = 0; i < target.Levels; i++)
-            {
-                var baseLevelSize = GetMipSize(target.Size, i);
-                var mapTexLevel = GainMapFormula.GetMapLevel(baseLevelSize, rawMap.Size);
-                var mapLevelSize = GetMipSize(rawMap.Size, mapTexLevel);
-                var job = template;
-                job.TargetOrigin = 0;
-                job.AreaSize = GpuImage.Pack(baseLevelSize.Width, baseLevelSize.Height);
-                job.BaseGlobalOrigin = 0;
-                job.BaseFullSize = job.AreaSize;
-                job.BaseLocalOrigin = 0;
-                job.MapGlobalOrigin = 0;
-                job.MapFullSize = GpuImage.Pack(mapLevelSize.Width, mapLevelSize.Height);
-                batch.Dispatch(job, i, baseTex, i, rawMap, mapTexLevel, baseLevelSize);
-            }
-            batch.Submit();
+            // Translucent bases use 16-bit float so 8-bit premultiplied values are never quantized before gain.
+            var isFloat = baseBitmap.Format.NeedsFloat || !baseBitmap.IsOpaque;
+            baseTex = new ImageTexture(_device, baseBitmap.Size, levels, isFloat);
+            sources.BaseTexture = baseTex;
+            TextureCreated?.Invoke(baseTex);
+            _writer.Write(baseTex, baseBitmap.Pixels, baseBitmap.Size, baseBitmap.Format, baseBitmap.Alpha, new(Point32.Zero, baseBitmap.Size), Point32.Zero, levels);
             return true;
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
+            baseTex = null;
             return false;
         }
     }
 
-    private bool TryWriteGainMapCrop(ImageCache cache, GainMapImage gainMap, double weight, ImageTexture target, ImageWindow window)
+    private bool TryEnsureWindowBaseTexture(GainMapPageSources sources, Bitmap baseBitmap, ImageTexture target, ImageWindow window, Rect32 area, [NotNullWhen(true)] out ImageTexture? baseTex)
     {
-        var baseKey = new GainMapSourceKey(GainMapSourceKind.BaseCrop, gainMap.Base.Id, window.Level, window.Area);
-        var basePage = cache.GetOrCreateGainMapSourcePage(baseKey, target.Size, 1, gainMap.Base.Format.NeedsFloat, isRawMap: false);
-        if (basePage.Texture is null)
-        {
-            if (!TryCreateTexture(basePage))
-            {
-                cache.Fail(basePage);
-                return false;
-            }
-            WriteArea(basePage.Texture!, window, gainMap.Base.Pixels, gainMap.Base.Format, gainMap.Base.Alpha, window.Area);
-            basePage.Texture!.WrittenArea = window.Area;
-        }
-        var baseTex = basePage.Texture!;
-
-        var baseFullSize = ImageReducer.GetPixels(new(Point32.Zero, gainMap.Base.Size), window.Level).Size;
-        var mapLevel = GainMapFormula.GetMapLevel(baseFullSize, gainMap.GainMap.Size, hasPartialPixels: true);
-        var mapFullSize = ImageReducer.GetPixels(new(Point32.Zero, gainMap.GainMap.Size), mapLevel).Size;
-        var cropBaseGlobal = new Rect32(window.Area.Left >> window.Level, window.Area.Top >> window.Level,
-            Math.Min((window.Area.Left >> window.Level) + target.Size.Width, baseFullSize.Width),
-            Math.Min((window.Area.Top >> window.Level) + target.Size.Height, baseFullSize.Height));
-        var mapBounds = GainMapFormula.GetMapWindowBounds(cropBaseGlobal, baseFullSize, mapFullSize);
-        if (!TryEnsureWindowRawMap(cache, gainMap, mapLevel, mapBounds, out var rawMap))
-        {
-            return false;
-        }
-
+        baseTex = sources.BaseTexture;
         try
         {
-            var writer = _gainMapWriter ??= new(_device);
-            var job = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
-            job.TargetOrigin = 0;
-            job.AreaSize = GpuImage.Pack(target.Size.Width, target.Size.Height);
-            job.BaseGlobalOrigin = GpuImage.Pack(cropBaseGlobal.Left, cropBaseGlobal.Top);
-            job.BaseFullSize = GpuImage.Pack(baseFullSize.Width, baseFullSize.Height);
-            job.BaseLocalOrigin = 0;
-            job.MapGlobalOrigin = GpuImage.Pack(mapBounds.Left, mapBounds.Top);
-            job.MapFullSize = GpuImage.Pack(mapFullSize.Width, mapFullSize.Height);
-            using var batch = writer.Begin(target);
-            batch.Dispatch(job, 0, baseTex, 0, rawMap, 0, target.Size);
-            batch.Submit();
+            if (baseTex is null)
+            {
+                var isFloat = baseBitmap.Format.NeedsFloat || !baseBitmap.IsOpaque;
+                baseTex = new ImageTexture(_device, target.Size, target.Levels, isFloat);
+                sources.BaseTexture = baseTex;
+                TextureCreated?.Invoke(baseTex);
+            }
+
+            var baseOld = baseTex.WrittenArea;
+            if (!baseOld.Contains(area))
+            {
+                if (window.IsSmallCopy || window.IsCrop || baseOld.IsEmpty)
+                {
+                    WriteArea(baseTex, window, baseBitmap.Pixels, baseBitmap.Format, baseBitmap.Alpha, area);
+                    baseTex.WrittenArea = area;
+                }
+                else
+                {
+                    var baseTarget = Rect32.Union(baseOld, area);
+                    WriteArea(baseTex, window, baseBitmap.Pixels, baseBitmap.Format, baseBitmap.Alpha, new(baseTarget.Left, baseTarget.Top, baseTarget.Right, baseOld.Top));
+                    WriteArea(baseTex, window, baseBitmap.Pixels, baseBitmap.Format, baseBitmap.Alpha, new(baseTarget.Left, baseOld.Top, baseOld.Left, baseOld.Bottom));
+                    WriteArea(baseTex, window, baseBitmap.Pixels, baseBitmap.Format, baseBitmap.Alpha, new(baseOld.Right, baseOld.Top, baseTarget.Right, baseOld.Bottom));
+                    WriteArea(baseTex, window, baseBitmap.Pixels, baseBitmap.Format, baseBitmap.Alpha, new(baseTarget.Left, baseOld.Bottom, baseTarget.Right, baseTarget.Bottom));
+                    baseTex.WrittenArea = baseTarget;
+                }
+            }
             return true;
         }
         catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
         {
+            baseTex = null;
             return false;
         }
     }
 
-    private bool TryEnsureWholeBase(ImageCache cache, Bitmap baseBitmap, int neededLevels, [NotNullWhen(true)] out ImageTexture? texture, out Point32 place)
+    private bool TryEnsureLevelMap(GainMapPageSources sources, int slot, Bitmap mapBitmap, int mapLevel, Rect32 mapBounds, Rect32 sourceClip, [NotNullWhen(true)] out RawMapTexture? rawMap)
     {
-        texture = null;
-        place = default;
-        var baseIndex = cache.GetOrCreateBaseForGainMap(baseBitmap, neededLevels, out var needsUpload, out var needsLevels);
-        ref var baseImage = ref cache[baseIndex];
-        if (baseImage.Page is not { } basePage)
+        rawMap = sources.Maps[slot];
+        if (rawMap is not null && rawMap.MapLevel == mapLevel && rawMap.WrittenArea == mapBounds)
         {
-            return false;
+            return true;
         }
 
-        if (needsUpload)
+        try
         {
-            if (basePage.Texture is null && !TryCreateTexture(basePage))
+            if (rawMap is null || rawMap.Size != mapBounds.Size)
             {
-                cache.Fail(basePage);
-                return false;
+                rawMap?.Dispose();
+                rawMap = new RawMapTexture(_device, mapBounds.Size, mapBitmap.Format == BitmapFormat.Gray8Srgb);
+                sources.Maps[slot] = rawMap;
             }
-            if (basePage.IsShared)
-            {
-                var area = new Rect32(Point32.Zero, baseImage.Size);
-                using var batch = _writer.Begin(basePage.Texture!, (int)ImageWriter.GetLength(baseBitmap.Format, baseImage.Size));
-                batch.AddPixels(baseBitmap.Pixels, baseBitmap.Stride, baseBitmap.Format, baseBitmap.Alpha, area, baseImage.Place);
-                if (needsLevels)
-                {
-                    batch.AddLevels(baseImage.Size, area, baseImage.Place, baseImage.Levels);
-                    baseImage.HasLevels = true;
-                    needsLevels = false;
-                }
-                batch.Submit();
-            }
-            else
-            {
-                Write(basePage.Texture!, ref baseImage);
-                needsLevels = false;
-            }
-        }
-
-        if (needsLevels && !baseImage.HasLevels)
-        {
-            var old = basePage.Texture!;
-            var dst = old;
-            if (old.Levels < basePage.Levels)
-            {
-                if (!TryCreateTexture(basePage, out var larger))
-                {
-                    cache.FailLevels(basePage);
-                    return false;
-                }
-                dst = larger;
-            }
-            using (var batch = _writer.Begin(dst, 0))
-            {
-                if (dst != old)
-                {
-                    batch.CopyPixels(old, new(Point32.Zero, old.Size), Point32.Zero, 1);
-                }
-                batch.AddLevels(baseImage.Size, new(Point32.Zero, baseImage.Size), baseImage.Place, baseImage.Levels);
-                baseImage.HasLevels = true;
-                batch.Submit();
-            }
-            if (dst != old)
-            {
-                dst.Revision = old.Revision;
-                basePage.Texture = dst;
-                basePage.Textures.Remove(old);
-                old.Dispose();
-            }
-        }
-
-        texture = basePage.Texture!;
-        place = baseImage.Place;
-        return texture.Levels >= neededLevels;
-    }
-
-    private bool TryEnsureWholeRawMap(ImageCache cache, GainMapImage gainMap, int baseLevels, [NotNullWhen(true)] out RawMapTexture? rawMap)
-    {
-        rawMap = null;
-        var mapBitmap = gainMap.GainMap;
-        var maxMapLevel = 0;
-        for (var level = 0; level < baseLevels; level++)
-        {
-            var baseLevelSize = GetMipSize(gainMap.Base.Size, level);
-            maxMapLevel = Math.Max(maxMapLevel, GainMapFormula.GetMapLevel(baseLevelSize, mapBitmap.Size));
-        }
-
-        var neededMapLevels = maxMapLevel + 1;
-        var isGray = mapBitmap.Format == BitmapFormat.Gray8Srgb;
-        var totalLevels = ImageLevels.GetCount(mapBitmap.Size, isShared: false);
-        var key = new GainMapSourceKey(GainMapSourceKind.WholeRawMap, gainMap.Id, 0, default);
-        var page = cache.GetOrCreateGainMapSourcePage(key, mapBitmap.Size, totalLevels, isFloat: false, isRawMap: true, isGrayRawMap: isGray);
-        if (page.RawMap is null)
-        {
-            try
-            {
-                page.RawMap = new RawMapTexture(_device, mapBitmap.Size, totalLevels, isGray);
-            }
-            catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
-            {
-                cache.Fail(page);
-                return false;
-            }
-        }
-
-        rawMap = page.RawMap;
-        if (rawMap.WrittenLevels < neededMapLevels)
-        {
-            var pyramid = gainMap.RawGainMapLevels;
-            pyramid.Prepare(maxMapLevel);
-            for (var lvl = rawMap.WrittenLevels; lvl < neededMapLevels; lvl++)
-            {
-                ref readonly var levelPixels = ref pyramid.GetLevel(lvl);
-                _device.UpdateTexture<byte>(rawMap.Texture, levelPixels.Bytes, 0, 0, 0, (uint)levelPixels.Size.Width, (uint)levelPixels.Size.Height, 1, (uint)lvl, 0);
-            }
-            rawMap.WrittenLevels = neededMapLevels;
-        }
-        return true;
-    }
-
-    private bool TryEnsureWindowRawMap(ImageCache cache, GainMapImage gainMap, int mapLevel, Rect32 mapBounds, [NotNullWhen(true)] out RawMapTexture? rawMap)
-    {
-        rawMap = null;
-        var mapBitmap = gainMap.GainMap;
-        var isGray = mapBitmap.Format == BitmapFormat.Gray8Srgb;
-        var key = new GainMapSourceKey(GainMapSourceKind.RawMapWindow, gainMap.Id, mapLevel, mapBounds);
-        var page = cache.GetOrCreateGainMapSourcePage(key, mapBounds.Size, levels: 1, isFloat: false, isRawMap: true, isGrayRawMap: isGray);
-        if (page.RawMap is null)
-        {
-            try
-            {
-                page.RawMap = new RawMapTexture(_device, mapBounds.Size, levels: 1, isGray);
-            }
-            catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
-            {
-                cache.Fail(page);
-                return false;
-            }
-        }
-        rawMap = page.RawMap;
-        if (rawMap.WrittenArea != mapBounds)
-        {
             var bpp = mapBitmap.Format.BytesPerPixel;
             using var buffer = new PooledBuffer<byte>(checked(mapBounds.Width * mapBounds.Height * bpp));
-            GainMapKernels.ReduceRawRegion(mapBitmap.Pixels, mapBitmap.Size, mapBitmap.Format, mapLevel, mapBounds, buffer.Span);
+            GainMapKernels.ReduceRawRegion(mapBitmap.Pixels, mapBitmap.Size, mapBitmap.Format, mapLevel, mapBounds, buffer.Span, sourceClip);
             _device.UpdateTexture<byte>(rawMap.Texture, buffer.Span, 0, 0, 0, (uint)mapBounds.Width, (uint)mapBounds.Height, 1, 0, 0);
+            rawMap.MapLevel = mapLevel;
             rawMap.WrittenArea = mapBounds;
+            return true;
         }
-        return true;
+        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+        {
+            rawMap = null;
+            return false;
+        }
+    }
+
+    private static GpuGainMapJob CreateLevelJob(
+        in GpuGainMapJob template,
+        in GainMapMapping mapping,
+        Point32 targetOrigin,
+        Point32 baseLocalOrigin,
+        Size32 areaSize,
+        Point32 mapTextureOrigin)
+    {
+        var job = template;
+        job.MapCoords = new Vector4(mapping.OriginX, mapping.OriginY, mapping.ScaleX, mapping.ScaleY);
+        job.TargetOrigin = GpuImage.Pack(targetOrigin.X, targetOrigin.Y);
+        job.AreaSize = GpuImage.Pack(areaSize.Width, areaSize.Height);
+        job.BaseLocalOrigin = GpuImage.Pack(baseLocalOrigin.X, baseLocalOrigin.Y);
+        job.MapOriginX = mapTextureOrigin.X;
+        job.MapOriginY = mapTextureOrigin.Y;
+        job.MapFullWidth = mapping.MapLevelSize.Width;
+        job.MapFullHeight = mapping.MapLevelSize.Height;
+        return job;
+    }
+
+    private static Rect32 GetStrictMapCrop(Rect32 baseArea, Size32 baseSize, Size32 mapSize)
+    {
+        var left = (int)((long)baseArea.Left * mapSize.Width / baseSize.Width);
+        var top = (int)((long)baseArea.Top * mapSize.Height / baseSize.Height);
+        var right = Math.Clamp((int)(((long)baseArea.Right * mapSize.Width + baseSize.Width - 1) / baseSize.Width), left + 1, mapSize.Width);
+        var bottom = Math.Clamp((int)(((long)baseArea.Bottom * mapSize.Height + baseSize.Height - 1) / baseSize.Height), top + 1, mapSize.Height);
+        return new(left, top, right, bottom);
     }
 
     private static Size32 GetMipSize(Size32 size, int level)

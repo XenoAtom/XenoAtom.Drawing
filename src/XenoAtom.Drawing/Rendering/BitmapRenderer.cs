@@ -309,7 +309,7 @@ public sealed partial class BitmapRenderer
             var (image, all) = (step.Image, new Rect32(Point32.Zero, step.Image.PixelSize));
             var picture = image.Picture.Content;
             var target = images.GetTarget(image);
-            var pictureOptions = PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size), headroom);
+            var pictureOptions = PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size));
             Draw(picture, all, all, target, pictureOptions, output: null, headroom);
             images.SetDrawn(image, _renderer.Result.Add(picture.Effects));
             _renderer.Frame.Clear();

@@ -60,15 +60,25 @@ public sealed class GainMapRenderingTests
         var cpuBmp = cpuTarget.ToBitmap();
 
         var gpuBmp = new Bitmap(new(bw, bh), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, gpuBytes);
+        var refPixels = headroom is { } hr ? GainMapReference.ApplyImage(image, hr) : null;
         for (var y = 0; y < bh; y++)
         {
             for (var x = 0; x < bw; x++)
             {
                 var gpu = OutputColorReference.ReadRaw(gpuBmp, x, y);
                 var cpu = OutputColorReference.ReadRaw(cpuBmp, x, y);
-                AssertHalfClose(cpu.R, gpu.R, $"({x},{y}) R");
-                AssertHalfClose(cpu.G, gpu.G, $"({x},{y}) G");
-                AssertHalfClose(cpu.B, gpu.B, $"({x},{y}) B");
+                AssertHalfClose(cpu.R, gpu.R, $"CPU vs GPU ({x},{y}) R");
+                AssertHalfClose(cpu.G, gpu.G, $"CPU vs GPU ({x},{y}) G");
+                AssertHalfClose(cpu.B, gpu.B, $"CPU vs GPU ({x},{y}) B");
+                if (refPixels is not null && headroom is { } hrVal)
+                {
+                    var r = refPixels[y * bw + x];
+                    var exp = OutputColorReference.Convert(r.R, r.G, r.B, 1.0, ColorPrimaries.Srgb, OutputCurve.Linear, ToneCurve.DefaultWhiteLevel, hrVal,
+                        isPremultiplied: false, isOpaque: true, isHardwareSrgb: false, isUnsignedFloat: false);
+                    AssertHalfClose(exp.R, gpu.R, $"Ref vs GPU ({x},{y}) R");
+                    AssertHalfClose(exp.G, gpu.G, $"Ref vs GPU ({x},{y}) G");
+                    AssertHalfClose(exp.B, gpu.B, $"Ref vs GPU ({x},{y}) B");
+                }
             }
         }
     }
@@ -124,56 +134,56 @@ public sealed class GainMapRenderingTests
             cpuRenderer.Render(cpuTarget, rec, options);
             var cpuBmp = cpuTarget.ToBitmap();
 
-            var steps = drawSize < size ? 1.0 : 0.5;
             for (var y = 0; y < drawSize; y++)
             {
                 for (var x = 0; x < drawSize; x++)
                 {
                     var gpu = OutputColorReference.ReadRaw(gpuBmp, x, y);
                     var cpu = OutputColorReference.ReadRaw(cpuBmp, x, y);
-                    var tolR = GetStraightQuantizationRoom(alpha, straightBytes, size, drawSize, x, y, channel: 0, gain: 4.0, steps);
-                    var tolG = GetStraightQuantizationRoom(alpha, straightBytes, size, drawSize, x, y, channel: 1, gain: 4.0, steps);
-                    var tolB = GetStraightQuantizationRoom(alpha, straightBytes, size, drawSize, x, y, channel: 2, gain: 4.0, steps);
-                    AssertHalfClose(cpu.R, gpu.R, $"{alpha} size={drawSize} ({x},{y}) R", tolR);
-                    AssertHalfClose(cpu.G, gpu.G, $"{alpha} size={drawSize} ({x},{y}) G", tolG);
-                    AssertHalfClose(cpu.B, gpu.B, $"{alpha} size={drawSize} ({x},{y}) B", tolB);
+                    AssertHalfClose(cpu.R, gpu.R, $"{alpha} size={drawSize} ({x},{y}) R");
+                    AssertHalfClose(cpu.G, gpu.G, $"{alpha} size={drawSize} ({x},{y}) G");
+                    AssertHalfClose(cpu.B, gpu.B, $"{alpha} size={drawSize} ({x},{y}) B");
                 }
             }
         }
+    }
 
-        // ImageWriter premultiplies 8-bit Straight sRGB into an 8-bit sRGB texture (half-step quantization at L0,
-        // and up to 1 full step at L1 after 2x2 averaging). Compute the exact linear room for that pixel's byte.
-        static double GetStraightQuantizationRoom(BitmapAlpha alphaKind, byte[] straight, int fullSize, int drawSize, int x, int y, int channel, double gain, double steps)
+    [TestMethod]
+    public void Vulkan_PremultipliedEncodedLowAlpha4Stops_MatchesCpu()
+    {
+        // Repro for Astra Finding 14: RGBA (32, 32, 32, 64) PremultipliedEncoded with white map and 4 stops gain
+        // must match CPU without 8-bit premultiplied quantization error.
+        var baseBytes = new byte[16 * 16 * 4];
+        for (var i = 0; i < baseBytes.Length; i += 4)
         {
-            if (alphaKind != BitmapAlpha.Straight)
-            {
-                return 0.0;
-            }
-            var scale = fullSize / drawSize;
-            var sumPremul = 0.0;
-            var anyTranslucent = false;
-            for (var dy = 0; dy < scale; dy++)
-            {
-                for (var dx = 0; dx < scale; dx++)
-                {
-                    var idx = ((y * scale + dy) * fullSize + (x * scale + dx)) * 4;
-                    var aByte = straight[idx + 3];
-                    if (aByte is > 0 and < 255)
-                    {
-                        anyTranslucent = true;
-                    }
-                    sumPremul += ColorReference.Decode(straight[idx + channel] / 255.0) * (aByte / 255.0);
-                }
-            }
-            if (!anyTranslucent)
-            {
-                return 0.0;
-            }
-            var premul = sumPremul / (scale * scale);
-            var b = Math.Clamp((int)Math.Floor(ColorReference.Encode(premul) * 255.0), 0, 254);
-            var stepLinear = ColorReference.Decode((b + 1) / 255.0) - ColorReference.Decode(b / 255.0);
-            return steps * gain * stepLinear;
+            baseBytes[i] = 32;
+            baseBytes[i + 1] = 32;
+            baseBytes[i + 2] = 32;
+            baseBytes[i + 3] = 64;
         }
+        var baseBmp = new Bitmap(new(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, baseBytes);
+        var mapBmp = new Bitmap(new(16, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 256).ToArray());
+        var image = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 4, 1, 0, 0),
+            Green = new(0, 4, 1, 0, 0),
+            Blue = new(0, 4, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 16,
+        });
+        var rec = new PictureRecorder();
+        rec.DrawImage(image, new(0, 0, 16, 16));
+        var pic = rec.Finish();
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 16.0 } };
+
+        using var target = new GpuTarget(16, 16, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var gpu = RenderCenter(target, renderer, pic, 16.0);
+
+        var cpuTarget = new WritableBitmap(new(16, 16), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(cpuTarget, pic, options);
+        var cpu = OutputColorReference.ReadRaw(cpuTarget.ToBitmap(), 8, 8);
+        AssertHalfClose(cpu.R, gpu.R, "PremultipliedEncoded (32,32,32,64) 4-stop R");
     }
 
     [TestMethod]
@@ -281,29 +291,33 @@ public sealed class GainMapRenderingTests
             Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = 3.0 },
         };
 
-        // Level 1 (base L1 = 256x256, map L0 = 128x128): 128x128 draw of 256x256 source starting at (128, 64).
+        // Level 1 (base L1 = 256x256, map L0 = 128x128): 128x128 draw of 256x256 source starting at (128, 64) with LinearMipmap.
         var recL1 = new PictureRecorder();
-        recL1.DrawImage(image, new(0, 0, 128, 128), new ImageOptions { Source = new(128, 64, 384, 320), Filter = ImageFilter.Nearest });
+        recL1.DrawImage(image, new(0, 0, 128, 128), new ImageOptions { Source = new(128, 64, 384, 320), Filter = ImageFilter.LinearMipmap });
         using var t128 = new GpuTarget(128, 128, format: PixelFormat.R16_G16_B16_A16_Float);
         var wholeL1 = RenderF16Bytes(t128, wholeRenderer, recL1, options);
         var winL1 = RenderF16Bytes(t128, windowRenderer, recL1, options);
-        Assert.IsTrue(windowRenderer.ImageCache.Pages.Any(static p => p.Window is not null), "Small budget should force LargeImage windows.");
+        Assert.IsTrue(windowRenderer.ImageCache.Pages.Any(static p => p.Window is { IsSmallCopy: false, Level: 1 }), "Expected a level-1 window.");
         CollectionAssert.AreEqual(wholeL1, winL1, "Base L1 / Map L0 window must match whole level bit-for-bit.");
 
-        // Level 2 (base L2 = 128x128, map L0 = 128x128): 64x64 draw of 256x256 source starting at (128, 128).
+        // Level 2 (base L2 = 128x128, map L0 = 128x128): 64x64 draw of 256x256 source starting at (128, 128) with LinearMipmap.
+        using var windowRenderer2 = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
         var recL2 = new PictureRecorder();
-        recL2.DrawImage(image, new(0, 0, 64, 64), new ImageOptions { Source = new(128, 128, 384, 384), Filter = ImageFilter.Nearest });
+        recL2.DrawImage(image, new(0, 0, 64, 64), new ImageOptions { Source = new(128, 128, 384, 384), Filter = ImageFilter.LinearMipmap });
         using var t64 = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float);
         var wholeL2 = RenderF16Bytes(t64, wholeRenderer, recL2, options);
-        var winL2 = RenderF16Bytes(t64, windowRenderer, recL2, options);
+        var winL2 = RenderF16Bytes(t64, windowRenderer2, recL2, options);
+        Assert.IsTrue(windowRenderer2.ImageCache.Pages.Any(static p => p.Window is { IsSmallCopy: false, Level: 2 }), "Expected a level-2 window.");
         CollectionAssert.AreEqual(wholeL2, winL2, "Base L2 / Map L0 window must match whole level bit-for-bit.");
 
-        // Level 3 (base L3 = 64x64, map L1 = 64x64): 32x32 draw of 256x256 source starting at (128, 128).
+        // Level 3 (base L3 = 64x64, map L1 = 64x64): 32x32 draw of 256x256 source starting at (128, 128) with LinearMipmap.
+        using var windowRenderer3 = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
         var recL3 = new PictureRecorder();
-        recL3.DrawImage(image, new(0, 0, 32, 32), new ImageOptions { Source = new(128, 128, 384, 384), Filter = ImageFilter.Nearest });
+        recL3.DrawImage(image, new(0, 0, 32, 32), new ImageOptions { Source = new(128, 128, 384, 384), Filter = ImageFilter.LinearMipmap });
         using var t32 = new GpuTarget(32, 32, format: PixelFormat.R16_G16_B16_A16_Float);
         var wholeL3 = RenderF16Bytes(t32, wholeRenderer, recL3, options);
-        var winL3 = RenderF16Bytes(t32, windowRenderer, recL3, options);
+        var winL3 = RenderF16Bytes(t32, windowRenderer3, recL3, options);
+        Assert.IsTrue(windowRenderer3.ImageCache.Pages.Any(static p => p.Window is { IsSmallCopy: false, Level: 3 }), "Expected a level-3 window.");
         CollectionAssert.AreEqual(wholeL3, winL3, "Base L3 / Map L1 window must match whole level bit-for-bit.");
     }
 
@@ -379,7 +393,7 @@ public sealed class GainMapRenderingTests
     }
 
     [TestMethod]
-    public void Vulkan_SourcesShareBasePageAndAgeOutFirst()
+    public void Vulkan_OwnedSourcesDropWhenSteadyAndRecreateWhenHeadroomMoves()
     {
         var baseBmp = new Bitmap(new(300, 300), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(300, 300));
         var mapBmp = new Bitmap(new(300, 300), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)200, 90000).ToArray());
@@ -395,22 +409,30 @@ public sealed class GainMapRenderingTests
         using var target = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float);
         using var renderer = new VulkanRenderer(GpuTarget.Device);
 
-        // Draw BOTH GainMapImage.Base directly AND GainMapImage in the same frame -> Base has only ONE page in ImageCache!
-        var recBoth = new PictureRecorder();
-        recBoth.DrawImage(image.Base, new(0, 0, 32, 32));
-        recBoth.DrawImage(image, new(32, 0, 64, 32));
-        var opt = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
-        _ = RenderF16Bytes(target, renderer, recBoth, opt);
+        var rec = new PictureRecorder();
+        rec.DrawImage(image, new(0, 0, 64, 64));
+        var pic = rec.Finish();
+        var optH4 = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
 
-        var basePage = renderer.ImageCache.Find(image.Base).Page;
-        Assert.IsNotNull(basePage);
-        var baseFrame1 = basePage.LastFrame;
+        var first = RenderCenter(target, renderer, pic, 4.0);
+        var appliedPage = renderer.ImageCache.Pages.Single(static p => p.IsGainMap);
+        Assert.IsNotNull(appliedPage.GainMapSources, "Applied page should own its base and map sources after creation.");
+        var bytesWithSources = renderer.ImageCache.Bytes;
 
-        // Draw ONLY GainMapImage at the same headroom -> Base page is NOT touched, so it ages out while applied stays!
-        var recGmOnly = new PictureRecorder();
-        recGmOnly.DrawImage(image, new(0, 0, 64, 64));
-        _ = RenderF16Bytes(target, renderer, recGmOnly, opt);
-        Assert.AreEqual(baseFrame1, basePage.LastFrame, "Source Base page should not be refreshed when applied weight did not change.");
+        // Draw at steady headroom for 125 frames: sources age out and are dropped while the applied page stays!
+        for (var i = 0; i < 125; i++)
+        {
+            var r = new PictureRecorder();
+            r.Draw(pic);
+            _ = RenderF16Bytes(target, renderer, r, optH4);
+        }
+        Assert.IsNull(appliedPage.GainMapSources, "Owned sources should be dropped once weight stays unchanged past sweep interval.");
+        Assert.IsLessThan(bytesWithSources, renderer.ImageCache.Bytes);
+
+        // Moving headroom later re-creates sources cleanly and renders the new headroom!
+        var h2 = RenderCenter(target, renderer, pic, 2.0);
+        Assert.IsNotNull(appliedPage.GainMapSources);
+        Assert.IsLessThan(first.R - 0.2, h2.R);
     }
 
     [TestMethod]
@@ -623,7 +645,7 @@ public sealed class GainMapRenderingTests
         using (var renderer = new VulkanRenderer(GpuTarget.Device))
         {
             _ = RenderF16Bytes(target, renderer, rec800, options);
-            var mib = (renderer.ImageCache.Bytes / (1024.0 * 1024.0)).ToString("0.1", CultureInfo.InvariantCulture);
+            var mib = (renderer.ImageCache.Bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture);
             Assert.IsLessThan(60L << 20, renderer.ImageCache.Bytes, $"Expected level-1 window memory (<60 MiB), got {mib} MiB.");
         }
 
@@ -633,9 +655,390 @@ public sealed class GainMapRenderingTests
         using (var renderer = new VulkanRenderer(GpuTarget.Device))
         {
             _ = RenderF16Bytes(target, renderer, rec600, options);
-            var mib = (renderer.ImageCache.Bytes / (1024.0 * 1024.0)).ToString("0.1", CultureInfo.InvariantCulture);
+            var mib = (renderer.ImageCache.Bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture);
             Assert.IsLessThan(20L << 20, renderer.ImageCache.Bytes, $"Expected level-2 window memory (<20 MiB), got {mib} MiB.");
         }
+    }
+
+    [TestMethod]
+    public void Vulkan_WindowGrowthFromOneLevelToThreeLevels_DoesNotThrow()
+    {
+        // Repro for Astra Finding 1: 2048x2048 gain map at 1:1 (1-level window) then 1280x1280 LinearMipmap (3-level window).
+        var baseBmp = new Bitmap(new(2048, 2048), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[2048 * 2048 * 4]);
+        var mapBmp = new Bitmap(new(512, 512), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 512 * 512).ToArray());
+        var image = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        var rec1 = new PictureRecorder();
+        rec1.DrawImage(image, new(0, 0, 2048, 2048));
+        using (var t1 = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float))
+        {
+            _ = RenderF16Bytes(t1, renderer, rec1, options);
+        }
+
+        var rec2 = new PictureRecorder();
+        rec2.DrawImage(image, new(0, 0, 1280, 1280), new ImageOptions { Filter = ImageFilter.LinearMipmap });
+        using (var t2 = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float))
+        {
+            _ = RenderF16Bytes(t2, renderer, rec2, options);
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_LargeBaseInPattern_DoesNotThrowDuringUpload()
+    {
+        // Repro for Astra Finding 2: 512x512 RGBA8 base with 1 MiB budget, draw only gain map as ImagePattern.
+        var baseBmp = new Bitmap(new(512, 512), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(512, 512));
+        var mapBmp = new Bitmap(new(128, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 128 * 128).ToArray());
+        var image = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 1L << 20);
+        var rec = new PictureRecorder();
+        rec.FillRect(new(0, 0, 64, 64), new ImagePattern(image) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
+        using var target = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float);
+        var center = RenderCenter(target, renderer, rec.Finish(), 4.0);
+        // At (32, 32) of 512x512 CreateGradientBytes: R = 40 + 32*200/511 = 52 -> Decode(52/255) * 4 = 0.1374.
+        AssertHalfClose(ColorReference.Decode(52 / 255.0) * 4.0, center.R, "Large base pattern center R");
+    }
+
+    [TestMethod]
+    public void Vulkan_PictureImageAt1xThenOuterFrameAtHalf_UsesPerLevelNotAddLevels()
+    {
+        // Repro for Astra Finding 3: white base + black/white checkerboard map (0..2 stops).
+        // First draw 1:1 in a PictureImage, then at half size beside it in the same frame.
+        const int size = 32;
+        var baseBytes = Enumerable.Repeat((byte)255, size * size * 4).ToArray();
+        var mapBytes = new byte[size * size];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                mapBytes[y * size + x] = ((x + y) & 1) == 0 ? (byte)0 : (byte)255;
+            }
+        }
+        var image = new GainMapImage(
+            new Bitmap(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, baseBytes),
+            new Bitmap(new(size, size), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes),
+            new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+
+        var innerRec = new PictureRecorder();
+        innerRec.DrawImage(image, new(0, 0, size, size));
+        var picImg = new PictureImage(innerRec.Finish(), new(0, 0, size, size), new(size, size));
+
+        var outerRec = new PictureRecorder();
+        outerRec.DrawImage(picImg, new(0, 0, size, size));
+        outerRec.DrawImage(image, new(size, 0, size + size / 2, size / 2));
+
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var target = new GpuTarget(size * 2, size, format: PixelFormat.R16_G16_B16_A16_Float);
+        var bytes = RenderF16Bytes(target, renderer, outerRec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } });
+        var bmp = new Bitmap(new(size * 2, size), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+        var halfPixel = OutputColorReference.ReadRaw(bmp, size + size / 4, size / 4);
+        // Per-level raw halving averages map to 128/255 -> 2^(2*128/255) = 2.0054; AddLevels on applied HDR gives 2.5.
+        Assert.IsLessThan(2.1, halfPixel.R, $"Expected ~2.005 from per-level gain map, not ~2.5 from AddLevels; got {halfPixel.R}.");
+        Assert.IsGreaterThan(1.9, halfPixel.R, $"Expected ~2.005 from per-level gain map; got {halfPixel.R}.");
+    }
+
+    [TestMethod]
+    public void Vulkan_TableGrowthOnFirstGainMapDraw_KeepsPerLevelMipmaps()
+    {
+        // Repro for Astra Finding 4: fill ImageCache._images with 1..20 bitmaps before a first-use gain map needing smaller levels,
+        // so one of the counts hits exact table capacity and would lose HasLevels if a ref were held across growth.
+        const int size = 32;
+        var baseBytes = Enumerable.Repeat((byte)255, size * size * 4).ToArray();
+        var mapBytes = new byte[size * size];
+        for (var y = 0; y < size; y++)
+        {
+            for (var x = 0; x < size; x++)
+            {
+                mapBytes[y * size + x] = ((x + y) & 1) == 0 ? (byte)0 : (byte)255;
+            }
+        }
+        var meta = new GainMapMetadata
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        };
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+        using var target = new GpuTarget(32, 32, format: PixelFormat.R16_G16_B16_A16_Float);
+
+        for (var fillerCount = 1; fillerCount <= 20; fillerCount++)
+        {
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            var rec = new PictureRecorder();
+            for (var i = 0; i < fillerCount; i++)
+            {
+                var filler = new Bitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[4 * 4 * 4]);
+                rec.DrawImage(filler, new(0, 0, 4, 4));
+            }
+            var gm = new GainMapImage(
+                new Bitmap(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, baseBytes),
+                new Bitmap(new(size, size), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes),
+                meta);
+            rec.DrawImage(gm, new(0, 0, size / 2, size / 2));
+
+            var bytes = RenderF16Bytes(target, renderer, rec, options);
+            var bmp = new Bitmap(new(32, 32), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            var px = OutputColorReference.ReadRaw(bmp, size / 4, size / 4);
+            Assert.IsLessThan(2.1, px.R, $"fillerCount={fillerCount}: expected ~2.005, not ~2.5 from AddLevels; got {px.R}.");
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_ImageAndPattern_MatchAtLevel0_ForOddLargerMap1025x512()
+    {
+        // Repro for Astra Finding 5a: 512x512 uniform base with 1025x512 gray map (repeating columns 0, 0, 255, 255).
+        // Image (windowed under 2 MiB budget) and pattern (whole texture under 256 MiB budget) must produce the exact same pixels at level 0.
+        const int bw = 512, bh = 512, mw = 1025, mh = 512;
+        var baseBmp = new Bitmap(new(bw, bh), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, bw * bh * 4).ToArray());
+        var mapBytes = new byte[mw * mh];
+        for (var y = 0; y < mh; y++)
+        {
+            for (var x = 0; x < mw; x++)
+            {
+                mapBytes[y * mw + x] = (x & 3) < 2 ? (byte)0 : (byte)255;
+            }
+        }
+        var mapBmp = new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+        using var target = new GpuTarget(32, 32, format: PixelFormat.R16_G16_B16_A16_Float);
+
+        using var wholeRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 256L << 20);
+        using var windowRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
+
+        var recPattern = new PictureRecorder();
+        recPattern.FillRect(new(0, 0, 32, 32), new ImagePattern(gm) { Filter = ImageFilter.Nearest });
+        var recImage = new PictureRecorder();
+        recImage.DrawImage(gm, new(0, 0, 32, 32), new ImageOptions { Source = new(0, 0, 32, 32), Filter = ImageFilter.Nearest });
+
+        var patternBytes = RenderF16Bytes(target, wholeRenderer, recPattern, options);
+        var imageBytes = RenderF16Bytes(target, windowRenderer, recImage, options);
+        Assert.IsTrue(windowRenderer.ImageCache.Pages.Any(static p => p.Window is not null), "Expected windowed draw.");
+        CollectionAssert.AreEqual(patternBytes, imageBytes, "Whole pattern and windowed image must match bit-for-bit for 1025x512 map.");
+    }
+
+    [TestMethod]
+    public void Vulkan_MapOfOneThird_WindowsAtSeveralPlacesMatchWholeLevel()
+    {
+        // Map of 1/3 (513x513 base, 171x171 3-channel map): windows at several origins must match the whole level bit-for-bit.
+        const int size = 513;
+        var baseBmp = new Bitmap(new(size, size), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(size, size));
+        var mapBmp = CreateMapBitmap(171, 171, threeChannel: true);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1.1, 1.0 / 64.0, 1.0 / 64.0),
+            Green = new(0, 1.7, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+            Blue = new(0, 1.5, 0.9, 1.0 / 64.0, 1.0 / 64.0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+            Primaries = ColorPrimaries.DisplayP3,
+        });
+
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 3.0 } };
+        using var wholeRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 256L << 20);
+        using var target = new GpuTarget(48, 48, format: PixelFormat.R16_G16_B16_A16_Float);
+
+        foreach (var (ox, oy) in new[] { (0, 0), (137, 89), (301, 277), (465, 465) })
+        {
+            using var windowRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 48, 48), new ImageOptions { Source = new(ox, oy, ox + 48, oy + 48), Filter = ImageFilter.Nearest });
+            var whole = RenderF16Bytes(target, wholeRenderer, rec, options);
+            var win = RenderF16Bytes(target, windowRenderer, rec, options);
+            Assert.IsTrue(windowRenderer.ImageCache.Pages.Any(static p => p.Window is not null), "Expected windowed draw.");
+            CollectionAssert.AreEqual(whole, win, $"1/3 map window at ({ox},{oy}) must match whole level bit-for-bit.");
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_HugeWidthAbove65535_OversizedMap_AndNarrowCrop()
+    {
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } };
+
+        // 1. Repro for Astra Finding 6: 65,536x1 and 65,537x1 base with 2x1 [0, 255] map.
+        foreach (var hugeWidth in new[] { 65536, 65537 })
+        {
+            var baseBmp = new Bitmap(new(hugeWidth, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, hugeWidth * 4).ToArray());
+            var mapBmp = new Bitmap(new(2, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [0, 255]);
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 8, 1), new ImageOptions { Source = new(0, 0, 8, 1), Filter = ImageFilter.Nearest });
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            using var target = new GpuTarget(8, 1, format: PixelFormat.R16_G16_B16_A16_Float);
+            var bytes = RenderF16Bytes(target, renderer, rec, options);
+            var bmp = new Bitmap(new(8, 1), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
+            AssertHalfClose(1.0, OutputColorReference.ReadRaw(bmp, 0, 0).R, $"Huge width {hugeWidth} pixel 0 R");
+            AssertHalfClose(1.0, OutputColorReference.ReadRaw(bmp, 4, 0).R, $"Huge width {hugeWidth} pixel 4 R");
+        }
+
+        // 2. Repro for Astra Finding 8: 64x64 base with 32,768x1 map on maxImageSize: 16384.
+        {
+            var baseBmp = new Bitmap(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64 * 64 * 4).ToArray());
+            var mapBmp = new Bitmap(new(32768, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 32768).ToArray());
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 64, 64));
+            using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageSize: 16384);
+            using var target = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float);
+            AssertHalfClose(4.0, RenderCenter(target, renderer, rec.Finish(), 4.0).R, "Oversized 32768x1 map with 64x64 base");
+        }
+
+        // 3. Repro for Astra Finding 7: 512x2 uniform base, 512x2 map with row 0 = 0 and row 1 = 255, maxImageSize = 256.
+        {
+            var baseBmp = new Bitmap(new(512, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 512 * 2 * 4).ToArray());
+            var mapBytes = new byte[512 * 2];
+            mapBytes.AsSpan(512, 512).Fill(255);
+            var mapBmp = new Bitmap(new(512, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+
+            using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 256L << 10, maxImageSize: 256);
+            using var target = new GpuTarget(4, 4, format: PixelFormat.R16_G16_B16_A16_Float);
+
+            var recRow0 = new PictureRecorder();
+            recRow0.DrawImage(gm, new(0, 0, 4, 4), new ImageOptions { Source = new(0, 0, 512, 1), Filter = ImageFilter.Nearest });
+            AssertHalfClose(1.0, RenderCenter(target, renderer, recRow0.Finish(), 4.0).R, "Crop row 0 (map=0) must stay 1.0");
+
+            var recRow1 = new PictureRecorder();
+            recRow1.DrawImage(gm, new(0, 0, 4, 4), new ImageOptions { Source = new(0, 1, 512, 2), Filter = ImageFilter.Nearest });
+            AssertHalfClose(4.0, RenderCenter(target, renderer, recRow1.Finish(), 4.0).R, "Crop row 1 (map=255) must reach 4.0");
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_CollectedGainMap_LeavesNoBytesAfterSweep()
+    {
+        // Repro for Astra Finding 12: once a GainMapImage is collected, 120 empty frames below budget must reclaim all bytes.
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var target = new GpuTarget(32, 32, format: PixelFormat.R16_G16_B16_A16_Float);
+        var weak = DrawOnceAndDrop(target, renderer);
+        Assert.IsGreaterThan(0L, renderer.ImageCache.Bytes);
+
+        for (var i = 0; i < 6 && weak.IsAlive; i++)
+        {
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+            GC.WaitForPendingFinalizers();
+        }
+        Assert.IsFalse(weak.IsAlive, "GainMapImage should be collectible.");
+
+        var empty = new PictureRecorder();
+        var options = new RenderOptions { Background = Colors.Black };
+        for (var i = 0; i < 125; i++)
+        {
+            _ = RenderF16Bytes(target, renderer, empty, options);
+        }
+        Assert.AreEqual(0L, renderer.ImageCache.Bytes, "Collected gain map must leave no cached bytes after sweep.");
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static WeakReference DrawOnceAndDrop(GpuTarget t, VulkanRenderer r)
+        {
+            var baseBmp = new Bitmap(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(64, 64));
+            var mapBmp = new Bitmap(new(32, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 1024).ToArray());
+            var gm = new GainMapImage(baseBmp, mapBmp, new()
+            {
+                Red = new(0, 2, 1, 0, 0),
+                Green = new(0, 2, 1, 0, 0),
+                Blue = new(0, 2, 1, 0, 0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+            var rec = new PictureRecorder();
+            rec.DrawImage(gm, new(0, 0, 32, 32));
+            _ = RenderF16Bytes(t, r, rec, new() { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } });
+            return new(gm);
+        }
+    }
+
+    [TestMethod]
+    public void Vulkan_MovingHeadroomUnder2MiBBudget_CreatesNoTextureAfterWarmup()
+    {
+        // Repro for Astra Finding 13: 512x512 photo at full size under a 2 MiB budget, varying headroom every frame,
+        // must not evict and recreate its sources every frame.
+        var baseBmp = new Bitmap(new(512, 512), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(512, 512));
+        var mapBmp = new Bitmap(new(128, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 128 * 128).ToArray());
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, 512, 512));
+        var pic = rec.Finish();
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 2L << 20);
+        using var target = new GpuTarget(64, 64, format: PixelFormat.R16_G16_B16_A16_Float);
+
+        // Warm up for 4 frames so applied textures + sources are allocated.
+        for (var i = 0; i < 4; i++)
+        {
+            _ = RenderCenter(target, renderer, pic, 1.5 + i * 0.4);
+        }
+
+        var created = 0;
+        renderer.ImageStore.TextureCreated = _ => created++;
+        for (var i = 0; i < 6; i++)
+        {
+            _ = RenderCenter(target, renderer, pic, 1.3 + i * 0.45);
+        }
+        Assert.AreEqual(0, created, $"Expected no new textures while headroom moves after warmup, got {created}.");
     }
 
     private static (double R, double G, double B, double A) RenderCenter(GpuTarget target, VulkanRenderer renderer, Picture picture, double? headroom)

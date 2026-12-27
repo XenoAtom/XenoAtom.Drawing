@@ -56,10 +56,20 @@ internal sealed class ImagePyramid
         var baseLevels = gainMap.Base.Levels;
         _gainMap = gainMap;
         _gainMapWeight = weight;
-        _first = baseLevels._first;
-        Size = baseLevels.Size;
+        var first = baseLevels._first;
+        var size = baseLevels.Size;
+        var count = baseLevels.LevelCount;
+        // Applied RgbaF16Linear needs 8 bytes/pixel and must fit in a single byte[]; CellFrame reports ImageSize if a draw enlarges it.
+        while (count > 1 && (long)size.Width * size.Height * 8 > Array.MaxLength)
+        {
+            first++;
+            size = ImageLevels.GetNextSize(size);
+            count--;
+        }
+        _first = first;
+        Size = size;
         ImageSize = baseLevels.ImageSize;
-        LevelCount = baseLevels.LevelCount;
+        LevelCount = count;
         _levels = new ImagePixels[_first + LevelCount];
     }
 
@@ -141,17 +151,18 @@ internal sealed class ImagePyramid
             }
             var gainMap = _gainMap!;
             var baseLevels = gainMap.Base.Levels;
-            baseLevels.Prepare(level);
-            ref readonly var baseLevel = ref baseLevels.GetLevel(level);
-            var mapLevelIndex = GainMapFormula.GetMapLevel(baseLevel.Size, gainMap.GainMap.Size);
+            var baseLevelIndex = actual - baseLevels._first;
+            baseLevels.Prepare(baseLevelIndex);
+            ref readonly var baseLevel = ref baseLevels.GetLevel(baseLevelIndex);
+            var mapping = GainMapMapping.ForWholeLevel(gainMap.Base.Size, gainMap.GainMap.Size, baseLevel.Size);
             var rawMap = gainMap.RawGainMapLevels;
-            rawMap.Prepare(mapLevelIndex);
-            ref readonly var mapLevel = ref rawMap.GetLevel(mapLevelIndex);
+            rawMap.Prepare(mapping.MapLevel);
+            ref readonly var mapLevel = ref rawMap.GetLevel(mapping.MapLevel);
 
             var length = checked(baseLevel.Size.Width * baseLevel.Size.Height * 8);
             var existing = _levels[actual].Bytes;
             var bytes = existing is not null && existing.Length >= length ? existing : GC.AllocateUninitializedArray<byte>(length);
-            GainMapKernels.ApplyLevel(baseLevel, mapLevel, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
+            GainMapKernels.ApplyLevel(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
             var alpha = gainMap.Base.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
             _levels[actual] = new(bytes, baseLevel.Size, BitmapFormat.RgbaF16Linear, alpha);
             Volatile.Write(ref _gainMapReadyMask, _gainMapReadyMask | bit);

@@ -430,6 +430,30 @@ public sealed class GainMapRenderingTests
     }
 
     [TestMethod]
+    public void Large16384GrayBase_StepsFirstLevelAndReportsImageSize()
+    {
+        // Repro for Astra Finding 9: 16384x16384 Gray8Srgb base (256 MiB) needs 2,147,483,648 bytes for applied R16F (> int.MaxValue).
+        // The applied pyramid must step to the first level that fits (8192x8192) and report RenderLimitKinds.ImageSize on a 1:1 draw.
+        var baseBmp = new Bitmap(new(16384, 16384), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[16384 * 16384]);
+        var mapBmp = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [255]);
+        var gm = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var target = new WritableBitmap(new(4, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, 4, 4), new ImageOptions { Source = new(0, 0, 4, 4) });
+        var result = renderer.Render(target, rec, new() { Background = Drawing.Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 4.0 } });
+        Assert.AreNotEqual(RenderLimitKinds.None, result.ReducedBy & RenderLimitKinds.ImageSize, "Expected RenderLimitKinds.ImageSize when level 0 does not fit.");
+    }
+
+    [TestMethod]
     public void RedrawHistory_StaticWithSameHeadroom_InvalidatesWhenHeadroomChanges()
     {
         var baseBmp = new Bitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(8, 8));

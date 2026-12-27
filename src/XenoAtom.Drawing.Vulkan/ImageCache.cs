@@ -54,11 +54,8 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets whether it has an applied gain map image.</summary>
     public bool IsGainMap { get; init; }
 
-    /// <summary>Gets the non-sRGB raw gain map texture if this page holds raw gain map samples, or null.</summary>
-    public RawMapTexture? RawMap { get; set; }
-
-    /// <summary>Key identifying a gain map source page (whole raw map, base window, or raw map window) for cleanup on eviction.</summary>
-    public GainMapSourceKey SourceKey { get; init; }
+    /// <summary>Source textures (base and per-level raw maps) owned by this applied gain map page, or null.</summary>
+    public GainMapPageSources? GainMapSources;
 
     /// <summary>Gets how many levels of a video this frame reads until now. Most frames need only the largest one.</summary>
     public int NeededLevels { get; private set; }
@@ -105,15 +102,8 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>All textures of ours. There are several only if the pixels change while recordings still need the old ones.</summary>
     public readonly List<ImageTexture> Textures = [];
 
-    /// <summary>Gets how many bytes all textures have, with their levels.</summary>
-    public long Bytes => RawMap is { } raw ? RawMapTexture.GetBytes(raw.Size, raw.Levels, raw.IsGray) : _bytes * Math.Max(1, Textures.Count);
-
-    /// <summary>Sets the byte count for a raw non-sRGB map page before its texture is created.</summary>
-    public void SetRawBytes(int levels, bool isGray)
-    {
-        Levels = levels;
-        _bytes = RawMapTexture.GetBytes(Size, levels, isGray);
-    }
+    /// <summary>Gets how many bytes all textures have, with their levels and any owned gain map sources.</summary>
+    public long Bytes => _bytes * Math.Max(1, Textures.Count) + (GainMapSources?.Bytes ?? 0);
 
     /// <summary>Keeps the next texture and the ones that recordings still read. An active page can also keep spare textures for writes.</summary>
     public void DisposeFreeTextures(ImageTexture? next, int keep = 3)
@@ -304,6 +294,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
     private readonly Comparison<int> _comparison;
     private readonly List<ImagePage> _pages = [];
     private readonly List<ImagePage> _oldPages = [];
+    private readonly List<GainMapPageSources> _oldSources = [];
     private readonly ImagePage _pageOfLargeImages = new(-1, default, 1, isFloat: false, isShared: false); // It has nothing
     private readonly List<LargeImage> _largeImages = [];
     private UnsafeDictionary<long, int> _indices = new();
@@ -413,6 +404,12 @@ internal sealed partial class ImageCache : IPictureImagePixels
 
     /// <summary>Gets the pages that have left.</summary>
     public List<ImagePage> OldPages => _oldPages;
+
+    /// <summary>Gets the dropped gain map sources waiting for disposal.</summary>
+    public List<GainMapPageSources> OldSources => _oldSources;
+
+    /// <summary>Gets the current frame number.</summary>
+    public long Frame => _frame;
 
     /// <summary>Gets an image by the index that <see cref="GetImage"/> returned.</summary>
     public ref CachedImage this[int index] => ref _images.UnsafeGetRefAt(index);
@@ -544,13 +541,26 @@ internal sealed partial class ImageCache : IPictureImagePixels
         var key = image.Key | WholeImageKey;
         if (!_indices.TryGetValue(key, out var index))
         {
-            var entry = Create(source, image.Size, image.IsFloat, isLive) with { Id = key, Colors = image.Colors, GainMapWeight = image.GainMapWeight };
+            CachedImage entry;
             if (image.IsGainMap)
             {
-                entry.Page = new(_pageCount++, image.Size, levels: 1, isFloat: true, isShared: false) { IsGainMap = true };
-                // Replace the page added by Create with the IsGainMap-tagged page.
-                _pages.RemoveAt(_pages.Count - 1);
-                _pages.Add(entry.Page);
+                var page = CreateGainMapPage(image.Size);
+                entry = new()
+                {
+                    Source = new(source),
+                    Id = key,
+                    Page = page,
+                    Size = image.Size,
+                    Levels = page.Levels,
+                    HasLevels = true,
+                    Colors = image.Colors,
+                    Area = (long)image.Size.Width * image.Size.Height,
+                    GainMapWeight = image.GainMapWeight,
+                };
+            }
+            else
+            {
+                entry = Create(source, image.Size, image.IsFloat, isLive) with { Id = key, Colors = image.Colors };
             }
             index = AddImage(entry);
             _indices.Add(key, index);
@@ -559,9 +569,10 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 _newImages.Add(index);
             }
         }
-        else if (image.IsGainMap)
+        else if (image.IsGainMap && this[index].GainMapWeight != image.GainMapWeight)
         {
             this[index].GainMapWeight = image.GainMapWeight;
+            TouchGainMapSources(this[index].Page);
         }
         Use(index, isLive: false); // The windows and the whole image are updated together
         if (isLive)
@@ -708,8 +719,32 @@ internal sealed partial class ImageCache : IPictureImagePixels
         {
             _imagesWithoutLevels.AsSpan().Sort(_comparison);
         }
+        foreach (var page in _pages)
+        {
+            if (page.GainMapSources is { } sources && _frame - sources.LastWeightChangeFrame >= SweepInterval)
+            {
+                DropGainMapSources(page);
+            }
+        }
         for (var bytes = ReleaseOldCopies(); bytes > _maxBytes;)
         {
+            // Drop steady gain map sources before evicting any page, except those whose weight changed in this frame or the one before.
+            ImagePage? oldestSourcePage = null;
+            foreach (var page in _pages)
+            {
+                if (page.GainMapSources is { } sources && sources.LastWeightChangeFrame < _firstFrame - 1
+                    && (oldestSourcePage is null || sources.LastWeightChangeFrame < oldestSourcePage.GainMapSources!.LastWeightChangeFrame))
+                {
+                    oldestSourcePage = page;
+                }
+            }
+            if (oldestSourcePage is not null)
+            {
+                bytes -= oldestSourcePage.GainMapSources!.Bytes;
+                DropGainMapSources(oldestSourcePage);
+                continue;
+            }
+
             ImagePage? oldest = null;
             foreach (var page in _pages)
             {
@@ -811,9 +846,14 @@ internal sealed partial class ImageCache : IPictureImagePixels
         _pages.Remove(page);
         _oldPages.Add(page);
         page.Window?.Image.Pages.Remove(page);
-        if (page.SourceKey.Kind != GainMapSourceKind.None)
+    }
+
+    private void DropGainMapSources(ImagePage page)
+    {
+        if (page.GainMapSources is { } sources)
         {
-            RemoveGainMapSourcePage(page);
+            _oldSources.Add(sources);
+            page.GainMapSources = null;
         }
     }
 
