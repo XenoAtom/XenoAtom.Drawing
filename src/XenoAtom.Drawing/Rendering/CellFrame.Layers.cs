@@ -139,7 +139,7 @@ internal sealed partial class CellFrame
         var (start, isAdded) = (Items.Count, area.IntersectsWith(_view) && HasPlace());
         if (isAdded)
         {
-            AddStart(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = isSeamless, Pixels = Rect32.Intersect(area, _view) });
+            Items.Add(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = isSeamless, Pixels = Rect32.Intersect(area, _view) });
 
             // Also if it is empty: its mode can still change what is below it.
             LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
@@ -205,18 +205,17 @@ internal sealed partial class CellFrame
         }
     }
 
-    private void AddStart(in CellItem item)
-    {
-        _rowItemCount += CountRows(item.Pixels);
-        Items.Add(item);
-    }
-
     // Removes the start of a layer that has nothing, if it was added.
     private void RemoveStart(int index)
     {
         if (index < Items.Count)
         {
-            _rowItemCount -= CountRows(Items.UnsafeGetRefAt(index).Pixels);
+            if (index < _countedItems)
+            {
+                _rowItemCount -= CountRows(Items.UnsafeGetRefAt(index).Pixels);
+                _countedItems = index;
+            }
+            _sureItems = 0;
             Items.UnsafeSetCount(index);
         }
     }

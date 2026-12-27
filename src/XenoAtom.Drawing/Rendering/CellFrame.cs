@@ -198,8 +198,11 @@ internal sealed partial class CellFrame
     private UnsafeList<int> _rows = new();
     private int _firstRow;
 
-    // How many places the items need in all rows, at most, with the rows below backdrops. It is known before the rows are filled.
+    // How many places the first items need in all rows, at most, with the rows below backdrops. It is known before the rows are filled. No item needs more than
+    // the view has rows, so nobody counts them as long as there are fewer than _sureItems.
     private int _rowItemCount;
+    private int _countedItems;
+    private int _sureItems;
 
     /// <summary>Creates a frame, which can be built again and again.</summary>
     /// <param name="limits">How much memory it can take.</param>
@@ -232,7 +235,7 @@ internal sealed partial class CellFrame
     public Rect32 Bounds { get; private set; }
 
     /// <summary>Gets whether there is no place for another item. Only an opaque rectangle over the whole view can still give some.</summary>
-    public bool IsFull => _isLeftOut || HasTooManyItems || HasTooManyRowItems || (LacksMemory && !CanLackSurfaces);
+    public bool IsFull => _isLeftOut || (Items.Count >= _sureItems && !HasPlaceForItem()) || LacksPaintsOrGlyphs || (LacksMemory && !CanLackSurfaces);
 
     /// <summary>Gets the limits that count in the part of the frame that is built.</summary>
     public RenderResult Result => new() { OmittedBy = _itemLimits | _clipLimits | (LacksMemory ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None), ReducedBy = _reducedBy };
@@ -402,7 +405,8 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
-        (_itemLimits, _reducedBy, _rowItemCount) = (RenderLimitKinds.None, RenderLimitKinds.None, 0);
+        (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
+        (_rowItemCount, _countedItems, _sureItems) = (0, 0, 0);
         Items.Clear();
         Shapes.Clear();
         Rects.Clear();
@@ -754,7 +758,6 @@ internal sealed partial class CellFrame
         }
         Bounds = Rect32.Union(Bounds, pixels);
         (item.Kind, item.Index, item.Pixels, item.Clip) = (kind, index, pixels, clip);
-        _rowItemCount += CountRows(pixels);
         Items.Add(item);
     }
 

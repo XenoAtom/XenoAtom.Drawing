@@ -33,14 +33,40 @@ internal sealed partial class CellFrame
     /// <summary>Gets what there was too little of, in what was built and drawn until now.</summary>
     public CellMemory Missing => (LacksMemory ? CellMemory.Surfaces : CellMemory.None) | (HasTooManyItems ? CellMemory.Items : CellMemory.None);
 
-    private bool HasTooManyItems
+    private bool HasTooManyItems => Items.Count >= _maxItems || LacksPaintsOrGlyphs;
+
+    private bool LacksPaintsOrGlyphs
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => Items.Count >= _maxItems || _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
+        get => _paints.IsFull || !_paints.HasPlaceForParts || Glyphs.IsFull;
     }
 
     // Whether the rows of cells have too many items together. Fewer rows always have fewer, so nobody has to ask if it helps to divide them.
-    private bool HasTooManyRowItems => _rowItemCount >= _maxRowItems;
+    private bool HasTooManyRowItems => Items.Count >= _sureItems && CountRowItems() >= _maxRowItems;
+
+    // Counts the items that are new since the last time.
+    private int CountRowItems()
+    {
+        foreach (ref readonly var item in Items.AsSpan()[_countedItems..])
+        {
+            _rowItemCount += CountRows(item.Pixels);
+        }
+        _countedItems = Items.Count;
+        return _rowItemCount;
+    }
+
+    // Whether there is a place for one more item and its rows, and for how many more there surely is one.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool HasPlaceForItem()
+    {
+        var places = _maxRowItems - CountRowItems();
+        if (Items.Count >= _maxItems || places <= 0)
+        {
+            return false;
+        }
+        _sureItems = Math.Min(_maxItems, Items.Count + Math.Max(1, places / Math.Max(1, _rows.Count)));
+        return true;
+    }
 
     // Whether a smaller part of the frame is drawn, and not this one.
     private bool MustBeDivided => !_isLimited && ((Missing & ~_canLack) != CellMemory.None || HasTooManyRowItems);
