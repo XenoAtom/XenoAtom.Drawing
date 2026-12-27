@@ -74,7 +74,9 @@ Steps:
 - [x] The GPU reuses one copy per working format. A frame allows 4,096 extra passes in a row for modes and backdrops. A test draws 301 overlapping layers with `Difference`, beyond the old limit of 256.
   - Even with a shared copy, too many passes in one command buffer can lose the device. In isolated runs on an M4 Pro with KosmicKrisp, both sizes completed 16,384 passes and timed out at 32,768. At 65,536 on the small target the driver aborted the test host.
   - For 4,096 passes covering the whole target, the median of three frames including submission and GPU completion was 373.67 ms at 96 × 64 and 1,655.87 ms at 3072 × 2048. Recording alone took 187.95 and 199.43 ms.
-- [ ] A test plays recorded calls of canvases: charts, a game, a drawing program. The cases of `html/canvas` of [web-platform-tests](https://github.com/web-platform-tests/wpt) are written as calls.
+- [x] [Canvas tests](../../src/XenoAtom.Drawing.Vulkan.Tests/CanvasRenderingTests.cs) replay a chart, a game and a drawing program. Both renderers passed 14 cases including the following calls from [web-platform-tests](https://github.com/web-platform-tests/wpt/tree/master/html/canvas/tools/yaml).
+  - [Drawing into the same canvas](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/drawing-images-to-the-canvas.yaml), [a source outside the canvas](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/compositing.yaml), [erasing with a clip or transform](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/drawing-rectangles-to-the-canvas.yaml) and [the order of the bytes](https://github.com/web-platform-tests/wpt/blob/master/html/canvas/tools/yaml/pixel-manipulation.yaml) give the same results in either blend space. Tests of mixing encoded colors wait for plan 14.
+- [x] The [Gallery page](../../doc/gallery.md#surfaces) shows three steps of one drawing.
 
 **Zero allocations:** a canvas that is drawn, shown and read in each frame. Only a snapshot is a new object.
 

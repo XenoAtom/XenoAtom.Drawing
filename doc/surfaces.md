@@ -65,6 +65,8 @@ read.CopyTo(result);
 
 You can draw again or dispose the surface before calling `CopyTo`. Dispose the read before the renderer. Disposing one copy of the `SurfaceRead` ends all copies of it without waiting for the GPU. Later reads can use the same memory once the GPU has finished with it.
 
+The [Gallery](gallery.md#surfaces) shows three moments of one drawing. It saves the first fish with `Snapshot`, draws the water behind it with `DestinationOver` and uses `BeginRead` for each picture on the page.
+
 ## When a recording is too large
 
 Check the [result](rendering.md#when-something-is-missing) of `surface.Render`. If `IsComplete` is false, the surface still has its old pixels. A complete recording with reduced quality stays. To keep a recording small, check `PictureRecorder.RecordedBytes` between strokes and draw what you have so far before recording more.
