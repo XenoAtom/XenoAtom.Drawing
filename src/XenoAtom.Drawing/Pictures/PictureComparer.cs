@@ -62,6 +62,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Whether the finder has seen an image with other pixels than before.
     private bool _hasChangedImage;
 
+    // Whether things that nobody sees but that have a price count too.
+    private bool _comparesPrices;
+
     private readonly FrameSlots _ownSlots = new();
 
     public PictureComparer() => Slots = _ownSlots;
@@ -114,8 +117,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
     /// <param name="after">What will be drawn.</param>
     public bool HasSameWork(in PictureContent before, in PictureContent after)
     {
-        (_visitsLeft, _pointsLeft) = (MaxVisits, MaxPoints);
-        return HasSameCommands(before, after, 0, checkImages: false);
+        (_visitsLeft, _pointsLeft, _comparesPrices) = (MaxVisits, MaxPoints, true);
+        var isSame = HasSameCommands(before, after, 0, checkImages: false);
+        _comparesPrices = false;
+        return isSame;
     }
 
     /// <summary>Reads the live images of a picture without a comparison. The next one then finds what has changed since now.</summary>
@@ -595,20 +600,14 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private bool HasSameCommands(in PictureContent before, in PictureContent after, int depth, bool checkImages)
     {
         if (depth >= MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || before.Commands.Length != after.Commands.Length
-            || before.Effects != after.Effects || before.ClipReach != after.ClipReach || before.Clips.Length != after.Clips.Length
-            || (_visitsLeft -= after.Clips.Length) < 0)
+            || before.Effects != after.Effects || before.ClipReach != after.ClipReach)
         {
             return false;
         }
         var pair = new Pair { Before = before, After = after, Matrix = default, Visible = default, Depth = depth, ChangesLeft = 0 };
-        for (var i = 1; i <= after.Clips.Length; i++)
+        if (_comparesPrices && !HasSameClipTable(pair))
         {
-            // Also a clip that no command uses has a price
-            ref readonly var clip = ref after.GetClip(i);
-            if (clip.Parent != before.GetClip(i).Parent || !HasSameClipAlone(pair, before.GetClip(i), clip))
-            {
-                return false;
-            }
+            return false;
         }
         for (var i = 0; i < after.Commands.Length; i++)
         {
@@ -948,6 +947,26 @@ internal sealed class PictureComparer : ILiveImageVisitor
             }
             return before == after;
         }
+    }
+
+    // Also a clip that no command uses has a price.
+    private bool HasSameClipTable(in Pair pair)
+    {
+        var count = pair.After.Clips.Length;
+        if (pair.Before.Clips.Length != count || (_visitsLeft -= count) < 0)
+        {
+            return false;
+        }
+        for (var i = 1; i <= count; i++)
+        {
+            ref readonly var before = ref pair.Before.GetClip(i);
+            ref readonly var after = ref pair.After.GetClip(i);
+            if (before.Parent != after.Parent || !HasSameClipAlone(pair, before, after))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     // Without the clips around them.

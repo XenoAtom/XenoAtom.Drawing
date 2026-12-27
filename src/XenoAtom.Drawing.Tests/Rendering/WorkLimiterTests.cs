@@ -1208,6 +1208,30 @@ public sealed class WorkLimiterTests
     }
 
     [TestMethod]
+    public void AClipThatNobodyUses_IsNoChangeWithoutALimit()
+    {
+        // Such as in the copy of a picture that somebody has read
+        var history = new RedrawHistory();
+        var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        foreach (var (i, hasUnusedClip) in ((bool[])[true, false, true]).Index())
+        {
+            var frame = Record(recorder =>
+            {
+                using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.1) * Matrix4x4F64.CreatePerspective(400));
+                if (hasUnusedClip)
+                {
+                    using var unused = recorder.Clip(new RectF64(10, 10, 90, 90));
+                }
+                using var clip = recorder.Clip(new RectF64(10, 10, 90, 90));
+                recorder.FillRect(s_rect, Colors.Red);
+            });
+            history.Update(frame, new RenderOptions());
+            Assert.AreEqual(i == 0, history.HasChanges(s_size));
+            history.EndFrame(new BitmapRenderer().Render(target, frame));
+        }
+    }
+
+    [TestMethod]
     public void AVeryDeepChain_IsNoException()
     {
         // Each picture shows the one before it as an image, much deeper than a stack has room for.
