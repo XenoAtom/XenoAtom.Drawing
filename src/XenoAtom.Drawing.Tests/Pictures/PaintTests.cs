@@ -161,6 +161,52 @@ public sealed class PaintTests
         var gradient = new LinearGradient(new(0, 0), new(9, 9), [new(-1, Colors.Red), new(0.5, Colors.Lime), new(0.2, Colors.Blue), new(7, Colors.White)]);
         CollectionAssert.AreEqual((double[])[-1, 0.5, 0.5, 7], gradient.Stops.ToArray().Select(stop => stop.Offset).ToArray());
         Assert.AreEqual(Colors.Blue, gradient.Stops[2].Color);
+
+        // A hint has a place in this order too. The one of the last color does not count.
+        gradient = new LinearGradient(new(0, 0), new(9, 9), [new(0.3, Colors.Red) { MiddleOffset = 0.1 }, new(0.4, Colors.Lime) { MiddleOffset = 0.8 }, new(0.6, Colors.Blue) { MiddleOffset = double.NaN }]);
+        CollectionAssert.AreEqual((double[])[0.3, 0.4, 0.8], gradient.Stops.ToArray().Select(stop => stop.Offset).ToArray());
+        CollectionAssert.AreEqual((double?[])[0.3, 0.8, null], gradient.Stops.ToArray().Select(stop => stop.MiddleOffset).ToArray());
+        Assert.IsTrue(gradient.IsVisible);
+        Assert.IsFalse(new LinearGradient(new(0, 0), new(9, 9), [new(0, Colors.Red) { MiddleOffset = double.NaN }, new(1, Colors.Lime)]).IsVisible);
+        Assert.IsFalse(new LinearGradient(new(0, 0), new(9, 9), [new(0, Colors.Red) { MiddleOffset = double.PositiveInfinity }, new(1, Colors.Lime)]).IsVisible);
+    }
+
+    [TestMethod]
+    public void AStopWithComponents_KeepsWhatWasWritten()
+    {
+        var gray = new ColorComponents(ColorSpace.Oklch, 0.6, 0, 120, null);
+        var stop = new GradientStop(0.5, gray) { MiddleOffset = 0.7 };
+        Assert.AreEqual((0.5, gray, gray.ToColor(), 0.7), (stop.Offset, stop.Components, stop.Color, stop.MiddleOffset));
+        Assert.AreEqual(gray, new LinearGradient(new(0, 0), new(9, 9), [stop, new(1, Colors.Red)]).Stops[0].Components);
+        Assert.AreEqual(stop, new GradientStop(0.5, gray) { MiddleOffset = 0.7 });
+        Assert.AreNotEqual(stop, stop with { MiddleOffset = null });
+        Assert.AreNotEqual(stop, new GradientStop(0.5, gray.ToColor()) { MiddleOffset = 0.7 });
+
+        // A new color removes the numbers, and a new offset does not.
+        Assert.AreEqual(gray, (stop with { Offset = 0.1 }).Components);
+        Assert.IsNull((stop with { Color = Colors.Red }).Components);
+        Assert.IsFalse(new LinearGradient(new(0, 0), new(9, 9), [new(0, new ColorComponents(ColorSpace.Lab, double.NaN, 0, 0)), new(1, Colors.Red)]).IsVisible);
+        Assert.IsFalse(new LinearGradient(new(0, 0), new(9, 9), [new(0, new ColorComponents(ColorSpace.Lab, 1e300, 0, 0)), new(1, Colors.Red)]).IsVisible);
+
+        // The color is a gray whatever its hue is, but the hue counts between two colors.
+        foreach (var hue in new[] { double.NaN, double.PositiveInfinity })
+        {
+            var written = new ColorComponents(ColorSpace.Hwb, hue, 0.5, 0.5);
+            Assert.IsTrue(written.ToColor().IsFinite);
+            Assert.IsFalse(new LinearGradient(new(0, 0), new(9, 9), [new(0, written), new(1, Colors.Red)]) { Interpolation = ColorSpace.Hwb }.IsVisible);
+        }
+    }
+
+    [TestMethod]
+    public void ASweepFromAHugeAngle_StillTurnsOnce()
+    {
+        foreach (var angle in new[] { 0, -7.5, 1e5, 1e7, -1e20, 1e300 })
+        {
+            var sweep = new SweepGradient(new(5, 5), angle, [new(0, Colors.Red), new(1, Colors.Blue)]);
+            Assert.AreEqual(Math.Tau, sweep.EndAngle - sweep.StartAngle, 1e-9, $"{angle}");
+            Assert.AreEqual(Math.Sin(angle), Math.Sin(sweep.StartAngle), Math.Abs(angle) > 1e8 ? 2 : 1e-8, $"{angle}");
+        }
+        Assert.AreEqual((-7.5, -7.5 + Math.Tau), (new SweepGradient(default, -7.5, []).StartAngle, new SweepGradient(default, -7.5, []).EndAngle));
     }
 
     [TestMethod]
@@ -220,23 +266,30 @@ public sealed class PaintTests
         foreach (var interpolation in Enum.GetValues<ColorSpace>())
         {
             var gradient = new LinearGradient(new(0, 0), new(9, 9), color, Colors.White) { Interpolation = interpolation };
-            var (x, y, z) = interpolation switch
-            {
-                ColorSpace.EncodedSrgb => color.ToSrgbF32(),
-                ColorSpace.Oklab => color.ToOklab(),
-                _ => (color.R, color.G, color.B),
-            };
-            Assert.AreEqual(new(x / 2, y / 2, z / 2, 0.5f), gradient.Values[0]);
+            Assert.AreEqual(ColorComponents.From(color, interpolation), gradient.GetComponents(0, out _));
+
+            // Numbers that are already the ones of this space stay as they are. Others are converted.
+            var written = new ColorComponents(interpolation, 0.5, null, 0.25, 0.5);
+            gradient = new LinearGradient(new(0, 0), new(9, 9), [new(0, written), new(1, new ColorComponents(ColorSpace.Lab, 50, 20, null))]) { Interpolation = interpolation };
+            Assert.AreEqual(written, gradient.GetComponents(0, out _));
+            Assert.AreEqual(new ColorComponents(ColorSpace.Lab, 50, 20, null).ConvertTo(interpolation), gradient.GetComponents(1, out _));
         }
-        Assert.AreEqual(new LinearGradient(new(0, 0), new(9, 9), color, color) { Interpolation = ColorSpace.Oklab }.Values[0], new LinearGradient(new(0, 0), new(9, 9), color, color).Values[0]);
+        Assert.AreEqual(ColorSpace.Oklab, new LinearGradient(new(0, 0), new(9, 9), color, color).Interpolation);
     }
 
     [TestMethod]
     [DataRow(-1)]
-    [DataRow(3)]
+    [DataRow(12)]
     [DataRow(256)]
     public void AGradient_RefusesASpaceThatDoesNotExist(int value)
         => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { Interpolation = (ColorSpace)value });
+
+    [TestMethod]
+    [DataRow(-1)]
+    [DataRow(4)]
+    [DataRow(256)]
+    public void AGradient_RefusesAHueDirectionThatDoesNotExist(int value)
+        => Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new LinearGradient(new(0, 0), new(9, 9), Colors.Red, Colors.Blue) { HueDirection = (HueDirection)value });
 
     [TestMethod]
     public void RecordingWithGradients_AllocatesNothing_OnceWarm()

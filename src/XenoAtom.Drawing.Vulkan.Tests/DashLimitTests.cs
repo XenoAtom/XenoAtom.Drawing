@@ -671,6 +671,68 @@ public sealed class DashLimitTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void SquareCap_ReachesTheFirstColumnOfTheTarget(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 64, 128);
+        var rect = new RectF64(54, 54, 74, 74);
+        var move = Matrix3x2F64.CreateTranslation(-84, 0);
+        // The extra entries require a view for the dash count. Only the first dash reaches the ellipse.
+        var pattern = new double[131072];
+        pattern[0] = 2;
+        pattern[1] = 64;
+        pattern[^1] = 6;
+        var stroke = new Stroke(20) { Join = LineJoin.Bevel, Cap = LineCap.Square, Dashes = pattern, DashOffset = -4.64 };
+        var path = new PathBuilder().AddEllipse(rect).Build();
+        var expected = painter.Draw(r => r.Stroke(path, stroke, Colors.White, move));
+        var actual = painter.Draw(r => r.StrokeEllipse(rect, stroke, Colors.White, move));
+        Assert.AreEqual(1f, expected[64 * 64].W);
+        Assert.AreEqual(expected[64 * 64], actual[64 * 64]);
+        Assert.AreEqual(default, painter.Result);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void SquareCapsOfDashes_CanReachPastTheSideOfAnEllipse(PainterKind kind)
+    {
+        var stroke = new Stroke(20) { Join = LineJoin.Bevel, Cap = LineCap.Square, Dashes = [2, 100], DashOffset = -4.64 };
+        var rect = new RectF64(54, 54, 74, 74);
+        using var painter = new TestPainter(kind, 256, 256);
+        var options = new RenderOptions { Background = Colors.Transparent };
+        var before = painter.Draw(Record(false, false), options);
+        var after = painter.Draw(Record(true, false), options);
+        var path = painter.Draw(Record(false, true), options);
+        const int probe = 64 * 256 + 84;
+        Assert.AreEqual(0.5f, path[probe].W);
+        Assert.AreEqual(path[probe], before[probe]);
+        Assert.AreEqual(before[probe], after[probe]);
+
+        PictureRecorder Record(bool grow, bool asPath)
+        {
+            var recorder = new PictureRecorder();
+            using (recorder.Layer(0.5))
+            {
+                if (asPath)
+                {
+                    recorder.Stroke(new PathBuilder().AddEllipse(rect).Build(), stroke, Colors.White);
+                }
+                else
+                {
+                    recorder.StrokeEllipse(rect, stroke, Colors.White);
+                }
+                recorder.FillRect(new(1, 1, 2, 2), Colors.Red);
+                if (grow)
+                {
+                    recorder.FillRect(new(150, 150, 151, 151), Colors.Red);
+                }
+            }
+            return recorder;
+        }
+    }
+
     // The turns at the right decide whether a gap at the left is drawn.
     private static (GeometryPath Path, Stroke Stroke) CreateDensePath()
     {

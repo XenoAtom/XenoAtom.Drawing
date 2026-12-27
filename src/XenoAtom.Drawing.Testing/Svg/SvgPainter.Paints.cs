@@ -1,12 +1,10 @@
+using System.Runtime.InteropServices;
 using System.Xml.Linq;
 
 namespace XenoAtom.Drawing.Testing.Svg;
 
 internal sealed partial class SvgPainter
 {
-    /// <summary>The number of parts into which the way between two stops with different alphas is cut.</summary>
-    private const int StopParts = 32;
-
     /// <summary>Gets the paint of a shape, or <c>null</c> for none and for a pattern.</summary>
     private Paint? GetPaint(SvgNode node, SvgStyle style, string name, string initial, out XElement? pattern)
     {
@@ -75,7 +73,6 @@ internal sealed partial class SvgPainter
             return stops.Count == 0 ? null : stops[0].Color;
         }
         var interpolation = style.GetWord("color-interpolation", "sRGB", "linearRGB", "auto") == "linearRGB" ? ColorSpace.Linear : ColorSpace.EncodedSrgb;
-        var allStops = SplitStops(stops, interpolation);
 
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
         var spread = GetFirst(chain, "spreadMethod", text => text is "pad" or "repeat" or "reflect" ? text : null) switch { "repeat" => GradientSpread.Repeat, "reflect" => GradientSpread.Reflect, _ => GradientSpread.Pad };
@@ -92,11 +89,12 @@ internal sealed partial class SvgPainter
         if (element.Name.LocalName == "linearGradient")
         {
             var (start, end) = (new PointF64(Get("x1", width) ?? 0, Get("y1", height) ?? 0), new PointF64(Get("x2", width) ?? width, Get("y2", height) ?? 0));
-            return new LinearGradient(start, end, allStops) { Interpolation = interpolation, Spread = spread, Transform = transform };
+            return new LinearGradient(start, end, CollectionsMarshal.AsSpan(stops)) { Interpolation = interpolation, IsAlphaSeparate = true, Spread = spread, Transform = transform };
         }
         var center = new PointF64(Get("cx", width) ?? width / 2, Get("cy", height) ?? height / 2);
         var focus = new PointF64(Get("fx", width) ?? center.X, Get("fy", height) ?? center.Y);
-        return new RadialGradient(focus, Get("fr", diagonal) ?? 0, center, Get("r", diagonal) ?? diagonal / 2, allStops) { Interpolation = interpolation, Spread = spread, Transform = transform };
+        return new RadialGradient(focus, Get("fr", diagonal) ?? 0, center, Get("r", diagonal) ?? diagonal / 2, CollectionsMarshal.AsSpan(stops))
+            { Interpolation = interpolation, IsAlphaSeparate = true, Spread = spread, Transform = transform };
     }
 
     private List<GradientStop> ReadStops(List<XElement> chain)
@@ -110,26 +108,6 @@ internal sealed partial class SvgPainter
             stops.Add(new(stops.Count == 0 ? offset : Math.Max(offset, stops[^1].Offset), color.WithAlpha(color.A * (float)style.Get("stop-opacity", 1.0, SvgText.TryParseShare))));
         }
         return stops;
-    }
-
-    /// <summary>
-    /// Adds stops between two with different colors and alphas. SVG mixes the colors and the alphas each for themselves, but the library mixes colors that are
-    /// multiplied by their alpha. With many small steps, the difference is less than a tenth of a step of 8 bits.
-    /// </summary>
-    private static GradientStop[] SplitStops(List<GradientStop> stops, ColorSpace interpolation)
-    {
-        var result = new List<GradientStop> { stops[0] };
-        foreach (var (from, to) in stops.Zip(stops.Skip(1)))
-        {
-            for (var i = 1; from.Color.A != to.Color.A && from.Color.WithAlpha(1) != to.Color.WithAlpha(1) && i < StopParts; i++)
-            {
-                var share = i / (float)StopParts;
-                var color = Color.Lerp(from.Color.WithAlpha(1), to.Color.WithAlpha(1), share, interpolation);
-                result.Add(new(from.Offset + (to.Offset - from.Offset) * share, color.WithAlpha(from.Color.A + (to.Color.A - from.Color.A) * share)));
-            }
-            result.Add(to);
-        }
-        return [.. result];
     }
 
     /// <summary>Gets an attribute from the first element that has it. A wrong value is as none, but the other elements do not count then.</summary>

@@ -237,11 +237,20 @@ internal sealed class RandomScene
             stops[i] = new((double)i / (stops.Length - 1), NextColor());
         }
         var spread = (GradientSpread)_random.Next(3);
+
+        // Half of them have the defaults, and the others everything of CSS. This is no random number either.
+        var kind = (int)Math.Abs(center.X * 97 % 192);
+        var (space, direction, isSeparate) = kind >= 96 ? (ColorSpace.Oklab, HueDirection.Shorter, false) : ((ColorSpace)(kind % 12), (HueDirection)(kind / 12 % 4), kind >= 48);
+        if (kind is < 96 and > 32)
+        {
+            stops[0] = stops[0] with { MiddleOffset = kind / 120.0 };
+        }
         return _random.Next(3) switch
         {
-            0 => new LinearGradient(new(center.X - Next(0, size), center.Y), new(center.X + Next(1, size), center.Y + Next(-size, size)), stops) { Spread = spread },
-            1 => new RadialGradient(center, Next(1, size), stops) { Spread = spread },
-            _ => new SweepGradient(center, stops) { Spread = spread },
+            0 => new LinearGradient(new(center.X - Next(0, size), center.Y), new(center.X + Next(1, size), center.Y + Next(-size, size)), stops)
+                { Spread = spread, Interpolation = space, HueDirection = direction, IsAlphaSeparate = isSeparate },
+            1 => new RadialGradient(center, Next(1, size), stops) { Spread = spread, Interpolation = space, HueDirection = direction, IsAlphaSeparate = isSeparate },
+            _ => new SweepGradient(center, kind % 7, stops) { Spread = spread, Interpolation = space, HueDirection = direction, IsAlphaSeparate = isSeparate },
         };
     }
 

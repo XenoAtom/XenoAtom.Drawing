@@ -29,6 +29,11 @@ public sealed class GradientPiecesCacheTests
             cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold.WithAlpha(0.5f)), isEncoded: false),
             cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Teal), isEncoded: false),
             cache.GetPieces(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Colors.Blue), isEncoded: false),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, default), isEncoded: false),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Longer, false, default), isEncoded: false),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, true, default), isEncoded: false),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, new(0, Colors.Red) { MiddleOffset = 0.2 }), isEncoded: false),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, new(0, ColorComponents.From(Colors.Red, ColorSpace.Oklch))), isEncoded: false),
         ];
         Assert.AreEqual(others.Length + 1, others.Append(first).Distinct().Count());
         Assert.AreEqual(others.Length + 1, cache.Count);
@@ -37,6 +42,9 @@ public sealed class GradientPiecesCacheTests
         var alone = new GradientPieces(Create(0, ColorSpace.EncodedSrgb, 0.5, Colors.Gold), isEncoded: false);
         Assert.IsTrue(alone.Pieces.SequenceEqual(others[1].Pieces, EqualityComparer<GradientPiece>.Create(static (left, right)
             => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3)));
+
+        static LinearGradient CreateWith(ColorSpace space, HueDirection direction, bool isAlphaSeparate, GradientStop first)
+            => new(default, new(1, 0), [first == default ? new(0, Colors.Red) : first, new(1, Colors.Blue)]) { Interpolation = space, HueDirection = direction, IsAlphaSeparate = isAlphaSeparate };
     }
 
     [TestMethod]
@@ -53,6 +61,8 @@ public sealed class GradientPiecesCacheTests
             MemoryMarshal.AsBytes(new Span<GradientStop>(ref stop)).Fill(0xA5);
             GetOffset(ref stop) = offset;
             GetColor(ref stop) = color;
+            GetComponents(ref stop) = null;
+            GetMiddleOffset(ref stop) = null;
         }
         Assert.IsTrue(other.Stops.SequenceEqual(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold).Stops));
         Assert.AreSame(pieces, cache.GetPieces(other, isEncoded: false));
@@ -62,6 +72,12 @@ public sealed class GradientPiecesCacheTests
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Color>k__BackingField")]
         static extern ref Color GetColor(ref GradientStop stop);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Components>k__BackingField")]
+        static extern ref ColorComponents? GetComponents(ref GradientStop stop);
+
+        [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<MiddleOffset>k__BackingField")]
+        static extern ref double? GetMiddleOffset(ref GradientStop stop);
     }
 
     /// <summary>0 and -0 are equal, and so are all NaN. Equal keys need the same hash.</summary>

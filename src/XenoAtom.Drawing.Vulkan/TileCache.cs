@@ -82,7 +82,8 @@ internal readonly record struct EdgeCopy(int From, int To, int Count);
 /// <summary>Where a shape is.</summary>
 /// <remarks>
 /// The tiles only depend on where a shape is within a pixel. So they are made near the origin, and <see cref="X"/> and <see cref="Y"/> say
-/// by how many pixels they move from there.
+/// by how many pixels they move from there. In a layer, a shape exactly between two fractions of a pixel can differ by one step of coverage
+/// on a partial redraw.
 /// </remarks>
 internal readonly struct TilePlacement
 {

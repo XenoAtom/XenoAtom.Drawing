@@ -459,6 +459,15 @@ public sealed class ColorTests
     [DataRow(ColorSpace.Linear)]
     [DataRow(ColorSpace.EncodedSrgb)]
     [DataRow(ColorSpace.Oklab)]
+    [DataRow(ColorSpace.Oklch)]
+    [DataRow(ColorSpace.Lab)]
+    [DataRow(ColorSpace.Lch)]
+    [DataRow(ColorSpace.Hsl)]
+    [DataRow(ColorSpace.Hwb)]
+    [DataRow(ColorSpace.DisplayP3)]
+    [DataRow(ColorSpace.A98Rgb)]
+    [DataRow(ColorSpace.ProPhotoRgb)]
+    [DataRow(ColorSpace.Rec2020)]
     public void Lerp_IsExactAtTheEnds_AndForEqualColors(ColorSpace interpolation)
     {
         var random = new RandomNumbers(5);
@@ -510,7 +519,7 @@ public sealed class ColorTests
         AreClose(Color.FromOklab(1.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 1.5f, ColorSpace.Oklab), 1e-5);
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(new ColorRgba8(0, 0, 0), new ColorRgba8(255, 255, 255), 0.5f));
 
-        Assert.AreEqual("space", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Color.Lerp(Colors.Red, Colors.Red, 0, (ColorSpace)3)).ParamName);
+        Assert.AreEqual("space", Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => Color.Lerp(Colors.Red, Colors.Red, 0, (ColorSpace)12)).ParamName);
     }
 
     [TestMethod]

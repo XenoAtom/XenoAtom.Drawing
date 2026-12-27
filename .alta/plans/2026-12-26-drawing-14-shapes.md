@@ -13,34 +13,19 @@ Nearly all that CSS and SVG paint is there already: boxes, corners, shadows, gra
 
 ## Gradients
 
-The shader draws polynomials. The processor finds them for any curve of colors with a proven error, so a new way of mixing is one more function there, and no change of a shader.
+The shader draws polynomials. The processor fits them to the color curve and checks the error of the color and the alpha. The choice of space, direction around the hue, color hints and alpha handling all enter the cache key.
 
-```csharp
-public enum ColorSpace { Linear, EncodedSrgb, Oklab, Oklch, Lab, Lch, Hsl, Hwb, DisplayP3, A98Rgb, ProPhotoRgb, Rec2020 }
-public enum HueDirection { Shorter, Longer, Increasing, Decreasing }
+- [x] `Color.Lerp` and gradients support the twelve spaces of `ColorSpace` and the four ways around the hue in `HueDirection`.
+  - Spaces related by a linear map give the same mix. So `Linear` covers linear sRGB, linear Display P3 and XYZ. Missing components in XYZ have no separate representation.
+  - A stop can take a `ColorComponents` with the numbers as written, including a hue on a gray and missing numbers. The gradient converts them for each neighbor according to [Color 4](https://drafts.csswg.org/css-color-4/#powerless). This keeps the conversion in one place for all callers.
+  - `Color.FromRec2020` and `ToRec2020` now use a power of 2.4.
+- [x] `Gradient.IsAlphaSeparate` mixes color and alpha separately. The SVG painter can use the original stops.
+- [x] `GradientStop.MiddleOffset` gives the absolute offset of the color hint between this stop and the next.
+- [x] `SweepGradient` measures angles from its start. For a sweep over part of a circle with padding, the last color continues up to the start. Color fonts keep the OpenType rule.
+- [x] `Color.FitTo` maps an out-of-gamut color to the chosen space using the [Color 4 gamut mapping rules](https://drafts.csswg.org/css-color-4/#gamut-mapping). Renderers still clip channels.
+- [x] A linear or radial gradient that repeats a whole period within a pixel uses its mean in the blending space. A sweep can still show a pattern near its center.
 
-public abstract class Gradient : PaintSource
-{
-    public HueDirection HueDirection { get; init; }
-    public bool IsAlphaSeparate { get; init; } // as in SVG and the canvas of HTML
-}
-
-public readonly record struct GradientStop(double Offset, Color Color)
-{
-    public double? Middle { get; init; }       // a color hint of CSS. Without one, the middle is at 0.5
-}
-```
-
-- Spaces that differ by a linear map give the same mix. So `Linear` covers `srgb-linear`, `display-p3-linear` and the three of XYZ.
-- A color without chroma has no hue, and takes the one of its neighbor, below the limit of [Color 4](https://drafts.csswg.org/css-color-4/#powerless).
-- **A `Color` cannot hold everything.** It has linear numbers, so a gray has no hue in it, but CSS lets a style sheet write one, and `none` as well. So a stop can also carry its three numbers in the space of the gradient, for the way to the left and for the way to the right. The engine fills them in after the rules of Color 4.
-- **The error of the pieces counts the alpha too.** It is linear today, and is not with a hint or with alpha mixed apart. All that changes the mix is in the key of the cache.
-- [ ] The spaces and the ways around the hue, also for `Color.Lerp`, and stops with their own numbers.
-- [ ] Colors and alpha mixed apart. The SVG test puts in 32 stops today.
-- [ ] Color hints.
-- [ ] **A sweep that starts at any angle**, as `from` in CSS and the start of a conic gradient of the canvas. The angle of a point is from 0 to 2π today, so a sweep from −π/2 to 3π/2 loses a quarter unless it has `Repeat`. It then counts from the start of the sweep. Color fonts keep the rule of OpenType.
-- [ ] **A strong color that the target cannot show** is cut for each channel, which also changes its hue. A method gives the strongest color with the same hue and lightness that fits, after the [rules of Color 4](https://drafts.csswg.org/css-color-4/#gamut-mapping). What the renderers do stays.
-- [ ] A gradient whose period is smaller than a pixel gives its mean color, as CSS asks, and no random stripes. Plan 11 took the promise of stripes out of the docs.
+See [Gradients](../../doc/paints.md) and [Colors](../../doc/primitives.md).
 
 ## Shapes and images
 
