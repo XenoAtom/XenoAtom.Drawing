@@ -33,7 +33,7 @@ public sealed partial class VulkanRenderer
         return new(new TextureSurface(this, size, options));
     }
 
-    private sealed class TextureSurface : SurfaceView
+    private sealed partial class TextureSurface : SurfaceView
     {
         private readonly VulkanRenderer _renderer;
         private readonly SurfaceStore _store;
@@ -108,7 +108,7 @@ public sealed partial class VulkanRenderer
     }
 
     // A snapshot can outlive its surface. Even if nobody disposes it, the renderer still owns its texture.
-    internal sealed class SurfaceStore(GraphicsDevice device) : IDisposable
+    internal sealed partial class SurfaceStore(GraphicsDevice device) : IDisposable
     {
         private readonly Lock _lock = new();
         private UnsafeList<WorkingTarget> _targets = new();
@@ -156,6 +156,11 @@ public sealed partial class VulkanRenderer
                     target.Dispose();
                 }
                 _targets.Clear();
+                foreach (var staging in _staging.AsSpan())
+                {
+                    staging.Dispose();
+                }
+                _staging.Clear();
             }
         }
     }

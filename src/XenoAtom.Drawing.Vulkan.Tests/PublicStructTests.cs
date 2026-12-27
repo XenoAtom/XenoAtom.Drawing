@@ -35,7 +35,7 @@ public sealed class PublicStructTests
         Type[] expected =
         [
             typeof(FilterChange), typeof(FontOptions), typeof(LayerOptions), typeof(LineBreakOptions), typeof(LineBreakPart), typeof(Paint), typeof(RecordingScope), typeof(RenderOptions),
-            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
+            typeof(ShapedText), typeof(ShapingOptions), typeof(Stroke), typeof(SurfaceRead), typeof(TextRun), typeof(VideoFormat), typeof(VideoTextures),
             typeof(VisibleImage),
         ];
         var method = typeof(RuntimeHelpers).GetMethod(nameof(RuntimeHelpers.IsReferenceOrContainsReferences))!;
@@ -230,6 +230,7 @@ public sealed class PublicStructTests
         using var shaper = new TextShaper();
         var breakOptions = new LineBreakOptions { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.KeepAll, Language = "ja", Segmenter = new NoWords() };
         var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
+        using var surface = new BitmapRenderer().CreateSurface(new Size32(1, 1));
         var view = (TextureView)RuntimeHelpers.GetUninitializedObject(typeof(TextureView)); // Without a device, because it is only compared
         return
         [
@@ -275,6 +276,7 @@ public sealed class PublicStructTests
                 SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
+            surface.BeginRead(new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
             new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },

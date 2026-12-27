@@ -184,18 +184,34 @@ internal abstract partial class SurfaceView : ImageSource
         }
     }
 
+    public void Trim()
+    {
+        _ = Current; // Check the surface and its renderer.
+        ReleaseSpares();
+    }
+
     public void Close()
     {
         if (_current is { } current)
         {
             _current = null;
             current.EndRead();
-            foreach (var spare in _spares.AsSpan())
-            {
-                spare.EndRead();
-            }
-            _spares.Clear();
+            ReleaseSpares();
         }
+    }
+
+    private void ReleaseSpares()
+    {
+        foreach (var spare in _spares.AsSpan())
+        {
+            spare.EndRead();
+        }
+        _spares = new();
+        foreach (var read in _reads.AsSpan())
+        {
+            read.Close();
+        }
+        _reads = new();
     }
 }
 

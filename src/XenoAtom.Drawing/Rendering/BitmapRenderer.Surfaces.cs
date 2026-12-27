@@ -24,7 +24,7 @@ public sealed partial class BitmapRenderer
     /// <exception cref="NotSupportedException">The blend space is not <see cref="BlendSpace.Linear"/>.</exception>
     public DrawingSurface CreateSurface(Size32 size, in SurfaceOptions options) => new(new BitmapView(this, size, options));
 
-    private sealed class BitmapView : SurfaceView
+    private sealed partial class BitmapView : SurfaceView
     {
         private readonly BitmapRenderer _renderer;
 
@@ -43,9 +43,7 @@ public sealed partial class BitmapRenderer
             var missing = target.Missing;
             if (previous != target && !missing.IsEmpty && !PictureBackground.Clears(content, all) && PictureBackground.Find(content, Matrix3x2F64.Identity, all) is null)
             {
-                using var reader = ((WritableBitmap)previous.Image).LockRead();
-                var start = missing.Top * bitmap.Stride + missing.Left * bitmap.Format.BytesPerPixel;
-                bitmap.Write(missing, reader.Pixels[start..], bitmap.Stride);
+                Copy(previous, bitmap, missing);
             }
             return _renderer.DrawSurface(bitmap, content, RenderOptions);
         }

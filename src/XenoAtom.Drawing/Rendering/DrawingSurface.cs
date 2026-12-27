@@ -69,7 +69,11 @@ public sealed partial class DrawingSurface : IDisposable
     /// <exception cref="ObjectDisposedException">The surface or its renderer is disposed.</exception>
     public SurfaceSnapshot Snapshot() => new(_view.Acquire());
 
-    /// <summary>Releases the surface. Pictures can no longer show its view. Snapshots stay valid.</summary>
+    /// <summary>Releases spare versions and unused read buffers. The current pixels, snapshots and outstanding reads stay valid.</summary>
+    /// <exception cref="ObjectDisposedException">The surface or its renderer is disposed.</exception>
+    public void Trim() => _view.Trim();
+
+    /// <summary>Releases the surface. Pictures can no longer show its view. Snapshots and reads stay valid.</summary>
     public void Dispose() => _view.Close();
 }
 

@@ -42,6 +42,29 @@ Use the surface and its renderer on one thread at a time. Show the view and snap
 
 Dispose a snapshot after the last render that uses it. A picture keeps a reference to it, so a later render that needs it throws an `ObjectDisposedException`. GPU commands already recorded still work. Disposing the surface ends the view but leaves snapshots valid. Dispose both before the GPU renderer, which also frees the memory of forgotten snapshots.
 
+When a surface is idle, `surface.Trim()` frees spare versions and unused read buffers without changing the drawing, snapshots or outstanding reads.
+
+## Writing and reading pixels
+
+`Write` replaces a rectangle without blending. `BeginRead` takes the pixels of the moment. You can use and dispose the returned `SurfaceRead` on another thread while you keep drawing. The rectangle must have pixels and fit inside the surface. Both calls take sRGB bytes in RGBA or BGRA order, starting at the top left.
+
+```csharp
+using var surface = renderer.CreateSurface(new Size32(640, 480));
+var area = new Rect32(10, 20, 12, 21);
+byte[] row = [255, 0, 0, 255, 0, 0, 255, 255];
+surface.Write(area, row, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+using var read = surface.BeginRead(area, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight);
+var result = new byte[row.Length];
+read.CopyTo(result);
+```
+
+- For rows with gaps, give `Write` or `CopyTo` the stride in bytes. This is the distance between the starts of two rows. A read leaves the gaps alone.
+- With `BitmapAlpha.Straight`, the fourth byte is the alpha. With `BitmapAlpha.Opaque`, a write ignores that byte and a read returns 255 there. An opaque surface always ignores the alpha of a write.
+- The surface stores colors multiplied by alpha in linear light. Opaque colors keep their bytes. With transparency, rounding can change the colors, especially at low alpha. A fully transparent pixel comes back black.
+- On a GPU, `BeginRead` submits a copy of just the rectangle and returns. Check `IsCompleted` to see whether it is ready. `CopyTo` waits if needed. With a `BitmapRenderer` the copy is ready at once.
+
+You can draw again or dispose the surface before calling `CopyTo`. Dispose the read before the renderer. Disposing one copy of the `SurfaceRead` ends all copies of it without waiting for the GPU. Later reads can use the same memory once the GPU has finished with it.
+
 ## When a recording is too large
 
 Check the [result](rendering.md#when-something-is-missing) of `surface.Render`. If `IsComplete` is false, the surface still has its old pixels. A complete recording with reduced quality stays. To keep a recording small, check `PictureRecorder.RecordedBytes` between strokes and draw what you have so far before recording more.
