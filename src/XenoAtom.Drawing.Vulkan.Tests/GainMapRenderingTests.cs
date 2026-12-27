@@ -2105,7 +2105,7 @@ public sealed class GainMapRenderingTests
         {
             lastPixels = target.Draw<ulong>(c => renderer.Render(c, target.Framebuffer, pic, opts));
         }
-        var smallPages = renderer.ImageCache.Pages.Where(static p => p.Window is { IsSmallCopy: true } && (p.IsGainMap || p.IsRollOff)).ToList();
+        var smallPages = renderer.ImageCache.Pages.Where(static p => p.Window is { IsSmallCopy: true } && p.IsApplied).ToList();
         Assert.AreEqual(2, smallPages.Count, "Both gain map and HDR bitmap must use small-copy pages.");
         foreach (var page in smallPages)
         {

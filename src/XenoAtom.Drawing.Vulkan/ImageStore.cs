@@ -117,13 +117,9 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
         cache.OnUploaded();
         foreach (var index in cache.LiveImages)
         {
-            if (cache[index] is { State: null, Large: null, Page: { IsGainMap: true } gainMapPage } && cache.IsFirstUpdate(gainMapPage))
+            if (cache[index] is { State: null, Large: null, Page: { IsApplied: true } appliedPage } && cache.IsFirstUpdate(appliedPage))
             {
-                UpdateGainMap(cache, index);
-            }
-            else if (cache[index] is { State: null, Large: null, Page: { IsRollOff: true } rollOffPage } && cache.IsFirstUpdate(rollOffPage))
-            {
-                UpdateRollOff(cache, index);
+                UpdateApplied(cache, index);
             }
             else if (cache[index] is { State: null, Large: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
             {
@@ -512,19 +508,14 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
         {
             return;
         }
-        if (image.IsRollOff && source is Bitmap hdrBitmap)
+        if (image.IsApplied)
         {
-            UpdateLargeRollOff(cache, image, hdrBitmap);
+            UpdateLargeApplied(cache, image, source);
             return;
         }
         if (source is Bitmap bitmap)
         {
             WritePages(cache, image, bitmap.Pixels, bitmap.Format, bitmap.Alpha, default);
-            return;
-        }
-        if (source is GainMapImage gainMap)
-        {
-            UpdateLargeGainMap(cache, image, gainMap);
             return;
         }
         var live = (WritableBitmap)source;
@@ -580,6 +571,7 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
 
     private void WritePages(ImageCache cache, LargeImage image, ReadOnlySpan<byte> pixels, BitmapFormat format, BitmapAlpha alpha, scoped in WritableBitmap.Reader reader)
     {
+        Span<Rect32> strips = stackalloc Rect32[4];
         for (var i = image.Pages.Count - 1; i >= 0; i--)
         {
             var page = image.Pages[i];
@@ -615,16 +607,10 @@ internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = 
                 texture.Revision = reader.Revision;
             }
             var area = window.GetAreaToWrite(old);
-            if (old.IsEmpty)
+            var stripCount = GetUncoveredStrips(area, old, strips);
+            for (var s = 0; s < stripCount; s++)
             {
-                WriteArea(texture, window, pixels, format, alpha, area);
-            }
-            else if (area != old)
-            {
-                WriteArea(texture, window, pixels, format, alpha, new(area.Left, area.Top, area.Right, old.Top));
-                WriteArea(texture, window, pixels, format, alpha, new(area.Left, old.Top, old.Left, old.Bottom));
-                WriteArea(texture, window, pixels, format, alpha, new(old.Right, old.Top, area.Right, old.Bottom));
-                WriteArea(texture, window, pixels, format, alpha, new(area.Left, old.Bottom, area.Right, area.Bottom));
+                WriteArea(texture, window, pixels, format, alpha, strips[s]);
             }
             texture.WrittenArea = area;
         }
