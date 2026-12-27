@@ -75,7 +75,7 @@ static FontFace? LoadFromPage(byte[] file)
 - **The font is unpacked at once, into memory of its own.** The file, or the memory that you gave, is not used after that. Unpacking 170 KB takes about 1 ms on an Apple M4 Pro.
 - **A small file can have a very large font.** Without options, the limit is 128 MB. The lengths in a file are not believed: memory is only taken for data that is there.
 - What the browsers refuse is refused here too, such as tables that overlap.
-- **A font made on purpose can still stop your program:** with HarfBuzz 15.0, a few wrong rules for the places of glyphs make a loop without an end. HarfBuzz 15.1 has the fix, and this library takes it as soon as its packages are there. Until then, shape text with fonts of strangers in a process that you can end.
+- **A font made on purpose can still stop your program:** with HarfBuzz 15.0, a few wrong rules for the places of glyphs make a loop without an end. HarfBuzz 15.1 has the fix, but [its packages are not there yet](known-issues.md#fonts-and-text). Until then, shape text with fonts of strangers in a process that you can end.
 - `FromFolder` does not look for `.woff` and `.woff2` files. Load them yourself, and use `FromFaces`.
 
 ## Variable fonts and features

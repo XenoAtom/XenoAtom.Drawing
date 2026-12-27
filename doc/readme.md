@@ -30,6 +30,7 @@ This project is in development.
 - **[Fast frames](performance.md)**: rules for the GPU, what stays there, and what layers cost.
 - **[Memory](memory.md)**: what is kept for the next frame, how much it can be, and when it goes.
 - **[Glyphs](glyphs.md)**: an icon font of your own, and what a renderer has to know.
+- **[Known issues](known-issues.md)**: what does not work yet, and what to do until then.
 - **[Measuring a computer](benchmarks/readme.md)**: one command that runs all benchmarks and compares our renderer with Skia.
 
 ## Coming from another library
