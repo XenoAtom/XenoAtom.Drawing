@@ -71,7 +71,7 @@ internal static class VisibleImageFinder
                     ref readonly var layer = ref content.GetLayer(command);
                     var reach = content.GetReach(layer, transform);
                     var innerTarget = target.Inflate(new InsetsF64(reach.Width, reach.Height));
-                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
+                    isComplete = TryFind(content.GetContent(layer), transform, GetVisibleInLayer(content, layer, layer.Style.Effects, transform, inner), innerTarget, visitor, findsAll, depth + 1, ref visitsLeft);
                 }
                 else
                 {
@@ -95,11 +95,11 @@ internal static class VisibleImageFinder
     private static bool TryFindInFilter(
         in PictureContent content, in PictureCommand command, FilterGraph graph, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
     {
-        var (transform, seen) = (content.GetTransform(command.Transform) * matrix, GetVisibleInFilter(content, command, graph, matrix, visible, out var reach));
-        target = target.Inflate(new InsetsF64(reach.Width, reach.Height));
+        var transform = content.GetTransform(command.Transform) * matrix;
         foreach (var picture in graph.Pictures)
         {
-            if (!TryFind(picture.Content, transform, seen, target, visitor, findsAll, depth + 1, ref visitsLeft))
+            var seen = GetVisibleInFilter(content, command, graph, picture, matrix, visible, target, out var reach);
+            if (!TryFind(picture.Content, transform, seen, target.Inflate(new InsetsF64(reach.Width, reach.Height)), visitor, findsAll, depth + 1, ref visitsLeft))
             {
                 return false;
             }
@@ -140,16 +140,18 @@ internal static class VisibleImageFinder
     }
 
     /// <summary>
-    /// Gets the pixels of the pictures in the filter of a layer or of a backdrop that are needed for some pixels. A backdrop in one of them can read all that is in the
-    /// area of the filter.
+    /// Gets the pixels of a picture in the filter of a layer or of a backdrop that are needed for some pixels. A backdrop in the picture can read what is beside the area
+    /// of the filter.
     /// </summary>
     /// <param name="content">The picture or the layer that has the command.</param>
     /// <param name="command">The command with the filter.</param>
     /// <param name="graph">The filter.</param>
-    /// <param name="matrix">Moves the picture to pixels.</param>
+    /// <param name="picture">The picture that one of its steps draws.</param>
+    /// <param name="matrix">Moves the content to pixels.</param>
     /// <param name="visible">The pixels that are needed of all that it draws.</param>
+    /// <param name="target">The pixels of the whole target that can read something of it.</param>
     /// <param name="reach">How far the filter reads.</param>
-    public static RectF64 GetVisibleInFilter(in PictureContent content, in PictureCommand command, FilterGraph graph, in Matrix3x2F64 matrix, RectF64 visible, out Size32 reach)
+    public static RectF64 GetVisibleInFilter(in PictureContent content, in PictureCommand command, FilterGraph graph, Picture picture, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target, out Size32 reach)
     {
         var transform = content.GetTransform(command.Transform) * matrix;
         visible = content.GetVisible(command, matrix, visible);
@@ -157,25 +159,26 @@ internal static class VisibleImageFinder
         {
             ref readonly var layer = ref content.GetLayer(command);
             reach = content.GetReach(layer, transform);
-            return GetVisibleInLayer(content, layer, transform, visible);
+            return GetVisibleInLayer(content, layer, picture.Effects, transform, visible);
         }
         reach = content.GetReachOfBackdrop(command, transform);
-        var area = content.GetBoundsInPixels(command, matrix);
-        return Inflate(FilterPlan.NeedsAll(graph, PictureEffects.None, isBackdrop: true) ? area : RectF64.Intersect(visible, area), reach);
+        visible = RectF64.Intersect(visible, content.GetBoundsInPixels(command, matrix));
+        return Inflate(!visible.IsEmpty && FilterPlan.NeedsAll(graph, picture.Effects, isBackdrop: true) ? target : visible, reach);
     }
 
     /// <summary>
-    /// Gets the pixels of the content of a layer that are needed for some pixels. Its filter brings the colors of what is beside these into them, and a region in it
-    /// does not end what a backdrop reads.
+    /// Gets the pixels of the content of a layer, or of a picture in its filter, that are needed for some pixels. The filter brings the colors of what is beside these
+    /// into them, and a region in it does not end what a backdrop reads.
     /// </summary>
     /// <param name="content">The picture or the layer that has the layer.</param>
     /// <param name="layer">The layer.</param>
+    /// <param name="effects">What is in its content, or in the picture.</param>
     /// <param name="transform">Moves the layer to pixels.</param>
     /// <param name="visible">The pixels that are needed of all that it draws.</param>
-    public static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
+    public static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, PictureEffects effects, in Matrix3x2F64 transform, RectF64 visible)
     {
         var style = layer.Style;
-        var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), style.Effects, isBackdrop: false);
+        var needsAll = style.Filter.HasGraph && FilterPlan.NeedsAll(content.GetFilterGraph(style.Filter, out _), effects, isBackdrop: false);
         return Inflate(needsAll ? visible : RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1)), content.GetReach(layer, transform));
     }
 

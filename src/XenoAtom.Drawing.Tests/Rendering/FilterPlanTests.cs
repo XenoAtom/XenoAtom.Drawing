@@ -718,6 +718,34 @@ public sealed class FilterPlanTests
         }
     }
 
+    /// <summary>A backdrop in a picture can read what is beside a region or beside the area of the filter. A picture without one only has what is shown of it.</summary>
+    [TestMethod]
+    public void OnlyAPictureWithABackdrop_HasMoreThanIsShown()
+    {
+        var (all, recorder) = (new RectF64(0, 0, s_view.Width, s_view.Height), new PictureRecorder());
+        recorder.FillRect(all, Colors.Red);
+        var plain = recorder.Finish();
+        recorder.Draw(plain);
+        recorder.Layer(new LayerOptions { BackdropFilter = new OffsetFilter(new(9, 0)), BackdropArea = all }).Dispose();
+        var (withBackdrop, plan, region) = (recorder.Finish(), new FilterPlan(), new Rect32(100, 50, 300, 200));
+        foreach (var visible in (Rect32[])[region, new(120, 60, 128, 68)])
+        {
+            Assert.IsTrue(TryBuildBackdrop(plan, new MergeFilter(new PictureFilter(plain), new PictureFilter(withBackdrop)), region, s_view, visible, Matrix3x2F64.Identity, s_limits));
+            CheckPictures(visible);
+            var (first, second) = (new PictureFilter(plain) { Region = region }, new PictureFilter(withBackdrop) { Region = region });
+            Assert.IsTrue(TryBuild(plan, new MergeFilter(first, second), s_view, s_view, Matrix3x2F64.Identity, s_limits));
+            CheckPictures(region);
+        }
+
+        void CheckPictures(Rect32 shown)
+        {
+            var pictures = plan.Passes.ToArray().Where(static pass => pass.Step.Kind == FilterStepKind.Picture).Select(static pass => pass.Step.Pixels).ToArray();
+            Assert.HasCount(2, pictures);
+            Assert.AreEqual(shown, pictures[0]);
+            Assert.AreEqual(s_view, Rect32.Intersect(s_view, pictures[1]));
+        }
+    }
+
     [TestMethod]
     public void OnlyPixelsThatABackdropShows_AreDrawn()
     {

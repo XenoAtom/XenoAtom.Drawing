@@ -226,7 +226,9 @@ public sealed class PictureFilterTests
         }
     }
 
-    /// <summary>Behind an element, it is the picture itself, which ends at the area. What is below stays.</summary>
+    /// <summary>
+    /// Behind an element, it is the picture itself, which ends at the area as at a region: a backdrop in it can read what is beside it. What is below stays.
+    /// </summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]
@@ -247,8 +249,7 @@ public sealed class PictureFilterTests
             var options = new RenderOptions { Background = Colors.SeaGreen };
             var expected = painter.Draw(recorder =>
             {
-                using var clip = recorder.Clip(s_region);
-                using var layer = recorder.Layer(new LayerOptions { IsCutOnce = true });
+                using var layer = recorder.Layer(new LayerOptions { Filter = new CropFilter(s_region) });
                 recorder.Draw(picture);
             }, options);
             var backdrop = new LayerOptions { BackdropFilter = new MergeFilter(LayerFilter.Source, new PictureFilter(picture)), BackdropArea = s_region };
@@ -263,8 +264,7 @@ public sealed class PictureFilterTests
             {
                 expected = painter.Draw(recorder =>
                 {
-                    using var clip = recorder.Clip(s_region);
-                    using var layer = recorder.Layer(new LayerOptions { Filter = filter(new CropFilter(s_region)) });
+                    using var layer = recorder.Layer(new LayerOptions { Filter = new CropFilter(s_region) { Input = filter(new CropFilter(s_region)) } });
                     recorder.Draw(picture);
                 }, options);
                 backdrop = new LayerOptions { BackdropFilter = new MergeFilter(LayerFilter.Source, filter(new PictureFilter(picture))), BackdropArea = s_region };
@@ -318,7 +318,7 @@ public sealed class PictureFilterTests
 
     /// <summary>
     /// The second backdrop shows in the region what the first one shows beside it, which is from still farther away. All that must be there, also in a part of a
-    /// frame, and if it is an image that is drawn before the frame.
+    /// frame, and if it is an image that is drawn before the frame. The area of a backdrop is a region too.
     /// </summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
@@ -351,6 +351,7 @@ public sealed class PictureFilterTests
                 {
                     Place.Content => new LayerOptions { Filter = new CropFilter(region) },
                     Place.Filter => new LayerOptions { Filter = new PictureFilter(picture) { Region = region } },
+                    Place.Area => new LayerOptions { BackdropFilter = new PictureFilter(picture), BackdropArea = region },
                     _ => new LayerOptions { BackdropFilter = new PictureFilter(picture) { Region = region }, BackdropArea = all },
                 }))
                 {
@@ -373,6 +374,7 @@ public sealed class PictureFilterTests
         Content,
         Filter,
         Backdrop,
+        Area,
     }
 
     /// <summary>The area of a backdrop can be beside the target. Then it has no steps, and the ones of the filter are of no use for it.</summary>
