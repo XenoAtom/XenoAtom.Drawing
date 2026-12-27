@@ -29,22 +29,54 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 
 ## 2. Pages that want to harm
 
-A program that shows a page of a stranger cannot check the picture first. Today, the number of commands, layers and clips is limited, but not the time.
+A program that shows a page of a stranger cannot check the picture first. The numbers of commands, layers and clips are limited, but they do not bound the time. So a picture can be drawn with a limit for its work:
 
 ```csharp
-public readonly struct RenderLimits  // in RenderOptions. What is not set is as today
-{
-    public int MaxCommands { get; init; }
-    public long MaxWork { get; init; }          // pixels, edges, steps of filters and copies together
-    public long MaxMemory { get; init; }
-}
+public void Draw(Picture picture, in Matrix3x2F64 transform, long maxWork) // PictureRecorder
+RenderLimitKinds.Work                                                      // in OmittedBy
 ```
 
-- [ ] The limits, reported in `RenderResult`. Covered pixels alone do not say enough: one pixel of a large convolution is a thousand reads, and a tiny shape can have a million edges. So each kind of work has a price, and it is counted before it is done. Each of the plans 12 to 18 names the price of what it adds, with a test.
+- **The limit belongs to a picture, not to the frame.** With a limit for the frame, a page that uses it up would take the toolbar after it with it. Who does not trust the whole frame draws it as one such picture.
+- **One number.** The unit is a pixel that is filled once with one color, and everything has a price in it: `WorkPrices.cs`. Covered pixels alone do not say enough, because one pixel of a large convolution is a thousand reads, and a tiny shape can have a million edges. Commands have a price too, so there is no second limit for them. The memory of a frame is bounded with it.
+- **Cut before a renderer sees it.** `WorkLimiter` makes a shorter picture for both renderers, for the whole target. So the same commands are missing with a GPU, without one, for each `Area` and on any number of threads, and the loops of the renderers have nothing to count.
+- **The first command that does not fit and all after it are left out,** at each depth. A layer pays for its pixels and its filter first, then it is cut inside. A picture that is used as a source of pixels is complete or missing. So is a layer with a mode that changes what is around it, because a part of a mask would erase something else, and a space, whose planes hide each other.
+- **The cut never depends on what is known.** A finished picture keeps its price as three sums (what stays the same, what grows with a length, what grows with an area), and a long page keeps them for each 64 commands. They only say that everything surely fits. If they do not, the commands decide one by one, in the same order in each frame. Only 64 commands that nobody sees are paid together, because their price is exact.
+- **Prices are for the worst case,** with nothing kept from the last frame, so a picture has the same price in each frame. `WorkPricesTests` goes through all commands, paints, filter steps and options, and fails for one without a price. So each new kind of the plans 12 to 18 needs one.
+- **Prices know how both renderers work.** One without a GPU works on cells of 16 × 16 pixels, so a width and a height have a price beside the area. It also draws again what is below a backdrop, so a backdrop pays for that.
+- **Room for what comes after.** A picture with a limit leaves an eighth of what is left of each budget of a frame (`PictureReserve`), so that it cannot take the last layer or the last gradient. The memory of images has no such rule.
+
+**The slowest pictures.** 72 pictures at 1920 × 1080 on the M4 Pro, each with a limit of 4,000 units for each pixel of the window:
+
+| | Goal | The slowest ones | In the middle |
+| :--- | ---: | :--- | ---: |
+| With a GPU | 750 ms | 605 ms (tiny gain maps), 602 (small spaces), 595 (tiny picture images) | 144 ms |
+| Without, 14 threads | 2,550 ms | 2,632 ms (pile of planes), 1,918 (tiny blurs), 1,769 (planes) | 276 ms |
+| Without, one thread | 4,050 ms | 3,513 ms (thin columns in 32 clips), 3,213 (spaces), 2,756 (planes) | 531 ms |
+
+Only the pile of planes with 14 threads is over its goal, because its frame is divided 64 times: see the box about planes below.
+
+**What the limit costs,** in instructions of `FrameBuilder.Build`:
+
+- Nothing without such a picture: the five scenes have at most 0.1 % more in both renderers.
+- At most 0.3 % for a finished picture that fits as a whole and has no backdrop or plane.
+- 20 to 76 % for a picture of one screen whose price is near the limit or above it, because its commands then decide one by one. The map takes 116 % if half of it is cut.
+- 2 to 10 % for a page of 100 screens that scrolls, and 2 to 16 % with a glass bar over it. For a page of one screen with a glass bar it is 19 to 39 %, because all of its commands are looked at in each frame.
+- 19 % (Moving shapes) and 27 % (Board) for a picture that is recorded again in each frame. For a page of 100 screens it is up to 67 %. An engine keeps such a page as a `Picture`. In milliseconds:
+
+| Page of 100 screens | Recording | Its prices | `Build` |
+| :--- | ---: | ---: | ---: |
+| Page, 53,000 commands | 0.85 | 0.25 | 1.43 |
+| Editor, 61,700 | 0.99 | 0.30 | 1.51 |
+| List, 68,300 | 1.31 | 0.33 | 4.15 |
+| Dashboard, 71,300 | 1.36 | 0.33 | 5.46 |
+
+- [x] The limit in both renderers, reported in `RenderResult`, with a price for each kind of work.
 - [ ] A `CancellationToken` for the renderer without a GPU, in a new overload. It is asked while a frame is prepared, and for each row of cells. What code of the caller does, such as a glyph source of its own, is not covered.
+- [ ] Planes without a GPU, and a frame that is divided for nothing. Each part of a divided frame draws the whole page of each plane again: 8 planes over the whole window take 62 ms, and 12 take 2.2 s. A part that needs a surface as large as the one before it must not be divided again. For backdrops, `CellFrame.HelpsToDivide` decides this before anything is drawn. But a frame that is divided because of its shapes still draws a pile of backdrops again in each part: a page with more than a million shapes and a pile in one place.
+- [ ] The things in a row of cells without a GPU (`CellLimits.RowItems`). Each frame has one number for all of them, and a picture with a limit leaves nothing of it. On a very large target, a page can use it up and take the toolbar with it.
 - [ ] The budgets of the caches as options of a renderer. A phone needs less, a browser on two large screens more.
 - [ ] A lost device: all tabs lose it together. The docs and a test show how to go on with a new one.
-- [ ] Pictures made to be expensive: 10,000 layers over the full screen, pictures that double 60 times, a stroke with a million dashes. Each ends within its budget and says which one.
+- [x] Pictures made to be expensive: 10,000 layers over the full screen, pictures that double 60 times, a stroke with a million dashes, and 69 more (`ExpensivePictures.cs`). A test draws each of them with a small limit in both renderers. `expensive` in the benchmarks measures them with the limit of the docs, and ends after ten minutes at most.
 
 ## 3. Pictures that can be read
 

@@ -19,8 +19,8 @@ internal sealed class CellRenderer
 
     private readonly CellShared _shared;
 
-    // The parts of the target that are not drawn yet. The last one is the next.
-    private UnsafeList<Rect32> _parts = new();
+    // The parts of the target that are not drawn yet. The last one is the next. One that it does not help to divide can lack some of its backdrops.
+    private UnsafeList<(Rect32 View, bool CanLackBackdrops)> _parts = new();
 
     /// <summary>Creates a renderer.</summary>
     /// <param name="limits">How much memory it can take.</param>
@@ -52,7 +52,7 @@ internal sealed class CellRenderer
     public bool Draw(in PictureContent content, in CellFrameOptions options, Rect32 pixels, in CellTarget target)
     {
         _parts.Clear();
-        _parts.Add(CellFrame.GetCells(pixels, options.Visible));
+        _parts.Add((CellFrame.GetCells(pixels, options.Visible), false));
         return DrawParts(content, options, target);
     }
 
@@ -65,7 +65,7 @@ internal sealed class CellRenderer
     public void DrawHalves(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget target, in CellTarget previous = default)
     {
         _parts.Clear();
-        AddHalves(view);
+        AddHalves(content, view, canLackBackdrops: false);
         DrawParts(content, options, target, previous);
     }
 
@@ -75,8 +75,8 @@ internal sealed class CellRenderer
         var hasItems = false;
         while (_parts.Count > 0)
         {
-            var view = _parts.RemoveLast();
-            if (TryBuild(content, options, view, previous))
+            var (view, canLackBackdrops) = _parts.RemoveLast();
+            if (TryBuild(content, options, view, previous, canLackBackdrops))
             {
                 if (Frame.Items.Count > 0 || target.Background is not null)
                 {
@@ -86,30 +86,42 @@ internal sealed class CellRenderer
             }
             else
             {
-                AddHalves(view);
+                AddHalves(content, view, canLackBackdrops);
             }
         }
         return hasItems;
     }
 
     // Fewer rows are always less memory, except if there are too many shapes: a million lines from the top to the bottom are in each row.
-    private void AddHalves(Rect32 view)
+    private void AddHalves(in PictureContent content, Rect32 view, bool canLackBackdrops)
     {
         var isPossible = CellFrame.CanSee(view);
+        var isLarge = isPossible && Frame.LacksMemory && IsLarge(view);
+        var isColumn = view.Height <= TileSize || ((!isPossible || Frame.IsFull) && view.Width > view.Height);
+        var (first, second) = Divide(view, isColumn);
+        if (isPossible && !isLarge && !canLackBackdrops && Frame.HasTooManyBackdrops && !Frame.HelpsToDivide(content, view, first, second))
+        {
+            // A row of small piles needs as much in its upper half as in all of it, but not in its left one
+            (first, second) = Divide(view, !isColumn);
+            if (Math.Min(view.Width, view.Height) <= TileSize || !Frame.HelpsToDivide(content, view, first, second))
+            {
+                _parts.Add((view, true));
+                return;
+            }
+        }
         if (isPossible)
         {
-            _ = Frame.LacksMemory && IsLarge(view) ? _shared.LargeDivisionsLeft-- : _shared.DivisionsLeft--;
+            _ = isLarge ? _shared.LargeDivisionsLeft-- : _shared.DivisionsLeft--;
         }
-        if (view.Height <= TileSize || ((!isPossible || Frame.IsFull) && view.Width > view.Height))
-        {
-            var column = view.Left + (view.Width / 2 + TileSize - 1) / TileSize * TileSize;
-            _parts.Add(new(column, view.Top, view.Right, view.Bottom));
-            _parts.Add(new(view.Left, view.Top, column, view.Bottom));
-            return;
-        }
-        var row = view.Top + (view.Height / 2 + TileSize - 1) / TileSize * TileSize;
-        _parts.Add(new(view.Left, row, view.Right, view.Bottom));
-        _parts.Add(new(view.Left, view.Top, view.Right, row));
+        _parts.Add((second, false));
+        _parts.Add((first, false));
+    }
+
+    private static (Rect32 First, Rect32 Second) Divide(Rect32 view, bool isColumn)
+    {
+        var column = isColumn ? view.Left + (view.Width / 2 + TileSize - 1) / TileSize * TileSize : view.Right;
+        var row = isColumn ? view.Bottom : view.Top + (view.Height / 2 + TileSize - 1) / TileSize * TileSize;
+        return (new(view.Left, view.Top, column, row), new(isColumn ? column : view.Left, isColumn ? view.Top : row, view.Right, view.Bottom));
     }
 
     // Whether an area can be divided because of its blurs, also if it could not because of the rest.
@@ -123,11 +135,13 @@ internal sealed class CellRenderer
     /// <param name="options">How to draw it.</param>
     /// <param name="view">The area: whole cells, except at the right and the lower side of <see cref="CellFrameOptions.Visible"/>.</param>
     /// <param name="previous">The old target pixels for the backdrops, if they see them.</param>
+    /// <param name="canLackBackdrops">Whether to leave out backdrops without a place, because it does not help to divide the area.</param>
     /// <returns>Whether <see cref="DrawRows"/> can draw it. Otherwise, it has to be divided.</returns>
-    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget previous = default)
+    public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, in CellTarget previous = default, bool canLackBackdrops = false)
     {
         var isLimited = _shared.DivisionsLeft <= 0 || (view.Width <= TileSize && view.Height <= TileSize);
-        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited) || (Frame.LacksMemory && IsLarge(view)) || !TryDrawBackdrops(content, isLimited && !IsLarge(view), previous))
+        if (!CellFrame.CanSee(view) || !Frame.TryBuild(content, options, view, isLimited, canLackBackdrops) || (Frame.LacksMemory && IsLarge(view))
+            || !TryDrawBackdrops(content, canLackBackdrops || (isLimited && !IsLarge(view)), previous))
         {
             return false;
         }

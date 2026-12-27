@@ -287,4 +287,6 @@ Shapes and numbers never make `Render` throw. An image that is not there can: a 
 | Pixels of a [`VideoImage`](images.md#video) in one direction | The limit of the device. A larger one is not drawn | `Memory` |
 | Pixels of a [`PictureImage`](images.md#a-picture-as-an-image) | 16,777,216, and in one direction the limit of the device. A larger one is drawn with fewer | `ImageSize` |
 
+The time of a frame has no limit of its own: many shapes over the whole window can keep the GPU busy for seconds, and the system can then take the [device](#when-the-device-is-lost) away. So draw the [pictures of strangers](rendering.md#pictures-of-strangers) with a limit for their work (`Work`).
+
 If the GPU has no memory for an image or a layer, this one is not drawn, and the next frame tries again. The same is true for small glyphs that are new in a frame, if their outlines have too many edges together. The kind is `Memory`. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and a [very large one](images.md#very-large-images) from a smaller copy that has a place. Then `ReducedBy` has this kind.

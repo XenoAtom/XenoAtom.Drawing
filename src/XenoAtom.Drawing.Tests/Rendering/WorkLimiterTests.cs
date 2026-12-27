@@ -1177,6 +1177,21 @@ public sealed class WorkLimiterTests
         CollectionAssert.AreEqual(new[] { counts[0], counts[0], counts[0] }, counts);
     }
 
+    /// <summary>A page that is recorded again when others have used up what its font reads for nothing has the same price.</summary>
+    [TestMethod]
+    public void SimpleGlyphs_CostTheSameWhoeverReadsThem()
+    {
+        var (fresh, used) = (CreateFont(4), CreateFont(4));
+        for (var glyph = 2u; glyph <= 5; glyph++)
+        {
+            used.Add(glyph, new byte[2048 * 2048 * 4], new(2048, 2048), new(0, 0, 800, 800));
+        }
+        _ = PictureWork.Get(Record(recorder => recorder.DrawGlyphs(new GlyphRun(used, 14, [2, 3, 4, 5], [new(2, 20), new(5, 20), new(8, 20), new(11, 20)]), Colors.Black)));
+        var places = Enumerable.Range(0, 100).Select(i => new PointF64(20 + i % 10 * 12, 20 + i / 10 * 12)).ToArray();
+        var limits = new[] { fresh, used }.Select(font => GetSmallestLimit(Record(recorder => recorder.DrawGlyphs(new GlyphRun(font, 10, new uint[100].Select(_ => 1u).ToArray(), places), Colors.Black)))).ToArray();
+        Assert.AreEqual(limits[0], limits[1], 2);
+    }
+
     [TestMethod]
     public void AClipThatNobodyUses_IsAChange()
     {

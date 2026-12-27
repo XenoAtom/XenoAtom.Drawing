@@ -101,6 +101,7 @@ internal sealed class PictureWork
 
     /// <summary>Gets what it costs to look for all images in a picture that is drawn as an image, and in the pictures of these images: see <see cref="WorkPrices.LiveCommand"/>.</summary>
     /// <param name="picture">A picture that is not cut.</param>
+    /// <returns>The price, or <see cref="double.NaN"/> if the pictures are too deep for the stack of this thread. The next one can have more of it.</returns>
     public static double GetLook(Picture picture)
     {
         if (!picture.HasLiveImages)
@@ -114,17 +115,18 @@ internal sealed class PictureWork
         }
         if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
         {
-            return work._look = double.PositiveInfinity;
+            return double.NaN;
         }
 
         // The same picture or image can be there several times. Then it counts each time, although a renderer looks at it once.
         var content = picture.Content;
         var sum = GetSum(content);
-        for (var i = 0; i < content.Layers?.Layers.Count; i++)
+        for (var i = 0; i < content.Layers?.Layers.Count && !double.IsNaN(sum); i++)
         {
             sum += GetSum(content.GetContent(content.GetLayer(i)));
         }
-        return work._look = sum;
+        work._look = double.IsNaN(sum) ? work._look : sum;
+        return sum;
 
         static double GetSum(in PictureContent content)
         {
@@ -142,6 +144,10 @@ internal sealed class PictureWork
                 else if (LiveImageFinder.GetImage(content, command) is PictureImage image)
                 {
                     sum += GetLook(image.Picture);
+                }
+                if (double.IsNaN(sum))
+                {
+                    break; // Each picture around this one would try the next one too
                 }
             }
             return sum;

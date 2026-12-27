@@ -174,7 +174,7 @@ internal sealed partial class CellFrame
         var baseSurface = _shared.Surfaces.TryRent(pageRect);
         if (baseSurface is null)
         {
-            LacksMemory = true;
+            (LacksMemory, _lacksMemoryOfOthers) = (true, true);
             return false;
         }
 
