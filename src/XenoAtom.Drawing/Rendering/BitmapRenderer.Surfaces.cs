@@ -41,7 +41,9 @@ public sealed partial class BitmapRenderer
             return new Pixels(new(Size, format, Storage)
             {
                 IsEncodedFloat = Options.IsFloat16 && Options.BlendSpace.IsEncoded(),
-                SurfaceColors = GetImageColors(Options),
+
+                // The alpha of the bitmap already says how the colors are multiplied. With the flag of the shader, each pixel would be cut to sRGB once more.
+                SurfaceColors = GetImageColors(Options) & ~ImageColors.EncodedAlpha,
             });
         }
 

@@ -307,6 +307,23 @@ public sealed class DisplayP3AndFloatSurfaceTests
     }
 
     [TestMethod]
+    public void CpuCanvas_OnlySaysWhichColorsItHas()
+    {
+        // Bytes with the primaries of sRGB are never cut to them again, which takes a seventh of the time of an encoded canvas.
+        var renderer = new BitmapRenderer();
+        foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+        {
+            foreach (var isFloat16 in (bool[])[false, true])
+            {
+                using var surface = renderer.CreateSurface(new(4, 4), new() { BlendSpace = blendSpace, IsFloat16 = isFloat16 });
+                using var snapshot = surface.Snapshot();
+                var colors = (blendSpace == BlendSpace.EncodedDisplayP3 ? ImageColors.DisplayP3 : ImageColors.Srgb) | (isFloat16 ? ImageColors.Extended : ImageColors.Srgb);
+                Assert.AreEqual(colors, snapshot.Colors, $"{blendSpace}, {isFloat16}");
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(false, BlendSpace.Linear)]
     [DataRow(true, BlendSpace.Linear)]
     [DataRow(false, BlendSpace.EncodedSrgb)]
