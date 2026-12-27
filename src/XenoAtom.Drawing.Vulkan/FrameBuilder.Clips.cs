@@ -191,6 +191,7 @@ internal sealed partial class FrameBuilder
                 : _cache.GetClipTiles(path, clip.FillRule, placement);
         if (_cache[index].Job >= 0)
         {
+            _cache.ShareTiles(index);
             AddLimit(_cache.MakeTiles(_maxNewEdges));
         }
         ref readonly var tiles = ref _cache[index];

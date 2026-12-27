@@ -645,8 +645,15 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         }
         else
         {
-            _waiting.Add(tiles with { Picture = _cache.Picture });
+            AddWaiting(tiles);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void AddWaiting(in WaitingTiles tiles)
+    {
+        _cache.ShareTiles(tiles.Index);
+        _waiting.Add(tiles with { Picture = (byte)Math.Min(_cache.Picture, byte.MaxValue) });
     }
 
     // Puts the tiles that were not ready between the instances that were.
@@ -834,13 +841,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         public Size32 Place;
 
         public bool IsOpaque;
+
+        /// <summary>The number of the picture with a limit that has them, at most 255, or 0. Tiles that are ready do not need it.</summary>
+        public byte Picture;
+
         public int Clip;
         public int Draw;
 
         /// <summary>How many of the instances that were ready are below them.</summary>
         public int InstanceCount;
-
-        /// <summary>The number of the picture with a limit that has them, or 0. Tiles that are ready do not need it.</summary>
-        public int Picture;
     }
 }

@@ -655,6 +655,10 @@ internal sealed partial class TileCache(TileBatch batch)
         return limits;
     }
 
+    /// <summary>Says that the current <see cref="Picture"/> needs tiles that are not ready, also if another one has added them.</summary>
+    /// <param name="index">Their index. The caller has seen that they are not ready, so nobody else pays for the question.</param>
+    public void ShareTiles(int index) => _batch.Share(this[index].Job);
+
     /// <summary>Gets whether this frame has a stroke that is solid because of too many dashes.</summary>
     public bool HasTooManyDashes()
     {
@@ -691,10 +695,6 @@ internal sealed partial class TileCache(TileBatch batch)
                     {
                         tiles.IsReused = true;
                         tiles.LastUse = _clock.Use(tiles.LastUse);
-                    }
-                    else if (tiles.Job >= 0)
-                    {
-                        _batch.Share(tiles.Job);
                     }
                     isNew = false;
                     return index;
