@@ -119,27 +119,29 @@ internal sealed partial class CellClipper
             _cells.AsSpan().Slice(firstOuter, _columnCount).CopyTo(cells);
         }
 
-        ApplyRect(clip.Rect, cells);
+        // Nothing can be seen in the cells beside the rectangle, and the shape does not look at them
+        var (start, end) = ApplyRect(clip.Rect, cells);
         if (clip.Kind == CellClipKind.Shape)
         {
-            ApplyShape(_frame.ClipShapes.UnsafeGetRefAt(clip.Index), cells);
+            ApplyShape(_frame.ClipShapes.UnsafeGetRefAt(clip.Index), _firstColumn + start, cells[start..end]);
         }
         else if (clip.Kind == CellClipKind.Tiles)
         {
-            ApplyTiles(clip, cells);
+            ApplyTiles(clip, _firstColumn + start, cells[start..end]);
         }
         _firstCells[index] = first;
         _knownClips.Add(index);
         return first;
     }
 
-    private void ApplyRect(RectF64 rect, Span<CellPart> cells)
+    // Returns which cells have something of the rectangle.
+    private (int Start, int End) ApplyRect(RectF64 rect, Span<CellPart> cells)
     {
         double left = _firstColumn * (double)TileSize, top = _row * (double)TileSize;
         if (rect.Top >= top + TileSize || rect.Bottom <= top)
         {
             cells.Clear();
-            return;
+            return default;
         }
         var first = (int)Math.Clamp(Math.Floor((rect.Left - left) / TileSize), 0, cells.Length);
         var end = (int)Math.Clamp(Math.Ceiling((rect.Right - left) / TileSize), first, cells.Length);
@@ -148,7 +150,7 @@ internal sealed partial class CellClipper
         cells = cells[first..end];
         if (cells.IsEmpty)
         {
-            return;
+            return default;
         }
         if (rect.Top > top || rect.Bottom < top + TileSize)
         {
@@ -156,7 +158,7 @@ internal sealed partial class CellClipper
             {
                 Cut(ref cell, CellPart.Some);
             }
-            return;
+            return (first, end);
         }
         if (rect.Left > left + first * TileSize)
         {
@@ -166,20 +168,21 @@ internal sealed partial class CellClipper
         {
             Cut(ref cells[^1], CellPart.Some);
         }
+        return (first, end);
     }
 
-    private void ApplyShape(in CellShape shape, Span<CellPart> cells)
+    private void ApplyShape(in CellShape shape, int firstColumn, Span<CellPart> cells)
     {
         for (var i = 0; i < cells.Length; i++)
         {
             if (cells[i] != CellPart.None)
             {
-                Cut(ref cells[i], shape.GetPart((_firstColumn + i) * TileSize, _row * TileSize));
+                Cut(ref cells[i], shape.GetPart((firstColumn + i) * TileSize, _row * TileSize));
             }
         }
     }
 
-    private void ApplyTiles(in CellClip clip, Span<CellPart> cells)
+    private void ApplyTiles(in CellClip clip, int firstColumn, Span<CellPart> cells)
     {
         var result = _frame!.ClipBatch.GetResult(_frame.TileClips.UnsafeGetRefAt(clip.Index).Tiles);
         if (result.IsLeftOut || result.HasTooManyLines)
@@ -191,7 +194,7 @@ internal sealed partial class CellClipper
         _partsOfTiles.UnsafeSetCount(cells.Length);
         var parts = _partsOfTiles.AsSpan();
         parts.Clear();
-        int row = _row - (result.Origin.Y >> TileShift), origin = (result.Origin.X >> TileShift) - _firstColumn;
+        int row = _row - (result.Origin.Y >> TileShift), origin = (result.Origin.X >> TileShift) - firstColumn;
         for (var i = FindFirst(result.Spans, row); i < result.Spans.Length && result.Spans[i].Row == row; i++)
         {
             int first = Math.Max(origin + result.Spans[i].Column, 0), end = Math.Min(origin + result.Spans[i].Column + result.Spans[i].Width, parts.Length);
