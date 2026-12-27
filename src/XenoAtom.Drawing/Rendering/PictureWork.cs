@@ -21,19 +21,14 @@ internal sealed class PictureWork
     private readonly Work[] _layers;
     private readonly (WorkBlocks? Blocks, bool IsWalked)[] _blocks;
 
-    private PictureWork(Work total, Work[] layers, bool hasBackdrops)
+    private PictureWork(Work total, Work[] layers)
     {
-        (Total, _layers, HasBackdrops) = (total, layers, hasBackdrops);
+        (Total, _layers) = (total, layers);
         _blocks = new (WorkBlocks?, bool)[layers.Length + 1];
     }
 
     /// <summary>Gets what all of it costs, without the command that draws the picture.</summary>
     public Work Total { get; }
-
-    /// <summary>
-    /// Gets whether something in it is a backdrop, also in another picture that it draws. What a backdrop costs depends on what is below it, which only a frame knows.
-    /// </summary>
-    public bool HasBackdrops { get; }
 
     /// <summary>Gets what is in a layer costs, without the layer itself.</summary>
     /// <param name="index">The index of the layer in <see cref="PictureLayers.Layers"/>.</param>
@@ -85,7 +80,7 @@ internal sealed class PictureWork
             // Pictures that are images of each other can be very deep. The picture keeps this too, because otherwise each one around it would try again. Then a
             // frame looks at its commands, which has the same result.
             Array.Fill(layers, Work.Endless);
-            return picture.Work = new(Work.Endless, layers, hasBackdrops: true);
+            return picture.Work = new(Work.Endless, layers);
         }
         var images = new UnsafeHashSet<(long Image, double Headroom)>();
         var spaces = content.Layers?.Planes is { } planes ? planes.Spaces.AsSpan() : default;
@@ -100,44 +95,7 @@ internal sealed class PictureWork
             }
             layers[i] = GetWork(content.GetContent(content.GetLayer(i)), layers, ref images); // The ones in it come before it
         }
-        var total = GetWork(content, layers, ref images);
-        return picture.Work = new(total, layers, !double.IsFinite(total.Total) && HasBackdrop(content));
-    }
-
-    // With a backdrop, the sum is always endless. So nobody else asks.
-    private static bool HasBackdrop(in PictureContent content)
-    {
-        if (HasOne(content))
-        {
-            return true;
-        }
-        for (var i = 0; i < content.Layers?.Layers.Count; i++)
-        {
-            if (HasOne(content.GetContent(content.GetLayer(i))))
-            {
-                return true;
-            }
-        }
-        return false;
-
-        static bool HasOne(in PictureContent content)
-        {
-            foreach (ref readonly var command in content.Commands)
-            {
-                if (command.Kind is PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer || (command.Kind == PictureCommandKind.Picture && Get(content.GetPicture(command)).HasBackdrops))
-                {
-                    return true;
-                }
-                foreach (var picture in content.GetGraphWithPictures(command) is { } graph ? graph.Pictures : [])
-                {
-                    if (Get(picture).HasBackdrops)
-                    {
-                        return true;
-                    }
-                }
-            }
-            return false;
-        }
+        return picture.Work = new(GetWork(content, layers, ref images), layers);
     }
 
     private static Work GetWork(in PictureContent content, Work[] layers, ref UnsafeHashSet<(long Image, double Headroom)> images)

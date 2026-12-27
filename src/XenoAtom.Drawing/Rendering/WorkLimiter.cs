@@ -16,7 +16,8 @@ namespace XenoAtom.Drawing;
 /// <para>
 /// First it asks what a picture costs with everything visible, which the picture knows. Then it asks what the part costs that can be seen, with blocks of commands that
 /// the picture knows too. Both can only say that all of it surely fits. If they do not, it looks at the commands one by one, in the order in which they are drawn. The
-/// first one that does not fit and all after it are left out. So the cut is at the same place in each frame, whatever a picture already knows.
+/// first one that does not fit and all after it are left out. It only pays for a whole block if nobody sees any of it, because then the price is exactly the same. So
+/// the cut is at the same place in each frame, whatever a picture already knows.
 /// </para>
 /// <para>
 /// It looks at the whole target, also if a frame only draws an area of it, so that a cut never moves because of the area.
@@ -137,7 +138,7 @@ internal sealed partial class WorkLimiter
         (_payer, _payerCount) = (0, 0);
         (_part, _hasBackdrops) = (new((double)size.Width / PartsPerSide, (double)size.Height / PartsPerSide), false);
         var all = new RectF64(0, 0, size.Width, size.Height);
-        return matrix.IsFinite ? Walk(content, -1, new(matrix, all, all), Modes.Cuts, ref overlay) : Rest.GetAll(content, 0);
+        return matrix.IsFinite ? WalkAlone(content, -1, new(matrix, all, all), Modes.Cuts, ref overlay) : Rest.GetAll(content, 0);
     }
 
     // Looks at the commands of a picture or of a layer, and says what is left of them. The changes are in the list until TakeCommands gets them.
@@ -326,8 +327,7 @@ internal sealed partial class WorkLimiter
         {
             return Step.Stop;
         }
-        var work = PictureWork.Get(picture);
-        var price = work.Total.Transform(inner.Matrix).Total;
+        var price = PictureWork.Get(picture).Total.Transform(inner.Matrix).Total;
         if (_isEstimate)
         {
             return TryPay(price < command.MaxWork ? price : command.MaxWork) ? Step.Keep : Step.Stop;
@@ -338,7 +338,9 @@ internal sealed partial class WorkLimiter
         (_isLimited, _small) = (true, Math.Min(small, command.MaxWork * PartOfSmall));
         Rest rest;
         PictureLayers? innerOverlay = null;
-        if ((isPaid || !IsExact) && ((price <= limit * SurelyFits && TryPaintAll(seen, price)) || (!isPaid && !work.HasBackdrops && IsSureToFit(picture, inner, limit))))
+        var isCounted = isPaid || _hasBackdrops; // Then others need to know what it paints, and find the same one by one
+        if (((isCounted || !IsExact) && !HasCounted(picture.Effects, isPaid: false) && price <= limit * SurelyFits && TryPaintAll(seen, price))
+            || (!isCounted && !IsExact && IsSureToFit(picture, inner, limit)))
         {
             // Another one in it can still have a smaller limit. For an image, nobody has to know: the price is not larger with it.
             (_left, _hasBackdrops) = (double.PositiveInfinity, false);
@@ -349,7 +351,6 @@ internal sealed partial class WorkLimiter
         else
         {
             (_left, _payer) = (limit, ++_payerCount);
-            BeginBackdrops(work);
             rest = Walk(picture.Content, -1, inner, modes | Modes.Pays, ref innerOverlay);
             price = limit - _left;
         }
@@ -445,7 +446,7 @@ internal sealed partial class WorkLimiter
             return TakeWhole(layerContent, command.Shape, around, modes);
         }
 
-        var rest = Walk(layerContent, command.Shape, around, modes, ref overlay);
+        var rest = style.IsOpen || style.HasSharpEdges ? Walk(layerContent, command.Shape, around, modes, ref overlay) : WalkAlone(layerContent, command.Shape, around, modes, ref overlay);
         return ReplaceLayer(layer, layerContent, rest, modes, content, command, ref overlay, ref changed);
     }
 
@@ -504,7 +505,7 @@ internal sealed partial class WorkLimiter
             return Step.Stop;
         }
         var planeContent = content.GetContent(layer);
-        var rest = Walk(planeContent, plane.LayerIndex, page, modes, ref overlay);
+        var rest = WalkAlone(planeContent, plane.LayerIndex, page, modes, ref overlay);
         return ReplaceLayer(layer, planeContent, rest, modes, content, command, ref overlay, ref changed);
     }
 
@@ -586,7 +587,7 @@ internal sealed partial class WorkLimiter
     private Step TakeWhole(in PictureContent content, int layer, in Space space, Modes modes)
     {
         PictureLayers? overlay = null;
-        var rest = Walk(content, layer, space, (modes & Modes.Pays) | Modes.IsStrict, ref overlay);
+        var rest = WalkAlone(content, layer, space, (modes & Modes.Pays) | Modes.IsStrict, ref overlay);
         switch (rest.Reason)
         {
             case Reasons.None:

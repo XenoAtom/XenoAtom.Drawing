@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -19,22 +20,39 @@ partial class WorkLimiter
     // Backdrops read whole cells of pixels.
     private const double RoomOfBackdrop = Room + 16;
 
-    // The target in 16 x 16 parts, and what it costs to paint again what the picture with a limit has in each of them until now. What is outside of the target belongs
-    // to the parts at its edges. The pages of planes and the images have other pixels, but nothing gets cheaper if they count in these parts too.
+    // The target in 16 x 16 parts, and what it costs to paint again what the pictures with a limit have in each of them until now. What a program draws itself does not
+    // count. What is outside of the target belongs to the parts at its edges. The pages of planes have other pixels, but nothing gets cheaper if they count in these
+    // parts too.
     private readonly double[] _painted = new double[PartsPerSide * PartsPerSide];
     private SizeF64 _part;
 
-    // Whether there is a backdrop. Nobody else pays for the parts.
+    // Whether there is a backdrop that has to pay. Without one, nobody counts what is in the parts.
     private bool _hasBackdrops;
 
-    // Starts to count for a picture, if this is needed and nobody around it does so. At its end, the caller sets back what was there.
-    private void BeginBackdrops(PictureWork work)
+    // Whether a content has a backdrop that has to pay: one of a picture with a limit.
+    private static bool HasCounted(PictureEffects effects, bool isPaid)
+        => (effects & PictureEffects.HasBackdrop) != 0 && (isPaid || (effects & PictureEffects.HasLimitedBackdrop) != 0);
+
+    // The same as Walk, for something whose backdrops only see what is in it: the frame, a layer that is not open, a plane or an image.
+    private Rest WalkAlone(in PictureContent content, int layer, in Space space, Modes modes, ref PictureLayers? overlay)
     {
-        if (work.HasBackdrops && !_hasBackdrops)
+        // The backdrop of a layer is its first command, and sees what is below the layer. Then the others in the layer pay for this too.
+        if (!HasCounted(content.Effects, (modes & Modes.Pays) != 0) || (_hasBackdrops && content.Commands is [{ Kind: PictureCommandKind.BackdropOfLayer }, ..]))
         {
-            _hasBackdrops = true;
-            _painted.AsSpan().Clear();
+            return Walk(content, layer, space, modes, ref overlay);
         }
+        using var below = new PooledBuffer<double>(_painted.Length);
+        var (hadBackdrops, isEstimate) = (_hasBackdrops, _isEstimate);
+        _painted.CopyTo(below.Span);
+        _painted.AsSpan().Clear();
+        (_hasBackdrops, _isEstimate) = (true, false); // Blocks do not know what is below a backdrop
+        var rest = Walk(content, layer, space, modes, ref overlay);
+        for (var i = 0; i < _painted.Length; i++)
+        {
+            _painted[i] = below.Span[i] + (hadBackdrops ? _painted[i] : 0);
+        }
+        (_hasBackdrops, _isEstimate) = (hadBackdrops, isEstimate);
+        return rest;
     }
 
     // Remembers something with many commands whose price is known, so that nobody has to look at them. Below a backdrop, their places have to be known too. So this is

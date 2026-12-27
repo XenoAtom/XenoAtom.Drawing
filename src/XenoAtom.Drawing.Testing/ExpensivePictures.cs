@@ -115,6 +115,8 @@ public static class ExpensivePictures
         new("small blurs", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Blur = 8 }), PixelsOfOne: 1),
         new("backdrops", 10_000, 4, CreateBackdrops, PixelsOfOne: 1),
         new("pile of backdrops", 100_000, 16, (count, size) => CreatePileOfBackdrops(count)),
+        new("pile of backdrops in layers", 100_000, 16, (count, size) => CreatePileOfBackdropsInLayers(count)),
+        new("backdrops over another picture", 100_000, 16, CreateBackdropsOverAnother),
         new("convolutions", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = CreateConvolution(32) }), PixelsOfOne: 1),
         new("small convolutions", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Filter = CreateConvolution(8) }), PixelsOfOne: 1),
         new("noise", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = new NoiseFilter(new(0.1, 0.1)) { OctaveCount = 12 } }), PixelsOfOne: 1),
@@ -501,6 +503,25 @@ public static class ExpensivePictures
         recorder.FillRect(GetAll(size), s_glass);
         recorder.DrawBackdrop(new RoundedRectF64(GetAll(size).Inflate(-20), 20), new Backdrop { Blur = 3 });
     });
+
+    // Each backdrop only sees its own layer.
+    private static Picture CreatePileOfBackdropsInLayers(int count) => Record(count, s_pile, static (recorder, i, size) =>
+    {
+        recorder.FillRect(GetAll(size), s_glass);
+        using var layer = recorder.Layer(new LayerOptions());
+        recorder.FillRect(GetAll(size), s_glass);
+        recorder.DrawBackdrop(new RoundedRectF64(GetAll(size).Inflate(-20), 20), new Backdrop { Blur = 3 });
+    });
+
+    // A page with the frames of two others. Each has a limit, and both limits together fit in the one of the page.
+    private static Picture CreateBackdropsOverAnother(int count, Size32 size)
+    {
+        var maxWork = 1500L * size.Width * size.Height;
+        var recorder = new PictureRecorder();
+        recorder.Draw(Record(100_000, s_pile, static (recorder, i, size) => recorder.FillRect(GetAll(size).Inflate(-20), s_glass)), Matrix3x2F64.Identity, maxWork);
+        recorder.Draw(Record(count, s_pile, static (recorder, i, size) => recorder.DrawBackdrop(GetAll(size).Inflate(-30), new Backdrop { Blur = 3 })), Matrix3x2F64.Identity, maxWork);
+        return recorder.Finish();
+    }
 
     private static ConvolutionFilter CreateConvolution(int length)
     {

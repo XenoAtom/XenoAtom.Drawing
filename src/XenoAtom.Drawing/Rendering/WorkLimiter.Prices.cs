@@ -328,17 +328,12 @@ partial class WorkLimiter
     // An image is drawn as a whole, before the frame.
     private bool TryPayPicture(PictureImage image)
     {
-        var (matrix, all, work) = (image.GetMatrix(image.PixelSize), new RectF64(0, 0, image.PixelSize.Width, image.PixelSize.Height), PictureWork.Get(image.Picture));
-        if (TryPay(work.Total.Transform(matrix).Total))
+        var (matrix, all) = (image.GetMatrix(image.PixelSize), new RectF64(0, 0, image.PixelSize.Width, image.PixelSize.Height));
+        if (TryPay(PictureWork.Get(image.Picture).Total.Transform(matrix).Total))
         {
             return true;
         }
-        var before = (_isEstimate, _hasBackdrops);
-        BeginBackdrops(work);
-        _isEstimate &= !_hasBackdrops; // Blocks do not know what is below a backdrop
         PictureLayers? overlay = null;
-        var rest = Walk(image.Picture.Content, -1, new(matrix, all, all), Modes.Pays, ref overlay);
-        (_isEstimate, _hasBackdrops) = before;
-        return rest.Reason != Reasons.Limit;
+        return WalkAlone(image.Picture.Content, -1, new(matrix, all, all), Modes.Pays, ref overlay).Reason != Reasons.Limit;
     }
 }

@@ -77,7 +77,7 @@ public sealed class WorkLimiterTests
         Assert.IsLessThan(count * 50_000_000L, low);
         var left = GetCount(draw, count, low / 10);
         Assert.IsGreaterThanOrEqualTo((count / 10 - 1) * one, left);
-        var isPile = PictureWork.Get(Record(draw)).HasBackdrops; // Each backdrop costs more than the one below it. So the first ones are cheap
+        var isPile = (Record(draw).Effects & PictureEffects.HasBackdrop) != 0; // Each backdrop costs more than the one below it. So the first ones are cheap
         Assert.IsLessThanOrEqualTo((isPile ? count / 3 : count / 10 + 1) * one, left);
 
         // A renderer says why.
@@ -334,6 +334,140 @@ public sealed class WorkLimiterTests
             draw(recorder);
             recorder.Draw(backdrop, Matrix3x2F64.CreateTranslation(way, way));
         }
+    }
+
+    [TestMethod]
+    public void ABackdrop_PaysForAnotherPictureWithALimitBelowIt()
+    {
+        const int count = 200;
+        const long all = 1L << 40;
+        var rect = new RectF64(20, 20, 60, 50);
+        var rects = Repeat(recorder => recorder.FillRect(rect, Colors.Red), count);
+        var backdrop = Record(recorder => recorder.DrawBackdrop(rect, new Backdrop { Blur = 1 }));
+        var alone = GetLimit((recorder, limit) => recorder.Draw(backdrop, Matrix3x2F64.Identity, limit));
+        Assert.AreEqual(alone, GetSmallestLimit(backdrop));
+
+        // It paints them again, wherever they are in the frame
+        Action<PictureRecorder, long>[] over =
+        [
+            DrawBoth,
+            (recorder, limit) =>
+            {
+                recorder.Draw(Record(recorder => recorder.Draw(rects, Matrix3x2F64.Identity, all)));
+                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            },
+            (recorder, limit) => recorder.Draw(Record(recorder => DrawBoth(recorder, limit))),
+            (recorder, limit) => DrawInOpenLayer(recorder, new LayerOptions { IsOpenToBackdrops = true }, limit),
+            (recorder, limit) => DrawInOpenLayer(recorder, new LayerOptions { IsOpenToBackdrops = true, IsSeamless = true }, limit),
+            (recorder, limit) =>
+            {
+                using var layer = recorder.Layer(new LayerOptions { Opacity = 0.5 });
+                DrawBoth(recorder, limit);
+            },
+            (recorder, limit) =>
+            {
+                using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.1), new PlaneOptions { Scale = 1 });
+                DrawBoth(recorder, limit);
+            },
+            (recorder, limit) => recorder.Draw(Record(recorder => DrawBoth(recorder, limit)), Matrix3x2F64.Identity, 4 * all), // Both limits fit in it
+        ];
+        foreach (var (way, draw) in over.Index())
+        {
+            Assert.IsGreaterThan(alone + count * rect.Width * rect.Height, GetLimit(draw), $"{way}");
+        }
+
+        // It does not see them, or nobody has given them a limit
+        Action<PictureRecorder, long>[] beside =
+        [
+            (recorder, limit) =>
+            {
+                recorder.Draw(rects);
+                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            },
+            (recorder, limit) =>
+            {
+                recorder.Draw(rects, Matrix3x2F64.CreateTranslation(100, 100), all);
+                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            },
+            (recorder, limit) =>
+            {
+                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+                recorder.Draw(rects, Matrix3x2F64.Identity, all);
+            },
+            (recorder, limit) =>
+            {
+                DrawBoth(recorder, all);
+                using var layer = recorder.Layer(new LayerOptions { Opacity = 0.5 });
+                recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+            },
+        ];
+        foreach (var (way, draw) in beside.Index())
+        {
+            Assert.AreEqual(alone, GetLimit(draw), 100, $"{way}"); // The filled part has a few more numbers than nothing
+        }
+
+        // What is in a layer is below the backdrops after it
+        Assert.IsGreaterThan(alone + count * rect.Width * rect.Height, GetLimit((recorder, limit) =>
+        {
+            using (recorder.Layer(new LayerOptions { Opacity = 0.5 }))
+            {
+                DrawBoth(recorder, all);
+            }
+            recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+        }));
+
+        void DrawBoth(PictureRecorder recorder, long limit)
+        {
+            recorder.Draw(rects, Matrix3x2F64.Identity, all);
+            recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+        }
+
+        void DrawInOpenLayer(PictureRecorder recorder, LayerOptions options, long limit)
+        {
+            recorder.Draw(rects, Matrix3x2F64.Identity, all);
+            using var layer = recorder.Layer(options);
+            recorder.Draw(backdrop, Matrix3x2F64.Identity, limit);
+        }
+
+        // The smallest limit with which nothing is cut. It is the same if the limiter looks at the commands one by one.
+        static long GetLimit(Action<PictureRecorder, long> draw)
+        {
+            var (low, slots, recorder) = (1L, new FrameSlots(), new PictureRecorder());
+            var (limiter, exact) = (new WorkLimiter(), new WorkLimiter { IsExact = true });
+            for (var high = 1L << 40; low < high;)
+            {
+                var middle = low + (high - low) / 2;
+                recorder.Clear();
+                draw(recorder, middle);
+                var isCut = IsCut(limiter);
+                Assert.AreEqual(isCut, IsCut(exact), $"{middle}");
+                (low, high) = isCut ? (middle + 1, high) : (low, middle);
+            }
+            return low;
+
+            bool IsCut(WorkLimiter limiter)
+            {
+                var content = limiter.Limit(recorder.Content, Matrix3x2F64.Identity, s_size, slots);
+                limiter.Clear();
+                return (content.Effects & PictureEffects.IsCut) != 0;
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TheGlassOfAProgram_CountsNothing()
+    {
+        // Then a page with a limit below it needs no look at its commands.
+        var (page, glass) = (Record(static recorder => recorder.FillRect(s_rect, Colors.Red)), Record(static recorder => recorder.DrawBackdrop(s_rect, new Backdrop { Blur = 1 })));
+        Assert.AreEqual(PictureEffects.HasLimits, GetLimits(recorder => recorder.Draw(page, Matrix3x2F64.Identity, 1000)));
+        Assert.AreEqual(PictureEffects.HasLimits, GetLimits(recorder =>
+        {
+            recorder.Draw(page, Matrix3x2F64.Identity, 1000);
+            recorder.Draw(glass);
+        }));
+        Assert.AreEqual(PictureEffects.HasLimits | PictureEffects.HasLimitedBackdrop, GetLimits(recorder => recorder.Draw(glass, Matrix3x2F64.Identity, 1000)));
+
+        static PictureEffects GetLimits(Action<PictureRecorder> draw) => Record(draw).Effects & (PictureEffects.HasLimits | PictureEffects.HasLimitedBackdrop);
     }
 
     [TestMethod]
