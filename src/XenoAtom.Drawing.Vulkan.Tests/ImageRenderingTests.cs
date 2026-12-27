@@ -328,23 +328,24 @@ public sealed class ImageRenderingTests
             Assert.IsTrue(isVisible, $"Image {i}");
         }
         GpuDevice.CheckMessages();
+    }
 
-        static Bitmap CreateRedPart(Size32 size, Rect32 part, BitmapFormat format)
+    // An image that is red in a part, and cyan around it
+    private static Bitmap CreateRedPart(Size32 size, Rect32 part, BitmapFormat format)
+    {
+        var hasTenBits = format == BitmapFormat.Rgb10Srgb;
+        var bitmap = Bitmap.Create(size, hasTenBits ? format : BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (size, part, hasTenBits), static (bytes, state) =>
         {
-            var hasTenBits = format == BitmapFormat.Rgb10Srgb;
-            var bitmap = Bitmap.Create(size, hasTenBits ? format : BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, (size, part, hasTenBits), static (bytes, state) =>
+            var (size, part, hasTenBits) = state;
+            var (red, cyan) = hasTenBits ? (0xC00003FF, 0xFFFFFC00) : (0xFF0000FF, 0xFFFFFF00);
+            var pixels = MemoryMarshal.Cast<byte, uint>(bytes);
+            pixels.Fill(cyan);
+            for (var y = part.Top; y < part.Bottom; y++)
             {
-                var (size, part, hasTenBits) = state;
-                var (red, cyan) = hasTenBits ? (0xC00003FF, 0xFFFFFC00) : (0xFF0000FF, 0xFFFFFF00);
-                var pixels = MemoryMarshal.Cast<byte, uint>(bytes);
-                pixels.Fill(cyan);
-                for (var y = part.Top; y < part.Bottom; y++)
-                {
-                    pixels.Slice(y * size.Width + part.Left, part.Width).Fill(red);
-                }
-            });
-            return format == BitmapFormat.RgbaF16Linear ? bitmap.ConvertTo(format) : bitmap;
-        }
+                pixels.Slice(y * size.Width + part.Left, part.Width).Fill(red);
+            }
+        });
+        return format == BitmapFormat.RgbaF16Linear ? bitmap.ConvertTo(format) : bitmap;
     }
 
     [TestMethod]
@@ -387,10 +388,15 @@ public sealed class ImageRenderingTests
                 _ => RectF64.FromPoints(new(random.Next(-3, size.Width + 3), random.Next(-3, size.Height + 3)), new(random.Next(-3, size.Width + 3), random.Next(-3, size.Height + 3))),
             };
             var destination = new RectF64(random.NextInt(40), random.NextInt(30), 80 + random.NextInt(70), 60 + random.NextInt(50));
-            var options = new ImageOptions { Source = source, Filter = (ImageFilter)(i / 2 % 4), Opacity = i % 5 == 0 ? 0.5f : 1 };
+            var options = new ImageOptions
+            {
+                Source = source, Filter = (ImageFilter)(i / 7 % 5), Opacity = i % 5 == 0 ? 0.5f : 1, ReadsBesideSource = i % 4 == 1, TintColor = i % 11 < 2 ? Color.FromSrgb(200, 90, 30, (byte)(i % 2 == 0 ? 255 : 150)) : null,
+            };
             var matrix = CreateMatrix(random, i % 3);
-            Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix),
-                GetReader(painter, new(bitmap), source ?? new(0, 0, size.Width, size.Height), destination, options.Filter, matrix), options.Opacity, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {source}");
+            var (pixels, all) = (source ?? new(0, 0, size.Width, size.Height), new RectF64(-1e6, -1e6, 1e6, 1e6));
+            var reader = GetReader(painter, new(bitmap), pixels, destination, options.Filter, matrix, readable: options.ReadsBesideSource ? all : pixels);
+            Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix), WithTint(reader, options.TintColor),
+                options.Opacity, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {source}, beside it: {options.ReadsBesideSource}, {options.TintColor}");
         }
         GpuDevice.CheckMessages();
     }
@@ -414,7 +420,7 @@ public sealed class ImageRenderingTests
             var (left, top) = (i % 5 == 0 ? source.Left : random.Next(source.Left, source.Right - 1), i % 7 == 0 ? source.Top : random.Next(source.Top, source.Bottom - 1));
             var (right, bottom) = (i % 6 == 0 ? source.Right : random.Next(left + 0.5, source.Right), i % 8 == 0 ? source.Bottom : random.Next(top + 0.5, source.Bottom));
             var destination = RectF64.FromSize(random.NextInt(20), random.NextInt(20), i % 3 == 0 ? random.Next(3, 30) : random.Next(60, 130), i % 9 == 0 ? random.Next(3, 20) : random.Next(40, 90));
-            var options = new ImageOptions { Source = source, NineSliceCenter = new(left, top, right, bottom), NineSlicePixelsPerUnit = random.Next(0.5, 3), Filter = (ImageFilter)(i / 2 % 4) };
+            var options = new ImageOptions { Source = source, NineSliceCenter = new(left, top, right, bottom), NineSlicePixelsPerUnit = random.Next(0.5, 3), Filter = (ImageFilter)(i / 7 % 5), ReadsBesideSource = i / 3 % 3 == 0, TintColor = i % 13 == 1 ? Colors.Teal : null };
             var matrix = CreateMatrix(random, i % 3);
 
             // The corners keep their proportions.
@@ -429,10 +435,17 @@ public sealed class ImageRenderingTests
             {
                 var position = inverse.Transform(place);
                 var (column, row) = (Find(columns, position.X), Find(rows, position.Y));
-                var part = parts[row * 3 + column] ??= GetReader(painter, image, new(sourceColumns[column], sourceRows[row], sourceColumns[column + 1], sourceRows[row + 1]),
-                    new(columns[column], rows[row], columns[column + 1], rows[row + 1]), options.Filter, matrix);
-                return part(place);
-            }, 1, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {options.NineSliceCenter} into {destination}");
+                return (parts[row * 3 + column] ??= CreatePart(column, row))(place);
+            }, 1, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {options.NineSliceCenter} into {destination}, beside it: {options.ReadsBesideSource}, {options.TintColor}");
+
+            Func<PointF64, Vector4D> CreatePart(int column, int row)
+            {
+                // Beside the source, but never into the next part
+                var pixels = new RectF64(sourceColumns[column], sourceRows[row], sourceColumns[column + 1], sourceRows[row + 1]);
+                var readable = !options.ReadsBesideSource ? pixels
+                    : new(pixels.Left == source.Left ? 0 : pixels.Left, pixels.Top == source.Top ? 0 : pixels.Top, pixels.Right == source.Right ? size.Width : pixels.Right, pixels.Bottom == source.Bottom ? size.Height : pixels.Bottom);
+                return WithTint(GetReader(painter, image, pixels, new(columns[column], rows[row], columns[column + 1], rows[row + 1]), options.Filter, matrix, readable), options.TintColor);
+            }
         }
         GpuDevice.CheckMessages();
 
@@ -463,12 +476,19 @@ public sealed class ImageRenderingTests
         {
             var (format, alpha) = s_formats[i % s_formats.Length];
             var bitmap = CreateImage(i, CreateSize(random), format, alpha);
+            var all = new RectF64(0, 0, bitmap.Width, bitmap.Height);
             var image = new ImagePattern(bitmap)
             {
                 Transform = CreateMatrix(random, random.NextInt(3)),
                 TileX = (ImageTile)random.NextInt(4),
                 TileY = (ImageTile)random.NextInt(4),
-                Filter = (ImageFilter)random.NextInt(4),
+                Filter = (ImageFilter)random.NextInt(5),
+                Source = (i % 5) switch
+                {
+                    0 or 1 => null,
+                    2 => Rect32.FromSize(random.NextInt(bitmap.Width), random.NextInt(bitmap.Height), 1 + random.NextInt(bitmap.Width), 1 + random.NextInt(bitmap.Height)),
+                    _ => RectF64.FromSize(random.Next(-2, bitmap.Width - 0.5), random.Next(-2, bitmap.Height - 0.5), random.Next(2.1, bitmap.Width + 2), random.Next(2.1, bitmap.Height + 2)),
+                },
             };
             var matrix = CreateMatrix(random, i % 3);
             var paint = i % 4 == 0 ? new Paint(image).MultiplyOpacity(0.5f) : image;
@@ -482,8 +502,358 @@ public sealed class ImageRenderingTests
                 _ => (recorder, paint) => recorder.DrawGlyphs(glyphs, paint, matrix),
             };
             Assert.IsTrue((image.Transform * matrix).TryInvert(out var toImage));
-            var reader = new ExactImage(bitmap).GetReader(new(0, 0, bitmap.Width, bitmap.Height), image.Filter, toImage, image.TileX, image.TileY, IsRounded(painter));
-            Check(painter, recorder => draw(recorder, paint), recorder => draw(recorder, Colors.White), reader, i % 4 == 0 ? 0.5 : 1, image.Filter, $"Paint {i}, {bitmap}, {image.Filter}, {image.TileX}, {image.TileY}");
+            var reader = new ExactImage(bitmap).GetReader(image.Source is { } source ? RectF64.Intersect(source, all) : all, image.Filter, toImage, image.TileX, image.TileY, IsRounded(painter), isPattern: true);
+            Check(painter, recorder => draw(recorder, paint), recorder => draw(recorder, Colors.White), reader, i % 4 == 0 ? 0.5 : 1, image.Filter, $"Paint {i}, {bitmap}, {image.Filter}, {image.TileX}, {image.TileY}, {image.Source}");
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void APartThatRepeats_LooksAsAnImageOfItsOwn(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(14);
+        for (var i = 0; i < 200; i++)
+        {
+            // Either four pixels of the smaller levels of the image are also four of the ones of the part, or the part is anywhere.
+            var (format, alpha) = s_formats[i / 2 % s_formats.Length];
+            var isWhole = i % 2 == 0;
+            var bitmap = CreateImage(i, isWhole ? new(8 * (4 + random.NextInt(30)), 8 * (4 + random.NextInt(30))) : new(2 + random.NextInt(300), 2 + random.NextInt(60)), format, alpha);
+            var part = isWhole
+                ? Rect32.FromSize(8 * random.NextInt(bitmap.Width / 8 - 2), 8 * random.NextInt(bitmap.Height / 8 - 2), 16, 16)
+                : Rect32.FromSize(random.NextInt(bitmap.Width / 2), random.NextInt(bitmap.Height / 2), 1 + random.NextInt(bitmap.Width / 2), 1 + random.NextInt(bitmap.Height / 2));
+            var copy = Bitmap.Create(part.Size, format, alpha, (bitmap, part), static (pixels, state) =>
+            {
+                var (bytes, stride) = (state.bitmap.Format.BytesPerPixel, state.part.Width * state.bitmap.Format.BytesPerPixel);
+                for (var y = 0; y < state.part.Height; y++)
+                {
+                    state.bitmap.GetRow(state.part.Top + y).Slice(state.part.Left * bytes, stride).CopyTo(pixels[(y * stride)..]);
+                }
+            });
+            var smallest = isWhole ? 0.55 : 0.05;
+            var matrix = Matrix3x2F64.CreateScale(random.Next(smallest, isWhole ? 5 : 1), random.Next(smallest, isWhole ? 5 : 1)) * Matrix3x2F64.CreateRotation(random.Next(0, 6), new(80, 60));
+            var pattern = new ImagePattern(bitmap) { Source = part, Transform = matrix, TileX = (ImageTile)random.NextInt(4), TileY = (ImageTile)(1 + random.NextInt(3)), Filter = (ImageFilter)(i / 3 % 5) };
+            var own = new ImagePattern(copy) { Transform = Matrix3x2F64.CreateTranslation(part.Left, part.Top) * matrix, TileX = pattern.TileX, TileY = pattern.TileY, Filter = pattern.Filter };
+            var (expected, actual) = (painter.Draw(recorder => recorder.FillRect(s_all, own)), painter.Draw(recorder => recorder.FillRect(s_all, pattern)));
+            for (var j = 0; j < expected.Length; j++)
+            {
+                Assert.IsLessThan(0.01f, Vector4.Distance(expected[j], actual[j]), $"Pattern {i}, {bitmap}, {part}, {pattern.Filter}, {pattern.TileX}, {pattern.TileY}, pixel {j % Width}, {j / Width}: {actual[j]} instead of {expected[j]}");
+            }
+        }
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheFirstColumnOfATile_IsIndependentOfOtherPatterns(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var size = new Size32(512, 32);
+        var alone = Draw(0);
+        Assert.AreEqual(0.25f, alone[0].X, 0.01f);
+        CollectionAssert.AreEqual(alone, Draw(100));
+        CollectionAssert.AreEqual(alone, Draw(1));
+
+        Vector4[] Draw(int earlier)
+        {
+            var image = CreateRedPart(size, new(1, 0, 2, 16), BitmapFormat.Rgba8Srgb);
+            if (earlier > 0)
+            {
+                painter.Draw(recorder =>
+                {
+                    for (var i = 0; i < earlier; i++)
+                    {
+                        var part = earlier == 1 ? new RectF64(1, 0, size.Width, size.Height) : RectF64.FromSize(2 * i + 1, 1, 8, 8);
+                        recorder.FillRect(s_all, Tile(part));
+                    }
+                });
+            }
+            return painter.Draw(recorder => recorder.FillRect(s_all, Tile(new(1, 0, 17, 16))));
+
+            ImagePattern Tile(RectF64 part) => new(image)
+            {
+                Source = part, TileX = ImageTile.Repeat, TileY = ImageTile.Repeat,
+                Transform = Matrix3x2F64.CreateTranslation(-part.Left, -part.Top) * Matrix3x2F64.CreateScale(0.25),
+            };
+        }
+    }
+
+    [TestMethod]
+    public void AFrameWithOneHundredPatterns_AllocatesNothing()
+    {
+        var bitmap = CreateImage(4, new(512, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 100; i++)
+        {
+            var pattern = new ImagePattern(bitmap)
+            {
+                Source = RectF64.FromSize(2 * i + 1, 1, 8, 8), TileX = ImageTile.Repeat, TileY = ImageTile.Repeat,
+                Transform = Matrix3x2F64.CreateScale(0.5),
+            };
+            recorder.FillRect(RectF64.FromSize(i % 10 * 8, i / 10 * 8, 8, 8), pattern);
+        }
+        var cpu = new BitmapRenderer { MaxThreads = 1 };
+        var pixels = new WritableBitmap(new(80, 80), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        using var target = new GpuTarget(80, 80);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { HasExactPipelines = true };
+        Draw(); // Create the pipelines and upload the tiles before measuring.
+        Assert.AreEqual(0, AllocatedBytes.Count(Draw, Draw));
+
+        void Draw()
+        {
+            cpu.Render(pixels, recorder);
+            target.Commands.Begin(CommandBufferBeginFlags.OneTime);
+            renderer.Render(target.Commands, target.Framebuffer, recorder, default);
+            target.Commands.End();
+            GpuTarget.Device.Submit(target.Commands).Wait();
+        }
+    }
+
+    [TestMethod]
+    public void OneThousandChangingTiles_LeaveOnlyTheLastCopiesAndTheirPages()
+    {
+        // Each tile is wide enough to have its own texture. All the patterns go away, but the original bitmap stays.
+        var bitmap = CreateImage(5, new(4096, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var cache = new ImageCache(4096);
+        var builder = new FrameBuilder(new(new()), images: cache);
+        var parts = Enumerable.Range(0, 1000).Select(Draw).ToArray();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        for (var i = 0; i < 120; i++)
+        {
+            cache.BeginFrame();
+            cache.EndFrame();
+        }
+        Assert.IsLessThanOrEqualTo(Bitmap.MaxParts, parts.Count(static part => part.IsAlive));
+        Assert.IsLessThanOrEqualTo(Bitmap.MaxParts, cache.Count);
+        Assert.IsLessThanOrEqualTo(Bitmap.MaxParts, cache.Pages.Count);
+        GC.KeepAlive(bitmap);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        WeakReference Draw(int i)
+        {
+            var pattern = new ImagePattern(bitmap)
+            {
+                Source = RectF64.FromSize(i, 1, 257, 4), TileX = ImageTile.Repeat, Transform = Matrix3x2F64.CreateScale(0.5),
+            };
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, pattern);
+            cache.BeginFrame();
+            builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
+            cache.EndFrame();
+            Assert.AreEqual(1, cache.NewImages.Length);
+            var image = cache[cache.NewImages[0]];
+            Assert.AreEqual(new Size32(257, 4), image.Size);
+            cache.OnUploaded();
+            return new(ImagePaints.GetImage(pattern, Matrix3x2F64.Identity));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ATileWithoutASharedCopy_KeepsBothEdges(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var bitmap = CreateRedPart(new(32, 16), new(1, 0, 2, 16), BitmapFormat.Rgba8Srgb);
+        // There is no room in the bitmap for another shared copy. The writable bitmap cannot have one either.
+        Assert.IsNotNull(bitmap.GetPart(new(0, 0, 17, 16)));
+        foreach (var image in new ImageSource[] { bitmap, new WritableBitmap(bitmap) })
+        {
+            var pattern = new ImagePattern(image)
+            {
+                Source = new(1, 0, 17, 16), TileX = ImageTile.Repeat, TileY = ImageTile.Repeat,
+                Transform = Matrix3x2F64.CreateTranslation(-1, 0) * Matrix3x2F64.CreateScale(0.5),
+            };
+            var pixels = painter.Draw(recorder => recorder.FillRect(s_all, pattern));
+            for (var x = 0; x < Width; x++)
+            {
+                Assert.AreEqual(x % 8 == 0 ? 0.5f : 0, pixels[x].X, 0.01f, $"{image}, column {x}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ATileOfALargeBitmap_IsCutBeforeTheBitmapGetsSmaller(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var image = CreateRedPart(new(65536, 1), new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb);
+        foreach (var filter in new[] { ImageFilter.Nearest, ImageFilter.Linear, ImageFilter.LinearMipmap })
+        {
+            var pattern = new ImagePattern(image) { Source = new(0, 0, 1, 1), TileX = ImageTile.Repeat, Filter = filter };
+            var pixels = painter.Draw(recorder => recorder.FillRect(s_all, pattern));
+            Assert.AreEqual(1f, pixels[0].X, 0.001f, $"{filter}");
+            Assert.AreEqual(default, painter.Result);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ATileThatClamps_KeepsThePixelItCoversMost(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var image = CreateRedPart(new(2, 1), new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb);
+        var pattern = new ImagePattern(image) { Source = new(0.6, 0, 1.1, 1), Filter = ImageFilter.Linear };
+        var pixels = painter.Draw(recorder => recorder.FillRect(s_all, pattern));
+        Assert.IsTrue(pixels.All(static pixel => pixel.X == 1));
+    }
+
+    [TestMethod]
+    public void ATileJustBeforeAnEdge_BelongsToTheFirstPixel()
+    {
+        var tile = GpuImage.GetTile(new(Math.BitDecrement(1), 0, 1, 1), new(2, 1));
+        Assert.AreEqual(new Rect32(0, 0, 1, 1), tile);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ATileFarFromItsOrigin_KeepsTheStartOfItsSource(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var image = CreateRedPart(new(4, 1), new(1, 0, 2, 1), BitmapFormat.Rgba8Srgb);
+        var far = (double)(1L << 56);
+        CollectionAssert.AreEqual(Draw(far % 6), Draw(far));
+
+        Vector4[] Draw(double x)
+        {
+            var pattern = new ImagePattern(image) { Source = new(1, 0, 4, 1), TileX = ImageTile.Mirror, Transform = Matrix3x2F64.CreateTranslation(x, 0) };
+            return painter.Draw(recorder => recorder.FillRect(s_all, pattern));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PixelatedColumns_CanBeWiderThan65535Pixels(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var image = CreateRedPart(new(2, 1), new(1, 0, 2, 1), BitmapFormat.Rgba8Srgb);
+        var pixels = painter.Draw(recorder => recorder.DrawImage(image, new(-131072, 0, 131072, 4), new ImageOptions { Filter = ImageFilter.Pixelated }));
+        Assert.AreEqual(1f, pixels[0].X, 0.001f);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnEdgeOfAPartThatRepeats_IsNotLost(PainterKind kind)
+    {
+        // The first of 16 columns is red. A smaller level of the whole image mixes it with the column beside the part.
+        using var painter = new TestPainter(kind, Width, Height);
+        var bitmap = CreateRedPart(new(32, 16), new(1, 0, 2, 16), BitmapFormat.Rgba8Srgb);
+        var pattern = new ImagePattern(bitmap) { Source = new RectF64(1, 0, 17, 16), TileX = ImageTile.Repeat, TileY = ImageTile.Repeat, Transform = Matrix3x2F64.CreateTranslation(-1, 0) * Matrix3x2F64.CreateScale(0.25) };
+        var pixels = painter.Draw(recorder => recorder.FillRect(s_all, pattern));
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            Assert.AreEqual(i % Width % 4 == 0 ? 0.25f : 0, pixels[i].X, 0.01f, $"{i % Width}, {i / Width}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TurningAnImage_DoesNotChangeAHalfwayMultiple(PainterKind kind)
+    {
+        // At 1.5 each column is repeated twice. Reading the smaller levels instead would turn all the columns gray.
+        using var painter = new TestPainter(kind, 65, 65);
+        var image = Bitmap.Create(new Size32(64, 64), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, 0, static (bytes, _) =>
+        {
+            for (var i = 0; i < bytes.Length; i++)
+            {
+                bytes[i] = i % 2 == 0 ? byte.MaxValue : (byte)0;
+            }
+        });
+        foreach (var degrees in new[] { 0, 2, 33, 75 })
+        {
+            var matrix = Matrix3x2F64.CreateTranslation(-32.5, -32.5) * Matrix3x2F64.CreateScale(1.5, 0.125)
+                * Matrix3x2F64.CreateRotation(degrees * Math.PI / 180) * Matrix3x2F64.CreateTranslation(32.5, 32.5);
+            var pixels = painter.Draw(recorder => recorder.DrawImage(image, new(0, 0, 64, 64), new() { Filter = ImageFilter.Pixelated }, matrix));
+            Assert.AreEqual(1f, pixels[65 * 32 + 32].X, 0.01f, $"{degrees} degrees");
+        }
+    }
+
+    [TestMethod]
+    public void NoRoomForATint_LeavesTheDrawBelowItAlone()
+    {
+        // Leave room for another draw, but no stop for its tint. Even a transparent draw would hide the blue in the depth pass.
+        GradientStop[] stops = [new(0, Colors.Red), new(0.5, Colors.Lime), new(0.7, Colors.Teal), new(1, Colors.Blue)];
+        var count = new GradientPieces(new SweepGradient(default, stops), isEncoded: false).RecordCount;
+        var builder = new FrameBuilder(new(new()), maxBufferSize: (uint)(4 * count * Unsafe.SizeOf<GpuGradientStop>()));
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 4; i++)
+        {
+            recorder.FillRect(new(0, 0, 5, 5), new SweepGradient(new(i, 0), stops));
+        }
+        var rect = new RectF64(8, 8, 24, 24);
+        recorder.FillRect(rect, Colors.Blue);
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 32, 32), hasDepth: true);
+        Assert.AreEqual(default, builder.GetResult());
+        var draws = builder.Draws.Count;
+        var image = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [255]);
+        recorder.DrawImage(image, rect, new() { TintColor = Colors.Red });
+        builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, 32, 32), hasDepth: true);
+        Assert.AreEqual(RenderLimitKinds.Shapes, builder.GetResult().OmittedBy);
+        Assert.AreEqual(draws, builder.Draws.Count);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PixelatedColumns_AreSharpHoweverTheyAreTurned(PainterKind kind)
+    {
+        // 8 times as wide and 0.8 times as high: only the pixels on the edges of the columns are mixed.
+        using var painter = new TestPainter(kind, Width, Height);
+        var image = Bitmap.Create(new Size32(14, 120), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0, static (bytes, _) =>
+        {
+            var pixels = MemoryMarshal.Cast<byte, uint>(bytes);
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = i % 14 % 2 == 0 ? 0xFFFFFFFF : 0xFF000000;
+            }
+        });
+        foreach (var angle in new[] { 0, 0.3, Math.PI / 4, Math.PI / 2, 2 })
+        {
+            var matrix = Matrix3x2F64.CreateScale(8, 0.8) * Matrix3x2F64.CreateTranslation(24, 12) * Matrix3x2F64.CreateRotation(angle, new(Width / 2, Height / 2));
+            var pixels = painter.Draw(recorder => recorder.FillEllipse(new(35, 15, 125, 105), new ImagePattern(image) { Filter = ImageFilter.Pixelated, Transform = matrix }));
+            var inside = pixels.Where((pixel, i) => double.Hypot(i % Width + 0.5 - 80, i / Width + 0.5 - 60) < 40).ToArray();
+            Assert.IsLessThan(0.2, inside.Count(pixel => pixel.X is > 0.02f and < 0.98f) / (double)inside.Length, $"{angle}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheEdgesOfATile_NeverShowWhatIsBesideThem(PainterKind kind)
+    {
+        // As above, for a part of an image that repeats: it is red, and everything around it is cyan.
+        using var painter = new TestPainter(kind, Width, Height, LeaveOldMemory);
+        var random = new RandomNumbers(22);
+        for (var i = 0; i < 150; i++)
+        {
+            var format = (i % 3) switch { 0 => BitmapFormat.Rgba8Srgb, 1 => BitmapFormat.Rgb10Srgb, _ => BitmapFormat.RgbaF16Linear };
+            var size = i / 3 % 2 == 0 ? new Size32(1 + random.NextInt(200), 1 + random.NextInt(200)) : new Size32(257 + random.NextInt(1500), 1 + random.NextInt(60));
+            var (left, top) = (random.NextInt(size.Width), random.NextInt(size.Height));
+            var part = Rect32.FromSize(left, top, 1 + random.NextInt(Math.Min(100, size.Width - left)), 1 + random.NextInt(size.Height - top));
+            var pattern = new ImagePattern(CreateRedPart(size, part, format))
+            {
+                Source = new RectF64(part.Left + random.Next(0, 0.4), part.Top + random.Next(0, 0.4), part.Right - random.Next(0, 0.4), part.Bottom - random.Next(0, 0.4)),
+                TileX = (ImageTile)random.NextInt(4), TileY = (ImageTile)random.NextInt(4), Filter = (ImageFilter)(i / 7 % 5),
+                Transform = Matrix3x2F64.CreateTranslation(-left, -top) * CreateMatrix(random, i / 9 % 3),
+            };
+            var pixels = painter.Draw(recorder => recorder.FillRect(s_all, pattern));
+            var maxError = 1e-6 + 2 * painter.Error;
+            for (var j = 0; j < pixels.Length; j++)
+            {
+                var pixel = pixels[j];
+                Assert.IsTrue(Math.Max(Math.Abs(pixel.Y), Math.Abs(pixel.Z)) <= maxError && Math.Abs(pixel.X - pixel.W) <= maxError, $"Pattern {i}, {pattern.Image}, {pattern.Filter}, {part}, {pattern.Source}, {pattern.TileX}, {pattern.TileY}, pixel {j % Width}, {j / Width}: {pixel}");
+            }
         }
         GpuDevice.CheckMessages();
     }
@@ -639,6 +1009,7 @@ public sealed class ImageRenderingTests
                     {
                         Transform = new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()),
                         TileX = (ImageTile)(random.NextInt(8) - 1), TileY = (ImageTile)(random.NextInt(8) - 1), Filter = (ImageFilter)(random.NextInt(8) - 1),
+                        Source = random.NextInt(2) == 0 ? null : random.NextInt(2) == 0 ? CreateRect() : new(random.Next(-5, 60), random.Next(-5, 50), random.Next(-5, 60), random.Next(-5, 50)),
                     }, matrix);
                 }
                 else
@@ -647,6 +1018,7 @@ public sealed class ImageRenderingTests
                     {
                         Source = random.NextInt(2) == 0 ? null : CreateRect(), NineSliceCenter = random.NextInt(2) == 0 ? null : CreateRect(), NineSlicePixelsPerUnit = random.NextInt(2) == 0 ? 1 : random.NextAny(),
                         Filter = (ImageFilter)(random.NextInt(8) - 1), Opacity = random.NextInt(2) == 0 ? 1 : (float)random.NextAny(),
+                        ReadsBesideSource = random.NextInt(2) == 0, TintColor = random.NextInt(3) == 0 ? Color.FromLinear(0.5f, 1, 0, (float)random.NextAny()) : null,
                     }, matrix);
                 }
             }
@@ -693,6 +1065,36 @@ public sealed class ImageRenderingTests
             }
             commands.Dispose();
         }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void FailedUpload_LeavesOutOnlyTheBitmapThatFailed(bool failsTile)
+    {
+        // The odd edges give the repeating part smaller levels of its own. The bitmap and its part have different pages.
+        var cache = new ImageCache(4096);
+        var builder = new FrameBuilder(new(new()), images: cache);
+        var bitmap = CreateImage(1, new(640, 480), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var pattern = new ImagePattern(bitmap) { Source = new(1, 1, 302, 202), TileX = ImageTile.Repeat, Filter = ImageFilter.LinearMipmap };
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, s_all);
+        recorder.FillRect(s_all, pattern, Matrix3x2F64.CreateScale(0.5));
+
+        cache.BeginFrame();
+        Build();
+        cache.EndFrame();
+        var original = cache.Pages.Single(page => page.Size == bitmap.Size);
+        var tile = cache.Pages.Single(page => page.Size == new Size32(301, 201));
+        cache.Fail(failsTile ? tile : original);
+        cache.OnUploaded();
+        Build();
+        Assert.AreEqual(RenderLimitKinds.Memory, builder.GetResult().OmittedBy);
+        Assert.AreEqual(1, builder.Images.Uses.Length);
+        Assert.AreSame(failsTile ? original : tile, builder.Images.Uses[0].Page);
+        Assert.IsTrue(cache.NewImages.IsEmpty);
+
+        void Build() => builder.Build(recorder.Content, Matrix3x2F64.Identity, new(0, 0, Width, Height), hasDepth: false);
     }
 
     [TestMethod]
@@ -816,7 +1218,7 @@ public sealed class ImageRenderingTests
         using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxTextures) { HasExactPipelines = true };
         var images = Enumerable.Range(0, 10).Select(i => CreateImage(i, new(100 + i * 40, 30), BitmapFormat.Rgba8Srgb, i % 2 == 0 ? BitmapAlpha.Opaque : BitmapAlpha.Straight)).ToArray();
         var live = new WritableBitmap(new(300, 200), BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque);
-        var paints = images.Select(image => new ImagePattern(image) { TileX = ImageTile.Repeat }).ToArray();
+        var paints = images.Select((image, i) => new ImagePattern(image) { TileX = ImageTile.Repeat, Filter = (ImageFilter)(i % 5), Source = i % 2 == 0 ? null : new(5, 5, 50.5, 20) }).ToArray();
         var recorder = new PictureRecorder();
         using var commands = GpuTarget.Device.CreateCommandBuffer();
         Assert.AreEqual(0, AllocatedBytes.Count(DrawFrames, DrawFrames)); // XenoAtom.Graphics takes arrays from the pool when it writes into textures
@@ -836,6 +1238,7 @@ public sealed class ImageRenderingTests
                 {
                     recorder.DrawImage(images[i], new(i * 10, frame % 50, i * 10 + 40, 100));
                     recorder.DrawImage(images[i], new(i * 10, 50, i * 10 + 30, 100), new() { NineSliceCenter = new(10, 10, 20, 20) });
+                    recorder.DrawImage(images[i], new(i * 10, 10, i * 10 + 30, 40), new() { TintColor = Colors.Teal, Filter = ImageFilter.Pixelated, ReadsBesideSource = true });
                     recorder.FillEllipse(new(i * 10, 50, i * 10 + 30, 100), paints[i]);
                 }
                 commands.Begin(CommandBufferBeginFlags.OneTime);
@@ -864,12 +1267,22 @@ public sealed class ImageRenderingTests
         }
     }
 
-    // From a place of the target to the color of a part of an image.
-    private static Func<PointF64, Vector4D> GetReader(TestPainter? painter, ExactImage image, RectF64 source, RectF64 destination, ImageFilter filter, Matrix3x2F64 matrix)
+    // From a place of the target to the color of a part of an image. The filter can read other pixels than those of the part.
+    private static Func<PointF64, Vector4D> GetReader(TestPainter? painter, ExactImage image, RectF64 source, RectF64 destination, ImageFilter filter, Matrix3x2F64 matrix, RectF64? readable = null)
     {
         var (x, y) = (source.Width / destination.Width, source.Height / destination.Height);
         Assert.IsTrue(matrix.TryInvert(out var inverse));
-        return image.GetReader(source, filter, inverse * Matrix3x2F64.CreateTranslation(-destination.Left, -destination.Top) * Matrix3x2F64.CreateScale(x, y) * Matrix3x2F64.CreateTranslation(source.Left, source.Top), isRounded: IsRounded(painter));
+        return image.GetReader(readable ?? source, filter, inverse * Matrix3x2F64.CreateTranslation(-destination.Left, -destination.Top) * Matrix3x2F64.CreateScale(x, y) * Matrix3x2F64.CreateTranslation(source.Left, source.Top), isRounded: IsRounded(painter));
+    }
+
+    private static Func<PointF64, Vector4D> WithTint(Func<PointF64, Vector4D> reader, Color? tint)
+    {
+        if (tint is not { } color)
+        {
+            return reader;
+        }
+        var light = color.ToPremultiplied();
+        return place => new Vector4D(light.X, light.Y, light.Z, light.W) * reader(place).W;
     }
 
     // Draws something, and the same shape in white. Each pixel has the color of the reference, multiplied by what the shape covers.

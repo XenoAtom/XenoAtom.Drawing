@@ -33,14 +33,15 @@ internal sealed partial class SvgPainter
         var outside = _open;
         With(open, () => DrawClipped(node, style.GetText("clip-path"), matrix, () =>
         {
-            if (shapes is [{ Path: { } path, Style: { } own } shape] && IsVisible(own) && own.GetText("clip-path") == "none")
+            var parts = new List<ClipShape>();
+            if (shapes.TrueForAll(shape => TryAddShapes(shape, Matrix3x2F64.Identity, parts)))
             {
-                using var clip = recorder.Clip(path, GetRule(shape, own, "clip-rule"), shape.Transform * space);
+                using var clip = recorder.Clip([.. parts], space);
                 With(outside, draw);
                 return;
             }
 
-            // Several shapes have rules and clips of their own. So they are a mask
+            // One of the shapes has a clip of its own. So they are a mask
             DrawMasked(() => With(outside, draw), () =>
             {
                 foreach (var shape in shapes)
@@ -49,6 +50,20 @@ internal sealed partial class SvgPainter
                 }
             });
         }));
+    }
+
+    private static bool TryAddShapes(SvgNode node, Matrix3x2F64 matrix, List<ClipShape> shapes)
+    {
+        if (!node.IsPiece && node.Style?.GetText("clip-path") is { } link && link != "none")
+        {
+            return false;
+        }
+        var space = node.Transform * matrix;
+        if (node is { Path: { } path, Style: { } style } && IsVisible(style))
+        {
+            shapes.Add(new(path) { FillRule = GetRule(node, style, "clip-rule"), Transform = space });
+        }
+        return node.Children.All(child => TryAddShapes(child, space, shapes));
     }
 
     private void DrawClipShape(SvgNode node, Matrix3x2F64 matrix)

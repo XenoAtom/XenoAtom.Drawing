@@ -504,6 +504,23 @@ public class PipelineSetTests
             Check($"{mode} in a layer", CreateLayer(new() { Opacity = 0.5 }, mode));
             Check($"{mode} in an image", recorder => DrawPicture(recorder, layer, null));
         }
+        Check("Sharp edges", static recorder =>
+        {
+            using var scope = recorder.SharpEdges();
+            recorder.FillEllipse(new(4, 4, 16, 16), Colors.Teal);
+            using var clip = recorder.Clip(new RoundedRectF64(new(2, 2, 14, 14), 4));
+            CreateLayer(new() { Opacity = 0.5, IsSeamless = true }, BlendMode.Multiply)(recorder);
+        });
+        Check("Clip of several shapes", static recorder =>
+        {
+            using var clip = recorder.Clip([new(new PathBuilder().AddEllipse(new(2, 2, 12, 12))), new(new PathBuilder().AddEllipse(new(8, 8, 18, 18)))]);
+            recorder.FillRect(new(4, 4, 16, 16), new LinearGradient(new(0, 0), new(20, 0), Colors.Red, Colors.Blue));
+            CreateLayer(new() { Opacity = 0.5 })(recorder);
+        });
+        foreach (var filter in (ImageFilter[])[ImageFilter.LinearMipmap, ImageFilter.Pixelated])
+        {
+            Check($"Image with a tint, {filter}", recorder => recorder.DrawImage(s_image, new(3, 3, 15, 15), new ImageOptions { TintColor = Colors.Teal, Filter = filter }));
+        }
         Check("Backdrop", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { Blur = 2 }));
         Check("Backdrop without a blur", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { ColorMatrix = ColorMatrix.CreateInversion(1) }));
         foreach (var scale in (double?[])[null, 1])
@@ -597,6 +614,34 @@ public class PipelineSetTests
             var slot = new ImageSlot(new(20, 20));
             slot.SetContent(new PictureImage(picture, new(0, 0, 20, 20), new(20, 20)) { BlendSpace = space });
             recorder.DrawImage(slot, new(0, 0, 20, 20));
+        }
+    }
+
+    /// <summary>The last target can be a canvas. Its next picture goes over the pixels that it has, whatever numbers these are.</summary>
+    [TestMethod]
+    [DataRow(BlendSpace.Linear, false)]
+    [DataRow(BlendSpace.Linear, true)]
+    [DataRow(BlendSpace.EncodedSrgb, false)]
+    [DataRow(BlendSpace.EncodedSrgb, true)]
+    public void AfterACanvas_ItsNextPictureIsPrepared(BlendSpace space, bool isOpaque)
+    {
+        using var pipelines = new Pipelines();
+        foreach (var options in (LayerOptions[])[new() { Opacity = 0.5 }, new() { BlendMode = BlendMode.Multiply }, new() { Filter = new BlurFilter(2) }, new() { BackdropFilter = new BlurFilter(2), BackdropArea = new RectF64(0, 0, 9, 9) }])
+        {
+            pipelines.IsFailing = static _ => false;
+            using var renderer = new VulkanRenderer(pipelines.Device);
+            using var canvas = renderer.CreateSurface(new(20, 20), new SurfaceOptions { BlendSpace = space, IsOpaque = isOpaque });
+            canvas.Render(Record(static recorder => recorder.FillRect(new(0, 0, 15, 15), Colors.Gold)));
+            var picture = Record(CreateLayer(options));
+            Assert.IsTrue(renderer.PrepareAsync(picture).Wait(s_timeout));
+            var (created, thread) = ("", Environment.CurrentManagedThreadId);
+            pipelines.IsFailing = _ =>
+            {
+                created += Environment.CurrentManagedThreadId == thread ? $"{Environment.StackTrace}\n" : "";
+                return false;
+            };
+            Assert.IsTrue(canvas.Render(picture).IsComplete);
+            Assert.AreEqual("", created, $"{options}");
         }
     }
 

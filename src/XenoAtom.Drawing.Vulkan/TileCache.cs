@@ -66,6 +66,9 @@ internal struct CachedTiles
     /// <summary>Whether only this exact view can use the tiles, because of the dash limit.</summary>
     public bool IsViewOnly;
 
+    /// <summary>Whether no other frame can find these tiles. Then they need no second place for the atlas.</summary>
+    public bool IsTemporary;
+
     /// <summary>The size of the grid in tiles, from <see cref="Origin"/> on. Outside, there is nothing.</summary>
     public Size32 GridSize;
 
@@ -177,6 +180,17 @@ internal readonly struct TilePlacement
         Matrix = new(transform.M11, transform.M12, transform.M21, transform.M22, x - left, y - top);
         Bounds = local.Offset(new(x - left, y - top)).RoundOut();
         Visible = Rect32.Intersect(Bounds, view.Offset(new(-X, -Y)));
+    }
+
+    /// <summary>Places a sharp shape or a joined clip on the grid of the target, before moving its tiles to a page.</summary>
+    /// <param name="pixels">The bounds of the shape in the target.</param>
+    /// <param name="transform">Moves it to pixels of the target.</param>
+    /// <param name="view">The pixels that can be seen in the target.</param>
+    /// <param name="way">From the target to the page.</param>
+    public TilePlacement(Rect32 pixels, in Matrix3x2F64 transform, Rect32 view, Size32 way)
+    {
+        (X, Y) = (way.Width, way.Height);
+        (Matrix, Bounds, Visible) = (transform, pixels, Rect32.Intersect(pixels, view));
     }
 
     /// <summary>Gets a rectangle around a shape in pixels, before it is moved by the last row of the matrix.</summary>
@@ -522,7 +536,7 @@ internal sealed partial class TileCache(TileBatch batch)
     }
 
     // Between two frames. What a single frame has drawn, but not the last one, will hardly come back.
-    private bool IsKept(in CachedTiles entry, int maxAge) => IsKept(entry.LastUse, entry.IsReused, maxAge);
+    private bool IsKept(in CachedTiles entry, int maxAge) => !entry.IsTemporary && IsKept(entry.LastUse, entry.IsReused, maxAge);
 
     private bool IsKept(FrameUse lastUse, bool isReused, int maxAge) => _clock.Frame - 1 - lastUse.Frame <= (isReused ? (uint)maxAge : 0) || _clock.IsKept(lastUse);
 
@@ -555,11 +569,26 @@ internal sealed partial class TileCache(TileBatch batch)
     /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
     public int GetTilesOfCopy(in PicturePath path, FillRule fillRule, in Stroke? stroke, in TilePlacement placement)
     {
-        var index = AddEntry(placement.GetRegion(isKept: false));
+        var index = AddEntry(placement.GetRegion(isKept: false), isTemporary: true);
         ref var tiles = ref this[index];
         tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
         SetDashView(ref tiles, stroke, placement.Visible);
         tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
+        return index;
+    }
+
+    /// <summary>Gets the tiles of a shape with sharp edges. No other frame finds them.</summary>
+    /// <param name="content">The picture.</param>
+    /// <param name="command">The command that draws the shape, or that would fill a clip.</param>
+    /// <param name="placement">Where it is.</param>
+    /// <param name="isClip">Whether it is a clip.</param>
+    /// <returns>The index of the tiles, until <see cref="Compact"/> or <see cref="Clear"/>.</returns>
+    public int GetSharpTiles(in PictureContent content, in PictureCommand command, in TilePlacement placement, bool isClip)
+    {
+        var index = AddEntry(placement.GetRegion(isKept: false), isTemporary: true);
+        ref var tiles = ref this[index];
+        tiles.Job = _batch.AddSharp(content, command, placement.Matrix, tiles.Region, placement.Visible);
+        tiles.IsClip = isClip;
         return index;
     }
 
@@ -656,16 +685,17 @@ internal sealed partial class TileCache(TileBatch batch)
         }
 
         isNew = true;
-        return AddEntry(placement.GetRegion(isKept: true));
+        return AddEntry(placement.GetRegion(isKept: true), isTemporary: !placement.CanBeKept);
     }
 
-    private int AddEntry(Rect32 region)
+    private int AddEntry(Rect32 region, bool isTemporary)
     {
         var last = _entries.Count;
         _entries.UnsafeSetCount(last + 1);
         ref var entry = ref _entries.UnsafeGetRefAt(last); // Written in its place, because a copy of so many small parts waits for all of them
         entry = default;
         entry.Region = region;
+        entry.IsTemporary = isTemporary;
         entry.LastUse = _clock.Use(default);
         entry.AtlasCount = -1;
         return last;
@@ -695,8 +725,8 @@ internal sealed partial class TileCache(TileBatch batch)
         _newEdges.UnsafeSetCount(count + result.Edges.Length);
         result.Edges.CopyTo(_newEdges.AsSpan()[count..]);
 
-        // There is a second place for each tile, for the one with a slot.
-        _instances.UnsafeSetCount(tiles.FirstInstance + tiles.SolidCount + 2 * tiles.TileCount);
+        // Only a tile that comes back can have a slot in the atlas.
+        _instances.UnsafeSetCount(tiles.FirstInstance + tiles.SolidCount + (tiles.IsTemporary ? 1 : 2) * tiles.TileCount);
         var instances = _instances.AsSpan()[tiles.FirstInstance..];
         for (var i = 0; i < result.Spans.Length; i++)
         {

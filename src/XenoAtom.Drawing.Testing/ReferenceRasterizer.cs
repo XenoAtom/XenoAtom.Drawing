@@ -11,7 +11,13 @@ namespace XenoAtom.Drawing.Testing;
 /// </remarks>
 public sealed class ReferenceRasterizer
 {
-    private readonly List<(PointF64 From, PointF64 To)> _lines = [];
+    private readonly List<(PointF64 From, PointF64 To, int Shape)> _lines = [];
+
+    // The rules of the shapes, or null for the one that a caller gives.
+    private readonly List<FillRule?> _rules = [null];
+
+    /// <summary>Starts another shape with a rule of its own. What one of the shapes covers is covered.</summary>
+    public void BeginShape(FillRule fillRule) => _rules.Add(fillRule);
 
     /// <summary>Adds the lines of a contour. The last point is connected to the first one.</summary>
     public void AddContour(params ReadOnlySpan<PointF64> points)
@@ -33,15 +39,15 @@ public sealed class ReferenceRasterizer
         // A horizontal line has nothing at its left or its right.
         if (from.Y != to.Y)
         {
-            _lines.Add((from, to));
+            _lines.Add((from, to, _rules.Count - 1));
         }
     }
 
-    /// <summary>Counts how many times the lines turn around a point. A turn is positive if it goes from +x to +y.</summary>
+    /// <summary>Counts how many times the lines of all shapes turn around a point. A turn is positive if it goes from +x to +y.</summary>
     public int GetWinding(PointF64 point)
     {
         var winding = 0;
-        foreach (var (from, to) in _lines)
+        foreach (var (from, to, _) in _lines)
         {
             // The lines that a ray to the left meets. A line contains its upper end and not its lower one, so that a corner counts once.
             if (from.Y <= point.Y != to.Y <= point.Y && GetX(from, to, point.Y) <= point.X)
@@ -94,7 +100,7 @@ public sealed class ReferenceRasterizer
         }
 
         var heights = GetHeights(lines, y, y + 1);
-        foreach (var (from, to) in lines)
+        foreach (var (from, to, _) in lines)
         {
             // Where the line crosses the border between two pixels.
             double x0 = GetX(from, to, Math.Clamp(from.Y, y, y + 1)), x1 = GetX(from, to, Math.Clamp(to.Y, y, y + 1));
@@ -128,7 +134,7 @@ public sealed class ReferenceRasterizer
     }
 
     // The heights between which no line starts, ends or crosses another one, in order.
-    private static List<double> GetHeights(List<(PointF64 From, PointF64 To)> lines, double top, double bottom)
+    private static List<double> GetHeights(List<(PointF64 From, PointF64 To, int Shape)> lines, double top, double bottom)
     {
         var heights = new List<double>();
         if (double.IsFinite(top))
@@ -138,12 +144,12 @@ public sealed class ReferenceRasterizer
         }
         for (var i = 0; i < lines.Count; i++)
         {
-            var (from, to) = lines[i];
+            var (from, to, _) = lines[i];
             Add(from.Y);
             Add(to.Y);
             for (var j = 0; j < i; j++)
             {
-                var (otherFrom, otherTo) = lines[j];
+                var (otherFrom, otherTo, _) = lines[j];
                 var upper = Math.Max(Math.Max(top, Math.Min(from.Y, to.Y)), Math.Min(otherFrom.Y, otherTo.Y));
                 var lower = Math.Min(Math.Min(bottom, Math.Max(from.Y, to.Y)), Math.Max(otherFrom.Y, otherTo.Y));
                 if (upper >= lower)
@@ -173,28 +179,28 @@ public sealed class ReferenceRasterizer
     }
 
     // What is covered between two heights: the left and the right end of each trapezoid, in its middle.
-    private static List<(double Left, double Right)> GetSpans(List<(PointF64 From, PointF64 To)> lines, double top, double bottom, FillRule fillRule)
+    private List<(double Left, double Right)> GetSpans(List<(PointF64 From, PointF64 To, int Shape)> lines, double top, double bottom, FillRule fillRule)
     {
         var middle = double.IsInfinity(bottom - top) ? top * 0.5 + bottom * 0.5 : top + (bottom - top) * 0.5;
-        var crossings = new List<(double X, int Winding)>();
-        foreach (var (from, to) in lines)
+        var crossings = new List<(double X, int Winding, int Shape)>();
+        foreach (var (from, to, shape) in lines)
         {
             if (from.Y <= middle != to.Y <= middle)
             {
-                crossings.Add((GetX(from, to, middle), from.Y < to.Y ? 1 : -1));
+                crossings.Add((GetX(from, to, middle), from.Y < to.Y ? 1 : -1, shape));
             }
         }
         crossings.Sort((left, right) => left.X.CompareTo(right.X));
 
         var spans = new List<(double, double)>();
-        var winding = 0;
+        var windings = new int[_rules.Count];
         for (var i = 0; i < crossings.Count; i++)
         {
-            if (fillRule == FillRule.NonZero ? winding != 0 : (winding & 1) != 0)
+            if (windings.Where((winding, shape) => (_rules[shape] ?? fillRule) == FillRule.NonZero ? winding != 0 : (winding & 1) != 0).Any())
             {
                 spans.Add((crossings[i - 1].X, crossings[i].X));
             }
-            winding += crossings[i].Winding;
+            windings[crossings[i].Shape] += crossings[i].Winding;
         }
         return spans;
     }

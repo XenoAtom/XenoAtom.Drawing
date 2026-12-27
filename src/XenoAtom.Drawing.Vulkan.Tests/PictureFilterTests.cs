@@ -476,6 +476,123 @@ public sealed class PictureFilterTests
         }
     }
 
+    /// <summary>What is recorded in a scope with sharp edges has them, also in a layer. A finished picture keeps its own edges, in a filter as elsewhere.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void APictureInASharpScope_KeepsItsOwnEdges(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var recorder = new PictureRecorder();
+        var white = Color.FromLinear(1, 1, 1);
+        recorder.FillEllipse(new(4.3, 4.3, 40.6, 40.6), white);
+        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(64, 24, 0)))
+        {
+            recorder.FillEllipse(new(-16, -16, 16, 16), white);
+        }
+        using (recorder.SharpEdges())
+        {
+            recorder.FillEllipse(new(84.3, 4.3, 120.6, 40.6), white);
+        }
+        var picture = recorder.Finish();
+        foreach (var isBackdrop in (bool[])[false, true])
+        {
+            var filter = new PictureFilter(picture);
+            var options = isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = new RectF64(0, 0, Width, Height) } : new LayerOptions { Filter = new MergeFilter(LayerFilter.Source, filter) };
+            foreach (var transform in (Matrix3x2F64[])[Matrix3x2F64.Identity, Matrix3x2F64.CreateRotation(0.1, new(64, 48))])
+            {
+                var actual = Draw(isLayerInScope: true);
+                Check(Draw(isLayerInScope: false), actual, $"{isBackdrop}, {transform}");
+                if (transform.IsIdentity)
+                {
+                    Assert.IsGreaterThan(40, CountMixed(actual, new(0, 0, 44, 44)));
+                    Assert.IsGreaterThan(20, CountMixed(actual, new(44, 0, 82, 44)));
+                    Assert.AreEqual(0, CountMixed(actual, new(82, 0, Width, Height)));
+                    Assert.AreEqual(0, CountMixed(actual, new(0, 48, 44, Height)));
+                }
+
+                Vector4[] Draw(bool isLayerInScope)
+                {
+                    var pixels = painter.Draw(recorder =>
+                    {
+                        using var outer = isLayerInScope ? recorder.SharpEdges() : default;
+                        using var layer = recorder.Layer(options);
+                        using var inner = isLayerInScope ? default : recorder.SharpEdges();
+                        recorder.FillEllipse(new(4.3, 50.3, 40.6, 90.6), white);
+                        using var plane = recorder.Plane(Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(64, 72, 0));
+                        recorder.FillEllipse(new(-16, -16, 16, 16), white);
+                    }, new RenderOptions { Transform = transform });
+                    Assert.AreEqual(0, painter.Renderer?.MissedPlanes ?? 0);
+                    return pixels;
+                }
+            }
+        }
+
+        static int CountMixed(Vector4[] pixels, Rect32 area)
+        {
+            var count = 0;
+            for (var y = area.Top; y < area.Bottom; y++)
+            {
+                for (var x = area.Left; x < area.Right; x++)
+                {
+                    count += pixels[y * Width + x].W is > 0.001f and < 0.999f ? 1 : 0;
+                }
+            }
+            return count;
+        }
+    }
+
+    /// <summary>A part of an image that repeats can need smaller copies of its own, also if only the picture of a step has it.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void APartOfAnImageInThePicture_Repeats(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(5);
+        var bitmap = Bitmap.Create(new(64, 64), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, random, static (pixels, random) =>
+        {
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                pixels[i] = (byte)(i % 4 == 3 ? 255 : random.NextInt(256));
+            }
+        });
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(bitmap, new(0, 0, 64, 64));
+        var image = new PictureImage(recorder.Finish(), new(0, 0, 64, 64), new(64, 64));
+        var (slot, slotOfPicture) = (new ImageSlot(new(64, 64)), new ImageSlot(new(64, 64)));
+        slot.SetContent(bitmap);
+        slotOfPicture.SetContent(image);
+        foreach (var source in (ImageSource[])[bitmap, image, slot, slotOfPicture])
+        {
+            foreach (var scale in (double[])[0.23, 0.6, 1.7])
+            {
+                recorder.FillRect(new(4, 4, 90, 70), new ImagePattern(source)
+                {
+                    Source = new(11, 9, 32, 27),
+                    TileX = ImageTile.Repeat,
+                    TileY = ImageTile.Mirror,
+                    Transform = Matrix3x2F64.CreateScale(scale) * Matrix3x2F64.CreateRotation(0.2),
+                });
+                var picture = recorder.Finish();
+                foreach (var filter in (Func<LayerFilter, LayerFilter>[])[static input => new OffsetFilter(new(3, 5)) { Input = input }, static input => new BlurFilter(2) { Input = input }])
+                {
+                    var message = $"{source.GetType().Name}, {scale}, {filter(LayerFilter.Source)}";
+                    var expected = painter.Draw(recorder =>
+                    {
+                        using var layer = recorder.Layer(new LayerOptions { Filter = filter(LayerFilter.Source) });
+                        recorder.Draw(picture);
+                    });
+                    Assert.IsGreaterThan(3000, expected.Count(static pixel => pixel.W > 0.99f), message);
+                    Check(expected, painter.Draw(recorder => recorder.Layer(new LayerOptions { Filter = filter(new PictureFilter(picture)) }).Dispose()), message);
+                    Assert.IsTrue(painter.Result.IsComplete, $"{message}: {painter.Result}");
+                }
+            }
+        }
+    }
+
     /// <summary>What the picture has can be beside all pixels that are needed of it. Then it is as transparent as a fill without a color.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]

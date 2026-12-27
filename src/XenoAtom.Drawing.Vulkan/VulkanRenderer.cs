@@ -417,12 +417,12 @@ public sealed partial class VulkanRenderer : IDisposable
         _objects.Dispose();
     }
 
-    internal RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots, bool isOpaque = false)
+    internal RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, FrameSlots? slots, SurfaceOptions? surface = null)
     {
         _frameSlots = slots ?? _slots;
         try
         {
-            return Render(commands, framebuffer, content, options, isOpaque);
+            return Render(commands, framebuffer, content, options, surface);
         }
         finally
         {
@@ -432,19 +432,19 @@ public sealed partial class VulkanRenderer : IDisposable
         }
     }
 
-    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, bool isOpaque)
+    private RenderResult Render(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in RenderOptions options, SurfaceOptions? surface)
     {
         ArgumentNullException.ThrowIfNull(commands);
         ArgumentNullException.ThrowIfNull(framebuffer);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         var target = framebuffer.OutputDescription;
         var blends = (content.Effects & PictureEffects.Blends) != 0;
-        var plan = GetPlan(target, options, blends, isOpaque, nameof(framebuffer));
+        var plan = GetPlan(target, options, blends, surface, nameof(framebuffer));
         if (options.ContinuesTarget)
         {
             plan.CheckContinuation(framebuffer);
         }
-        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise, Output = options.Output }, isOpaque);
+        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise, Output = options.Output }, surface);
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
@@ -513,7 +513,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
     private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
-        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels) = frameTarget;
+        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
         _layerTargets.BeginFrame(extent);
@@ -658,7 +658,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst);
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, hasSharpEdges);
             }
             catch
             {
@@ -1340,7 +1340,8 @@ public sealed partial class VulkanRenderer : IDisposable
         FrameExtent Extent,
         Framebuffer TargetOfCaller,
         int PlaneTargetId = 0,
-        long MaxLayerPixels = -1);
+        long MaxLayerPixels = -1,
+        bool HasSharpEdges = false);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable

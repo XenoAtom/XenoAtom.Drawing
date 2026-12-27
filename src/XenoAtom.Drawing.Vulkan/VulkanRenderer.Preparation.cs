@@ -9,8 +9,8 @@ namespace XenoAtom.Drawing.Vulkan;
 // Creates pipelines before a frame needs them.
 public sealed partial class VulkanRenderer
 {
-    // The target of the last frame, and what of its options counts here. The next one will be alike.
-    private (OutputDescription Output, RenderOptions Options, bool IsOpaque)? _lastTarget;
+    // The target of the last frame, and what of its options counts here. The next one will be alike. Only a DrawingSurface has the last item.
+    private (OutputDescription Output, RenderOptions Options, SurfaceOptions? Surface)? _lastTarget;
 
     /// <summary>Creates the pipelines that a picture needs, on another thread, so that the first frame with it does not wait for them.</summary>
     /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, planes, pictures, videos, and what its image slots show now.</param>
@@ -38,7 +38,7 @@ public sealed partial class VulkanRenderer
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
     public Task PrepareAsync(Picture picture)
-        => _lastTarget is { } last ? PrepareAsync(picture, last.Output, last.Options, last.IsOpaque) : PrepareAsync(picture, null, default, isOpaque: false);
+        => _lastTarget is { } last ? PrepareAsync(picture, last.Output, last.Options, last.Surface) : PrepareAsync(picture, null, default, surface: null);
 
     /// <summary>Creates the pipelines that a picture needs in a target, on another thread, so that the first frame does not wait for them.</summary>
     /// <param name="picture">The picture, as for <see cref="PrepareAsync(Picture)"/>, whose remarks count here too.</param>
@@ -49,14 +49,14 @@ public sealed partial class VulkanRenderer
     /// <exception cref="ArgumentException">A frame cannot have this target, or not with these options.</exception>
     /// <exception cref="ObjectDisposedException">The renderer is disposed.</exception>
     public Task PrepareAsync(Picture picture, OutputDescription target, in RenderOptions options)
-        => PrepareAsync(picture, (OutputDescription?)target, options, isOpaque: false);
+        => PrepareAsync(picture, target, options, surface: null);
 
-    private Task PrepareAsync(Picture picture, OutputDescription? target, in RenderOptions options, bool isOpaque)
+    private Task PrepareAsync(Picture picture, OutputDescription? target, in RenderOptions options, SurfaceOptions? surface)
     {
         ArgumentNullException.ThrowIfNull(picture);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         var hasModes = (picture.Content.Effects & PictureEffects.Blends) != 0;
-        TargetPlan? knownPlan = target is { } wanted ? GetPlan(wanted, options, hasModes, isOpaque, nameof(target)) : null;
+        TargetPlan? knownPlan = target is { } wanted ? GetPlan(wanted, options, hasModes, surface, nameof(target)) : null;
         var finder = new PipelineFinder(_slots);
         try
         {
@@ -156,7 +156,7 @@ public sealed partial class VulkanRenderer
     private bool HasSubpixels(in RenderOptions options, in TargetPlan plan) => options.TextOrder != SubpixelOrder.None && plan.WorkingFormat is null && _subpixelShaders.Length > 0;
 
     // How a frame gets into its target.
-    private static TargetPlan GetPlan(OutputDescription target, in RenderOptions options, bool hasModes, bool isOpaque, string parameterName)
+    private static TargetPlan GetPlan(OutputDescription target, in RenderOptions options, bool hasModes, SurfaceOptions? surface, string parameterName)
     {
         options.CheckTarget();
         if (target.ColorAttachments.Length != 1 || target.SampleCount != TextureSampleCount.Count1)
@@ -164,10 +164,10 @@ public sealed partial class VulkanRenderer
             throw new ArgumentException("The framebuffer needs one color target with one sample for each pixel.", parameterName);
         }
         var format = target.ColorAttachments[0].Format;
-        if (!TargetPlan.TryCreate(format, options, out var plan))
+        if (!TargetPlan.TryCreate(format, options, out var plan, isSurface: surface.HasValue))
         {
             throw new ArgumentException($"The format {format} of the color target is not supported.", parameterName);
         }
-        return !hasModes ? plan : options.ContinuesTarget ? plan.WithOldPixels(format, isOpaque) : plan.WithWorkingTarget();
+        return !hasModes ? plan : options.ContinuesTarget ? plan.WithOldPixels(format, surface?.IsOpaque == true) : plan.WithWorkingTarget();
     }
 }

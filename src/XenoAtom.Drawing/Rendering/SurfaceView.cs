@@ -19,9 +19,9 @@ internal abstract partial class SurfaceView : ImageSource
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
-        if (options.BlendSpace != BlendSpace.Linear)
+        if (options.BlendSpace is not (BlendSpace.Linear or BlendSpace.EncodedSrgb))
         {
-            throw new NotSupportedException("This surface needs linear light.");
+            throw new ArgumentOutOfRangeException(nameof(options), options.BlendSpace, "This blend space does not exist.");
         }
         (Size, Options) = (size, options);
     }
@@ -31,6 +31,9 @@ internal abstract partial class SurfaceView : ImageSource
     internal override bool IsOpaque => Options.IsOpaque;
     internal override ImageColors Colors => ImageColors.Srgb;
     internal override bool IsSlot => true;
+
+    protected BitmapAlpha Storage => IsOpaque ? BitmapAlpha.Opaque : Options.BlendSpace == BlendSpace.EncodedSrgb
+        ? BitmapAlpha.PremultipliedEncoded : BitmapAlpha.PremultipliedLinear;
 
     protected RenderOptions RenderOptions => new() { ContinuesTarget = true, BlendSpace = Options.BlendSpace };
 

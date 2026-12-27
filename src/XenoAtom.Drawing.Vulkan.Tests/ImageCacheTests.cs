@@ -146,7 +146,7 @@ public sealed class ImageCacheTests
     {
         // Three images fit, without smaller levels.
         var bitmaps = Enumerable.Range(0, 5).Select(_ => CreateBitmap(new(300, 300))).ToArray();
-        var cache = new ImageCache(MaxTextureSize, 3 * ImagePage.GetBytes(new(300, 300), 1, isFloat: false));
+        var cache = new ImageCache(MaxTextureSize, 3 * ImageLevels.GetBytes(new(300, 300), 1, isFloat: false));
         Draw(0, 1);
         Draw(1, 2);
         Assert.HasCount(3, cache.Pages);
@@ -161,7 +161,7 @@ public sealed class ImageCacheTests
         AssertCached(true, true, true, true, true);
         Draw(4);
         Assert.HasCount(3, cache.Pages);
-        Assert.AreEqual(3 * ImagePage.GetBytes(new(300, 300), 1, isFloat: false), cache.Bytes);
+        Assert.AreEqual(3 * ImageLevels.GetBytes(new(300, 300), 1, isFloat: false), cache.Bytes);
 
         void Draw(params int[] indices)
         {
@@ -201,8 +201,8 @@ public sealed class ImageCacheTests
     {
         var cache = new ImageCache(MaxTextureSize);
         var (small, large) = (CreateBitmap(new(100, 80)), CreateBitmap(new(300, 200)));
-        long shared = ImagePage.GetBytes(new(512, 512), 7, isFloat: false), alone = 300 * 200 * 4;
-        foreach (var (levels, bytes) in new[] { (false, alone), (true, ImagePage.GetBytes(new(300, 200), 9, isFloat: false)), (false, ImagePage.GetBytes(new(300, 200), 9, isFloat: false)) })
+        long shared = ImageLevels.GetBytes(new(512, 512), 7, isFloat: false), alone = 300 * 200 * 4;
+        foreach (var (levels, bytes) in new[] { (false, alone), (true, ImageLevels.GetBytes(new(300, 200), 9, isFloat: false)), (false, ImageLevels.GetBytes(new(300, 200), 9, isFloat: false)) })
         {
             cache.BeginFrame();
             foreach (var bitmap in new[] { small, large })

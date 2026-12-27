@@ -1,6 +1,6 @@
 ---
 title: "Drawing 14: paints and shapes of CSS and SVG"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: Gradients in all color spaces of CSS, borders, parts of images as patterns, sharp edges, strokes that do not scale, and paths that change in each frame without an allocation.
 ---
@@ -29,13 +29,14 @@ See [Gradients](../../doc/paints.md) and [Colors](../../doc/primitives.md).
 
 ## Shapes and images
 
-- [ ] **Borders with different widths**, what is between two rounded rectangles. `ClipOut` and `FillRoundedRect` draw it today, and the guide shows this. `FillFrame(outer, inner, paint)` with a formula of its own comes only if a scene with borders shows that it pays, and it must not make the common formula longer.
-- [ ] **`ImagePattern.Source`:** a part of an image that repeats, for `border-image`. A choice says whether the pixels beside the part count at its edge, as in the canvas. By default they do not, as today.
-- [ ] **`ImageOptions.TintColor`:** an icon in one color without a layer.
-- [ ] **`image-rendering: pixelated`:** the nearest pixel up to a whole multiple of the size, then smooth. `Nearest` alone gives pixels of different sizes at a scale such as 2.5.
-- [ ] **A clip by several shapes together**, each with its own rule and matrix, as the children of `<clipPath>`. Clips in each other give only what all of them cover. Today it takes a layer as a mask, where edges that lie on each other count twice.
+- [x] The guide draws a border of different widths with `ClipOut` and `FillRoundedRect`. A separate formula for frames needs evidence from an application.
+- [x] `ImagePattern.Source` repeats a part of an image. With `ImageOptions.ReadsBesideSource`, an image command can also read the pixels beside its source, as a canvas does.
+- [x] `ImageOptions.TintColor` paints an image in a single color with the alpha of each pixel.
+- [x] `ImageFilter.Pixelated` uses the nearest pixel up to a whole multiple of the size and smooths the remaining stretch.
+- [x] `ClipShape` joins shapes with their own rules and matrices in one clip, as in an SVG `clipPath`. The tiles combine their coverage before the renderer applies the clip.
+  - The five shapes of the paw in the Gallery added 7.72 µs per CPU frame on the M4 Pro. Building the frame with the same image took 0.57 µs without the clip and 8.28 µs with it, on one thread without PGO. The renderer makes the tiles of a joined clip again in each frame.
 - [x] `BitmapAlpha.PremultipliedEncoded` describes pixels multiplied by alpha after encoding, as in Skia, WPF, Cairo and WebGL. It applies to bitmaps and textures.
-- [ ] **`recorder.SharpEdges()`**, a scope for `shape-rendering: crispEdges`. The middle of a pixel decides, so a pixel belongs to exactly one of two shapes beside each other. Not from the atlas, and with a pipeline of its own.
+- [x] `recorder.SharpEdges()` selects pixels by their centers. The existing tile shaders draw the resulting whole pixels.
 - [x] **A stroke that does not scale** (`non-scaling-stroke`): `Stroke(path, pathTransform, stroke, paint)` with a matrix for the path alone. The path stays the same object.
   - The paint is in the space of the pen, as the width and the dashes.
   - A matrix that is not finite or cannot be inverted draws nothing. A canvas with `scale(0, 1)` gets there, so it is no exception.
@@ -45,8 +46,8 @@ See [Gradients](../../doc/paints.md) and [Colors](../../doc/primitives.md).
   - A path that is filled and then stroked is copied once. A finished `Picture` has a `GeometryPath` for each copy, so a renderer finds its tiles again.
   - `RedrawHistory` compares the points, up to a million in a frame. So a canvas that draws the same again changes no pixel, and one that moves a point only what is around it.
   - The five scenes without a profile: Dashboard +0.04 % instructions, Map −0.05 %, and Moving shapes, Board and Icons within 0.01 %.
-- [ ] **A rectangle on whole pixels** for a scale of the screen: a recipe in the docs, or a method if the recipe is longer than two lines.
-- [ ] **Whether a point on the outline counts as inside**, for `isPointInPath` and `isPointInStroke` of the canvas. These are new methods, with the exact outline of a stroke. `Contains` and `StrokeContains` keep what they give: for two shapes beside each other, a point belongs to one.
+- [x] The guide shows how to place a rectangle on whole pixels at a given scale.
+- [x] The hit tests in the path guide cover points on the outline as well. `Contains` and `StrokeContains` keep their rules for common edges.
 
 ## Left out
 

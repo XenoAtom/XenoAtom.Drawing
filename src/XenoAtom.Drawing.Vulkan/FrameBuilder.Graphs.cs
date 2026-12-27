@@ -184,7 +184,8 @@ internal sealed partial class FrameBuilder
     private bool TryDrawPictures(FilterPlan plan, FilterGraph graph, ReadOnlySpan<double> numbers, int firstPass, out bool isEmpty)
     {
         isEmpty = false;
-        var (hasAll, planeToTarget) = (true, _planeToTarget);
+        var (hasAll, planeToTarget, isSharp) = (true, _planeToTarget, _isSharp);
+        _isSharp = false; // A finished picture keeps its own edges
         if ((graph.EffectsOfPictures & PictureEffects.HasPlanes) != 0)
         {
             _planeToTarget = GetPlaneToTarget(plan.Halvings, plan.Halvings, plan.UnscaledTurn);
@@ -198,7 +199,7 @@ internal sealed partial class FrameBuilder
             }
             if (!TryBeginPass(plan, i, firstPass))
             {
-                _planeToTarget = planeToTarget;
+                (_planeToTarget, _isSharp) = (planeToTarget, isSharp);
                 return false;
             }
             var (place, picture) = (_passes[firstPass + i].Place, ((PictureFilter)graph.Nodes[pass.Node].Step).Picture);
@@ -210,7 +211,7 @@ internal sealed partial class FrameBuilder
             }
             _passes[firstPass + i].Result = Layers.EndResult(Draws.Count);
         }
-        _planeToTarget = planeToTarget;
+        (_planeToTarget, _isSharp) = (planeToTarget, isSharp);
         isEmpty = !hasAll && !plan.TryChangePixels(graph, numbers);
         return !isEmpty;
     }

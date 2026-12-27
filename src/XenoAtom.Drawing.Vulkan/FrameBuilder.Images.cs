@@ -57,7 +57,7 @@ internal sealed partial class FrameBuilder
             for (var i = 0; i < use.PaintCount; i++)
             {
                 ref readonly var image = ref AsImage(ref Paints.Paints[use.Paint + i]);
-                page.NeedLevels((int)image.Level + (image.NextShare > 0 ? 2 : 1));
+                page.NeedLevels(image.FirstLevel + (image.NextShare > 0 ? 2 : 1));
             }
         }
     }
@@ -73,6 +73,12 @@ internal sealed partial class FrameBuilder
         }
         if (!source.IsSlot)
         {
+            // A repeating part can have its own upload. On a retry check the same bitmap as AddPattern.
+            if (_images.HasFailedImages && !command.IsImage && content.GetSource(command) is ImagePattern pattern)
+            {
+                var toPixels = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
+                source = ImagePaints.GetImage(pattern, GetMatrixOfPaint(toPixels), _images.WindowLimits.MaxTextureSize);
+            }
             return source is PictureImage picture && !HasPixels(picture, content, command, matrix, clip) || LacksMemory(source, command);
         }
         var slot = source;
@@ -85,7 +91,7 @@ internal sealed partial class FrameBuilder
         {
             return !shown.IsWhole || (shown.Image is PictureImage inPattern && !HasPixels(inPattern, content, command, matrix, clip)) || LacksMemory(slot, command);
         }
-        Span<double> numbers = stackalloc double[8];
+        Span<double> numbers = stackalloc double[SlotContent.MaxNumbers];
         var drawable = shown.Image?.FallbackBitmap is null ? shown.Image : GetDrawable(shown.Image);
         if (!shown.TryCreateCommand(content, command, slot.Size, drawable, numbers, out var inner))
         {
@@ -201,10 +207,15 @@ internal sealed partial class FrameBuilder
     private void AddImageShape(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         _clipOfImage = clip;
-        if (command.Kind == PictureCommandKind.ImageInParts && !Paints.HasPlaceForParts)
+        // A draw without its tint could still hide what is below it in the depth pass.
+        if (command.Kind == PictureCommandKind.ImageInParts && !Paints.HasPlaceForParts || command.HasTint && !Paints.HasPlaceForTint)
         {
             AddLimit(RenderLimitKinds.Shapes);
             _commandsLeft = 0;
+        }
+        else if (_isSharp)
+        {
+            AddSharpShape(content, command, transform, clip);
         }
         else if (transform.IsAxisAligned)
         {
@@ -218,13 +229,29 @@ internal sealed partial class FrameBuilder
 
     private int AddPattern(ImagePattern pattern, in Matrix3x2F64 transform)
     {
-        var image = GetWholeImage(pattern.Image);
-        var paint = ImagePaints.Create(pattern, transform, GetPlace(image), Paints.Target);
+        var source = ImagePaints.GetImage(pattern, transform, _images.WindowLimits.MaxTextureSize);
+        var image = GetWholeImage(source);
+        var paint = ImagePaints.Create(pattern, source, transform, GetPlace(image), Paints.Target);
         CheckCopy(image, ref paint);
         return Add(image, paint);
     }
 
     private int AddImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
+    {
+        if (!command.HasTint)
+        {
+            return AddUntintedImage(content, command, transform);
+        }
+        if (!Paints.TryAddTint(GetValues(content.GetTint(command)), out var tint))
+        {
+            return -1;
+        }
+        var index = AddUntintedImage(content, command, transform);
+        ImagePaints.SetTint(Paints.Paints[index..], tint);
+        return index;
+    }
+
+    private int AddUntintedImage(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
     {
         if (command.Kind != PictureCommandKind.Image)
         {

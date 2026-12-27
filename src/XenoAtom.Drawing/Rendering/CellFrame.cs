@@ -160,9 +160,6 @@ internal sealed partial class CellFrame
     private readonly CellShared _shared;
     private readonly PaintTable _paints;
 
-    // Counts how often the items were cleared, also within a frame
-    private int _clearCount;
-
     // The tiles of all shapes and clips lie on one grid, so that a cell has one tile of each.
     private readonly TileBatch _batch;
     private CellFrameOptions _options;
@@ -329,7 +326,7 @@ internal sealed partial class CellFrame
         Clear();
         (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
-        (_layerCount, _isLeftOut, _isSeamless, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, 0, 0, false);
+        (_layerCount, _isLeftOut, _isSeamless, _isSharp, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, _options.HasSharpEdges, 0, 0, false);
         _firstRow = view.Top >> TileShift;
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
         _rows.AsSpan().Fill(-1);
@@ -362,6 +359,7 @@ internal sealed partial class CellFrame
         RowItems.Clear();
         _rows.Clear();
         ClearWalk();
+        _validPixels = default;
         ClearInner(); // Only an exception left something in it
         Bounds = Rect32.Empty;
     }
@@ -377,7 +375,6 @@ internal sealed partial class CellFrame
 
     private void ClearItems()
     {
-        _clearCount++;
         (_itemLimits, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
         Items.Clear();
         Shapes.Clear();
@@ -442,14 +439,19 @@ internal sealed partial class CellFrame
             AddLimit(RenderLimitKinds.Nesting);
             return;
         }
-        if (!TryAddClips(content, matrix, outerClip, out var firstClip))
+        var firstClip = 0;
+        Unsafe.SkipInit(out Matrix3x2F64 previousMatrix);
+        if (!content.Clips.IsEmpty)
         {
-            AddLimit(RenderLimitKinds.Shapes);
-            return;
+            if (!TryAddClips(content, matrix, outerClip, out firstClip))
+            {
+                AddLimit(RenderLimitKinds.Shapes);
+                return;
+            }
+            previousMatrix = _clipMatrix;
+            _clipMatrix = matrix;
         }
-        var previousMatrix = _clipMatrix;
-        _clipMatrix = matrix;
-        var canHaveSlots = content.HasLiveImages;
+        var (canHaveSlots, isSharp) = (content.HasLiveImages, _isSharp);
         foreach (ref readonly var command in content.Commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count, and as many in each part of a frame.
@@ -469,7 +471,11 @@ internal sealed partial class CellFrame
                 continue;
             }
             var transform = command.Transform == 0 ? matrix : content.GetTransform(command.Transform) * matrix;
-            if (command.Kind <= PictureCommandKind.PathCopy || command.IsImage)
+            if (isSharp)
+            {
+                AddSharp(content, command, transform, clip);
+            }
+            else if (command.Kind <= PictureCommandKind.PathCopy || command.IsImage)
             {
                 // An image is a rectangle with a paint.
                 if ((command is { Kind: PictureCommandKind.Rect, Stroke: 0 } || command.IsImage) && transform.IsAxisAligned)
@@ -485,46 +491,55 @@ internal sealed partial class CellFrame
                     AddLimitOf(content, command, matrix, clip);
                 }
             }
-            else if (command.Kind == PictureCommandKind.Picture)
+            else
             {
+                AddObject(content, command, transform, clip);
+            }
+        }
+        if (!content.Clips.IsEmpty)
+        {
+            _clipMatrix = previousMatrix;
+            _clipIndices.UnsafeSetCount(firstClip);
+        }
+    }
+
+    // The clips use the matrix of the picture, before the move of an individual shape.
+    private Matrix3x2F64 _clipMatrix;
+
+    // What is neither a shape nor an image.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
+    {
+        switch (command.Kind)
+        {
+            case PictureCommandKind.Picture:
                 // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
                 var picture = (Picture)content.Objects[command.Shape];
                 if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.GetBoundsInPixels(transform), Clips[clip].Rect).IsEmpty)
                 {
                     Add(picture.Content, transform, clip);
                 }
-            }
-            else if (command.HasGlyphs)
-            {
+                break;
+            case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 AddGlyphs(content, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Layer)
-            {
+                break;
+            case PictureCommandKind.Layer:
                 AddLayer(content, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Plane)
-            {
+                break;
+            case PictureCommandKind.Plane:
                 AddPlane(content, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.Backdrop)
-            {
+                break;
+            case PictureCommandKind.Backdrop:
                 AddBackdrop(content, command, transform, clip);
-            }
-            else if (command.Kind == PictureCommandKind.BackdropOfLayer)
-            {
+                break;
+            case PictureCommandKind.BackdropOfLayer:
                 AddBackdropOfLayer(content, command, transform, clip);
-            }
-            else
-            {
+                break;
+            default:
                 AddShadow(content, command, transform, clip);
-            }
+                break;
         }
-        _clipMatrix = previousMatrix;
-        _clipIndices.UnsafeSetCount(firstClip);
     }
-
-    // The clips use the matrix of the picture, before the move of an individual shape.
-    private Matrix3x2F64 _clipMatrix;
 
     [SkipLocalsInit]
     private void AddShapeOrPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)

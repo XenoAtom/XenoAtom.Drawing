@@ -144,6 +144,50 @@ public sealed partial class PictureRecorder
         return new(this, _recording, _layer, 0);
     }
 
+    /// <summary>
+    /// Starts a scope without anti-aliasing: each pixel of a shape has its whole color or nothing of it. This is <c>shape-rendering: crispEdges</c> of SVG.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The middle of a pixel decides. If it is on an edge, the pixel belongs to the shape at the left of the edge or above it. So two shapes with a common edge
+    /// cover each pixel once, without a gap and without a mixed color. A filled shape that is so thin that no middle is in it is not drawn.
+    /// The pen of a stroke is at least one pixel wide. A widened corner or cap stops at the pixel bounds of the recorded stroke.
+    /// If the pen needs widening in only one direction, dashes and gaps can get longer in that direction.
+    /// </para>
+    /// <para>
+    /// This counts for the shapes, strokes, images and clips that are recorded in the scope, also in its layers, and for the edges of a backdrop, of an inner
+    /// shadow and of a shadow without a blur. Text, a blur and a finished <see cref="Picture"/> stay as they are, and so do the clips around the scope. So a clip
+    /// with sharp edges can cut something smooth: record this as a picture, and draw it in the clip. A shape that does not touch a clip around the scope is not
+    /// drawn, also if both have a part of the same pixel.
+    /// </para>
+    /// <para>
+    /// In a plane, the renderer draws sharp shapes before it filters the page for perspective.
+    /// </para>
+    /// <para>
+    /// Rectangles, images and lines that are horizontal or vertical cost less than without it. A renderer makes the tiles of all other shapes in each frame.
+    /// </para>
+    /// </remarks>
+    /// <returns>What ends the scope when it is disposed.</returns>
+    /// <example>
+    /// A grid whose lines all have the same width and the same color:
+    /// <code>
+    /// using (recorder.SharpEdges())
+    /// {
+    ///     for (var x = 0.0; x &lt; 100; x += 12.3)
+    ///     {
+    ///         recorder.StrokeLine(new(x, 0), new(x, 100), new Stroke(1), Colors.Gray);
+    ///     }
+    /// }
+    /// </code>
+    /// </example>
+    public RecordingScope SharpEdges()
+    {
+        var scope = Layer(new LayerOptions());
+        ref var layer = ref _openLayers.UnsafeGetRefAt(_openLayers.Count - 1);
+        layer.Style = layer.Style with { HasSharpEdges = true };
+        return scope;
+    }
+
     /// <summary>Changes the innermost open layer. The painting of a glyph only says at the end of a group how it is drawn.</summary>
     /// <param name="mode">How the finished layer is mixed with what is below it.</param>
     /// <param name="isCutOnce">Whether it stays a layer in any case, so that the clips around it cut the finished picture.</param>
@@ -269,10 +313,11 @@ public sealed partial class PictureRecorder
         // A command that is alone gets the opacity itself, and keeps the clips that it has in the layer.
         var commands = _commands.AsSpan()[(open.Command + 1)..];
         var clips = _clips.AsSpan()[firstClip..];
-        var isAlone = style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
+        var isAlone = !style.HasSharpEdges && style.BlendMode == BlendMode.SourceOver && style.Filter == default && commands is [{ CanHaveOpacityOfLayer: true }];
         var hasContent = open.Opacity >= Paint.MinAlpha && commands.Length > 0 && style.BlendMode != BlendMode.Clear
             && (!isAlone || commands[0].Opacity * open.Opacity >= Paint.MinAlpha)
-            && TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds));
+            && (TryAddGlyphBounds(open.Transform.TransformBounds(bounds), open.Transform.TransformBounds(outerBounds))
+                || (style.HasSharpEdges && CanReachOut(style.Effects, open.Transform)));
         if (hasContent)
         {
             var hasBackdrop = commands[0].Kind == PictureCommandKind.BackdropOfLayer;
@@ -364,7 +409,16 @@ public sealed partial class PictureRecorder
         foreach (ref var clip in clips)
         {
             var bounds = clip.Bounds.IsFinite ? transform.TransformBounds(clip.Bounds) : s_everything;
-            clip = clip.WithTransform(Move(clip.Transform, transform), clip.Bounds.IsEmpty ? default : bounds);
+            if (clip.ShapeKind == PictureCommandKind.Paths)
+            {
+                // Each of its shapes has a matrix of its own, the last one of the numbers.
+                var numbers = _numbers.AsSpan()[clip.Shape..];
+                for (var i = 1; i <= (int)numbers[0]; i++)
+                {
+                    numbers[i * 4] = Move((int)numbers[i * 4], transform);
+                }
+            }
+            clip = clip.WithTransform(clip.ShapeKind == PictureCommandKind.Paths ? 0 : Move(clip.Transform, transform), clip.Bounds.IsEmpty ? default : bounds);
         }
 
         int Move(int index, in Matrix3x2F64 transform) => AddTransform(index == 0 ? transform : _transforms[index - 1] * transform);
@@ -391,15 +445,21 @@ public sealed partial class PictureRecorder
     // Whether something without bounds can change a pixel.
     private bool CanReachOut(PictureEffects effects, in Matrix3x2F64 transform) => (effects & PictureEffects.ReachesOut) != 0 && transform.IsFinite && !GetClipBounds().IsEmpty;
 
-    // Whether the open layers change a pixel although nothing is in them. A layer inside of the first one only changes what this one has.
+    // Whether the open layers change a pixel although nothing is in them. A layer inside of the first one only changes what this one has, if it is a group.
     private bool HasOpenLayerThatReachesOut()
     {
-        if (_openLayers.Count == 0)
+        foreach (ref readonly var layer in _openLayers.AsSpan())
         {
-            return false;
+            if (!layer.Transform.IsFinite || (layer.Clip != 0 && _clips[layer.FirstClip + layer.Clip - 1].Bounds.IsEmpty))
+            {
+                return false;
+            }
+            if (!layer.Style.HasSharpEdges)
+            {
+                return layer.Style.BlendMode.ReachesOut();
+            }
         }
-        ref readonly var layer = ref _openLayers.UnsafeGetRefAt(0);
-        return layer.Style.BlendMode.ReachesOut() && layer.Transform.IsFinite && (layer.Clip == 0 || !_clips[layer.FirstClip + layer.Clip - 1].Bounds.IsEmpty);
+        return false;
     }
 
     // What was recorded if all layers ended here. They stay open: they only end in a copy, and by the same code. So the pixels are the same as later.

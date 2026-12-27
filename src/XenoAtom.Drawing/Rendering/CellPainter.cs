@@ -418,14 +418,14 @@ internal sealed partial class CellPainter
         ref readonly var image = ref Unsafe.As<GpuPaint, GpuImage>(ref Unsafe.AsRef(in paint));
         if (image.TryGetCopy(out var way))
         {
-            var pixels = frame.Images[(int)image.Texture].GetLevel((int)image.Level);
+            var pixels = frame.Images[(int)image.Texture].GetLevel(image.FirstLevel);
             var part = GpuImage.UnpackRect(image.First, image.End);
             if (item.IsOpaque ? target.TryCopy(column, row, pixels, part, way) : target.TryCopyFaded(column, row, pixels, part, way, _fadedImage, image.Target, item.Color.W, color))
             {
                 return true;
             }
         }
-        if (!item.IsOpaque || !target.CanWriteLight || (image.Target & GpuPaintTarget.Clipped) != 0)
+        if (!item.IsOpaque || !target.CanWriteLight || (image.Target & GpuPaintTarget.Clipped) != 0 || image.Tint >= 0)
         {
             return false;
         }
@@ -590,7 +590,7 @@ internal sealed partial class CellPainter
         switch ((GpuPaintKind)(paint.Flags & 0xFF))
         {
             case GpuPaintKind.Image or GpuPaintKind.ImageInParts:
-                _sampler.Compute(frame.Paints.Paints, item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
+                _sampler.Compute(frame.Paints, item.Paint - 1, frame.Images, item.Color.W, left, top, box, colors);
                 break;
             case GpuPaintKind.FilteredLayer:
                 BlurKernels.ReadCell(frame.Blurs[(int)Unsafe.BitCast<GpuPaint, GpuFilter>(paint).Texture], left - frame.Way.Width, top - frame.Way.Height, box, colors);

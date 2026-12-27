@@ -50,7 +50,7 @@ internal sealed class DocPictures
         var differences = new List<(string, double)>();
         foreach (var (name, create) in PageList.All)
         {
-            if (FindProblem(name, drawer.Draw(create(), Scale), out var difference) is { } problem)
+            if (FindProblem(name, drawer.Draw(create, Scale), out var difference) is { } problem)
             {
                 problems.Add(problem);
             }

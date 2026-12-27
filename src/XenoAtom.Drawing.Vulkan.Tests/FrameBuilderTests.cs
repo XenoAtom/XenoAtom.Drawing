@@ -1011,7 +1011,7 @@ public sealed class FrameBuilderTests
         var (builder, otherBuilder) = (new FrameBuilder(cache), new FrameBuilder(otherCache));
         for (var seed = 0; seed < 50; seed++)
         {
-            new RandomScene(seed, new(s_view.Width, s_view.Height), 40, RandomSceneParts.All & ~RandomSceneParts.Images).Record(recorder);
+            new RandomScene(seed, new(s_view.Width, s_view.Height), 40, RandomSceneParts.All & ~RandomSceneParts.AnyImages).Record(recorder);
             var picture = recorder.Finish();
             var deep = picture;
             for (var i = 0; i < levels; i++)

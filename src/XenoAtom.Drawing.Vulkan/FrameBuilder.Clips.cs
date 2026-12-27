@@ -50,12 +50,13 @@ internal sealed partial class FrameBuilder
         foreach (ref readonly var clip in content.Clips)
         {
             // A clip that hides nothing takes no place, but each copy of a picture has to look at it again.
-            if (_clipsLeft == 0 || _clips.Count > _maxClips - MaxPartsPerClip || Shapes.Count > _maxShapes - MaxPartsPerClip)
+            var count = content.GetPathCount(clip);
+            if (_clipsLeft < count || _clips.Count > _maxClips - MaxPartsPerClip || Shapes.Count > _maxShapes - MaxPartsPerClip)
             {
                 _clipIndices.UnsafeSetCount(firstClip);
                 return false;
             }
-            _clipsLeft--;
+            _clipsLeft -= count;
             _clipIndices.Add(AddClip(content, clip, matrix, GetClip(clip.Parent, firstClip, outerClip)));
         }
         return true;
@@ -81,15 +82,19 @@ internal sealed partial class FrameBuilder
         {
             return clip.Kind == PictureClipKind.Outside ? parent : AddClipThatHidesAll();
         }
-        if (clip.Kind == PictureClipKind.Inside && !clip.ShapeKind.IsPath())
+        if (clip.Kind == PictureClipKind.Inside && clip.ShapeKind < PictureCommandKind.Path)
         {
             var shape = content.GetRoundedRect(clip.ShapeKind, clip.Shape);
             if (shape.IsRect && transform.IsAxisAligned)
             {
-                var rect = transform.TransformBounds(shape.Rect);
+                var rect = _isSharp ? SharpEdges.Round(GetExactMatrixInTarget(transform).TransformBounds(shape.Rect)).Offset(_way) : transform.TransformBounds(shape.Rect);
+                if (_isSharp && rect.IsEmpty)
+                {
+                    return AddClipThatHidesAll();
+                }
                 return AddClip(rect, ShapeFormula.RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
             }
-            if (ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
+            if (!_isSharp && ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
             {
                 return AddClip(formula.Bounds, ShapeFormula.RoundIn(formula.Inner), ref formula.Shape, parent);
             }
@@ -158,16 +163,32 @@ internal sealed partial class FrameBuilder
         var outer = _clips[parent];
         var path = clip.ShapeKind.IsPath() ? content.GetPath(clip.ShapeKind, clip.Shape) : default;
         var isOut = clip.Kind == PictureClipKind.Outside;
-        var placement = new TilePlacement(path.IsNone ? content.GetRect(clip.Shape) : path.Bounds, null, transform, outer.Pixels);
+        var hasPaths = clip.ShapeKind == PictureCommandKind.Paths;
+        var bounds = hasPaths ? clip.Bounds : path.IsNone ? content.GetRect(clip.Shape) : path.Bounds;
+        TilePlacement placement;
+        if (_isSharp || hasPaths)
+        {
+            var matrix = GetExactMatrixInTarget(transform);
+            var view = outer.Pixels.Offset(-_way);
+            // Even when a corner of the common bounds overflows, individual paths can still be visible.
+            var box = matrix.TransformBounds(bounds);
+            placement = new(box.IsFinite ? box.RoundOut() : hasPaths ? view : Rect32.Empty, matrix, view, _way);
+        }
+        else
+        {
+            placement = new(bounds, null, transform, outer.Pixels);
+        }
         if (placement.Visible.IsEmpty)
         {
             return isOut ? parent : AddClipThatHidesAll();
         }
 
         // What is drawn in the clip needs its tiles at once.
-        var index = path.IsNone
-            ? _cache.GetClipTiles(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), placement)
-            : _cache.GetClipTiles(path, clip.FillRule, placement);
+        var index = _isSharp ? GetSharpClip(content, clip, placement)
+            : hasPaths ? _cache.GetClipTiles(content, clip, placement, isSharp: false)
+            : path.IsNone
+                ? _cache.GetClipTiles(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), placement)
+                : _cache.GetClipTiles(path, clip.FillRule, placement);
         if (_cache[index].Job >= 0)
         {
             AddLimit(_cache.MakeTiles(_maxNewEdges));
@@ -185,7 +206,7 @@ internal sealed partial class FrameBuilder
 
         var place = new Size32(placement.X, placement.Y);
         var origin = tiles.Origin + place;
-        _tileClips.Add(new() { Tiles = index, Origin = origin, Next = outer.TileClip, IsOut = isOut, Path = path, FillRule = clip.FillRule, Transform = transform });
+        _tileClips.Add(new() { Tiles = index, Origin = origin, Next = outer.TileClip, IsOut = isOut, IsSharp = _isSharp, Path = path, FillRule = clip.FillRule, Transform = transform });
         var tileClip = _tileClips.Count;
         switch (GetCell(outer.Pixels, _tileClips.UnsafeGetRefAt(tileClip - 1)))
         {
@@ -294,7 +315,7 @@ internal sealed partial class FrameBuilder
     {
         ref readonly var state = ref _clips.UnsafeGetRefAt(clip);
         ref readonly var tileClip = ref _tileClips.UnsafeGetRefAt(state.TileClip - 1);
-        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || tileClip.FillRule != command.FillRule || tileClip.Transform != transform
+        if (!state.IsOwnShape || Shapes[(int)state.Shape].Tiles == GpuShape.None || tileClip.IsSharp || tileClip.FillRule != command.FillRule || tileClip.Transform != transform
             || !tileClip.Path.HasSameContent(content.GetPath(command.Kind, command.Shape)))
         {
             return false;
@@ -596,6 +617,9 @@ internal sealed partial class FrameBuilder
 
         /// <summary>Whether it hides what is inside.</summary>
         public bool IsOut;
+
+        /// <summary>Whether it has sharp edges.</summary>
+        public bool IsSharp;
 
         /// <summary>The path, or none for a rectangle.</summary>
         public PicturePath Path;

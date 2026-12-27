@@ -126,6 +126,7 @@ internal sealed partial class CellFrame
         var pageOptions = _options with
         {
             Matrix = pagePlan.ContentToPage,
+            HasSharpEdges = _isSharp,
             Visible = contentRect,
             PlaneTarget = contentRect,
             IsMirrored = false,

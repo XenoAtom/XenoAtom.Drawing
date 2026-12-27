@@ -88,6 +88,14 @@ internal static class BackdropArea
                     break;
                 case PictureCommandKind.Layer:
                     ref readonly var layer = ref content.GetLayer(command);
+                    if (layer.Style.HasSharpEdges)
+                    {
+                        if (!TryAdd(content.GetContent(layer), transform, inner, surface, reach, view, depth + 1, ref visits, ref area, ref hasMore))
+                        {
+                            return false;
+                        }
+                        break;
+                    }
                     SizeF64 blur = content.GetReach(layer, transform);
                     var outer = RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1));
                     if (content.TryGetBackdropOfLayer(layer, out var backdrop))

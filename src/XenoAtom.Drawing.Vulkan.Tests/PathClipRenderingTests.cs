@@ -453,6 +453,108 @@ public sealed class PathClipRenderingTests
         }
     }
 
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void TheRuleOfAnotherTile_DoesNotChangeAnEdge(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 64, 16);
+        var left = new ClipShape(new PathBuilder().AddRect(new(1, 1, 15.5, 12)));
+        foreach (var x in new[] { 16.25, 48 })
+        {
+            var right = new ClipShape(new PathBuilder().AddRect(new(x, 1, 60, 12))) { FillRule = FillRule.EvenOdd };
+            Check(left, right);
+            Check(right, left);
+        }
+
+        void Check(ClipShape a, ClipShape b)
+        {
+            var pixels = painter.Draw(recorder =>
+            {
+                using var clip = recorder.Clip([a, b]);
+                recorder.FillRect(new(15.5, 0, 64, 16), s_white);
+            });
+            Assert.AreEqual(0f, pixels[5 * 64 + 15].W);
+            Assert.AreEqual(1f, pixels[5 * 64 + 54].W);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void ABusyTile_LeavesTheSamplesOfItsNeighborAlone(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 64, 16);
+        var path = new PathBuilder().AddRect(new(1, 1, 15.5, 12)).MoveTo(new(16.1, 2));
+        for (var i = 0; i <= 320; i++)
+        {
+            path.LineTo(new(i % 2 == 0 ? 16.47 : 16.53, 2 + i / 32.0));
+        }
+        path.LineTo(new(16.1, 12)).Close();
+        var other = new PathBuilder().AddRect(new(15.5, 1, 16, 12));
+        var pixels = painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip([new(path), new(other)]);
+            recorder.FillRect(new(0, 0, 64, 16), s_white);
+        });
+        Assert.AreEqual(1f, pixels[5 * 64 + 15].W);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    public void TheBoundsOfAllShapes_CanOverflowBetweenThem(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, 16, 16);
+        var here = new PathBuilder().AddRect(new(0, 0, 8, 8));
+        var right = new PathBuilder().AddRect(new(1e308, 0, 1.1e308, 8));
+        var below = new PathBuilder().AddRect(new(0, 1e308, 8, 1.1e308));
+        var pixels = painter.Draw(recorder =>
+        {
+            using var clip = recorder.Clip([new(here), new(right), new(below)]);
+            recorder.FillRect(new(0, 0, 8, 8), s_white);
+        }, new RenderOptions { Transform = new Matrix3x2F64(1, 0, 1, 1, 0, 0) });
+        Assert.AreEqual(1f, pixels[2 * 16 + 6].W);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void SeveralShapes_ShowWhatOneOfThemCovers(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var random = new RandomNumbers(21);
+        for (var i = 0; i < 40; i++)
+        {
+            var shapes = new ClipShape[2 + random.NextInt(6)];
+            var reference = new ReferenceRasterizer();
+            for (var j = 0; j < shapes.Length; j++)
+            {
+                PointF64[] points = [Next(), Next(), Next()];
+                var (path, transform) = (new PathBuilder().AddPolygon(points), Matrix3x2F64.CreateTranslation(random.Next(-9, 9), 0));
+                shapes[j] = (j % 2 == 0 ? new ClipShape(path) : new ClipShape(path.Build())) with { Transform = transform, FillRule = (FillRule)random.NextInt(2) };
+                reference.BeginShape(FillRule.NonZero);
+                reference.AddContour([.. points.Select(point => transform.Transform(point) + new SizeF64(2, 3))]);
+            }
+            var expected = reference.Rasterize(s_view, default);
+            for (var frame = 0; frame < 2; frame++)
+            {
+                var pixels = Draw(painter, recorder =>
+                {
+                    using var clip = recorder.Clip(shapes, Matrix3x2F64.CreateTranslation(2, 3));
+                    recorder.FillRect(s_view, s_white);
+                });
+                for (var j = 0; j < pixels.Length; j++)
+                {
+                    Assert.AreEqual(expected[j % Width, j / Width], pixels[j].X, 0.13, $"{i}, pixel {j % Width}, {j / Width}");
+                }
+            }
+        }
+
+        PointF64 Next() => new(random.Next(-10, Width + 10), random.Next(-10, Height + 10));
+    }
+
     // Shapes of all kinds that the renderer draws in another way.
     private static Action<PictureRecorder> CreateShape(RandomNumbers random, int index)
     {

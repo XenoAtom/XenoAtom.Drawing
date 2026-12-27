@@ -57,6 +57,9 @@ internal struct CellFrameOptions
     /// <summary>The bounds, in pixels, of a layer around everything, whose shapes leave no seams, or null for none.</summary>
     public RectF64? SeamlessBounds;
 
+    /// <summary>Whether everything is in <see cref="PictureRecorder.SharpEdges"/>.</summary>
+    public bool HasSharpEdges;
+
     /// <summary>How large the pictures of a blurred layer can be.</summary>
     public FilterLimits Blurs;
 

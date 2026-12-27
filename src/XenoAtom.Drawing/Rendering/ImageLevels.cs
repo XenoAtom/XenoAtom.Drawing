@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using System.Runtime.CompilerServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -43,15 +44,13 @@ internal readonly struct ImageLevels
     /// <param name="size">The size of the image in its largest level.</param>
     /// <param name="source">The part of the image to show, in pixels of the largest level. It is not empty.</param>
     /// <param name="wanted">The level, with the share of the next one behind the point, see <see cref="GetLevel(Size32, int, RectF64, double, bool, double)"/>.</param>
-    /// <param name="hasPartialPixels">
-    /// Whether a pixel of the level n always has 2^n × 2^n of the image. Only the last ones have fewer, where the image ends. Without this, the pixels are
-    /// stretched to the image.
-    /// </param>
-    public ImageLevels(Size32 size, RectF64 source, double wanted, bool hasPartialPixels = false)
+    /// <param name="partialLevels">How often a level is halved with a last pixel that can have fewer rows or columns.</param>
+    public ImageLevels(Size32 size, RectF64 source, double wanted, int partialLevels = 0)
     {
         NextPixels = Pixels = GetPixels(size, source);
         while (wanted > Level) // Not for an image at its own size, the most frequent one
         {
+            var hasPartialPixels = Level < partialLevels;
             var nextSize = hasPartialPixels ? new((int)(((long)size.Width + 1) / 2), (int)(((long)size.Height + 1) / 2)) : GetNextSize(size);
             var next = hasPartialPixels ? GetHalvedPixels(Pixels, size, 1) : GetNextPixels(Pixels, size, nextSize);
             if (next.IsEmpty)
@@ -111,6 +110,38 @@ internal readonly struct ImageLevels
     public static float GetLevel(float scale, int maxLevel)
         => scale > 1f && maxLevel > 0 ? Math.Clamp(MathF.Log2(scale) - (float)Bias, 0f, maxLevel) : 0f;
 
+    /// <summary>The budget for images on a GPU. Without a GPU the same size decides which levels are made directly.</summary>
+    public const long DefaultMaxBytes = 256L << 20;
+
+    /// <summary>Gets the level of the small copy of a large bitmap, or zero for an ordinary bitmap.</summary>
+    public static int GetSmallLevel(Size32 size, bool isFloat, bool isLive, int maxSide = 16384, long budget = DefaultMaxBytes)
+    {
+        if (IsShared(size, isLive))
+        {
+            return 0;
+        }
+        // A small copy leaves most of the budget to the windows.
+        var copy = size;
+        var level = 0;
+        while (Math.Max(copy.Width, copy.Height) > 1 && (Math.Max(copy.Width, copy.Height) > maxSide
+            || GetBytes(copy, GetCount(copy, isShared: false), isFloat) > (level == 0 ? budget : budget / 4)))
+        {
+            copy = ImageReducer.GetPixels(new(Point32.Zero, size), ++level).Size;
+        }
+        return level;
+    }
+
+    /// <summary>Gets how many bytes a texture has.</summary>
+    public static long GetBytes(Size32 size, int levels, bool isFloat)
+    {
+        var area = 0L;
+        for (var i = 0; i < levels; i++)
+        {
+            area += (long)Math.Max(1, size.Width >> i) * Math.Max(1, size.Height >> i);
+        }
+        return area * (isFloat ? 8 : 4);
+    }
+
     /// <summary>Gets whether an image shares a texture with others on a GPU. Then it has fewer levels, also in a renderer without one.</summary>
     /// <param name="size">The size of the image.</param>
     /// <param name="isLive">Whether its pixels can change.</param>
@@ -124,6 +155,14 @@ internal readonly struct ImageLevels
     {
         var last = BitOperations.Log2((uint)Math.Max(size.Width, size.Height));
         return isShared ? Math.Max(1, last - 1) : last + 1;
+    }
+
+    /// <summary>How many levels of the image have the same edges as a tile, including the first.</summary>
+    public static int GetTileLevels(Size32 size, Rect32 tile)
+    {
+        var columns = tile.Width == size.Width ? 0 : tile.Left | tile.Right | size.Width;
+        var rows = tile.Height == size.Height ? 0 : tile.Top | tile.Bottom | size.Height;
+        return 1 + BitOperations.TrailingZeroCount((uint)(columns | rows));
     }
 
     /// <summary>Gets the size of the next level. An image that is too large is also drawn with it.</summary>
@@ -171,6 +210,10 @@ internal readonly struct ImageLevels
     /// <returns>The pixels. There is at least one.</returns>
     public static Rect32 GetPixels(Size32 size, RectF64 source)
     {
+        if (source == new RectF64(PointF64.Zero, size))
+        {
+            return new(0, 0, size.Width, size.Height);
+        }
         // RoundOut stops at a billion. An image with one byte per pixel can have twice as many columns or rows.
         if ((size.Width | size.Height) >= 1 << 30)
         {

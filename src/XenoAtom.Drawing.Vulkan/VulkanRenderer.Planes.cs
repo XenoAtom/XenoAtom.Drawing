@@ -48,7 +48,7 @@ public sealed partial class VulkanRenderer
         var visitsLeft = VisibleImageFinder.MaxVisits;
         var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
         var context = new PlanePrepareContext(commands, framebuffer, targetId, options, maxSide);
-        PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, ref visitsLeft, ref pixelsLeft);
+        PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, false, ref visitsLeft, ref pixelsLeft);
         return targetId;
     }
 
@@ -61,6 +61,7 @@ public sealed partial class VulkanRenderer
         SizeF64 reachAround,
         in PixelArea areaToDraw,
         int depth,
+        bool isSharp,
         ref int visitsLeft,
         ref long pixelsLeft)
     {
@@ -102,7 +103,7 @@ public sealed partial class VulkanRenderer
                 var pic = (Picture)content.Objects[command.Shape];
                 if ((pic.Effects & PictureEffects.HasPlanes) != 0)
                 {
-                    PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, pic.Content, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth + 1, false, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else if (command.Kind == PictureCommandKind.Layer)
@@ -133,12 +134,12 @@ public sealed partial class VulkanRenderer
                             innerArea = PixelArea.Everything;
                         }
                     }
-                    PreparePlanesInContent(context, content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, content.GetContent(layer), transform, layerVisible, innerTarget, innerReach, innerArea, depth + 1, isSharp || layer.Style.HasSharpEdges, ref visitsLeft, ref pixelsLeft);
                 }
             }
             else
             {
-                PrepareOnePlane(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
+                PrepareOnePlane(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, isSharp, ref visitsLeft, ref pixelsLeft);
             }
         }
     }
@@ -164,7 +165,7 @@ public sealed partial class VulkanRenderer
         {
             var seen = VisibleImageFinder.GetVisibleInFilter(content, command, graph, picture, matrix, visible, fullTarget, out var reach);
             var (target, around) = (fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height)), new SizeF64(reachAround.Width + reach.Width, reachAround.Height + reach.Height));
-            PreparePlanesInContent(context, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+            PreparePlanesInContent(context, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, isSharp: false, ref visitsLeft, ref pixelsLeft);
         }
     }
 
@@ -178,6 +179,7 @@ public sealed partial class VulkanRenderer
         SizeF64 reachAround,
         in PixelArea areaToDraw,
         int depth,
+        bool isSharp,
         ref int visitsLeft,
         ref long pixelsLeft)
     {
@@ -194,7 +196,7 @@ public sealed partial class VulkanRenderer
                 if ((flatContent.Effects & PictureEffects.HasPlanes) != 0)
                 {
                     var flatVisible = RectF64.Intersect(visible, layer.GetContentInPixels(flat2D).Inflate(1));
-                    PreparePlanesInContent(context, flatContent, flat2D, flatVisible, fullTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    PreparePlanesInContent(context, flatContent, flat2D, flatVisible, fullTarget, reachAround, areaToDraw, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
                 }
             }
             return;
@@ -283,7 +285,7 @@ public sealed partial class VulkanRenderer
                 var skippedTargetId = ++_nextPlaneTargetId;
                 var childFullTarget = (RectF64)contentView;
                 var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.MaxSide);
-                PreparePlanesInContent(childContext, planeContent, pagePlan.ContentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, ref visitsLeft, ref pixelsLeft);
+                PreparePlanesInContent(childContext, planeContent, pagePlan.ContentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
             }
             StorePrepared(hasExisting, existingIndex, context.TargetId, content.Layers, command.Shape, transform,
                 new PreparedPlane(pagePlan, null, result, planTarget, budgetStart - pixelsLeft, IsSkippedByArea: true));
@@ -298,7 +300,7 @@ public sealed partial class VulkanRenderer
             var childFullTarget = (RectF64)contentView;
             PixelArea childArea = contentView;
             var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.MaxSide);
-            PreparePlanesInContent(childContext, planeContent, pagePlan.ContentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, ref visitsLeft, ref pixelsLeft);
+            PreparePlanesInContent(childContext, planeContent, pagePlan.ContentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, isSharp, ref visitsLeft, ref pixelsLeft);
         }
 
         var neededLevels = pagePlan.MaxLevel + 1;
@@ -326,7 +328,7 @@ public sealed partial class VulkanRenderer
 
             PixelArea area = contentView;
             var budgetBefore = pixelsLeft;
-            var drawResult = DrawFrame(context.Commands, new(target.Framebuffer, workingTarget, contentView, plan, FrameExtent.Small, context.Framebuffer, childTargetId, budgetBefore), planeContent, planeOptions, area, area);
+            var drawResult = DrawFrame(context.Commands, new(target.Framebuffer, workingTarget, contentView, plan, FrameExtent.Small, context.Framebuffer, childTargetId, budgetBefore, isSharp), planeContent, planeOptions, area, area);
             pixelsLeft = Math.Max(0, pixelsLeft - _frame.Layers.PixelsUsed);
             result = result.Add(drawResult);
             PlaneDraws++;

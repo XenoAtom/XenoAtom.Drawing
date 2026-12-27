@@ -85,6 +85,7 @@ GeometryPath firstHalf = measure.GetPart(0, measure.Length / 2);
 - **All points are in the space of the path.** To test what is below the mouse, transform its place with the inverse of the matrix that draws the path.
 - `Contains` takes a `FillRule` too. The left and the top edges belong to a path, the right and the bottom ones do not. So a point is never in two shapes side by side, and never between them.
 - `StrokeContains` counts joins, caps and dashes. To find a thin line near a pointer, ask for a wider one.
+- `Touches` and `StrokeTouches` are `isPointInPath` and `isPointInStroke` of a canvas: all edges belong to the path or to the line. A computed point is rarely exactly on an edge, so one that is very near to it counts too.
 - The distance of a `PathMeasure` goes through all contours, one after the other. At a corner, the direction is the one after it.
 - `GetPart` with a growing end draws a line little by little.
 

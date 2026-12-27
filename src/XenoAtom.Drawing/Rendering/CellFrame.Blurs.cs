@@ -325,6 +325,7 @@ internal sealed partial class CellFrame
     {
         var options = GetOptions(_plan!.Matrix, step, _plan.ContentView, planeTarget);
         options.IsMirrored ^= _plan.IsMirrored;
+        options.HasSharpEdges = false; // A finished picture keeps its own edges
         return options;
     }
 
@@ -361,6 +362,7 @@ internal sealed partial class CellFrame
             DitheredBits = 0, // Only the last target gets a pattern
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
             SeamlessBounds = null,
+            HasSharpEdges = _isSharp,
             Blurs = _options.Blurs with { View = view },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,

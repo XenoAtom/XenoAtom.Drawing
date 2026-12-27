@@ -10,6 +10,9 @@ namespace XenoAtom.Drawing;
 /// <summary>What a slot shows in a frame.</summary>
 internal readonly struct SlotContent
 {
+    /// <summary>The largest number of numbers that <see cref="TryCreateCommand"/> gives.</summary>
+    public const int MaxNumbers = 12;
+
     /// <summary>What the slot itself has.</summary>
     public SlotState State { get; init; }
 
@@ -30,16 +33,17 @@ internal readonly struct SlotContent
     /// <param name="command">The command. It has <see cref="PictureCommandKind.Image"/>.</param>
     /// <param name="slot">The size of the slot.</param>
     /// <param name="drawable">The image or its fallback, or null for an empty slot.</param>
-    /// <param name="numbers">Gets the 8 numbers of the new command.</param>
+    /// <param name="numbers">Gets the numbers of the new command, up to <see cref="MaxNumbers"/>.</param>
     /// <param name="result">The new command. The image is the first object of its picture, and it has no transform and no clip.</param>
     /// <returns>Whether there is something to draw.</returns>
     public bool TryCreateCommand(in PictureContent content, in PictureCommand command, Size32 slot, [NotNullWhen(true)] ImageSource? drawable, Span<double> numbers, out PictureCommand result)
     {
-        result = new(PictureCommandKind.Image, command.Filter, shape: 0, transform: 0, clip: 0, image: 0, command.Opacity);
+        result = new(PictureCommandKind.Image, command.Filter, command.HasTint, command.ReadsBesideSource, shape: 0, transform: 0, clip: 0, image: 0, command.Opacity);
         if (Image is null || drawable is null)
         {
             return false;
         }
+        content.GetNumbersOfImage(command).CopyTo(numbers);
         var (source, destination) = content.GetImageRects(command.Shape);
         var size = Image.Size;
         return TryCut(source.Left, source.Right, destination.Left, destination.Right, ValidArea.Left, ValidArea.Right, slot.Width, size.Width, drawable.Size.Width, numbers)

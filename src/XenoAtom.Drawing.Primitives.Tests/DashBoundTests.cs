@@ -18,7 +18,7 @@ public sealed class DashBoundTests
         var stroke = new Stroke(2) { Join = LineJoin.Bevel, Dashes = [1.0 / 64, 1.0 / 64] };
         var counter = new Counter();
         var view = new RectF64(0, 0, 16, 16);
-        Assert.IsTrue(PathStroker.Stroke(path.Verbs, path.Points, stroke, Matrix3x2F64.Identity, 0.1, view, ref counter, new(2048, 256)));
+        Assert.IsTrue(PathStroker.Stroke(path.Verbs, path.Points, stroke, Matrix3x2F64.Identity, 0.1, view, ref counter, new(0, 0, 2048, 256)));
         // The small view needs 512 dashes and those that reach it. The whole one would have 524288.
         Assert.IsTrue(counter.Count is >= 512 and < 550, $"Outlines {counter.Count}");
     }

@@ -43,7 +43,7 @@ A conversion that keeps every value is implicit, such as `PointF32` to `PointF64
 - **The constructor takes four edges**, or a corner and a size. `FromSize` takes a corner, a width and a height.
 - The left and the top edge belong to a rectangle, the right and the bottom edge do not. So rectangles side by side share no point.
 - A rectangle without a width or a height is empty: it contains nothing, and `Union` ignores it. To collect the bounds of points or lines, use `RectF64.FromPoints`.
-- `RoundOut` gives all pixels that a rectangle touches. A cast to `Rect32` cuts the digits off.
+- `RoundOut` gives all pixels that a rectangle touches, and `Round` moves each edge to the nearest border between two pixels. A cast to `Rect32` cuts the digits off.
 - `Inflate` and `Deflate` take one number for all sides, or an `InsetsF64`.
 - The radii of a `RoundedRectF64` shrink together if they do not fit. So a huge radius gives a pill.
 

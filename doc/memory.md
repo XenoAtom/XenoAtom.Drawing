@@ -38,7 +38,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | The texts for which `TryGetFallback` looked into the fonts | 256 KB | The ones that were not used for the longest time, when there are more |
 | `FontFace` | What HarfBuzz prepares for each script, language and set of features | Some KB for each | With the face |
 | | The kinds and bounds of glyphs, for each place on the axes. For a font whose forms or spaces depend on the size, also for each size | 2 KB, and 5 KB for each 128 glyphs that are near each other in the font | When no `Font`, no `GlyphRun` and no text in a builder needs them |
-| `Bitmap` | [Smaller copies](images.md#smaller-copies), if a `BitmapRenderer` draws it below 0.71 of its size | A third of its size | With the bitmap |
+| `Bitmap` | [Smaller copies](images.md#smaller-copies) shared by all renderers without a GPU | About a third more for most formats with all levels. A [preview of a very large image](images.md#very-large-images) can skip the largest ones | With the bitmap, even across `Trim()` |
 | `PictureRecorder`, `PathBuilder` | Lists | The size of the largest picture or path | With the object |
 | `RedrawHistory` | The last picture, or a copy of the last recorder, and what each `ImageSlot` in it showed | The size of the largest copy | With the object |
 | A thread | Points of its strokes | The size of the largest stroke | After 10 seconds in which its strokes needed much less. With more than a million points also with a garbage collection, if the thread does not stroke meanwhile |
@@ -51,7 +51,8 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | `BitmapRenderer` | Images of small glyphs | 64 MB | All, when there are more |
 | | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB, for each thread | The oldest ones, when there are more |
 | | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the lists of a frame, or with the renderer |
-| | Copies of each `WritableBitmap`, and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | The size of the bitmap, and a third for the smaller ones | After 16 frames without use |
+| | Copies of each `WritableBitmap`, and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | The size of the bitmap and the levels made so far | After 16 frames without use or with `Trim()` |
+| | Work space for halving [very large bitmaps](images.md#very-large-images) | Rows of sums for each thread that helped | With `Trim()` |
 | | Pixels of each [`PictureImage`](images.md#a-picture-as-an-image), and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | 256 MB, or what one frame needs. The smaller copies come on top | After 120 frames without use, and the oldest ones when there are more |
 | | Pictures of blurs | What the largest frame needs, up to 640 MB | After 60 frames without use |
 | `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | 64 MB, or what one frame needs | After 120 frames without use, but only when their buffer is full or more than half of them are so old |

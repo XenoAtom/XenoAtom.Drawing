@@ -63,7 +63,7 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
 
     /// <summary>Finds the way for a format, or returns <c>false</c> if the format itself is not supported.</summary>
     /// <exception cref="ArgumentException">The requested <see cref="RenderOptions.Output"/> does not fit the target format or options.</exception>
-    public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan)
+    public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan, bool isSurface = false)
     {
         plan = default;
         if (GetKind(format) is not { } kind)
@@ -80,6 +80,11 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
 
         var output = options.Output;
         var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
+        if (isSurface && isEncoded)
+        {
+            // A pattern could round a product up where alpha rounds to zero. The next recording would see that color.
+            bits = 0;
+        }
         var primaries = output.Primaries == ColorPrimaries.Automatic ? ColorPrimaries.Srgb : output.Primaries;
         var curve = output.Curve == OutputCurve.Automatic ? (kind == Kind.Float ? OutputCurve.Linear : OutputCurve.Srgb) : output.Curve;
 

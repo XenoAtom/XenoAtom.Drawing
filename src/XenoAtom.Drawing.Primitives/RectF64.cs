@@ -286,6 +286,35 @@ public readonly struct RectF64 : IEquatable<RectF64>, ISpanFormattable, ISpanPar
         return Rect32.FromEdges(Vector128.Narrow((topLeft + toInteger).AsInt64(), (bottomRight + toInteger).AsInt64()));
     }
 
+    /// <summary>Moves each edge to the nearest border between two pixels. One in the middle of a pixel moves to the right or down.</summary>
+    /// <remarks>
+    /// Rectangles side by side stay side by side. So this puts the boxes of a user interface on whole pixels at any scale, and their edges stay sharp.
+    /// </remarks>
+    /// <returns>
+    /// The pixels, or <see cref="Rect32.Empty"/> if this rectangle is empty or so narrow that both edges move to the same place. Edges beyond ±2³⁰ are moved
+    /// there, as by <see cref="RoundOut"/>.
+    /// </returns>
+    /// <example>
+    /// A box at a scale such as 1.25:
+    /// <code>
+    /// RectF64 pixels = (box * scaleOfTheScreen).Round();
+    /// recorder.FillRect(pixels / scaleOfTheScreen, Colors.Teal);
+    /// </code>
+    /// </example>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public Rect32 Round()
+    {
+        Vector128<double> topLeft = RoundHalvesUp(_topLeft), bottomRight = RoundHalvesUp(_bottomRight);
+        return Vector128.LessThanAll(topLeft, bottomRight) ? new RectF64(topLeft, bottomRight).RoundOut() : default;
+
+        // Not the floor of the number and 0.5: the largest number below 0.5 would become 1.
+        static Vector128<double> RoundHalvesUp(Vector128<double> value)
+        {
+            var floor = Vector128.Floor(value);
+            return floor + (Vector128.GreaterThanOrEqual(value - floor, Vector128.Create(0.5)) & Vector128.Create(1.0));
+        }
+    }
+
     /// <summary>Interpolates between two rectangles, each edge in a straight line.</summary>
     /// <param name="from">The result for the amount 0.</param>
     /// <param name="to">The result for the amount 1.</param>

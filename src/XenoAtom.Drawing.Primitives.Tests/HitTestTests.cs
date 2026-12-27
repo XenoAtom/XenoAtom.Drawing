@@ -1,3 +1,4 @@
+using System.Globalization;
 using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 
@@ -415,6 +416,326 @@ public sealed class HitTestTests
     }
 
     [TestMethod]
+    public void ACurveOfAFewUnits_KeepsItsBend()
+    {
+        const double unit = double.Epsilon;
+        var path = new PathBuilder().MoveTo(default).QuadraticTo(new(9 * unit, 9 * unit), new(18 * unit, 0)).Build();
+        Assert.IsTrue(path.Touches(new(6 * unit, 4 * unit))); // At one third
+        path = new PathBuilder().MoveTo(default).QuadraticTo(new(4 * unit, 6 * unit), new(8 * unit, 0)).Build();
+        Assert.IsFalse(path.Contains(new(3 * unit, 3 * unit)));
+        Assert.IsFalse(path.Touches(new(3 * unit, 3 * unit)));
+    }
+
+    [TestMethod]
+    public void APointNearTheMiddleOfACapSegment_TouchesTheRoundCap()
+    {
+        var path = GeometryPath.Parse("M0 0H10");
+        var stroke = new Stroke(2) { Cap = LineCap.Round };
+        var direction = new SizeF64(Math.Sin(0.03), -Math.Cos(0.03));
+        var end = new PointF64(10, 0);
+        Assert.IsTrue(path.StrokeTouches(end + direction * 1.0019, stroke));
+        Assert.IsFalse(path.StrokeTouches(end + direction * 1.0021, stroke));
+    }
+
+    [TestMethod]
+    public void FinerRoundCaps_DoNotFillAGapBetweenDashes()
+    {
+        var path = GeometryPath.Parse("M0 0H10");
+        var pattern = new double[40000];
+        pattern[0] = 1;
+        pattern[1] = 100;
+        var stroke = new Stroke(2) { Cap = LineCap.Round, Join = LineJoin.Bevel, Dashes = pattern };
+        Assert.IsFalse(path.StrokeContains(new(5, 0), stroke));
+        Assert.IsFalse(path.StrokeTouches(new(5, 0), stroke));
+        Assert.IsTrue(path.StrokeTouches(new(2, 0), stroke));
+    }
+
+    [TestMethod]
+    public void APointBesideATurn_StillTouchesTheDashCaps()
+    {
+        // Only the extra distance of StrokeTouches would put the number of dashes beyond the limit.
+        var path = GeometryPath.Parse("M0 0H2H0");
+        var stroke = new Stroke(2) { Cap = LineCap.Square, Join = LineJoin.Bevel, Dashes = [0.000007, 0.00000697] };
+        var point = new PointF64(2.5, 0);
+        Assert.IsTrue(path.StrokeContains(point, stroke));
+        Assert.IsTrue(path.StrokeTouches(point, stroke));
+    }
+
+    [TestMethod]
+    public void ALongLine_DoesNotPullADistantPointOntoItsStroke()
+    {
+        var line = new PathBuilder().MoveTo(default).LineTo(new(Math.ScaleB(1, 60), 0)).Build();
+        Assert.IsTrue(line.StrokeTouches(new(1, 1), new Stroke(2)));
+        var end = new PointF64(Math.ScaleB(1, 65), Math.ScaleB(1, 65));
+        foreach (var reverse in new[] { false, true })
+        {
+            var path = new PathBuilder().MoveTo(reverse ? end : default).LineTo(reverse ? default : end).Build();
+            Assert.IsFalse(path.StrokeTouches(new(32768, 33768), new Stroke(2)));
+            Assert.IsTrue(path.StrokeTouches(new(32768, 32768), new Stroke(2)));
+        }
+    }
+
+    [TestMethod]
+    public void AShareOfATinyLine_CanBeLessThanTheSmallestNumber()
+    {
+        const double unit = double.Epsilon;
+        var line = new PathBuilder().MoveTo(default).LineTo(new(10000 * unit, unit)).Build();
+        Assert.IsTrue(line.Touches(new(unit, 0)));
+        line = new PathBuilder().MoveTo(default).LineTo(new(500001 * unit, 0)).Build();
+        Assert.IsFalse(line.Touches(new(unit, unit)));
+    }
+
+    [TestMethod]
+    public void APointNearTheEndOfADiagonal_HasOneDistance()
+    {
+        foreach (var path in new[] { GeometryPath.Parse("M0 0L1 1L0 1Z"), GeometryPath.Parse("M0 0L0 1L1 1Z") })
+        {
+            Assert.IsFalse(path.Touches(new(Math.Sqrt(2) * 1e-6 + 1e-17, 0)));
+            Assert.IsTrue(path.Touches(new(Math.Sqrt(2) * 1e-6 - 1e-17, 0)));
+        }
+    }
+
+    [TestMethod]
+    public void TheBendOfAnAlmostStraightCurve_CanDecideAHit()
+    {
+        var path = GeometryPath.Parse("M0 0Q0.5 0.000000001 1 0");
+        Assert.IsTrue(path.Touches(new(0.5, 0.00000100025)));
+        Assert.IsFalse(path.Touches(new(0.5, 0.00000100075)));
+    }
+
+    [TestMethod]
+    public void TheOtherEndOfALine_CanBeBeyondTheLargestDistance()
+    {
+        var path = new PathBuilder().MoveTo(default).LineTo(new(double.MaxValue, 0)).Build();
+        Assert.IsTrue(path.Touches(new(-1e300, 0)));
+        Assert.IsFalse(path.Touches(new(-1e303, 0)));
+    }
+
+    [TestMethod]
+    public void APointFarFromATinyLine_IsNotTouched()
+    {
+        var line = new PathBuilder().MoveTo(default).LineTo(new(1e-310, 1e-310)).Build();
+        Assert.IsFalse(line.Touches(new(0, 1e-310)));
+        Assert.IsTrue(line.Touches(new(5e-311, 5e-311)));
+    }
+
+    [TestMethod]
+    public void Direction_ChangesNothingAtTheEndOfALine()
+    {
+        var point = new PointF64(-8e-7, -6.00000000001e-7);
+        Assert.IsFalse(GeometryPath.Parse("M0 0H0.125L0 1Z").Touches(point));
+        Assert.IsFalse(GeometryPath.Parse("M0 0V1L0.125 0Z").Touches(point));
+    }
+
+    [TestMethod]
+    public void APointNearTheMiddleOfAFlatCurve_IsTouched()
+    {
+        // At the middle, the point is 0.000000975 from the curve, but more than a millionth from its chord.
+        var path = GeometryPath.Parse("M0 0Q0.5 0.00000015 1 0");
+        Assert.IsTrue(path.Touches(new(0.5, 0.00000105)));
+        Assert.IsFalse(path.Touches(new(0.5, 0.0000011)));
+    }
+
+    [TestMethod]
+    public void AllEdges_AreTouched()
+    {
+        // Unlike Contains, the right and the bottom edges count too, and the line that closes a contour. What is a little outside does not.
+        var rect = new PathBuilder().AddRect(new(0, 0, 20, 20)).Build();
+        var open = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(20, 0)).LineTo(new(20, 20)).LineTo(new(0, 20)).Build();
+        foreach (var path in new[] { rect, open })
+        {
+            foreach (var point in new PointF64[] { new(0, 0), new(10, 0), new(20, 0), new(20, 10), new(20, 20), new(10, 20), new(0, 20), new(0, 10), new(10, 10) })
+            {
+                Assert.IsTrue(path.Touches(point) && path.Touches(point, FillRule.EvenOdd), $"{point}");
+            }
+            foreach (var point in new PointF64[] { new(10, -0.01), new(10, 20.01), new(-0.01, 10), new(20.01, 10), new(20.001, 20.001) })
+            {
+                Assert.IsFalse(path.Touches(point) || path.Touches(point, FillRule.EvenOdd), $"{point}");
+            }
+        }
+
+        // The edge of a hole counts, and what is in it does not.
+        var ring = new PathBuilder().AddRect(new(0, 0, 30, 30)).AddRect(new(10, 10, 20, 20)).Build();
+        Assert.IsTrue(ring.Touches(new(10, 15), FillRule.EvenOdd) && ring.Touches(new(20, 15), FillRule.EvenOdd));
+        Assert.IsFalse(ring.Touches(new(15, 15), FillRule.EvenOdd));
+        Assert.IsTrue(ring.Touches(new(15, 15)));
+
+        // So does a line that has no inside, but not a point alone.
+        var line = GeometryPath.Parse("M0 0L10 10M50 50");
+        Assert.IsTrue(line.Touches(new(5, 5)));
+        Assert.IsFalse(line.Touches(new(5, 5.001)));
+        Assert.IsFalse(line.Touches(new(50, 50)));
+        Assert.IsTrue(GeometryPath.Parse("M3 4L3 4").Touches(new(3, 4)));
+        Assert.IsFalse(GeometryPath.Parse("M3 4L3 4").Touches(new(3, 4.001)));
+    }
+
+    [TestMethod]
+    public void PointsOfACurve_AreTouched()
+    {
+        var random = new RandomNumbers(9);
+        var countOutside = 0;
+        for (var round = 0; round < 3000; round++)
+        {
+            var size = Math.ScaleB(1, random.NextInt(200) - 100);
+            PointF64 Next() => round % 3 == 0 ? new(random.NextSmall() * size, random.NextSmall() * size) : new(random.Next(-size, size), random.Next(-size, size));
+            PointF64 p0 = Next(), p1 = Next(), p2 = Next(), p3 = Next();
+            var isCubic = round % 2 == 0;
+            var path = isCubic ? new PathBuilder().MoveTo(p0).CubicTo(p1, p2, p3).Build() : new PathBuilder().MoveTo(p0).QuadraticTo(p1, p2).Build();
+            var longest = Math.Max(path.Bounds.Width, path.Bounds.Height);
+            for (var i = 0; i < 20; i++)
+            {
+                var t = i switch { 0 => 0, 1 => 1, _ => random.Next(0, 1) };
+                var point = Get(t);
+                Assert.IsTrue(path.Touches(point), $"{round}, at {t}");
+
+                // Near the outline, both answers of Contains are right. Farther away, it decides.
+                var moved = point + new SizeF64(random.Next(-1, 1), random.Next(-1, 1)) * (longest * Math.Pow(10, random.Next(-8, -1)));
+                var distance = Enumerable.Range(0, 2000).Min(j => GetDistance(moved, Get(j / 2000.0), Get((j + 1) / 2000.0)));
+                distance = Math.Min(distance, GetDistance(moved, Get(1), p0));
+                if (distance < 0.8e-6 * longest)
+                {
+                    Assert.IsTrue(path.Touches(moved), $"{round}, {distance / longest}");
+                }
+                else if (distance > 2e-6 * longest)
+                {
+                    Assert.AreEqual(path.Contains(moved), path.Touches(moved), $"{round}, {distance / longest}");
+                    countOutside += path.Contains(moved) ? 0 : 1;
+                }
+            }
+
+            PointF64 Get(double t) => isCubic
+                ? PointF64.Lerp(PointF64.Lerp(PointF64.Lerp(p0, p1, t), PointF64.Lerp(p1, p2, t), t), PointF64.Lerp(PointF64.Lerp(p1, p2, t), PointF64.Lerp(p2, p3, t), t), t)
+                : PointF64.Lerp(PointF64.Lerp(p0, p1, t), PointF64.Lerp(p1, p2, t), t);
+        }
+        Assert.IsGreaterThan(10_000, countOutside);
+    }
+
+    [TestMethod]
+    public void EdgesOfAStroke_AreTouched()
+    {
+        // All edges, also those of the hole and of caps and dashes
+        var path = new PathBuilder().AddRect(new(2, 2, 8, 8)).Build();
+        RectF64 outer = new(1, 1, 9, 9), hole = new(3, 3, 7, 7);
+        for (var i = 0; i < 21 * 21; i++)
+        {
+            var point = new PointF64(i % 21 * 0.5, i / 21 * 0.5);
+            var isInHole = point.X > hole.Left && point.X < hole.Right && point.Y > hole.Top && point.Y < hole.Bottom;
+            var isInside = point.X >= outer.Left && point.X <= outer.Right && point.Y >= outer.Top && point.Y <= outer.Bottom;
+            Assert.AreEqual(isInside && !isInHole, path.StrokeTouches(point, new Stroke(2)), $"{point}");
+        }
+        var line = new PathBuilder().MoveTo(new(0, 0)).LineTo(new(10, 0)).Build();
+        Assert.IsTrue(line.StrokeTouches(new(10, 0), new Stroke(2)) && line.StrokeTouches(new(10, 1), new Stroke(2)) && line.StrokeTouches(new(4, 1), new Stroke(2) { Dashes = [4, 2] }));
+        Assert.IsFalse(line.StrokeTouches(new(10.01, 0), new Stroke(2)) || line.StrokeTouches(new(4.01, 1), new Stroke(2) { Dashes = [4, 2] }));
+
+        // On random strokes, it only adds what is near an edge.
+        var random = new RandomNumbers(10);
+        var (countOnlyTouched, countOutside) = (0, 0);
+        for (var round = 0; round < 300; round++)
+        {
+            PointF64 Next() => new(random.Next(0, 100), random.Next(0, 100));
+            var curve = new PathBuilder().MoveTo(Next()).CubicTo(Next(), Next(), Next()).LineTo(Next()).Build();
+            var stroke = new Stroke(random.Next(1, 20)) { Join = (LineJoin)random.NextInt(3), Cap = (LineCap)random.NextInt(3), Dashes = round % 3 == 0 ? [9, 7] : [] };
+            var reference = new StrokeReference(curve, stroke, Matrix3x2F64.Identity, stroke.Width / 16384);
+            for (var i = 0; i < 40; i++)
+            {
+                var measure = new PathMeasure(curve);
+                Assert.IsTrue(measure.TryGetPoint(random.Next(0, measure.Length), out var point, out var direction));
+                var place = point + new SizeF64(-direction.Height, direction.Width) * (stroke.Width * (0.5 + (i % 4 == 0 ? 0 : random.Next(-0.01, 0.01))));
+                bool contains = curve.StrokeContains(place, stroke), touches = curve.StrokeTouches(place, stroke);
+                Assert.IsTrue(touches || !contains);
+                Assert.IsTrue(reference.Allows(place, touches ? 1 : 0, stroke.Width / 700), $"{round}: {touches} at {place}");
+                countOnlyTouched += touches && !contains ? 1 : 0;
+                countOutside += touches ? 0 : 1;
+                Assert.IsTrue(i % 4 != 0 || round % 3 == 0 || touches, $"{round}: an edge at {place}");
+            }
+        }
+        Assert.IsTrue(countOnlyTouched > 500 && countOutside > 1000, $"{countOnlyTouched} touched, {countOutside} outside");
+    }
+
+    [TestMethod]
+    public void SpecialNumbers_AreNotTouched()
+    {
+        var circle = new PathBuilder().AddEllipse(new(-10, -10, 10, 10)).Build();
+        foreach (var special in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.MaxValue })
+        {
+            Assert.IsFalse(circle.Touches(new(special, 0)) || circle.Touches(new(0, special)));
+            Assert.IsFalse(circle.StrokeTouches(new(special, 0), new Stroke(2)) || circle.StrokeTouches(new(0, special), new Stroke(2)));
+        }
+        Assert.IsFalse(GeometryPath.Empty.Touches(default) || GeometryPath.Empty.StrokeTouches(default, new Stroke(2)));
+        Assert.IsFalse(circle.StrokeTouches(new(10, 0), default) || circle.StrokeTouches(new(10, 0), new Stroke(double.NaN)));
+        Assert.IsFalse(new PathBuilder().MoveTo(new(0, 0)).LinesTo([new(9, 0), new(double.NaN, 9), new(0, 9)]).Build().Touches(new(0, 0)));
+
+        // Whatever the numbers are, it ends, and what is contained is touched.
+        var random = new RandomNumbers(11);
+        for (var round = 0; round < 10_000; round++)
+        {
+            PointF64 Any() => new(random.NextAny(), random.NextAny());
+            var path = new PathBuilder().MoveTo(Any()).QuadraticTo(Any(), Any()).CubicTo(Any(), Any(), Any()).Build();
+            var (point, stroke) = (round % 2 == 0 ? Any() : path.Points[round % path.Points.Length], new Stroke(random.NextAny()));
+            Assert.IsTrue(path.Touches(point) || !path.Contains(point));
+            Assert.IsTrue(path.StrokeTouches(point, stroke) || !path.StrokeContains(point, stroke));
+        }
+    }
+
+    [TestMethod]
+    [Timeout(60_000)]
+    [DataRow(PathVerb.Line)]
+    [DataRow(PathVerb.Quadratic)]
+    [DataRow(PathVerb.Cubic)]
+    public void SpecialNumbers_InEachPoint_End(PathVerb verb)
+    {
+        double[] specials = [double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.MaxValue, double.MinValue, 1e300, -1e300, double.Epsilon];
+        double[] usual = [0, 0, 1, 3, 2, -1, 4, 0];
+        var count = verb switch { PathVerb.Line => 4, PathVerb.Quadratic => 6, _ => 8 };
+        var stroke = new Stroke(2);
+
+        // Each number alone, where both are the same one, and all pairs
+        for (var i = 0; i < count; i++)
+        {
+            for (var j = i; j < count; j++)
+            {
+                foreach (var first in specials)
+                {
+                    foreach (var second in specials)
+                    {
+                        var numbers = usual.AsSpan(0, count).ToArray();
+                        (numbers[i], numbers[j]) = (first, second);
+                        PointF64 Get(int index) => new(numbers[index * 2], numbers[index * 2 + 1]);
+                        var builder = new PathBuilder().MoveTo(Get(0));
+                        var path = (verb switch
+                        {
+                            PathVerb.Line => builder.LineTo(Get(1)),
+                            PathVerb.Quadratic => builder.QuadraticTo(Get(1), Get(2)),
+                            _ => builder.CubicTo(Get(1), Get(2), Get(3)),
+                        }).Build();
+
+                        var message = string.Join(' ', numbers.Select(static number => number.ToString("R", CultureInfo.InvariantCulture)));
+                        var isFinite = numbers.All(double.IsFinite);
+                        foreach (var point in new[] { Get(0), Get(count / 2 - 1), new(0, 0), new(2, 1), new(1e300, -1e300) })
+                        {
+                            Assert.IsTrue(path.Touches(point) || !path.Contains(point), message);
+                            Assert.IsTrue(path.StrokeTouches(point, stroke) || !path.StrokeContains(point, stroke), message);
+                            Assert.IsTrue(isFinite || (!path.Touches(point) && !path.StrokeTouches(point, stroke)), message);
+                        }
+
+                        // The first and the last point are on the outline, also if the numbers between them are huge.
+                        if (isFinite && double.IsFinite(GetSize(numbers, 0)) && double.IsFinite(GetSize(numbers, 1)))
+                        {
+                            Assert.IsTrue(path.Touches(Get(0)) && path.Touches(Get(count / 2 - 1)), message);
+                        }
+                    }
+                }
+            }
+        }
+
+        static double GetSize(double[] numbers, int axis)
+        {
+            var all = numbers.Where((_, index) => index % 2 == axis).ToArray();
+            return all.Max() - all.Min();
+        }
+    }
+
+    [TestMethod]
     public void HitTests_AllocateNothing() => NewThread.Run(() =>
     {
         var path = new PathBuilder().AddEllipse(new(0, 0, 100, 100)).AddRect(new(5, 5, 50, 50)).Build();
@@ -432,6 +753,8 @@ public sealed class HitTestTests
                 path.Contains(point, FillRule.NonZero);
                 path.StrokeContains(point, solid);
                 path.StrokeContains(point, dashed);
+                path.Touches(point);
+                path.StrokeTouches(point, dashed);
             }
         }
     });

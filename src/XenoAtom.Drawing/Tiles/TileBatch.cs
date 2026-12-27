@@ -51,6 +51,7 @@ internal sealed class TileBatch : SharedWork
     private Worker[] _workers = [];
     private UnsafeList<Job> _jobs = new();
     private UnsafeList<Shape> _shapes = new();
+    private UnsafeList<Part> _parts = new();
 
     // The jobs come in chunks of about the same cost. Here is the first job of each.
     private UnsafeList<int> _chunks = new();
@@ -133,6 +134,32 @@ internal sealed class TileBatch : SharedWork
         return _jobs.Count - 1;
     }
 
+    /// <summary>Adds what the paths of a clip cover together.</summary>
+    /// <param name="content">The picture. If the paths are those of a recorder, this must not change before the end of <see cref="Run"/>.</param>
+    /// <param name="clip">The clip, whose shape is <see cref="PictureCommandKind.Paths"/>. All tiles that have edges have its rule.</param>
+    /// <param name="matrix">Moves the picture to pixels.</param>
+    /// <param name="view">The pixels that somebody sees.</param>
+    /// <returns>The index of its result.</returns>
+    public int Add(in PictureContent content, in PictureClip clip, in Matrix3x2F64 matrix, Rect32 view)
+    {
+        var (first, count, pointCount, bounds) = (_parts.Count, content.GetPathCount(clip), 0, default(RectF64));
+        for (var i = 0; i < count; i++)
+        {
+            var (path, fillRule, transform) = content.GetPath(clip.Shape, i);
+            var toPixels = transform * matrix;
+            var pathBounds = toPixels.TransformBounds(path.Bounds);
+            if (pathBounds.IsFinite)
+            {
+                _parts.Add(new() { Path = path, FillRule = fillRule, Matrix = toPixels, Bounds = pathBounds });
+                bounds = RectF64.Union(bounds, pathBounds);
+                pointCount += path.Points.Length;
+            }
+        }
+        ref var job = ref AddJob(matrix, Rect32.Intersect(view, bounds.RoundOut()), pointCount, hasStroke: false);
+        (job.HasParts, job.FirstPart, job.PartCount, job.FillRule) = (true, first, _parts.Count - first, clip.FillRule);
+        return _jobs.Count - 1;
+    }
+
     /// <summary>Adds the outline of a glyph.</summary>
     /// <param name="source">What gives the outline.</param>
     /// <param name="glyph">The number of the glyph.</param>
@@ -146,6 +173,32 @@ internal sealed class TileBatch : SharedWork
         (job.Glyphs, job.Glyph, job.IsFitted) = (source, glyph, isFitted);
         return _jobs.Count - 1;
     }
+
+    /// <summary>Adds a shape of a picture whose edges are sharp.</summary>
+    /// <param name="content">The picture. Its copied paths must stay until <see cref="Clear"/>.</param>
+    /// <param name="command">The command that draws the shape. It can also be a path or an image.</param>
+    /// <param name="matrix">Moves the shape to pixels of the target.</param>
+    /// <param name="view">The pixels that get tiles, without the ones outside of <see cref="SharpEdges.GetPixels"/>.</param>
+    /// <param name="dashView">The visible part of a dashed stroke on the whole target.</param>
+    /// <returns>The index of its result.</returns>
+    public int AddSharp(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, Rect32 view, Rect32 dashView)
+    {
+        Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
+        var index = command.Kind.IsPath()
+            ? Add(content.GetPath(command.Kind, command.Shape), command.FillRule, stroke, matrix, view)
+            : Add(content, command, matrix, view);
+        MakeSharp(index);
+        // Widening a pen can change dash lengths. The bound for a smooth stroke does not apply.
+        if (stroke is { Dashes.IsEmpty: false })
+        {
+            _jobs.UnsafeGetRefAt(index).DashView = dashView;
+        }
+        return index;
+    }
+
+    /// <summary>Gives sharp edges to a shape, or to several of them that are a clip.</summary>
+    /// <param name="index">What <c>Add</c> returned.</param>
+    public void MakeSharp(int index) => _jobs.UnsafeGetRefAt(index).IsSharp = true;
 
     /// <summary>Sets the view for counting dashes if a contour can reach the limit. The grid of tiles stays in place.</summary>
     public bool TrySetDashView(int index, Rect32 visible)
@@ -299,7 +352,7 @@ internal sealed class TileBatch : SharedWork
     /// <summary>Forgets all shapes and their tiles.</summary>
     public void Clear()
     {
-        var size = (long)Unsafe.SizeOf<Job>() * _jobs.Count + (long)Unsafe.SizeOf<Shape>() * _shapes.Count;
+        var size = (long)Unsafe.SizeOf<Job>() * _jobs.Count + (long)Unsafe.SizeOf<Shape>() * _shapes.Count + (long)Unsafe.SizeOf<Part>() * _parts.Count;
         foreach (var worker in _workers)
         {
             size += worker.Tiles.ListSize + worker.TakeListSize();
@@ -308,6 +361,7 @@ internal sealed class TileBatch : SharedWork
         _listSize = Math.Max(_listSize, size);
         _jobs.Clear();
         _shapes.Clear();
+        _parts.Clear();
         _chunks.Clear();
         _cost = 0;
         (HasTooManyLines, HasTooManyDashes) = (false, false);
@@ -324,7 +378,7 @@ internal sealed class TileBatch : SharedWork
     /// <summary>What to do, and where the result is.</summary>
     private struct Job
     {
-        /// <summary>The path, or none for a glyph or a <see cref="TileBatch.Shape"/>.</summary>
+        /// <summary>The path, or none for a glyph, a <see cref="TileBatch.Shape"/>, or several paths.</summary>
         public PicturePath Path;
 
         /// <summary>What has the glyph, or null for a path or a shape.</summary>
@@ -332,7 +386,14 @@ internal sealed class TileBatch : SharedWork
 
         public uint Glyph;
         public bool IsFitted;
+        public bool IsSharp;
+        public bool HasParts;
         public int Shape;
+
+        /// <summary>The first path and the number that can be seen. Even a clip with no visible path has <see cref="HasParts"/>.</summary>
+        public int FirstPart;
+        public int PartCount;
+
         public FillRule FillRule;
         public Stroke? Stroke;
         public Matrix3x2F64 Matrix;
@@ -360,17 +421,27 @@ internal sealed class TileBatch : SharedWork
         public RoundedRectF64 Rect;
     }
 
+    /// <summary>One of several paths that are one shape.</summary>
+    private struct Part
+    {
+        public PicturePath Path;
+        public FillRule FillRule;
+        public Matrix3x2F64 Matrix;
+        public RectF64 Bounds;
+    }
+
     /// <summary>What a thread needs for itself.</summary>
     private sealed class Worker(TileBatch batch, int index, int maxEdgesPerTile, bool hasSharedGrid)
     {
         private readonly PathTiler _tiler = new(maxEdgesPerTile, hasSharedGrid);
         private readonly PathBuilder _path = new();
         private readonly PathBuilder _fittedPath = new();
+        private readonly TileJoiner _joiner = new();
 
         public readonly TileList Tiles = new();
 
         /// <inheritdoc cref="TileBuilder.TakeListSize" />
-        public long TakeListSize() => _tiler.TakeListSize();
+        public long TakeListSize() => _tiler.TakeListSize() + _joiner.TakeListSize();
 
         // A later chunk may have used the last edges first. Now only the calling thread works.
         public void ApplyLimit()
@@ -447,6 +518,19 @@ internal sealed class TileBatch : SharedWork
         // Returns false if the shape has more lines than a TileBuilder takes.
         private bool MakeTiles(in Job job, out Point32 origin)
         {
+            if (job.HasParts)
+            {
+                return MakeTilesOfParts(job, out origin);
+            }
+            if (job.IsSharp)
+            {
+                if (!job.Path.IsNone)
+                {
+                    return _tiler.TryAddSharp(job.Path.Verbs, job.Path.Points, job.FillRule, job.Stroke, job.Matrix, job.View, Tiles, out origin, job.DashView);
+                }
+                MakePath(job);
+                return _tiler.TryAddSharp(_path.Verbs, _path.Points, FillRule.NonZero, job.Stroke, job.Matrix, job.View, Tiles, out origin, job.DashView);
+            }
             if (!job.Path.IsNone)
             {
                 ref readonly var path = ref job.Path;
@@ -459,9 +543,9 @@ internal sealed class TileBatch : SharedWork
                     : _tiler.TryAdd(path.Verbs, path.Points, path.Bounds, isConvex: false, job.FillRule, job.Matrix, job.View, Tiles, out origin);
             }
 
-            _path.Clear();
             if (job.Glyphs is { } glyphs)
             {
+                _path.Clear();
                 if (!glyphs.TryGetOutline(job.Glyph, _path))
                 {
                     origin = default;
@@ -471,6 +555,16 @@ internal sealed class TileBatch : SharedWork
                 return _tiler.TryAddGlyph(isFitted ? _fittedPath : _path, job.Matrix, job.View, Tiles, out origin);
             }
 
+            var bounds = MakePath(job);
+            return job.Stroke.HasValue
+                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.DashView)
+                : _tiler.TryAdd(_path.Verbs, _path.Points, bounds, isConvex: true, FillRule.NonZero, job.Matrix, job.View, Tiles, out origin);
+        }
+
+        // Makes the path of a shape that is none, and returns a rectangle around it.
+        private RectF64 MakePath(in Job job)
+        {
+            _path.Clear();
             ref readonly var shape = ref batch._shapes.UnsafeGetRefAt(job.Shape);
             var bounds = shape.Rect.Rect;
             switch (shape.Kind)
@@ -489,9 +583,23 @@ internal sealed class TileBatch : SharedWork
                     _path.AddRoundedRect(shape.Rect);
                     break;
             }
-            return job.Stroke.HasValue
-                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.DashView)
-                : _tiler.TryAdd(_path.Verbs, _path.Points, bounds, isConvex: true, FillRule.NonZero, job.Matrix, job.View, Tiles, out origin);
+            return bounds;
+        }
+
+        private bool MakeTilesOfParts(in Job job, out Point32 origin)
+        {
+            origin = default;
+            _joiner.Begin();
+            foreach (ref readonly var part in batch._parts.AsSpan().Slice(job.FirstPart, job.PartCount))
+            {
+                var isAdded = _tiler.TryAddPart(part.Path, part.FillRule, part.Matrix, part.Bounds, job.View, job.IsSharp, _joiner.Parts, out origin);
+                if (!isAdded || !_joiner.TryEndShape(part.FillRule))
+                {
+                    return false;
+                }
+            }
+            _joiner.Join(job.FillRule, Tiles);
+            return true;
         }
     }
 }

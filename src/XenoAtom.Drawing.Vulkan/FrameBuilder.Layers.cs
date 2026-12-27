@@ -97,7 +97,10 @@ internal sealed partial class FrameBuilder
     {
         if (content.IsOnlyMoved(command))
         {
+            var isSharp = _isSharp;
+            _isSharp |= layer.Style.HasSharpEdges;
             Add(content.GetContent(layer), transform, clip);
+            _isSharp = isSharp;
         }
         else if (layer.Style.Filter != default)
         {

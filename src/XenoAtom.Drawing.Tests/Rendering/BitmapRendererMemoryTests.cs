@@ -247,6 +247,8 @@ public sealed class BitmapRendererMemoryTests
         {
             var recorder = new PictureRecorder();
             recorder.DrawImage(new WritableBitmap(new(1000, 1000), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), new RectF64(0, 0, 300, 200));
+            // The large image also leaves a copy, two smaller levels and the workers that made them.
+            recorder.DrawImage(new WritableBitmap(new(49153, 21), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), new RectF64(0, 0, 12288, 5));
             Render(box.Value!, recorder.Finish());
             RenderHuge(box.Value!, HugeFrame.EdgesInBlurredLayer);
         }

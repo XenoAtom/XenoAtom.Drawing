@@ -17,6 +17,11 @@ public sealed class ShaderStructureTests
         using var reader = new StreamReader(stream);
         var shader = reader.ReadToEnd();
         Check("FlagWindow", GpuImage.WindowFlag);
+        var tinted = new GpuImage();
+        tinted.SetTint(0);
+        Check("FlagTint", tinted.Flags);
+        Assert.AreEqual(0u, tinted.Flags & GpuImage.WindowFlag);
+        Assert.AreEqual(ImageColors.Srgb, GpuImage.GetColors(tinted.Flags));
         Check("FlagExtendedRange", Bits(ImageColors.Extended));
         Check("FlagDisplayP3", Bits(ImageColors.DisplayP3));
         Check("FlagEncodedAlpha", Bits(ImageColors.EncodedAlpha));

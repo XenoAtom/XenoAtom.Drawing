@@ -63,8 +63,9 @@ internal struct CellTileClip
     public int Tiles;
 
     public FillRule FillRule;
+    public bool IsSharp;
 
-    /// <summary>The path, or none for a rectangle.</summary>
+    /// <summary>The path, or none for a rectangle and for several paths.</summary>
     public PicturePath Path;
 
     public Matrix3x2F64 Transform;
@@ -123,12 +124,13 @@ internal sealed partial class CellFrame
         foreach (ref readonly var clip in content.Clips)
         {
             // Each copy of a picture has to look at them again.
-            if (_clipsLeft == 0)
+            var count = content.GetPathCount(clip);
+            if (_clipsLeft < count)
             {
                 _clipIndices.UnsafeSetCount(firstClip);
                 return false;
             }
-            _clipsLeft--;
+            _clipsLeft -= count;
             _clipIndices.Add(AddClip(content, clip, matrix, GetClip(clip.Parent, firstClip, outerClip)));
         }
         return true;
@@ -154,15 +156,16 @@ internal sealed partial class CellFrame
         {
             return clip.Kind == PictureClipKind.Outside ? parent : Nothing;
         }
-        if (clip.Kind == PictureClipKind.Inside && !clip.ShapeKind.IsPath())
+        if (clip.Kind == PictureClipKind.Inside && clip.ShapeKind < PictureCommandKind.Path)
         {
             var shape = content.GetRoundedRect(clip.ShapeKind, clip.Shape);
             if (shape.IsRect && transform.IsAxisAligned)
             {
                 var rect = transform.TransformBounds(shape.Rect);
+                rect = _isSharp ? SharpEdges.Round(rect) : rect;
                 return AddClip(rect, ShapeFormula.RoundIn(rect), ref Unsafe.NullRef<GpuShape>(), parent);
             }
-            if (ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
+            if (!_isSharp && ShapeFormula.TryCreate(shape, transform, out var formula) && !(_isSeamless && formula.HasCurves))
             {
                 if (_isSeamless)
                 {
@@ -211,8 +214,10 @@ internal sealed partial class CellFrame
         var outer = Clips[parent];
         var path = clip.ShapeKind.IsPath() ? content.GetPath(clip.ShapeKind, clip.Shape) : default;
         var isOut = clip.Kind == PictureClipKind.Outside;
-        var bounds = transform.TransformBounds(path.IsNone ? content.GetRect(clip.Shape) : path.Bounds);
-        var pixels = bounds.IsFinite ? Rect32.Intersect(bounds.RoundOut(), outer.Pixels) : Rect32.Empty;
+        var hasPaths = clip.ShapeKind == PictureCommandKind.Paths;
+        var bounds = transform.TransformBounds(hasPaths ? clip.Bounds : path.IsNone ? content.GetRect(clip.Shape) : path.Bounds);
+        // A corner between two distant paths can overflow. TileBatch measures each path separately.
+        var pixels = bounds.IsFinite ? Rect32.Intersect(bounds.RoundOut(), outer.Pixels) : hasPaths ? outer.Pixels : Rect32.Empty;
         if (pixels.IsEmpty)
         {
             return isOut ? parent : Nothing;
@@ -222,14 +227,20 @@ internal sealed partial class CellFrame
             (outer.Shape, outer.ShapeCount) = (0, 0); // Only the shapes that can cut the same pixels count
         }
 
-        var tiles = path.IsNone
-            ? _clipBatch.Add(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), transform, GetView(parent))
-            : _clipBatch.Add(path, clip.FillRule, null, transform, GetView(parent));
+        var tiles = hasPaths
+            ? _clipBatch.Add(content, clip, transform, GetView(parent))
+            : path.IsNone
+                ? _clipBatch.Add(content, new PictureCommand(clip.ShapeKind, FillRule.NonZero, clip.Shape, 0, 0, 0, default(Color)), transform, GetView(parent))
+                : _clipBatch.Add(path, clip.FillRule, null, transform, GetView(parent));
+        if (_isSharp)
+        {
+            _clipBatch.MakeSharp(tiles);
+        }
         if (!HasPlaceForShape(ref outer.Shape, ref outer.ShapeCount))
         {
             return HasEffect(tiles, isOut, outer.Pixels) ? HideAll(RenderLimitKinds.Nesting) : parent;
         }
-        TileClips.Add(new() { Tiles = tiles, FillRule = path.IsNone ? FillRule.NonZero : clip.FillRule, Path = path, Transform = transform });
+        TileClips.Add(new() { Tiles = tiles, FillRule = clip.FillRule, IsSharp = _isSharp, Path = path, Transform = transform });
         return AddClip(new CellClip
         {
             Rect = isOut ? outer.Rect : RectF64.Intersect(pixels, outer.Rect),
@@ -306,7 +317,7 @@ internal sealed partial class CellFrame
             return false;
         }
         ref readonly var tileClip = ref TileClips.UnsafeGetRefAt(state.Index);
-        if (tileClip.FillRule != fillRule || tileClip.Transform != transform || !tileClip.Path.HasSameContent(path))
+        if (tileClip.IsSharp || tileClip.FillRule != fillRule || tileClip.Transform != transform || !tileClip.Path.HasSameContent(path))
         {
             return false;
         }
