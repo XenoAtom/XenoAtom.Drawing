@@ -72,7 +72,7 @@ public static class ExpensivePictures
 
         // Layers
         new("layers", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Opacity = 0.5 }), PixelsOfOne: 1),
-        new("small layers", 1_000_000, 1000, CreateSmallLayers),
+        new("small layers", 1_000_000, 1000, (count, size) => CreateSmallLayers(count, size, new() { Opacity = 0.5 })),
         new("blend modes", 10_000, 4, (count, size) => CreateLayers(count, size, new() { BlendMode = BlendMode.Luminosity }), PixelsOfOne: 1),
         new("seamless layer", 100_000, 16, CreateSeamless, PixelsOfOne: 1),
         new("planes", 10_000, 4, CreatePlanes, PixelsOfOne: 1),
@@ -86,6 +86,8 @@ public static class ExpensivePictures
         new("noise", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = new NoiseFilter(new(0.1, 0.1)) { OctaveCount = 12 } }), PixelsOfOne: 1),
         new("morphology", 10_000, 1, (count, size) => CreateLayers(count, size, new() { Filter = new MorphologyFilter(new(500, 500)) { IsDilation = true } }), PixelsOfOne: 1),
         new("light", 10_000, 4, (count, size) => CreateLayers(count, size, new() { Filter = new DiffuseLightFilter(LightSource.CreateDistant(45, 45)) }), PixelsOfOne: 1),
+        new("tiny blurs", 1_000_000, 1000, (count, size) => CreateSmallLayers(count, size, new() { Blur = 4 })),
+        new("tiny steps", 10_000, 16, (count, size) => CreateSmallLayers(count, size, new() { Filter = CreateSteps() })),
         new("many steps", 1000, 1, (count, size) => CreateLayers(count, size, new() { Filter = CreateSteps() }), PixelsOfOne: 1),
     ];
 
@@ -326,10 +328,10 @@ public static class ExpensivePictures
         }
     });
 
-    private static Picture CreateSmallLayers(int count, Size32 size) => Record(count, size, static (recorder, i, size) =>
+    private static Picture CreateSmallLayers(int count, Size32 size, LayerOptions options) => Record(count, size, (recorder, i, size) =>
     {
         var rect = GetSmall(i, size, 16);
-        using (recorder.Layer(0.5))
+        using (recorder.Layer(options))
         {
             recorder.FillRect(rect, s_glass);
             recorder.FillEllipse(rect, s_glass);
