@@ -37,17 +37,11 @@ internal sealed partial class CellFrame
     // The pixels of the layer around the next item, or of the target.
     private Rect32 _cut;
 
-    // Whether something else than a backdrop had no place.
-    private bool _lacksMemoryOfOthers;
-
     /// <summary>The finished pictures of blurs and of graphs.</summary>
     public UnsafeList<CellBlur> Blurs = new();
 
     /// <summary>Gets whether there was no place for the picture of a blur. In a smaller part of the frame, there can be one.</summary>
     public bool LacksMemory { get; private set; }
-
-    /// <summary>Gets whether this is because the pictures of the backdrops have no place. They get theirs after all others.</summary>
-    public bool HasTooManyBackdrops { get; private set; }
 
     // Counts the pixels that a filter reads in a complete frame, so that each part of one leaves out the same ones. Large tables count more of them.
     private bool TryTakePixels(Rect32 pixels, long morePixels, int copiesBelow = 0)
@@ -106,6 +100,12 @@ internal sealed partial class CellFrame
         {
             return false;
         }
+        if (_isCounting)
+        {
+            CountSteps(content, layer, matrix, pixels, area);
+            _below = null;
+            return true;
+        }
         var firstPicture = _allPixelsOfPictures.Count;
         if (layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget))
         {
@@ -131,7 +131,6 @@ internal sealed partial class CellFrame
         if (isVisible && !isWaiting)
         {
             hasRoom = TryDrawSteps(content, layer, options, first, firstPicture, default, out picture);
-            _lacksMemoryOfOthers |= !hasRoom;
             LacksMemory |= !hasRoom;
         }
         else if (readsContent)
@@ -407,6 +406,6 @@ internal sealed partial class CellFrame
         _allPixelsOfPictures.Clear();
         _picturesOfPlan.Clear(); // Only an exception left something in it
         ClearBackdrops();
-        (LacksMemory, _lacksMemoryOfOthers) = (false, false);
+        LacksMemory = false;
     }
 }

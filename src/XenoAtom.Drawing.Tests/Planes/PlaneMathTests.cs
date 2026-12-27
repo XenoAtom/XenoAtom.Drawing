@@ -168,6 +168,95 @@ public sealed class PlaneMathTests
     }
 
     [TestMethod]
+    public void GetPageRegion_HasEachPixelThatTheSamplerReads()
+    {
+        var random = new Random(1907);
+        var target = new RectF64(0, 0, 640, 480);
+        Span<PointF64> vertices = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        var (planes, parts, pixelsRead) = (0, 0, 0);
+        double shares = 0;
+        for (var i = 0; i < 4000; i++)
+        {
+            var content = new RectF64(0, 0, Math.Pow(2, 3 + 8 * random.NextDouble()), Math.Pow(2, 3 + 8 * random.NextDouble()));
+            var transform = Matrix4x4F64.CreateTranslation(-content.Width / 2, -content.Height / 2, 0)
+                * Matrix4x4F64.CreateRotationX((random.NextDouble() - 0.5) * 3) * Matrix4x4F64.CreateRotationY((random.NextDouble() - 0.5) * 3)
+                * Matrix4x4F64.CreateRotationZ((random.NextDouble() - 0.5) * 6) * Matrix4x4F64.CreatePerspective(200 + 1000 * random.NextDouble())
+                * Matrix4x4F64.CreateTranslation(random.Next(0, 640), random.Next(0, 480), 0);
+            if (!PlaneMath.TryPlanPage(content, default, transform, random.Next(3) == 0 ? 3 * random.NextDouble() + 0.1 : null, target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, vertices, out var count, out var plan))
+            {
+                continue;
+            }
+            var polygon = vertices[..count];
+            var bounds = PlaneMath.ComputePolygonBounds(polygon);
+            PlaneMath.ComputePolygonCentroid(polygon, out var x, out var y);
+            if (!PlaneMath.TryComputeInverseHomography(plan.PageToLocal, transform, Math.Floor(bounds.Left), Math.Floor(bounds.Top), x, y, out var homography))
+            {
+                continue;
+            }
+            planes++;
+            for (var j = 0; j < 4; j++)
+            {
+                var (left, top) = (16 * random.Next(0, 40), 16 * random.Next(0, 30));
+                var part = Rect32.Intersect(bounds.RoundOut(), new(left, top, left + (16 << random.Next(4)), top + (16 << random.Next(4))));
+                if (part.IsEmpty)
+                {
+                    continue;
+                }
+                var region = PlaneMath.GetPageRegion(plan, homography, part);
+                Assert.AreEqual(region, Rect32.Intersect(region, new(0, 0, plan.PageWidth, plan.PageHeight)));
+                Assert.AreEqual(0, (region.Left | region.Top | region.Right | region.Bottom) & ((1 << plan.MaxLevel) - 1));
+                parts++;
+                shares += (double)region.Width * region.Height / ((double)plan.PageWidth * plan.PageHeight);
+                pixelsRead += CheckPixels(plan, homography, part, region);
+            }
+        }
+        Assert.IsGreaterThan(1000, planes);
+        Assert.IsGreaterThan(1000, parts);
+        Assert.IsGreaterThan(100_000, pixelsRead);
+        Assert.IsLessThan(0.5, shares / parts); // It is not always the whole page
+
+        // The places of ImageSampler.ComputePlane
+        static int CheckPixels(in PlanePagePlan plan, in PlaneHomography h, Rect32 part, Rect32 region)
+        {
+            var (count, invPageW, invPageH) = (0, 1f / plan.PageWidth, 1f / plan.PageHeight);
+            for (var y = part.Top; y < part.Bottom; y++)
+            {
+                for (var x = part.Left; x < part.Right; x++)
+                {
+                    float dx = x + 0.5f - h.OriginX, dy = y + 0.5f - h.OriginY;
+                    var w = h.H02 * dx + (h.H12 * dy + h.H22);
+                    if (!(w > 0))
+                    {
+                        (dx, dy) = (dx + (h.H02 >= 0f ? 0.499f : -0.499f), dy + (h.H12 >= 0f ? 0.499f : -0.499f));
+                        w = h.H02 * dx + h.H12 * dy + h.H22;
+                        if (!(w > 0))
+                        {
+                            continue;
+                        }
+                    }
+                    var (u, v) = ((h.H00 * dx + h.H10 * dy + h.H20) * (1f / w), (h.H01 * dx + h.H11 * dy + h.H21) * (1f / w));
+                    for (var level = 0; level <= plan.MaxLevel; level++)
+                    {
+                        if (!IsIn(u, invPageW, plan.PageWidth >> level, region.Left >> level, region.Right >> level)
+                            || !IsIn(v, invPageH, plan.PageHeight >> level, region.Top >> level, region.Bottom >> level))
+                        {
+                            Assert.Fail($"Pixel {x}, {y} reads {u}, {v} of level {level}, and the region of {part} is {region} of {plan}");
+                        }
+                    }
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        static bool IsIn(float place, float invPage, int size, int first, int end)
+        {
+            var from = (int)MathF.Floor(MathF.Floor(Math.Clamp(place * (size * invPage), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f);
+            return Math.Clamp(from, 0, size - 1) >= first && Math.Clamp(from + 1, 0, size - 1) < end;
+        }
+    }
+
+    [TestMethod]
     public void ImageLevels_GetLevel_MatchesExactBiasRule()
     {
         var size = new Size32(256, 256);

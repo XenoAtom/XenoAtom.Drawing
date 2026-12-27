@@ -183,6 +183,58 @@ public sealed class FrameCancellationTests
         }
     }
 
+    /// <summary>A frame that has too few surfaces counts them for its halves. A stop in this walk must not change what the next frame counts.</summary>
+    [TestMethod]
+    public void StopAtEveryCheckOfADividedFrame()
+    {
+        var limits = CellLimits.Default with { SurfacePixels = 1 << 16 };
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < 12; i++)
+        {
+            var area = RectF64.FromSize(i % 2 == 0 ? 8 : 60, 8 + i, 24, 24);
+            using (recorder.Layer(new LayerOptions { Blur = 1 }))
+            {
+                recorder.FillRect(area, Color.FromSrgb((byte)(i * 20), 120, 90, 60));
+            }
+            using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.1) * Matrix4x4F64.CreatePerspective(900)))
+            {
+                recorder.FillRect(area, Color.FromSrgb(90, (byte)(i * 20), 120, 60));
+            }
+            recorder.DrawBackdrop(area, new Backdrop { Blur = 1 });
+        }
+        var picture = recorder.Finish();
+        var (expected, pixels) = (new byte[Stride * Height], new byte[Stride * Height]);
+        var renderer = new BitmapRenderer(limits) { MaxThreads = 1 };
+        var result = renderer.Render(Span(expected), picture, s_options);
+        Assert.IsLessThan(limits.Divisions, renderer.DivisionsLeft);
+        for (var stop = 1; ; stop++)
+        {
+            using var source = new CancellationTokenSource();
+            var left = stop;
+            renderer.OnCancellationCheck = () =>
+            {
+                if (--left == 0)
+                {
+                    source.Cancel();
+                }
+            };
+            try
+            {
+                Assert.AreEqual(result, renderer.Render(Span(pixels), picture, s_options, source.Token));
+                Assert.IsGreaterThan(100, stop);
+                break;
+            }
+            catch (OperationCanceledException error)
+            {
+                Assert.AreEqual(source.Token, error.CancellationToken);
+            }
+            renderer.OnCancellationCheck = null;
+            Array.Clear(pixels);
+            Assert.AreEqual(result, renderer.Render(Span(pixels), picture, s_options), $"After check {stop}");
+            Assert.IsTrue(expected.AsSpan().SequenceEqual(pixels), $"After check {stop}");
+        }
+    }
+
     [TestMethod]
     [DataRow(1)]
     [DataRow(4)]

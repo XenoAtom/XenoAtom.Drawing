@@ -90,6 +90,7 @@ internal sealed class ImageSampler
         var maxLevel = Math.Min((int)plane.Col2AndLod.W, levels.Length - 1);
         float originX = plane.Origin.X, originY = plane.Origin.Y;
         float invPageW = 1f / plane.PageWidth, invPageH = 1f / plane.PageHeight;
+        var pageSize = new Size32((int)plane.PageWidth, (int)plane.PageHeight);
 
         for (var row = box.Top; row <= box.LastRow; row++)
         {
@@ -134,10 +135,10 @@ internal sealed class ImageSampler
 
                 var level0 = (int)lod;
                 var share = lod - level0;
-                var color = SampleSurfaceBilinear(levels[level0], pu, pv, invPageW, invPageH);
+                var color = SampleSurfaceBilinear(levels[level0], pageSize, level0, pu, pv, invPageW, invPageH);
                 if (share > 0 && level0 + 1 < levels.Length)
                 {
-                    var nextColor = SampleSurfaceBilinear(levels[level0 + 1], pu, pv, invPageW, invPageH);
+                    var nextColor = SampleSurfaceBilinear(levels[level0 + 1], pageSize, level0 + 1, pu, pv, invPageW, invPageH);
                     color = Vector4.Lerp(color, nextColor, share);
                 }
                 _colors[rowOffset + column] = color;
@@ -162,22 +163,21 @@ internal sealed class ImageSampler
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        static Vector4 SampleSurfaceBilinear(LightSurface surface, float pu, float pv, float invPageW, float invPageH)
+        static Vector4 SampleSurfaceBilinear(LightSurface surface, Size32 pageSize, int level, float pu, float pv, float invPageW, float invPageH)
         {
-            var size = surface.Pixels.Size;
-            var x = MathF.Floor(Math.Clamp(pu * (size.Width * invPageW), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f;
-            var y = MathF.Floor(Math.Clamp(pv * (size.Height * invPageH), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f;
+            var x = MathF.Floor(Math.Clamp(pu * ((pageSize.Width >> level) * invPageW), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f;
+            var y = MathF.Floor(Math.Clamp(pv * ((pageSize.Height >> level) * invPageH), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f;
             var x0 = (int)MathF.Floor(x);
             var y0 = (int)MathF.Floor(y);
             var fx = x - x0;
             var fy = y - y0;
 
-            var maxX = size.Width - 1;
-            var maxY = size.Height - 1;
-            var cx0 = Math.Clamp(x0, 0, maxX);
-            var cx1 = Math.Clamp(x0 + 1, 0, maxX);
-            var cy0 = Math.Clamp(y0, 0, maxY);
-            var cy1 = Math.Clamp(y0 + 1, 0, maxY);
+            // The surface has all pixels of the level that the frame reads: see PlaneMath.GetPageRegion.
+            var pixels = surface.Pixels;
+            var cx0 = Math.Clamp(x0, pixels.Left, pixels.Right - 1) - pixels.Left;
+            var cx1 = Math.Clamp(x0 + 1, pixels.Left, pixels.Right - 1) - pixels.Left;
+            var cy0 = Math.Clamp(y0, pixels.Top, pixels.Bottom - 1);
+            var cy1 = Math.Clamp(y0 + 1, pixels.Top, pixels.Bottom - 1);
 
             var r0 = surface.GetRow(cy0);
             var r1 = cy1 == cy0 ? r0 : surface.GetRow(cy1);

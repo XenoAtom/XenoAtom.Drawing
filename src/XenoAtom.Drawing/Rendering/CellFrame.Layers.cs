@@ -139,7 +139,7 @@ internal sealed partial class CellFrame
         var (start, isAdded) = (Items.Count, area.IntersectsWith(_view) && HasPlace());
         if (isAdded)
         {
-            Items.Add(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = isSeamless, Pixels = Rect32.Intersect(area, _view) });
+            AddStart(new() { Kind = CellItemKind.LayerStart, BlendMode = mode, IsSeamless = isSeamless, Pixels = Rect32.Intersect(area, _view) });
 
             // Also if it is empty: its mode can still change what is below it.
             LayerDepth = Math.Max(LayerDepth, _layerCount + 1);
@@ -154,7 +154,7 @@ internal sealed partial class CellFrame
             {
                 if (!TryAddSteps(content, layer, isLeftOut, transform, pixels, visible, out var hasBlur))
                 {
-                    Items.UnsafeSetCount(start);
+                    RemoveStart(start);
                     return;
                 }
                 hasSlowChanges |= hasBlur;
@@ -181,7 +181,7 @@ internal sealed partial class CellFrame
         if (Items.Count == start + 1 && !reachesOut && !IsFull)
         {
             // It is empty. If its start took the last place, this is not known, and the frame must stay full.
-            Items.UnsafeSetCount(start);
+            RemoveStart(start);
             return;
         }
 
@@ -202,6 +202,22 @@ internal sealed partial class CellFrame
         if (openLayer >= 0)
         {
             LayersOpenToBackdrops.UnsafeGetRefAt(openLayer).End = Items.Count - 1;
+        }
+    }
+
+    private void AddStart(in CellItem item)
+    {
+        _rowItemCount += CountRows(item.Pixels);
+        Items.Add(item);
+    }
+
+    // Removes the start of a layer that has nothing, if it was added.
+    private void RemoveStart(int index)
+    {
+        if (index < Items.Count)
+        {
+            _rowItemCount -= CountRows(Items.UnsafeGetRefAt(index).Pixels);
+            Items.UnsafeSetCount(index);
         }
     }
 

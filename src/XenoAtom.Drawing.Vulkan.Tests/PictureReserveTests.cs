@@ -164,6 +164,12 @@ public sealed class PictureReserveTests
     [DataRow("blurs", true)]
     [DataRow("backdrops", false)]
     [DataRow("backdrops", true)]
+    [DataRow("rows", false)]
+    [DataRow("rows", true)]
+    [DataRow("rows of layers", false)]
+    [DataRow("rows of layers", true)]
+    [DataRow("rows below backdrops", false)]
+    [DataRow("rows below backdrops", true)]
     public void WhatComesAfterAPictureInTheSameCell_HasRoom(string name, bool isOverWhite)
     {
         // White hides all that is below it, so a renderer without a GPU forgets that. It still knows what the picture has to leave.
@@ -173,6 +179,7 @@ public sealed class PictureReserveTests
             "edges" => CellLimits.Default with { Edges = 128 },
             "stops" => CellLimits.Default with { Items = 64 },
             "blurs" or "backdrops" => CellLimits.Default with { SurfacePixels = 1 << 17 }, // Each picture counts for 4096 pixels
+            "rows" or "rows of layers" or "rows below backdrops" => CellLimits.Default with { RowItems = 64 },
             _ => CellLimits.Default with { GlyphBytes = 1024 },
         };
         var page = Record(recorder =>
@@ -194,7 +201,17 @@ public sealed class PictureReserveTests
                             recorder.FillRect(new(2, 2, 5, 5), s_glass);
                         }
                         break;
-                    case "backdrops":
+                    case "rows":
+                        recorder.FillRect(new(2, 2, 6, 6), s_glass);
+                        break;
+                    case "rows of layers":
+                        using (recorder.Layer(0.5))
+                        {
+                            recorder.FillRect(new(2, 2, 5, 5), s_glass);
+                            recorder.FillRect(new(3, 3, 6, 6), s_glass);
+                        }
+                        break;
+                    case "backdrops" or "rows below backdrops":
                         recorder.DrawBackdrop(new RectF64(1, 1, 6, 6), new Backdrop { Blur = 0.5 });
                         break;
                     default:
