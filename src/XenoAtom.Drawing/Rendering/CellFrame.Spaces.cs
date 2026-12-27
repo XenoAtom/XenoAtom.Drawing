@@ -7,23 +7,25 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
 
-internal readonly struct CellSpaceKey(PictureLayers? ownerLayers, int spaceIndex, in Matrix3x2F64 matrix, RectF64 fullTarget) : IEquatable<CellSpaceKey>
+internal readonly struct CellSpaceKey(PictureLayers? ownerLayers, int spaceIndex, in Matrix3x2F64 matrix, RectF64 fullTarget, bool isPlaneMirrored) : IEquatable<CellSpaceKey>
 {
     public readonly PictureLayers? OwnerLayers = ownerLayers;
     public readonly int SpaceIndex = spaceIndex;
     public readonly Matrix3x2F64 Matrix = matrix;
     public readonly RectF64 FullTarget = fullTarget;
+    public readonly bool IsPlaneMirrored = isPlaneMirrored;
 
     public bool Equals(CellSpaceKey other)
         => ReferenceEquals(OwnerLayers, other.OwnerLayers)
         && SpaceIndex == other.SpaceIndex
         && Matrix == other.Matrix
-        && FullTarget == other.FullTarget;
+        && FullTarget == other.FullTarget
+        && IsPlaneMirrored == other.IsPlaneMirrored;
 
     public override bool Equals(object? obj) => obj is CellSpaceKey other && Equals(other);
 
     public override int GetHashCode()
-        => HashCode.Combine(RuntimeHelpers.GetHashCode(OwnerLayers), SpaceIndex, Matrix, FullTarget);
+        => HashCode.Combine(RuntimeHelpers.GetHashCode(OwnerLayers), SpaceIndex, Matrix, FullTarget, IsPlaneMirrored);
 }
 
 internal struct CachedSpaceChild
@@ -76,9 +78,9 @@ internal sealed class CellSpaceCache
         Vertices.Clear();
     }
 
-    public CachedSpace GetOrBuild(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 fullTarget)
+    public CachedSpace GetOrBuild(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, RectF64 fullTarget, bool isPlaneMirrored)
     {
-        var key = new CellSpaceKey(content.Layers, command.Shape, transform, fullTarget);
+        var key = new CellSpaceKey(content.Layers, command.Shape, transform, fullTarget, isPlaneMirrored);
         if (_spaces.TryGetValue(key, out var cached))
         {
             return cached;
@@ -108,7 +110,7 @@ internal sealed class CellSpaceCache
                 var combined = plane.Transform * (Matrix4x4F64)transform;
                 if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
                 {
-                    if (plane.Options.IsBackHidden && isBackFacing)
+                    if (plane.Options.IsBackHidden && (isBackFacing ^ isPlaneMirrored))
                     {
                         continue;
                     }
@@ -140,13 +142,20 @@ internal sealed class CellSpaceCache
                 }
                 else
                 {
+                    var planOptions = isPlaneMirrored && plane.Options.IsBackHidden
+                        ? plane.Options with { IsBackHidden = false }
+                        : plane.Options;
                     if (!PlaneMath.TryPlanPage(
-                        planeLayer.Bounds, planeLayer.ClipReach, combined, plane.Options, fullTarget,
+                        planeLayer.Bounds, planeLayer.ClipReach, combined, planOptions, fullTarget,
                         PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, targetVerts, out _, out var pagePlan))
                     {
                         continue;
                     }
-                    _planeSpace.Add(i, pagePlan.ContentBounds, combined, plane.Options.IsBackHidden);
+                    if (plane.Options.IsBackHidden && (pagePlan.IsBackFacing ^ isPlaneMirrored))
+                    {
+                        continue;
+                    }
+                    _planeSpace.Add(i, pagePlan.ContentBounds, combined, isBackHidden: false);
                     Children[firstChild + i] = new CachedSpaceChild
                     {
                         IsConstantW = false,
@@ -250,6 +259,7 @@ internal sealed partial class CellFrame
 {
     private UnsafeList<PointF64> _spacePieceVerts = new(16);
     private UnsafeList<(int PlaneIndex, int BuiltMaxLevel)> _spaceRasterizedPlanes = new();
+    private int _spaceDepth;
 
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -260,7 +270,7 @@ internal sealed partial class CellFrame
             AddLimitOf(content, command, transform, clip);
             return;
         }
-        if (_layerCount >= _options.MaxLayers)
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || _layerCount + _spaceDepth >= _options.MaxLayers)
         {
             AddLimit(RenderLimitKinds.Nesting);
             return;
@@ -276,13 +286,13 @@ internal sealed partial class CellFrame
         }
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
-        var cached = _shared.Spaces.GetOrBuild(content, command, transform, fullTarget);
-        if (cached.WasSplitLimited)
-        {
-            _reducedBy |= RenderLimitKinds.Planes;
-        }
+        var cached = _shared.Spaces.GetOrBuild(content, command, transform, fullTarget, _options.IsPlaneMirrored);
         if (cached.GroupCount == 0)
         {
+            if (cached.WasSplitLimited)
+            {
+                _reducedBy |= RenderLimitKinds.Planes;
+            }
             return;
         }
 
@@ -299,6 +309,7 @@ internal sealed partial class CellFrame
 
         var previousClipMatrix = _clipMatrix;
         _clipMatrix = transform;
+        _spaceDepth++;
 
         for (var g = 0; g < cached.GroupCount; g++)
         {
@@ -313,6 +324,13 @@ internal sealed partial class CellFrame
             }
         }
 
+        // Set after replaying children so an opaque full-view background plane inside the space calling ClearItems() cannot wipe it.
+        if (cached.WasSplitLimited)
+        {
+            _reducedBy |= RenderLimitKinds.Planes;
+        }
+
+        _spaceDepth--;
         _clipMatrix = previousClipMatrix;
         _clipIndices.UnsafeSetCount(firstSpaceClip);
         _textLook = outerTextLook;
@@ -411,7 +429,7 @@ internal sealed partial class CellFrame
                     continue;
                 }
                 var needsDraw = !_isLeftOut && IsVisible(polyPixels, pieceClip);
-                if (!TryRasterizePlanePage(planeContent, childState.Plan, needsDraw, out var planeIndex, out var builtMaxLevel))
+                if (!TryRasterizePlanePage(planeContent, childState.Plan, needsDraw, isClipped: false, out var planeIndex, out var builtMaxLevel))
                 {
                     continue;
                 }
@@ -557,7 +575,7 @@ internal sealed partial class CellFrame
             }
 
             var childNeedsDraw = !_isLeftOut && groupInView && IsVisible(childState.PolyBounds.RoundOut(), outerClip);
-            if (TryRasterizePlanePage(childContent, childState.Plan, childNeedsDraw, out var planeIndex, out var builtMaxLevel))
+            if (TryRasterizePlanePage(childContent, childState.Plan, childNeedsDraw, isClipped: childState.IsConstantW && _options.IsClipped, out var planeIndex, out var builtMaxLevel))
             {
                 _spaceRasterizedPlanes[slot] = (planeIndex, builtMaxLevel);
             }

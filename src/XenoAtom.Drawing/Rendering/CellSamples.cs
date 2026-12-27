@@ -154,26 +154,50 @@ internal static class CellSamples
         return differentRows;
     }
 
-    // Exact canonical y0 <= y1 edge evaluation with zero margin so adjacent cut plane pieces partition all 16 samples cleanly.
+    // Exact canonical y0 <= y1 integer cross-product edge evaluation with zero margin so adjacent cut plane pieces
+    // partition all 16 samples cleanly and match ShapeSamples.glsl GetMaskOfExactEdges bit-for-bit on every quantized edge.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void AddExactEdge(in TileEdge edge, TileBox box, ref short sums)
     {
-        if (!SampledEdge.TryCreate(edge, box.Top, box.LastRow + 1, out var sampled, out var first, out var end, out var sign))
+        int x0 = edge.X0, y0 = edge.Y0, x1 = edge.X1, y1 = edge.Y1;
+        short sign = 1;
+        if (y0 > y1)
+        {
+            (x0, y0, x1, y1, sign) = (x1, y1, x0, y0, -1);
+        }
+
+        const int sampleUnits = TileBuilder.UnitsPerPixel / SampleCount; // 128
+        const int half = sampleUnits / 2; // 64
+        var first = Math.Max((int)((uint)(y0 + half - 1) / sampleUnits), box.Top * SampleCount);
+        var end = Math.Min((int)((uint)(y1 + half - 1) / sampleUnits), (box.LastRow + 1) * SampleCount);
+        if (first >= end)
         {
             return;
         }
-        for (var i = first & ~3; i < end; i += 4)
+
+        // Exact sample X offsets within a pixel in 1/2048-pixel units, matching SampledEdge and ShapeSamples.glsl.
+        ReadOnlySpan<int> places =
+        [
+            13 * sampleUnits + half, 4 * sampleUnits + half, 9 * sampleUnits + half, half,
+            5 * sampleUnits + half, 14 * sampleUnits + half, 10 * sampleUnits + half, 3 * sampleUnits + half,
+            7 * sampleUnits + half, 12 * sampleUnits + half, 1 * sampleUnits + half, 6 * sampleUnits + half,
+            15 * sampleUnits + half, 11 * sampleUnits + half, 2 * sampleUnits + half, 8 * sampleUnits + half,
+        ];
+
+        long dx = x1 - x0;
+        long dy = y1 - y0;
+        long step = (long)TileBuilder.UnitsPerPixel * dy;
+        long stepY = sampleUnits * dx;
+        long baseX = (long)(first * sampleUnits + half - y0) * dx + x0 * dy;
+        ref var placeRef = ref MemoryMarshal.GetReference(places);
+
+        for (var r = first; r < end; r++)
         {
-            var pixels = SampledEdge.GetFirstPixels(sampled.GetDistances(i));
-            var place = (i / SampleCount) * RowLength + (i & (SampleCount - 1));
-            if (i >= first && i + 4 <= end)
-            {
-                SampledEdge.AddFour(ref Unsafe.Add(ref sums, place), pixels, (short)sign);
-            }
-            else
-            {
-                SampledEdge.AddSome(ref Unsafe.Add(ref sums, place), pixels, (short)sign, first - i, end - i);
-            }
+            var sample = r & (SampleCount - 1);
+            var rhs = baseX - Unsafe.Add(ref placeRef, sample) * dy;
+            baseX += stepY;
+            var pixel = rhs <= 0 ? 0 : (int)Math.Min((long)TileSize, (rhs + step - 1) / step);
+            Unsafe.Add(ref sums, (r >> 4) * RowLength + pixel * SampleCount + sample) += sign;
         }
     }
 

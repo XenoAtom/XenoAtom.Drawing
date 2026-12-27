@@ -135,6 +135,8 @@ internal static class VisibleImageFinder
         ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
         var spaceContent = content.GetContent(spaceLayer);
         var children = content.GetSpaceChildren(space);
+        var maySplit = children.Length > 1;
+        var finiteTarget = RectF64.Intersect(target, new RectF64(-1e9, -1e9, 1e9, 1e9));
         for (var i = 0; i < children.Length; i++)
         {
             ref readonly var child = ref children[i];
@@ -142,6 +144,29 @@ internal static class VisibleImageFinder
             {
                 ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
                 var childVisible = spaceContent.GetVisible(childCmd, transform, visible);
+                if (maySplit && !childVisible.IsEmpty)
+                {
+                    ref readonly var plane = ref spaceContent.GetPlane(childCmd);
+                    ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
+                    if (plane.Options.Scale is null && (planeLayer.Style.Effects & PictureEffects.HasBackdrop) != 0
+                        && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing))
+                    {
+                        if (plane.Options.IsBackHidden && isBackFacing)
+                        {
+                            continue;
+                        }
+                        var rawBox = planeLayer.GetContentInPixels(flat2D).Inflate(1);
+                        if (!RectF64.Intersect(rawBox, childVisible).IsEmpty)
+                        {
+                            var pageVisible = RectF64.Intersect(rawBox, finiteTarget);
+                            if (!TryFind(spaceContent.GetContent(planeLayer), flat2D, pageVisible, target, visitor, findsAll, depth, ref visitsLeft))
+                            {
+                                return false;
+                            }
+                        }
+                        continue;
+                    }
+                }
                 if (!TryFindInPlane(spaceContent, childCmd, transform, childVisible, target, visitor, findsAll, depth, ref visitsLeft))
                 {
                     return false;
@@ -150,7 +175,16 @@ internal static class VisibleImageFinder
             else
             {
                 var childContent = content.GetSpaceChildContent(space, child);
-                if (!TryFind(childContent, transform, visible, target, visitor, findsAll, depth, ref visitsLeft))
+                var runVisible = visible;
+                if (maySplit && (child.Effects & PictureEffects.HasBackdrop) != 0)
+                {
+                    var rawBox = child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, transform)).Inflate(1);
+                    if (!RectF64.Intersect(rawBox, visible).IsEmpty)
+                    {
+                        runVisible = RectF64.Intersect(rawBox, finiteTarget);
+                    }
+                }
+                if (!TryFind(childContent, transform, runVisible, target, visitor, findsAll, depth, ref visitsLeft))
                 {
                     return false;
                 }

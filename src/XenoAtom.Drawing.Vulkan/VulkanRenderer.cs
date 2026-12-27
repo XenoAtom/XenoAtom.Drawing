@@ -210,6 +210,9 @@ public sealed partial class VulkanRenderer : IDisposable
         set => _frame.MinAreaPixels = value;
     }
 
+    /// <summary>Gets or sets an optional cap on the shared layer and plane pixel budget per frame, for tests.</summary>
+    internal long? MaxLayerPixels { get; set; }
+
     /// <summary>
     /// Gets or sets how many pixels common shapes beside rare ones, or those inside of a clip, need for a draw call of their own, or <see langword="null"/>
     /// for the limits of <see cref="InstanceRuns"/>. Tests have others, and then each group of shapes in a clip has a draw call of its own.
@@ -478,11 +481,11 @@ public sealed partial class VulkanRenderer : IDisposable
             DrawPictures(commands, framebuffer, content, view, areaToDraw, options);
         }
         var planeTargetId = 0;
-        var maxLayerPixels = -1L;
+        var maxLayerPixels = MaxLayerPixels ?? -1L;
         if ((content.Effects & PictureEffects.HasPlanes) != 0)
         {
-            var pixelsLeft = LayerPlan.GetMaxPixels(view.Size);
-            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, ref pixelsLeft);
+            var pixelsLeft = MaxLayerPixels ?? LayerPlan.GetMaxPixels(view.Size);
+            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, plan.IsClipped, ref pixelsLeft);
             maxLayerPixels = pixelsLeft;
         }
 

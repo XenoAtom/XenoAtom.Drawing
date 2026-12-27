@@ -257,11 +257,12 @@ internal sealed partial class FrameBuilder
         ref readonly var plane = ref content.GetPlane(command);
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combinedPass = plane.Transform * (Matrix4x4F64)transform;
+        var isMirrored = _hasPlaneToTarget && (_planeToTarget.M11 * _planeToTarget.M22 - _planeToTarget.M12 * _planeToTarget.M21) < 0;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combinedPass, out var flat2D, out var isFlatBackFacing))
         {
-            if (plane.Options.IsBackHidden && isFlatBackFacing)
+            if (plane.Options.IsBackHidden && (isFlatBackFacing ^ isMirrored))
             {
                 return;
             }
@@ -295,7 +296,7 @@ internal sealed partial class FrameBuilder
             // Only treat a missing lookup as a fault if the plane is actually visible and not omitted by preparation limits.
             if (PreparedPlanes.OmittedBy == RenderLimitKinds.None
                 && PlaneMath.TryClipPolygon(layer.Bounds, combinedPass, passTarget, targetVerts, out var checkCount, out var checkBack)
-                && !(plane.Options.IsBackHidden && checkBack)
+                && !(plane.Options.IsBackHidden && (checkBack ^ isMirrored))
                 && !IsOutside(PlaneMath.ComputePolygonBounds(targetVerts[..checkCount]), clip))
             {
                 PreparedPlanes.MissedPlanes++;
@@ -316,7 +317,7 @@ internal sealed partial class FrameBuilder
         {
             return;
         }
-        if (plane.Options.IsBackHidden && isBackFacing)
+        if (plane.Options.IsBackHidden && (isBackFacing ^ isMirrored))
         {
             return;
         }

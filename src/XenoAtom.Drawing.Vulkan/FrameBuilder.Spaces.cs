@@ -14,11 +14,14 @@ internal struct PreparedSpaceChild
     public bool HasPieces;
     public bool IsConstantW;
     public bool IsInSplitGroup;
+    public bool WasNeeded;
+    public int GroupIndex;
     public Matrix3x2F64 Flat2D;
     public Rect32 PageBox;
     public PlanePagePlan Plan;
     public PlaneTexturePage? Page;
     public RenderResult Result;
+    public long ChargedPixels;
     public RectF64 PolyBounds;
     public int Clip;
     public PictureEffects Effects;
@@ -30,7 +33,8 @@ internal readonly record struct PreparedSpaceGroup(
     int PieceCount,
     bool IsSplitGroup,
     Rect32 ComponentPixels,
-    PictureEffects Effects);
+    PictureEffects Effects,
+    bool IsOmittedByBudget);
 
 /// <summary>A 3D space prepared once per frame by <see cref="VulkanRenderer"/> (pieces, vertices, groups, and rasterized child pages).</summary>
 internal readonly record struct PreparedSpace(
@@ -40,6 +44,7 @@ internal readonly record struct PreparedSpace(
     int GroupCount,
     bool WasSplitLimited,
     RectF64 FullTarget,
+    RectF64 Visible,
     long ChargedPixels,
     bool IsSkippedByArea);
 
@@ -168,6 +173,7 @@ internal sealed partial class PreparedPlaneTable
 internal sealed partial class FrameBuilder
 {
     private UnsafeList<PointF64> _spacePieceVerts = new(16);
+    private int _spaceDepth;
 
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -175,6 +181,11 @@ internal sealed partial class FrameBuilder
     {
         if (PreparedPlanes is null)
         {
+            return;
+        }
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack() || _spaceDepth >= LayerPlan.MaxDepth)
+        {
+            AddLimit(RenderLimitKinds.Nesting);
             return;
         }
 
@@ -247,6 +258,7 @@ internal sealed partial class FrameBuilder
             previousClipMatrix = _clipMatrix;
             _clipMatrix = transform;
         }
+        _spaceDepth++;
 
         for (var g = 0; g < prepared.GroupCount; g++)
         {
@@ -261,6 +273,7 @@ internal sealed partial class FrameBuilder
             }
         }
 
+        _spaceDepth--;
         if (!spaceContent.Clips.IsEmpty)
         {
             _clipMatrix = previousClipMatrix;
@@ -410,6 +423,11 @@ internal sealed partial class FrameBuilder
         in Matrix3x2F64 invPlaneToTarget,
         int outerClip)
     {
+        if (group.IsOmittedByBudget)
+        {
+            AddLimit(RenderLimitKinds.LayerPixels);
+            return;
+        }
         var groupRectPass = hasInvPlaneToTarget
             ? invPlaneToTarget.TransformBounds((RectF64)group.ComponentPixels).Offset(new(_way.Width, _way.Height))
             : ((RectF64)group.ComponentPixels).Offset(new(_way.Width, _way.Height));
@@ -417,8 +435,6 @@ internal sealed partial class FrameBuilder
         var visible = GetVisible(pixels);
         if (visible.IsEmpty)
         {
-            // Keep pixel budget identical to a full frame even when Area skips this split component.
-            Layers.TryReservePixels(group.ComponentPixels.Size);
             return;
         }
         if (_clips.Count >= _maxClips)
@@ -426,7 +442,7 @@ internal sealed partial class FrameBuilder
             AddLimit(RenderLimitKinds.Shapes);
             return;
         }
-        if (!Layers.TryBeginPlaneSeamlessLayer(visible.Size, group.ComponentPixels.Size, Draws.Count, out var page, out var place))
+        if (!Layers.TryBeginPlaneSeamlessLayer(visible.Size, Draws.Count, out var page, out var place))
         {
             return;
         }
@@ -462,7 +478,7 @@ internal sealed partial class FrameBuilder
             else
             {
                 AddLimit(RenderLimitKinds.Shapes);
-                groupHasClips = false;
+                groupFirstClip = -1;
             }
         }
 

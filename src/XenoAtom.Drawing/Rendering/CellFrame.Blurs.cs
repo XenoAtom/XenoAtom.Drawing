@@ -212,6 +212,7 @@ internal sealed partial class CellFrame
         // Keep plane planning anchored to the full target (+ filter reach, mapped into the step's pixel space) rather than
         // step.Pixels (which crops to filter regions or partial areas), matching VulkanRenderer.PreparePlanes.
         var planeTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
+        var isPlaneMirrored = _options.IsPlaneMirrored;
         if ((content.Effects & PictureEffects.HasPlanes) != 0)
         {
             planeTarget = planeTarget.Offset(new(-_options.Way.Width, -_options.Way.Height));
@@ -226,6 +227,10 @@ internal sealed partial class CellFrame
                 if (!turnBack.IsIdentity)
                 {
                     planeTarget = turnBack.TransformBounds(planeTarget).Inflate(FilterPlan.PixelsOfTurn);
+                    if (turnBack.M11 * turnBack.M22 - turnBack.M12 * turnBack.M21 < 0)
+                    {
+                        isPlaneMirrored = !isPlaneMirrored;
+                    }
                 }
             }
             var stepToPixels = Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height);
@@ -240,6 +245,7 @@ internal sealed partial class CellFrame
             Matrix = toPixels,
             Visible = new(0, 0, all.Right + way.Width, all.Bottom + way.Height),
             PlaneTarget = planeTarget,
+            IsPlaneMirrored = isPlaneMirrored,
             Cut = all.Offset(way),
             Way = way,
             DitheredBits = 0, // Only the last target gets a pattern

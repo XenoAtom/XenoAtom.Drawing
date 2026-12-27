@@ -68,13 +68,15 @@ public sealed partial class VulkanRenderer
         Framebuffer framebuffer,
         int targetId,
         in RenderOptions options,
-        int maxSide)
+        int maxSide,
+        bool isClipped)
     {
         public readonly CommandBuffer Commands = commands;
         public readonly Framebuffer Framebuffer = framebuffer;
         public readonly int TargetId = targetId;
         public readonly RenderOptions Options = options;
         public readonly int MaxSide = maxSide;
+        public readonly bool IsClipped = isClipped;
     }
 
     private int PreparePlanes(
@@ -84,13 +86,14 @@ public sealed partial class VulkanRenderer
         Rect32 view,
         in PixelArea areaToDraw,
         in RenderOptions options,
+        bool isClipped,
         ref long pixelsLeft)
     {
         var targetId = ++_nextPlaneTargetId;
         var fullTarget = (RectF64)view;
         var visitsLeft = VisibleImageFinder.MaxVisits;
         var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
-        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, maxSide);
+        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, maxSide, isClipped);
         PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, ref visitsLeft, ref pixelsLeft);
         return targetId;
     }
@@ -269,7 +272,7 @@ public sealed partial class VulkanRenderer
         var planeContent = content.GetContent(layer);
         var result = RasterizePlanePage(
             context, planeContent, pageSize, contentSize, pagePlan.ContentToPage,
-            pagePlan.MaxLevel + 1, pagePlan.IsScaleReduced, needsDraw, depth,
+            pagePlan.MaxLevel + 1, pagePlan.IsScaleReduced, isClipped: false, needsDraw, depth,
             ref visitsLeft, ref pixelsLeft, out var planePage);
         StorePrepared(hasExisting, existingIndex, context.TargetId, content.Layers, command.Shape, transform,
             new PreparedPlane(pagePlan, planePage, result, planTarget, budgetStart - pixelsLeft, IsSkippedByArea: !needsDraw && planePage is null && result.IsComplete));
@@ -299,10 +302,6 @@ public sealed partial class VulkanRenderer
 
         var hasExisting = _preparedPlanes.TryFindExactSpace(context.TargetId, content.Layers, command.Shape, transform, out var existingIndex, out var existing);
         var planTarget = hasExisting ? RectF64.Union(existing.FullTarget, fullTarget) : fullTarget;
-        if (hasExisting && !existing.IsSkippedByArea && planTarget == existing.FullTarget)
-        {
-            return;
-        }
 
         var spaceBounds = content.GetSpaceBoundsInPixels(space, transform);
         if (RectF64.Intersect(spaceBounds, visible).IsEmpty)
@@ -316,16 +315,117 @@ public sealed partial class VulkanRenderer
             spaceBounds.Right + reachAround.Width + 1,
             spaceBounds.Bottom + reachAround.Height + 1);
         var touchesSpaceArea = TouchesArea(spaceTouched.RoundOut(), areaToDraw);
-        if (hasExisting && existing.IsSkippedByArea && !touchesSpaceArea && planTarget == existing.FullTarget)
+
+        // Fast path: reuse existing PlaneSpace build when planTarget is unchanged, only rasterizing any children
+        // newly exposed by this occurrence's clip or drawn area (so same picture drawn under two clips never drops a child).
+        if (hasExisting && planTarget == existing.FullTarget)
         {
+            if (!touchesSpaceArea)
+            {
+                return;
+            }
+            var charged = existing.ChargedPixels;
+            for (var i = 0; i < existing.ChildCount; i++)
+            {
+                var childState = _preparedPlanes.SpaceChildren[existing.FirstChild + i];
+                if (!childState.HasPieces)
+                {
+                    continue;
+                }
+                ref readonly var child = ref children[i];
+                PictureContent childContent;
+                if (child.IsExplicitPlane)
+                {
+                    ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
+                    ref readonly var plane = ref spaceContent.GetPlane(childCmd);
+                    childContent = spaceContent.GetContent(spaceContent.GetPlaneLayer(plane));
+                }
+                else
+                {
+                    childContent = content.GetSpaceChildContent(space, child);
+                }
+
+                if (childState.IsConstantW && !childState.IsInSplitGroup)
+                {
+                    if ((childContent.Effects & PictureEffects.HasPlanes) != 0)
+                    {
+                        var childClipVisible = child.IsExplicitPlane && childState.Clip != 0
+                            ? spaceContent.GetVisible(spaceContent.Commands[child.FirstCommand], transform, visible)
+                            : visible;
+                        var flatVisible = RectF64.Intersect(childClipVisible, childState.PolyBounds.Inflate(PictureContent.RoomOfGlyphs));
+                        PreparePlanesInContent(context, childContent, childState.Flat2D, flatVisible, planTarget, reachAround, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
+                    }
+                    continue;
+                }
+
+                if (childState.WasNeeded)
+                {
+                    continue;
+                }
+                if (childState.IsInSplitGroup && _preparedPlanes.SpaceGroups[existing.FirstGroup + childState.GroupIndex].IsOmittedByBudget)
+                {
+                    continue;
+                }
+
+                var clipVisible = child.IsExplicitPlane && childState.Clip != 0
+                    ? spaceContent.GetVisible(spaceContent.Commands[child.FirstCommand], transform, visible).Inflate(PictureContent.RoomOfGlyphs)
+                    : visible;
+                var clippedBounds = RectF64.Intersect(childState.PolyBounds, clipVisible);
+                var touched = clippedBounds.IsEmpty
+                    ? default
+                    : new RectF64(
+                        clippedBounds.Left - reachAround.Width - 1,
+                        clippedBounds.Top - reachAround.Height - 1,
+                        clippedBounds.Right + reachAround.Width + 1,
+                        clippedBounds.Bottom + reachAround.Height + 1);
+                if (clippedBounds.IsEmpty || !TouchesArea(touched.RoundOut(), areaToDraw))
+                {
+                    continue;
+                }
+
+                pixelsLeft += childState.ChargedPixels;
+                charged -= childState.ChargedPixels;
+                var childBudgetStart = pixelsLeft;
+                var plan = childState.Plan;
+                var pageResult = RasterizePlanePage(
+                    context,
+                    childContent,
+                    new Size32(plan.PageWidth, plan.PageHeight),
+                    new Size32(plan.ContentWidth, plan.ContentHeight),
+                    plan.ContentToPage,
+                    plan.MaxLevel + 1,
+                    plan.IsScaleReduced,
+                    isClipped: childState.IsConstantW && context.IsClipped,
+                    needsDraw: true,
+                    depth,
+                    ref visitsLeft,
+                    ref pixelsLeft,
+                    out var planePage);
+
+                childState.Page = planePage;
+                childState.Result = pageResult;
+                childState.WasNeeded = true;
+                childState.ChargedPixels = childBudgetStart - pixelsLeft;
+                charged += childState.ChargedPixels;
+                _preparedPlanes.SpaceChildren[existing.FirstChild + i] = childState;
+            }
+
+            _preparedPlanes.UpdateSpace(existingIndex, existing with
+            {
+                Visible = RectF64.Union(existing.Visible, visible),
+                ChargedPixels = charged,
+                IsSkippedByArea = false,
+            });
             return;
         }
 
         var drawSpace = touchesSpaceArea || (hasExisting && !existing.IsSkippedByArea);
+        var effectiveVisible = hasExisting ? RectF64.Union(existing.Visible, visible) : visible;
         if (hasExisting)
         {
             pixelsLeft += existing.ChargedPixels;
         }
+        var budgetStart = pixelsLeft;
 
         // Build PlaneSpace once on planTarget (never looking at clips or Area), then copy pieces/vertices/groups into PreparedPlaneTable
         // before any recursive PreparePlanesInContent calls so _planeSpace is never re-entered.
@@ -439,6 +539,7 @@ public sealed partial class VulkanRenderer
         var planTargetPixels = planTarget.RoundOut();
 
         var p = 0;
+        var localGroupIndex = 0;
         while (p < builtPieces.Length)
         {
             var groupId = builtPieces[p].GroupId;
@@ -456,22 +557,39 @@ public sealed partial class VulkanRenderer
                 ref var childState = ref _preparedPlanes.SpaceChildren.UnsafeGetRefAt(firstChild + piece.PlaneId);
                 childState.HasPieces = true;
                 childState.IsInSplitGroup |= isSplitGroup;
+                childState.GroupIndex = localGroupIndex;
                 childState.PolyBounds = childState.PolyBounds.IsEmpty ? piece.Bounds : RectF64.Union(childState.PolyBounds, piece.Bounds);
                 groupBounds = groupBounds.IsEmpty ? piece.Bounds : RectF64.Union(groupBounds, piece.Bounds);
                 groupEffects |= childState.Effects;
             }
 
+            // Charge each split component's full-target pixels once here (independent of Area and FrameBuilder partial skips).
             var componentPixels = Rect32.Intersect(groupBounds.RoundOut(), planTargetPixels);
+            var isOmittedByBudget = false;
+            if (isSplitGroup)
+            {
+                var groupPixels = (long)componentPixels.Width * componentPixels.Height;
+                if (groupPixels > pixelsLeft)
+                {
+                    isOmittedByBudget = true;
+                }
+                else
+                {
+                    pixelsLeft -= groupPixels;
+                }
+            }
+
             _preparedPlanes.SpaceGroups.Add(new PreparedSpaceGroup(
                 groupPieceStart,
                 _preparedPlanes.SpacePieces.Count - groupPieceStart,
                 isSplitGroup,
                 componentPixels,
-                groupEffects));
+                groupEffects,
+                isOmittedByBudget));
+            localGroupIndex++;
         }
 
         var groupCount = _preparedPlanes.SpaceGroups.Count - firstGroup;
-        var budgetStart = pixelsLeft;
 
         // Rasterize pages for each child that needs one (perspective/Scale planes, plus constant-w planes in split components).
         // Never hold a ref into SpaceChildren across recursive PreparePlanesInContent calls.
@@ -488,8 +606,8 @@ public sealed partial class VulkanRenderer
             if (child.IsExplicitPlane)
             {
                 ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
-                ref readonly var plane = ref content.GetPlane(childCmd);
-                childContent = content.GetContent(content.GetPlaneLayer(plane));
+                ref readonly var plane = ref spaceContent.GetPlane(childCmd);
+                childContent = spaceContent.GetContent(spaceContent.GetPlaneLayer(plane));
             }
             else
             {
@@ -502,11 +620,16 @@ public sealed partial class VulkanRenderer
                 if ((childContent.Effects & PictureEffects.HasPlanes) != 0)
                 {
                     var childClipVisible = child.IsExplicitPlane && childState.Clip != 0
-                        ? spaceContent.GetVisible(spaceContent.Commands[child.FirstCommand], transform, visible)
-                        : visible;
+                        ? spaceContent.GetVisible(spaceContent.Commands[child.FirstCommand], transform, effectiveVisible)
+                        : effectiveVisible;
                     var flatVisible = RectF64.Intersect(childClipVisible, childState.PolyBounds.Inflate(PictureContent.RoomOfGlyphs));
                     PreparePlanesInContent(context, childContent, childState.Flat2D, flatVisible, planTarget, reachAround, drawSpace ? areaToDraw : PixelArea.Empty, depth + 1, ref visitsLeft, ref pixelsLeft);
                 }
+                continue;
+            }
+
+            if (childState.IsInSplitGroup && _preparedPlanes.SpaceGroups[firstGroup + childState.GroupIndex].IsOmittedByBudget)
+            {
                 continue;
             }
 
@@ -516,8 +639,8 @@ public sealed partial class VulkanRenderer
             childState.Plan = plan;
 
             var clipVisible = child.IsExplicitPlane && childState.Clip != 0
-                ? spaceContent.GetVisible(spaceContent.Commands[child.FirstCommand], transform, visible).Inflate(PictureContent.RoomOfGlyphs)
-                : visible;
+                ? spaceContent.GetVisible(spaceContent.Commands[child.FirstCommand], transform, effectiveVisible).Inflate(PictureContent.RoomOfGlyphs)
+                : effectiveVisible;
             var clippedBounds = RectF64.Intersect(childState.PolyBounds, clipVisible);
             var touched = clippedBounds.IsEmpty
                 ? default
@@ -526,8 +649,10 @@ public sealed partial class VulkanRenderer
                     clippedBounds.Top - reachAround.Height - 1,
                     clippedBounds.Right + reachAround.Width + 1,
                     clippedBounds.Bottom + reachAround.Height + 1);
-            var needsChildDraw = drawSpace && !clippedBounds.IsEmpty && TouchesArea(touched.RoundOut(), areaToDraw);
+            var needsChildDraw = (hasExisting && _preparedPlanes.SpaceChildren[existing.FirstChild + i].WasNeeded)
+                || (drawSpace && !clippedBounds.IsEmpty && TouchesArea(touched.RoundOut(), areaToDraw));
 
+            var childBudgetStart = pixelsLeft;
             var pageResult = RasterizePlanePage(
                 context,
                 childContent,
@@ -536,6 +661,7 @@ public sealed partial class VulkanRenderer
                 plan.ContentToPage,
                 plan.MaxLevel + 1,
                 plan.IsScaleReduced,
+                isClipped: childState.IsConstantW && context.IsClipped,
                 needsChildDraw,
                 depth,
                 ref visitsLeft,
@@ -544,6 +670,8 @@ public sealed partial class VulkanRenderer
 
             childState.Page = planePage;
             childState.Result = pageResult;
+            childState.WasNeeded = needsChildDraw;
+            childState.ChargedPixels = childBudgetStart - pixelsLeft;
             _preparedPlanes.SpaceChildren[firstChild + i] = childState;
         }
 
@@ -554,6 +682,7 @@ public sealed partial class VulkanRenderer
             groupCount,
             wasSplitLimited,
             planTarget,
+            effectiveVisible,
             budgetStart - pixelsLeft,
             IsSkippedByArea: !drawSpace);
         if (hasExisting)
@@ -574,6 +703,7 @@ public sealed partial class VulkanRenderer
         in Matrix3x2F64 contentToPage,
         int neededLevels,
         bool isScaleReduced,
+        bool isClipped,
         bool needsDraw,
         int depth,
         ref int visitsLeft,
@@ -614,7 +744,7 @@ public sealed partial class VulkanRenderer
             {
                 var skippedTargetId = ++_nextPlaneTargetId;
                 var childFullTarget = (RectF64)contentView;
-                var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.MaxSide);
+                var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.MaxSide, isClipped);
                 PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, ref visitsLeft, ref pixelsLeft);
             }
             return result;
@@ -627,7 +757,7 @@ public sealed partial class VulkanRenderer
             childTargetId = ++_nextPlaneTargetId;
             var childFullTarget = (RectF64)contentView;
             PixelArea childArea = contentView;
-            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.MaxSide);
+            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.MaxSide, isClipped);
             PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, ref visitsLeft, ref pixelsLeft);
         }
 
@@ -638,6 +768,10 @@ public sealed partial class VulkanRenderer
         }
 
         TargetPlan.TryCreate(PixelFormat.R16_G16_B16_A16_Float, planeOptions, out var plan);
+        if (isClipped)
+        {
+            plan = plan with { IsClipped = true };
+        }
         plan = (planeContent.Effects & PictureEffects.Blends) != 0 ? plan.WithWorkingTarget() : plan;
         var hasWorkingTarget = plan.WorkingFormat is not null;
         var target = _pictureTargets.TryTake(pageSize, hasDepth: !hasWorkingTarget);

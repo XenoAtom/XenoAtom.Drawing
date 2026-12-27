@@ -61,10 +61,10 @@ internal sealed partial class CellFrame
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
-            if (plane.Options.IsBackHidden && isBackFacing)
+            if (plane.Options.IsBackHidden && (isBackFacing ^ _options.IsPlaneMirrored))
             {
                 return;
             }
@@ -92,11 +92,19 @@ internal sealed partial class CellFrame
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
 
+        var planOptions = _options.IsPlaneMirrored && plane.Options.IsBackHidden
+            ? plane.Options with { IsBackHidden = false }
+            : plane.Options;
+
         Span<PointF64> targetVerts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         if (!PlaneMath.TryPlanPage(
-            layer.Bounds, layer.ClipReach, combined, plane.Options, fullTarget,
+            layer.Bounds, layer.ClipReach, combined, planOptions, fullTarget,
             PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
             targetVerts, out var vertCount, out var pagePlan))
+        {
+            return;
+        }
+        if (plane.Options.IsBackHidden && (pagePlan.IsBackFacing ^ _options.IsPlaneMirrored))
         {
             return;
         }
@@ -116,7 +124,7 @@ internal sealed partial class CellFrame
         // Count plane page pixels against the shared layer pixel budget (independent of Area).
         var planeContent = content.GetContent(layer);
         var needsDraw = !_isLeftOut && IsVisible(polyPixels, clip);
-        if (!TryRasterizePlanePage(planeContent, pagePlan, needsDraw, out var planeIndex, out var builtMaxLevel))
+        if (!TryRasterizePlanePage(planeContent, pagePlan, needsDraw, isClipped: false, out var planeIndex, out var builtMaxLevel))
         {
             return;
         }
@@ -147,7 +155,7 @@ internal sealed partial class CellFrame
 
     // Charges page pixels against the shared budget (independent of Area), renders level 0 into a pooled LightSurface
     // when needsDraw is true, decodes EncodedSrgb, repeats alignment padding, and builds mip levels 1..MaxLevel.
-    private bool TryRasterizePlanePage(in PictureContent planeContent, in PlanePagePlan pagePlan, bool needsDraw, out int planeIndex, out int builtMaxLevel)
+    private bool TryRasterizePlanePage(in PictureContent planeContent, in PlanePagePlan pagePlan, bool needsDraw, bool isClipped, out int planeIndex, out int builtMaxLevel)
     {
         planeIndex = -1;
         builtMaxLevel = 0;
@@ -164,9 +172,10 @@ internal sealed partial class CellFrame
             Matrix = pagePlan.ContentToPage,
             Visible = contentRect,
             PlaneTarget = contentRect,
+            IsPlaneMirrored = false,
             Cut = contentRect,
             Way = default,
-            IsClipped = false, // Plane pages are unclipped floating-point surfaces, matching GPU R16G16B16A16_Float.
+            IsClipped = isClipped,
             DitheredBits = 0,
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
             SeamlessBounds = null,

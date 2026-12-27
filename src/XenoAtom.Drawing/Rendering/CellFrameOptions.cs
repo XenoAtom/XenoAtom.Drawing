@@ -30,6 +30,9 @@ internal struct CellFrameOptions
     /// <summary>The full unclipped target rectangle for plane page planning (empty falls back to <see cref="Visible"/>).</summary>
     public RectF64 PlaneTarget;
 
+    /// <summary>Whether an enclosing upright filter turn reflects coordinates relative to the final target, flipping plane backface culling.</summary>
+    public bool IsPlaneMirrored;
+
     /// <summary>The pixels that a <see cref="Backdrop"/> can read. Beyond them, the ones at the edge are repeated.</summary>
     public Rect32 Cut;
 

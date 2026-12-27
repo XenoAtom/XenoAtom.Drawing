@@ -1267,4 +1267,541 @@ public sealed class SpaceRenderingTests
         }
         Assert.IsLessThanOrEqualTo(tolerance, maxDiff, $"{label}: max channel diff {maxDiff:F5} at pixel {worst} (expected={expected[worst]}, actual={actual[worst]})");
     }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void DeeplyNestedSpaces_20000Levels_ReportNestingWithoutStackOverflow(PainterKind kind)
+    {
+        var r = new PictureRecorder();
+        for (var i = 0; i < 20_000; i++)
+        {
+            r.Space();
+        }
+        r.FillRect(new RectF64(0, 0, 8, 8), Colors.Red);
+        var pic = r.Finish();
+
+        using var painter = new TestPainter(kind, 16, 16);
+        _ = painter.Draw(rec => rec.Draw(pic), new RenderOptions { Background = Colors.Black });
+        Assert.IsTrue((painter.Result.OmittedBy & RenderLimitKinds.Nesting) != 0, $"Expected Nesting limit, got {painter.Result}");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SameSpacePictureUnderTwoDisjointClips_PreparesAllVisiblePlanes(PainterKind kind)
+    {
+        var rec = new PictureRecorder();
+        using (rec.Space())
+        {
+            using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 }))
+            {
+                rec.FillRect(new RectF64(4, 16, 24, 80), Colors.Red);
+            }
+            using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 }))
+            {
+                rec.FillRect(new RectF64(72, 16, 92, 80), Colors.Blue);
+            }
+        }
+        var spacePic = rec.Finish();
+
+        using var painter = new TestPainter(kind, 96, 96);
+        var forward = painter.Draw(r =>
+        {
+            using (r.Clip(new RectF64(0, 0, 48, 96)))
+            {
+                r.Draw(spacePic);
+            }
+            using (r.Clip(new RectF64(48, 0, 96, 96)))
+            {
+                r.Draw(spacePic);
+            }
+        }, new RenderOptions { Background = Colors.Black });
+        AssertNoMissedPlanes(painter);
+
+        var reversed = painter.Draw(r =>
+        {
+            using (r.Clip(new RectF64(48, 0, 96, 96)))
+            {
+                r.Draw(spacePic);
+            }
+            using (r.Clip(new RectF64(0, 0, 48, 96)))
+            {
+                r.Draw(spacePic);
+            }
+        }, new RenderOptions { Background = Colors.Black });
+        AssertNoMissedPlanes(painter);
+
+        // Both red (at x=14) and blue (at x=82) must be present in both draw orders.
+        Assert.IsGreaterThan(0.95f, forward[48 * 96 + 14].X, "Forward order dropped red plane.");
+        Assert.IsGreaterThan(0.95f, forward[48 * 96 + 82].Z, "Forward order dropped blue plane.");
+        AssertPixelsExact(forward, reversed, "SameSpacePictureUnderTwoDisjointClips");
+    }
+
+    [TestMethod]
+    public void SplitComponent_ClipBudgetExhausted_DoesNotReadInvalidClipIndex()
+    {
+        const int w = 96;
+        const int h = 96;
+        var rect = new RectF64(-24, -24, 24, 24);
+        var center = Matrix4x4F64.CreateTranslation(48, 48, 0);
+        var p = Matrix4x4F64.CreatePerspective(300);
+
+        var rec = new PictureRecorder();
+        using (rec.Space())
+        {
+            for (var i = 0; i < 199; i++)
+            {
+                using (rec.Clip(new RectF64(0, 0, w - (i & 1), h)))
+                {
+                    rec.FillRect(new RectF64(0, 0, 2, 2), Colors.Transparent);
+                }
+            }
+            using (rec.Clip(new RectF64(4, 4, w - 4, h - 4)))
+            {
+                using (rec.Plane(Matrix4x4F64.CreateRotationY(0.55) * p * center))
+                {
+                    rec.FillRect(rect, Colors.Crimson);
+                }
+                using (rec.Plane(Matrix4x4F64.CreateRotationY(-0.55) * p * center))
+                {
+                    rec.FillRect(rect, Colors.RoyalBlue);
+                }
+            }
+        }
+        var pic = rec.Finish();
+
+        using var target = new GpuTarget(w, h, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxBufferSize: 16384);
+        var result = default(RenderResult);
+        _ = target.Draw(commands => result = renderer.Render(commands, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black }));
+        Assert.IsTrue((result.OmittedBy & RenderLimitKinds.Shapes) != 0, $"Expected Shapes limit when clip budget overflows, got {result}");
+    }
+
+    [TestMethod]
+    public void ReflectedFilterGraph_BackHiddenPlanesInSpace_MatchBetweenRenderers()
+    {
+        const int w = 96;
+        const int h = 96;
+        var graph = new OffsetFilter(default) { Region = new RectF64(0, 0, w, h) };
+        var mirror = new Matrix3x2F64(-1, 0, 0.25, 1, 80, 0);
+        var p = Matrix4x4F64.CreatePerspective(300);
+
+        var rec = new PictureRecorder();
+        using (rec.Layer(new LayerOptions { Filter = graph }, mirror))
+        using (rec.Space())
+        {
+            // Front-facing in local space becomes back-facing under mirror -> MUST BE HIDDEN.
+            using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { IsBackHidden = true }))
+            {
+                rec.FillRect(new RectF64(10, 10, 44, 44), Colors.Red);
+            }
+            // Back-facing in local space (180 deg around Y) becomes front-facing under mirror -> MUST BE VISIBLE.
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(Math.PI) * Matrix4x4F64.CreateTranslation(60, 30, 0), new PlaneOptions { IsBackHidden = true }))
+            {
+                rec.FillRect(new RectF64(-14, -14, 14, 14), Colors.LimeGreen);
+            }
+            // Perspective plane: front-facing locally -> back-facing under mirror -> MUST BE HIDDEN.
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(0.4) * p * Matrix4x4F64.CreateTranslation(28, 70, 0), new PlaneOptions { IsBackHidden = true }))
+            {
+                rec.FillRect(new RectF64(-14, -14, 14, 14), Colors.Blue);
+            }
+            // Perspective plane: back-facing locally (PI + 0.4) -> front-facing under mirror -> MUST BE VISIBLE.
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(Math.PI + 0.4) * p * Matrix4x4F64.CreateTranslation(64, 70, 0), new PlaneOptions { IsBackHidden = true }))
+            {
+                rec.FillRect(new RectF64(-14, -14, 14, 14), Colors.Gold);
+            }
+        }
+        var pic = rec.Finish();
+
+        using var gpu = new TestPainter(PainterKind.Gpu, w, h);
+        using var cpu = new TestPainter(PainterKind.Cpu, w, h);
+        var gpuPixels = gpu.Draw(r => r.Draw(pic), new RenderOptions { Background = Colors.Black });
+        var cpuPixels = cpu.Draw(r => r.Draw(pic), new RenderOptions { Background = Colors.Black });
+        AssertNoMissedPlanes(gpu);
+
+        // Neither red nor blue should appear anywhere; both lime green and gold must appear.
+        var maxRedOnly = 0f;
+        var maxBlueOnly = 0f;
+        var greenCount = 0;
+        var goldCount = 0;
+        foreach (var px in gpuPixels)
+        {
+            if (px.X > 0.2f && px.Y < 0.05f && px.Z < 0.05f)
+            {
+                maxRedOnly = MathF.Max(maxRedOnly, px.X);
+            }
+            if (px.Z > 0.2f && px.X < 0.05f && px.Y < 0.05f)
+            {
+                maxBlueOnly = MathF.Max(maxBlueOnly, px.Z);
+            }
+            if (px.Y > 0.4f && px.X < 0.2f && px.Z < 0.2f)
+            {
+                greenCount++;
+            }
+            if (px.X > 0.6f && px.Y > 0.4f && px.Z < 0.1f)
+            {
+                goldCount++;
+            }
+        }
+        Assert.AreEqual(0f, maxRedOnly, "Front-facing flat plane inside reflected filter should be hidden.");
+        Assert.AreEqual(0f, maxBlueOnly, "Front-facing perspective plane inside reflected filter should be hidden.");
+        Assert.IsGreaterThan(100, greenCount, "Double-reflected flat plane should be visible.");
+        Assert.IsGreaterThan(100, goldCount, "Double-reflected perspective plane should be visible.");
+        AssertPixelsNear(gpuPixels, cpuPixels, 0.02f, "ReflectedFilterGraph GPU vs CPU");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ConstantWPlaneInSplitComponent_ExtendedRangePaintOnSrgb_MatchesOrdinaryLayerBitForBit(PainterKind kind)
+    {
+        const int w = 96;
+        const int h = 96;
+        var extended = Color.FromLinear(2f, 0f, 0f, 0.5f);
+        var p = Matrix4x4F64.CreatePerspective(300);
+        var center = Matrix4x4F64.CreateTranslation(68, 48, 0);
+
+        void DrawFlatContent(PictureRecorder r)
+        {
+            r.FillRect(new RectF64(8, 8, 88, 88), Colors.Black);
+            r.FillRect(new RectF64(8, 8, 88, 88), extended);
+        }
+
+        var aloneRec = new PictureRecorder();
+        using (aloneRec.Layer(new LayerOptions { IsCutOnce = true }))
+        {
+            DrawFlatContent(aloneRec);
+        }
+        var alonePic = aloneRec.Finish();
+
+        var splitRec = new PictureRecorder();
+        using (splitRec.Space())
+        {
+            DrawFlatContent(splitRec);
+            using (splitRec.Plane(Matrix4x4F64.CreateRotationY(0.6) * p * center))
+            {
+                splitRec.FillRect(new RectF64(-12, -20, 12, 20), Colors.RoyalBlue);
+            }
+        }
+        var splitPic = splitRec.Finish();
+
+        uint[] aloneBytes;
+        uint[] splitBytes;
+        if (kind == PainterKind.Gpu)
+        {
+            using var target = new GpuTarget(w, h, hasDepth: true, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+            using var rented = RendererPool.Rent(out var renderer);
+            aloneBytes = target.Draw<uint>(cmd => renderer.Render(cmd, target.Framebuffer, alonePic, new RenderOptions { Background = Colors.White }));
+            splitBytes = target.Draw<uint>(cmd => renderer.Render(cmd, target.Framebuffer, splitPic, new RenderOptions { Background = Colors.White }));
+        }
+        else
+        {
+            var rawAlone = new byte[w * h * 4];
+            var rawSplit = new byte[w * h * 4];
+            var renderer = new BitmapRenderer();
+            renderer.Render(new BitmapSpan(rawAlone, new(w, h), w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), alonePic, new RenderOptions { Background = Colors.White });
+            renderer.Render(new BitmapSpan(rawSplit, new(w, h), w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), splitPic, new RenderOptions { Background = Colors.White });
+            aloneBytes = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawAlone).ToArray();
+            splitBytes = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawSplit).ToArray();
+        }
+
+        // Check interior left region (x = 12..44, y = 12..84) far from the cutter at x ~ 68.
+        var checkedPixels = 0;
+        for (var y = 12; y <= 84; y++)
+        {
+            for (var x = 12; x <= 44; x++)
+            {
+                var idx = y * w + x;
+                // Expected sRGB red byte ~ 188 (linear 0.5 clamped before blend), NOT 255 (linear 1.0).
+                var redByte = aloneBytes[idx] & 0xFFu;
+                Assert.IsLessThan(210u, redByte, "Ordinary layer on 8-bit sRGB should clamp extended red before blending.");
+                Assert.AreEqual(aloneBytes[idx], splitBytes[idx], $"Constant-w split page differed at ({x},{y})");
+                checkedPixels++;
+            }
+        }
+        Assert.IsGreaterThan(2000, checkedPixels);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void RedrawHistory_SpaceChildGainsGradientDithering_MatchesCompleteFrameBitForBit(PainterKind kind)
+    {
+        const int w = 128;
+        const int h = 128;
+        var p = Matrix4x4F64.CreatePerspective(300);
+        var center = Matrix4x4F64.CreateTranslation(64, 64, 0);
+        var midGray = Color.FromLinear(0.215f, 0.215f, 0.215f, 1f);
+
+        Picture BuildFrame(bool useGradient)
+        {
+            var rec = new PictureRecorder();
+            using (rec.Space())
+            {
+                using (rec.Plane(Matrix4x4F64.Identity))
+                {
+                    rec.FillRect(new RectF64(4, 4, 124, 124), midGray);
+                }
+                using (rec.Plane(Matrix4x4F64.CreateRotationY(0.6) * p * center))
+                {
+                    if (useGradient)
+                    {
+                        var brush = new LinearGradient(new PointF64(-10, 0), new PointF64(10, 0),
+                            [new GradientStop(0, Colors.Crimson), new GradientStop(1, Colors.Gold)]);
+                        rec.FillRect(new RectF64(-10, -10, 10, 10), brush);
+                    }
+                    else
+                    {
+                        rec.FillRect(new RectF64(-10, -10, 10, 10), Colors.Crimson);
+                    }
+                }
+            }
+            return rec.Finish();
+        }
+
+        var before = BuildFrame(useGradient: false);
+        var after = BuildFrame(useGradient: true);
+        var history = new RedrawHistory();
+        var options = new RenderOptions { Background = Colors.Black };
+
+        var size = new Size32(w, h);
+        uint[] incremental;
+        uint[] complete;
+        if (kind == PainterKind.Gpu)
+        {
+            using var target = new GpuTarget(w, h, hasDepth: true, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+            using var rented = RendererPool.Rent(out var renderer);
+            history.Update(before, options);
+            var area0 = history.GetArea(size, age: 0);
+            _ = target.Draw<uint>(cmd => renderer.Render(cmd, target.Framebuffer, before, options with { Area = area0 }));
+            history.EndFrame();
+            history.Update(after, options);
+            var area1 = history.GetArea(size, age: 1);
+            incremental = target.DrawOver<uint>(cmd => renderer.Render(cmd, target.Framebuffer, after, options with { Area = area1 }));
+            history.EndFrame();
+            complete = target.Draw<uint>(cmd => renderer.Render(cmd, target.Framebuffer, after, options));
+        }
+        else
+        {
+            var rawInc = new byte[w * h * 4];
+            var rawFull = new byte[w * h * 4];
+            var renderer = new BitmapRenderer();
+            var spanInc = new BitmapSpan(rawInc, size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            var spanFull = new BitmapSpan(rawFull, size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            history.Update(before, options);
+            var area0 = history.GetArea(size, age: 0);
+            renderer.Render(spanInc, before, options with { Area = area0 });
+            history.EndFrame();
+            history.Update(after, options);
+            var area1 = history.GetArea(size, age: 1);
+            renderer.Render(spanInc, after, options with { Area = area1 });
+            history.EndFrame();
+            renderer.Render(spanFull, after, options);
+            incremental = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawInc).ToArray();
+            complete = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(rawFull).ToArray();
+        }
+
+        for (var i = 0; i < complete.Length; i++)
+        {
+            Assert.AreEqual(complete[i], incremental[i], $"Dithering mismatch at pixel {i}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ClippedFlatPlaneInSplitComponent_PictureImageOutsideClipBlurredByBackdrop_MatchesFillRect(PainterKind kind)
+    {
+        const int w = 96;
+        const int h = 96;
+        var p = Matrix4x4F64.CreatePerspective(300);
+
+        var redPicRec = new PictureRecorder();
+        redPicRec.FillRect(new RectF64(0, 0, 20, 64), Colors.Red);
+        var redImage = new PictureImage(redPicRec.Finish(), new RectF64(0, 0, 20, 64), new Size32(20, 64));
+
+        Picture Build(bool usePictureImage)
+        {
+            var rec = new PictureRecorder();
+            using (rec.Space())
+            {
+                using (rec.Clip(new RectF64(48, 8, 92, 88)))
+                using (rec.Plane(Matrix4x4F64.Identity))
+                {
+                    if (usePictureImage)
+                    {
+                        rec.DrawImage(redImage, new RectF64(24, 16, 44, 80));
+                    }
+                    else
+                    {
+                        rec.FillRect(new RectF64(24, 16, 44, 80), Colors.Red);
+                    }
+                    rec.DrawBackdrop(new RectF64(48, 16, 88, 80), new Backdrop { Blur = 10 });
+                }
+                using (rec.Plane(Matrix4x4F64.CreateRotationY(0.6) * p * Matrix4x4F64.CreateTranslation(76, 48, 0)))
+                {
+                    rec.FillRect(new RectF64(-10, -24, 10, 24), Colors.RoyalBlue);
+                }
+            }
+            return rec.Finish();
+        }
+
+        var picWithImage = Build(usePictureImage: true);
+        var picWithRect = Build(usePictureImage: false);
+
+        using var painter = new TestPainter(kind, w, h);
+        var actual = painter.Draw(r => r.Draw(picWithImage), new RenderOptions { Background = Colors.Black });
+        var expected = painter.Draw(r => r.Draw(picWithRect), new RenderOptions { Background = Colors.Black });
+        AssertNoMissedPlanes(painter);
+
+        // Near x = 49, y = 48, the blurred red bleed from x = 24..44 must be present and match FillRect.
+        Assert.IsGreaterThan(0.05f, expected[48 * w + 49].X, "Expected blurred red bleed near x = 49.");
+        AssertPixelsNear(expected, actual, 0.005f, "PictureImage blurred by backdrop in split flat plane");
+    }
+
+    [TestMethod]
+    public void DisjointSplitSpaces_BudgetExhausted_PartialAreaMatchesFullFrame()
+    {
+        const int w = 256;
+        const int h = 128;
+        var p = Matrix4x4F64.CreatePerspective(300);
+
+        var rec = new PictureRecorder();
+        // Left space: crossing planes covering ~100x100 on x = 14..114.
+        using (rec.Space())
+        {
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(0.5) * p * Matrix4x4F64.CreateTranslation(64, 64, 0)))
+            {
+                rec.FillRect(new RectF64(-48, -48, 48, 48), Colors.Crimson);
+            }
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(-0.5) * p * Matrix4x4F64.CreateTranslation(64, 64, 0)))
+            {
+                rec.FillRect(new RectF64(-48, -48, 48, 48), Colors.RoyalBlue);
+            }
+        }
+        // Right space (disjoint): crossing planes covering ~100x100 on x = 142..242.
+        using (rec.Space())
+        {
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(0.5) * p * Matrix4x4F64.CreateTranslation(192, 64, 0)))
+            {
+                rec.FillRect(new RectF64(-48, -48, 48, 48), Colors.LimeGreen);
+            }
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(-0.5) * p * Matrix4x4F64.CreateTranslation(192, 64, 0)))
+            {
+                rec.FillRect(new RectF64(-48, -48, 48, 48), Colors.Gold);
+            }
+        }
+        var pic = rec.Finish();
+
+        // Budget fits the first space (component + 2 pages ~ 36,000 px) but NOT the second space's split component.
+        using var target = new GpuTarget(w, h, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        renderer.MaxLayerPixels = 40_000;
+        var fullResult = default(RenderResult);
+        var full = target.Draw(cmd => fullResult = renderer.Render(cmd, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black }));
+
+        var rightArea = new Rect32(128, 0, w, h);
+        var partialResult = default(RenderResult);
+        var partial = target.Draw(cmd => partialResult = renderer.Render(cmd, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black, Area = rightArea }));
+
+        Assert.IsTrue((fullResult.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"Full frame should hit LayerPixels, got {fullResult}");
+        Assert.IsTrue((partialResult.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"Partial frame should also hit LayerPixels, got {partialResult}");
+
+        // Every pixel inside rightArea must match bit-for-bit (both omit the second space -> pure black).
+        for (var y = 0; y < h; y++)
+        {
+            for (var x = 128; x < w; x++)
+            {
+                Assert.AreEqual(full[y * w + x], partial[y * w + x], $"Partial area diverged from full frame at ({x},{y})");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SpaceExceedingMaxPlanes_WithOpaqueFullTargetBackground_PreservesPlanesLimitFlag(PainterKind kind)
+    {
+        const int w = 64;
+        const int h = 64;
+        var rec = new PictureRecorder();
+        using (rec.Space())
+        {
+            // Farthest plane (z = -1000): opaque full-target rectangle that triggers CPU ClearItems() when drawn first.
+            using (rec.Plane(Matrix4x4F64.CreateTranslation(0, 0, -1000)))
+            {
+                rec.FillRect(new RectF64(0, 0, w, h), Colors.MidnightBlue);
+            }
+            for (var i = 0; i < 254; i++)
+            {
+                var x = (i % 16) * 3 + 2;
+                var y = (i / 16) * 3 + 2;
+                using (rec.Plane(Matrix4x4F64.CreateTranslation(0, 0, -500 + i)))
+                {
+                    rec.FillRect(new RectF64(x, y, x + 2, y + 2), Colors.Gray);
+                }
+            }
+            // Two intersecting foreground planes.
+            var p = Matrix4x4F64.CreatePerspective(300);
+            var c = Matrix4x4F64.CreateTranslation(32, 32, 0);
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(0.5) * p * c))
+            {
+                rec.FillRect(new RectF64(-16, -16, 16, 16), Colors.Crimson);
+            }
+            using (rec.Plane(Matrix4x4F64.CreateRotationY(-0.5) * p * c))
+            {
+                rec.FillRect(new RectF64(-16, -16, 16, 16), Colors.Gold);
+            }
+        }
+        var pic = rec.Finish();
+
+        using var painter = new TestPainter(kind, w, h);
+        _ = painter.Draw(r => r.Draw(pic), new RenderOptions { Background = Colors.Black });
+        Assert.IsTrue((painter.Result.ReducedBy & RenderLimitKinds.Planes) != 0, $"Expected RenderLimitKinds.Planes to be preserved after opaque background, got {painter.Result}");
+    }
+
+    [TestMethod]
+    public void ExactEdgeCut_AstraCounterexample_MatchesBetweenGpuAndCpuBitForBit()
+    {
+        // Construct two intersecting planes whose cut line runs along Astra's quantized edge
+        // (24639/2048, 784/2048) -> (24641/2048, 28783/2048) through pixel (12, 7).
+        const int w = 32;
+        const int h = 32;
+        var x0 = 24639.0 / 2048.0;
+        var y0 = 784.0 / 2048.0;
+        var x1 = 24641.0 / 2048.0;
+        var y1 = 28783.0 / 2048.0;
+        var dx = x1 - x0;
+        var dy = y1 - y0;
+        // Plane 1 has z = 0; Plane 2 has z = (x - x0) * dy - (y - y0) * dx (zero exactly along (x0, y0) -> (x1, y1)).
+        var m2 = new Matrix4x4F64(
+            1, 0, dy, 0,
+            0, 1, -dx, 0,
+            0, 0, 1, 0,
+            0, 0, -(x0 * dy - y0 * dx), 1);
+
+        var rec = new PictureRecorder();
+        using (rec.Space())
+        {
+            using (rec.Plane(Matrix4x4F64.Identity))
+            {
+                rec.FillRect(new RectF64(0, 0, w, h), Colors.Crimson);
+            }
+            using (rec.Plane(m2))
+            {
+                rec.FillRect(new RectF64(0, 0, w, h), Colors.RoyalBlue);
+            }
+        }
+        var pic = rec.Finish();
+
+        using var gpu = new TestPainter(PainterKind.Gpu, w, h);
+        using var cpu = new TestPainter(PainterKind.Cpu, w, h);
+        var gpuPixels = gpu.Draw(r => r.Draw(pic), new RenderOptions { Background = Colors.Black });
+        var cpuPixels = cpu.Draw(r => r.Draw(pic), new RenderOptions { Background = Colors.Black });
+        AssertNoMissedPlanes(gpu);
+
+        // Both renderers use exact integer cross-product sample classification, so pixel (12, 7) and all cut pixels agree within Half rounding.
+        AssertPixelsNear(gpuPixels, cpuPixels, 1e-3f, "ExactEdgeCut Astra counterexample GPU vs CPU");
+    }
 }

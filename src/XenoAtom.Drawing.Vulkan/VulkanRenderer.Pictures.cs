@@ -160,7 +160,7 @@ public sealed partial class VulkanRenderer
             if ((content.Effects & PictureEffects.HasPlanes) != 0)
             {
                 var pixelsLeft = LayerPlan.GetMaxPixels(size);
-                planeTargetId = PreparePlanes(commands, framebuffer, content, view[0], view, frameOptions, ref pixelsLeft);
+                planeTargetId = PreparePlanes(commands, framebuffer, content, view[0], view, frameOptions, plan.IsClipped, ref pixelsLeft);
                 maxLayerPixels = pixelsLeft;
             }
             var result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer, planeTargetId, maxLayerPixels), content, frameOptions, view, view);
