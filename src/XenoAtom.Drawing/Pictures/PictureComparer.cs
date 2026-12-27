@@ -436,7 +436,12 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var inner = visible.Offset(new(move, move)).Inflate(reach);
         if (inner.Left < 0 || inner.Top < 0)
         {
-            return false;
+            // The filter reads farther than the pixels in which changes can be found
+            var saved = _hasChangedImage;
+            _hasChangedImage = false;
+            var unchanged = !second.HasLiveImages || (TryFindImages(second, ref _visitsLeft) && !_hasChangedImage);
+            _hasChangedImage = saved;
+            return unchanged && HasSameCommands(first, second, depth);
         }
         (_area, _way) = (PixelArea.Empty, Way);
         var matrix = transform * Matrix3x2F64.CreateTranslation(move, move);
@@ -450,6 +455,34 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         _area = Add(_area, changes, reach, -move, visible);
         return true;
+    }
+
+    // Whether two contents have the same commands, whatever pixels these change. If a filter shows them far away, no scale tells which pixels of an image or of a
+    // tiny clip count. The caller looks for images that changed.
+    private bool HasSameCommands(in PictureContent before, in PictureContent after, int depth)
+    {
+        if (depth >= MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || before.Commands.Length != after.Commands.Length
+            || before.Effects != after.Effects || before.ClipReach != after.ClipReach)
+        {
+            return false;
+        }
+        var pair = new Pair { Before = before, After = after, Matrix = default, Visible = default, Depth = depth, ChangesLeft = 0 };
+        for (var i = 0; i < after.Commands.Length; i++)
+        {
+            if (--_visitsLeft < 0 || !IsSame(ref pair, i, i)
+                || (after.Commands[i].Kind is PictureCommandKind.Layer or PictureCommandKind.Plane
+                    && !HasSameCommands(Child(before, i), Child(after, i), depth + 1)))
+            {
+                return false;
+            }
+        }
+        return true;
+
+        static PictureContent Child(PictureContent content, int index)
+        {
+            ref readonly var command = ref content.Commands[index];
+            return content.GetContent(command.Kind == PictureCommandKind.Layer ? content.GetLayer(command) : content.GetPlaneLayer(content.GetPlane(command)));
+        }
     }
 
     // Whether an image has other pixels in a picture that a step of a filter draws. The filter can show it anywhere, so all of it changes then.
