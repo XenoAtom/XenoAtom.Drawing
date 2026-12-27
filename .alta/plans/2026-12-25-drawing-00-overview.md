@@ -108,6 +108,8 @@ The two foundations and the CPU renderer share the namespace `XenoAtom.Drawing`,
 
 The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Point32` for `double`, `float` and `int`, and the same for `Size` and `Rect`. Two names must not come back, because they collide for every user: `Path` with `System.IO.Path`, so it is `GeometryPath`, and `Drawing` with the namespace, so what a recorder gives is a `Picture`.
 
+Cancellable methods take `CancellationToken cancellationToken = default` as their last parameter, rather than pairs of overloads that differ only in the token. `IBitmapCodec` keeps its tokens without a default because only the library calls it.
+
 ### Numbers
 
 - What a caller gives is `double`: layout, matrices, points of a path, and also alphas, opacities and amounts, so that `0.5` compiles everywhere. The renderer converts coordinates once to `float`, in a batch, after the matrix.

@@ -172,8 +172,8 @@ public sealed partial class Picture
     public bool IsEmpty => _commands.Length == 0;
 
     /// <summary>
-    /// Gets whether the picture kept everything that was recorded into it. It is <see langword="false"/> if a nested picture at or beyond
-    /// <see cref="MaxDepth"/> was omitted during recording.
+    /// Gets whether all nested pictures were kept while it was recorded. It is <see langword="false"/> if a picture was left out, here or in a nested picture,
+    /// because it would be deeper than <see cref="MaxDepth"/>. A filter whose steps draw pictures counts as well.
     /// </summary>
     public bool IsComplete => (Effects & PictureEffects.LacksPicture) == 0;
 

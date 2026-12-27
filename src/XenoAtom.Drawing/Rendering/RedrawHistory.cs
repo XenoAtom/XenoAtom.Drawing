@@ -188,16 +188,6 @@ public sealed class RedrawHistory
         return area.Count == 1 && area[0] == target ? PixelArea.Everything : area;
     }
 
-    private void FinishFrame()
-    {
-        (_lacksSomething, _isCut) = (_lacksSomething && !_changes.IsEverything, _isCut && !_changes.IsEverything);
-        _frames[_nextFrame] = _changes.Union(_laterChanges);
-        _nextFrame = (_nextFrame + 1) % _frames.Length;
-        _frameCount = Math.Min(_frameCount + 1, _frames.Length);
-        (_changes, _laterChanges) = (_laterChanges, PixelArea.Empty);
-        _hasGivenArea = false;
-    }
-
     /// <summary>
     /// Says that the frame is shown, or that the target has it, and whether something is missing in it. Call it once for each frame, after the renderer has
     /// drawn the area of <see cref="GetArea"/>, and never for a frame that was not presented.
@@ -216,9 +206,13 @@ public sealed class RedrawHistory
     {
         var isCut = (result.OmittedBy & RenderLimitKinds.Work) != 0;
         var isOldAround = isCut && !_changes.IsEverything;
-        FinishFrame();
+        _lacksSomething = (_lacksSomething && !_changes.IsEverything) || !result.IsComplete || (result.ReducedBy & RenderLimitKinds.Memory) != 0;
+        _frames[_nextFrame] = _changes.Union(_laterChanges);
+        _nextFrame = (_nextFrame + 1) % _frames.Length;
+        _frameCount = Math.Min(_frameCount + 1, _frames.Length);
+        (_changes, _laterChanges) = (_laterChanges, PixelArea.Empty);
+        _hasGivenArea = false;
         _isCut = isCut;
-        _lacksSomething |= !result.IsComplete || (result.ReducedBy & RenderLimitKinds.Memory) != 0;
         if (isOldAround || (result.OmittedBy & RenderLimitKinds.Memory) != 0)
         {
             Invalidate();

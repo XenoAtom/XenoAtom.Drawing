@@ -293,6 +293,23 @@ public sealed class ClipShapeTests
         }
     });
 
+    [TestMethod]
+    public void ClipShape_ExposesBuilderOrPath()
+    {
+        var builder = new PathBuilder().AddRect(new(1, 2, 10, 20));
+        var fromBuilder = new ClipShape(builder);
+        Assert.AreSame(builder, fromBuilder.Builder);
+        Assert.IsNull(fromBuilder.Path);
+
+        var path = builder.Build();
+        var fromPath = new ClipShape(path);
+        Assert.AreSame(path, fromPath.Path);
+        Assert.IsNull(fromPath.Builder);
+
+        Assert.IsNull(default(ClipShape).Builder);
+        Assert.IsNull(default(ClipShape).Path);
+    }
+
     private static PictureRecorder Draw(params ClipShape[] shapes)
     {
         var recorder = new PictureRecorder();

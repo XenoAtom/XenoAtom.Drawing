@@ -639,7 +639,7 @@ public sealed class PictureReaderTests
     }
 
     [TestMethod]
-    public void PictureIsComplete_ReflectsDepthLimit_AndClipShapeExposesBuilder()
+    public void PictureIsComplete_ReflectsDepthLimitInPicturesAndFilters()
     {
         Assert.IsTrue(Picture.Empty.IsComplete);
         var recorder = new PictureRecorder();
@@ -661,15 +661,17 @@ public sealed class PictureReaderTests
         recorder.Draw(dropped);
         Assert.IsFalse(recorder.Finish().IsComplete);
 
-        var builder = new PathBuilder().AddRect(s_rect);
-        var fromBuilder = new ClipShape(builder);
-        Assert.AreSame(builder, fromBuilder.Builder);
-        Assert.IsNull(fromBuilder.Path);
+        using (recorder.Layer(new LayerOptions { Filter = new PictureFilter(picture) }))
+        {
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+        Assert.IsFalse(recorder.Finish().IsComplete);
 
-        var path = builder.Build();
-        var fromPath = new ClipShape(path);
-        Assert.AreSame(path, fromPath.Path);
-        Assert.IsNull(fromPath.Builder);
+        using (recorder.Layer(new LayerOptions { Filter = new PictureFilter(dropped) }))
+        {
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+        Assert.IsFalse(recorder.Finish().IsComplete);
     }
 
     private static void Next(ref PictureReader reader, PictureItemKind kind)
