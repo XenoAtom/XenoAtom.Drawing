@@ -40,15 +40,23 @@ public sealed class PlaneRecordingTests
         Assert.AreEqual(PictureEffects.None, flat.Effects & PictureEffects.HasPlanes);
         Assert.AreEqual(new RectF64(12, 8, 32, 18), flat.Bounds);
 
-        // Non-perspective flip with IsBackHidden keeps a Plane command so facing is evaluated with any enclosing reflection,
-        // while still rendering sharp with no page when front-facing.
+        // Non-perspective back-facing flip with IsBackHidden is discarded at record time.
         using (recorder.Plane(Matrix4x4F64.CreateRotationY(Math.PI), new PlaneOptions { IsBackHidden = true }))
         {
             recorder.FillRect(new RectF64(-10, -10, 10, 10), Drawing.Colors.Red);
         }
-        var flipped = recorder.Finish();
-        Assert.AreEqual(PictureEffects.HasPlanes, flipped.Effects & PictureEffects.HasPlanes);
-        Assert.AreEqual(new RectF64(-10, -10, 10, 10), flipped.Bounds);
+        var hidden = recorder.Finish();
+        Assert.IsTrue(hidden.IsEmpty);
+        Assert.AreEqual(PictureEffects.None, hidden.Effects & PictureEffects.HasPlanes);
+
+        // Non-perspective scaleX(-1) with IsBackHidden is front-facing in CSS and stays a sharp layer (no HasPlanes).
+        using (recorder.Plane(Matrix4x4F64.CreateScale(-1, 1, 1), new PlaneOptions { IsBackHidden = true }))
+        {
+            recorder.FillRect(new RectF64(-10, -10, 10, 10), Drawing.Colors.Green);
+        }
+        var mirrored = recorder.Finish();
+        Assert.AreEqual(PictureEffects.None, mirrored.Effects & PictureEffects.HasPlanes);
+        Assert.AreEqual(new RectF64(-10, -10, 10, 10), mirrored.Bounds);
 
         // With explicit Scale, even a non-perspective plane keeps a plane page so animations stay consistent.
         using (recorder.Plane(Matrix4x4F64.CreateTranslation(12, 8, 0), new PlaneOptions { Scale = 1.0 }))

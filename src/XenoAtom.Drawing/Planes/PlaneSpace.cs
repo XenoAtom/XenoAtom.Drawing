@@ -19,10 +19,9 @@ internal readonly record struct PlaneVertex(double X, double Y, bool IsCut);
 /// <param name="VertexStart">Start index in <see cref="PlaneSpace.Vertices"/>.</param>
 /// <param name="VertexCount">Number of vertices in the convex polygon (at least 3).</param>
 /// <param name="Bounds">Bounding box of the piece in target coordinates.</param>
-/// <param name="IsBackFacing">Whether the back face of the plane is shown.</param>
 /// <param name="GroupId">Zero-based connected-component index in the space (pieces of one component are contiguous in <see cref="PlaneSpace.Pieces"/>).</param>
 /// <param name="IsSplitGroup">Whether any plane in this connected component was split by another plane.</param>
-internal readonly record struct PlanePiece(int PlaneId, int Order, int VertexStart, int VertexCount, RectF64 Bounds, bool IsBackFacing, int GroupId = 0, bool IsSplitGroup = false);
+internal readonly record struct PlanePiece(int PlaneId, int Order, int VertexStart, int VertexCount, RectF64 Bounds, int GroupId = 0, bool IsSplitGroup = false);
 
 /// <summary>
 /// Clips flat planes in homogeneous space (<c>w &gt; 0</c> and target bounds), splits planes that cross, and sorts all pieces
@@ -98,15 +97,14 @@ internal sealed class PlaneSpace
     /// <param name="id">Caller-defined identifier returned on each output piece.</param>
     /// <param name="bounds">The bounded rectangle on the plane at <c>z = 0</c>.</param>
     /// <param name="transform">The 4×4 matrix from plane coordinates to target homogeneous coordinates.</param>
-    /// <param name="isBackHidden">Whether the plane is omitted when its back face is shown.</param>
-    public void Add(int id, RectF64 bounds, in Matrix4x4F64 transform, bool isBackHidden = false)
-        => _inputs.Add(new InputPlane(id, _inputs.Count, bounds, transform, isBackHidden));
+    public void Add(int id, RectF64 bounds, in Matrix4x4F64 transform)
+        => _inputs.Add(new InputPlane(id, _inputs.Count, bounds, transform));
 
     /// <summary>
     /// Clips a single plane against <c>w &gt; 0</c> and <paramref name="target"/> without sorting or splitting.
     /// Useful for planes recorded outside of a space.
     /// </summary>
-    public bool TryClipSinglePlane(int id, RectF64 bounds, in Matrix4x4F64 transform, bool isBackHidden, RectF64 target, out PlanePiece piece)
+    public bool TryClipSinglePlane(int id, RectF64 bounds, in Matrix4x4F64 transform, RectF64 target, out PlanePiece piece)
     {
         Clear();
         if (!PlaneMath.IsValidTarget(target))
@@ -119,7 +117,7 @@ internal sealed class PlaneSpace
         _originY = (target.Top + target.Bottom) * 0.5;
         _currentGroupId = 0;
         _componentSplit = false;
-        if (!TryClipPlane(new InputPlane(id, 0, bounds, transform, isBackHidden), target, out var polygonIndex))
+        if (!TryClipPlane(new InputPlane(id, 0, bounds, transform), target, out var polygonIndex))
         {
             piece = default;
             return false;
@@ -793,12 +791,6 @@ internal sealed class PlaneSpace
             return false;
         }
 
-        var isBackFacing = twoArea < 0;
-        if (input.IsBackHidden && isBackFacing)
-        {
-            return false;
-        }
-
         var (refHx, refHy, refHz, refHw) = m.Transform(new PointF64(avgU, avgV));
         if (!PlaneMath.IsAllFinite(refHx, refHy, refHz, refHw) || refHw <= 0)
         {
@@ -818,7 +810,7 @@ internal sealed class PlaneSpace
         }
 
         var planeIndex = _planes.Count;
-        _planes.Add(new ClippedPlane(input.Id, input.Order, a, bCoef, c, cErrorScale, isBackFacing));
+        _planes.Add(new ClippedPlane(input.Id, input.Order, a, bCoef, c, cErrorScale));
         if (!TryAddPolygonFromScratch(planeIndex, ref _clippedVertices, out polygonIndex))
         {
             _planes.RemoveAt(_planes.Count - 1);
@@ -926,7 +918,7 @@ internal sealed class PlaneSpace
     {
         var poly = _polygons[polyIndex];
         var plane = _planes[poly.PlaneIndex];
-        _output.Add(new PlanePiece(plane.Id, plane.Order, poly.VertexStart, poly.VertexCount, poly.Bounds, plane.IsBackFacing, _currentGroupId, IsSplitGroup: false));
+        _output.Add(new PlanePiece(plane.Id, plane.Order, poly.VertexStart, poly.VertexCount, poly.Bounds, _currentGroupId, IsSplitGroup: false));
     }
 
     private void EmitSortedCoplanar(int poolStart, int poolCount)
@@ -1060,9 +1052,9 @@ internal sealed class PlaneSpace
         BudgetExceeded,
     }
 
-    private readonly record struct InputPlane(int Id, int Order, RectF64 Bounds, Matrix4x4F64 Transform, bool IsBackHidden);
+    private readonly record struct InputPlane(int Id, int Order, RectF64 Bounds, Matrix4x4F64 Transform);
 
-    private readonly record struct ClippedPlane(int Id, int Order, double A, double B, double C, double CErrorScale, bool IsBackFacing);
+    private readonly record struct ClippedPlane(int Id, int Order, double A, double B, double C, double CErrorScale);
 
     private readonly record struct Polygon(int PlaneIndex, int VertexStart, int VertexCount, RectF64 Bounds);
 

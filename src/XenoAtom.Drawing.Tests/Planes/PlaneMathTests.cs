@@ -57,7 +57,7 @@ public sealed class PlaneMathTests
                 * Matrix4x4F64.CreateRotationX(0.45)
                 * perspective * toCenter;
             Assert.IsTrue(PlaneMath.TryPlanPage(
-                tallContent, default, m, new PlaneOptions { Scale = 2.0 },
+                tallContent, default, m, 2.0,
                 target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
                 verts, out _, out var plan));
 
@@ -95,7 +95,7 @@ public sealed class PlaneMathTests
         {
             var m = Matrix4x4F64.CreateScale(0.5, 1, 1) * Matrix4x4F64.CreateTranslation(tx, 0, 0);
             Assert.IsTrue(PlaneMath.TryPlanPage(
-                content, default, m, new PlaneOptions { Scale = 1.0 },
+                content, default, m, 1.0,
                 target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
                 verts, out _, out var plan));
 
@@ -211,9 +211,9 @@ public sealed class PlaneMathTests
             var maxSide = i % 10 == 0 ? 1 + random.NextInt(12) : 1 + random.NextInt(2048);
             var maxPixels = i % 10 == 0 ? 1L + random.NextInt(32) : 1L + random.NextInt(500_000);
 
-            var options = random.NextInt(2) == 0
-                ? default
-                : new PlaneOptions { Scale = Math.Pow(10, random.Next(-3, 3)) };
+            double? scale = random.NextInt(2) == 0
+                ? null
+                : Math.Pow(10, random.Next(-3, 3));
 
             var cx = ox + w * random.Next(0.1, 0.9);
             var cy = oy + h * random.Next(0.1, 0.9);
@@ -223,7 +223,7 @@ public sealed class PlaneMathTests
                 * Matrix4x4F64.CreatePerspective(random.Next(50, 1000))
                 * Matrix4x4F64.CreateTranslation(targetW * 0.5, targetH * 0.5, 0);
 
-            if (!PlaneMath.TryPlanPage(content, default, m, options, target, maxSide, maxPixels, verts, out _, out var plan))
+            if (!PlaneMath.TryPlanPage(content, default, m, scale, target, maxSide, maxPixels, verts, out _, out var plan))
             {
                 continue;
             }
@@ -275,7 +275,7 @@ public sealed class PlaneMathTests
 
         // Tight maxSide / maxPixels cap scales down proportionally and reports IsScaleReduced.
         Assert.IsTrue(PlaneMath.TryPlanPage(
-            new RectF64(0, 0, 100, 100), default, Matrix4x4F64.Identity, new PlaneOptions { Scale = 4.0 },
+            new RectF64(0, 0, 100, 100), default, Matrix4x4F64.Identity, 4.0,
             target, maxSide: 64, maxPixels: 2048, verts, out _, out var capped));
         Assert.IsTrue(capped.IsScaleReduced);
         Assert.IsLessThanOrEqualTo(64, capped.PageWidth);
@@ -343,7 +343,7 @@ public sealed class PlaneMathTests
         // 1. Huge conservative bounds (+-1e20, e.g. from a nested crossing-horizon child plane) must NOT collapse parent Scale = 1.
         var hugeBounds = new RectF64(-1e20, -1e20, 1e20, 1e20);
         Assert.IsTrue(PlaneMath.TryPlanPage(
-            hugeBounds, default, Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 },
+            hugeBounds, default, Matrix4x4F64.Identity, 1.0,
             new RectF64(0, 0, 64, 64), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
             verts, out _, out var hugePlan));
         Assert.IsFalse(hugePlan.IsScaleReduced, "Huge bounds outside target must not force scale reduction.");
@@ -360,8 +360,8 @@ public sealed class PlaneMathTests
             0, 0, 0, 1);
         Assert.IsTrue(PlaneMath.TryClipPolygon(
             new RectF64(-1e12, 0, 32, 32), distantBehind, new RectF64(0, 0, 64, 64),
-            verts, out var count, out var isBack));
-        Assert.IsFalse(isBack);
+            verts, out var count));
+        Assert.IsFalse(PlaneMath.IsBackFacing(distantBehind));
         Assert.IsGreaterThanOrEqualTo(3, count);
         var bounds = PlaneMath.ComputePolygonBounds(verts[..count]);
         Assert.IsLessThanOrEqualTo(0.01, bounds.Left);
@@ -389,7 +389,7 @@ public sealed class PlaneMathTests
         // Explicit PlaneOptions.Scale is never rounded by TryPlanPage.
         Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         Assert.IsTrue(PlaneMath.TryPlanPage(
-            new RectF64(0, 0, 100, 100), default, Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.3 },
+            new RectF64(0, 0, 100, 100), default, Matrix4x4F64.Identity, 1.3,
             new RectF64(0, 0, 200, 200), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out _, out var explicitPlan));
         Assert.AreEqual(1.3, explicitPlan.ScaleX, 1e-12);
         Assert.AreEqual(1.3, explicitPlan.ScaleY, 1e-12);
@@ -435,5 +435,36 @@ public sealed class PlaneMathTests
             var m = Math.ScaleB(value, -Math.ILogB(value));
             return m == 1.0 || m == step1 || m == step2 || m == step3;
         }
+    }
+
+    [TestMethod]
+    public void IsBackFacing_MatchesNormalSignAndExtremeScales()
+    {
+        // Basic CSS transforms and mirrors.
+        Assert.IsFalse(PlaneMath.IsBackFacing(Matrix4x4F64.Identity));
+        Assert.IsFalse(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(-1, 1, 1)));
+        Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(1, 1, -1)));
+        Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(1, -1, -1)));
+        Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateRotationY(Math.PI)));
+        Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateRotationY(Math.PI) * Matrix4x4F64.CreateScale(-1, 1, 1)));
+        Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateRotationY(Math.PI) * Matrix4x4F64.CreateScale(1, 1, 0)));
+        Assert.IsFalse(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(-1, 1, 1) * Matrix4x4F64.CreateRotationY(double.DegreesToRadians(20)) * Matrix4x4F64.CreatePerspective(300)));
+        Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(-1, 1, 1) * Matrix4x4F64.CreateRotationY(double.DegreesToRadians(160)) * Matrix4x4F64.CreatePerspective(300)));
+
+        // Huge and tiny matrices keep exact sign via row equilibration.
+        foreach (var exp in (int[])[-250, -100, 100, 250])
+        {
+            var s = Math.ScaleB(1.0, exp);
+            Assert.IsFalse(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(s, s, s)), $"exp={exp} front");
+            Assert.IsFalse(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(-s, s, s)), $"exp={exp} mirrorX");
+            Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(s, s, -s)), $"exp={exp} mirrorZ");
+            Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(s, -s, -s)), $"exp={exp} mirrorYZ");
+            Assert.IsTrue(PlaneMath.IsBackFacing(Matrix4x4F64.CreateScale(-s, s, 0)), $"exp={exp} flatZ0");
+        }
+
+        // Degenerate and non-finite matrices return false safely.
+        Assert.IsFalse(PlaneMath.IsBackFacing(Matrix4x4F64.CreateRotationX(Math.PI * 0.5)));
+        Assert.IsFalse(PlaneMath.IsBackFacing(new Matrix4x4F64(double.NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)));
+        Assert.IsFalse(PlaneMath.IsBackFacing(new Matrix4x4F64(double.PositiveInfinity, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)));
     }
 }

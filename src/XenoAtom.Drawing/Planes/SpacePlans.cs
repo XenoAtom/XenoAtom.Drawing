@@ -7,25 +7,23 @@ using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
 
-internal readonly struct SpacePlanKey(PictureLayers? ownerLayers, int spaceIndex, in Matrix3x2F64 matrix, RectF64 fullTarget, bool isPlaneMirrored) : IEquatable<SpacePlanKey>
+internal readonly struct SpacePlanKey(PictureLayers? ownerLayers, int spaceIndex, in Matrix3x2F64 matrix, RectF64 fullTarget) : IEquatable<SpacePlanKey>
 {
     public readonly PictureLayers? OwnerLayers = ownerLayers;
     public readonly int SpaceIndex = spaceIndex;
     public readonly Matrix3x2F64 Matrix = matrix;
     public readonly RectF64 FullTarget = fullTarget;
-    public readonly bool IsPlaneMirrored = isPlaneMirrored;
 
     public bool Equals(SpacePlanKey other)
         => ReferenceEquals(OwnerLayers, other.OwnerLayers)
         && SpaceIndex == other.SpaceIndex
         && Matrix == other.Matrix
-        && FullTarget == other.FullTarget
-        && IsPlaneMirrored == other.IsPlaneMirrored;
+        && FullTarget == other.FullTarget;
 
     public override bool Equals(object? obj) => obj is SpacePlanKey other && Equals(other);
 
     public override int GetHashCode()
-        => HashCode.Combine(RuntimeHelpers.GetHashCode(OwnerLayers), SpaceIndex, Matrix, FullTarget, IsPlaneMirrored);
+        => HashCode.Combine(RuntimeHelpers.GetHashCode(OwnerLayers), SpaceIndex, Matrix, FullTarget);
 }
 
 /// <summary>Per-child geometry and page plan produced by <see cref="SpacePlans"/> for both CPU and GPU renderers.</summary>
@@ -96,16 +94,15 @@ internal sealed class SpacePlans
         in PictureCommand command,
         in Matrix3x2F64 transform,
         RectF64 fullTarget,
-        int maxSide,
-        bool isPlaneMirrored)
+        int maxSide)
     {
-        var key = new SpacePlanKey(content.Layers, command.Shape, transform, fullTarget, isPlaneMirrored);
+        var key = new SpacePlanKey(content.Layers, command.Shape, transform, fullTarget);
         if (_cache.TryGetValue(key, out var cached))
         {
             return cached;
         }
 
-        cached = Add(content, command, transform, fullTarget, maxSide, isPlaneMirrored);
+        cached = Add(content, command, transform, fullTarget, maxSide);
         _cache[key] = cached;
         return cached;
     }
@@ -116,8 +113,7 @@ internal sealed class SpacePlans
         in PictureCommand command,
         in Matrix3x2F64 transform,
         RectF64 fullTarget,
-        int maxSide,
-        bool isPlaneMirrored = false)
+        int maxSide)
     {
         ref readonly var space = ref content.GetSpace(command);
         ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
@@ -141,12 +137,8 @@ internal sealed class SpacePlans
                 ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                 ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
                 var combined = plane.Transform * (Matrix4x4F64)transform;
-                if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
+                if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D))
                 {
-                    if (plane.Options.IsBackHidden && (isBackFacing ^ isPlaneMirrored))
-                    {
-                        continue;
-                    }
                     if (!flat2D.TryInvert(out var invFlat2D))
                     {
                         continue;
@@ -164,7 +156,7 @@ internal sealed class SpacePlans
                     // Align origin to a multiple of 16 (even negative) so constant-w pages share the exact 16x16 tile grid of the target.
                     var pageBox = new Rect32(polyBox.Left & -16, polyBox.Top & -16, polyBox.Right, polyBox.Bottom);
                     var spaceMatrix = (Matrix4x4F64)invFlat2D * combined;
-                    _planeSpace.Add(i, (RectF64)polyBox, spaceMatrix, isBackHidden: false);
+                    _planeSpace.Add(i, (RectF64)polyBox, spaceMatrix);
                     Children[firstChild + i] = new SpaceChildPlan
                     {
                         IsConstantW = true,
@@ -176,20 +168,13 @@ internal sealed class SpacePlans
                 }
                 else
                 {
-                    var planOptions = isPlaneMirrored && plane.Options.IsBackHidden
-                        ? plane.Options with { IsBackHidden = false }
-                        : plane.Options;
                     if (!PlaneMath.TryPlanPage(
-                        planeLayer.Bounds, planeLayer.ClipReach, combined, planOptions, fullTarget,
+                        planeLayer.Bounds, planeLayer.ClipReach, combined, plane.Options.Scale, fullTarget,
                         maxSide, PlaneMath.MaxPagePixels, targetVerts, out _, out var pagePlan))
                     {
                         continue;
                     }
-                    if (plane.Options.IsBackHidden && (pagePlan.IsBackFacing ^ isPlaneMirrored))
-                    {
-                        continue;
-                    }
-                    _planeSpace.Add(i, pagePlan.ContentBounds, combined, isBackHidden: false);
+                    _planeSpace.Add(i, pagePlan.ContentBounds, combined);
                     Children[firstChild + i] = new SpaceChildPlan
                     {
                         IsConstantW = false,
@@ -213,7 +198,7 @@ internal sealed class SpacePlans
                     continue;
                 }
                 var pageBox = new Rect32(polyBox.Left & -16, polyBox.Top & -16, polyBox.Right, polyBox.Bottom);
-                _planeSpace.Add(i, (RectF64)polyBox, Matrix4x4F64.Identity, isBackHidden: false);
+                _planeSpace.Add(i, (RectF64)polyBox, Matrix4x4F64.Identity);
                 Children[firstChild + i] = new SpaceChildPlan
                 {
                     IsConstantW = true,

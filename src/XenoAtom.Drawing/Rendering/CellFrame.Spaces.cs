@@ -41,7 +41,7 @@ internal sealed partial class CellFrame
         }
 
         var fullTarget = _options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget;
-        var cached = _shared.Spaces.GetOrAdd(content, command, transform, fullTarget, PlaneMath.DefaultMaxSide, _options.IsMirrored);
+        var cached = _shared.Spaces.GetOrAdd(content, command, transform, fullTarget, PlaneMath.DefaultMaxSide);
         if (cached.GroupCount == 0)
         {
             if (cached.WasSplitLimited)

@@ -122,8 +122,9 @@ public static class PlaneReference
             return false;
         }
 
-        // Since det(H) = W * det (with positive row powers of two), the sign of det equals the screen-space orientation sign.
-        var isBackFacing = det < 0;
+        // Transform the local normal (0, 0, 1, 0)^T via M^-1: its z-component is inv.M33 = det(H) / det(M).
+        // Where M has no inverse (depth collapsed, e.g. scaleZ(0)), fall back to screen-space orientation det < 0.
+        var isBackFacing = m.TryInvert(out var inv) ? inv.M33 < 0 : det < 0;
         if (plane.IsBackHidden && isBackFacing)
         {
             return false;
