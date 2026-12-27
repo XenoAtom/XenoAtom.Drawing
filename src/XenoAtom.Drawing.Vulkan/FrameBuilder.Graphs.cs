@@ -100,19 +100,20 @@ internal sealed partial class FrameBuilder
     [MethodImpl(MethodImplOptions.NoInlining)]
     private void AddBackdropWithGraph(in PictureContent content, in PictureCommand command, in LayerBelow below, Rect32 pixels, int clip)
     {
-        // The pixels of the layer can be larger than the ones below it.
+        // The pixels of the layer can be larger than the ones below it. If it has steps, more of it is needed than the target shows.
         var graph = content.GetFilterGraph(content.GetBackdrop(command.Shape), out var numbers);
         var (visible, (halvingsX, halvingsY), back) = (GetVisible(pixels).Offset(new(-_way.Width, -_way.Height)), below.Halvings, new Size32(-below.Way.Width, -below.Way.Height));
         visible = new(visible.Left << halvingsX, visible.Top << halvingsY, visible.Right << halvingsX, visible.Bottom << halvingsY);
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
+        var limits = GetLimits(_view.WithoutHalvings(below.Halvings));
         var (plan, firstPass, openPlanSize, planeToTarget) = (BeginPlan(), _passes.Count, _openPlanSize, _planeToTarget);
         _planeToTarget = below.PlaneToTarget;
         _allPixels.Clear();
-        if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped))
+        if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, limits, IsEncoded, _isClipped))
         {
             KeepAllPixels(plan);
         }
-        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped)
+        if (TryEndSamples(below) && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), visible, below.Halvings, below.Matrix, limits, IsEncoded, _isClipped)
             && TryFinishBelow(plan, graph, numbers, below, out var needsCopy) && TryReserveSteps(plan.Passes.Length - (needsCopy ? 0 : 1), plan.Passes.Length))
         {
             _reducedBy |= plan.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
