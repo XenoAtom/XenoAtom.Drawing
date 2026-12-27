@@ -16,6 +16,7 @@ namespace XenoAtom.Drawing;
 public ref partial struct PictureReader
 {
     private PictureContent _content;
+    private ReadOnlySpan<PictureMark> _marks;
     private PictureItemKind _kind;
     private int _index;
     private int _clip;
@@ -30,13 +31,23 @@ public ref partial struct PictureReader
     private int _rootIndex;
     private Positions _parents;
 
-    internal PictureReader(Picture picture) => _content = picture.Content;
+    internal PictureReader(Picture picture)
+    {
+        _content = picture.Content;
+        _marks = picture.Marks;
+    }
 
     /// <summary>Gets the kind of this item, or <see cref="PictureItemKind.None"/> before the first or after the last.</summary>
     public readonly PictureItemKind Kind => _kind;
 
     /// <summary>Gets whether an application that does not know this kind can ignore the item without changing any pixel.</summary>
-    public readonly bool CanSkip => false;
+    public readonly bool CanSkip => _kind is PictureItemKind.Mark or PictureItemKind.EndMark;
+
+    /// <summary>Gets the caller's identifier at either end of a mark.</summary>
+    /// <exception cref="InvalidOperationException">The item is not a mark boundary.</exception>
+    public readonly int MarkId => _kind is PictureItemKind.Mark or PictureItemKind.EndMark ? _marks[0].Id : throw InvalidItem();
+
+    private readonly bool AtMark => !_marks.IsEmpty && _marks[0].Layer == _layer && _marks[0].Command == _index;
 
     /// <summary>Moves to the next item, including the ends of scopes.</summary>
     /// <returns>Whether there is an item to read.</returns>
@@ -44,6 +55,9 @@ public ref partial struct PictureReader
     {
         switch (_kind)
         {
+            case PictureItemKind.Mark or PictureItemKind.EndMark:
+                _marks = _marks[1..];
+                break;
             case PictureItemKind.Layer when Command.Kind == PictureCommandKind.Backdrop:
                 // A layer with only a backdrop left in place.
                 _kind = PictureItemKind.EndLayer;
@@ -61,14 +75,18 @@ public ref partial struct PictureReader
         }
 
         // A filter can add transparent rectangles for its bounds. A layer gives its own backdrop with its options.
-        while (_index < _content.Commands.Length && Command is { Kind: PictureCommandKind.BackdropOfLayer }
+        while (!AtMark && _index < _content.Commands.Length && Command is { Kind: PictureCommandKind.BackdropOfLayer }
             or { Kind: PictureCommandKind.Rect, Opacity: 0 })
         {
             _index++;
         }
 
         var target = 0;
-        if (_index < _content.Commands.Length)
+        if (AtMark)
+        {
+            target = _marks[0].Clip;
+        }
+        else if (_index < _content.Commands.Length)
         {
             target = Command.Clip;
             if (Command.Kind == PictureCommandKind.Backdrop || (Command.Kind == PictureCommandKind.Shadow && IsInnerShadow))
@@ -141,6 +159,11 @@ public ref partial struct PictureReader
                 PictureCommandKind.Paths => PictureItemKind.ClipUnion,
                 _ => throw InvalidItem(),
             };
+            return true;
+        }
+        if (AtMark)
+        {
+            _kind = _marks[0].IsEnd ? PictureItemKind.EndMark : PictureItemKind.Mark;
             return true;
         }
         if (_index == _content.Commands.Length)

@@ -91,7 +91,10 @@ internal static class PictureReplay
                 case PictureItemKind.Plane:
                     scopes.Push((PictureItemKind.EndPlane, recorder.Plane(r.PlaneTransform, r.PlaneOptions, r.Transform)));
                     break;
-                case PictureItemKind.EndClip or PictureItemKind.EndLayer or PictureItemKind.EndSharpEdges or PictureItemKind.EndPlane:
+                case PictureItemKind.Mark:
+                    scopes.Push((PictureItemKind.EndMark, recorder.Mark(r.MarkId)));
+                    break;
+                case PictureItemKind.EndClip or PictureItemKind.EndLayer or PictureItemKind.EndSharpEdges or PictureItemKind.EndPlane or PictureItemKind.EndMark:
                     var (end, scope) = scopes.Pop();
                     if (end != r.Kind)
                     {

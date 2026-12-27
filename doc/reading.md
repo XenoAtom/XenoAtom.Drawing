@@ -47,11 +47,28 @@ Use the properties in the row for the current `Kind`. The table writes `m` for `
 | `Layer` | `Layer(LayerOptions, m, changes)` with the changes below |
 | `SharpEdges` | `SharpEdges(m)` |
 | `Plane` | `Plane(PlaneTransform, PlaneOptions, m)` |
-| `EndClip`, `EndLayer`, `EndSharpEdges`, `EndPlane` | `Dispose()` on the last scope still open |
+| `Mark` | `Mark(MarkId)` |
+| `EndClip`, `EndLayer`, `EndSharpEdges`, `EndPlane`, `EndMark` | `Dispose()` on the last scope still open |
 
 - **Clips** with `IsClipOut` use `ClipOut` in place of `Clip`. A union shows the inside of any of its `ClipShapeCount` paths. Each `ClipShape` has its own `Path`, `Transform` and `FillRule`.
 - **Scopes** always have an end, even if they contain no items. Keep a stack of the `RecordingScope` values returned by the opening calls.
 - **New kinds** can appear in later versions. For an exact copy, ignore an unknown item only if `CanSkip` is true. Otherwise stop and report the unsupported kind. An unknown clip could change every draw that follows it.
+
+## Marks
+
+Use a mark to associate a link, a tag or an entry in a tool with the following draws. Keep the meaning of the number in your own table.
+
+```csharp
+using (recorder.Mark(42))
+using (recorder.Clip(card))
+{
+    recorder.Draw(picture);
+}
+```
+
+The reader gives `Mark` and `EndMark` with the same `MarkId`. Any `int` works, and several marks can have the same number. Marks can nest inside or around other scopes. Ending a scope ends all scopes in it. A mark with no recorded draw disappears.
+
+Both boundaries have `CanSkip` set. Marks leave runs and layer folding alone. They change no pixels and do not count as a change for [redraw history](redraw.md).
 
 ## What survives recording
 

@@ -85,4 +85,10 @@ public enum PictureItemKind
 
     /// <summary>End a plane.</summary>
     EndPlane,
+
+    /// <summary>Start a mark with the caller's identifier.</summary>
+    Mark,
+
+    /// <summary>End a mark with the same identifier.</summary>
+    EndMark,
 }

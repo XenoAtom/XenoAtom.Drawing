@@ -78,6 +78,54 @@ public sealed class PictureReplayTests
     }
 
     [TestMethod]
+    public void MarksSurviveReplayWithoutChangingTheFrame()
+    {
+        using var target = new GpuTarget(64, 64);
+        using var rented = RendererPool.Rent(out var renderer);
+        var plain = Record(false);
+        var marked = Record(true);
+        var replay = PictureReplay.Copy(marked);
+        Check(marked, new(64, 64), target, renderer, default, nameof(MarksSurviveReplayWithoutChangingTheFrame));
+        Assert.IsTrue(Damage(plain, marked, Matrix3x2F64.Identity).IsEmpty);
+        Assert.IsTrue(plain.ToBitmap(64, 64).Pixels.SequenceEqual(marked.ToBitmap(64, 64).Pixels));
+        var first = target.Draw(c => renderer.Render(c, target.Framebuffer, plain, default(RenderOptions)));
+        var second = target.Draw(c => renderer.Render(c, target.Framebuffer, marked, default(RenderOptions)));
+        Assert.IsTrue(MemoryMarshal.AsBytes(first.AsSpan()).SequenceEqual(MemoryMarshal.AsBytes(second.AsSpan())));
+        foreach (var picture in new[] { marked, replay })
+        {
+            var r = picture.Read();
+            var items = new List<string>();
+            while (r.MoveNext())
+            {
+                items.Add(r.CanSkip ? FormattableString.Invariant($"{r.Kind}({r.MarkId})") : r.Kind.ToString());
+            }
+            Assert.AreEqual("Mark(1) Layer Plane Mark(2) SharpEdges Mark(3) FillRect EndMark(3) EndSharpEdges EndMark(2) EndPlane "
+                + "Mark(4) FillEllipse EndMark(4) EndLayer EndMark(1)", string.Join(" ", items));
+        }
+
+        static Picture Record(bool marks)
+        {
+            var recorder = new PictureRecorder();
+            using (marks ? recorder.Mark(1) : default)
+            using (recorder.Layer(0.75))
+            {
+                using (recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 }))
+                using (marks ? recorder.Mark(2) : default)
+                using (recorder.SharpEdges())
+                using (marks ? recorder.Mark(3) : default)
+                {
+                    recorder.FillRect(new(2, 2, 48, 48), Colors.Red);
+                }
+                using (marks ? recorder.Mark(4) : default)
+                {
+                    recorder.FillEllipse(new(30, 30, 60, 60), Colors.Blue);
+                }
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     public void GalleryPages()
     {
         var size = new Size32((int)Page.Width, (int)Page.Height);

@@ -196,7 +196,7 @@ recorder.Draw(picture, Matrix3x2F64.CreateScale(0.5) * Matrix3x2F64.CreateTransl
 
 So a part that stays the same, such as the content of a list that scrolls, is recorded only once. Only the pixels of a [`WritableBitmap`](images.md#pictures-with-a-writablebitmap) or of a [texture](vulkan.md#textures-of-the-application) in a picture can still change, and what an [`ImageSlot`](images.md#images-that-are-replaced) shows.
 
-[`picture.Read()`](reading.md) gives each draw and scope in order.
+[`picture.Read()`](reading.md) gives each draw and scope in order. A [mark](reading.md#marks) can identify the draws of a link or an element.
 
 A picture that is drawn very often, or a large one that turns or grows, can be [kept as pixels](images.md#a-picture-as-an-image).
 

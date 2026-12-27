@@ -248,9 +248,14 @@ public sealed partial class PictureRecorder
         _ => (BlendMode.SourceOver, opacity),
     };
 
-    // Ends a clip, or the layer itself without one. The scopes in it end with it.
+    // Ends a clip, layer or mark. The scopes in it end with it.
     internal void End(long recording, int layer, int clip)
     {
+        if (clip < 0)
+        {
+            EndMark(recording, ~clip);
+            return;
+        }
         if (recording != _recording)
         {
             return;
@@ -284,6 +289,7 @@ public sealed partial class PictureRecorder
         EndLayers(count);
         if (clip != 0)
         {
+            _marks?.EndInside(_openLayers.Count, clip, _commands.AsSpan());
             _clip = _clips[first + clip - 1].Parent;
         }
     }
@@ -292,6 +298,7 @@ public sealed partial class PictureRecorder
     {
         while (_openLayers.Count > count)
         {
+            _marks?.EndInside(_openLayers.Count, 0, _commands.AsSpan());
             EndLayer();
         }
     }
@@ -302,6 +309,7 @@ public sealed partial class PictureRecorder
         if (open.Plane > 0)
         {
             EndPlane(open);
+            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0);
             return;
         }
         if (!open.Everything.IsEmpty && open.Style.Filter.HasGraph)
@@ -359,6 +367,7 @@ public sealed partial class PictureRecorder
                         MoveContent(commands, clips, open.Transform);
                     }
                 }
+                _marks?.FoldLayer(_openLayers.Count, _clip, firstClip - _firstClip, !clips.IsEmpty);
                 RemoveLayer(open.Command, firstClip);
                 return;
             }
@@ -380,6 +389,7 @@ public sealed partial class PictureRecorder
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
         }
+        _marks?.EndLayer(_openLayers.Count, open.Command, hasContent ? _layers.Layers.Count : 0);
         _clips.UnsafeSetCount(firstClip);
     }
 

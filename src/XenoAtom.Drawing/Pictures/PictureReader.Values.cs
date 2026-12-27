@@ -9,10 +9,11 @@ public ref partial struct PictureReader
     private readonly bool IsClip => _kind is PictureItemKind.ClipRect or PictureItemKind.ClipRoundedRect or PictureItemKind.ClipPath or PictureItemKind.ClipUnion;
 
     /// <summary>Gets the matrix from this draw or opening scope to the space around it. Each path of a union has its own matrix.</summary>
-    /// <exception cref="InvalidOperationException">There is no current item or it ends a scope.</exception>
+    /// <exception cref="InvalidOperationException">There is no current item, it is a mark or it ends a scope.</exception>
     public readonly Matrix3x2F64 Transform => _kind switch
     {
-        PictureItemKind.None or PictureItemKind.EndClip or PictureItemKind.EndLayer or PictureItemKind.EndSharpEdges or PictureItemKind.EndPlane => throw InvalidItem(),
+        PictureItemKind.None or PictureItemKind.Mark or PictureItemKind.EndMark or PictureItemKind.EndClip
+            or PictureItemKind.EndLayer or PictureItemKind.EndSharpEdges or PictureItemKind.EndPlane => throw InvalidItem(),
         _ => _content.GetTransform(IsClip ? Clip.Transform : Command.Transform),
     };
 
