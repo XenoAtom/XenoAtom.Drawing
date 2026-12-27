@@ -249,18 +249,23 @@ public sealed class WorkLimiterTests
     [TestMethod]
     public void HiddenCommands_StillPayForTheirClips()
     {
-        // The clips are visible and have many edges, but what is drawn in them is beside the target. Each group of commands is hidden, and its clips are not.
+        // The clips are visible and have long edges, but what is drawn in them is beside the target. The groups after the first one
+        // are hidden, and their clips are not. Then come groups that are visible as a whole, which only pay for their own clips.
         var picture = Record(static recorder =>
         {
             recorder.FillRect(s_rect, Colors.Red);
-            for (var i = 0; i < 200; i++)
+            for (var i = 0; i < 3 * WorkBlocks.Length - 1; i++)
             {
                 using var clip = recorder.Clip(new PathBuilder().AddPolygon([new(10, 10 + i * 0.1), new(1000, 20), new(1000, 900), new(20, 100)]).Build());
                 recorder.FillRect(new(500, 500, 600, 600), Colors.Red);
             }
+            for (var i = 0; i < 2 * WorkBlocks.Length; i++)
+            {
+                recorder.FillRect(new(50, 50, 60, 60), Colors.Red);
+            }
         });
         var limit = GetSmallestLimit(picture);
-        Assert.IsGreaterThan(200 * WorkPrices.Command, limit);
+        Assert.IsGreaterThan(5 * WorkBlocks.Length * WorkPrices.Command, limit);
         foreach (var part in (double[])[0.5, 0.9, 0.999, 1])
         {
             Assert.AreEqual(GetCount(picture, (long)(limit * part), out var isCutByOne, isExact: true), GetCount(picture, (long)(limit * part), out var isCut), $"{part}");
