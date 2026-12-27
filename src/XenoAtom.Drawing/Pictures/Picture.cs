@@ -38,7 +38,7 @@ public sealed partial class Picture
     private readonly object[] _objects;
     private readonly PictureLayers? _layers;
 
-    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, int depth)
+    internal Picture(in PictureContent content, RectF64 bounds, RectF64 outerBounds, int depth, PictureMark[]? marks)
     {
         _commands = content.Commands.ToArray();
         _numbers = content.Numbers.ToArray();
@@ -54,6 +54,12 @@ public sealed partial class Picture
         if (content.Layers?.Runs is { Count: > 0 } runs)
         {
             AddRuns(ref _objects, runs);
+        }
+        // Only a marked picture needs a place for the table. No command refers to it.
+        if (marks is not null)
+        {
+            Array.Resize(ref _objects, _objects.Length + 1);
+            _objects[^1] = marks;
         }
         Effects = content.Effects;
         HasImages = content.HasImages;
@@ -134,6 +140,12 @@ public sealed partial class Picture
 
     /// <summary>Gets a picture that draws nothing.</summary>
     public static Picture Empty { get; } = new();
+
+    /// <summary>Reads what the picture draws, in drawing order, without allocating.</summary>
+    /// <returns>A reader before its first item. Call <see cref="PictureReader.MoveNext"/> to begin.</returns>
+    public PictureReader Read() => new(this);
+
+    internal ReadOnlySpan<PictureMark> Marks => _objects is [.., PictureMark[] marks] ? marks : [];
 
     /// <summary>
     /// Gets a rectangle that contains everything that is drawn. It can be larger than needed, for example for a stroke. Small text can go

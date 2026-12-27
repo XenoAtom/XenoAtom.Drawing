@@ -144,18 +144,25 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
 
     /// <summary>Gets a per-level applied pyramid for a <see cref="GainMapImage"/> at <paramref name="weight"/>, reusing buffers when headroom moves.</summary>
     public ImagePyramid Get(GainMapImage image, double weight)
+        => GetApplied(image, weight);
+
+    /// <summary>Gets a per-level highlight roll-off pyramid for an HDR <see cref="Bitmap"/> at <paramref name="headroom"/>, reusing buffers when headroom moves.</summary>
+    public ImagePyramid GetRollOff(Bitmap image, double headroom)
+        => GetApplied(image, headroom);
+
+    private ImagePyramid GetApplied(ImageSource source, double keyValue)
     {
-        if (!_gainMaps.TryGetValue(image.Id, out var list))
+        if (!_gainMaps.TryGetValue(source.Id, out var list))
         {
             list = [];
-            _gainMaps.Add(image.Id, list);
+            _gainMaps.Add(source.Id, list);
         }
 
-        // First look for an exact weight match.
+        // First look for an exact key match.
         for (var i = 0; i < list.Count; i++)
         {
             var entry = list[i];
-            if (entry.Weight == weight)
+            if (entry.Weight == keyValue)
             {
                 entry.LastUse = _clock.Use(entry.LastUse);
                 return entry.Levels;
@@ -168,15 +175,16 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
             var entry = list[i];
             if (entry.LastUse.Frame != _clock.Frame)
             {
-                entry.Levels.SetGainMapWeight(weight);
-                entry.Weight = weight;
+                entry.Levels.SetGainMapWeight(keyValue);
+                entry.Weight = keyValue;
                 entry.LastUse = _clock.Use(entry.LastUse);
                 return entry.Levels;
             }
         }
 
-        // Different weights for the same image in one frame each get their own pyramid.
-        var created = new KeptGainMap(image, weight) { LastUse = _clock.Use(default) };
+        // Different weights/caps for the same image in one frame each get their own pyramid.
+        var levels = source is GainMapImage gainMap ? new ImagePyramid(gainMap, keyValue) : new ImagePyramid((Bitmap)source, keyValue);
+        var created = new KeptGainMap(levels, keyValue) { LastUse = _clock.Use(default) };
         list.Add(created);
         return created.Levels;
     }
@@ -219,7 +227,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             Update(bitmap);
         }
-        else if (image is { IsLive: true, FallbackBitmap: null } and not PictureImage and not GainMapImage)
+        else if (image is { IsLive: true, FallbackBitmap: null } and not PictureImage and not GainMapImage and not Bitmap)
         {
             throw new NotSupportedException($"A renderer without a GPU cannot read a {image.GetType().Name}, and this one has no Fallback.");
         }
@@ -317,9 +325,9 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         _oldImages.Clear();
     }
 
-    private sealed class KeptGainMap(GainMapImage image, double weight)
+    private sealed class KeptGainMap(ImagePyramid levels, double weight)
     {
-        public ImagePyramid Levels { get; } = new(image, weight);
+        public ImagePyramid Levels { get; } = levels;
 
         public double Weight { get; set; } = weight;
 

@@ -89,6 +89,10 @@ public readonly struct OutputColor : IEquatable<OutputColor>
     /// <summary>
     /// Gets the brightest white that the screen can show, divided by normal white, or <c>null</c> to apply no headroom limit.
     /// Values brighter than the headroom are clipped for HDR curves and float targets. For <see cref="OutputCurve.Srgb"/>, colors are always clipped at 1.
+    /// <see cref="GainMapImage"/> and HDR images with <see cref="Bitmap.PeakLuminance"/> or <see cref="VideoFormat.PeakLuminance"/> adapt to this headroom
+    /// (starting from <see cref="GainMapMetadata.BaseHeadroom"/> for gain maps or unbounded for roll-off when unset), capped lower by
+    /// <see cref="ImageOptions.MaxHeadroom"/> or <see cref="ImagePattern.MaxHeadroom"/> when set.
+    /// Use a separate renderer for each screen with a different headroom so gain-map and roll-off textures are not recomputed on every frame.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The value is not finite or less than 1.</exception>
     public double? Headroom

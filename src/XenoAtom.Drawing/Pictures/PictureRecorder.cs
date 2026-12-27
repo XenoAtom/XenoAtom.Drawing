@@ -81,16 +81,19 @@ public sealed partial class PictureRecorder : ITextTarget
     /// </summary>
     public bool IsEmpty => _commands.Count == _openLayers.Count && !HasOpenLayerThatReachesOut();
 
-    /// <summary>Gets the bytes used by the recording, including open layers, copied paths and copied glyphs.</summary>
+    /// <summary>Gets the bytes used by the recording, including marks, open layers, copied paths and copied glyphs.</summary>
     /// <remarks>
     /// Counts only the used parts of the lists, not spare room or the objects they refer to, such as pictures, images and fonts.
     /// The count can go down when a layer ends. After <see cref="Clear"/> or <see cref="Finish"/> it is zero.
     /// </remarks>
     public long RecordedBytes => Unsafe.SizeOf<PictureCommand>() * (_commands.Count + (long)_layers.Commands.Count)
-        + Unsafe.SizeOf<PictureClip>() * (_clips.Count + (long)_layers.Clips.Count) + (long)Unsafe.SizeOf<PictureLayer>() * _layers.Layers.Count
+        + Unsafe.SizeOf<PictureClip>() * (_clips.Count + (long)_layers.Clips.Count + _openSpaceRunClips.Count) + (long)Unsafe.SizeOf<PictureLayer>() * _layers.Layers.Count
         + (long)Unsafe.SizeOf<PicturePlane>() * _layers.PlanesCount + (long)Unsafe.SizeOf<OpenPlane>() * _openPlanes.Count
+        + (long)Unsafe.SizeOf<PictureSpace>() * _layers.SpacesCount + (long)Unsafe.SizeOf<PictureSpaceChild>() * (_layers.SpaceChildrenCount + _openSpaceChildren.Count)
+        + (long)Unsafe.SizeOf<OpenSpace>() * _openSpaces.Count
         + (long)Unsafe.SizeOf<OpenLayer>() * _openLayers.Count + (long)sizeof(double) * _numbers.Count + (long)Unsafe.SizeOf<Matrix3x2F64>() * _transforms.Count
-        + (long)Unsafe.SizeOf<Stroke>() * _strokes.Count + (long)IntPtr.Size * _objects.Count + CopiedPaths.RecordedBytes + CopiedRuns.RecordedBytes;
+        + (long)Unsafe.SizeOf<Stroke>() * _strokes.Count + (long)IntPtr.Size * _objects.Count + CopiedPaths.RecordedBytes + CopiedRuns.RecordedBytes
+        + (_marks?.RecordedBytes ?? 0);
 
     /// <summary>Gets a rectangle around what is drawn, as for <see cref="Picture.Bounds"/>. An erase can reach beyond it.</summary>
     public RectF64 Bounds => _openLayers.Count == 0 ? _bounds : GetBoundsWithOpenLayers();
@@ -502,10 +505,14 @@ public sealed partial class PictureRecorder : ITextTarget
             var values = tint.ToLinear();
             AddNumbers([values.X, values.Y, values.Z, Math.Min(values.W, 1)]);
         }
+        if (options.MaxHeadroom is { } maxHeadroom)
+        {
+            AddNumbers([maxHeadroom]);
+        }
         _depth = Math.Max(_depth, 1);
         _hasImages = true;
         _hasLiveImages |= image.IsLive;
-        _commands.Add(new(kind, options.Filter, options.TintColor is not null, options.ReadsBesideSource, shape, AddTransform(transform), _clip, AddObject(image), opacity));
+        _commands.Add(new(kind, options.Filter, options.TintColor is not null, options.ReadsBesideSource, shape, AddTransform(transform), _clip, AddObject(image), opacity, options.MaxHeadroom is not null));
     }
 
     void ITextTarget.DrawGlyphs(GlyphRun glyphs, Color color, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, color, transform);
@@ -536,7 +543,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     public void Draw(Picture picture, in Matrix3x2F64 transform) => DrawPicture(picture, transform, 0);
 
-    /// <summary>Draws a picture that comes from a stranger, such as a page of the web. It can only cost a renderer as much as its program allows.</summary>
+    /// <summary>Draws a picture that you do not trust, such as a page of the web, with a limit for the work of a frame.</summary>
     /// <param name="picture">The picture, as for <see cref="Draw(Picture, in Matrix3x2F64)"/>.</param>
     /// <param name="transform">The matrix from the space of that picture to the one of this picture.</param>
     /// <param name="maxWork">
@@ -580,12 +587,13 @@ public sealed partial class PictureRecorder : ITextTarget
     }
 
     /// <summary>Makes a picture of everything recorded, and starts again with nothing.</summary>
-    /// <returns>The picture. A clip or a layer that is still open ends with it.</returns>
+    /// <returns>The picture. All open scopes end with it.</returns>
     public Picture Finish()
     {
         EndLayers(0);
         var isEmpty = IsEmpty;
-        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1));
+        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty
+            : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1), _marks?.Finish(_commands.AsSpan()));
         Clear();
         return picture;
     }
@@ -630,6 +638,7 @@ public sealed partial class PictureRecorder : ITextTarget
     public void Clear()
     {
         _commands.Clear();
+        _marks?.Clear();
         _numbers.Clear();
         _transforms.Clear();
         _clips.Clear();
@@ -649,6 +658,11 @@ public sealed partial class PictureRecorder : ITextTarget
         _layers.RemoveFrom(0);
         _openLayers.Clear();
         _openPlanes.Clear();
+        _openSpaces.Clear();
+        _openSpaceChildren.Clear();
+        _openSpaceRunClips.Clear();
+        _spaceClipIds.Clear();
+        _spaceClipMap.Clear();
         (_layer, _lastLayer, _firstClip) = (0, 0, 0);
         _ended?.Clear();
         _recording++;

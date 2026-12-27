@@ -183,6 +183,9 @@ internal sealed class FilterGraph
     /// <summary>Gets the steps. The first one is the source, each one comes after what it reads, and the last one gives the result.</summary>
     public ReadOnlySpan<FilterNode> Nodes => _nodes;
 
+    /// <summary>Whether this graph uses a given step.</summary>
+    public bool Contains(LayerFilter step) => _indices.TryGetValue(new(step), out _);
+
     /// <summary>Gets the indices of the steps that others read. For each one, the lowest picture is the first.</summary>
     public ReadOnlySpan<int> Inputs => _inputs;
 

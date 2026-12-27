@@ -2,6 +2,9 @@
 
 #include "Rounding.glsl"
 #include "Srgb.glsl"
+#ifdef HAS_ROLL_OFF
+#include "RollOff.glsl"
+#endif
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -39,6 +42,9 @@ struct VideoJob
     uint Flags;
     uint GreenCurve;  // Where the curves for green and blue begin
     uint BlueCurve;
+#ifdef HAS_ROLL_OFF
+    vec4 RollOff;     // Knee, Peak, D, 1 - D / L
+#endif
 };
 
 layout(set = 0, binding = 0, std430) readonly buffer JobBuffer { VideoJob Jobs[]; }; // Only one
@@ -186,6 +192,9 @@ void main()
     {
         color = Decode(numbers / largest);
     }
+#ifdef HAS_ROLL_OFF
+    color *= GetRollOffScale(color, Job.RollOff);
+#endif
 #ifdef IS_ENCODED
     imageStore(Target, pixel, RoundTo8Bits(vec4(Encode(clamp(color, 0, 1) * alpha), alpha)));
 #else

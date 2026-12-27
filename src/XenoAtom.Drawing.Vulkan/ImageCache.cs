@@ -51,8 +51,14 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets whether it has a video.</summary>
     public bool IsVideo { get; init; }
 
+    /// <summary>Gets the kind of applied shader processing for this page (gain map or HDR highlight roll-off).</summary>
+    public AppliedImageKind AppliedKind { get; init; }
+
+    /// <summary>Gets whether this page holds an applied gain map or highlight roll-off image.</summary>
+    public bool IsApplied => AppliedKind != AppliedImageKind.None;
+
     /// <summary>Gets whether it has an applied gain map image.</summary>
-    public bool IsGainMap { get; init; }
+    public bool IsGainMap => AppliedKind == AppliedImageKind.GainMap;
 
     /// <summary>Source textures (base and per-level raw maps) owned by this applied gain map page, or null.</summary>
     public GainMapPageSources? GainMapSources;
@@ -519,7 +525,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             page = new(_pageCount++, size, draw.LevelCount > 1 ? 3 : 1, image.IsFloat, isShared: false)
             {
                 Window = window,
-                IsGainMap = image.IsGainMap,
+                AppliedKind = image.AppliedKind,
                 LiveArea = 1, // It stays until its image leaves
             };
             _pages.Add(page);
@@ -544,7 +550,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
             var page = new ImagePage(_pageCount++, size, levels, image.IsFloat, isShared: false)
             {
                 Window = new(image, image.SmallLevel, area, isSmallCopy: true),
-                IsGainMap = image.IsGainMap,
+                AppliedKind = image.AppliedKind,
             };
             _pages.Add(page);
             image.Pages.Add(page);
@@ -568,14 +574,14 @@ internal sealed partial class ImageCache : IPictureImagePixels
             return GetSmallCopy(image);
         }
         var source = GetSource(image);
-        var isLive = source is WritableBitmap or GainMapImage;
+        var isLive = source is WritableBitmap || image.IsApplied;
         var key = image.Key | WholeImageKey;
         if (!_indices.TryGetValue(key, out var index))
         {
             CachedImage entry;
-            if (image.IsGainMap)
+            if (image.IsApplied)
             {
-                var page = CreateGainMapPage(image.Size);
+                var page = CreateAppliedPage(image.Size, image.AppliedKind);
                 entry = new()
                 {
                     Source = new(source),
@@ -600,7 +606,7 @@ internal sealed partial class ImageCache : IPictureImagePixels
                 _newImages.Add(index);
             }
         }
-        else if (image.IsGainMap && this[index].GainMapWeight != image.GainMapWeight)
+        else if (image.IsApplied && this[index].GainMapWeight != image.GainMapWeight)
         {
             this[index].GainMapWeight = image.GainMapWeight;
             TouchGainMapSources(this[index].Page);

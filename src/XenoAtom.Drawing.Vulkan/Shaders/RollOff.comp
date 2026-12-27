@@ -1,0 +1,50 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "RollOff.glsl"
+
+// Applies hue-preserving C1 rational highlight roll-off in linear Rec. 2020 to one mip level (or window/crop)
+// of an HDR RgbaF16Linear bitmap, writing premultiplied extended linear sRGB into a 16-bit float storage texture.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint FlagIsOpaque = 1u;
+
+struct RollOffJob
+{
+    vec4 RollOff;         // Knee, Peak, D, 1 - D / L
+    uint TargetOrigin;    // Local pixel origin to write in Target (x | y << 16)
+    uint AreaSize;        // Width and height to compute (w | h << 16)
+    uint BaseLocalOrigin; // Local pixel origin in BaseTexture (x | y << 16)
+    uint Flags;
+};
+
+layout(set = 0, binding = 0, std430) readonly buffer JobBuffer { RollOffJob Jobs[]; };
+layout(set = 0, binding = 1, rgba16f) writeonly uniform image2D Target;
+layout(set = 0, binding = 2) uniform texture2D BaseTexture;
+
+ivec2 Unpack(uint pair)
+{
+    return ivec2(pair & 0xFFFFu, pair >> 16);
+}
+
+void main()
+{
+    RollOffJob job = Jobs[0];
+    ivec2 local = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 areaSize = Unpack(job.AreaSize);
+    if (any(greaterThanEqual(local, areaSize)))
+    {
+        return;
+    }
+
+    ivec2 targetOrigin = Unpack(job.TargetOrigin);
+    ivec2 baseLocalOrigin = Unpack(job.BaseLocalOrigin);
+    vec4 baseColor = texelFetch(BaseTexture, baseLocalOrigin + local, 0);
+    bool isOpaque = (job.Flags & FlagIsOpaque) != 0u;
+    float alpha = isOpaque ? 1.0 : clamp(baseColor.a, 0.0, 1.0);
+    vec3 straight = (!isOpaque && alpha > 0.0) ? (baseColor.rgb / alpha) : baseColor.rgb;
+    float scale = GetRollOffScale(straight, job.RollOff);
+    vec3 result = clamp(baseColor.rgb * scale, vec3(-65504.0), vec3(65504.0));
+    imageStore(Target, targetOrigin + local, vec4(result, alpha));
+}

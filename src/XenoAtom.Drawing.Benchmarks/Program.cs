@@ -122,9 +122,9 @@ if (args is ["pipelines", .. var pipelineArguments])
     return 0;
 }
 
-if (args is ["planes"])
+if (args is ["planes", .. var planeArguments])
 {
-    PlaneStudy.Run();
+    PlaneStudy.Run(planeArguments);
     return 0;
 }
 

@@ -93,6 +93,10 @@ internal sealed class LiveImageFinder
             {
                 _nextLayers.Add(content.GetPlane(command).LayerIndex);
             }
+            else if (command.Kind == PictureCommandKind.Space)
+            {
+                _nextLayers.Add(content.GetSpace(command).LayerIndex);
+            }
             else if (GetImage(content, command) is { } image)
             {
                 visitor.Visit(image, needsAllPixels: command.Kind != PictureCommandKind.Image);

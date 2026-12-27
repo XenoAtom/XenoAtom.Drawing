@@ -109,6 +109,10 @@ public sealed partial class VulkanRenderer
             Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, LayerTargets.Output, keepsAlpha: false), 0);
             Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false), 0);
         }
+        if (finder.HasSpaces)
+        {
+            Add(_seamlessPlanePipelines, 0);
+        }
         foreach (var way in finder.FilterWays)
         {
             Add(_filterPipelines, way - BlendWay.Filter);
@@ -117,6 +121,18 @@ public sealed partial class VulkanRenderer
         if (finder.HasVideos)
         {
             Add(_imageStore.VideoPipelines, 0);
+        }
+        if (finder.HasHdrVideos)
+        {
+            Add(_imageStore.VideoPipelines, 1);
+        }
+        if (finder.HasGainMaps)
+        {
+            Add(_imageStore.GainMapPipelines, 0);
+        }
+        if (finder.HasRollOffBitmaps)
+        {
+            Add(_imageStore.GainMapPipelines, 1);
         }
         return missing.Count == 0 ? Task.CompletedTask : Task.Run(() =>
         {

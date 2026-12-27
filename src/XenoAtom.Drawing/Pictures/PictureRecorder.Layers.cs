@@ -180,9 +180,15 @@ public sealed partial class PictureRecorder
     /// }
     /// </code>
     /// </example>
-    public RecordingScope SharpEdges()
+    public RecordingScope SharpEdges() => SharpEdges(Matrix3x2F64.Identity);
+
+    /// <summary>Starts a scope with sharp edges and a matrix of its own.</summary>
+    /// <inheritdoc cref="SharpEdges()" path="/remarks" />
+    /// <param name="transform">The matrix from the space of the scope to the one around it.</param>
+    /// <returns>What ends the scope when it is disposed.</returns>
+    public RecordingScope SharpEdges(in Matrix3x2F64 transform)
     {
-        var scope = Layer(new LayerOptions());
+        var scope = Layer(default, transform);
         ref var layer = ref _openLayers.UnsafeGetRefAt(_openLayers.Count - 1);
         layer.Style = layer.Style with { HasSharpEdges = true };
         return scope;
@@ -242,9 +248,14 @@ public sealed partial class PictureRecorder
         _ => (BlendMode.SourceOver, opacity),
     };
 
-    // Ends a clip, or the layer itself without one. The scopes in it end with it.
+    // Ends a clip, layer or mark. The scopes in it end with it.
     internal void End(long recording, int layer, int clip)
     {
+        if (clip < 0)
+        {
+            EndMark(recording, ~clip);
+            return;
+        }
         if (recording != _recording)
         {
             return;
@@ -278,6 +289,7 @@ public sealed partial class PictureRecorder
         EndLayers(count);
         if (clip != 0)
         {
+            _marks?.EndInside(_openLayers.Count, clip, _commands.AsSpan());
             _clip = _clips[first + clip - 1].Parent;
         }
     }
@@ -286,6 +298,7 @@ public sealed partial class PictureRecorder
     {
         while (_openLayers.Count > count)
         {
+            _marks?.EndInside(_openLayers.Count, 0, _commands.AsSpan());
             EndLayer();
         }
     }
@@ -296,6 +309,13 @@ public sealed partial class PictureRecorder
         if (open.Plane > 0)
         {
             EndPlane(open);
+            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0);
+            return;
+        }
+        if (open.Plane < 0)
+        {
+            EndSpace(open);
+            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0, hasClips: false);
             return;
         }
         if (!open.Everything.IsEmpty && open.Style.Filter.HasGraph)
@@ -353,6 +373,7 @@ public sealed partial class PictureRecorder
                         MoveContent(commands, clips, open.Transform);
                     }
                 }
+                _marks?.FoldLayer(_openLayers.Count, _clip, firstClip - _firstClip, !clips.IsEmpty);
                 RemoveLayer(open.Command, firstClip);
                 return;
             }
@@ -362,7 +383,8 @@ public sealed partial class PictureRecorder
             _effects |= open.Opacity >= Paint.MinAlpha ? style.Effects & PictureEffects.LacksPicture : PictureEffects.None;
             commands = [];
             clips = [];
-            style = style with { Filter = default }; // Without a pixel, it changes nothing
+            // Only the blend mode can still change pixels. Discarded draws have no effects to compare.
+            style = style with { Filter = default, Effects = PictureEffects.None };
             RemoveData(open.Data);
         }
 
@@ -373,6 +395,7 @@ public sealed partial class PictureRecorder
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
         }
+        _marks?.EndLayer(_openLayers.Count, open.Command, hasContent ? _layers.Layers.Count : 0);
         _clips.UnsafeSetCount(firstClip);
     }
 
@@ -381,7 +404,7 @@ public sealed partial class PictureRecorder
     private PictureRuns CopiedRuns => _layers.Runs!;
 
     private DataCounts GetDataCounts() => new(
-        _numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, CopiedPaths.Count, CopiedRuns.Count, _source, _layers.Layers.Count, _layers.PlanesCount, _depth, _hasImages,
+        _numbers.Count, _transforms.Count, _strokes.Count, _objects.Count, CopiedPaths.Count, CopiedRuns.Count, _source, _layers.Layers.Count, _layers.PlanesCount, _layers.SpacesCount, _depth, _hasImages,
         _hasLiveImages);
 
     // Forgets what only the commands of a layer needed that is not drawn. So it keeps no image alive, and no later picture is too deep because of it.
@@ -396,7 +419,7 @@ public sealed partial class PictureRecorder
         CopiedPaths.RemoveFrom(counts.Paths);
         CopiedRuns.RemoveFrom(counts.Runs);
         (_source, _depth, _hasImages, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasImages, counts.HasLiveImages);
-        _layers.RemoveFrom(counts.Layers, counts.Planes);
+        _layers.RemoveFrom(counts.Layers, counts.Planes, counts.Spaces);
     }
 
     // Moves the content of a layer from its space to the one around it.
@@ -482,6 +505,9 @@ public sealed partial class PictureRecorder
         PictureLayers.Append(ref _objects, other._objects.AsSpan());
         PictureLayers.Append(ref _openLayers, other._openLayers.AsSpan());
         PictureLayers.Append(ref _openPlanes, other._openPlanes.AsSpan());
+        PictureLayers.Append(ref _openSpaces, other._openSpaces.AsSpan());
+        PictureLayers.Append(ref _openSpaceChildren, other._openSpaceChildren.AsSpan());
+        PictureLayers.Append(ref _openSpaceRunClips, other._openSpaceRunClips.AsSpan());
         _layers.Append(other._layers);
         (_bounds, _glyphBounds, _clipReach, _effects, _depth) = (other._bounds, other._glyphBounds, other._clipReach, other._effects, other._depth);
         (_hasImages, _hasLiveImages) = (other._hasImages, other._hasLiveImages);
@@ -495,11 +521,20 @@ public sealed partial class PictureRecorder
         for (var i = _openLayers.Count - 1; i >= 0; i--)
         {
             ref readonly var open = ref _openLayers.UnsafeGetRefAt(i);
-            bounds = bounds.IsEmpty
-                ? default
-                : open.Plane > 0
-                    ? PlaneMath.GetProjectedBounds(bounds, _openPlanes[open.Plane - 1].Transform, s_farthest)
-                    : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
+            if (open.Plane < 0)
+            {
+                var spaceBounds = _openSpaces[-open.Plane - 1].SpaceBounds;
+                bounds = bounds.IsEmpty ? spaceBounds : spaceBounds.IsEmpty ? bounds : RectF64.Union(spaceBounds, bounds);
+                bounds = bounds.IsEmpty ? default : open.Transform.TransformBounds(bounds);
+            }
+            else
+            {
+                bounds = bounds.IsEmpty
+                    ? default
+                    : open.Plane > 0
+                        ? PlaneMath.GetProjectedBounds(bounds, GetProjection(_openPlanes[open.Plane - 1].Transform, open.Transform), s_farthest)
+                        : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
+            }
             bounds = bounds.IsFinite ? bounds : default; // At its end, nothing of the layer is drawn
             bounds = RectF64.Union(open.Bounds, open.Clip == 0 ? bounds : RectF64.Intersect(bounds, _clips[open.FirstClip + open.Clip - 1].Bounds));
         }
@@ -508,7 +543,7 @@ public sealed partial class PictureRecorder
 
     // How much of each kind there is in the recorder, and what this means for the picture.
     private readonly record struct DataCounts(
-        int Numbers, int Transforms, int Strokes, int Objects, int Paths, int Runs, int Source, int Layers, int Planes, int Depth, bool HasImages, bool HasLiveImages);
+        int Numbers, int Transforms, int Strokes, int Objects, int Paths, int Runs, int Source, int Layers, int Planes, int Spaces, int Depth, bool HasImages, bool HasLiveImages);
 
     private struct OpenLayer
     {
@@ -528,7 +563,7 @@ public sealed partial class PictureRecorder
         public int FirstClip;
         public int Clip;
 
-        /// <summary>1-based index into <see cref="_openPlanes"/> if this open scope is a plane, or 0 for a layer.</summary>
+        /// <summary>1-based index into <see cref="_openPlanes"/> if a plane, negative 1-based index into <see cref="_openSpaces"/> if a space, or 0 for a layer.</summary>
         public int Plane;
 
         /// <summary>The bounds of what was recorded around it.</summary>

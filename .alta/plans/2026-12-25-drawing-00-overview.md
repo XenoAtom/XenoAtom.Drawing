@@ -43,7 +43,7 @@ flowchart LR
     P11 --> P15["15 Text"]
     P11 --> P16["16 Images"]
     S["19 Scenes"] -. "judge all plans" .-> P12
-    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>PDF, guide"] --> R
+    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>processes, guide"] --> R
 ```
 
 - **The first release is 1.0.0, with all plans**, decided with the owner of the project on 2026-12-26. There are no packages before it. So a plan may still change the public API of an earlier one when the whole becomes simpler, and its report names each such change. From 1.0.0 on, programs still compile and run, and a picture keeps its look. Single pixels can change by a rounding, and text with a new version of HarfBuzz or Unicode.
@@ -73,7 +73,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 16. [Images of the web](2026-12-26-drawing-16-web-images.md): files in parts, animations, more formats, video.
 - [ ] 17. [Surfaces and output](2026-12-26-drawing-17-surfaces.md): the canvas of HTML, wide gamut and HDR.
 - [ ] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
-- [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, PDF, guide.
+- [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, guide.
 
 ## Decisions they share
 

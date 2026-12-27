@@ -26,6 +26,7 @@ A limit that stays is on the page of its feature, and what the library leaves ou
 
 Nobody has needed these yet. Each one can come later without breaking a program.
 
+- **Pictures as PDF**, with text that can be searched, to print a page. Until then, draw the page into a bitmap with the density of the printer. [`Picture.Read()`](reading.md) already gives each draw and the file of each font. The binding of HarfBuzz still needs the functions that make a font with only the used glyphs.
 - `miter-clip` as a `LineJoin`. No browser draws it either.
 - A method that places text along a path. Today it is [a loop](text.md#a-text-along-a-path) of a few lines.
 - A path beside a path at a constant distance, such as for the name of a street next to its line.

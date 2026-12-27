@@ -38,7 +38,7 @@ internal sealed partial class CellPainter
             var result = frame.Batch.GetResult(item.Index);
             ref readonly var tile = ref result.Tiles[entry.Tile];
             box = tile.Box;
-            CellSamples.GetMasks(tile, result.Edges.Slice(tile.FirstEdge - result.FirstEdge, tile.EdgeCount), item.FillRule, isSmaller: false, samples);
+            CellSamples.GetMasks(tile, result.Edges.Slice(tile.FirstEdge - result.FirstEdge, tile.EdgeCount), item.FillRule, isSmaller: false, samples, widen: !item.HasNoWidening);
         }
         else if (item.Kind is CellItemKind.Tiles or CellItemKind.Glyph)
         {

@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing;
 internal readonly struct SlotContent
 {
     /// <summary>The largest number of numbers that <see cref="TryCreateCommand"/> gives.</summary>
-    public const int MaxNumbers = 12;
+    public const int MaxNumbers = 13;
 
     /// <summary>What the slot itself has.</summary>
     public SlotState State { get; init; }
@@ -38,7 +38,7 @@ internal readonly struct SlotContent
     /// <returns>Whether there is something to draw.</returns>
     public bool TryCreateCommand(in PictureContent content, in PictureCommand command, Size32 slot, [NotNullWhen(true)] ImageSource? drawable, Span<double> numbers, out PictureCommand result)
     {
-        result = new(PictureCommandKind.Image, command.Filter, command.HasTint, command.ReadsBesideSource, shape: 0, transform: 0, clip: 0, image: 0, command.Opacity);
+        result = new(PictureCommandKind.Image, command.Filter, command.HasTint, command.ReadsBesideSource, shape: 0, transform: 0, clip: 0, image: 0, command.Opacity, command.HasMaxHeadroom);
         if (Image is null || drawable is null)
         {
             return false;

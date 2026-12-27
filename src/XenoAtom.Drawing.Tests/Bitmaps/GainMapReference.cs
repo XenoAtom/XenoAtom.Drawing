@@ -2,7 +2,10 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Tests.Bitmaps;
 
@@ -255,6 +258,172 @@ internal static class GainMapReference
             }
         }
         return r;
+    }
+
+    /// <summary>Scalar reference kernel for comparing against the SIMD <see cref="GainMapRows"/> implementation in unit tests.</summary>
+    public static void ApplyLevelScalar(
+        in ImagePixels baseLevel,
+        in ImagePixels mapLevel,
+        in GainMapMapping mapping,
+        in GainMapMetadata metadata,
+        BitmapFormat baseFormat,
+        double weight,
+        Span<byte> destination)
+    {
+        const float inv255 = 1f / 255f;
+        const float maxHalf = (float)GainMapFormula.MaxHalfValue;
+        const float maxExp = (float)GainMapFormula.MaxLogGainExponent;
+        var (bw, bh) = (baseLevel.Size.Width, baseLevel.Size.Height);
+        var (mw, mh) = (mapLevel.Size.Width, mapLevel.Size.Height);
+        var isGrayMap = mapLevel.Format == BitmapFormat.Gray8Srgb;
+        var isOpaque = baseLevel.Alpha == BitmapAlpha.Opaque;
+
+        GainMapFormula.GetMatrices(metadata.Primaries, baseFormat, out var baseToGain, out var hasBaseToGain, out var gainToSrgb, out var hasGainToSrgb);
+        var b2g0 = ToVector3(baseToGain.Column0);
+        var b2g1 = ToVector3(baseToGain.Column1);
+        var b2g2 = ToVector3(baseToGain.Column2);
+        var g2s0 = ToVector3(gainToSrgb.Column0);
+        var g2s1 = ToVector3(gainToSrgb.Column1);
+        var g2s2 = ToVector3(gainToSrgb.Column2);
+
+        var gainMin = new Vector3(ClampFloat(metadata.Red.Min), ClampFloat(metadata.Green.Min), ClampFloat(metadata.Blue.Min));
+        var gainMax = new Vector3(ClampFloat(metadata.Red.Max), ClampFloat(metadata.Green.Max), ClampFloat(metadata.Blue.Max));
+        static float ClampFloat(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
+        static float ClampInvGamma(double gamma) => (float)Math.Min(1.0 / gamma, 1e30);
+        var invGamma = new Vector3(ClampInvGamma(metadata.Red.Gamma), ClampInvGamma(metadata.Green.Gamma), ClampInvGamma(metadata.Blue.Gamma));
+        var baseOffset = new Vector3((float)metadata.Red.BaseOffset, (float)metadata.Green.BaseOffset, (float)metadata.Blue.BaseOffset);
+        var altOffset = new Vector3((float)metadata.Red.AlternateOffset, (float)metadata.Green.AlternateOffset, (float)metadata.Blue.AlternateOffset);
+        var w = (float)weight;
+        var isUniformChannel = isGrayMap && metadata.Red == metadata.Green && metadata.Red == metadata.Blue;
+
+        var dstStride = bw * 8;
+        var mapBytes = mapLevel.Bytes;
+        var mapStride = mapLevel.Stride;
+
+        var baseRow = new Vector4[bw];
+        var x0s = new int[bw];
+        var x1s = new int[bw];
+        var fxs = new float[bw];
+        GainMapKernels.FillHorizontalCoords(bw, mw, mapping.OriginX, mapping.ScaleX, x0s, x1s, fxs);
+
+        var minExpVec = new Vector3(-maxExp);
+        var maxExpVec = new Vector3(maxExp);
+        var minHalfVec = new Vector3(-maxHalf);
+        var maxHalfVec = new Vector3(maxHalf);
+
+        for (var y = 0; y < bh; y++)
+        {
+            ImageShrinker.ReadRow(baseLevel.GetRow(y), baseLevel.Format, baseLevel.Alpha, baseRow);
+
+            var my = GainMapMapping.GetCoord(y, mapping.OriginY, mapping.ScaleY);
+            var iy = (int)MathF.Floor(my);
+            var fy = my - iy;
+            var y0 = Math.Clamp(iy, 0, mh - 1);
+            var y1 = Math.Clamp(iy + 1, 0, mh - 1);
+            var mapRow0 = mapBytes.AsSpan(y0 * mapStride, mapStride);
+            var mapRow1 = mapBytes.AsSpan(y1 * mapStride, mapStride);
+
+            for (var x = 0; x < bw; x++)
+            {
+                var baseColor = baseRow[x];
+                var alpha = isOpaque ? 1f : Math.Clamp(baseColor.W, 0f, 1f);
+                var rgb = isOpaque
+                    ? new Vector3(baseColor.X, baseColor.Y, baseColor.Z)
+                    : alpha > 0f
+                        ? new Vector3(baseColor.X, baseColor.Y, baseColor.Z) / alpha
+                        : Vector3.Zero;
+
+                if (hasBaseToGain)
+                {
+                    rgb = Transform3x3Scalar(b2g0, b2g1, b2g2, rgb);
+                }
+
+                var x0 = x0s[x];
+                var x1 = x1s[x];
+                var fx = fxs[x];
+                Vector3 scale;
+                if (isUniformChannel)
+                {
+                    var m00 = mapRow0[x0] * inv255;
+                    var m10 = mapRow0[x1] * inv255;
+                    var m01 = mapRow1[x0] * inv255;
+                    var m11 = mapRow1[x1] * inv255;
+                    var mv = Math.Clamp(LerpF(LerpF(m00, m10, fx), LerpF(m01, m11, fx), fy), 0f, 1f);
+                    var decoded = mv == 0f ? 0f : MathF.Pow(mv, invGamma.X);
+                    var exp = Math.Clamp((gainMin.X * (1f - decoded) + gainMax.X * decoded) * w, -maxExp, maxExp);
+                    scale = new Vector3(MathF.Pow(2f, exp));
+                }
+                else
+                {
+                    Vector3 m00, m10, m01, m11;
+                    if (isGrayMap)
+                    {
+                        m00 = new Vector3(mapRow0[x0] * inv255);
+                        m10 = new Vector3(mapRow0[x1] * inv255);
+                        m01 = new Vector3(mapRow1[x0] * inv255);
+                        m11 = new Vector3(mapRow1[x1] * inv255);
+                    }
+                    else
+                    {
+                        m00 = ReadRgb(mapRow0, x0);
+                        m10 = ReadRgb(mapRow0, x1);
+                        m01 = ReadRgb(mapRow1, x0);
+                        m11 = ReadRgb(mapRow1, x1);
+                    }
+                    var mv = Vector3.Clamp(Vector3.Lerp(Vector3.Lerp(m00, m10, fx), Vector3.Lerp(m01, m11, fx), fy), Vector3.Zero, Vector3.One);
+                    var decoded = new Vector3(
+                        mv.X == 0f ? 0f : MathF.Pow(mv.X, invGamma.X),
+                        mv.Y == 0f ? 0f : MathF.Pow(mv.Y, invGamma.Y),
+                        mv.Z == 0f ? 0f : MathF.Pow(mv.Z, invGamma.Z));
+                    var exp = Vector3.Clamp((gainMin * (Vector3.One - decoded) + gainMax * decoded) * w, minExpVec, maxExpVec);
+                    scale = new Vector3(MathF.Pow(2f, exp.X), MathF.Pow(2f, exp.Y), MathF.Pow(2f, exp.Z));
+                }
+
+                Vector3 result;
+                if (!isOpaque && alpha == 0f)
+                {
+                    var baseInGain = hasBaseToGain
+                        ? Transform3x3Scalar(b2g0, b2g1, b2g2, new Vector3(baseColor.X, baseColor.Y, baseColor.Z))
+                        : new Vector3(baseColor.X, baseColor.Y, baseColor.Z);
+                    result = Vector3.Clamp(baseInGain * scale, minHalfVec, maxHalfVec);
+                }
+                else
+                {
+                    result = Vector3.Clamp((rgb + baseOffset) * scale - altOffset, minHalfVec, maxHalfVec);
+                }
+
+                if (hasGainToSrgb)
+                {
+                    result = Transform3x3Scalar(g2s0, g2s1, g2s2, result);
+                }
+                result = Vector3.Clamp(result, minHalfVec, maxHalfVec);
+
+                if (!isOpaque && alpha > 0f)
+                {
+                    result = Vector3.Clamp(result * alpha, minHalfVec, maxHalfVec);
+                }
+
+                baseRow[x] = new Vector4(result, alpha);
+            }
+
+            ColorKernels.Write(MemoryMarshal.Cast<Vector4, Color>(baseRow), BitmapFormat.RgbaF16Linear, BitmapAlpha.Straight, destination.Slice(y * dstStride, dstStride));
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector3 ReadRgb(ReadOnlySpan<byte> row, int x)
+        {
+            var i = x * 4;
+            return new Vector3(row[i] * inv255, row[i + 1] * inv255, row[i + 2] * inv255);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static float LerpF(float a, float b, float t) => a + (b - a) * t;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector3 ToVector3(ColorVector v) => new((float)v.X, (float)v.Y, (float)v.Z);
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector3 Transform3x3Scalar(Vector3 c0, Vector3 c1, Vector3 c2, Vector3 v) => c0 * v.X + c1 * v.Y + c2 * v.Z;
     }
 
     private static double[,] Invert(double[,] m)

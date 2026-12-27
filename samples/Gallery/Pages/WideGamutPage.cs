@@ -31,7 +31,7 @@ internal sealed class WideGamutPage : Page
         recorder.Draw(Captions.Create("Wide gamut and HDR", "Display P3 colors beyond sRGB, and light brighter than normal white",
             ("Top: `FromDisplayP3`, bottom: `FromSrgb`", 234, 224),
             ("Gradients between Display P3 colors", 598, 224),
-            ("Linear light above 1 (`Headroom` > 1)", 212, 446),
+            ("Linear light above 1, and `GainMapImage`", 212, 446),
             ("`ColorPrimaries` and `OutputCurve`", 588, 446)));
 
         DrawSwatchesAndGradients(recorder);
@@ -89,35 +89,59 @@ internal sealed class WideGamutPage : Page
             recorder.FillRect(panel, Palette.Night);
 
             // HDR sun with soft wide-gamut corona.
-            var sun = new PointF64(114, 336);
-            using (recorder.Layer(new LayerOptions { Blur = 18 }))
+            var sun = new PointF64(94, 332);
+            using (recorder.Layer(new LayerOptions { Blur = 15 }))
             {
-                recorder.FillEllipse(GetCircle(sun, 34), Color.FromDisplayP3(1.8, 0.55, 0.12, 0.55));
+                recorder.FillEllipse(GetCircle(sun, 27), Color.FromDisplayP3(1.8, 0.55, 0.12, 0.55));
             }
-            using (recorder.Layer(new LayerOptions { Blur = 6 }))
+            using (recorder.Layer(new LayerOptions { Blur = 5 }))
             {
-                recorder.FillEllipse(GetCircle(sun, 24), Color.FromLinear(2.2, 1.5, 0.7));
+                recorder.FillEllipse(GetCircle(sun, 19), Color.FromLinear(2.2, 1.5, 0.7));
             }
-            recorder.FillEllipse(GetCircle(sun, 16), Color.FromLinear(4.0, 3.7, 2.9));
+            recorder.FillEllipse(GetCircle(sun, 12.5), Color.FromLinear(4.0, 3.7, 2.9));
+
+            // Procedural GainMapImage: left half capped with MaxHeadroom = 1, right half uncapped (4x on HDR), with its map inset.
+            var gainMap = CreateLanternGainMap();
+            var photoRect = RectF64.FromSize(140, 294, 106, 74);
+            var tagFont = Fonts.GetMono(8.5);
+            using var pen = new TextPen(recorder);
+            using (recorder.Clip(new RoundedRectF64(photoRect, 7)))
+            {
+                var splitX = photoRect.Left + photoRect.Width * 0.5;
+                using (recorder.Clip(new RectF64(photoRect.Left, photoRect.Top, splitX, photoRect.Bottom)))
+                {
+                    recorder.DrawImage(gainMap, photoRect, new ImageOptions { MaxHeadroom = 1.0 });
+                }
+                using (recorder.Clip(new RectF64(splitX, photoRect.Top, photoRect.Right, photoRect.Bottom)))
+                {
+                    recorder.DrawImage(gainMap, photoRect);
+                }
+                recorder.StrokeLine(new(splitX, photoRect.Top), new(splitX, photoRect.Bottom), new Stroke(1), Colors.White.WithAlpha(0.75));
+                pen.Write("1x", tagFont, Colors.White.WithAlpha(0.85), photoRect.Left + 5, photoRect.Top + 4);
+                pen.Write("4x", tagFont, Colors.White.WithAlpha(0.85), photoRect.Right - 17, photoRect.Top + 4);
+
+                var inset = RectF64.FromSize(photoRect.Right - 30, photoRect.Bottom - 22, 26, 18);
+                recorder.DrawImage(gainMap.GainMap, inset);
+                recorder.StrokeRect(inset, new Stroke(1), Colors.White.WithAlpha(0.85));
+            }
+            recorder.StrokeRoundedRect(new RoundedRectF64(photoRect, 7), new Stroke(1), Colors.White.WithAlpha(0.22));
 
             // Three HDR Display P3 glow bars.
             (double Y, Color Glow, Color Core, string Label)[] bars =
             [
-                (300, Color.FromDisplayP3(2.0, 0.25, 0.2, 0.5), Color.FromDisplayP3(2.4, 0.25, 0.2), "P3 2.4x"),
-                (328, Color.FromDisplayP3(0.2, 1.8, 0.35, 0.5), Color.FromDisplayP3(0.2, 2.2, 0.4), "P3 2.2x"),
-                (356, Color.FromDisplayP3(0.2, 1.5, 2.2, 0.5), Color.FromDisplayP3(0.2, 1.8, 2.6), "P3 2.6x"),
+                (299, Color.FromDisplayP3(2.0, 0.25, 0.2, 0.5), Color.FromDisplayP3(2.4, 0.25, 0.2), "2.4x"),
+                (324, Color.FromDisplayP3(0.2, 1.8, 0.35, 0.5), Color.FromDisplayP3(0.2, 2.2, 0.4), "2.2x"),
+                (349, Color.FromDisplayP3(0.2, 1.5, 2.2, 0.5), Color.FromDisplayP3(0.2, 1.8, 2.6), "2.6x"),
             ];
-            var tagFont = Fonts.GetMono(8.5);
-            using var pen = new TextPen(recorder);
             foreach (var (y, glow, core, label) in bars)
             {
-                var pill = RectF64.FromSize(184, y, 118, 16);
-                using (recorder.Layer(new LayerOptions { Blur = 6 }))
+                var pill = RectF64.FromSize(256, y, 72, 15);
+                using (recorder.Layer(new LayerOptions { Blur = 5 }))
                 {
-                    recorder.FillRoundedRect(new RoundedRectF64(pill, 8), glow);
+                    recorder.FillRoundedRect(new RoundedRectF64(pill, 7.5), glow);
                 }
-                recorder.FillRoundedRect(new RoundedRectF64(pill, 8), core);
-                pen.Write(label, tagFont, Colors.White.WithAlpha(0.78), 310, y + 3);
+                recorder.FillRoundedRect(new RoundedRectF64(pill, 7.5), core);
+                pen.Write(label, tagFont, Colors.White.WithAlpha(0.78), 334, y + 2.5);
             }
 
             // Linear luminance ramp from 0.5x to 4x normal white.
@@ -132,6 +156,73 @@ internal sealed class WideGamutPage : Page
                 pen.Write(label, tagFont, Palette.Ink, x + (label.Length > 2 ? 12 : 17), 400.5);
             }
         }
+    }
+
+    private static GainMapImage CreateLanternGainMap()
+    {
+        const int width = 160;
+        const int height = 112;
+        var baseRec = new PictureRecorder();
+        var bounds = new RectF64(0, 0, width, height);
+        baseRec.FillRect(bounds, new LinearGradient(new(0, 0), new(0, 70), Color.FromDisplayP3(0.05, 0.09, 0.24), Color.FromDisplayP3(0.85, 0.34, 0.16)));
+        baseRec.FillRect(new RectF64(0, 68, width, height), new LinearGradient(new(0, 68), new(0, height), Color.FromDisplayP3(0.18, 0.14, 0.24), Color.FromDisplayP3(0.04, 0.06, 0.13)));
+
+        // Glowing sun centered right on the split so both halves show the highlight.
+        var sun = new PointF64(width * 0.5, 58);
+        baseRec.FillEllipse(GetCircle(sun, 34), new RadialGradient(sun, 34, Color.FromDisplayP3(1.0, 0.85, 0.45, 0.85), Color.FromDisplayP3(1.0, 0.35, 0.12, 0)));
+        baseRec.FillEllipse(GetCircle(sun, 15), Color.FromDisplayP3(1.0, 0.96, 0.82));
+
+        // Mountain ridges flanking the sun.
+        var mountains = new PathBuilder()
+            .MoveTo(new(0, 70)).LineTo(new(24, 42)).LineTo(new(54, 62)).LineTo(new(80, 68))
+            .LineTo(new(108, 60)).LineTo(new(136, 40)).LineTo(new(width, 66)).LineTo(new(width, 72)).LineTo(new(0, 72)).Close().Build();
+        baseRec.Fill(mountains, Color.FromDisplayP3(0.06, 0.07, 0.14));
+
+        // Shimmering reflection on water.
+        for (var i = 0; i < 6; i++)
+        {
+            var ry = 74.0 + i * 6.0;
+            var halfW = 24.0 - i * 3.0;
+            baseRec.FillRoundedRect(new RoundedRectF64(new RectF64(width * 0.5 - halfW, ry, width * 0.5 + halfW, ry + 3.2), 1.6),
+                Color.FromDisplayP3(1.0, 0.86 - i * 0.07, 0.42, 0.85 - i * 0.1));
+        }
+
+        var baseTarget = new WritableBitmap(new Size32(width, height), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque);
+        new BitmapRenderer().Render(baseTarget, baseRec, new RenderOptions { Background = Palette.Night });
+        var baseBmp = baseTarget.ToBitmap();
+
+        // Half-size grayscale gain map: bright over sun and reflection, 0 on dark sky and mountains.
+        const int mapW = width / 2;
+        const int mapH = height / 2;
+        var mapBytes = new byte[mapW * mapH];
+        for (var y = 0; y < mapH; y++)
+        {
+            var py = (y + 0.5) * 2.0;
+            for (var x = 0; x < mapW; x++)
+            {
+                var px = (x + 0.5) * 2.0;
+                var dx = px - sun.X;
+                var dy = py - sun.Y;
+                var d = Math.Sqrt(dx * dx + dy * dy);
+                var v = d < 16 ? 1.0 : Math.Clamp(1.0 - (d - 16.0) / 26.0, 0.0, 1.0);
+                if (py >= 70.0)
+                {
+                    var rx = Math.Abs(px - sun.X) / Math.Max(4.0, 26.0 - (py - 70.0) * 0.45);
+                    var refl = Math.Clamp(1.0 - rx, 0.0, 1.0) * Math.Clamp(1.0 - (py - 70.0) / 44.0, 0.0, 1.0) * 0.85;
+                    v = Math.Max(v, refl);
+                }
+                mapBytes[y * mapW + x] = (byte)Math.Round(v * 255.0);
+            }
+        }
+        var mapBmp = new Bitmap(new Size32(mapW, mapH), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
+        return new GainMapImage(baseBmp, mapBmp, new GainMapMetadata
+        {
+            Red = new(0, 2, 1, 1.0 / 64, 1.0 / 64),
+            Green = new(0, 2, 1, 1.0 / 64, 1.0 / 64),
+            Blue = new(0, 2, 1, 1.0 / 64, 1.0 / 64),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
     }
 
     private static void DrawGamutDiagram(PictureRecorder recorder)

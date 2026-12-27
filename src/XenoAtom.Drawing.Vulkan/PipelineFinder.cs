@@ -35,8 +35,20 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets whether there is a plane with a page of its own.</summary>
     public bool HasPlanes { get; private set; }
 
+    /// <summary>Gets whether there is a 3D space that can draw split plane components.</summary>
+    public bool HasSpaces { get; private set; }
+
     /// <summary>Gets whether there is a video.</summary>
     public bool HasVideos { get; private set; }
+
+    /// <summary>Gets whether there is an HDR video that can use highlight roll-off.</summary>
+    public bool HasHdrVideos { get; private set; }
+
+    /// <summary>Gets whether there is a <see cref="GainMapImage"/>.</summary>
+    public bool HasGainMaps { get; private set; }
+
+    /// <summary>Gets whether there is an HDR <see cref="Bitmap"/> with <see cref="Bitmap.PeakLuminance"/>.</summary>
+    public bool HasRollOffBitmaps { get; private set; }
 
     /// <summary>Reads a picture that is drawn into the target of a frame.</summary>
     /// <param name="picture">The picture.</param>
@@ -83,6 +95,9 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     break;
                 case PictureCommandKind.Plane:
                     AddPlane(picture, content, content.GetPlane(command), mixing);
+                    break;
+                case PictureCommandKind.Space:
+                    AddSpace(picture, content, content.GetSpace(command), mixing);
                     break;
                 case PictureCommandKind.Backdrop:
                     Modes.Add(BlendMode.Source); // It replaces what is below it
@@ -131,6 +146,46 @@ internal sealed class PipelineFinder(FrameSlots slots)
         Add(picture, mixing, plane.LayerIndex);
     }
 
+    // A space with several children can split any child into a seamless plane component, rasterizing flat children into clipped pages.
+    private void AddSpace(Picture picture, in PictureContent content, in PictureSpace space, ColorMixing mixing)
+    {
+        ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
+        var spaceContent = content.GetContent(spaceLayer);
+        var children = content.GetSpaceChildren(space);
+        var canSplit = children.Length > 1;
+        if (canSplit)
+        {
+            HasSpaces = true;
+            HasPlanes = true;
+            Pages.Add(mixing);
+        }
+        for (var i = 0; i < children.Length; i++)
+        {
+            ref readonly var child = ref children[i];
+            if (child.IsExplicitPlane)
+            {
+                ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[child.FirstCommand]);
+                AddPlane(picture, spaceContent, plane, mixing);
+                if (canSplit && plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+                {
+                    var effects = spaceContent.GetPlaneLayer(plane).Style.Effects;
+                    Pages.Add(mixing);
+                    HasConvertedPage |= mixing.IsEncoded || (effects & PictureEffects.Blends) != 0;
+                }
+            }
+            else
+            {
+                var childContent = content.GetSpaceChildContent(space, child);
+                if (canSplit || (child.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
+                {
+                    Pages.Add(mixing);
+                    HasConvertedPage |= canSplit && (mixing.IsEncoded || (child.Effects & PictureEffects.Blends) != 0);
+                }
+                Read(picture, childContent, mixing);
+            }
+        }
+    }
+
     // Its target has the numbers above 1, whatever the one of the frame has.
     private ColorMixing AddPage(bool isEncoded, PictureEffects effects)
     {
@@ -143,6 +198,9 @@ internal sealed class PipelineFinder(FrameSlots slots)
     private void AddImage(ImageSource? source)
     {
         HasVideos |= source is VideoFrame;
+        HasHdrVideos |= source is VideoFrame { Video.Format.EffectivePeakLuminance: not null };
+        HasGainMaps |= source is GainMapImage;
+        HasRollOffBitmaps |= source is Bitmap { PeakLuminance: not null } || source?.FallbackBitmap is { PeakLuminance: not null };
         if (source is PictureImage image)
         {
             // Without a space of its own, it has the one of the frame, also in another image.

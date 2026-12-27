@@ -89,6 +89,13 @@ public readonly record struct VideoFormat
     /// <summary>Gets the number of bytes of a sample.</summary>
     internal int BytesPerSample => _extraBits == 0 ? 1 : 2;
 
+    /// <summary>
+    /// Gets the content peak luminance in cd/m² for HDR highlight roll-off: <see cref="PeakLuminance"/> when set,
+    /// otherwise 10,000 cd/m² for PQ or <see cref="ToneCurve.HlgPeak"/> × 203 cd/m² for HLG, or <c>null</c> for SDR video.
+    /// </summary>
+    internal double? EffectivePeakLuminance
+        => PeakLuminance ?? (Profile.IsPq ? ToneCurve.PqPeakNits : Profile.IsHlg ? ToneCurve.HlgPeak * ToneCurve.DefaultWhiteLevel : null);
+
     /// <summary>Throws if a number of an enumeration does not exist, or if the colors cannot be converted.</summary>
     internal void Validate(string name)
     {

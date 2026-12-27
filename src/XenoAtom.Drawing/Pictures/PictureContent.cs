@@ -57,8 +57,8 @@ internal enum PictureCommandKind
     Layer,
 
     /// <summary>
-    /// A blurred rounded rectangle, which has a color but no stroke: 17 numbers, a rectangle around what can be seen, the rounded rectangle, and the
-    /// standard deviation. If this is negative, what is outside of the rounded rectangle has the color.
+    /// A blurred shadow has 17 numbers for drawing, the bounds, the rounded rectangle and the standard deviation.
+    /// For an inner shadow the deviation is negative and three more numbers keep the offset and spread for reading.
     /// </summary>
     Shadow,
 
@@ -77,6 +77,9 @@ internal enum PictureCommandKind
 
     /// <summary>A flat picture shown with perspective: an index in <see cref="PicturePlanes"/>.</summary>
     Plane,
+
+    /// <summary>A 3D space whose child planes are sorted by depth and cut where they intersect: an index in <see cref="PicturePlanes.Spaces"/>.</summary>
+    Space,
 }
 
 internal static class PictureCommandKinds
@@ -91,6 +94,7 @@ internal readonly struct PictureCommand
     // The kind in the lowest 5 bits, then the rule, the filter or the options of glyphs.
     private const uint FlagTint = 1 << 9;
     private const uint FlagReadsBesideSource = 1 << 10;
+    private const uint FlagMaxHeadroom = 1 << 11;
 
     private readonly uint _kind;
 
@@ -136,12 +140,12 @@ internal readonly struct PictureCommand
 
     /// <summary>
     /// Creates a command that draws an image: the index of this object, and the opacity, which is above 0. A filter that does not exist counts
-    /// as <see cref="ImageFilter.LinearMipmap"/>. If it has a tint, the four numbers of this color come after the ones of the shape.
+    /// as <see cref="ImageFilter.LinearMipmap"/>. If it has a tint, the four numbers of this color come after the ones of the shape, followed by an optional maximum headroom.
     /// </summary>
-    public PictureCommand(PictureCommandKind kind, ImageFilter filter, bool hasTint, bool readsBesideSource, int shape, int transform, int clip, int image, float opacity)
+    public PictureCommand(PictureCommandKind kind, ImageFilter filter, bool hasTint, bool readsBesideSource, int shape, int transform, int clip, int image, float opacity, bool hasMaxHeadroom = false)
         : this(kind, FillRule.NonZero, shape, 0, transform, clip, image, opacity)
         => _kind |= (uint)(filter is > ImageFilter.LinearMipmap and <= ImageFilter.Pixelated ? filter : ImageFilter.LinearMipmap) << 5
-            | (hasTint ? FlagTint : 0) | (readsBesideSource ? FlagReadsBesideSource : 0);
+            | (hasTint ? FlagTint : 0) | (readsBesideSource ? FlagReadsBesideSource : 0) | (hasMaxHeadroom ? FlagMaxHeadroom : 0);
 
     /// <summary>Creates a command that draws a layer: its index, its opacity, its matrix, and the clip around it.</summary>
     public PictureCommand(int layer, float opacity, int transform, int clip)
@@ -181,7 +185,7 @@ internal readonly struct PictureCommand
     public bool HasGlyphs => Kind is PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy;
 
     /// <summary>Whether a layer with only this command looks the same as the command with the opacity of the layer. Glyphs can overlap.</summary>
-    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer or PictureCommandKind.Plane);
+    public bool CanHaveOpacityOfLayer => !HasGlyphs && Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer or PictureCommandKind.Plane or PictureCommandKind.Space);
 
     public FillRule FillRule => (FillRule)(_kind >> 5);
 
@@ -196,6 +200,9 @@ internal readonly struct PictureCommand
 
     /// <summary>Whether the filter of an image can read the pixels around its source.</summary>
     public bool ReadsBesideSource => (_kind & FlagReadsBesideSource) != 0;
+
+    /// <summary>Whether the image draw specifies a maximum headroom.</summary>
+    public bool HasMaxHeadroom => (_kind & FlagMaxHeadroom) != 0;
 
     /// <summary>How glyphs are drawn.</summary>
     public GlyphOptions GlyphOptions => new() { IsGray = (_kind & IsGray) != 0, IsExact = (_kind & IsExact) != 0 };
@@ -375,11 +382,67 @@ internal readonly ref struct PictureContent
     public ref readonly PictureLayer GetLayer(int index) => ref index >= 0 ? ref Layers!.Layers.UnsafeGetRefAt(index) : ref Layers!.Cuts!.Layers.UnsafeGetRefAt(~index);
 
     /// <summary>Gets the plane that a command draws.</summary>
-    public ref readonly PicturePlane GetPlane(in PictureCommand command)
+    public ref readonly PicturePlane GetPlane(scoped in PictureCommand command)
         => ref command.Shape >= 0 ? ref Layers!.Planes!.Planes.UnsafeGetRefAt(command.Shape) : ref Layers!.Cuts!.Planes.UnsafeGetRefAt(~command.Shape);
 
     /// <summary>Gets the inner layer of a plane.</summary>
-    public ref readonly PictureLayer GetPlaneLayer(in PicturePlane plane) => ref GetLayer(plane.LayerIndex);
+    public ref readonly PictureLayer GetPlaneLayer(scoped in PicturePlane plane) => ref GetLayer(plane.LayerIndex);
+
+    /// <summary>Gets the space that a command draws.</summary>
+    public ref readonly PictureSpace GetSpace(scoped in PictureCommand command) => ref Layers!.Planes!.Spaces.UnsafeGetRefAt(command.Shape);
+
+    /// <summary>Gets the backing layer of a space, which holds its commands and clips.</summary>
+    public ref readonly PictureLayer GetSpaceLayer(scoped in PictureSpace space) => ref Layers!.Layers.UnsafeGetRefAt(space.LayerIndex);
+
+    /// <summary>Gets the recorded child descriptors of a space in recording order.</summary>
+    public ReadOnlySpan<PictureSpaceChild> GetSpaceChildren(scoped in PictureSpace space)
+        => Layers!.Planes!.SpaceChildren.AsSpan().Slice(space.FirstChild, space.ChildCount);
+
+    /// <summary>Gets the content slice of an implicit flat child of a space, with only the clips used by that run.</summary>
+    public PictureContent GetSpaceChildContent(scoped in PictureSpace space, scoped in PictureSpaceChild child)
+    {
+        ref readonly var layer = ref GetSpaceLayer(space);
+        return this with
+        {
+            Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand + child.FirstCommand, child.CommandCount),
+            Clips = child.ClipCount == 0 ? default : Layers.Clips.AsSpan().Slice(layer.FirstClip + layer.ClipCount + child.FirstClip, child.ClipCount),
+            Effects = child.Effects,
+            ClipReach = child.ClipReach,
+        };
+    }
+
+    /// <summary>Gets a rectangle around all pixels that a space can change, without its outer clip.</summary>
+    public RectF64 GetSpaceBoundsInPixels(scoped in PictureSpace space, in Matrix3x2F64 matrix)
+    {
+        var spaceContent = GetContent(GetSpaceLayer(space));
+        var children = GetSpaceChildren(space);
+        var bounds = default(RectF64);
+        for (var i = 0; i < children.Length; i++)
+        {
+            ref readonly var child = ref children[i];
+            RectF64 childBounds;
+            if (child.IsExplicitPlane)
+            {
+                ref readonly var cmd = ref spaceContent.Commands[child.FirstCommand];
+                ref readonly var plane = ref GetPlane(cmd);
+                ref readonly var planeLayer = ref GetPlaneLayer(plane);
+                childBounds = PlaneMath.GetProjectedBoundsInPixels(planeLayer.Bounds, planeLayer.ClipReach, plane.Transform, matrix, plane.Options);
+                if (cmd.Clip != 0)
+                {
+                    childBounds = spaceContent.GetVisible(cmd, matrix, childBounds);
+                }
+            }
+            else
+            {
+                childBounds = child.Effects.GetPixels(child.ClipReach.GetPixels(child.Bounds, matrix));
+            }
+            if (!childBounds.IsEmpty)
+            {
+                bounds = bounds.IsEmpty ? childBounds : RectF64.Union(bounds, childBounds);
+            }
+        }
+        return bounds;
+    }
 
     /// <summary>
     /// Gets whether the shapes in a layer go directly to what is around it, because it only has a matrix or sharp edges for them. Without these, the recorder
@@ -388,7 +451,7 @@ internal readonly ref struct PictureContent
     public bool IsOnlyMoved(in PictureCommand command) => command.Opacity >= 1 && GetLayer(command).Style is { HasSharpEdges: true } or { ChangesNothing: true };
 
     /// <summary>Gets what is in a layer, as if it was a picture.</summary>
-    public PictureContent GetContent(in PictureLayer layer) => this with
+    public PictureContent GetContent(scoped in PictureLayer layer) => this with
     {
         Commands = GetCommands(layer),
         Clips = Layers!.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
@@ -396,7 +459,7 @@ internal readonly ref struct PictureContent
         ClipReach = layer.ClipReach,
     };
 
-    private ReadOnlySpan<PictureCommand> GetCommands(in PictureLayer layer)
+    private ReadOnlySpan<PictureCommand> GetCommands(scoped in PictureLayer layer)
         => layer.FirstCommand >= 0 ? Layers!.Commands.AsSpan().Slice(layer.FirstCommand, layer.CommandCount) : Layers!.Cuts!.Commands.AsSpan().Slice(~layer.FirstCommand, layer.CommandCount);
 
     public Matrix3x2F64 GetTransform(int index) => index == 0 ? Matrix3x2F64.Identity : Transforms[index - 1];
@@ -456,8 +519,9 @@ internal readonly ref struct PictureContent
     /// <summary>Gets which pixels of an image go where. For one that is split, this is the outside.</summary>
     public (RectF64 Source, RectF64 Destination) GetImageRects(int shape) => (GetRect(shape + 4), GetRect(shape));
 
-    /// <summary>Gets the numbers of an image: its shape, and its tint if it has one.</summary>
-    public ReadOnlySpan<double> GetNumbersOfImage(in PictureCommand command) => Numbers.Slice(command.Shape, GetCountOfImage(command) + (command.HasTint ? 4 : 0));
+    /// <summary>Gets the numbers of an image: its shape, its tint if it has one, and its maximum headroom if it has one.</summary>
+    public ReadOnlySpan<double> GetNumbersOfImage(in PictureCommand command)
+        => Numbers.Slice(command.Shape, GetCountOfImage(command) + (command.HasTint ? 4 : 0) + (command.HasMaxHeadroom ? 1 : 0));
 
     /// <summary>Gets the color that all pixels of an image get, in linear light. The command has one.</summary>
     public Color GetTint(in PictureCommand command)
@@ -465,6 +529,10 @@ internal readonly ref struct PictureContent
         var numbers = Numbers.Slice(command.Shape + GetCountOfImage(command), 4);
         return Color.FromLinear((float)numbers[0], (float)numbers[1], (float)numbers[2], (float)numbers[3]);
     }
+
+    /// <summary>Gets the maximum headroom of an image command, or <c>null</c> when unset.</summary>
+    public double? GetMaxHeadroom(in PictureCommand command)
+        => command.HasMaxHeadroom ? Numbers[command.Shape + GetCountOfImage(command) + (command.HasTint ? 4 : 0)] : null;
 
     private static int GetCountOfImage(in PictureCommand command) => command.Kind == PictureCommandKind.Image ? 8 : 13;
 
@@ -493,7 +561,7 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the graph of a layer that has one, and the numbers of its steps.</summary>
     /// <param name="filter">The filter of the layer.</param>
     /// <param name="numbers">Gets the numbers. More can follow.</param>
-    public FilterGraph GetFilterGraph(in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
+    public FilterGraph GetFilterGraph(scoped in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
     {
         var first = filter.FirstNumberOfGraph;
         var graph = (FilterGraph)Objects[(int)Numbers[first]];
@@ -656,6 +724,8 @@ internal readonly ref struct PictureContent
             case PictureCommandKind.Plane:
                 ref readonly var plane = ref GetPlane(command);
                 return PlaneMath.GetProjectedBoundsInPixels(GetPlaneLayer(plane).Bounds, GetPlaneLayer(plane).ClipReach, plane.Transform, GetTransform(command.Transform) * matrix, plane.Options);
+            case PictureCommandKind.Space:
+                return GetSpaceBoundsInPixels(GetSpace(command), GetTransform(command.Transform) * matrix);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Line or PictureCommandKind.Path or PictureCommandKind.PathCopy
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:

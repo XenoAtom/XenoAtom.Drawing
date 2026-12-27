@@ -20,8 +20,8 @@ public sealed class FeaturePairTests
     // two samples or between two pixels of an image can go to the other one: see SingleShapesWithOverlaps_DifferInFewPixels and RandomImages_LookTheSame.
     // On an Apple M4 Pro, 42 of the original 546 scenes have such pixels, mostly one by a few steps. The most are 8, and the largest difference is 22,
     // with a color matrix that makes the alpha from the color.
-    private const int MaxDifferentPixels = 16;
-    private const int MaxDifference = 32;
+    internal const int MaxDifferentPixels = 16;
+    internal const int MaxDifference = 32;
 
     // Each test has some of the pairs. So the processes of the CI can share them.
     private const int TestCount = 5;
@@ -93,7 +93,10 @@ public sealed class FeaturePairTests
                 count++;
                 // A path clip makes a whole glyph gray on the GPU and only the cells it cuts on the CPU. CheckParts still tests the colors of each renderer.
                 var comparison = scene.Used.HasFlag(RandomSceneParts.Clips) ? options with { SubpixelOrder = SubpixelOrder.None } : options;
-                var (differentCount, largest, text) = BitmapRendererTests.Compare(floats, renderer, recorder.Finish(), comparison, BitmapFormat.RgbaF16Linear);
+                var picture = recorder.Finish();
+                // Check the recordings and CPU on every seed, Vulkan once per pair.
+                PictureReplayTests.Check(picture, s_size, count == 1 ? floats : null, renderer, options, message);
+                var (differentCount, largest, text) = BitmapRendererTests.Compare(floats, renderer, picture, comparison, BitmapFormat.RgbaF16Linear);
                 if (differentCount > 0)
                 {
                     message += $": {differentCount} pixels differ by more than 1, {largest} at most: {text}";

@@ -539,6 +539,13 @@ public class PipelineSetTests
         var plane = Record(static recorder => DrawPlane(recorder, static recorder => recorder.FillRect(new(4, 4, 16, 16), Colors.Teal), isFlat: false, null));
         Check("Plane in a filter", CreateLayer(new() { Filter = new PictureFilter(plane) }));
         Check("Plane in an image", recorder => DrawPicture(recorder, plane, null));
+        Check("Space with crossing planes", static recorder =>
+        {
+            using var space = recorder.Space();
+            recorder.FillRect(new(3, 3, 17, 17), Colors.Gold);
+            DrawPlane(recorder, static r => r.FillRect(new(2, 2, 16, 16), Colors.Teal), isFlat: false, null);
+            DrawPlane(recorder, static r => r.FillRect(new(4, 4, 15, 15), Colors.Coral), isFlat: true, null);
+        });
         foreach (var isSeamless in (bool[])[false, true])
         {
             var layer = Record(CreateLayer(new() { Opacity = 0.5, IsSeamless = isSeamless }));
@@ -651,10 +658,67 @@ public class PipelineSetTests
         using var renderer = new VulkanRenderer(GpuTarget.Device);
         Assert.IsTrue(renderer.PrepareAsync(Record(static recorder => recorder.FillRect(new(2, 2, 12, 12), Colors.White))).Wait(s_timeout));
         Assert.IsFalse(renderer.ImageStore.VideoPipelines.Has(0));
+        Assert.IsFalse(renderer.ImageStore.VideoPipelines.Has(1));
 
-        // Also before it has a frame
+        // Also before it has a frame (SDR video prepares slot 0 only, not the lazy roll-off slot 1).
         Assert.IsTrue(renderer.PrepareAsync(Record(static recorder => recorder.DrawImage(new VideoImage(new(16, 16), default), new(0, 0, 16, 16)))).Wait(s_timeout));
         Assert.IsTrue(renderer.ImageStore.VideoPipelines.Has(0));
+        Assert.IsFalse(renderer.ImageStore.VideoPipelines.Has(1));
+
+        // An HDR PQ video prepares slot 1 too.
+        var hdrVideo = new VideoImage(new(16, 16), new VideoFormat { Matrix = VideoMatrix.Bt2020, BitDepth = 10, Profile = ColorProfile.FromCicp(9, 16) });
+        Assert.IsTrue(renderer.PrepareAsync(Record(recorder => recorder.DrawImage(hdrVideo, new(0, 0, 16, 16)))).Wait(s_timeout));
+        Assert.IsTrue(renderer.ImageStore.VideoPipelines.Has(1));
+        GpuDevice.CheckMessages();
+    }
+
+    [TestMethod]
+    public void AGainMapAndHdrBitmap_ArePrepared()
+    {
+        using var pipelines = new Pipelines();
+        using var target = new GpuTarget(16, 16, format: PixelFormat.R16_G16_B16_A16_Float, device: pipelines.Device);
+        using var renderer = new VulkanRenderer(pipelines.Device);
+        Assert.IsFalse(renderer.ImageStore.GainMapPipelines.Has(0));
+        Assert.IsFalse(renderer.ImageStore.GainMapPipelines.Has(1));
+
+        var baseBmp = new Bitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, new byte[8 * 8 * 4]);
+        var mapBmp = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[16]);
+        var gm = new GainMapImage(baseBmp, mapBmp, new GainMapMetadata
+        {
+            Red = new(0, 2, 1, 0, 0),
+            Green = new(0, 2, 1, 0, 0),
+            Blue = new(0, 2, 1, 0, 0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+        var hdrBmp = Bitmap.FromArray(new byte[8 * 8 * 8], new(8, 8), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, peakLuminance: 4000);
+        var pic = Record(recorder =>
+        {
+            recorder.DrawImage(gm, new(0, 0, 8, 8));
+            recorder.DrawImage(hdrBmp, new(8, 0, 16, 8));
+        });
+        var options = new RenderOptions { Background = Colors.Black, Output = new() { Curve = OutputCurve.Linear, Headroom = 2.0 } };
+
+        Assert.IsTrue(renderer.PrepareAsync(pic, target.Framebuffer.OutputDescription, options).Wait(s_timeout));
+        Assert.IsTrue(renderer.ImageStore.GainMapPipelines.Has(0));
+        Assert.IsTrue(renderer.ImageStore.GainMapPipelines.Has(1));
+
+        // First render on the main thread creates no pipeline.
+        var (created, thread) = ("", Environment.CurrentManagedThreadId);
+        pipelines.IsFailing = _ =>
+        {
+            created += Environment.CurrentManagedThreadId == thread ? $"{Environment.StackTrace}\n" : "";
+            return false;
+        };
+        target.Draw<ulong>(commands => renderer.Render(commands, target.Framebuffer, pic, options));
+        Assert.AreEqual("", created);
+
+        // An SDR video or foreign texture with an HDR bitmap fallback also prepares GainMapPipelines[1].
+        using var fallbackRenderer = new VulkanRenderer(pipelines.Device);
+        var fallbackVideo = new VideoImage(new(8, 8), new VideoFormat()) { Fallback = hdrBmp };
+        var fallbackPic = Record(recorder => recorder.DrawImage(fallbackVideo, new(0, 0, 8, 8)));
+        Assert.IsTrue(fallbackRenderer.PrepareAsync(fallbackPic, target.Framebuffer.OutputDescription, options).Wait(s_timeout));
+        Assert.IsTrue(fallbackRenderer.ImageStore.GainMapPipelines.Has(1), "HDR FallbackBitmap must prepare RollOff pipeline.");
         GpuDevice.CheckMessages();
     }
 

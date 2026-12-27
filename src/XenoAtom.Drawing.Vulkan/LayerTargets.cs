@@ -45,10 +45,16 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     public void BeginFrame(FrameExtent extent = FrameExtent.Complete)
     {
         _clock.Begin(extent);
+        ReleaseTaken();
+        RemoveOlderThan(WorkingTargets.MaxAge);
+    }
+
+    /// <summary>Returns taken textures to the free list after all passes that read them have been recorded, without advancing the frame clock.</summary>
+    public void ReleaseTaken()
+    {
         _pageCopy = _frameCopy = null;
         _free.AddRange(_taken);
         _taken.Clear();
-        RemoveOlderThan(WorkingTargets.MaxAge);
     }
 
     /// <summary>

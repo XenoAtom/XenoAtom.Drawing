@@ -92,9 +92,12 @@ public enum RenderLimitKinds
     /// </summary>
     Memory = 128,
 
+    /// <summary>A <see cref="PictureRecorder.Space()"/> had too many visible planes or pieces to split them all, so planes were sorted without splitting.</summary>
+    Planes = 256,
+
     /// <summary>
-    /// A picture that costs more than its program allows: the <c>maxWork</c> of <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. The first command
-    /// that does not fit and all after it in this picture are omitted. What comes after the picture is drawn.
+    /// A picture costs more than the <c>maxWork</c> given to <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. The first command that does not fit
+    /// and all after it in this picture are omitted. What comes after the picture is drawn.
     /// </summary>
-    Work = 512, // 256 is for planes that cut each other
+    Work = 512,
 }

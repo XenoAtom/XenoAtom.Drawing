@@ -354,6 +354,41 @@ public sealed unsafe class FontFace
     public bool HasCharacter(int codePoint, int variationSelector) =>
         Rune.IsValid(codePoint) && Rune.IsValid(variationSelector) && _defaultInstance.HasCharacter(codePoint, variationSelector);
 
+    /// <summary>Gets the length in bytes of the whole font file, after unpacking a web font.</summary>
+    public int DataLength
+    {
+        get
+        {
+            var blob = hb_face_reference_blob(_face);
+            try
+            {
+                return checked((int)hb_blob_get_length(blob));
+            }
+            finally
+            {
+                hb_blob_destroy(blob);
+                GC.KeepAlive(this);
+            }
+        }
+    }
+
+    /// <summary>Copies the whole font file, after unpacking a web font. In a collection, <see cref="FaceIndex"/> selects this face.</summary>
+    /// <param name="destination">The buffer that receives <see cref="DataLength"/> bytes.</param>
+    /// <exception cref="ArgumentException">The buffer is too small.</exception>
+    public void CopyDataTo(Span<byte> destination)
+    {
+        var blob = hb_face_reference_blob(_face);
+        try
+        {
+            hb_blob_get_data(blob).CopyTo(destination);
+        }
+        finally
+        {
+            hb_blob_destroy(blob);
+            GC.KeepAlive(this);
+        }
+    }
+
     /// <summary>Copies a table of the font, for a program that reads what this library does not, such as <c>MATH</c>.</summary>
     /// <param name="tag">The name of the table.</param>
     /// <returns>The bytes, or an empty array if the font does not have the table. Nobody has checked them: a damaged font can have any.</returns>
