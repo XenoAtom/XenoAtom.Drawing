@@ -180,9 +180,15 @@ public sealed partial class PictureRecorder
     /// }
     /// </code>
     /// </example>
-    public RecordingScope SharpEdges()
+    public RecordingScope SharpEdges() => SharpEdges(Matrix3x2F64.Identity);
+
+    /// <summary>Starts a scope with sharp edges and a matrix of its own.</summary>
+    /// <inheritdoc cref="SharpEdges()" path="/remarks" />
+    /// <param name="transform">The matrix from the space of the scope to the one around it.</param>
+    /// <returns>What ends the scope when it is disposed.</returns>
+    public RecordingScope SharpEdges(in Matrix3x2F64 transform)
     {
-        var scope = Layer(new LayerOptions());
+        var scope = Layer(default, transform);
         ref var layer = ref _openLayers.UnsafeGetRefAt(_openLayers.Count - 1);
         layer.Style = layer.Style with { HasSharpEdges = true };
         return scope;
@@ -242,9 +248,14 @@ public sealed partial class PictureRecorder
         _ => (BlendMode.SourceOver, opacity),
     };
 
-    // Ends a clip, or the layer itself without one. The scopes in it end with it.
+    // Ends a clip, layer or mark. The scopes in it end with it.
     internal void End(long recording, int layer, int clip)
     {
+        if (clip < 0)
+        {
+            EndMark(recording, ~clip);
+            return;
+        }
         if (recording != _recording)
         {
             return;
@@ -278,6 +289,7 @@ public sealed partial class PictureRecorder
         EndLayers(count);
         if (clip != 0)
         {
+            _marks?.EndInside(_openLayers.Count, clip, _commands.AsSpan());
             _clip = _clips[first + clip - 1].Parent;
         }
     }
@@ -286,6 +298,7 @@ public sealed partial class PictureRecorder
     {
         while (_openLayers.Count > count)
         {
+            _marks?.EndInside(_openLayers.Count, 0, _commands.AsSpan());
             EndLayer();
         }
     }
@@ -296,11 +309,13 @@ public sealed partial class PictureRecorder
         if (open.Plane > 0)
         {
             EndPlane(open);
+            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0);
             return;
         }
         if (open.Plane < 0)
         {
             EndSpace(open);
+            _marks?.EndLayer(_openLayers.Count, open.Command, _commands.Count > open.Command ? _layers.Layers.Count : 0);
             return;
         }
         if (!open.Everything.IsEmpty && open.Style.Filter.HasGraph)
@@ -358,6 +373,7 @@ public sealed partial class PictureRecorder
                         MoveContent(commands, clips, open.Transform);
                     }
                 }
+                _marks?.FoldLayer(_openLayers.Count, _clip, firstClip - _firstClip, !clips.IsEmpty);
                 RemoveLayer(open.Command, firstClip);
                 return;
             }
@@ -367,7 +383,8 @@ public sealed partial class PictureRecorder
             _effects |= open.Opacity >= Paint.MinAlpha ? style.Effects & PictureEffects.LacksPicture : PictureEffects.None;
             commands = [];
             clips = [];
-            style = style with { Filter = default }; // Without a pixel, it changes nothing
+            // Only the blend mode can still change pixels. Discarded draws have no effects to compare.
+            style = style with { Filter = default, Effects = PictureEffects.None };
             RemoveData(open.Data);
         }
 
@@ -378,6 +395,7 @@ public sealed partial class PictureRecorder
             _depth = Math.Max(_depth, 1);
             _effects |= style.BlendMode.GetEffects();
         }
+        _marks?.EndLayer(_openLayers.Count, open.Command, hasContent ? _layers.Layers.Count : 0);
         _clips.UnsafeSetCount(firstClip);
     }
 
@@ -514,7 +532,7 @@ public sealed partial class PictureRecorder
                 bounds = bounds.IsEmpty
                     ? default
                     : open.Plane > 0
-                        ? PlaneMath.GetProjectedBounds(bounds, _openPlanes[open.Plane - 1].Transform, s_farthest)
+                        ? PlaneMath.GetProjectedBounds(bounds, GetProjection(_openPlanes[open.Plane - 1].Transform, open.Transform), s_farthest)
                         : open.Transform.TransformBounds(GetFilteredBounds(open, bounds));
             }
             bounds = bounds.IsFinite ? bounds : default; // At its end, nothing of the layer is drawn

@@ -51,13 +51,16 @@ internal struct CellFrameOptions
     /// <summary>How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</summary>
     public int DitheredBits;
 
+    /// <summary>The effective display headroom for gain maps and HDR roll-off, or null when no headroom is active.</summary>
+    public double? Headroom;
+
     /// <summary>How to draw glyphs.</summary>
     public TextOptions Text;
 
     /// <summary>The bounds, in pixels, of a layer around everything, whose shapes leave no seams, or null for none.</summary>
     public RectF64? SeamlessBounds;
 
-    /// <summary>Whether everything is in <see cref="PictureRecorder.SharpEdges"/>.</summary>
+    /// <summary>Whether everything is in <see cref="PictureRecorder.SharpEdges()"/>.</summary>
     public bool HasSharpEdges;
 
     /// <summary>How large the pictures of a blurred layer can be.</summary>
@@ -85,12 +88,13 @@ internal struct CellFrameOptions
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="ditheredBits">How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How to draw glyphs.</param>
-    public static CellFrameOptions Create(in Matrix3x2F64 matrix, Rect32 visible, bool isEncoded, bool isClipped, int ditheredBits, TextOptions text)
+    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
+    public static CellFrameOptions Create(in Matrix3x2F64 matrix, Rect32 visible, bool isEncoded, bool isClipped, int ditheredBits, TextOptions text, double? headroom = null)
     {
         var maxPixels = Math.Max(2L * visible.Width * visible.Height, MinPixelsOfBlur);
         return new()
         {
-            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Text = text,
+            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Headroom = headroom, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
             Blurs = maxPixels <= MaxPixelsOfBlur
                 ? new(new(visible.Size, visible), maxPixels, int.MaxValue / 2)

@@ -43,7 +43,7 @@ flowchart LR
     P11 --> P15["15 Text"]
     P11 --> P16["16 Images"]
     S["19 Scenes"] -. "judge all plans" .-> P12
-    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>PDF, guide"] --> R
+    P13 & P15 & P16 & P17 & P18 --> P19["19 Limits, reader,<br/>processes, guide"] --> R
 ```
 
 - **The first release is 1.0.0, with all plans**, decided with the owner of the project on 2026-12-26. There are no packages before it. So a plan may still change the public API of an earlier one when the whole becomes simpler, and its report names each such change. From 1.0.0 on, programs still compile and run, and a picture keeps its look. Single pixels can change by a rounding, and text with a new version of HarfBuzz or Unicode.
@@ -69,11 +69,11 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 12. [Pages](2026-12-26-drawing-12-pages.md): pictures that become pixels with a size and a matrix of their own.
 - [x] 13. [Filters](2026-12-26-drawing-13-filters.md): graphs of filters, and backdrops as part of a layer.
 - [x] 14. [Shapes and paints](2026-12-26-drawing-14-shapes.md) of CSS and SVG.
-- [ ] 15. [Text for a web engine](2026-12-26-drawing-15-web-text.md): the parts below `TextLayout`, web fonts, vertical text.
+- [x] 15. [Text for a web engine](2026-12-26-drawing-15-web-text.md): the parts below `TextLayout`, web fonts, vertical text.
 - [x] 16. [Images of the web](2026-12-26-drawing-16-web-images.md): files in parts, animations, more formats, video.
 - [ ] 17. [Surfaces and output](2026-12-26-drawing-17-surfaces.md): the canvas of HTML, wide gamut and HDR.
 - [ ] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
-- [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, PDF, guide.
+- [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, guide.
 
 ## Decisions they share
 
@@ -133,14 +133,9 @@ The vocabulary comes from the prototype XenoUI: `PointF64`, `PointF32` and `Poin
 
 The measurements behind this: on an Apple M4 Pro, coverage in the shader leaves a quarter to a third of the CPU work, and the CPU time saved is at least 11 times the GPU time added. These numbers come from a small Metal program with two shapes and without the upload, so plan 4 measures again, in the real renderer. The bar is the fastest Skia that runs on the same machine.
 
-## Possible later
+## What waits
 
-No plan has these. Each one can be added without breaking a caller.
-
-- `miter-clip` as a `LineJoin`, which no browser draws
-- A method that places a run of glyphs along a path. Today it is a [loop of the caller](../../doc/text.md#a-text-along-a-path)
-- A path beside a path at a constant distance, such as for the name of a street next to its line
-- Boolean operations on paths, for design tools. They would also join the parts of a letter of a variable font, which overlap when its outline is drawn
+A plan does not stay open for something that we cannot do now, such as a version of a native library that is not out, or for a feature that is put off. It goes into [the known issues](../../doc/known-issues.md) with what to do until then, and the plan is done. The ideas that no plan has are [there too](../../doc/known-issues.md#what-can-be-added).
 
 ## Rules for the plans of the web
 

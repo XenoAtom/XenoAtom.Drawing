@@ -127,7 +127,7 @@ internal readonly struct GradientWay
         {
             count += TryGetPlace(first / (first - last), out bends[count]) ? 1 : 0;
         }
-        bends[..count].Sort();
+        bends[..count].SortNumbers();
         return count;
     }
 

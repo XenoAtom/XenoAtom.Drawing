@@ -162,12 +162,13 @@ internal static class VisibleImageFinder
             {
                 ref readonly var childCmd = ref spaceContent.Commands[child.FirstCommand];
                 var childVisible = spaceContent.GetVisible(childCmd, transform, visible);
+                var childTransform = childCmd.Transform == 0 ? transform : spaceContent.GetTransform(childCmd.Transform) * transform;
                 if (maySplit && !childVisible.IsEmpty)
                 {
                     ref readonly var plane = ref spaceContent.GetPlane(childCmd);
                     ref readonly var planeLayer = ref spaceContent.GetPlaneLayer(plane);
                     if (plane.Options.Scale is null && (planeLayer.Style.Effects & PictureEffects.HasBackdrop) != 0
-                        && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)transform, out var flat2D, out var isBackFacing))
+                        && PlaneMath.TryGetFlatMatrix(plane.Transform * (Matrix4x4F64)childTransform, out var flat2D, out var isBackFacing))
                     {
                         if (plane.Options.IsBackHidden && isBackFacing)
                         {
@@ -185,7 +186,7 @@ internal static class VisibleImageFinder
                         continue;
                     }
                 }
-                if (!TryFindInPlane(spaceContent, childCmd, transform, childVisible, target, visitor, findsAll, depth, ref visitsLeft))
+                if (!TryFindInPlane(spaceContent, childCmd, childTransform, childVisible, target, visitor, findsAll, depth, ref visitsLeft))
                 {
                     return false;
                 }

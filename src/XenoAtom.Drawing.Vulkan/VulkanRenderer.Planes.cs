@@ -30,6 +30,7 @@ public sealed partial class VulkanRenderer
         Framebuffer framebuffer,
         int targetId,
         in RenderOptions options,
+        double? headroom,
         int maxSide,
         bool isClipped)
     {
@@ -37,6 +38,7 @@ public sealed partial class VulkanRenderer
         public readonly Framebuffer Framebuffer = framebuffer;
         public readonly int TargetId = targetId;
         public readonly RenderOptions Options = options;
+        public readonly double? Headroom = headroom;
         public readonly int MaxSide = maxSide;
         public readonly bool IsClipped = isClipped;
     }
@@ -49,13 +51,14 @@ public sealed partial class VulkanRenderer
         in PixelArea areaToDraw,
         in RenderOptions options,
         bool isClipped,
+        double? headroom,
         ref long pixelsLeft)
     {
         var targetId = ++_nextPlaneTargetId;
         var fullTarget = (RectF64)view;
         var visitsLeft = VisibleImageFinder.MaxVisits;
         var maxSide = Math.Min(_planeTargets.MaxTextureSize, _images.MaxPictureSize);
-        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, maxSide, isClipped);
+        var context = new PlanePrepareContext(commands, framebuffer, targetId, options, headroom, maxSide, isClipped);
         PreparePlanesInContent(context, content, options.Transform, fullTarget, fullTarget, default, areaToDraw, 0, isSharp: false, needsAllLevels: false, ref visitsLeft, ref pixelsLeft);
         return targetId;
     }
@@ -584,7 +587,7 @@ public sealed partial class VulkanRenderer
             {
                 var skippedTargetId = ++_nextPlaneTargetId;
                 var childFullTarget = (RectF64)contentView;
-                var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.MaxSide, isClipped);
+                var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.Headroom, context.MaxSide, isClipped);
                 PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, isSharp, needsAllLevels: false, ref visitsLeft, ref pixelsLeft);
             }
             return result;
@@ -597,7 +600,7 @@ public sealed partial class VulkanRenderer
             childTargetId = ++_nextPlaneTargetId;
             var childFullTarget = (RectF64)contentView;
             PixelArea childArea = contentView;
-            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.MaxSide, isClipped);
+            var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, childTargetId, planeOptions, context.Headroom, context.MaxSide, isClipped);
             PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, childArea, depth + 1, isSharp, needsAllLevels: false, ref visitsLeft, ref pixelsLeft);
         }
 
@@ -612,7 +615,7 @@ public sealed partial class VulkanRenderer
         {
             plan = plan with { IsClipped = true };
         }
-        plan = (planeContent.Effects & PictureEffects.Blends) != 0 ? plan.WithWorkingTarget() : plan;
+        plan = ((planeContent.Effects & PictureEffects.Blends) != 0 ? plan.WithWorkingTarget() : plan) with { EffectiveHeadroom = context.Headroom };
         var hasWorkingTarget = plan.WorkingFormat is not null;
         var target = _pictureTargets.TryTake(pageSize, hasDepth: !hasWorkingTarget);
         var workingTarget = hasWorkingTarget && target is not null ? _pictureTargets.TryTake(pageSize, hasDepth: true) : null;

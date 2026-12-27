@@ -94,6 +94,82 @@ public sealed class Font : IEquatable<Font>
     /// </summary>
     public GlyphSource GlyphSource => Instance;
 
+    /// <summary>Finds a font that gives the same glyph source as a recorded run.</summary>
+    /// <param name="source">The source, such as <see cref="GlyphRun.Source"/>.</param>
+    /// <param name="font">A font with the same face and glyphs, or <see langword="null"/> for a source from outside this package.</param>
+    /// <returns>Whether the source comes from a font of this package.</returns>
+    /// <remarks>
+    /// <para>The size of a run is <see cref="GlyphRun.Size"/>. Several sizes can share a source. The returned font has size zero
+    /// unless the font needs a size for tracking. Optical size is already among its variations.</para>
+    /// <para>The options contain the effective axis values, palette, replacement colors and synthetic styles. Features and line
+    /// metrics do not belong to a glyph source. Creating a font from the returned face, size and options gives the same source object.</para>
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="source"/> is <see langword="null"/>.</exception>
+    public static bool TryGetFont(GlyphSource source, [NotNullWhen(true)] out Font? font)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (source is not FontInstance instance)
+        {
+            font = null;
+            return false;
+        }
+
+        var face = instance.Face;
+        var key = instance.Key;
+        var variations = new FontVariation[face.Axes.Length];
+        for (var i = 0; i < variations.Length; i++)
+        {
+            variations[i] = new(face.Axes[i].Tag, key.Coordinates[i]);
+        }
+        var options = new FontOptions
+        {
+            Variations = variations,
+            Palette = key.Palette,
+            PaletteColors = key.PaletteColors,
+            SyntheticBold = key.Bold,
+            SyntheticSlant = double.RadiansToDegrees(Math.Atan(key.Slant)),
+        };
+        if (options.Variations.Length != variations.Length)
+        {
+            options = WithRepeatedAxes(options, face.Axes, key.Coordinates, variations);
+        }
+        font = new Font(face, key.PointSize, options);
+        GC.KeepAlive(instance); // The face holds a weak reference until the new font has found it.
+        return true;
+    }
+
+    // A damaged font can have several axes with the same tag. One value must give all their coordinates
+    // after clamping. If the intervals do not intersect, only the individual defaults could have produced them.
+    private static FontOptions WithRepeatedAxes(in FontOptions options, ReadOnlySpan<FontAxis> axes, ReadOnlySpan<float> coordinates, Span<FontVariation> buffer)
+    {
+        var count = 0;
+        foreach (var variation in options.Variations)
+        {
+            var (low, high) = (double.NegativeInfinity, double.PositiveInfinity);
+            for (var i = 0; i < axes.Length; i++)
+            {
+                var axis = axes[i];
+                if (axis.Tag == variation.Tag)
+                {
+                    var value = coordinates[i];
+                    if (value > axis.Minimum)
+                    {
+                        low = Math.Max(low, value);
+                    }
+                    if (value < axis.Maximum)
+                    {
+                        high = Math.Min(high, value);
+                    }
+                }
+            }
+            if (low <= high)
+            {
+                buffer[count++] = new FontVariation(variation.Tag, Math.Clamp(variation.Value, low, high));
+            }
+        }
+        return options with { Variations = buffer[..count] };
+    }
+
     /// <summary>Gets the face at the places of its axes.</summary>
     internal FontInstance Instance { get; }
 

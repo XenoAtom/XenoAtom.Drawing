@@ -4,7 +4,7 @@
 
 namespace XenoAtom.Drawing;
 
-/// <summary>What <see cref="PictureRecorder.SharpEdges"/> makes of a shape, the same for both renderers.</summary>
+/// <summary>What <see cref="PictureRecorder.SharpEdges()"/> makes of a shape, the same for both renderers.</summary>
 /// <remarks>
 /// A shape covers the pixels whose middle is in it. A middle on an edge belongs to the shape at the left of the edge or above it, so two shapes with a common
 /// edge cover each pixel once.

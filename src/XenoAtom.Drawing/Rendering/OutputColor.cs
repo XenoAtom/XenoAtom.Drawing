@@ -111,11 +111,9 @@ public readonly struct OutputColor : IEquatable<OutputColor>
     internal bool HasSameLook(in OutputColor other)
         => Primaries == other.Primaries && Curve == other.Curve
            && (Curve is not (OutputCurve.ScRgb or OutputCurve.Pq) || WhiteLevel.Equals(other.WhiteLevel))
-           && (Curve == OutputCurve.Srgb || Nullable.Equals(EffectiveHeadroom(), other.EffectiveHeadroom()));
+           && Nullable.Equals(EffectiveHeadroom(), other.EffectiveHeadroom());
 
-    private double? EffectiveHeadroom() => Curve == OutputCurve.Hlg
-        ? Math.Min(_headroom ?? ToneCurve.HlgPeak, ToneCurve.HlgPeak)
-        : _headroom;
+    private double? EffectiveHeadroom() => GainMapFormula.GetTargetHeadroom(_headroom, Curve);
 
     /// <summary>Checks that the enumeration values exist.</summary>
     internal void Validate(string paramName)

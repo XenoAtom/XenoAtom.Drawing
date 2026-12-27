@@ -23,6 +23,7 @@ This project is in development.
 
 ## Look up
 
+- **[Reading a picture](reading.md)** shows how to inspect each draw and record it again.
 - **[Fonts](fonts.md)**: fonts of the system and of files, styles, variable fonts, emoji, and the native library.
 - **[Lines of your own](text-lines.md)**: the parts below a text layout, for an editor or a browser with its own rules for lines.
 - **[Image files](image-files.md)**: PNG, JPEG, WebP, GIF, BMP and ICO, animations, files that arrive in parts, files that you do not trust, color profiles, and codecs for other formats.
@@ -30,6 +31,7 @@ This project is in development.
 - **[Fast frames](performance.md)**: rules for the GPU, what stays there, and what layers cost.
 - **[Memory](memory.md)**: what is kept for the next frame, how much it can be, and when it goes.
 - **[Glyphs](glyphs.md)**: an icon font of your own, and what a renderer has to know.
+- **[Known issues](known-issues.md)**: what does not work yet, and what to do until then.
 - **[Measuring a computer](benchmarks/readme.md)**: one command that runs all benchmarks and compares our renderer with Skia.
 
 ## Coming from another library

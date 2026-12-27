@@ -87,7 +87,7 @@ renderer.RenderToBitmap(recorder, 1280, 720, options).Save("hello.png");
 
 ## 📖 Documentation
 
-Start with [Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md): from the first shape to a picture. The [documentation](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md) says what to read next, and what to look up later. For those who come from another library, there are pages for [Skia](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/skia.md) and [System.Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/system-drawing.md).
+Start with [Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/drawing.md) to go from the first shape to a picture. [Reading a picture](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/reading.md) shows how to get the shapes back. The [documentation](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/readme.md) says what to read next, and what to look up later. For those who come from another library, there are pages for [Skia](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/skia.md) and [System.Drawing](https://github.com/XenoAtom/XenoAtom.Drawing/blob/main/doc/system-drawing.md).
 
 ## 🪪 License
 

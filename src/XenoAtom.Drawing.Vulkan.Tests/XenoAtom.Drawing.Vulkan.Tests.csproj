@@ -17,8 +17,10 @@
     <!-- What the shader does, in C#. -->
     <Compile Include="..\XenoAtom.Drawing.Tests\Tiles\TileShader.cs" Link="TileShader.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\TestImages.cs" Link="TestImages.cs" />
+    <Compile Include="..\..\samples\ReadPicture\PictureReplay.cs" Link="PictureReplay.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\Colors\ColorReference.cs" Link="ColorReference.cs" />
     <Compile Include="..\XenoAtom.Drawing.Tests\Colors\OutputColorReference.cs" Link="OutputColorReference.cs" />
+    <Compile Include="..\XenoAtom.Drawing.Tests\Bitmaps\GainMapReference.cs" Link="GainMapReference.cs" />
 
     <!-- The scenes of the benchmarks, without what draws them with Skia. -->
     <Compile Include="..\XenoAtom.Drawing.Benchmarks\Scenes\**\*.cs" Exclude="..\XenoAtom.Drawing.Benchmarks\Scenes\SkiaCanvas.cs" LinkBase="Scenes" />
@@ -26,6 +28,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\XenoAtom.Drawing.Vulkan\XenoAtom.Drawing.Vulkan.csproj" />
+    <ProjectReference Include="..\..\samples\Gallery\Gallery.csproj" />
     <ProjectReference Include="..\XenoAtom.Drawing.Testing\XenoAtom.Drawing.Testing.csproj" />
 
     <!-- Real fonts, to draw their glyphs. -->

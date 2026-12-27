@@ -19,6 +19,7 @@
   <ItemGroup>
     <!-- They compare the pages with the pictures in the docs -->
     <InternalsVisibleTo Include="XenoAtom.Drawing.Docs.Tests" />
+    <InternalsVisibleTo Include="XenoAtom.Drawing.Vulkan.Tests" />
   </ItemGroup>
 
   <ItemGroup>

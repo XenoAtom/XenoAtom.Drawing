@@ -479,6 +479,42 @@ public sealed class LayerBackdropRenderingTests
         }
     }
 
+    /// <summary>
+    /// A layer whose own filter reads far away needs what is behind it for all of these pixels, and not only for the ones of the target. The steps of the backdrop
+    /// get larger pixels then. With the ones of the target, they would have no room, and a renderer without a GPU would look for it in each small part of the frame.
+    /// </summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ABackdropBehindAFilterThatReadsFar_HasRoom(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        var blur = new BlurFilter(3000);
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1));
+        foreach (var filter in (LayerFilter[])[blur, new BlurFilter(3000) { Input = new OffsetFilter(new(1, 0)) }])
+        {
+            foreach (var hasInnerBackdrop in (bool[])[false, true])
+            {
+                var pixels = painter.Draw(recorder =>
+                {
+                    recorder.FillRect(s_view, Color.FromLinear(0.25f, 0.5f, 1));
+                    using var layer = recorder.Layer(new LayerOptions { Filter = filter, BackdropFilter = new BlurFilter(8) { Edges = ImageTile.Clamp, Input = inversion }, BackdropArea = s_view.Inflate(20_000) });
+                    if (hasInnerBackdrop)
+                    {
+                        recorder.DrawBackdrop(new RectF64(20, 20, 60, 60), new Backdrop { Blur = 6 }); // It can read all of the layer
+                    }
+                });
+                var text = $"{filter}, inner backdrop: {hasInnerBackdrop}";
+                Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.LayerPixels }, painter.Result, text);
+                foreach (var place in (int[])[0, Width - 1, (Height / 2 * Width) + Width / 2, Width * Height - 1])
+                {
+                    Assert.IsLessThan(0.004, Vector4D.GetError(new Vector4(0.75f, 0.5f, 0, 1), pixels[place]), $"{pixels[place]} at {place}, {text}");
+                }
+            }
+        }
+    }
+
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]

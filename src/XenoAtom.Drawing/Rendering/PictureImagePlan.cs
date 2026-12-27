@@ -37,11 +37,8 @@ internal interface IPictureImagePixels
 /// </remarks>
 internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
 {
-    private readonly struct StepComparer : IComparerByRef<PictureImageStep>
-    {
-        public bool LessThan(in PictureImageStep left, in PictureImageStep right)
-            => left.HasTexture != right.HasTexture ? !left.HasTexture : left.Level != right.Level ? left.Level < right.Level : left.Order < right.Order;
-    }
+    private static readonly Comparison<PictureImageStep> s_comparison = static (left, right)
+        => left.HasTexture != right.HasTexture ? left.HasTexture.CompareTo(right.HasTexture) : left.Level != right.Level ? left.Level.CompareTo(right.Level) : left.Order.CompareTo(right.Order);
 
     private static long s_lastTurn;
 
@@ -82,8 +79,7 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
         }
         if (_steps.Count > 1)
         {
-            var comparer = new StepComparer();
-            _steps.SortByRef(in comparer);
+            _steps.AsSpan().Sort(s_comparison);
         }
     }
 

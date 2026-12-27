@@ -57,8 +57,8 @@ internal enum PictureCommandKind
     Layer,
 
     /// <summary>
-    /// A blurred rounded rectangle, which has a color but no stroke: 17 numbers, a rectangle around what can be seen, the rounded rectangle, and the
-    /// standard deviation. If this is negative, what is outside of the rounded rectangle has the color.
+    /// A blurred shadow has 17 numbers for drawing, the bounds, the rounded rectangle and the standard deviation.
+    /// For an inner shadow the deviation is negative and three more numbers keep the offset and spread for reading.
     /// </summary>
     Shadow,
 
@@ -383,7 +383,8 @@ internal readonly ref struct PictureContent
                 ref readonly var cmd = ref spaceContent.Commands[child.FirstCommand];
                 ref readonly var plane = ref GetPlane(cmd);
                 ref readonly var planeLayer = ref GetPlaneLayer(plane);
-                childBounds = PlaneMath.GetProjectedBoundsInPixels(planeLayer.Bounds, planeLayer.ClipReach, plane.Transform, matrix, plane.Options);
+                var childMatrix = cmd.Transform == 0 ? matrix : spaceContent.GetTransform(cmd.Transform) * matrix;
+                childBounds = PlaneMath.GetProjectedBoundsInPixels(planeLayer.Bounds, planeLayer.ClipReach, plane.Transform, childMatrix, plane.Options);
                 if (cmd.Clip != 0)
                 {
                     childBounds = spaceContent.GetVisible(cmd, matrix, childBounds);
@@ -510,7 +511,7 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the graph of a layer that has one, and the numbers of its steps.</summary>
     /// <param name="filter">The filter of the layer.</param>
     /// <param name="numbers">Gets the numbers. More can follow.</param>
-    public FilterGraph GetFilterGraph(in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
+    public FilterGraph GetFilterGraph(scoped in PictureLayerFilter filter, out ReadOnlySpan<double> numbers)
     {
         var first = filter.FirstNumberOfGraph;
         var graph = (FilterGraph)Objects[(int)Numbers[first]];

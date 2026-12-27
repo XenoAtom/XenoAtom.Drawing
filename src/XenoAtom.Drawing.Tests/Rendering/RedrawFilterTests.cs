@@ -120,6 +120,186 @@ public sealed class RedrawFilterTests
     }
 
     [TestMethod]
+    [DataRow(0)]
+    [DataRow(-300_000_000)] // The input itself is outside the usual comparison window.
+    public void AnUnboundedTileChangesOnlyWithItsInputOrNumbers(int x)
+    {
+        var recorder = new PictureRecorder();
+        var crop = new CropFilter(new(x, 0, x + 8, 8));
+        var tile = new TileFilter { Input = crop };
+        var first = Record(Colors.Red, 8);
+        Assert.IsTrue(GetArea(first, Record(Colors.Red, 8)).IsEmpty);
+        Assert.IsTrue(GetArea(first, Record(Colors.Blue, 8)).IsEverything);
+        Assert.IsTrue(GetArea(first, Record(Colors.Red, 6)).IsEverything);
+
+        Picture Record(Color color, int width)
+        {
+            using (recorder.Layer(new LayerOptions { Filter = tile }, [new FilterChange(crop, new RectF64(x, 0, x + width, 8))]))
+            {
+                recorder.FillRect(new(x, 0, x + 8, 8), Colors.Gold);
+                recorder.FillRect(new(x + 2, 2, x + 6, 6), color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void AnUnboundedTileSeesLiveImages(bool inFilter)
+    {
+        var recorder = new PictureRecorder();
+        var bitmap = new WritableBitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var area = new RectF64(0, 0, 8, 8);
+        recorder.DrawImage(bitmap, area);
+        var image = recorder.Finish();
+        var tile = new TileFilter { Input = new CropFilter(area) { Input = inFilter ? new PictureFilter(image) : LayerFilter.Source } };
+        using (recorder.Layer(new LayerOptions { Filter = tile }))
+        {
+            if (!inFilter)
+            {
+                recorder.DrawImage(bitmap, area);
+            }
+        }
+        var picture = recorder.Finish();
+        var history = new RedrawHistory();
+        Frame(0);
+        Assert.IsTrue(Frame(1).IsEmpty);
+        using (var pixels = bitmap.LockWrite())
+        {
+            pixels.GetRow(0).Fill(255);
+        }
+        Assert.IsTrue(Frame(1).IsEverything);
+        Assert.IsTrue(Frame(1).IsEmpty);
+
+        PixelArea Frame(int age)
+        {
+            history.Update(picture, default);
+            var changed = history.GetArea(s_size, age);
+            history.EndFrame();
+            return changed;
+        }
+    }
+
+    [TestMethod]
+    public void ATinyClipAndNestedCommandsAreComparedBeforeTiling()
+    {
+        var recorder = new PictureRecorder();
+        var pixel = new RectF64(0, 0, 8e-9, 8e-9);
+        var tile = new TileFilter { Input = new CropFilter(pixel) };
+        var filter = new ColorMatrixFilter(s_gray);
+        var first = Record(Colors.Red, s_gray);
+        Assert.IsTrue(GetArea(first, Record(Colors.Red, s_gray)).IsEmpty);
+        Assert.IsTrue(GetArea(first, Record(Colors.Blue, s_gray)).IsEverything);
+        Assert.IsTrue(GetArea(first, Record(Colors.Red, ColorMatrix.Identity)).IsEverything);
+
+        Picture Record(Color color, ColorMatrix matrix)
+        {
+            using (recorder.Layer(new LayerOptions { Filter = tile }, Matrix3x2F64.CreateScale(1e9)))
+            using (recorder.Clip(pixel))
+            using (recorder.Layer(new LayerOptions { Filter = filter }, [new FilterChange(filter, matrix)]))
+            {
+                recorder.FillRect(pixel, color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void AWriteBesideTheSourceCanChangeAnUnboundedTile()
+    {
+        var recorder = new PictureRecorder();
+        var image = new WritableBitmap(new(256, 256), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var area = new RectF64(0, 0, 128, 128);
+        var tile = new TileFilter { Input = new CropFilter(area) };
+        using (recorder.Layer(new LayerOptions { Filter = tile }, Matrix3x2F64.CreateScale(1.0 / 64)))
+        {
+            recorder.DrawImage(image, area, new ImageOptions { Source = new RectF64(32, 0, 160, 128), ReadsBesideSource = true });
+        }
+        var picture = recorder.Finish();
+        var history = new RedrawHistory();
+        history.Update(picture, default);
+        history.GetArea(s_size, 0);
+        history.EndFrame();
+        using (var write = image.LockWrite(new Rect32(0, 0, 8, 128)))
+        {
+            for (var y = 0; y < 128; y++)
+            {
+                write.GetRow(y).Fill(255);
+            }
+        }
+        history.Update(picture, default);
+        Assert.IsTrue(history.GetArea(s_size, 1).IsEverything);
+    }
+
+    [TestMethod]
+    public void AnUnboundedTileComparesWhatIsInsideAPlane()
+    {
+        var recorder = new PictureRecorder();
+        var area = new RectF64(0, 0, 8, 8);
+        var tile = new TileFilter { Input = new CropFilter(area) };
+        var first = Record(Colors.Red);
+        Assert.IsTrue(GetArea(first, Record(Colors.Red)).IsEmpty);
+        Assert.IsTrue(GetArea(first, Record(Colors.Blue)).IsEverything);
+
+        Picture Record(Color color)
+        {
+            using (recorder.Layer(new LayerOptions { Filter = tile }))
+            using (recorder.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1 }))
+            {
+                recorder.FillRect(area, color);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void RepeatedTilesRespectTheVisitBudget()
+    {
+        var recorder = new PictureRecorder();
+        var area = new RectF64(0, 0, 8, 8);
+        var tile = new TileFilter { Input = new CropFilter(area) };
+        using (recorder.Layer(new LayerOptions { Filter = tile }))
+        {
+            recorder.DrawImage(new WritableBitmap(new(8, 8), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), area);
+            for (var i = 0; i < 2048; i++)
+            {
+                recorder.FillRect(area, Colors.Teal);
+            }
+        }
+        var part = recorder.Finish();
+        Assert.IsTrue(GetArea(Repeat(2), Repeat(2)).IsEmpty);
+        Assert.IsTrue(GetArea(Repeat(512), Repeat(512)).IsEverything);
+
+        Picture Repeat(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                recorder.Draw(part);
+            }
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
+    public void AnUnboundedTileCanShowAChangeBelowAnUnchangedLayer()
+    {
+        var recorder = new PictureRecorder();
+        var area = new RectF64(0, 0, 8, 8);
+        var tile = new TileFilter { Input = new CropFilter(area) };
+        var options = new LayerOptions { Filter = tile, BackdropFilter = new BlurFilter(2), BackdropArea = area };
+        Assert.IsTrue(GetArea(Record(Colors.Red), Record(Colors.Red)).IsEmpty);
+        Assert.IsTrue(GetArea(Record(Colors.Red), Record(Colors.Blue)).IsEverything);
+
+        Picture Record(Color color)
+        {
+            recorder.FillRect(area, color);
+            recorder.Layer(options).Dispose();
+            return recorder.Finish();
+        }
+    }
+
+    [TestMethod]
     public void WhatIsBesideTheTarget_CanBeSeenInABlur()
     {
         var recorder = new PictureRecorder();

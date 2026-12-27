@@ -38,12 +38,15 @@ internal static class ImageShrinker
     /// <param name="format">The format of the pixels.</param>
     /// <param name="alpha">What their alpha means.</param>
     /// <param name="memory">Gets the result if it is long enough. Otherwise, the result has a new array.</param>
+    /// <param name="isFloat">Whether to write half floats even for an 8-bit source format.</param>
     /// <returns>The smaller image. Its colors are multiplied by their alpha if it has one.</returns>
-    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null)
+    public static ImagePixels Halve(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[]? memory = null, bool isFloat = false)
     {
         var next = new Size32(Math.Max(1, size.Width / 2), Math.Max(1, size.Height / 2));
         // Half of a long gray line can still have more pixels than an array of four bytes per pixel can hold.
-        var nextFormat = format == BitmapFormat.Gray8Srgb && Math.Max(next.Width, next.Height) > ushort.MaxValue ? format : ImageReducer.GetFormat(format);
+        var nextFormat = isFloat ? BitmapFormat.RgbaF16Linear
+            : format == BitmapFormat.Gray8Srgb && Math.Max(next.Width, next.Height) > ushort.MaxValue ? format
+            : ImageReducer.GetFormat(format);
         var nextAlpha = alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
         var (pixelSize, nextPixelSize) = (format.BytesPerPixel, nextFormat.BytesPerPixel);
         var (stride, nextStride) = (size.Width * pixelSize, next.Width * nextPixelSize);

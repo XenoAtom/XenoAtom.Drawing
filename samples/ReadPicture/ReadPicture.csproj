@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\XenoAtom.Drawing\XenoAtom.Drawing.csproj" />
+  </ItemGroup>
+</Project>

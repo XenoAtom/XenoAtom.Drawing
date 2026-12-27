@@ -1,6 +1,6 @@
 ---
 title: "Drawing 15: text for a web engine"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: The parts below TextLayout as a public API - shaping, analysis, fallback - and what web pages add - WOFF and WOFF2, synthetic styles, changed metrics, gaps in underlines, vertical text, and words of Thai, Lao, Khmer and Burmese.
 ---
@@ -46,7 +46,7 @@ A web engine has a layout of its own and does not use `TextLayout`. What it need
 How it is proven:
 
 - **A small engine on the public types makes the lines of `TextLayout`:** 4,000 random texts with four fonts, in all directions, with the same line ends, glyphs, carets and selections. The engine follows [`doc/text-lines.md`](../../doc/text-lines.md), and another test runs the code of that page itself with texts where engines go wrong.
-- **`Cut` gives the glyphs of the part shaped alone**, for random parts of all test texts with all test fonts. The flags of HarfBuzz 15.0.0 are wrong in three cases, and there a cut always shapes the part again: a text against the direction of its script that is not only a number, a text with many syllables of which some are broken, and half a flag with a variation selector. A newer HarfBuzz that passes the test without this removes it (`TextShaper.HasWrongFlags`).
+- **`Cut` gives the glyphs of the part shaped alone**, for random parts of all test texts with all test fonts. The flags of HarfBuzz 15.0.0 are wrong in three cases, and there a cut always shapes the part again: a text against the direction of its script that is not only a number, a text with many syllables of which some are broken, and half a flag with a variation selector. A newer HarfBuzz that passes the test without this removes it (`TextShaper.HasWrongFlags`), see [the known issues](../../doc/known-issues.md#fonts-and-text).
 - **`TextLayout` did not get slower.** Instructions without a profile of the JIT, against `86e3438f`:
 
   | | Label | English | Arabic | Text with fallback |
@@ -65,16 +65,13 @@ How it is proven:
   - **The conformance tests of the W3C:** all 298 files of [`css/WOFF2`](https://github.com/web-platform-tests/wpt/tree/632168c8/css/WOFF2) give a font or an `InvalidDataException`, as they should, and 291 of the 292 files for WOFF. The last one, `directory-4-byte-002.woff`, lacks the padding after its last table, and browsers accept it too.
   - **Against other tools:** 11 fonts packed by fonttools and by [Google's encoder](https://github.com/google/woff2/tree/116d85ce) come back with the same outlines, bounds and other tables. 50,000 damaged files give the same outlines as Google's decoder, or an exception where one of the two is stricter: we refuse a tag that is there twice, an unknown kind of font, a missing `head`, index formats that contradict each other, and fonts of a collection that share a table and describe it in different ways. We accept what browsers accept too: bytes behind the compressed data, and steps of an outline that are too large for a font.
   - Unpacking takes 1.4 ms at most for a font of 95 KB. The repository has its own small fonts from both tools (`eng/fonts/pack.py`), and a test with 3,000 damaged files.
-- [ ] **A newer HarfBuzz.** 15.0.0 lacks fixes for flags on which breaking a line without shaping again rests, and for crashes and hangs with broken fonts. XenoAtom ships no native builds of its own, so this step waits for a newer version in Alpine and in the packages `HarfBuzzSharp.NativeAssets`, and the other steps do not wait for it. Alpine has 15.1.0 now, NuGet still 15.0.0 (2026-12-26). Until then, a test compares lines broken with these flags with lines that are shaped again, and where 15.0.0 is wrong, the line is shaped again. What the new version makes unnecessary is listed beside its number, in `src/Directory.Packages.props`.
-  - **A font of 816 bytes can hang the process** (`cb6c536a0446aa9772672f0e1f872e47e9cb3915.ttf` of the tests of HarfBuzz, with the text `ABCD`): two cursive lookups with different flags tie the letters into a circle, and a mark on one of them makes HarfBuzz walk it forever. Fixed in 15.1.0 (`703509a9d9`). We cannot see such a circle before HarfBuzz makes it, so `doc/fonts.md` warns about fonts of strangers. `ShapingLoopTests` has the same rules in a font of its own, in a process of its own, and is skipped until the new version is there.
-  - `gdef-mark-glyph-sets-aliased-all-glyphs.ttf` (262 KB) takes 8 seconds, once for each face. Also fixed after 15.0.0.
 - [x] **Synthetic bold and slant**, for a page that has only the regular face: `FontOptions.SyntheticBold` and `SyntheticSlant`, and `FontStyleRange.GetSynthesis`, which says when a browser does it and by how much. Nothing does it by itself.
   - As in the web-platform-tests, a bold text keeps its advances, and a face with a range of slants is never slanted. HarfBuzz makes a bold font higher, and its vertical advances longer, so measures and shaping use the instance with the strokes of the font.
   - Pictures in color are slanted, and never bolder. An upright text in a vertical line is slanted by a matrix of the engine.
 - [x] **Changed metrics:** `AscentOverride`, `DescentOverride` and `LineGapOverride`. `size-adjust` is another size. `Font.VerticalMetrics`, `Font.GetBaseline`, and the numbers for sub- and superscript in `FontMetrics`.
 - [x] **Own colors of a palette:** `FontOptions.PaletteColors`, and `FontPalette.Colors` to read those of the font.
 - [x] **Broken fonts:** all 1,922 test fonts of [OTS](https://github.com/khaledhosny/ots) (`a87547d3`) and HarfBuzz (`bf542403`), in memory that ends at a page without access. Each one was asked for all that the library reads, shaped in three directions, cut, measured and drawn. No crash, no read outside of the memory, and no exception but `InvalidDataException`, which 392 of them give.
-  - One font makes HarfBuzz 15.0.0 hang, see the step above.
+  - **One font of 816 bytes makes HarfBuzz 15.0.0 hang** (`cb6c536a0446aa9772672f0e1f872e47e9cb3915.ttf`, with the text `ABCD`): two cursive lookups with different flags tie the letters into a circle, and a mark on one of them makes HarfBuzz walk it forever. We cannot see such a circle before HarfBuzz makes it. `gdef-mark-glyph-sets-aliased-all-glyphs.ttf` (262 KB) takes 8 seconds, once for each face. Both are fixed in 15.1.0 (the first one by `703509a9d9`), which Alpine has and NuGet has not (2026-12-26), so they are [known issues](../../doc/known-issues.md#fonts-and-text). `ShapingLoopTests` has the rules of the first one in a font of its own, in a process of its own, and is skipped until the new version is there.
   - **A limit for a font that makes a short text very long:** with more than 64 glyphs for one character, the text counts as missing in it. HarfBuzz itself only stops at 65,536.
 
 **Drawing**

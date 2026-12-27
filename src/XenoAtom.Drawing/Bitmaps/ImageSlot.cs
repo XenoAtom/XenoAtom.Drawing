@@ -63,13 +63,17 @@ public sealed class ImageSlot : ImageSource
 
     /// <summary>Gets what the slot shows. If it is <c>null</c>, it draws nothing.</summary>
     public ImageSource? Content
+        => GetContent(out _);
+
+    /// <summary>Reads the content and the part that can be shown at the same instant.</summary>
+    /// <param name="validArea">The valid pixels in the content, empty if there are none.</param>
+    /// <returns>The current image, or <see langword="null"/> for an empty slot.</returns>
+    public ImageSource? GetContent(out Rect32 validArea)
     {
-        get
+        lock (_lock)
         {
-            lock (_lock)
-            {
-                return _state.Content;
-            }
+            validArea = _state.ValidArea;
+            return _state.Content;
         }
     }
 

@@ -458,7 +458,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
             {
                 ref readonly var cmdBefore = ref spaceContentBefore.Commands[childBefore.FirstCommand];
                 ref readonly var cmdAfter = ref spaceContentAfter.Commands[childAfter.FirstCommand];
-                if (!HasSameClip(ref spacePair, cmdBefore.Clip, cmdAfter.Clip))
+                if (!HasSameClip(ref spacePair, cmdBefore.Clip, cmdAfter.Clip)
+                    || !HasSameTransform(in spacePair, cmdBefore.Transform, cmdAfter.Transform))
                 {
                     return false;
                 }
@@ -504,23 +505,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
         ref readonly var layerBefore = ref pair.Before.GetPlaneLayer(planeBefore);
         ref readonly var layerAfter = ref pair.After.GetPlaneLayer(planeAfter);
 
-        var (savedArea, savedWay) = (_area, _way);
-        (_area, _way) = (PixelArea.Empty, Way);
-        var shiftX = Math.Round(Way - layerAfter.Bounds.Left);
-        var shiftY = Math.Round(Way - layerAfter.Bounds.Top);
-        const double maxSpan = 1 << 29;
-        var fitsWindow = double.IsFinite(shiftX) && double.IsFinite(shiftY)
-            && layerAfter.Bounds.Width <= maxSpan && layerAfter.Bounds.Height <= maxSpan
-            && layerBefore.Bounds.Width <= maxSpan && layerBefore.Bounds.Height <= maxSpan;
-        var innerMatrix = Matrix3x2F64.CreateTranslation(shiftX, shiftY);
-        var innerVisible = new RectF64(0, 0, 1 << 30, 1 << 30);
         var first = pair.Before.GetContent(layerBefore);
         var second = pair.After.GetContent(layerAfter);
-        var isKnown = fitsWindow && TryCompare(first, second, innerMatrix, innerVisible, pair.Depth + 1);
-        var changes = _area;
-        (_area, _way) = (savedArea, savedWay);
-
-        if (!isKnown || !changes.IsEmpty)
+        if (!HasSameCommands(first, second, pair.Depth + 1, second.HasLiveImages))
         {
             AddBounds(pair, pair.Before, before);
             AddBounds(pair, pair.After, after);
@@ -566,7 +553,8 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var inner = visible.Offset(new(move, move)).Inflate(reach);
         if (inner.Left < 0 || inner.Top < 0)
         {
-            return false;
+            // The filter reads farther than the pixels in which changes can be found
+            return HasSameImages(second) && HasSameCommands(first, second, depth, false);
         }
         (_area, _way) = (PixelArea.Empty, Way);
         var matrix = transform * Matrix3x2F64.CreateTranslation(move, move);
@@ -579,6 +567,99 @@ internal sealed class PictureComparer : ILiveImageVisitor
             return false;
         }
         _area = Add(_area, changes, reach, -move, visible);
+        return true;
+    }
+
+    private bool HasSameImages(in PictureContent content)
+    {
+        var saved = _hasChangedImage;
+        _hasChangedImage = false;
+        var unchanged = !content.HasLiveImages || (TryFindImages(content, ref _visitsLeft) && !_hasChangedImage);
+        _hasChangedImage = saved;
+        return unchanged;
+    }
+
+    // The page scale depends on the target and its limits. A guessed scale can miss a change beside
+    // an image crop or round away a tiny clip. Check the images of a plane in the same walk as its commands.
+    private bool HasSameCommands(in PictureContent before, in PictureContent after, int depth, bool checkImages)
+    {
+        if (depth >= MaxDepth || !RuntimeHelpers.TryEnsureSufficientExecutionStack() || before.Commands.Length != after.Commands.Length
+            || before.Effects != after.Effects || before.ClipReach != after.ClipReach)
+        {
+            return false;
+        }
+        var pair = new Pair { Before = before, After = after, Matrix = default, Visible = default, Depth = depth, ChangesLeft = 0 };
+        for (var i = 0; i < after.Commands.Length; i++)
+        {
+            if (--_visitsLeft < 0)
+            {
+                return false;
+            }
+            ref readonly var command = ref after.Commands[i];
+            if (command.Kind == PictureCommandKind.Picture && HasSamePlace(ref pair, before.Commands[i], command))
+            {
+                var left = (Picture)before.Objects[before.Commands[i].Shape];
+                var right = (Picture)after.Objects[command.Shape];
+                if (ReferenceEquals(left, right) ? checkImages && !HasSameImages(right.Content)
+                    : !HasSameCommands(left.Content, right.Content, depth + 1, checkImages && right.HasLiveImages))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (!IsSame(ref pair, i, i)
+                || (command.Kind is PictureCommandKind.Layer or PictureCommandKind.Plane
+                    && !HasSameCommands(Child(before, i), Child(after, i), depth + 1, checkImages))
+                || (command.Kind == PictureCommandKind.Space
+                    && !HasSameSpaceCommands(before, after, before.Commands[i], command, depth + 1, checkImages)))
+            {
+                return false;
+            }
+            if (checkImages && ((after.GetGraphWithPictures(command) is { } graph && HasChangedImage(graph))
+                || (LiveImageFinder.GetImage(after, command) is { } image && !GetChanges(image, command.Kind != PictureCommandKind.Image).IsEmpty)))
+            {
+                return false;
+            }
+        }
+        return true;
+
+        static PictureContent Child(PictureContent content, int index)
+        {
+            ref readonly var command = ref content.Commands[index];
+            return content.GetContent(command.Kind == PictureCommandKind.Layer ? content.GetLayer(command) : content.GetPlaneLayer(content.GetPlane(command)));
+        }
+    }
+
+    private bool HasSameSpaceCommands(in PictureContent before, in PictureContent after, in PictureCommand cmdBefore, in PictureCommand cmdAfter, int depth, bool checkImages)
+    {
+        ref readonly var spaceBefore = ref before.GetSpace(cmdBefore);
+        ref readonly var spaceAfter = ref after.GetSpace(cmdAfter);
+        var spaceContentBefore = before.GetContent(before.GetSpaceLayer(spaceBefore));
+        var spaceContentAfter = after.GetContent(after.GetSpaceLayer(spaceAfter));
+        var childrenBefore = before.GetSpaceChildren(spaceBefore);
+        var childrenAfter = after.GetSpaceChildren(spaceAfter);
+        for (var i = 0; i < childrenAfter.Length; i++)
+        {
+            ref readonly var childBefore = ref childrenBefore[i];
+            ref readonly var childAfter = ref childrenAfter[i];
+            PictureContent first, second;
+            if (childAfter.IsExplicitPlane)
+            {
+                ref readonly var planeBefore = ref spaceContentBefore.GetPlane(spaceContentBefore.Commands[childBefore.FirstCommand]);
+                ref readonly var planeAfter = ref spaceContentAfter.GetPlane(spaceContentAfter.Commands[childAfter.FirstCommand]);
+                first = spaceContentBefore.GetContent(spaceContentBefore.GetPlaneLayer(planeBefore));
+                second = spaceContentAfter.GetContent(spaceContentAfter.GetPlaneLayer(planeAfter));
+            }
+            else
+            {
+                first = before.GetSpaceChildContent(spaceBefore, childBefore);
+                second = after.GetSpaceChildContent(spaceAfter, childAfter);
+            }
+            if (!HasSameCommands(first, second, depth, checkImages))
+            {
+                return false;
+            }
+        }
         return true;
     }
 

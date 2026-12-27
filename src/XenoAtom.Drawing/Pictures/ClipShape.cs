@@ -35,7 +35,8 @@ public readonly struct ClipShape : IEquatable<ClipShape>
         Builder = path;
     }
 
-    internal GeometryPath? Path { get; }
+    /// <summary>Gets the path, or <see langword="null"/> for a builder or the default value. A finished picture always gives a path.</summary>
+    public GeometryPath? Path { get; }
 
     internal PathBuilder? Builder { get; }
 

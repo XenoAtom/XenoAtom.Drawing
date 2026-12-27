@@ -34,11 +34,12 @@ namespace XenoAtom.Drawing.Vulkan;
 /// </remarks>
 /// <param name="device">The device.</param>
 /// <param name="maxLength">The most bytes that are written together.</param>
-internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWriter.DefaultMaxLength) : IDisposable
+internal sealed partial class ImageStore(GraphicsDevice device, int maxLength = ImageWriter.DefaultMaxLength) : IDisposable
 {
     private readonly GraphicsDevice _device = device;
     private readonly ImageWriter _writer = new(device, maxLength);
     private VideoWriter? _videoWriter; // Most programs have no video
+    private GainMapWriter? _gainMapWriter; // Most programs have no gain map
 
     /// <summary>Gets the only item with the pipelines for videos. The first frame with a video creates it, or another thread before that.</summary>
     internal PipelineSet<VideoPipelines> VideoPipelines { get; } = new(_ => new(device), 1);
@@ -113,7 +114,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         cache.OnUploaded();
         foreach (var index in cache.LiveImages)
         {
-            if (cache[index] is { State: null, Large: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
+            if (cache[index] is { State: null, Large: null, Page: { IsGainMap: true } gainMapPage } && cache.IsFirstUpdate(gainMapPage))
+            {
+                UpdateGainMap(cache, index);
+            }
+            else if (cache[index] is { State: null, Large: null, Page: { IsVideo: false } page } && cache.IsFirstUpdate(page))
             {
                 Update(cache, index);
             }
@@ -246,7 +251,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
         }
     }
 
-    /// <summary>Disposes the textures and views of the pages that have left.</summary>
+    /// <summary>Disposes the textures, views and gain map sources of the pages that have left.</summary>
     public static void DisposeOldPages(ImageCache cache, bool keepPhotos = false)
     {
         var pages = cache.OldPages;
@@ -265,16 +270,24 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
             page.Textures.Clear();
             page.Texture = null;
+            page.GainMapSources?.Dispose();
+            page.GainMapSources = null;
             page.View?.Dispose();
             page.View = null;
             cache.Recycle(page);
         }
         pages.RemoveRange(kept, pages.Count - kept);
+        foreach (var sources in cache.OldSources)
+        {
+            sources.Dispose();
+        }
+        cache.OldSources.Clear();
     }
 
     /// <inheritdoc />
     public void Dispose()
     {
+        _gainMapWriter?.Dispose();
         _videoWriter?.Dispose();
         VideoPipelines.Dispose();
         _writer.Dispose();
@@ -485,6 +498,11 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             WritePages(cache, image, bitmap.Pixels, bitmap.Format, bitmap.Alpha, default);
             return;
         }
+        if (source is GainMapImage gainMap)
+        {
+            UpdateLargeGainMap(cache, image, gainMap);
+            return;
+        }
         var live = (WritableBitmap)source;
         var whole = image.WholeIndex < 0 ? null : cache[image.WholeIndex].Page;
         var revision = live.Revision;
@@ -690,9 +708,9 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
             }
             if (reducedCount > 0)
             {
-                var target = batch.AddLevels(ImageReducer.GetFormat(format), alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.PremultipliedLinear,
+                var target = batch.AddLevels(ImageReducer.GetFormat(format, isFloat: texture.IsFloat), alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.PremultipliedLinear,
                     ImageReducer.GetPixels(part.Offset(way), firstLevel), firstLevel - window.Level, reducedCount);
-                Reducer.Reduce(pixels, size, format, alpha, part, firstLevel, reducedCount, image.SmallLevel + 1, target, image.Size.Width);
+                Reducer.Reduce(pixels, size, format, alpha, part, firstLevel, reducedCount, image.SmallLevel + 1, target, image.Size.Width, isFloat: texture.IsFloat);
             }
             if (window.IsSmallCopy && top == area.Bottom)
             {
@@ -703,7 +721,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
 
         Rect32 GetRows(int top, long count) => new(area.Left, top, area.Right, (int)Math.Min(top + count, area.Bottom));
 
-        long GetLength(Rect32 part) => (hasImage ? ImageWriter.GetLength(format, part.Size) : 0) + ImageReducer.GetLength(format, part, firstLevel, reducedCount);
+        long GetLength(Rect32 part) => (hasImage ? ImageWriter.GetLength(format, part.Size) : 0) + ImageReducer.GetLength(format, part, firstLevel, reducedCount, isFloat: texture.IsFloat);
     }
 
     // One that no recording needs and that has all levels, or null. The one with the newest pixels needs the smallest area.

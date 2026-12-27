@@ -286,7 +286,7 @@ internal sealed class ImageWriter : IDisposable
         /// <param name="place">Where the first pixel of the bitmap is in the texture.</param>
         public void AddPixels(ReadOnlySpan<byte> pixels, int stride, BitmapFormat format, BitmapAlpha alpha, Rect32 area, Point32 place)
         {
-            Debug.Assert(!area.IsEmpty && format.NeedsFloat == _texture.IsFloat);
+            Debug.Assert(!area.IsEmpty && (!format.NeedsFloat || _texture.IsFloat));
             var newStride = GetStride(format, area.Width);
             var rowLength = area.Width * format.BytesPerPixel;
             var target = _pixels.Slice(_length, newStride * area.Height);
@@ -324,7 +324,7 @@ internal sealed class ImageWriter : IDisposable
         /// <returns>Where to write the pixels: one level after the other, and no gap between the rows. Do not read it, because this is slow.</returns>
         public Span<byte> AddLevels(BitmapFormat format, BitmapAlpha alpha, Rect32 area, int level, int count)
         {
-            Debug.Assert(!area.IsEmpty && format.NeedsFloat == _texture.IsFloat && format.BytesPerPixel >= sizeof(uint));
+            Debug.Assert(!area.IsEmpty && (!format.NeedsFloat || _texture.IsFloat) && format.BytesPerPixel >= sizeof(uint));
             var first = _length;
             for (var i = level; i < level + count; i++)
             {

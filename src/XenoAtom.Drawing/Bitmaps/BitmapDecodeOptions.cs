@@ -100,8 +100,8 @@ public sealed class BitmapDecodeOptions
     } = 32_768;
 
     /// <summary>
-    /// Gets the largest number of bytes for one image: its pixels, and what the codec has to keep while it decodes. A file cannot be longer than
-    /// this either.
+    /// Gets the largest number of bytes for one image: its pixels, and what the codec has to keep while it decodes. A file or stream that is loaded
+    /// cannot be longer than this either.
     /// </summary>
     /// <value>The default is 512 MiB, enough for a photo of 100 megapixels.</value>
     /// <exception cref="ArgumentOutOfRangeException">The value is not positive.</exception>

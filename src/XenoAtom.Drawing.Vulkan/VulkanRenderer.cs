@@ -488,14 +488,14 @@ public sealed partial class VulkanRenderer : IDisposable
         PlaneDraws = 0;
         if (content.HasLiveImages)
         {
-            DrawPictures(commands, framebuffer, content, view, areaToDraw, options);
+            DrawPictures(commands, framebuffer, content, view, areaToDraw, options, plan.EffectiveHeadroom);
         }
         var planeTargetId = 0;
         var maxLayerPixels = MaxLayerPixels ?? -1L;
         if ((content.Effects & PictureEffects.HasPlanes) != 0)
         {
             var pixelsLeft = MaxLayerPixels ?? LayerPlan.GetMaxPixels(view.Size);
-            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, plan.IsClipped, ref pixelsLeft);
+            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, plan.IsClipped, plan.EffectiveHeadroom, ref pixelsLeft);
             maxLayerPixels = pixelsLeft;
         }
 
@@ -605,7 +605,7 @@ public sealed partial class VulkanRenderer : IDisposable
             ForgetTiles();
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
-        _images.EndFrame();
+        _images.EndFrame(!isPartOfFrame);
         for (var failures = (0, 0, false); ;)
         {
             _imageStore.Upload(_images, commands, isPicture: commands == _pictureCommands);
@@ -682,7 +682,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             try
             {
-                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, hasSharpEdges);
+                _frame.Build(content, matrix, view, hasDepth, plan.IsEncoded, plan.IsClipped, plan.DitheredBits, text, areaToDraw, backgroundOfPicture, skipsFirst, plan.EffectiveHeadroom, hasSharpEdges);
             }
             catch
             {

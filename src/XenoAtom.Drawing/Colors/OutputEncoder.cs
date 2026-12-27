@@ -36,6 +36,19 @@ internal sealed class OutputPlan
         _ => 8,
     };
 
+    /// <summary>Gets the effective display headroom for gain maps and HDR roll-off, or <c>null</c> when no headroom was specified.</summary>
+    public static double? GetEffectiveHeadroom(BitmapFormat format, in OutputColor output)
+    {
+        if (output.Headroom is not { } headroom)
+        {
+            return null;
+        }
+        var curve = output.Curve == OutputCurve.Automatic
+            ? (format == BitmapFormat.RgbaF16Linear ? OutputCurve.Linear : OutputCurve.Srgb)
+            : output.Curve;
+        return GainMapFormula.GetTargetHeadroom(headroom, curve);
+    }
+
     /// <summary>
     /// Resolves and validates <see cref="RenderOptions.Output"/> for a <see cref="BitmapFormat"/>.
     /// Returns <c>null</c> when the target's default path produces the same pixels.

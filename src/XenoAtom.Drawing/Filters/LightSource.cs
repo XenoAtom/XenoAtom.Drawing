@@ -18,6 +18,36 @@ public readonly struct LightSource : IEquatable<LightSource>
 
     private const double RadiansPerDegree = Math.PI / 180;
 
+    /// <summary>Gets the kind of light.</summary>
+    public LightSourceKind Kind => _kind;
+
+    /// <summary>Gets the direction of a distant light in the picture, in degrees.</summary>
+    public double AzimuthDegrees => _x;
+
+    /// <summary>Gets the elevation of a distant light in degrees.</summary>
+    public double ElevationDegrees => _y;
+
+    /// <summary>Gets the position of a point light or spot.</summary>
+    public PointF64 Position => new(_x, _y);
+
+    /// <summary>Gets the height of a point light or spot.</summary>
+    public double Height => _z;
+
+    /// <summary>Gets where a spot points.</summary>
+    public PointF64 Target => new(_targetX, _targetY);
+
+    /// <summary>Gets the height of the target of a spot.</summary>
+    public double TargetHeight => _targetZ;
+
+    /// <summary>Gets the exponent of a spot.</summary>
+    public double Exponent => _exponent;
+
+    /// <summary>Gets the angle of the cone of a spot in degrees.</summary>
+    public double ConeDegrees => _coneDegrees;
+
+    internal static LightSource FromNumbers(ReadOnlySpan<double> values)
+        => new((LightSourceKind)values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8]);
+
     // For a distant light, the two angles. For the others, the place, and the one that a spot points to.
     private readonly LightSourceKind _kind;
     private readonly double _x;
@@ -141,8 +171,8 @@ public readonly struct LightSource : IEquatable<LightSource>
     }
 }
 
-/// <summary>What a <see cref="LightSource"/> is. The shaders have the same numbers.</summary>
-internal enum LightSourceKind
+/// <summary>What a <see cref="LightSource"/> is.</summary>
+public enum LightSourceKind
 {
     /// <summary>A direction.</summary>
     Distant,

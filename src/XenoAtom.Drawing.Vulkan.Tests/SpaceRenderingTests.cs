@@ -2691,4 +2691,112 @@ public sealed class SpaceRenderingTests
 
         AssertPixelsExact(directPixels, spacePixels, $"Outer clip + 400 nested clip runs Space vs without Space ({kind})");
     }
+
+    [TestMethod]
+    public void GainMapImage_InPlaneAndSpace_MatchesBetweenGpuAndCpuAtDifferentHeadrooms()
+    {
+        const int width = 96, height = 96;
+        const int imgSize = 32;
+        var baseBytes = new byte[imgSize * imgSize * 4];
+        for (var i = 0; i < baseBytes.Length; i += 4)
+        {
+            baseBytes[i] = 200;
+            baseBytes[i + 1] = 160;
+            baseBytes[i + 2] = 120;
+            baseBytes[i + 3] = 255;
+        }
+        var baseBmp = new Bitmap(new Size32(imgSize, imgSize), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, baseBytes);
+        var mapBmp = new Bitmap(new Size32(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
+        var gainMap = new GainMapImage(baseBmp, mapBmp, new()
+        {
+            Red = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            Green = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            Blue = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            BaseHeadroom = 1,
+            AlternateHeadroom = 4,
+        });
+
+        var mA = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(48, 48, 0);
+        var mB = Matrix4x4F64.CreateRotationY(-0.5) * Matrix4x4F64.CreatePerspective(280) * Matrix4x4F64.CreateTranslation(48, 48, 0);
+
+        var spacePic = CreateRecorder(r =>
+        {
+            using (r.Space())
+            {
+                using (r.Plane(mA))
+                {
+                    r.DrawImage(gainMap, new RectF64(-26, -22, 26, 22));
+                }
+                using (r.Plane(mB))
+                {
+                    r.FillRect(new RectF64(-26, -22, 26, 22), Colors.RoyalBlue.WithAlpha(0.5));
+                }
+            }
+        }).Finish();
+
+        // Also exercise PictureImage wrapping a Space with a GainMapImage (DependsOnHeadroom must redraw when headroom changes).
+        var picImg = new PictureImage(spacePic, new RectF64(0, 0, width, height), new Size32(width, height));
+        var viaPicImg = CreateRecorder(r => r.DrawImage(picImg, new RectF64(0, 0, width, height))).Finish();
+
+        using var target = new GpuTarget(width, height, hasDepth: true, format: PixelFormat.R16_G16_B16_A16_Float);
+        using var gpu = new VulkanRenderer(GpuTarget.Device);
+        var cpu = new BitmapRenderer { MaxThreads = 1 };
+
+        // PipelineFinder must prepare pipelines for both pictures without error.
+        gpu.PrepareAsync(spacePic, target.Framebuffer.OutputDescription, default).GetAwaiter().GetResult();
+        gpu.PrepareAsync(viaPicImg, target.Framebuffer.OutputDescription, default).GetAwaiter().GetResult();
+
+        float maxRedSdr = 0f, maxRedHdr = 0f;
+        foreach (var headroom in new[] { 1.0, 4.0 })
+        {
+            var opts = new RenderOptions
+            {
+                Background = Colors.Black,
+                Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = headroom },
+            };
+
+            var gpuRaw = target.Draw<ulong>(c => Assert.IsTrue(gpu.Render(c, target.Framebuffer, spacePic, opts).IsComplete));
+            var gpuPicImgRaw = target.Draw<ulong>(c => Assert.IsTrue(gpu.Render(c, target.Framebuffer, viaPicImg, opts).IsComplete));
+            Assert.AreEqual(0, gpu.MissedPlanes);
+
+            var cpuBuf = new byte[width * height * 8];
+            cpu.Render(new BitmapSpan(cpuBuf, new(width, height), width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque), spacePic, opts);
+            var cpuRaw = System.Runtime.InteropServices.MemoryMarshal.Cast<byte, ushort>(cpuBuf);
+
+            var gpuVec = ToVectors(System.Runtime.InteropServices.MemoryMarshal.Cast<ulong, ushort>(gpuRaw));
+            var gpuPicImgVec = ToVectors(System.Runtime.InteropServices.MemoryMarshal.Cast<ulong, ushort>(gpuPicImgRaw));
+            var cpuVec = ToVectors(cpuRaw);
+
+            // Check interior gain-map pixels (well away from the cut/edges) match between GPU, CPU, and PictureImage.
+            var maxRed = 0f;
+            for (var y = 34; y < 62; y++)
+            {
+                for (var x = 24; x < 42; x++)
+                {
+                    var idx = y * width + x;
+                    maxRed = MathF.Max(maxRed, gpuVec[idx].X);
+                    Assert.IsLessThanOrEqualTo(0.08f, Vector4.Distance(cpuVec[idx], gpuVec[idx]), $"Headroom {headroom} GPU vs CPU at ({x},{y}): {gpuVec[idx]} vs {cpuVec[idx]}");
+                    Assert.IsLessThanOrEqualTo(0.08f, Vector4.Distance(gpuVec[idx], gpuPicImgVec[idx]), $"Headroom {headroom} direct vs PictureImage at ({x},{y})");
+                }
+            }
+            if (headroom == 1.0) maxRedSdr = maxRed; else maxRedHdr = maxRed;
+        }
+
+        Assert.IsLessThanOrEqualTo(1.05f, maxRedSdr, $"SDR headroom 1.0 should stay <= 1.0, got {maxRedSdr}");
+        Assert.IsGreaterThan(1.8f, maxRedHdr, $"HDR headroom 4.0 should boost gain map above 1.8, got {maxRedHdr}");
+
+        static Vector4[] ToVectors(ReadOnlySpan<ushort> halfs)
+        {
+            var result = new Vector4[halfs.Length / 4];
+            for (var i = 0; i < result.Length; i++)
+            {
+                result[i] = new(
+                    (float)BitConverter.UInt16BitsToHalf(halfs[i * 4]),
+                    (float)BitConverter.UInt16BitsToHalf(halfs[i * 4 + 1]),
+                    (float)BitConverter.UInt16BitsToHalf(halfs[i * 4 + 2]),
+                    (float)BitConverter.UInt16BitsToHalf(halfs[i * 4 + 3]));
+            }
+            return result;
+        }
+    }
 }

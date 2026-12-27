@@ -25,9 +25,11 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     /// <param name="slots">The table of the frame.</param>
     /// <param name="turn">The turn of the thread, see <see cref="IPictureImagePixels.HasPixels"/>.</param>
     /// <param name="canBeKept">Whether the pixels are the right ones as long as there is no change. If not, there are none in this frame yet.</param>
-    public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, long turn, bool canBeKept)
+    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
+    public void Update(PictureImage image, Size32 size, in RenderOptions options, FrameSlots slots, long turn, bool canBeKept, double? headroom = null)
     {
-        var look = new Look(slots.GetInfo(image).FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted);
+        var info = slots.GetInfo(image);
+        var look = new Look(info.FollowsFrame ? options.BlendSpace : null, options.TextWeightCorrection, options.IsSmallTextFitted, info.DependsOnHeadroom ? headroom : null);
         var isSame = HasPixels && canBeKept && _look == look && !CanLackLess(turn);
         (_look, _turn) = (look, turn);
         HasPixels = false; // If an exception ends the comparison, nobody knows what has changed
@@ -70,5 +72,5 @@ internal sealed class PictureImageState(bool drawsFallbacks)
     private bool CanLackLess(long turn) => ((Result.OmittedBy | Result.ReducedBy) & RenderLimitKinds.Memory) != 0 || ((Result.OmittedBy & RenderLimitKinds.Nesting) != 0 && _turn != turn);
 
     // All options of the frame that change the pixels.
-    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted);
+    private readonly record struct Look(BlendSpace? BlendSpace, double TextWeightCorrection, bool IsSmallTextFitted, double? Headroom);
 }

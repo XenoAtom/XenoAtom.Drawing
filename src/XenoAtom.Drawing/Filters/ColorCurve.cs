@@ -25,19 +25,19 @@ public readonly struct ColorCurve : IEquatable<ColorCurve>
         => (Kind, _values, Factor, Exponent, Start) = (kind, values, factor, exponent, start);
 
     /// <summary>What it is.</summary>
-    internal ColorCurveKind Kind { get; }
+    public ColorCurveKind Kind { get; }
 
     /// <summary>The slope of a line, or the factor of a power.</summary>
-    internal double Factor { get; }
+    public double Factor { get; }
 
     /// <summary>The exponent of a power.</summary>
-    internal double Exponent { get; }
+    public double Exponent { get; }
 
     /// <summary>What a line or a power has at 0.</summary>
-    internal double Start { get; }
+    public double Start { get; }
 
     /// <summary>The values of a table or of steps.</summary>
-    internal ReadOnlySpan<double> Values => _values;
+    public ReadOnlySpan<double> Values => _values;
 
     /// <summary>Whether all its numbers are finite.</summary>
     internal bool IsFinite
@@ -144,12 +144,12 @@ public readonly struct ColorCurve : IEquatable<ColorCurve>
 }
 
 /// <summary>What a <see cref="ColorCurve"/> is.</summary>
-internal enum ColorCurveKind
+public enum ColorCurveKind
 {
     /// <summary>It changes nothing.</summary>
     None,
 
-    /// <summary>A straight line. The shaders have these four too, and take a line for nothing.</summary>
+    /// <summary>A straight line.</summary>
     Line,
 
     /// <summary>A power.</summary>

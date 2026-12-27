@@ -10,7 +10,8 @@ namespace XenoAtom.Drawing;
 /// <param name="IsCyclic">Whether it contains itself, also through others. It draws nothing then.</param>
 /// <param name="HasTexture">Whether it shows an image whose pixels nobody may keep, however deep: see <see cref="ImageSource.CanBeKept"/>.</param>
 /// <param name="FollowsFrame">Whether it is mixed in the <see cref="BlendSpace"/> of the frame, or shows a picture image that is, however deep.</param>
-internal readonly record struct PictureImageInfo(bool IsCyclic, bool HasTexture, bool FollowsFrame);
+/// <param name="DependsOnHeadroom">Whether its pixels depend on the display headroom of the frame, however deep.</param>
+internal readonly record struct PictureImageInfo(bool IsCyclic, bool HasTexture, bool FollowsFrame, bool DependsOnHeadroom);
 
 /// <summary>Finds out which picture images contain themselves in a frame.</summary>
 /// <remarks>
@@ -59,7 +60,7 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
             }
         }
         ref readonly var node = ref _nodes.UnsafeGetRefAt(index);
-        return new(node.IsCyclic, node.HasTexture, node.FollowsFrame);
+        return new(node.IsCyclic, node.HasTexture, node.FollowsFrame, node.DependsOnHeadroom);
     }
 
     // The algorithm of Tarjan. A component is complete when no image in it leads to an earlier one.
@@ -86,6 +87,7 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
                 {
                     node.HasTexture |= inner.HasTexture;
                     node.FollowsFrame |= inner.FollowsFrame;
+                    node.DependsOnHeadroom |= inner.DependsOnHeadroom;
                 }
                 continue;
             }
@@ -101,6 +103,7 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
                 parent.Lowest = Math.Min(parent.Lowest, node.Lowest);
                 parent.HasTexture |= node.HasTexture;
                 parent.FollowsFrame |= node.FollowsFrame;
+                parent.DependsOnHeadroom |= node.DependsOnHeadroom;
             }
         }
     }
@@ -130,6 +133,7 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
             (node.IsWaiting, node.IsCyclic) = (false, isCyclic);
             node.HasTexture &= !isCyclic; // It draws nothing
             node.FollowsFrame &= !isCyclic;
+            node.DependsOnHeadroom &= !isCyclic;
         } while (index != first);
     }
 
@@ -157,6 +161,10 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
         {
             _nodes.UnsafeGetRefAt(_current).HasTexture = true;
         }
+        else if (shown is GainMapImage)
+        {
+            _nodes.UnsafeGetRefAt(_current).DependsOnHeadroom = true;
+        }
     }
 
     private struct Node
@@ -175,5 +183,6 @@ internal sealed class PictureImageGraph(FrameSlots slots) : ILiveImageVisitor
         public bool IsCyclic;
         public bool HasTexture;
         public bool FollowsFrame;
+        public bool DependsOnHeadroom;
     }
 }

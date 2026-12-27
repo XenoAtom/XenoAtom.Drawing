@@ -27,7 +27,9 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     private readonly FrameSlots _ownSlots = new(); // If nobody else has read the slots
     private readonly PictureImagePlan _plan = new();
     private UnsafeDictionary<long, KeptPicture> _pictures = new();
+    private UnsafeDictionary<long, List<KeptGainMap>> _gainMaps = new();
     private RenderOptions _options;
+    private double? _headroom;
     private FrameClock _clock;
 
     public LiveImages() => Slots = _ownSlots;
@@ -62,13 +64,15 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     /// <param name="options">Its options.</param>
     /// <param name="extent">How much of its target the frame draws.</param>
     /// <param name="slots">What the slots show, as far as somebody has read them for this frame, or null.</param>
+    /// <param name="headroom">The display headroom of the target, or null when unset.</param>
     /// <exception cref="NotSupportedException">The picture has an image that only a GPU can read, without a fallback.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image.</exception>
-    public void Update(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null)
+    public void Update(in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options, FrameExtent extent = FrameExtent.Complete, FrameSlots? slots = null, double? headroom = null)
     {
         EndFrame(); // An exception can have left something
         Slots = slots ?? _ownSlots;
         _clock.Begin(extent);
+        _headroom = headroom;
         if (content.HasLiveImages)
         {
             // This compares the images with the kept pixels, so it comes before the copies: what another thread draws in between is then only drawn again in
@@ -88,6 +92,10 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         if (_pictures.Count > 0)
         {
             RemoveOldPictures();
+        }
+        if (_gainMaps.Count > 0)
+        {
+            RemoveOldGainMaps();
         }
     }
 
@@ -122,10 +130,50 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         Slots = _ownSlots;
         _plan.Clear();
         _options = default;
+        _headroom = null;
     }
 
-    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, Rect32, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?)"/> has found.</summary>
+    /// <summary>Gets the copy of an image that <see cref="Update(in PictureContent, Rect32, in PixelArea, in RenderOptions, FrameExtent, FrameSlots?, double?)"/> has found.</summary>
     public ImagePyramid Get(WritableBitmap image) => _images[image.Id].Levels;
+
+    /// <summary>Gets a per-level applied pyramid for a <see cref="GainMapImage"/> at <paramref name="weight"/>, reusing buffers when headroom moves.</summary>
+    public ImagePyramid Get(GainMapImage image, double weight)
+    {
+        if (!_gainMaps.TryGetValue(image.Id, out var list))
+        {
+            list = [];
+            _gainMaps.Add(image.Id, list);
+        }
+
+        // First look for an exact weight match.
+        for (var i = 0; i < list.Count; i++)
+        {
+            var entry = list[i];
+            if (entry.Weight == weight)
+            {
+                entry.LastUse = _clock.Use(entry.LastUse);
+                return entry.Levels;
+            }
+        }
+
+        // Next reuse an entry not used in this frame so moving headroom allocates nothing.
+        for (var i = 0; i < list.Count; i++)
+        {
+            var entry = list[i];
+            if (entry.LastUse.Frame != _clock.Frame)
+            {
+                entry.Levels.SetGainMapWeight(weight);
+                entry.Weight = weight;
+                entry.LastUse = _clock.Use(entry.LastUse);
+                return entry.Levels;
+            }
+        }
+
+        // Different weights for the same image in one frame each get their own pyramid.
+        var created = new KeptGainMap(image, weight) { LastUse = _clock.Use(default) };
+        list.Add(created);
+        return created.Levels;
+    }
 
     void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels)
     {
@@ -137,7 +185,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     bool IPictureImagePixels.HasPixels(PictureImage image, PictureImageInfo info, long turn)
     {
         var picture = GetPicture(image);
-        picture.State.Update(image, image.PixelSize, _options, Slots, turn, canBeKept: true); // Of a texture, only its fallback can be drawn here
+        picture.State.Update(image, image.PixelSize, _options, Slots, turn, canBeKept: true, _headroom); // Of a texture, only its fallback can be drawn here
         return picture.State.HasPixels;
     }
 
@@ -165,7 +213,7 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
         {
             Update(bitmap);
         }
-        else if (image is { IsLive: true, FallbackBitmap: null } and not PictureImage)
+        else if (image is { IsLive: true, FallbackBitmap: null } and not PictureImage and not GainMapImage)
         {
             throw new NotSupportedException($"A renderer without a GPU cannot read a {image.GetType().Name}, and this one has no Fallback.");
         }
@@ -238,6 +286,38 @@ internal sealed class LiveImages : ILiveImageVisitor, IPictureImagePixels
     {
         BytesOfPictures -= _pictures[id].Pixels.Bytes.Length;
         _pictures.Remove(id);
+    }
+
+    private void RemoveOldGainMaps()
+    {
+        foreach (var (id, list) in _gainMaps)
+        {
+            for (var i = list.Count - 1; i >= 0; i--)
+            {
+                if (_clock.IsOld(list[i].LastUse, MaxAge))
+                {
+                    list.RemoveAt(i);
+                }
+            }
+            if (list.Count == 0)
+            {
+                _oldImages.Add(id);
+            }
+        }
+        foreach (var id in _oldImages.AsSpan())
+        {
+            _gainMaps.Remove(id);
+        }
+        _oldImages.Clear();
+    }
+
+    private sealed class KeptGainMap(GainMapImage image, double weight)
+    {
+        public ImagePyramid Levels { get; } = new(image, weight);
+
+        public double Weight { get; set; } = weight;
+
+        public FrameUse LastUse { get; set; }
     }
 
     private sealed class KeptPicture

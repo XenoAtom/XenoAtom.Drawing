@@ -111,7 +111,8 @@ internal sealed partial class CellFrame
         var (backdrop, isWaiting) = (new CellBackdrop { Pixels = pixels }, false);
         if (readsContent && _below is { } below && content.Commands is [{ Kind: PictureCommandKind.BackdropOfLayer } command, ..])
         {
-            backdrop = below with { IsOfLayer = true, Halvings = (first.HalvingsX, first.HalvingsY), Reach = GetReachOfContent(content, layer, transform) };
+            var (halvings, reach) = ((first.HalvingsX, first.HalvingsY), GetReachOfContent(content, layer, transform));
+            backdrop = below with { IsOfLayer = true, Halvings = halvings, Reach = reach, View = GetViewOfContent(options.Blurs.View.WithoutHalvings(halvings), below.View, reach) };
             SetGraph(ref backdrop, content, command, pixels);
             isWaiting = TryGetNeededPixels(ref backdrop, content, planeTarget);
         }
@@ -158,6 +159,10 @@ internal sealed partial class CellFrame
     // How far the content of a layer reads what is below it, for the pixels of the finished layer. A backdrop in the content can read the whole layer.
     private static Size32 GetReachOfContent(in PictureContent content, in CellLayer layer, in Matrix3x2F64 transform)
         => (content.Effects & PictureEffects.HasBlurredBackdrop) != 0 ? new(MaxReach, MaxReach) : content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, transform);
+
+    // What a backdrop has to give to the content of a layer. The reach can be more than what the content needs in its pixels, so its size counts, up to all of them.
+    private static FilterView GetViewOfContent(FilterView content, FilterView layer, Size32 reach)
+        => content with { Size = new(Math.Min(content.Pixels.Width, layer.Size.Width + 2 * reach.Width), Math.Min(content.Pixels.Height, layer.Size.Height + 2 * reach.Height)) };
 
     // Draws the content of a layer, and its steps. There is no picture if nothing can be seen. Returns false if there is no room for one.
     private bool TryDrawSteps(in PictureContent content, in CellLayer layer, in CellFrameOptions options, in FilterStep first, int firstPicture, in CellBlur below, out CellBlur picture)

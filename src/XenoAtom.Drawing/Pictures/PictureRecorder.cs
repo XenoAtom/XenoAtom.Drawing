@@ -81,7 +81,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// </summary>
     public bool IsEmpty => _commands.Count == _openLayers.Count && !HasOpenLayerThatReachesOut();
 
-    /// <summary>Gets the bytes used by the recording, including open layers, copied paths and copied glyphs.</summary>
+    /// <summary>Gets the bytes used by the recording, including marks, open layers, copied paths and copied glyphs.</summary>
     /// <remarks>
     /// Counts only the used parts of the lists, not spare room or the objects they refer to, such as pictures, images and fonts.
     /// The count can go down when a layer ends. After <see cref="Clear"/> or <see cref="Finish"/> it is zero.
@@ -92,7 +92,8 @@ public sealed partial class PictureRecorder : ITextTarget
         + (long)Unsafe.SizeOf<PictureSpace>() * _layers.SpacesCount + (long)Unsafe.SizeOf<PictureSpaceChild>() * (_layers.SpaceChildrenCount + _openSpaceChildren.Count)
         + (long)Unsafe.SizeOf<OpenSpace>() * _openSpaces.Count
         + (long)Unsafe.SizeOf<OpenLayer>() * _openLayers.Count + (long)sizeof(double) * _numbers.Count + (long)Unsafe.SizeOf<Matrix3x2F64>() * _transforms.Count
-        + (long)Unsafe.SizeOf<Stroke>() * _strokes.Count + (long)IntPtr.Size * _objects.Count + CopiedPaths.RecordedBytes + CopiedRuns.RecordedBytes;
+        + (long)Unsafe.SizeOf<Stroke>() * _strokes.Count + (long)IntPtr.Size * _objects.Count + CopiedPaths.RecordedBytes + CopiedRuns.RecordedBytes
+        + (_marks?.RecordedBytes ?? 0);
 
     /// <summary>Gets a rectangle around what is drawn, as for <see cref="Picture.Bounds"/>. An erase can reach beyond it.</summary>
     public RectF64 Bounds => _openLayers.Count == 0 ? _bounds : GetBoundsWithOpenLayers();
@@ -553,12 +554,13 @@ public sealed partial class PictureRecorder : ITextTarget
     }
 
     /// <summary>Makes a picture of everything recorded, and starts again with nothing.</summary>
-    /// <returns>The picture. A clip or a layer that is still open ends with it.</returns>
+    /// <returns>The picture. All open scopes end with it.</returns>
     public Picture Finish()
     {
         EndLayers(0);
         var isEmpty = IsEmpty;
-        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1));
+        var picture = isEmpty && (_effects & PictureEffects.LacksPicture) == 0 ? Picture.Empty
+            : new Picture(Content, _bounds, OuterBounds, isEmpty ? 0 : Math.Max(_depth, 1), _marks?.Finish(_commands.AsSpan()));
         Clear();
         return picture;
     }
@@ -603,6 +605,7 @@ public sealed partial class PictureRecorder : ITextTarget
     public void Clear()
     {
         _commands.Clear();
+        _marks?.Clear();
         _numbers.Clear();
         _transforms.Clear();
         _clips.Clear();

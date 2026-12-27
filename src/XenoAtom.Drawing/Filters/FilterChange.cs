@@ -199,7 +199,72 @@ public readonly struct FilterChange : IEquatable<FilterChange>
     public LayerFilter? Step => _step;
 
     /// <summary>Whether the numbers are the ones of its <see cref="LayerFilter.Region"/>.</summary>
-    internal bool IsRegion => _isRegion;
+    public bool IsRegion => _isRegion;
+
+    internal FilterChange(LayerFilter step, bool isRegion, ReadOnlySpan<double> numbers)
+    {
+        (_step, _isRegion) = (step, isRegion);
+        numbers.CopyTo(_numbers);
+    }
+
+    /// <summary>Gets the new region.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new region.</exception>
+    public RectF64 GetRegion()
+        => _isRegion ? new(_numbers[0], _numbers[1], _numbers[2], _numbers[3]) : throw WrongChange();
+
+    /// <summary>Gets the new color matrix.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new color matrix.</exception>
+    public ColorMatrix GetMatrix()
+        => !_isRegion && _step is ColorMatrixFilter ? new(Numbers) : throw WrongChange();
+
+    /// <summary>Gets the new lengths of a blur or drop shadow.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new lengths of a blur or drop shadow.</exception>
+    public SizeF64 GetBlur()
+        => !_isRegion && _step is BlurFilter or DropShadowFilter ? _step is BlurFilter ? new(_numbers[0], _numbers[1]) : new(_numbers[2], _numbers[3]) : throw WrongChange();
+
+    /// <summary>Gets the new offset of an offset or drop shadow.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new offset of an offset or drop shadow.</exception>
+    public SizeF64 GetOffset()
+        => !_isRegion && _step is OffsetFilter or DropShadowFilter ? new(_numbers[0], _numbers[1]) : throw WrongChange();
+
+    /// <summary>Gets the new color of a flood or drop shadow.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new color of a flood or drop shadow.</exception>
+    public Color GetColor()
+    {
+        if (_isRegion || _step is not (FloodFilter or DropShadowFilter))
+        {
+            throw WrongChange();
+        }
+        var values = Numbers[^4..];
+        return Color.FromLinear((float)values[0], (float)values[1], (float)values[2], (float)values[3]);
+    }
+
+    /// <summary>Gets the four new factors of an arithmetic step.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the four new factors of an arithmetic step.</exception>
+    public (double K1, double K2, double K3, double K4) GetFactors()
+        => !_isRegion && _step is ArithmeticFilter ? (_numbers[0], _numbers[1], _numbers[2], _numbers[3]) : throw WrongChange();
+
+    /// <summary>Gets the new radius of a morphology step.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new radius of a morphology step.</exception>
+    public SizeF64 GetRadius()
+        => !_isRegion && _step is MorphologyFilter ? new(_numbers[0], _numbers[1]) : throw WrongChange();
+
+    /// <summary>Gets the new frequencies of a noise.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new frequencies of a noise.</exception>
+    public SizeF64 GetFrequency()
+        => !_isRegion && _step is NoiseFilter ? new(_numbers[0], _numbers[1]) : throw WrongChange();
+
+    /// <summary>Gets the new scale of a displacement map.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new scale of a displacement map.</exception>
+    public double GetScale()
+        => !_isRegion && _step is DisplacementFilter ? _numbers[0] : throw WrongChange();
+
+    /// <summary>Gets the new light of a diffuse or specular step.</summary>
+    /// <exception cref="InvalidOperationException">The change does not give the new light of a diffuse or specular step.</exception>
+    public LightSource GetLight()
+        => !_isRegion && _step is DiffuseLightFilter or SpecularLightFilter ? LightSource.FromNumbers(Numbers) : throw WrongChange();
+
+    private static InvalidOperationException WrongChange() => new("This filter change does not have the requested value.");
 
     /// <summary>The numbers in the order of <see cref="LayerFilter.CopyNumbers"/>, or the edges of a region.</summary>
     [UnscopedRef]

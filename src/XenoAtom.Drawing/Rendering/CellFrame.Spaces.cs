@@ -390,7 +390,8 @@ internal sealed partial class CellFrame
             ref readonly var childDesc = ref children[piece.PlaneId];
             ref readonly var childCmd = ref spaceContent.Commands[childDesc.FirstCommand];
             ref readonly var plane = ref spaceContent.GetPlane(childCmd);
-            var combined = plane.Transform * (Matrix4x4F64)transform;
+            var childTransform = childCmd.Transform == 0 ? transform : spaceContent.GetTransform(childCmd.Transform) * transform;
+            var combined = plane.Transform * (Matrix4x4F64)childTransform;
             var originX = Math.Floor(polyBounds.Left);
             var originY = Math.Floor(polyBounds.Top);
             PlaneMath.ComputePolygonCentroid(_spacePieceVerts.AsSpan(), out var refX, out var refY);

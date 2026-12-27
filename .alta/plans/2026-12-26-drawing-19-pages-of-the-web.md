@@ -2,7 +2,7 @@
 title: "Drawing 19: whole pages of the web"
 status: in-progress
 created: 2026-12-26
-summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read, sent to another process and printed as PDF, and a guide.
+summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read and sent to another process, and a guide.
 ---
 
 # Drawing 19: whole pages of the web
@@ -49,6 +49,7 @@ public ref struct PictureReader // from Picture.Read()
 {
     public bool MoveNext();
     public PictureItemKind Kind { get; }
+    public bool CanSkip { get; }
     // the shape, paint, matrix, clips and options of what is there
 }
 ```
@@ -56,13 +57,22 @@ public ref struct PictureReader // from Picture.Read()
 - **What is drawn comes back, not what was called.** A path that is a rectangle comes back as a rectangle.
 - **New kinds can appear.** A reader says whether an unknown thing can be skipped, such as a mark, or not, such as a layer or a clip, which would change all that is in it.
 
-- [ ] The reader. A program that reads a picture and records it again gives an equal one.
-- [ ] **Where a glyph comes from:** the face, its number in the file, the axes, the palette and synthetic styles of a `GlyphRun`, as public API of the text package. A PDF and another process need this, and it cannot be found out later. It comes with plan 15. A glyph source of somebody else is written as outlines.
-- [ ] `BeginMark(id)` and `EndMark()` in the recorder, for links, tags and tools. The renderers skip them.
+- [x] The [reader](../../doc/reading.md). Each item maps to one recorder call. The [sample](../../samples/ReadPicture/PictureReplay.cs) uses only public API. A replay with the same draws, layers and clips gives identical pixels on each renderer. When the recorder can leave something out, an edge can be cut once instead of twice. The limits of `FeaturePairTests` apply then. The next replay must be exact.
+  - The tests read every Gallery page, every benchmark scene including Board, 100 random pictures, all feature pairs and 969 triples. Each pair checks the CPU on every seed and Vulkan on one. Every eighth triple also checks pixels. On the M4 Pro, `FeaturePairTests` went from 35.62 to 35.32 s with SIMD and from 108.41 to 127.09 s without it (+17.2%). `PictureReplayTests` took 13.53 and 26.04 s respectively.
+  - When the layers have the same bounds, reach and command structure, comparing the original and the replay gives the same damage as comparing each with itself. This always holds between the first and second replay.
+  - A filter whose reach exceeds the comparison window compares live images and recorded commands, including nested layers and planes, within the visit budget. With an unchanged unbounded tile, damage went from the entire frame to none. A changed input, a change below its backdrop or a comparison that hits a limit redraws the layer.
+  - Planes use the same command comparison and check live images in that walk. The target decides their page scale. A write beside a crop at scale 1/64 and a clip enlarged a billion times both change pixels. Each redraws the projected plane. At scales 0.5, 1 and 2, another card with the same drawing recorded again stays clean.
+  - Clips, layers, sharp edges and planes have explicit ends. Nested pictures and image slots stay references. Shared filter steps give one change per region and one per set of parameters.
+  - Only a blurred inner shadow needs more data to replay, three doubles for the offset and spread. A command has the same size as before.
+  - Instructions of `FrameBenchmarks.Build` against `9afd479a` on an Apple M4 Pro, for Dashboard, Moving shapes, Map, Board and Icons. Without PGO the changes were +0.0108%, +0.0068%, +0.0007%, -0.0053% and -0.0094%. With PGO they were -0.2102%, -0.0199%, +0.0128%, -0.0372% and -0.3097%. Moving shapes with PGO first gave +0.2363%. Five alternating pairs gave medians of 34,308,556 and 34,301,743 instructions.
+  - `PictureReaderTests.DeepScopes`, Apple M4 Pro, Release, .NET 11. Means of 50 reads for 10,000 nested clips, nested layers and draws alternating between clips under 10,000 others were 0.440, 3.576 and 1.634 ms. Reading 10,000 sibling layers at depth 20 took 0.662 ms. A side clip with a draw at each of 10,000 levels took 0.468 ms. With empty side clips, keeping 16 runs reduced 92.138 ms to 5.643 ms (three reads). Each read allocated 0 B.
+- [x] **Where a glyph comes from.** In the text package, `Font.TryGetFont` finds a font whose face, size and options give the same glyph source. `FontFace` gives the file bytes and face index. The size of the run stays on the run. A foreign source supplies outlines. Eight tests cover all ten test fonts, repeated axis tags, palette overrides, tracking, collections and unpacked WOFF and WOFF2.
+- [x] [`RecordingScope Mark(int id)`](../../doc/reading.md#marks) for links, tags and tools. `Mark` and `EndMark` give the same identifier. Both can be skipped. Empty marks disappear, even inside discarded layers.
+  - A separate table keeps the boundaries. A layer that folds records how its commands and clips move. `Finish` applies the moves in opening order, once per layer and boundary. Neither renderer nor redraw history sees the marks.
+  - The allocation test records and reads 2,048 marks per frame for 100 frames with 0 B allocated after warmup. The replay sample keeps marks in their scopes, including inside planes and sharp edges.
 - [ ] **`XenoAtom.Drawing.Processes`**: a writer and a loader for a picture between two processes of the same build. A resource that the other side has is only an id, and the same id gives the same object in the next frame. Otherwise all caches would miss. Everything is checked before it is used. A fuzzer changes the bytes: they are refused, or they draw within the limits.
-- [ ] **`XenoAtom.Drawing.Pdf`**: paths, text that can be searched, images, gradients, groups and blend modes as they are. Blurs and other effects become pixels with a chosen density. Subsets of fonts come from HarfBuzz, whose binding gets these functions in XenoAtom.Interop. Files are checked with veraPDF, and compared as pictures with a PDF renderer.
 
-Both packages use only public API. That proves that the reader is complete.
+The package uses only public API, as the sample does. That proves that the reader is complete. Pictures as PDF are [postponed](../../doc/known-issues.md#what-can-be-added).
 
 ## 4. The guide
 

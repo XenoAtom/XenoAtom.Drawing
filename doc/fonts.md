@@ -54,6 +54,28 @@ byte[] math = face.ReadTable(new OpenTypeTag("MATH")); // empty if the font has 
 - `Metrics` has the numbers that [place lines of text](#measures-of-a-line).
 - Data that is not a font gives an `InvalidDataException`. The broken parts of a damaged font are ignored. If a font makes more than 64 glyphs of one character, the text counts as [missing](text-lines.md#a-paragraph) in it. Do not put such a font into a `FontCollection`: the search for a fallback only asks which characters a font has, and finds it again.
 
+## The font of a glyph
+
+A [picture reader](reading.md) gives the `GlyphRun` of each draw of text. Use its source to find the face, the places on its axes, the palette and any synthetic bold or slant.
+
+```csharp
+static void WriteFace(GlyphRun run, Stream output)
+{
+    if (Font.TryGetFont(run.Source, out var font))
+    {
+        var face = font.Face;
+        var bytes = new byte[face.DataLength];
+        face.CopyDataTo(bytes);
+        output.Write(bytes);
+    }
+}
+```
+
+- The bytes contain the whole file, including the other faces of a collection. Save `face.FaceIndex` with it. A web font gives the unpacked file. Check the font license before sharing the file.
+- `new Font(font.Face, font.Size, font.Options).GlyphSource` is the same object as `run.Source`. The options give the axis values in use, including optical size. Features and line metrics belong to shaping and layout.
+- Use `run.Size` to draw. Many sizes can share a source. The font has size zero unless the face needs a size for tracking.
+- For a [source of your own](glyphs.md), `TryGetFont` returns false. Use `TryGetOutline` for glyphs with an outline.
+
 ## Fonts of web pages
 
 `Load` also reads WOFF and WOFF2. It knows them by their first bytes, not by the name of the file. For a font that comes from somebody else, set a limit:
@@ -75,7 +97,7 @@ static FontFace? LoadFromPage(byte[] file)
 - **The font is unpacked at once, into memory of its own.** The file, or the memory that you gave, is not used after that. Unpacking 170 KB takes about 1 ms on an Apple M4 Pro.
 - **A small file can have a very large font.** Without options, the limit is 128 MB. The lengths in a file are not believed: memory is only taken for data that is there.
 - What the browsers refuse is refused here too, such as tables that overlap.
-- **A font made on purpose can still stop your program:** with HarfBuzz 15.0, a few wrong rules for the places of glyphs make a loop without an end. HarfBuzz 15.1 has the fix, and this library takes it as soon as its packages are there. Until then, shape text with fonts of strangers in a process that you can end.
+- **A font made on purpose can still stop your program:** with HarfBuzz 15.0, a few wrong rules for the places of glyphs make a loop without an end. HarfBuzz 15.1 has the fix, but [its packages are not there yet](known-issues.md#fonts-and-text). Until then, shape text with fonts of strangers in a process that you can end.
 - `FromFolder` does not look for `.woff` and `.woff2` files. Load them yourself, and use `FromFaces`.
 
 ## Variable fonts and features
