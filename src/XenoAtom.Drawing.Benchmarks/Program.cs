@@ -34,6 +34,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- windows          two windows with one renderer: what the next frame of a quiet one takes after a video in the other one. Names of
 //                                           scenes can follow
 // dotnet run -c Release -- motion           content that moves, turns or grows, as a picture and as a PictureImage. Names of scenes can follow
+// dotnet run -c Release -- planes           cards in perspective, alone and in a space where they cross each other: with a GPU, with one thread and with
+//                                           eight. spaces after it measures only the spaces, and steps the scale that the renderer chooses against a fixed one
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
 //
 // On a computer with several GPUs, the variable XENOATOM_DRAWING_GPU chooses one for all of them, with its number or a part of its name.
