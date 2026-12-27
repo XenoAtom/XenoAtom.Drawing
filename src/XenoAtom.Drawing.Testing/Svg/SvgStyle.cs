@@ -16,7 +16,7 @@ internal sealed class SvgStyle(SvgStyle? parent, IReadOnlyDictionary<string, str
     /// <summary>Properties that are not inherited, and can be attributes.</summary>
     private static readonly HashSet<string> s_other =
     [
-        "alignment-baseline", "baseline-shift", "clip-path", "display", "dominant-baseline", "filter", "flood-color", "flood-opacity", "mask", "mask-type", "opacity", "overflow", "stop-color",
+        "alignment-baseline", "baseline-shift", "clip-path", "display", "dominant-baseline", "filter", "flood-color", "flood-opacity", "lighting-color", "mask", "mask-type", "opacity", "overflow", "stop-color",
         "stop-opacity", "text-decoration", "transform", "transform-origin", "unicode-bidi", "vector-effect",
     ];
 

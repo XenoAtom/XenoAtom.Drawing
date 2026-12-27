@@ -429,7 +429,10 @@ public sealed class BlurDrawingTests
         // The pictures of one cell have room in some of the scenes, and then the frame in parts has all pixels of the whole one.
         var targetSize = new Size32(s_size.Width / 2, s_size.Height / 2);
         var options = new RenderOptions { Background = Colors.Teal.WithAlpha(0.3f), Transform = Matrix3x2F64.CreateScale(0.5) };
-        var limits = CellLimits.Default with { SurfacePixels = 24 << 10, Divisions = int.MaxValue };
+
+        // A layer in a layer is divided again for each part of the outer one, so without a limit one scene can take a minute. The ones that need more parts than
+        // this leave something out also without a limit, and do not count.
+        var limits = CellLimits.Default with { SurfacePixels = 24 << 10, Divisions = 1000 };
         var (renderer, count) = (new BitmapRenderer(limits), 0);
         for (var seed = 0; seed < 60; seed++)
         {
@@ -441,7 +444,7 @@ public sealed class BlurDrawingTests
                 count++;
             }
         }
-        Assert.IsGreaterThan(5, count);
+        Assert.IsGreaterThan(10, count);
     }
 
     /// <summary>The same graph in each frame: over content that changes, and with other numbers.</summary>

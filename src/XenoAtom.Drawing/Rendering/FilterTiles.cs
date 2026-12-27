@@ -62,6 +62,31 @@ internal static class FilterTiles
         }
     }
 
+    /// <summary>
+    /// Gets how far the area can be moved to be beside some pixels, so that these still get the same colors. An area far away has small numbers for a shader then.
+    /// </summary>
+    /// <param name="pixels">The pixels. There is at least one.</param>
+    /// <param name="area">The area, which has at least one pixel.</param>
+    /// <param name="tile">What is beside the area: not <see cref="ImageTile.None"/>.</param>
+    public static Size32 GetWayTo(Rect32 pixels, Rect32 area, ImageTile tile)
+    {
+        return new(Get(pixels.Left, pixels.Right, area.Left, area.Right, tile), Get(pixels.Top, pixels.Bottom, area.Top, area.Bottom, tile));
+
+        static int Get(int from, int to, int first, int end, ImageTile tile)
+        {
+            if (from < end && to > first)
+            {
+                return 0;
+            }
+            if (tile == ImageTile.Clamp)
+            {
+                return to <= first ? to - first : from - end;
+            }
+            var period = ((long)end - first) * (tile == ImageTile.Mirror ? 2 : 1);
+            return (int)(FloorDivide((long)from - first, period) * period);
+        }
+    }
+
     /// <summary>Gets the end of the copy of the area that has a pixel. A copy only has pixels of the area that are beside each other.</summary>
     /// <param name="pixel">The pixel, in the area or beside it.</param>
     /// <param name="first">The first pixel of the area.</param>

@@ -15,7 +15,7 @@ namespace XenoAtom.Drawing;
 /// frame, and nothing is allocated. If several changes are for the same numbers of a step, the last one counts.
 /// </para>
 /// <para>
-/// What cannot change this way are the steps themselves, what they read, their <see cref="LayerFilter.Space"/>, and curves. This needs another graph.
+/// What cannot change this way are the steps themselves, what they read, their <see cref="LayerFilter.Space"/>, curves, and the table of a convolution. This needs another graph.
 /// </para>
 /// </remarks>
 /// <example>
@@ -138,6 +138,61 @@ public readonly struct FilterChange : IEquatable<FilterChange>
         ArgumentNullException.ThrowIfNull(step);
         _step = step;
         (_numbers[0], _numbers[1], _numbers[2], _numbers[3]) = (k1, k2, k3, k4);
+    }
+
+    /// <summary>Gives a step another radius.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="radius">How far the rectangle goes to the left and to the right of a pixel, and up and down, in the space of the layer.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(MorphologyFilter step, SizeF64 radius)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        (_numbers[0], _numbers[1]) = (radius.Width, radius.Height);
+    }
+
+    /// <summary>Gives a noise another frequency.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="frequency">How many waves a unit of the layer has from left to right, and from top to bottom.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(NoiseFilter step, SizeF64 frequency)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        (_numbers[0], _numbers[1]) = (frequency.Width, frequency.Height);
+    }
+
+    /// <summary>Gives a step another scale.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="scale">What the colors of the map are multiplied by, in the space of the layer.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(DisplacementFilter step, double scale)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        _numbers[0] = scale;
+    }
+
+    /// <summary>Gives a step another light.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="light">Where the light comes from.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(DiffuseLightFilter step, LightSource light)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        light.CopyTo(_numbers);
+    }
+
+    /// <summary>Gives a step another light.</summary>
+    /// <param name="step">The step.</param>
+    /// <param name="light">Where the light comes from.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="step"/> is null.</exception>
+    public FilterChange(SpecularLightFilter step, LightSource light)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        _step = step;
+        light.CopyTo(_numbers);
     }
 
     /// <summary>Gets the step that gets other numbers, or <see langword="null"/> for the default value, which is no change.</summary>

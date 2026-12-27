@@ -97,6 +97,28 @@ public sealed class RedrawFilterTests
         }
     }
 
+    /// <summary>A tile without a region repeats its input everywhere. Only the steps after it say where this can be seen, however far away that is.</summary>
+    [TestMethod]
+    public void AChangeInATile_IsSeenWhereAStepAfterItShowsIt()
+    {
+        var recorder = new PictureRecorder();
+        var tile = new TileFilter { Input = new CropFilter(new(0, 0, 8, 8)) };
+        var filter = new CropFilter(new(1512, 0, 1520, 8)) { Input = tile };
+        CheckArea([new(1512, 0, 1520, 8)], GetArea(Record(filter, Colors.Red), Record(filter, Colors.Blue)), 2000);
+        filter = new CropFilter(new(1512, 700, 1520, 708)) { Input = new OffsetFilter(new(300, 200)) { Input = tile } };
+        CheckArea([new(1512, 700, 1520, 708)], GetArea(Record(filter, Colors.Red), Record(filter, Colors.Blue)), 2000);
+
+        Picture Record(LayerFilter filter, Color color)
+        {
+            using (recorder.Layer(new LayerOptions { Filter = filter }))
+            {
+                recorder.FillRect(new(0, 0, 8, 8), Colors.Gold);
+                recorder.FillRect(new(2, 2, 6, 6), color);
+            }
+            return recorder.Finish();
+        }
+    }
+
     [TestMethod]
     public void WhatIsBesideTheTarget_CanBeSeenInABlur()
     {

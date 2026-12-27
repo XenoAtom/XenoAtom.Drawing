@@ -3,7 +3,7 @@ namespace XenoAtom.Drawing.Testing.Svg;
 /// <summary>Draws the picture of a reader with the public API.</summary>
 /// <param name="reader">The reader.</param>
 /// <param name="recorder">What gets the picture.</param>
-/// <param name="frameSpace">Which numbers the frame mixes. A color matrix and a mask by luminance take the same ones.</param>
+/// <param name="frameSpace">Which numbers the frame mixes. A mask by luminance takes the same ones.</param>
 internal sealed partial class SvgPainter(SvgReader reader, PictureRecorder recorder, BlendSpace frameSpace)
 {
     private static readonly Dictionary<string, BlendMode> s_blendModes = new()

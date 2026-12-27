@@ -174,6 +174,12 @@ The shadows of rectangles, on the things of an interface that need one. [Source]
 
 Layers whose finished picture is blurred, or gets other colors. [Source](../samples/Gallery/Pages/EffectsPage.cs) · [Blur](effects.md#blur), [Other colors](effects.md#other-colors)
 
+### Filters
+
+![A city in purple and pink, a shore in moving water, balloons as a drawing, a fox with a white outline, golden letters, a stamp on rough paper, a pattern of flowers, and a beach that is blurred at its lower end](img/gallery/filters.png)
+
+Each step reads the picture of another one, as in the filters of CSS and SVG. [Source](../samples/Gallery/Pages/FiltersPage.cs) · [Several steps](effects.md#several-steps)
+
 ### Frosted glass
 
 ![Six panes of glass over balloons: a clock, the weather, a player, a camera, a message, and two panes that overlap](img/gallery/backdrops.png)

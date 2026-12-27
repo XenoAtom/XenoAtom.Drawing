@@ -56,11 +56,21 @@ internal struct FilterStep
     public readonly Size32 Reach => Blur.GetReach(Kind == FilterStepKind.BlurRows);
 }
 
+/// <summary>What can be visible of a picture in a complete frame. It is the same for each part of the frame.</summary>
+/// <param name="Size">The most pixels that are drawn at once, whatever clip there is.</param>
+/// <param name="Pixels">Where they can be. This is more if a target is drawn in parts.</param>
+internal readonly record struct FilterView(Size32 Size, Rect32 Pixels)
+{
+    /// <summary>Gets the view of a target that is drawn at once.</summary>
+    /// <param name="size">The size of the target.</param>
+    public static implicit operator FilterView(Size32 size) => new(size, new(0, 0, size.Width, size.Height));
+}
+
 /// <summary>How large the pictures of a filter can be.</summary>
-/// <param name="View">The most pixels that can be visible, whatever clip there is.</param>
+/// <param name="View">What can be visible of the finished layer.</param>
 /// <param name="MaxPixels">How many pixels the content should have at most.</param>
 /// <param name="MaxLength">The largest width and height of a texture.</param>
-internal readonly record struct FilterLimits(Size32 View, long MaxPixels, int MaxLength);
+internal readonly record struct FilterLimits(FilterView View, long MaxPixels, int MaxLength);
 
 /// <summary>Finds the steps of a blur: the pixels of the pictures that <see cref="BlurFormula"/> needs. It knows no object of the GPU.</summary>
 internal static class BlurPlan
@@ -103,13 +113,19 @@ internal static class BlurPlan
         return true;
     }
 
-    /// <summary>Gets how many pixels of the content can be visible in a complete frame, with its halvings.</summary>
-    /// <param name="view">How many pixels of the finished layer can be visible.</param>
+    /// <summary>Gets what can be visible of the content in a complete frame, with its halvings.</summary>
+    /// <param name="view">What can be visible of the finished layer.</param>
     /// <param name="reach">How far the blur reads.</param>
     /// <param name="content">The step of the content.</param>
-    public static Size32 GetContentView(Size32 view, Size32 reach, in FilterStep content)
+    public static FilterView GetContentView(FilterView view, Size32 reach, in FilterStep content)
     {
-        return new(Halve(view.Width + 2 * reach.Width, content.HalvingsX), Halve(view.Height + 2 * reach.Height, content.HalvingsY));
+        var (size, pixels) = (view.Size, (RectF64)view.Pixels);
+        pixels = pixels.Inflate(new InsetsF64(reach.Width, reach.Height));
+        return new(
+            new(Halve(size.Width + 2 * reach.Width, content.HalvingsX), Halve(size.Height + 2 * reach.Height, content.HalvingsY)),
+            new RectF64(
+                Math.ScaleB(pixels.Left, -content.HalvingsX), Math.ScaleB(pixels.Top, -content.HalvingsY),
+                Math.ScaleB(pixels.Right, -content.HalvingsX), Math.ScaleB(pixels.Bottom, -content.HalvingsY)).RoundOut());
 
         static int Halve(int length, int halvings) => ((length - 1) >> halvings) + 1;
     }
@@ -147,8 +163,8 @@ internal static class BlurPlan
     // that are between two pixels of the target would be inside of a larger one: rows of a table would show what is below them (FineParts in the tests).
     private static int GetFirst(SizeF64 content, Size32 reach, int halvingsX, int halvingsY, in FilterLimits limits)
     {
-        var width = Math.Min(content.Width, limits.View.Width + 2.0 * reach.Width);
-        var height = Math.Min(content.Height, limits.View.Height + 2.0 * reach.Height);
+        var width = Math.Min(content.Width, limits.View.Size.Width + 2.0 * reach.Width);
+        var height = Math.Min(content.Height, limits.View.Size.Height + 2.0 * reach.Height);
         var (first, last) = (0, Math.Max(halvingsX, halvingsY));
         while (first < last)
         {

@@ -282,7 +282,7 @@ internal sealed partial class FrameBuilder
 
         /// <summary>How far its pixels are moved in its page, and how many of them can be visible.</summary>
         public Size32 Way;
-        public Size32 View;
+        public FilterView View;
 
         /// <summary>The pixels in its page that belong to it.</summary>
         public Rect32 Drawn;
@@ -313,7 +313,7 @@ internal sealed partial class FrameBuilder
 
         /// <summary>What <see cref="LayerBelow"/> has for what is below it.</summary>
         public Size32 WayBelow;
-        public Size32 ViewBelow;
+        public FilterView ViewBelow;
         public Rect32 DrawnBelow;
 
         /// <summary>Gets whether it has one of some pixels, which are not moved.</summary>

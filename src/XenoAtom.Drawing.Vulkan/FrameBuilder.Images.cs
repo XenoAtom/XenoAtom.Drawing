@@ -319,7 +319,7 @@ internal sealed partial class FrameBuilder
         {
             part = ImagePaints.Cut(part, valid);
         }
-        return LargeImageDraw.TryCreate(image, _images.WindowLimits, part, matrix, command.Filter, visible, _view, Paints.Target, out draw);
+        return LargeImageDraw.TryCreate(image, _images.WindowLimits, part, matrix, command.Filter, visible, _view.Size, Paints.Target, out draw);
     }
 
     // Adds an image to the draw that comes next.

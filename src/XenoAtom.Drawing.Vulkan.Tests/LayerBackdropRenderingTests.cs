@@ -43,7 +43,7 @@ public sealed class LayerBackdropRenderingTests
     {
         using var painter = new TestPainter(kind, Width, Height);
         var random = new RandomNumbers(20 + place.Length);
-        var (options, all, worst, worstOfHues) = (new RenderOptions { BlendSpace = space }, new Rect32(0, 0, Width, Height), (Error: 0.0, Text: ""), (Error: 0.0, Text: ""));
+        var (options, all, worst) = (new RenderOptions { BlendSpace = space }, new Rect32(0, 0, Width, Height), (Error: 0.0, Text: ""));
         for (var i = 0; i < 16; i++)
         {
             // Beyond the pixels of the target or of the clip around the layer, the ones at the edge are repeated.
@@ -118,13 +118,24 @@ public sealed class LayerBackdropRenderingTests
                             var (low, high) = (ReferenceBlender.Blend(group, color * (1 - Rounding) + rest, mode), ReferenceBlender.Blend(group, color * (1 + Rounding) + rest, mode));
                             expected = GetNearest(FilterReference.Convert(actual[k], BlendSpace.Linear, space), low, high);
                         }
+                        else if (mode is BlendMode.Hue or BlendMode.Saturation)
+                        {
+                            // They divide by the difference of the numbers in one color, which is small near gray. So how each of them was rounded decides a lot.
+                            var (low, high) = (expected, expected);
+                            for (var corner = 0; corner < 8; corner++)
+                            {
+                                var other = mode == BlendMode.Hue ? ReferenceBlender.Blend(Round(group, corner), before[x, y], mode) : ReferenceBlender.Blend(group, Round(before[x, y], corner), mode);
+                                (low, high) = (GetNearest(low, other, new(-1, -1, -1, -1)), GetNearest(high, other, new(2, 2, 2, 2)));
+                            }
+                            expected = GetNearest(FilterReference.Convert(actual[k], BlendSpace.Linear, space), low, high);
+                        }
                     }
                     expected = FilterReference.Convert(expected, space, BlendSpace.Linear);
                     if (withSamples is not null && coverage[k].W == 0 && Vector4.Distance(withSamples[k], actual[k]) < Vector4.Distance((Vector4)expected, actual[k]))
                     {
                         expected = withSamples[k];
                     }
-                    Compare(ref (mode >= BlendMode.Hue ? ref worstOfHues : ref worst), expected, actual[k],
+                    Compare(ref worst, expected, actual[k],
                         () => string.Create(CultureInfo.InvariantCulture, $"Picture {i}, panel {j} {rect} in {drawn}, scale {scale}, {FilterGraphRenderingTests.GetText(filter)}, group: {isGroup}, {mode}, pixel {x}, {y} with {group} over {before[x, y]}, coverage {coverage[k].W}, content {above[x, y]}"));
                 }
             }
@@ -144,9 +155,13 @@ public sealed class LayerBackdropRenderingTests
             }, options);
         }
         TestContext.WriteLine(worst.Text);
-        TestContext.WriteLine(worstOfHues.Text);
         Assert.IsLessThan(4 * Step, worst.Error, worst.Text);
-        Assert.IsLessThan(8 * Step, worstOfHues.Error, worstOfHues.Text); // These modes divide by the difference of the colors, which is small near gray
+
+        // Three bits choose whether a number of a color is a little larger or smaller. The alpha is the same for all of them.
+        static Vector4D Round(Vector4D color, int corner)
+            => new(color.X * Get(corner & 1), color.Y * Get(corner & 2), color.Z * Get(corner & 4), color.W);
+
+        static double Get(int bit) => bit == 0 ? 1 - Rounding / 2 : 1 + Rounding / 2;
     }
 
     [TestMethod]
@@ -311,6 +326,42 @@ public sealed class LayerBackdropRenderingTests
     }
 
     /// <summary>A step can give a color to pixels without one. Then nothing has to be below the layer, and the clip can hide the place of the panel itself.</summary>
+    /// <summary>A window with several passes reads all pixels of a backdrop up to its edges, and none beside them.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void ALargeWindow_ReadsABackdropUpToItsEdges(PainterKind kind)
+    {
+        const int size = 32, left = 30, top = 20;
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var radius in (int[])[3, 8, 9, 15, 20, 31, 32, 1000, 1 << 29])
+        {
+            foreach (var place in (int[])[0, 8, 23, 31])
+            {
+                foreach (var isRow in (bool[])[true, false])
+                {
+                    var pixels = painter.Draw(recorder =>
+                    {
+                        // The stripes beside the area are not seen.
+                        recorder.FillRect(new(0, 0, Width, Height), Colors.Blue);
+                        recorder.FillRect(new(left, top, left + size, top + size), Colors.Black);
+                        recorder.FillRect(isRow ? new(left + place, top, left + place + 1, top + size) : new(left, top + place, left + size, top + place + 1), Colors.Red);
+                        using var panel = recorder.Layer(new LayerOptions
+                        {
+                            BackdropFilter = new MorphologyFilter(isRow ? new(radius, 0) : new(0, radius)) { IsDilation = true }, BackdropArea = new RoundedRectF64(new(left, top, left + size, top + size), 0),
+                        });
+                    });
+                    for (var i = 0; i < size; i++)
+                    {
+                        var pixel = isRow ? pixels[(top + 5) * Width + left + i] : pixels[(top + i) * Width + left + 5];
+                        Assert.AreEqual(new Vector4(Math.Abs(i - place) <= radius ? 1 : 0, 0, 0, 1), pixel, $"{i} with a stripe at {place} and a radius of {radius}, {(isRow ? "row" : "column")}");
+                    }
+                }
+            }
+        }
+    }
+
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.GpuWithDepth)]

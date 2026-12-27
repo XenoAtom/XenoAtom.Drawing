@@ -114,6 +114,7 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
   - The five scenes have no such layer. They need between 0.019 % less and 0.011 % more instructions, and no picture of the Gallery changes.
   - With `ContinuesTarget`, the backdrop of a layer at the root sees the old pixels, as `DrawBackdrop` does.
 - [x] `IsOpenToBackdrops`.
+  - The five scenes have no such layer. They need between 0.011 % less and 0.003 % more instructions, and no picture of the Gallery changes.
 - [ ] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
 - [ ] All of it without a GPU, with threads and `Vector128`.
 - [ ] `PrepareAsync`. A measurement decides whether it also takes a `BlendMode`: only if the first frame with one costs more than 4 ms with a cold cache of the driver.
