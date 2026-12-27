@@ -172,7 +172,10 @@ Bitmap ramp = Bitmap.Create(size, BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, si
 | :--- | :--- |
 | `Opaque` | There is none: all pixels have the full alpha |
 | `Straight` | The colors are not multiplied by it. PNG files have this |
-| `PremultipliedLinear` | The colors were multiplied by it **in linear light**, and then encoded. [Skia, WPF and Cairo](#pixels-of-other-libraries) mean something else with "premultiplied" |
+| `PremultipliedLinear` | The colors were multiplied by it **in linear light**, and then encoded |
+| `PremultipliedEncoded` | The colors were multiplied by it **after they were encoded**. [Skia, WPF and Cairo](#pixels-of-other-libraries), windows with transparency and the canvas of a browser mean this with "premultiplied" |
+
+With `PremultipliedEncoded`, an encoded channel above the alpha counts as the alpha. In `RgbaF16Linear` the two products are the same. Converting between them keeps every bit, even for light added at zero alpha.
 
 A `Half` that is `NaN` is drawn as 0, and an infinite one as 65,504, the largest `Half`, with its sign. An alpha is limited to 0 to 1. The pixels of a `TextureImage` are taken as they are.
 
@@ -182,28 +185,24 @@ A `Half` that is `NaN` is drawn as 0, and an infinite one as 65,504, the largest
 
 ### Pixels of other libraries
 
-Skia, WPF, Cairo and many others multiply the numbers that are already encoded. Half transparent white is 128 there, and 188 in a bitmap that is `PremultipliedLinear`. The bytes do not say which one they are, so a wrong value gives wrong colors, and no exception. Bring such pixels here as `Straight`:
+Skia, WPF, Cairo and many others multiply the numbers that are already encoded. Half transparent white is 128 there, and 188 in a bitmap that is `PremultipliedLinear`. The bytes do not say which one they are, so a wrong value gives wrong colors, and no exception:
 
-- **Skia:** read them with `SKAlphaType.Unpremul`.
-- **WPF:** convert them to `PixelFormats.Bgra32` instead of `Pbgra32`.
-- **Cairo** has only multiplied pixels. Divide them by the alpha. This changes the array, whose rows must have no gaps:
+| Library | Format | Here |
+| :--- | :--- | :--- |
+| Skia | `kPremul_SkAlphaType`, `kUnpremul_SkAlphaType` | `PremultipliedEncoded`, `Straight` |
+| WPF | `PixelFormats.Pbgra32`, `PixelFormats.Bgra32` | `Bgra8Srgb` with `PremultipliedEncoded`, `Straight` |
+| Cairo | `CAIRO_FORMAT_ARGB32`, on a processor that stores the low byte first | `Bgra8Srgb` with `PremultipliedEncoded` |
+| Canvas of a browser | The pixels of `getImageData`, a texture of WebGL with `premultipliedAlpha` | `Straight`, `PremultipliedEncoded` |
 
 ```csharp
-static Bitmap FromCairo(byte[] pixels, Size32 size)
-{
-    for (var i = 0; i < pixels.Length; i += 4)
-    {
-        var alpha = pixels[i + 3];
-        for (var j = i; j < i + 3 && alpha > 0; j++)
-        {
-            pixels[j] = (byte)Math.Min(255, (pixels[j] * 255 + alpha / 2) / alpha);
-        }
-    }
-    return new Bitmap(size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight, pixels);
-}
+// A surface of Cairo, whose rows have no gaps
+var fromCairo = new Bitmap(size, BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded, pixels);
+
+// And back
+Bitmap forCairo = photo.ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded);
 ```
 
-For the other way, `ConvertTo` gives `Straight` pixels, which Skia and WPF can read. For Cairo, multiply them.
+A renderer without a GPU can also [draw into such pixels](cpu.md), for example into the memory of a window with transparency.
 
 ## Pixels that change
 
@@ -326,7 +325,9 @@ BitmapDecodeResult result = decoder.Decode(0, target);
 slot.SetContent(target, result.Available);
 ```
 
-What is outside of this area has no effect. It is not mixed into the pixels at the border, and not into the smaller copies for `LinearMipmap`.
+The filter and the smaller copies only use pixels inside this area.
+
+When new rows arrive, `RedrawHistory` keeps the redraw to a strip around them for a bitmap up to 4,096 pixels on each side if the draw is outside a filter layer and the new rows change neither the mapping of pixels nor the levels it reads. A larger bitmap can need another window, so the whole draw counts as changed.
 
 **A pattern and an image in nine parts need all pixels,** and draw nothing before. To show them while they arrive, use a bitmap with an alpha, which is transparent where nothing was decoded, and leave the area out: `slot.SetContent(target)`.
 

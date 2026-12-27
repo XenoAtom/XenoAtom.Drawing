@@ -118,6 +118,12 @@ if (args is ["pipelines", .. var pipelineArguments])
     return 0;
 }
 
+if (args is ["planes"])
+{
+    PlaneStudy.Run();
+    return 0;
+}
+
 if (args is ["windows", .. var windowArguments])
 {
     WindowStudy.Run(windowArguments);

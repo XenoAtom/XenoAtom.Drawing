@@ -45,6 +45,7 @@ public sealed partial class VulkanRenderer
         PipelineSet<Pipeline> CreateSet(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha) => new(_ => way switch
         {
             BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha),
+            BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha),
             BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
             _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha),
         }, 1);

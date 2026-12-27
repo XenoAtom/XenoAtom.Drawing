@@ -45,8 +45,12 @@ float ReadAtlas(ivec2 place)
     return RoundCoverage(texelFetch(Atlas, place, 0).r);
 }
 
+#ifdef IS_PLANE
+#include "Plane.glsl"
+#else
 #include "Paint.glsl"
 #include "TextWeight.glsl"
+#endif
 
 // The share of a pixel where a linear function is negative. It has this value in the middle and this gradient.
 float GetHalfPlane(float value, vec2 gradient)
@@ -214,6 +218,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
         coverageOfByte = GetCoverageOfBytes(InTile.z, uvec2(pixel) - InCorner);
     }
 
+#ifndef IS_PLANE
     float weight = ((InTile.w >> 1) & 0xFFu) / 255.0;
     if (weight > 0)
     {
@@ -241,6 +246,7 @@ float GetCoverage(vec4 color, inout vec3 coverageOfColors)
         }
         coverageOfByte = 1;
     }
+#endif
 #endif
 
     // A byte has no mask. Multiply it by the intersection of the clips, not by each clip separately.

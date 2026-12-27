@@ -131,7 +131,10 @@ public sealed class PublicStructTests
     {
         foreach (var property in GetPropertiesToSet(typeof(T)).Where(static property => property.PropertyType == typeof(double) || property.PropertyType == typeof(float)))
         {
-            foreach (var number in (double[])[0, 1e-20, 0.1, 0.7, 1])
+            double[] numbers = property == typeof(OutputColor).GetProperty(nameof(OutputColor.WhiteLevel))
+                ? [1e-20, 0.1, 0.7, 1, 203.1]
+                : [0, 1e-20, 0.1, 0.7, 1];
+            foreach (var number in numbers)
             {
                 object value = default(T);
                 var expected = Convert.ChangeType(number, property.PropertyType, CultureInfo.InvariantCulture);
@@ -236,6 +239,7 @@ public sealed class PublicStructTests
         [
             // XenoAtom.Drawing.Primitives
             color,
+            new ColorComponents(ColorSpace.Oklch, 0.5, null, 0.25, 0.75),
             new ColorRgba8(1, 2, 3, 4),
             new GlyphColor(color),
             new GlyphColorStop(0.5, new GlyphColor(color)),
@@ -264,25 +268,38 @@ public sealed class PublicStructTests
             ColorCurve.CreatePower(2, 3, 4),
             colors,
             new FilterChange(new BlurFilter(2), 3),
+            new GainMapChannel(0.5, 2.5, 1.5, 0.01, 0.02),
+            new GainMapMetadata
+            {
+                Red = new(0.1, 2.0, 1.0, 0.01, 0.02),
+                Green = new(0.2, 2.5, 1.1, 0.02, 0.03),
+                Blue = new(0.3, 3.0, 1.2, 0.03, 0.04),
+                BaseHeadroom = 1.5,
+                AlternateHeadroom = 4.0,
+                Primaries = ColorPrimaries.DisplayP3,
+            },
             new GlyphOptions { IsGray = true, IsExact = true },
-            new GradientStop(0.5, color),
+            new GradientStop(0.5, new ColorComponents(ColorSpace.Hsl, 120, 0.5, 0.25)) { MiddleOffset = 0.75 },
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
             new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply, IsSeamless = true, IsCutOnce = true, IsOpenToBackdrops = true, Blur = 2, ColorMatrix = colors, IsLuminanceMask = true, TintColor = color, Filter = LayerFilter.Source,
                 BackdropFilter = new BlurFilter(2), BackdropArea = rect },
             LightSource.CreateSpot(new(1, 2), 3, new(4, 5), 6, 7, 8),
+            new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
             new Paint(color),
+            new PlaneOptions { IsBackHidden = true, Scale = 2 },
             PixelArea.Empty.Union(new Rect32(1, 2, 3, 5)).Union(new Rect32(1000, 1000, 1010, 1010)),
             new PictureRecorder().Clip(rect),
             new RenderOptions
             {
-                Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb, TextWeightCorrection = 0.5, IsSmallTextFitted = false,
-                SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
+                Transform = matrix, Background = color, Area = new Rect32(1, 2, 3, 5), BlendSpace = BlendSpace.EncodedSrgb,
+                Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Pq, WhiteLevel = 100, Headroom = 4 },
+                TextWeightCorrection = 0.5, IsSmallTextFitted = false, SubpixelOrder = SubpixelOrder.Rgb, IsPrecise = true, History = new(), ContinuesTarget = true,
             },
             new RenderResult { OmittedBy = RenderLimitKinds.Shapes, ReducedBy = RenderLimitKinds.Paths },
             surface.BeginRead(new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
             new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
-            new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
+            new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3, PeakLuminance = 1000 },
             new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
 
             // XenoAtom.Drawing.Text

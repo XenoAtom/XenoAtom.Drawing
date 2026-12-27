@@ -29,13 +29,24 @@ internal static class ColorKernels
     private static readonly float[] s_thresholds10 = CreateThresholds10();
     private static readonly ushort[] s_groups10 = CreateGroups10();
 
-    // The two matrices between the primaries, column by column.
+    // The matrices between the primaries, column by column.
     private static readonly Vector128<float>[] s_fromDisplayP3 = GetColumns(ColorSpaceMatrix.DisplayP3ToSrgb);
-    private static readonly Vector128<float>[] s_toDisplayP3 = GetColumns(ColorSpaceMatrix.DisplayP3ToSrgb.Invert());
+    private static readonly Vector128<float>[] s_toDisplayP3 = GetColumns(ColorSpaceMatrix.SrgbToDisplayP3);
+    private static readonly Vector128<float>[] s_fromRec2020 = GetColumns(ColorSpaceMatrix.Rec2020ToSrgb);
+    private static readonly Vector128<float>[] s_toRec2020 = GetColumns(ColorSpaceMatrix.SrgbToRec2020);
 
     /// <summary>Turns linear light with the primaries of Display P3 into the one of sRGB, also if it is multiplied by an alpha. This one stays.</summary>
     /// <param name="colors">The colors.</param>
     public static void FromDisplayP3(Span<Vector128<float>> colors) => Multiply(colors, s_fromDisplayP3);
+
+    /// <summary>Turns linear light with the primaries of sRGB into the one of Display P3. The alpha stays.</summary>
+    public static void ToDisplayP3(Span<Vector128<float>> colors) => Multiply(colors, s_toDisplayP3);
+
+    /// <summary>Turns linear light with the primaries of Rec. 2020 into the one of sRGB. The alpha stays.</summary>
+    public static void FromRec2020(Span<Vector128<float>> colors) => Multiply(colors, s_fromRec2020);
+
+    /// <summary>Turns linear light with the primaries of sRGB into the one of Rec. 2020. The alpha stays.</summary>
+    public static void ToRec2020(Span<Vector128<float>> colors) => Multiply(colors, s_toRec2020);
 
     /// <summary>Reads pixels. The colors do not depend on the alpha afterwards.</summary>
     /// <param name="row">The pixels.</param>
@@ -49,14 +60,14 @@ internal static class ColorKernels
         switch (format)
         {
             case BitmapFormat.Rgba8Srgb:
-                Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(row), colors);
+                ReadFourBytes(row, alpha, colors);
                 break;
             case BitmapFormat.Rgba8DisplayP3:
-                Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(row), colors);
+                ReadFourBytes(row, alpha, colors);
                 FromDisplayP3(result);
                 break;
             case BitmapFormat.Bgra8Srgb:
-                Color.FromSrgb(MemoryMarshal.Cast<byte, ColorRgba8>(row), colors);
+                ReadFourBytes(row, alpha, colors);
                 foreach (ref var color in result)
                 {
                     color = Vector128.Shuffle(color, Vector128.Create(2, 1, 0, 3));
@@ -103,7 +114,7 @@ internal static class ColorKernels
                 break;
         }
 
-        if (alpha == BitmapAlpha.PremultipliedLinear)
+        if (IsMultipliedLight(format, alpha))
         {
             foreach (ref var color in colors)
             {
@@ -121,7 +132,7 @@ internal static class ColorKernels
     {
         Debug.Assert(row.Length == colors.Length * format.BytesPerPixel);
         var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
-        if (alpha == BitmapAlpha.PremultipliedLinear)
+        if (IsMultipliedLight(format, alpha))
         {
             foreach (ref var color in colors)
             {
@@ -132,18 +143,18 @@ internal static class ColorKernels
         switch (format)
         {
             case BitmapFormat.Rgba8Srgb:
-                Color.ToSrgb(colors, MemoryMarshal.Cast<byte, ColorRgba8>(row));
+                WriteFourBytes(colors, alpha, row);
                 break;
             case BitmapFormat.Rgba8DisplayP3:
                 Multiply(source, s_toDisplayP3);
-                Color.ToSrgb(colors, MemoryMarshal.Cast<byte, ColorRgba8>(row));
+                WriteFourBytes(colors, alpha, row);
                 break;
             case BitmapFormat.Bgra8Srgb:
                 foreach (ref var color in source)
                 {
                     color = Vector128.Shuffle(color, Vector128.Create(2, 1, 0, 3));
                 }
-                Color.ToSrgb(colors, MemoryMarshal.Cast<byte, ColorRgba8>(row));
+                WriteFourBytes(colors, alpha, row);
                 break;
             case BitmapFormat.Gray8Srgb:
                 for (var i = 0; i < source.Length; i++)
@@ -214,7 +225,14 @@ internal static class ColorKernels
         for (var i = 0; i < pixels.Length; i++)
         {
             var bits = format == BitmapFormat.Bgra8Srgb ? SwapRedBlue(pixels[i]) : pixels[i];
-            result[i] = Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalar(bits).AsByte())).AsInt32()) / 255;
+            result[i] = GetNumbers(bits) / 255;
+        }
+        if (alpha == BitmapAlpha.PremultipliedEncoded)
+        {
+            foreach (ref var color in result)
+            {
+                color = color[3] < 1 ? Divide(color) : color;
+            }
         }
     }
 
@@ -245,6 +263,14 @@ internal static class ColorKernels
                 {
                     color = Encode(Decode(color) * color[3], ref lines).WithElement(3, color[3]);
                 }
+            }
+        }
+        else if (alpha == BitmapAlpha.PremultipliedEncoded)
+        {
+            foreach (ref var color in source)
+            {
+                // Even the next 16-bit alpha below 1 can change which byte is nearest.
+                color = color[3] >= 1 ? color : MultiplyByAlpha(color);
             }
         }
 
@@ -309,6 +335,90 @@ internal static class ColorKernels
         }
     }
 
+    // Whether the numbers are light that is multiplied by the alpha, and encoded afterwards. Light that is not encoded has only one way to do it.
+    private static bool IsMultipliedLight(BitmapFormat format, BitmapAlpha alpha)
+        => alpha == BitmapAlpha.PremultipliedLinear || alpha == BitmapAlpha.PremultipliedEncoded && format.IsLinear;
+
+    private static void ReadFourBytes(ReadOnlySpan<byte> row, BitmapAlpha alpha, Span<Color> colors)
+    {
+        var pixels = MemoryMarshal.Cast<byte, ColorRgba8>(row);
+        if (alpha != BitmapAlpha.PremultipliedEncoded)
+        {
+            Color.FromSrgb(pixels, colors);
+            return;
+        }
+
+        // Pixels that are opaque keep the exact light of their numbers.
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var pixel = pixels[i];
+            if (pixel.A == 255)
+            {
+                colors[i] = pixel;
+            }
+            else if (pixel.A == 0)
+            {
+                colors[i] = default;
+            }
+            else
+            {
+                var numbers = Divide(GetNumbers(pixel.Value) / 255);
+                colors[i] = Color.FromLinear(VectorMath.DecodeSrgb(numbers).WithElement(3, numbers[3]).AsVector4());
+            }
+        }
+    }
+
+    private static void WriteFourBytes(Span<Color> colors, BitmapAlpha alpha, Span<byte> row)
+    {
+        if (alpha != BitmapAlpha.PremultipliedEncoded)
+        {
+            Color.ToSrgb(colors, MemoryMarshal.Cast<byte, ColorRgba8>(row));
+            return;
+        }
+
+        var pixels = MemoryMarshal.Cast<byte, uint>(row);
+        ref var lines = ref SrgbLines.Reference;
+        for (var i = 0; i < pixels.Length; i++)
+        {
+            var color = colors[i].ToLinear().AsVector128();
+            if (color[3] >= 1)
+            {
+                pixels[i] = SrgbKernels.Encode(color);
+            }
+            else if (!(color[3] > 0))
+            {
+                pixels[i] = 0;
+            }
+            else
+            {
+                var steps = GetSteps(MultiplyByAlpha(Encode(color, ref lines).WithElement(3, color[3])));
+                var values = Vector128.Narrow(steps, steps);
+                pixels[i] = Vector128.Narrow(values, values).AsUInt32().ToScalar();
+            }
+        }
+    }
+
+    // Four bytes as numbers
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> GetNumbers(uint bits)
+        => Vector128.ConvertToSingle(Vector128.WidenLower(Vector128.WidenLower(Vector128.CreateScalar(bits).AsByte())).AsInt32());
+
+    // From numbers that are multiplied by their alpha to ones that are not. None is larger than the alpha, and without an alpha there is no color.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> Divide(Vector128<float> color)
+    {
+        var alpha = color[3];
+        return alpha > 0 ? (Vector128.MinNative(color, Vector128.Create(alpha)) / alpha).WithElement(3, alpha) : Vector128<float>.Zero;
+    }
+
+    // The other way, for numbers that can be anything
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static Vector128<float> MultiplyByAlpha(Vector128<float> color)
+    {
+        color = Vector128.MinNative(Vector128Helper.ClipNegative(color), Vector128<float>.One);
+        return (color * color[3]).WithElement(3, color[3]);
+    }
+
     // Most pixels only have numbers from 0 to 1.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static Vector128<float> Encode(Vector128<float> light, ref float lines)
@@ -321,7 +431,14 @@ internal static class ColorKernels
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector128<float> Decode(Vector128<float> numbers) => Vector128.ConditionalSelect(Vector128.Equals(numbers, numbers), VectorMath.DecodeSrgb(numbers), numbers);
+    internal static Vector128<float> EncodeSrgb(Vector128<float> light)
+    {
+        ref var lines = ref SrgbLines.Reference;
+        return Encode(light, ref lines);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Vector128<float> Decode(Vector128<float> numbers) => Vector128.ConditionalSelect(Vector128.Equals(numbers, numbers), VectorMath.DecodeSrgb(numbers), numbers);
 
     // The nearest of 255 steps.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

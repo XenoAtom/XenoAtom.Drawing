@@ -72,6 +72,104 @@ internal sealed class ImageSampler
         }
     }
 
+    /// <summary>Computes the colors of a perspective plane page for pixels of a cell, matching <c>Plane.glsl</c>.</summary>
+    public void ComputePlane(in GpuPlanePaint plane, ReadOnlySpan<LightSurface> levels, float opacity, int left, int top, TileBox box, Span<float> cell)
+    {
+        float h00 = plane.Col0And1Lo.X, h01 = plane.Col0And1Lo.Y, h02 = plane.Col0And1Lo.Z, h10 = plane.Col0And1Lo.W;
+        float h11 = plane.Col1Hi.X, h12 = plane.Col1Hi.Y;
+        float h20 = plane.Col2AndLod.X, h21 = plane.Col2AndLod.Y, h22 = plane.Col2AndLod.Z;
+        var maxLevel = Math.Min((int)plane.Col2AndLod.W, levels.Length - 1);
+        float originX = plane.Origin.X, originY = plane.Origin.Y;
+        float invPageW = 1f / plane.PageWidth, invPageH = 1f / plane.PageHeight;
+
+        for (var row = box.Top; row <= box.LastRow; row++)
+        {
+            var dy = top + row + 0.5f - originY;
+            var baseU = h10 * dy + h20;
+            var baseV = h11 * dy + h21;
+            var baseW = h12 * dy + h22;
+            var rowOffset = row * TileSize;
+            for (var column = box.Left; column <= box.LastColumn; column++)
+            {
+                var dx = left + column + 0.5f - originX;
+                var qw = h02 * dx + baseW;
+                var sampleDx = dx;
+                var sampleDy = dy;
+                if (!(qw > 0))
+                {
+                    // Covered edge pixel whose center crossed the inverse horizon: step toward the qw > 0 corner inside the pixel.
+                    sampleDx = dx + (h02 >= 0f ? 0.499f : -0.499f);
+                    sampleDy = dy + (h12 >= 0f ? 0.499f : -0.499f);
+                    qw = h02 * sampleDx + h12 * sampleDy + h22;
+                    if (!(qw > 0))
+                    {
+                        _colors[rowOffset + column] = default;
+                        continue;
+                    }
+                }
+                var invQw = 1f / qw;
+                var pu = (h00 * sampleDx + h10 * sampleDy + h20) * invQw;
+                var pv = (h01 * sampleDx + h11 * sampleDy + h21) * invQw;
+
+                var lod = 0f;
+                if (maxLevel > 0)
+                {
+                    // Exact quotient-rule Jacobian (independent of neighbors so partial frames match full frames).
+                    var dpuDx = (h00 - pu * h02) * invQw;
+                    var dpvDx = (h01 - pv * h02) * invQw;
+                    var dpuDy = (h10 - pu * h12) * invQw;
+                    var dpvDy = (h11 - pv * h12) * invQw;
+                    var rho = MathF.Max(MathF.Sqrt(dpuDx * dpuDx + dpvDx * dpvDx), MathF.Sqrt(dpuDy * dpuDy + dpvDy * dpvDy));
+                    lod = ImageLevels.GetLevel(rho, maxLevel);
+                }
+
+                var level0 = (int)lod;
+                var share = lod - level0;
+                var color = SampleSurfaceBilinear(levels[level0], pu, pv, invPageW, invPageH);
+                if (share > 0 && level0 + 1 < levels.Length)
+                {
+                    var nextColor = SampleSurfaceBilinear(levels[level0 + 1], pu, pv, invPageW, invPageH);
+                    color = Vector4.Lerp(color, nextColor, share);
+                }
+                _colors[rowOffset + column] = color;
+            }
+        }
+
+        _colors.AsSpan(((box.Top & ~3) * TileSize)..(box.Top * TileSize)).Clear();
+        _colors.AsSpan(((box.LastRow + 1) * TileSize)..(((box.LastRow | 3) + 1) * TileSize)).Clear();
+        TileBlendKernels.WriteRows(_colors, box, cell);
+        GradientKernels.ToTarget(cell, box, (GpuPaintTarget)(plane.Flags >> 16));
+        if (opacity != 1)
+        {
+            GradientKernels.Multiply(cell, box, opacity);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        static Vector4 SampleSurfaceBilinear(LightSurface surface, float pu, float pv, float invPageW, float invPageH)
+        {
+            var size = surface.Pixels.Size;
+            var x = MathF.Floor(Math.Clamp(pu * (size.Width * invPageW), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f;
+            var y = MathF.Floor(Math.Clamp(pv * (size.Height * invPageH), -1e9f, 1e9f) * 256f + 0.5f) * (1f / 256f) - 0.5f;
+            var x0 = (int)MathF.Floor(x);
+            var y0 = (int)MathF.Floor(y);
+            var fx = x - x0;
+            var fy = y - y0;
+
+            var maxX = size.Width - 1;
+            var maxY = size.Height - 1;
+            var cx0 = Math.Clamp(x0, 0, maxX);
+            var cx1 = Math.Clamp(x0 + 1, 0, maxX);
+            var cy0 = Math.Clamp(y0, 0, maxY);
+            var cy1 = Math.Clamp(y0 + 1, 0, maxY);
+
+            var r0 = surface.GetRow(cy0);
+            var r1 = cy1 == cy0 ? r0 : surface.GetRow(cy1);
+            var topColor = Vector4.Lerp(r0[cx0], r0[cx1], fx);
+            var botColor = Vector4.Lerp(r1[cx0], r1[cx1], fx);
+            return Vector4.Lerp(topColor, botColor, fy);
+        }
+    }
+
     /// <summary>Computes the colors of an image for all pixels of a cell, in linear light and row by row.</summary>
     /// <param name="image">The image, without numbers that the target clips.</param>
     /// <param name="images">The images of the frame.</param>

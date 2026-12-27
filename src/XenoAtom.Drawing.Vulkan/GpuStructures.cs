@@ -57,6 +57,16 @@ internal readonly struct GpuConvertConstants(Vector4 background, ColorConversion
     public readonly int HasBackground = hasBackground;
 }
 
+/// <summary>The 64-byte push constants of <c>OutputConvert.frag</c>.</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct GpuOutputConstants(Vector4 background, Vector4 matrix0, Vector4 matrix1, Vector4 matrix2)
+{
+    public readonly Vector4 Background = background;
+    public readonly Vector4 Matrix0 = matrix0;
+    public readonly Vector4 Matrix1 = matrix1;
+    public readonly Vector4 Matrix2 = matrix2;
+}
+
 /// <summary>What an instance draws. The shaders have the same numbers.</summary>
 internal enum GpuInstanceKind : uint
 {

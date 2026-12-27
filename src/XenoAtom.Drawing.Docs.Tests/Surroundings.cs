@@ -33,6 +33,7 @@ public abstract class Surroundings
     protected RectF64 card;
     protected RectF64 field;
     protected RectF64 circle;
+    protected RectF64 box;
     protected GeometryPath leaf = null!;
     protected GeometryPath heart = null!;
     protected Stroke dashed;
@@ -54,6 +55,7 @@ public abstract class Surroundings
     protected ImageSlot slot = null!;
     protected BitmapDecoder decoder = null!;
     protected WritableBitmap target = null!;
+    protected byte[] pixels = null!;
     protected byte[] planeY = null!;
     protected byte[] planeUV = null!;
     protected Texture sceneTexture = null!;

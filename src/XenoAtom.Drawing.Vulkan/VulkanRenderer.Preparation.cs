@@ -50,11 +50,12 @@ public sealed partial class VulkanRenderer
     {
         ArgumentNullException.ThrowIfNull(picture);
         ObjectDisposedException.ThrowIf(_isDisposed, this);
-        var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
+        var hasModes = (picture.Content.Effects & PictureEffects.Blends) != 0;
+        TargetPlan? knownPlan = target is { } wanted ? GetPlan(wanted, options, hasModes, isOpaque, nameof(target)) : null;
         var finder = new PipelineFinder(_slots);
         try
         {
-            finder.Find(picture, isEncoded);
+            finder.Find(picture, new(options.BlendSpace == BlendSpace.EncodedSrgb, knownPlan is not { IsClipped: false })); // Most targets have numbers from 0 to 1
         }
         finally
         {
@@ -64,12 +65,10 @@ public sealed partial class VulkanRenderer
         // The last item of a set can draw all shapes. A frame then lets another thread create the ones that are faster for what it has.
         const int allShapes = (int)FrameContent.Effects;
         var (missing, output, keepsAlpha) = (new List<Action>(), LayerTargets.Output, false);
-        var hasModes = (picture.Content.Effects & PictureEffects.Blends) != 0;
-        if (target is { } known)
+        if (knownPlan is { } plan && target is { } known)
         {
-            var plan = GetPlan(known, options, hasModes, isOpaque, nameof(target));
             (output, keepsAlpha) = (plan.WorkingFormat is { } format ? WorkingTarget.GetOutput(format) : known, plan.KeepsAlpha);
-            Add(GetPipelines(output, HasSubpixels(options, plan), isEncoded).Shapes, allShapes);
+            Add(GetPipelines(output, HasSubpixels(options, plan), plan.IsEncoded, plan.IsClipped).Shapes, allShapes);
             if (!options.ContinuesTarget || !hasModes)
             {
                 AddConversion(plan.WorkingFormat is null ? null : known, options.Background is not null);
@@ -80,16 +79,13 @@ public sealed partial class VulkanRenderer
                 AddConversion(known, hasBackground: true);
             }
         }
-        for (var space = 0; space < 2; space++)
+        foreach (var mixing in finder.Pages)
         {
-            if (finder.HasPages[space])
-            {
-                Add(GetPipelines(LayerTargets.Output, hasSubpixels: false, space == 1).Shapes, allShapes);
-            }
-            if (finder.HasSeamlessLayers[space])
-            {
-                Add(GetSeamlessPipelines(space == 1), allShapes);
-            }
+            Add(GetPipelines(LayerTargets.Output, hasSubpixels: false, mixing.IsEncoded, mixing.IsClipped).Shapes, allShapes);
+        }
+        foreach (var mixing in finder.SeamlessLayers)
+        {
+            Add(GetSeamlessPipelines(mixing.IsEncoded, mixing.IsClipped), allShapes);
         }
         foreach (var mode in finder.Modes)
         {

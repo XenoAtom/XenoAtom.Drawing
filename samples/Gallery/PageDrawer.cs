@@ -45,7 +45,40 @@ internal sealed class PageDrawer : IDisposable
         page.Draw(_recorder, Seconds);
         var (width, height) = ((int)Math.Ceiling(Page.Width * scale), (int)Math.Ceiling(Page.Height * scale));
         var options = new RenderOptions { Background = page.Background, Transform = Matrix3x2F64.CreateScale(scale) };
+        if (page.Format == BitmapFormat.Rgba8DisplayP3)
+        {
+            if (_renderer is null)
+            {
+                var target = new WritableBitmap(new(width, height), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque);
+                new BitmapRenderer().Render(target, _recorder, options);
+                return target.ToBitmap();
+            }
+            return DrawDisplayP3OnGpu(width, height, options);
+        }
         return _renderer is null ? _recorder.ToBitmap(width, height, options) : _renderer.RenderToBitmap(_recorder, width, height, options);
+    }
+
+    private Bitmap DrawDisplayP3OnGpu(int width, int height, in RenderOptions options)
+    {
+        var description = TextureDescription.Texture2D((uint)width, (uint)height, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget);
+        using var texture = _device!.CreateTexture(description);
+        using var framebuffer = _device.CreateFramebuffer(new FramebufferDescription(null, texture));
+        using var staging = _device.CreateTexture(description with { Usage = TextureUsage.Staging });
+        using var commands = _device.CreateCommandBuffer();
+        commands.Begin();
+        _renderer!.Render(commands, framebuffer, _recorder, options with { Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3 } });
+        commands.CopyTexture(texture, staging);
+        commands.End();
+        _device.Submit(commands).Wait();
+        var mapped = _device.Map<byte>(staging, MapMode.Read);
+        try
+        {
+            return new Bitmap(new(width, height), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque, mapped.Span, (int)mapped.MappedResource.RowPitch);
+        }
+        finally
+        {
+            _device.Unmap(staging);
+        }
     }
 
     public void Dispose()

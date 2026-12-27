@@ -163,6 +163,14 @@ public sealed class VideoConverterTests
                 var number = (double)expectedNumbers[i];
                 Assert.IsLessThan(Math.Abs(number) / 400 + 1e-6, Math.Abs(number - (double)actualNumbers[i]), $"{format}, {i}");
             }
+
+            // Or after they are encoded. Here they are rounded twice.
+            var expectedBytes = Convert(converter, frame.Planes, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight).ConvertTo(BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded).Pixels;
+            var actualBytes = Convert(converter, frame.Planes, BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded).Pixels;
+            for (var i = 0; i < expectedBytes.Length; i++)
+            {
+                Assert.IsLessThanOrEqualTo(1, Math.Abs(expectedBytes[i] - actualBytes[i]), $"{format}, byte {i}");
+            }
         }
 
         static Bitmap Convert(VideoConverter converter, VideoPlanes planes, BitmapFormat format, BitmapAlpha alpha)

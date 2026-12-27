@@ -215,11 +215,7 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <param name="chroma">The strength of the color: 0 is gray, and sRGB ends at about 0.3.</param>
     /// <param name="hueDegrees">The hue in degrees: about 30 is red, 140 green, 265 blue. Every angle is valid.</param>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
-    public static Color FromOklch(double lightness, double chroma, double hueDegrees, double alpha)
-    {
-        var (sin, cos) = Math.SinCos(double.DegreesToRadians(hueDegrees % 360));
-        return FromValues(ColorSpaces.FromOklab(lightness, chroma * cos, chroma * sin), alpha);
-    }
+    public static Color FromOklch(double lightness, double chroma, double hueDegrees, double alpha) => FromValues(ColorSpaces.FromOklch(lightness, chroma, hueDegrees), alpha);
 
     /// <summary>Returns this color with another alpha. Its light stays the same.</summary>
     /// <param name="alpha">The alpha: 0 is transparent, 1 is opaque.</param>
@@ -271,6 +267,24 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         return ((float)lightness, (float)chroma, hue == 360 ? 0 : hue);
     }
 
+    /// <summary>Returns the strongest color with the same lightness and hue that fits into a space, for a color that a target cannot show.</summary>
+    /// <param name="space">
+    /// The space. <see cref="ColorSpace.Linear"/>, <see cref="ColorSpace.Hsl"/> and <see cref="ColorSpace.Hwb"/> give the same as
+    /// <see cref="ColorSpace.EncodedSrgb"/>. Those of Lab and Oklab have no limits: any color fits.
+    /// </param>
+    /// <returns>A color with the same alpha, whose red, green and blue in this space are from 0 to 1. One that fits stays as it is, and so does one that is not finite.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="space"/> is not a value of the enumeration.</exception>
+    /// <remarks>
+    /// This is what CSS does with a color that is stronger than the display. A renderer cuts off each of the three numbers instead, which is faster, but
+    /// also changes the hue. The chroma of <see cref="ColorSpace.Oklch"/> gets smaller until the color is so close to one that fits that nobody sees a
+    /// difference. This one is the result. So the hue and the lightness can still change a little.
+    /// </remarks>
+    public Color FitTo(ColorSpace space)
+    {
+        ThrowIfNotDefined(space);
+        return IsFinite ? ColorFitter.Fit(this, space) : this;
+    }
+
     /// <summary>Splits the color into its linear light and its alpha.</summary>
     /// <param name="r">The linear light of red.</param>
     /// <param name="g">The linear light of green.</param>
@@ -311,7 +325,22 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     /// <remarks>A color counts as much as its alpha, as in <see cref="Lerp(Color, Color, double)"/>, which is much faster than the other spaces.</remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Color Lerp(Color from, Color to, double amount, ColorSpace space)
-        => space == ColorSpace.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, (float)amount, space);
+        => space == ColorSpace.Linear ? Lerp(from, to, amount) : LerpInOtherSpace(from, to, (float)amount, space, HueDirection.Shorter);
+
+    /// <summary>Interpolates between two colors in a space of your choice, with a way around the circle of hues.</summary>
+    /// <param name="from">The result for the amount 0.</param>
+    /// <param name="to">The result for the amount 1.</param>
+    /// <param name="amount">Where to look. Values outside of 0 to 1 continue the line, as far as <c>float</c> goes.</param>
+    /// <param name="space">The space in which the way is a straight line.</param>
+    /// <param name="hueDirection">The way of the hue. In a space without a hue, it changes nothing.</param>
+    /// <returns>The color. If the numbers and their difference are finite, it is exact at both ends.</returns>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="space"/> or <paramref name="hueDirection"/> is not a value of its enumeration.</exception>
+    /// <remarks>
+    /// A gray has no hue and takes the one of the other color, as in CSS. <see cref="ColorComponents.Lerp"/> does the same for colors whose numbers are
+    /// those of another space.
+    /// </remarks>
+    public static Color Lerp(Color from, Color to, double amount, ColorSpace space, HueDirection hueDirection)
+        => LerpInOtherSpace(from, to, (float)amount, space, hueDirection);
 
     /// <inheritdoc cref="IEquatable{T}.Equals(T)"/>
     /// <remarks>As for every number in .NET, <c>NaN</c> equals <c>NaN</c> here, but not with the operator <c>==</c>.</remarks>
@@ -429,15 +458,14 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
     }
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static Color LerpInOtherSpace(Color from, Color to, float amount, ColorSpace space)
+    private static Color LerpInOtherSpace(Color from, Color to, float amount, ColorSpace space, HueDirection hueDirection)
     {
-        if (space is not (ColorSpace.EncodedSrgb or ColorSpace.Oklab))
-        {
-            throw new ArgumentOutOfRangeException(nameof(space), space, "The space is not a value of the enumeration.");
-        }
+        ThrowIfNotDefined(space);
+        ColorComponents.ThrowIfNotDefined(hueDirection);
 
         // The way to the other space and back is not exact.
-        if (amount == 0 || from == to)
+        var hasHue = ColorSpaces.GetHueIndex(space) >= 0;
+        if (amount == 0 || (from == to && !(hasHue && hueDirection == HueDirection.Longer)))
         {
             return from;
         }
@@ -445,13 +473,32 @@ public readonly struct Color : IEquatable<Color>, ISpanFormattable, ISpanParsabl
         {
             return to;
         }
+        if (space == ColorSpace.Linear)
+        {
+            return Lerp(from, to, amount);
+        }
+        if (hasHue)
+        {
+            // Without any alpha, both colors count the same.
+            var hasAlpha = from.A != 0 || to.A != 0;
+            var first = ColorComponents.From(hasAlpha ? from : from.WithAlpha(1), space);
+            var last = ColorComponents.From(hasAlpha ? to : to.WithAlpha(1), space);
+            var color = ColorComponents.Lerp(first, last, amount, space, hueDirection).ToColor();
+            return hasAlpha ? color : color.WithAlpha(0);
+        }
 
-        var isOklab = space == ColorSpace.Oklab;
         var (alpha, weight) = LerpAlpha(from.A, to.A, amount);
-        var (x0, y0, z0) = isOklab ? ColorSpaces.ToOklab(from.R, from.G, from.B) : ColorSpaces.ToSrgb(from.R, from.G, from.B);
-        var (x1, y1, z1) = isOklab ? ColorSpaces.ToOklab(to.R, to.G, to.B) : ColorSpaces.ToSrgb(to.R, to.G, to.B);
-        var (x, y, z) = (x0 + (x1 - x0) * weight, y0 + (y1 - y0) * weight, z0 + (z1 - z0) * weight);
-        return FromValues(isOklab ? ColorSpaces.FromOklab(x, y, z) : ColorSpaces.FromSrgb(x, y, z), alpha);
+        var (x0, y0, z0) = ColorSpaces.FromLinear(space, from.R, from.G, from.B);
+        var (x1, y1, z1) = ColorSpaces.FromLinear(space, to.R, to.G, to.B);
+        return FromValues(ColorSpaces.ToLinear(space, x0 + (x1 - x0) * weight, y0 + (y1 - y0) * weight, z0 + (z1 - z0) * weight), alpha);
+    }
+
+    private static void ThrowIfNotDefined(ColorSpace space)
+    {
+        if (!ColorSpaces.IsDefined(space))
+        {
+            throw new ArgumentOutOfRangeException(nameof(space), space, "The space is not a value of the enumeration.");
+        }
     }
 
     private static Color FromValues((double R, double G, double B) values, double alpha) => FromLinear(values.R, values.G, values.B, alpha);

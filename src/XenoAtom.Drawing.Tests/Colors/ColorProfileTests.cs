@@ -587,7 +587,8 @@ public sealed class ColorProfileTests
         {
             var bitmap = TestImages.CreateRandom(random, new(40, 30), BitmapFormat.Rgba8Srgb, alpha == BitmapAlpha.Opaque ? alpha : BitmapAlpha.Straight).ConvertTo(BitmapFormat.RgbaF16Linear, alpha);
 
-            // With 16 bits, the halves come back with an error of one step at most, except where the alpha was multiplied.
+            // With 16 bits, the halves come back with an error of one step at most. A color that was multiplied has two more roundings, of itself and of the
+            // alpha that divides it.
             var file = bitmap.Encode(new PngEncodeOptions());
             var info = BitmapInfo.Read(file);
             Assert.AreEqual((16, alpha != BitmapAlpha.Opaque, true), (info.BitsPerColor, info.HasAlpha, info.Profile.IsSrgb));
@@ -597,7 +598,7 @@ public sealed class ColorProfileTests
                 for (var x = 0; x < bitmap.Width; x++)
                 {
                     var color = ColorReference.Read(bitmap, x, y);
-                    ColorReference.AssertNearest(color.Select(value => Math.Clamp(value, 0, 1)).ToArray(), result, x, y, $"{alpha}", tolerance: 1);
+                    ColorReference.AssertNearest(color.Select(value => Math.Clamp(value, 0, 1)).ToArray(), result, x, y, $"{alpha}", tolerance: alpha is BitmapAlpha.Opaque or BitmapAlpha.Straight ? 1 : 2);
                 }
             }
         }

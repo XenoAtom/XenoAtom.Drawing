@@ -34,9 +34,14 @@ internal sealed class JpegReader
 
     // The number of a part has one byte and starts at 1.
     private const int MaxProfilePartCount = 255;
+    private const int MaxXmpSegmentCount = 16;
 
     // The parts of the ICC profile: their numbers, and where they are in the file.
     private UnsafeList<(byte Index, byte Count, int Start, int Length)> _profileParts = new();
+    private UnsafeList<(int Start, int Length)> _xmpSegments = new();
+    private (int Start, int Length) _mpfSegment;
+    private (int Start, int Length) _isoGainMapSegment;
+    private bool _hasGainMap;
 
     /// <summary>Gets the first bytes of each file: the mark of the start, and the first byte of another mark.</summary>
     public static ReadOnlySpan<byte> Signature => [0xFF, 0xD8, 0xFF];
@@ -66,6 +71,18 @@ internal sealed class JpegReader
 
     /// <summary>Gets the pixels per inch, if the first segment of the file has them.</summary>
     public SizeF64? Density { get; private set; }
+
+    /// <summary>Gets whether the primary image header declares an ISO/IEC 21496-1 or Ultra HDR gain map.</summary>
+    public bool HasGainMap => _hasGainMap;
+
+    /// <summary>Gets the APP2 MPF segment content slice (starting at <c>MPF\0</c>), or empty if none.</summary>
+    public (int Start, int Length) MpfSegment => _mpfSegment;
+
+    /// <summary>Gets the APP2 ISO/IEC 21496-1 payload slice (after the URN and NUL byte), or empty if none.</summary>
+    public (int Start, int Length) IsoGainMapSegment => _isoGainMapSegment;
+
+    /// <summary>Gets the APP1 XMP payload slices (after the Adobe XMP header and NUL byte).</summary>
+    public ReadOnlySpan<(int Start, int Length)> XmpSegments => _xmpSegments.AsSpan();
 
     /// <summary>Gets the number of units between two marks where decoding can start again, or 0 if there are none.</summary>
     public int RestartInterval { get; private set; }
@@ -121,10 +138,15 @@ internal sealed class JpegReader
     /// <summary>Gets what the colors mean.</summary>
     /// <param name="data">The file that was read.</param>
     public ColorProfile GetProfile(ReadOnlySpan<byte> data)
+        => TryGetRawProfile(data) is { } profile ? profile.ForImage(Colors.Model) : ColorProfile.Srgb;
+
+    /// <summary>Gets the raw ICC profile without restricting it to <see cref="Colors"/>, or <c>null</c> if the image has no ICC profile.</summary>
+    /// <param name="data">The file that was read.</param>
+    public ColorProfile? TryGetRawProfile(ReadOnlySpan<byte> data)
     {
         if (_profileParts.Count == 0)
         {
-            return ColorProfile.Srgb;
+            return null;
         }
 
         // Each part tells how many there are. If one is missing, the rest is of no use.
@@ -151,7 +173,7 @@ internal sealed class JpegReader
             data.Slice(part.Start, part.Length).CopyTo(profile.AsSpan(end));
             end += part.Length;
         }
-        return ColorProfile.FromIcc(profile).ForImage(Colors.Model);
+        return ColorProfile.FromIcc(profile);
     }
 
     public static BitmapDecodeException Damaged(string message) => new(BitmapDecodeError.Damaged, $"The JPEG file is damaged. {message}");
@@ -279,12 +301,40 @@ internal sealed class JpegReader
                     {
                         Exif = ExifData.Read(content[6..]);
                     }
+                    else if (content.StartsWith(JpegGainMap.XmpPrefix) && content.Length > JpegGainMap.XmpPrefix.Length)
+                    {
+                        var payload = content[JpegGainMap.XmpPrefix.Length..];
+                        if (_xmpSegments.Count < MaxXmpSegmentCount)
+                        {
+                            _xmpSegments.Add((_position - content.Length + JpegGainMap.XmpPrefix.Length, payload.Length));
+                            if (!_hasGainMap && JpegGainMap.HasXmpGainMapMarker(payload))
+                            {
+                                _hasGainMap = true;
+                            }
+                        }
+                    }
                     break;
                 case 0xE2:
                     // One part too many is enough to know that they do not fit together.
                     if (content.StartsWith("ICC_PROFILE\0"u8) && content.Length > 14 && _profileParts.Count <= MaxProfilePartCount)
                     {
                         _profileParts.Add((content[12], content[13], _position - content.Length + 14, content.Length - 14));
+                    }
+                    else if (content.StartsWith(JpegGainMap.IsoPrefix) && _isoGainMapSegment.Length == 0)
+                    {
+                        var payload = content[JpegGainMap.IsoPrefix.Length..];
+                        if (payload.Length >= 4)
+                        {
+                            _isoGainMapSegment = (_position - content.Length + JpegGainMap.IsoPrefix.Length, payload.Length);
+                            if (BinaryPrimitives.ReadUInt16BigEndian(payload) == 0)
+                            {
+                                _hasGainMap = true;
+                            }
+                        }
+                    }
+                    else if (content.StartsWith(JpegGainMap.MpfPrefix) && _mpfSegment.Length == 0 && content.Length > JpegGainMap.MpfPrefix.Length)
+                    {
+                        _mpfSegment = (_position - content.Length, content.Length);
                     }
                     break;
                 case 0xEE:

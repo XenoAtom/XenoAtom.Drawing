@@ -306,7 +306,7 @@ public sealed class PartialPngTests
                     var target = new WritableBitmap(decoder.DecodedSize, format, alpha);
                     decoder.Decode(0, target);
                     var actual = target.ToBitmap();
-                    if (alpha == BitmapAlpha.PremultipliedLinear)
+                    if (alpha is BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded)
                     {
                         // The detour over another bitmap also rounds the colors and the alpha before they are multiplied
                         AssertClose(Bitmap.Decode(file, new() { Format = BitmapFormat.RgbaF16Linear }).ConvertTo(format, alpha), actual, $"{name}, {format}");

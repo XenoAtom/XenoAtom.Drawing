@@ -75,7 +75,7 @@ internal sealed class RowWriter : RowSink, IDisposable
         _alpha = alpha;
         _builder = builder;
         Height = storedSize.Height;
-        if (!HasNumbersOf(format, profile, layout) || !CanConvertDirectly(layout, format) || alpha == BitmapAlpha.PremultipliedLinear && layout.HasAlpha)
+        if (!HasNumbersOf(format, profile, layout) || !CanConvertDirectly(layout, format) || alpha is (BitmapAlpha.PremultipliedLinear or BitmapAlpha.PremultipliedEncoded) && layout.HasAlpha)
         {
             _converter = new(layout, profile);
             _colors = new(_width);
@@ -192,7 +192,7 @@ internal sealed class RowWriter : RowSink, IDisposable
     /// Gets the bitmap, after all rows were written, or the first ones of an incomplete image. It is opaque if all pixels are, even if the file has
     /// an alpha.
     /// </summary>
-    public Bitmap ToBitmap()
+    public Bitmap ToBitmap(double? peakLuminance = null)
     {
         if (_builder.RowCount < Height)
         {
@@ -200,7 +200,7 @@ internal sealed class RowWriter : RowSink, IDisposable
             _builder.Clear(_builder.RowCount, Height, _alpha);
             _isOpaque = false;
         }
-        return _builder.ToBitmap(_isOpaque || !_format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
+        return _builder.ToBitmap(_isOpaque || !_format.HasAlpha ? BitmapAlpha.Opaque : BitmapAlpha.Straight, _format == BitmapFormat.RgbaF16Linear ? peakLuminance : null);
     }
 
     // Whether the numbers of a file mean the same as the ones of a bitmap, except for linear light. Gray is the same in Display P3 as in sRGB.

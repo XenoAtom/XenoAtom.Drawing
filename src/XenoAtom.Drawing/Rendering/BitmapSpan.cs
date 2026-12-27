@@ -17,7 +17,8 @@ public readonly ref struct BitmapSpan
     /// <param name="format">How the pixels are stored.</param>
     /// <param name="alpha">
     /// What their alpha means. A format without an alpha is <see cref="BitmapAlpha.Opaque"/>. With it, the alpha of the pixels is not read, so it can be
-    /// anything, and each pixel that is drawn gets the full one.
+    /// anything, and each pixel that is drawn gets the full one. A window with transparency has <see cref="BitmapAlpha.PremultipliedEncoded"/>, on Windows,
+    /// macOS and Linux.
     /// </param>
     /// <exception cref="ArgumentOutOfRangeException">
     /// The size is not positive, the stride is shorter than a row, or the format or the kind of alpha does not exist.

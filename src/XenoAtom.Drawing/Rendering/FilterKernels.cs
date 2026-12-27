@@ -398,6 +398,34 @@ internal sealed partial class FilterKernels
         }
     }
 
+    /// <summary>Decodes a row of premultiplied encoded sRGB pixels into premultiplied linear light in place.</summary>
+    internal static void DecodeRow(Span<Vector4> pixels)
+    {
+        ref var first = ref MemoryMarshal.GetReference(pixels);
+        nint i = 0;
+        for (; i + 4 <= pixels.Length; i += 4)
+        {
+            var numbers = Divide(Load(ref first, i), out var alpha, out var hasColor);
+            numbers = new(VectorMath.DecodeSrgb(numbers.Red), VectorMath.DecodeSrgb(numbers.Green), VectorMath.DecodeSrgb(numbers.Blue), numbers.Alpha);
+            Multiply(numbers, alpha, hasColor).CopyTo(ref Unsafe.Add(ref first, i));
+        }
+        for (; i < pixels.Length; i++)
+        {
+            ref var pixel = ref Unsafe.Add(ref first, i);
+            var alpha = pixel.W;
+            if (alpha >= Paint.MinAlpha)
+            {
+                var straight = pixel.AsVector128() / alpha;
+                var linear = VectorMath.DecodeSrgb(straight) * alpha;
+                pixel = linear.WithElement(3, alpha).AsVector4();
+            }
+            else
+            {
+                pixel = default;
+            }
+        }
+    }
+
     // Takes the alpha out of the colors. A pixel without one has nothing to divide.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PixelColors Divide(PixelColors colors, out Vector128<float> alpha, out Vector128<float> hasColor)

@@ -108,6 +108,7 @@ internal sealed class LayerPlan
     private UnsafeList<(long Key, int Segment)> _order = new();
     private Size32 _pageSize;
     private long _pixelsLeft;
+    private long _startPixels;
     private int _pageCount;
     private int _interruptsLeft;
     private int _firstPassOfFrame;
@@ -197,10 +198,22 @@ internal sealed class LayerPlan
         }
         _pageSize = target;
         // The steps of a blur are as large as its reach, however small the target is
-        _pixelsLeft = Math.Max((long)target.Width * target.Height * MaxTargetsPerFrame, CellFrameOptions.MinBlurredPixels);
+        _pixelsLeft = _startPixels = GetMaxPixels(target);
         (HasSeamlessLayers, OmittedBy) = (false, RenderLimitKinds.None);
         Open(null, 0, isSeamless: false);
     }
+
+    /// <summary>Gets the shared layer and plane pixel budget for a target.</summary>
+    public static long GetMaxPixels(Size32 target) => Math.Max((long)target.Width * target.Height * MaxTargetsPerFrame, CellFrameOptions.MinBlurredPixels);
+
+    /// <summary>Gets how many layer pixels remain in this frame's budget.</summary>
+    public long PixelsLeft => _pixelsLeft;
+
+    /// <summary>Gets how many layer pixels this frame consumed from its starting budget.</summary>
+    public long PixelsUsed => Math.Max(0, _startPixels - _pixelsLeft);
+
+    /// <summary>Caps the remaining layer pixel budget to at most <paramref name="maxPixels"/>.</summary>
+    public void SetMaxPixels(long maxPixels) => _pixelsLeft = _startPixels = Math.Min(_pixelsLeft, Math.Max(0, maxPixels));
 
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>

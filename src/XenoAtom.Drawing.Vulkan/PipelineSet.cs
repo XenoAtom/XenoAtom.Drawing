@@ -28,6 +28,20 @@ internal sealed class PipelineSet<T>(Func<int, T> create, int count, bool isChai
     private bool _isStopped;
     private bool _isDisposed;
 
+    /// <summary>Gets the number of items that are there now.</summary>
+    public int ItemCount
+    {
+        get
+        {
+            var count = 0;
+            for (var i = 0; i < _items.Length; i++)
+            {
+                count += Volatile.Read(ref _items[i]) is null ? 0 : 1;
+            }
+            return count;
+        }
+    }
+
     /// <summary>Gets an item, or one that can draw the same if it is not there yet. If there is none, this call creates the item, and never waits for another one.</summary>
     /// <remarks>If this fails, the next call tries it again.</remarks>
     public T Get(int index)

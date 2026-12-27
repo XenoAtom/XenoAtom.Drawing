@@ -57,6 +57,24 @@ public readonly record struct VideoFormat
     }
 
     /// <summary>
+    /// Gets the content peak luminance in candelas per square meter (such as HDR10 MaxCLL or mastering peak), or <c>null</c> to use the peak of the
+    /// transfer curve (10,000 cd/m² for PQ, 3.7743 times normal white for HLG).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The value is not finite or not greater than 0.</exception>
+    public double? PeakLuminance
+    {
+        get;
+        init
+        {
+            if (value is { } peak && !(peak > 0 && double.IsFinite(peak)))
+            {
+                throw new ArgumentOutOfRangeException(nameof(value), value, "The peak luminance must be a finite number greater than 0.");
+            }
+            field = value;
+        }
+    }
+
+    /// <summary>
     /// Gets the smallest format of a bitmap that keeps the colors: <see cref="BitmapFormat.Rgba8Srgb"/> for 8 bits with the primaries of BT.709 or BT.601,
     /// <see cref="BitmapFormat.Rgba8DisplayP3"/> for 8 bits with those of Display P3, and <see cref="BitmapFormat.RgbaF16Linear"/> for more bits, more colors
     /// and HDR.

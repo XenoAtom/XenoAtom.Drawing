@@ -28,7 +28,7 @@ internal static class PngDecoder
         }
 
         using var source = CreateSource(header, options);
-        return source.ReadBitmap(data, options.IgnoreOrientation ? BitmapOrientation.Normal : header.Exif.Orientation, options.Format, cancellationToken);
+        return source.ReadBitmap(data, options.IgnoreOrientation ? BitmapOrientation.Normal : header.Exif.Orientation, options.Format, cancellationToken, header.PeakLuminance);
     }
 
     /// <summary>Refuses an image that is too large for the options.</summary>

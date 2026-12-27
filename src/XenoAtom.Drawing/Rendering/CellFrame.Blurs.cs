@@ -199,7 +199,7 @@ internal sealed partial class CellFrame
             {
                 continue;
             }
-            var options = GetOptions(_plan.Matrix, step, _plan.ContentView);
+            var options = GetOptions(_plan.Matrix, step, _plan.ContentView, default);
             if (!TryTakePixels(options.Cut, 0))
             {
                 return false;
@@ -235,7 +235,7 @@ internal sealed partial class CellFrame
             _picturesOfPlan.Add(picture);
             if (picture is not null)
             {
-                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptions(_plan.Matrix, step with { Pixels = _allPixelsOfPictures[index] }, _plan.ContentView), picture, default);
+                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptions(_plan.Matrix, step with { Pixels = _allPixelsOfPictures[index] }, _plan.ContentView, default), picture, default);
             }
             index++;
             hasRoom &= picture is not null || step.Pixels.IsEmpty;
@@ -305,9 +305,10 @@ internal sealed partial class CellFrame
     // How the content of a layer with steps is drawn: into the pixels of the first one, which can be larger than the ones of the target.
     private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
     {
+        var planeTarget = (content.Effects & PictureEffects.HasPlanes) != 0 ? GetPlaneTarget(content, layer, matrix) : default;
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
-        var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view);
+        var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
         if (layer.IsSeamless)
         {
             options.SeamlessBounds = content.Effects.GetPixels(layer.ClipReach.GetPixels(layer.InnerBounds, options.Matrix));
@@ -316,8 +317,18 @@ internal sealed partial class CellFrame
         return options;
     }
 
-    // The matrix moves what is drawn to the pixels of the step.
-    private CellFrameOptions GetOptions(in Matrix3x2F64 matrix, in FilterStep step, FilterView view)
+    // What decides the pages of the planes in a layer: all pixels of the target that can read them. The ones of a step do not, because regions and parts of a frame
+    // cut them. VulkanRenderer.PreparePlanes has the same.
+    private RectF64 GetPlaneTarget(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix)
+    {
+        var (all, way) = (_options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget, _options.Way);
+        var reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix);
+        all = all.Offset(new(-way.Width, -way.Height)).Inflate(new InsetsF64(reach.Width, reach.Height));
+        return layer.Steps.HasGraph && _plan!.UnscaledTurnBack is { IsIdentity: false } turnBack ? turnBack.TransformBounds(all).Inflate(FilterPlan.PixelsOfTurn) : all;
+    }
+
+    // The matrix moves what is drawn to the pixels of the step. The target of planes has the pixels before its halvings.
+    private CellFrameOptions GetOptions(in Matrix3x2F64 matrix, in FilterStep step, FilterView view, RectF64 planeTarget)
     {
         // It begins in the first cell. In the target, the smaller copies begin at the same pixels wherever the layer is.
         var all = step.Pixels;
@@ -326,6 +337,7 @@ internal sealed partial class CellFrame
         {
             Matrix = matrix * Matrix3x2F64.CreateTranslation(way.Width, way.Height),
             Visible = new(0, 0, all.Right + way.Width, all.Bottom + way.Height),
+            PlaneTarget = (Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(way.Width, way.Height)).TransformBounds(planeTarget),
             Cut = all.Offset(way),
             Way = way,
             DitheredBits = 0, // Only the last target gets a pattern

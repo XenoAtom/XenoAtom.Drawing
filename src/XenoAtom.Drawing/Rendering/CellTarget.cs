@@ -15,7 +15,8 @@ namespace XenoAtom.Drawing;
 /// <param name="area">The ones that can be read and written, in the target.</param>
 /// <param name="isEncoded">Whether the colors of the cells have the numbers of sRGB, and not linear light. Then these numbers are mixed here too.</param>
 /// <param name="background">The color that replaces what is there, as the cells have it, or null to draw over it.</param>
-internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background)
+/// <param name="output">The resolved non-default output conversion, or null for the target format's own colors.</param>
+internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background, OutputPlan? output = null)
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
@@ -34,9 +35,16 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private readonly BitmapAlpha _alpha = target.Alpha;
     private readonly int _bytesPerPixel = target.Format.BytesPerPixel;
     private readonly bool _isEncoded = isEncoded;
+    private readonly OutputPlan? _output = output;
 
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
-    private readonly bool _isPremultiplied = target.Alpha == BitmapAlpha.PremultipliedLinear && !isEncoded;
+    // A matrix of primaries can act on products of linear light. For encoded products the color must first go through the matrix and the curve.
+    private readonly bool _isPremultiplied = target.Alpha switch
+    {
+        BitmapAlpha.PremultipliedLinear => !isEncoded && (output is null || output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear),
+        BitmapAlpha.PremultipliedEncoded => output is null && (isEncoded ? target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb : target.Format.IsLinear),
+        _ => false,
+    };
 
     // What gets the numbers of the cells instead of a bitmap, or null. The pixels of the cells are this far from its own.
     private readonly LightSurface? _surface;
@@ -61,7 +69,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool IsEncoded => _isEncoded;
 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
-    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null;
+    public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null && _output is null;
 
     /// <summary>
     /// Gets whether <see cref="TryDrawGlyph"/> can also be used for glyphs that have a coverage for each color. This one is for the primaries of sRGB, so it
@@ -73,7 +81,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool IsBitmap => _surface is null;
 
     /// <summary>Gets whether <see cref="WriteLight"/> can be used.</summary>
-    public bool CanWriteLight => IsBitmap && (!_isEncoded || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+    public bool CanWriteLight => IsBitmap && _output is null && (!_isEncoded || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
 
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
@@ -259,7 +267,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     {
         var isSwapped = image.Format != _format;
         var area = GetArea(column, row);
-        if (!IsBitmap || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)) || !HasAllPixels(area, part, way))
+        if (!IsBitmap || _output is not null || _bytesPerPixel == MaxBytesPerPixel || isSwapped && !(Has8BitColors(image.Format) && Has8BitColors(_format)) || !HasAllPixels(area, part, way))
         {
             return false;
         }
@@ -297,7 +305,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool TryCopyFaded(int column, int row, in ImagePixels image, Rect32 part, Point32 way, FadedImage faded, GpuPaintTarget paintTarget, float opacity, Vector4 color)
     {
         var area = GetArea(column, row);
-        if (!IsBitmap || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
+        if (!IsBitmap || _output is not null || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
         {
             return false;
         }
@@ -595,18 +603,26 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private void ReadPremultiplied(ReadOnlySpan<byte> pixels, Span<Vector4> colors)
     {
         var numbers = MemoryMarshal.Cast<Vector4, Color>(colors);
-        if (_isPremultiplied)
+        var kind = _isPremultiplied ? BitmapAlpha.Straight : _alpha; // This leaves the numbers as they are
+        if (_output is not null)
         {
-            ColorKernels.Read(pixels, _format, BitmapAlpha.Straight, numbers); // This leaves the numbers as they are
-            return;
+            OutputEncoder.Read(pixels, _format, kind, numbers, _output, _isEncoded);
         }
-        if (_isEncoded)
+        else if (_isEncoded)
         {
-            ColorKernels.ReadEncoded(pixels, _format, _alpha, numbers);
+            ColorKernels.ReadEncoded(pixels, _format, kind, numbers);
         }
         else
         {
-            ColorKernels.Read(pixels, _format, _alpha, numbers);
+            ColorKernels.Read(pixels, _format, kind, numbers);
+        }
+        if (_isPremultiplied)
+        {
+            if (_isEncoded)
+            {
+                ClipToAlpha(colors);
+            }
+            return;
         }
         foreach (ref var color in colors)
         {
@@ -616,12 +632,25 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
     }
 
+    // Encoded products stop at the alpha on both read and write. Linear light can be brighter.
+    private static void ClipToAlpha(Span<Vector4> colors)
+    {
+        foreach (ref var color in colors)
+        {
+            color = Vector4.Min(color, new(color.W));
+        }
+    }
+
     // Writes pixels as a cell has them. They contain anything afterwards.
     private void WritePremultiplied(Span<Vector4> colors, Span<byte> bytes, bool exact = false)
     {
         if (_isPremultiplied)
         {
-            if (!exact)
+            if (_isEncoded)
+            {
+                ClipToAlpha(colors);
+            }
+            else if (!exact)
             {
                 foreach (ref var color in colors)
                 {
@@ -641,6 +670,11 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
 
     private void Convert(Span<Vector4> colors, BitmapAlpha alpha, Span<byte> bytes)
     {
+        if (_output is not null)
+        {
+            OutputEncoder.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes, _output, _isEncoded);
+            return;
+        }
         if (_isEncoded)
         {
             ColorKernels.WriteEncoded(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes);

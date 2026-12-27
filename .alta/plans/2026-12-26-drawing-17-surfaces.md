@@ -84,16 +84,6 @@ Steps:
 
 Colors are already right inside: `Color` holds every gamut, layers have 16-bit floats, and white is 203 cd/m² as in CSS. Only the last pass knows nothing but sRGB.
 
-```csharp
-public readonly struct OutputColor // default: as today
-{
-    public OutputPrimaries Primaries { get; init; } // Srgb, DisplayP3, Rec2020
-    public OutputCurve Curve { get; init; }         // Automatic, Srgb, Linear, Pq, Hlg
-    public double WhiteLevel { get; init; }         // cd/m². 203 if it is not set
-    public double Headroom { get; init; }           // the brightest white, divided by the normal one
-}
-```
-
 - **For the screen, all of it happens in the last pass**, in a pipeline of its own. The shaders that draw do not change.
 - **What a canvas mixes is another question.** One in Display P3 mixes the encoded numbers of P3, which cannot be done at the end, and its colors must not be cut to sRGB before. So a surface has a space in which it mixes and stores, beside today's two. Its colors are converted before they are mixed, on the processor where that is possible. A surface with the space of today costs what it costs today.
 - **The headroom comes from the application**, because Vulkan does not know it. It can change in each frame.
@@ -106,8 +96,49 @@ Steps in XenoAtom.Graphics, on a branch and then as a package:
 
 Steps here:
 
-- [ ] `OutputColor` in both renderers, compared with exact formulas. A sample shows a P3 and an HDR picture in a window.
+- [x] `OutputColor` in both renderers, compared with exact formulas. A sample shows a P3 and an HDR picture in a window.
+  - Apple M4 Pro, Release, KosmicKrisp: `B10_G10_R10_A2_UNorm` target support, `ColorPrimaries`, `OutputCurve`, `OutputColor`, exact `double` reference (`OutputColorReference`), lazy `OutputPass` on Vulkan with 16-bit float working target (32-bit only for 32-bit targets), `HdrLines` (`Vector128<float>` tables within 0.1 of a 10-bit step everywhere), Display P3 dithering without clipping out-of-sRGB colors, `Gallery` `wide-gamut` page (saved as Display P3 PNG with `cICP`) + `--p3`/`--hdr`/`--pq` window modes. Zero managed allocations in steady state when `Headroom` changes every frame.
+  - Five-scene instruction counts (Dashboard, Moving shapes, Map, Board, Icons): Vulkan `FrameBuilder` against `fb76b7e5`: `-0.0015, -0.0014, +0.0286, +0.0527, +0.0079 %` without PGO; `+0.0037, -0.0024, -0.0064, +0.0082, -0.0732 %` with PGO (Map and Icons from 5 alternating pairs). CPU `BitmapRenderer` (`MaxThreads = 1`, without PGO) against `9f5ae26a`: `+0.0183, +0.0030, +0.0158, +0.0114, +0.0231 %`. All within +0.1 %.
+  - CPU `Pq` and `Hlg` (1000 × 1000 gradient, `Rgb10Srgb`, Apple M4 Pro): `Math.Pow`/`Math.Log` in `double` took 52.96 ms/MPix (`Pq`) and 13.94 ms/MPix (`Hlg`) on 1 thread (11.77 / 2.63 ms on 14 threads); `HdrLines` reduced this to 5.75 ms/MPix (`Pq`, 5.69 min) and 5.67 ms/MPix min (`Hlg`) on 1 thread (1.37 / 1.24 ms min on 14 threads; same-turn `Display P3` `Srgb` into `Rgb10Srgb` took 7.42 ms/MPix min on 1 thread, 1.81 ms on 14 threads).
+  - Last pass at 3072 × 2048 on Apple M4 Pro (KosmicKrisp; working target 72.5 MiB = 12 bytes/px for all 16-bit float working target modes): Display P3 8-bit full frame +0.11 ms (p10) / +0.13 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 16-bit float `Linear` (`Headroom = 4`) full frame +0.13 ms (p10) / +0.17 ms (median), 64 × 64 `Area` 0.034 ms (+0.000 ms); 10-bit Rec. 2020 `Pq` full frame +0.32 ms (p10), 64 × 64 `Area` 0.036 ms (+0.000 ms) (other programs used 0.7–1.2 cores and 0.1–0.2 % GPU).
+  - Real wide-gamut/HDR screens were not inspected by hand yet.
 - [ ] A canvas in Display P3 and one with 16-bit floats. Tests: a red that sRGB does not have, a transparent gradient between two such colors, reading back as P3 and as sRGB.
 - [ ] Photos with a gain map, made once for each image and headroom, and `dynamic-range-limit` of CSS.
+
+### Photos with a gain map and HDR roll-off
+
+- **Types:** `GainMapChannel`, `GainMapMetadata` (with one `ColorPrimaries Primaries`, `Automatic` = base primaries; base profiles outside sRGB/Display P3/Rec. 2020 are converted at decode, so the gain applies to converted colors) and `GainMapImage : ImageSource` (`Load`/`LoadAsync`/`Decode` like `Bitmap`, validating all metadata, non-empty bitmaps, and opaque `Gray8Srgb`/`Rgba8Srgb` map). `BitmapInfo.HasGainMap` comes from the primary JPEG alone. One `double? PeakLuminance` (cd/m²) on `BitmapInfo`, `VideoFormat`, and read-only on `Bitmap` (from PNG `cLLI` if > 0, else `mDCV`; propagated by `BitmapDecodeOptions.CreateBitmap`). `ImageOptions.MaxHeadroom` and `ImagePattern.MaxHeadroom` cap effective headroom without growing recorded commands when unset.
+- **Effective headroom and formula:** `MaxHeadroom` only lowers: for a gain map, $H = \min(\text{Headroom} \mathbin{??} 1, \text{MaxHeadroom} \mathbin{??} \infty)$; for PQ/HLG roll-off, $H = \min(\text{Headroom} \mathbin{??} \infty, \text{MaxHeadroom} \mathbin{??} \infty)$. Without `Headroom`, a gain map draws `Base` with zero cost and PQ/HLG draws as today. An sRGB target caps at $H = 1$ when `Headroom` is set. Weight $w = \text{clamp}((\log_2 H - \log_2 H_b) / (\log_2 H_a - \log_2 H_b), 0, 1)$, negated when $H_a < H_b$ (HDR base) and $0$ when $H_a = H_b$; per channel $g = \text{Min} + (\text{Max} - \text{Min}) \cdot v^{1/\gamma}$, $I_{\text{out}} = (I_{\text{base}} + \text{BaseOffset}) \cdot 2^{w g} - \text{AlternateOffset}$.
+- **Non-color map data and orientation:** gain map bytes are logarithms with a gamma, never colors: they bypass sRGB curves, ICC profiles (the secondary JPEG's ICC is read only to resolve alternate primaries), dithering, and `ImagePyramid` (their own halving averages raw map values without sRGB linearization). The map inherits the base's EXIF orientation; `IgnoreOrientation`, `MinSize`, `MaxWidth`, `MaxHeight` and combined `MaxMemory` apply to both.
+- **Files:** JPEG with ISO/IEC 21496-1 (`APP2 urn:iso:std:iso:ts:21496:-1`, primary has version only, secondary has full metadata) and XMP (`APP1 hdrgm:` with spec defaults and `rdf:Seq` per-channel lists; secondary found via MPF or GContainer XMP), parsed with a zero-allocation UTF-8 XML reader (`XmpXmlReader`, adding 16 KB to NativeAOT `HelloDrawing` vs 3,775 KB for `System.Xml`). ISO wins when both are present. Denominator 0 or missing/damaged secondary throws `BitmapDecodeException` in `GainMapImage`, while `Bitmap.Load` still returns the base.
+- **Applied levels and moving headroom:** each applied `R16F` level is computed directly from the same level of base and map (never `AddLevels` on the applied texture) with exact integer-level coordinates (`texelFetch` + own bilinear weights), so windows match the whole level bit-for-bit. Source pages are ordinary `ImageCache` pages shared with `Base` draws. Applied textures are keyed by weight (or $H$ and peak) and reused in place only when no recording can still read them (`ImagePage.Textures`, `Readers`), with zero managed allocations while headroom moves. Twenty 12 MP photos at 800 × 600 px use level 2 (~158 MB applied + ~75 MB source = ~233 MB vs 2.56 GB naive). `PictureImage`, planes, `ImageSlot` and `DrawingSurface` track headroom dependency (`DrawingSurface` has no headroom and shows `Base`).
+- **HDR roll-off (PQ and HLG):** hue-preserving $C^1$ rational knee in Rec. 2020 linear light on $M = \max(R, G, B)$ with $K = \min(1, 0.75 + 0.25(H - 1))$, $u = \min(M, P) - K$, $L = P - K$, $D = H - K$, $f(M) = K + D u / (D + u(1 - D / L))$ when $P > H$ and $M > K$ (for $H = 1$, PQ white 1.0 becomes 0.875). Runs per level for HDR `Bitmap`s with `PeakLuminance` and in a separate lazy video pipeline (non-Rec. 2020 video goes through Rec. 2020 for $M$).
+
+| Input (× white, $P = 4{,}000\text{ cd/m}^2$) | Ours $H=1$ | Chromium $H=1$ | Ours $H=2$ | Chromium $H=2$ | Ours $H=4$ | Chromium $H=4$ |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.25 (51 cd/m²) | 0.250 | 0.200 | 0.250 | 0.223 | 0.250 | 0.236 |
+| 0.50 (102 cd/m²) | 0.500 | 0.334 | 0.500 | 0.401 | 0.500 | 0.447 |
+| 0.75 (152 cd/m²) | 0.750 | 0.429 | 0.750 | 0.548 | 0.750 | 0.636 |
+| 1.00 (203 cd/m²) | 0.876 | 0.501 | 1.000 | 0.670 | 1.000 | 0.808 |
+| 2.00 (406 cd/m²) | 0.961 | 0.670 | 1.514 | 1.010 | 1.781 | 1.361 |
+| 4.00 (812 cd/m²) | 0.985 | 0.808 | 1.781 | 1.361 | 2.631 | 2.082 |
+| 10.00 (2,030 cd/m²) | 0.997 | 0.933 | 1.945 | 1.753 | 3.558 | 3.151 |
+| 19.70 (4,000 cd/m²) | 1.000 | 1.000 | 2.000 | 2.000 | 4.000 | 4.000 |
+
+- **Real-file comparison against macOS ImageIO (`kCGImageSourceDecodeToHDR`, 9 files outside the repository, relative linear error):**
+
+| File kind | Format | Median | 95 % | Max |
+| :--- | :--- | ---: | ---: | ---: |
+| Phone photo 1 (Display P3, 1/4 gray map) | XMP | 0.0055 | 0.0157 | 0.2227 |
+| Phone photo 2 (Display P3, 1/4 gray map) | XMP | 0.0044 | 0.0149 | 0.2217 |
+| Camera photo 1 (Display P3, 3-ch map) | XMP | 0.0015 | 0.0115 | 0.0602 |
+| Camera photo 2 (Display P3, 3-ch map) | XMP | 0.0027 | 0.0098 | 0.0351 |
+| High-headroom photo (sRGB, 3-ch map) | XMP | 0.0011 | 0.0121 | 0.3470 |
+| HDR photo (Display P3, 3-ch map) | ISO + XMP | 0.0011 | 0.0145 | 0.0574 |
+| HDR ramp chart (sRGB, 3-ch map) | ISO | 0.0031 | 0.0181 | 0.0471 |
+| Wide-gamut P3 chart (sRGB base, P3 alt) | ISO | 0.0152 | 0.1011 | 0.2203 |
+| Wide-gamut Rec. 2020 chart (sRGB base, 2020 alt) | ISO | 0.0178 | 0.4411 | 0.6290 |
+
+On the two wide-gamut charts with `use_base_colour_space = false`, our decoder applies the gain in the secondary JPEG's Display P3 or Rec. 2020 primaries per ISO/IEC 21496-1 (yielding extended linear sRGB values down to -0.22 and -0.67 on cyan), whereas macOS ImageIO applies the gain in the base sRGB primaries.
 
 HDR cannot be tested in the CI beyond its numbers. The real screens are looked at by hand.

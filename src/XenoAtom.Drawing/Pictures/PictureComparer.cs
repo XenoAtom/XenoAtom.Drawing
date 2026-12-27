@@ -294,6 +294,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
         {
             return TryCompareContent(ref pair, before, after);
         }
+        if (after.Kind == PictureCommandKind.Plane)
+        {
+            return TryComparePlane(ref pair, before, after);
+        }
         if (!pair.After.HasLiveImages)
         {
             return true;
@@ -351,9 +355,50 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private static bool HasLiveImagesInside(in PictureContent content, in PictureCommand command) => command.Kind switch
     {
         PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).HasLiveImages,
-        PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => content.HasLiveImages,
+        PictureCommandKind.Layer or PictureCommandKind.Plane or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => content.HasLiveImages,
         _ => false,
     };
+
+    // Two planes with the same transform, options, local bounds, and clip reach. Any change inside dirties the plane's projected bounds.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryComparePlane(ref Pair pair, in PictureCommand before, in PictureCommand after)
+    {
+        var visible = GetVisible(pair, pair.After, after);
+        if (visible.IsEmpty)
+        {
+            _hasUnreadImages |= pair.After.HasLiveImages;
+            return _visitsLeft > 0;
+        }
+
+        ref readonly var planeBefore = ref pair.Before.GetPlane(before);
+        ref readonly var planeAfter = ref pair.After.GetPlane(after);
+        ref readonly var layerBefore = ref pair.Before.GetPlaneLayer(planeBefore);
+        ref readonly var layerAfter = ref pair.After.GetPlaneLayer(planeAfter);
+
+        var (savedArea, savedWay) = (_area, _way);
+        (_area, _way) = (PixelArea.Empty, Way);
+        var shiftX = Math.Round(Way - layerAfter.Bounds.Left);
+        var shiftY = Math.Round(Way - layerAfter.Bounds.Top);
+        const double maxSpan = 1 << 29;
+        var fitsWindow = double.IsFinite(shiftX) && double.IsFinite(shiftY)
+            && layerAfter.Bounds.Width <= maxSpan && layerAfter.Bounds.Height <= maxSpan
+            && layerBefore.Bounds.Width <= maxSpan && layerBefore.Bounds.Height <= maxSpan;
+        var innerMatrix = Matrix3x2F64.CreateTranslation(shiftX, shiftY);
+        var innerVisible = new RectF64(0, 0, 1 << 30, 1 << 30);
+        var first = pair.Before.GetContent(layerBefore);
+        var second = pair.After.GetContent(layerAfter);
+        var isKnown = fitsWindow && TryCompare(first, second, innerMatrix, innerVisible, pair.Depth + 1);
+        var changes = _area;
+        (_area, _way) = (savedArea, savedWay);
+
+        if (!isKnown || !changes.IsEmpty)
+        {
+            AddBounds(pair, pair.Before, before);
+            AddBounds(pair, pair.After, after);
+            _hasUnreadImages |= pair.After.HasLiveImages;
+        }
+        return _visitsLeft > 0;
+    }
 
     // Compare a layer in an area of its own when a change can also affect other pixels in it.
     private bool TryCompareLayers(in Pair pair, in PictureLayer before, in PictureLayer after, in Matrix3x2F64 matrix, RectF64 visible)
@@ -570,6 +615,16 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 ref readonly var first = ref pair.Before.Layers!.Layers.UnsafeGetRefAt(before);
                 ref readonly var second = ref pair.After.Layers!.Layers.UnsafeGetRefAt(after);
                 return HasSameLook(pair, first, second) && first.CommandCount == second.CommandCount && first.Bounds == second.Bounds;
+            case PictureCommandKind.Plane:
+                ref readonly var planeBefore = ref pair.Before.Layers!.Planes!.Planes.UnsafeGetRefAt(before);
+                ref readonly var planeAfter = ref pair.After.Layers!.Planes!.Planes.UnsafeGetRefAt(after);
+                ref readonly var planeLayerBefore = ref pair.Before.GetPlaneLayer(planeBefore);
+                ref readonly var planeLayerAfter = ref pair.After.GetPlaneLayer(planeAfter);
+                return planeBefore.Transform == planeAfter.Transform
+                    && planeBefore.Options == planeAfter.Options
+                    && planeLayerBefore.Bounds == planeLayerAfter.Bounds
+                    && planeLayerBefore.ClipReach == planeLayerAfter.ClipReach
+                    && planeLayerBefore.CommandCount == planeLayerAfter.CommandCount;
             default:
                 return false;
         }
@@ -742,6 +797,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
             Changes = changes,
             ContentId = state.Content?.Id ?? 0,
             ValidArea = state.ValidArea,
+            DrawnArea = shown.ValidArea,
             IsWhole = shown.IsWhole,
             Visible = GetPixels(slot, shown, state.ValidArea),
             Scale = scale,
@@ -860,6 +916,59 @@ internal sealed class PictureComparer : ILiveImageVisitor
         return Rect32.Union(first, second);
     }
 
+    // A new row can change the level even far from it. A large bitmap can also cross the limit
+    // of a window. Only the renderer knows that limit, the scale of a filter layer and which fallback it draws.
+    private bool ChangesLevel(in Pair pair, in PictureCommand command, ImageSource slot)
+    {
+        var shown = Slots.Get(slot);
+        if (shown.Image is not { } image || !_lastImages.TryGetValue(slot.Id, out var last) || last.DrawnArea.IsEmpty
+            || last.DrawnArea == shown.ValidArea || last.ContentId != shown.State.Content?.Id)
+        {
+            return false;
+        }
+        var size = image.Size;
+        if (_way != 0 || image is not (Bitmap or WritableBitmap) || Math.Max(size.Width, size.Height) > MaxTextureSize)
+        {
+            return true;
+        }
+
+        // Use the same cut as the renderers. Even at a fixed scale, subtracting two distant edges
+        // can round the width of the destination differently and put a draw out of alignment.
+        var before = Part(shown with { ValidArea = last.DrawnArea }, pair.After, command);
+        var after = Part(shown, pair.After, command);
+        var transform = pair.After.GetTransform(command.Transform) * pair.Matrix;
+        if (before.Matrix != after.Matrix || !transform.TryInvert(out var toShape))
+        {
+            return true;
+        }
+
+        // A renderer can round a translation into alignment. Check both choices when the scale allows it.
+        var matrix = toShape * after.Matrix;
+        var scale = GpuImage.GetScale(matrix);
+        if (command.Filter is ImageFilter.Nearest or ImageFilter.Linear || !GpuImage.IsSmaller(scale))
+        {
+            return false;
+        }
+        matrix = new(matrix.M11, matrix.M12, matrix.M21, matrix.M22, 0, 0);
+        var count = ImageLevels.GetCount(size, ImageLevels.IsShared(size, image.IsLive));
+        return Levels(before.Pixels, scale, false) != Levels(after.Pixels, scale, false)
+            || (GpuImage.TryAlign(ref matrix, scale, out var step) && Levels(before.Pixels, step, true) != Levels(after.Pixels, step, true));
+
+        (RectF64 Pixels, Matrix3x2F64 Matrix) Part(in SlotContent item, in PictureContent content, in PictureCommand draw)
+        {
+            Span<double> numbers = stackalloc double[8];
+            return item.TryCreateCommand(content, draw, slot.Size, image, numbers, out var inner)
+                ? ImagePaints.GetPart(content with { Numbers = numbers }, inner, Matrix3x2F64.Identity)
+                : default;
+        }
+
+        (int, float) Levels(RectF64 pixels, double factor, bool aligned)
+        {
+            var levels = new ImageLevels(size, pixels, ImageLevels.GetLevel(size, count, pixels, factor, aligned));
+            return (levels.Level, levels.NextShare);
+        }
+    }
+
     // The place where some pixels of an image are drawn, with all that a filter mixes with them.
     private void AddChanges(in Pair pair, ImageSource image, Rect32 changes, in PictureCommand command)
     {
@@ -867,7 +976,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         var (scaleX, scaleY) = (destination.Width / source.Width, destination.Height / source.Height);
         var matrix = new Matrix3x2F64(scaleX, 0, 0, scaleY, destination.Left - source.Left * scaleX, destination.Top - source.Top * scaleY)
             * pair.After.GetTransform(command.Transform) * pair.Matrix;
-        if (!matrix.TryInvert(out var inverse))
+        if (!matrix.TryInvert(out var inverse) || (image.IsSlot && ChangesLevel(pair, command, image)))
         {
             AddBounds(pair, pair.After, command);
             return;
@@ -917,6 +1026,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         // Of a slot: its content, the valid pixels of it, and the pixels of the slot that show them. If there is a fallback to draw, this one is the content.
         public long ContentId;
         public Rect32 ValidArea;
+        public Rect32 DrawnArea; // In the image at the end of the chain of slots
         public Rect32 Visible;
 
         // Of a slot: whether it shows all pixels of its content, and whether it was not read, because no command draws it.

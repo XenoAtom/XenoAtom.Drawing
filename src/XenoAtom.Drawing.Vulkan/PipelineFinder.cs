@@ -9,16 +9,17 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <param name="slots">What the slots show now.</param>
 internal sealed class PipelineFinder(FrameSlots slots)
 {
-    // A picture can draw another one very often, so each is read once for each way to mix colors. They wait in a list, and not on the stack.
-    private readonly HashSet<(Picture Picture, bool IsEncoded)> _found = [];
-    private readonly Stack<(Picture Picture, bool IsEncoded)> _next = new();
+    // A picture can draw another one very often, so each is read once for each way to mix colors, and so is each of its layers. They wait in a list, and not on the
+    // stack. The commands of the picture itself have the layer -1.
+    private readonly HashSet<(Picture Picture, int Layer, ColorMixing Mixing)> _found = [];
+    private readonly Stack<(Picture Picture, int Layer, ColorMixing Mixing)> _next = new();
     private bool _isFrameEncoded;
 
-    /// <summary>Gets for linear light, and then for the numbers of sRGB, whether something is drawn into a texture like the page of a layer.</summary>
-    public bool[] HasPages { get; } = new bool[2];
+    /// <summary>Gets the ways to mix colors in textures like the pages of layers.</summary>
+    public HashSet<ColorMixing> Pages { get; } = [];
 
     /// <summary>Gets the same for the shapes of seamless layers.</summary>
-    public bool[] HasSeamlessLayers { get; } = new bool[2];
+    public HashSet<ColorMixing> SeamlessLayers { get; } = [];
 
     /// <summary>Gets the modes other than <see cref="BlendMode.SourceOver"/>.</summary>
     public HashSet<BlendMode> Modes { get; } = [];
@@ -33,55 +34,56 @@ internal sealed class PipelineFinder(FrameSlots slots)
     public bool HasVideos { get; private set; }
 
     /// <summary>Reads a picture that is drawn into the target of a frame.</summary>
-    public void Find(Picture picture, bool isEncoded)
+    /// <param name="picture">The picture.</param>
+    /// <param name="mixing">How the frame mixes colors.</param>
+    public void Find(Picture picture, ColorMixing mixing)
     {
-        _isFrameEncoded = isEncoded;
-        HasPages[isEncoded ? 1 : 0] = HasModes(picture);
-        Add(picture, isEncoded);
+        _isFrameEncoded = mixing.IsEncoded;
+        if (HasModes(picture))
+        {
+            Pages.Add(mixing);
+        }
+        Add(picture, mixing);
         while (_next.TryPop(out var next))
         {
             var content = next.Picture.Content;
-            Read(content, content.Commands, next.IsEncoded);
-            Read(content, content.Layers is { } layers ? layers.Commands.AsSpan() : default, next.IsEncoded); // The ones in all of its layers
+            Read(next.Picture, next.Layer < 0 ? content : content.GetContent(content.Layers!.Layers[next.Layer]), next.Mixing);
         }
     }
 
     private static bool HasModes(Picture picture) => (picture.Content.Effects & PictureEffects.Blends) != 0;
 
-    private void Add(Picture picture, bool isEncoded)
+    private void Add(Picture picture, ColorMixing mixing, int layer = -1)
     {
-        if (_found.Add((picture, isEncoded)))
+        if (_found.Add((picture, layer, mixing)))
         {
-            _next.Push((picture, isEncoded));
+            _next.Push((picture, layer, mixing));
         }
     }
 
-    private void Read(in PictureContent content, ReadOnlySpan<PictureCommand> commands, bool isEncoded)
+    // The content is the one of the picture, or of a layer in it.
+    private void Read(Picture picture, in PictureContent content, ColorMixing mixing)
     {
-        var space = isEncoded ? 1 : 0;
-        foreach (ref readonly var command in commands)
+        foreach (ref readonly var command in content.Commands)
         {
             switch (command.Kind)
             {
                 case PictureCommandKind.Picture:
-                    Add((Picture)content.Objects[command.Shape], isEncoded);
+                    Add((Picture)content.Objects[command.Shape], mixing);
                     break;
-                case PictureCommandKind.Layer when !content.IsOnlyMoved(command):
-                    ref readonly var style = ref content.GetLayer(command).Style;
-                    HasPages[space] = true;
-                    HasSeamlessLayers[space] |= style.IsSeamless;
-                    if (style.BlendMode != BlendMode.SourceOver)
+                case PictureCommandKind.Layer:
+                    Add(picture, mixing, command.Shape);
+                    if (!content.IsOnlyMoved(command))
                     {
-                        Modes.Add(style.BlendMode);
+                        AddLayer(content, content.GetLayer(command).Style, mixing);
                     }
-                    AddFilter(content, style.Filter, isEncoded);
                     break;
                 case PictureCommandKind.Backdrop:
                     Modes.Add(BlendMode.Source); // It replaces what is below it
                     goto case PictureCommandKind.BackdropOfLayer;
                 case PictureCommandKind.BackdropOfLayer:
                     FilterWays.Add(BlendWay.Filter); // It reads a copy, and never the pixels that it changes
-                    AddFilter(content, content.GetBackdrop(command.Shape), isEncoded);
+                    AddFilter(content, content.GetBackdrop(command.Shape), mixing);
                     break;
                 default:
                     if (LiveImageFinder.GetImage(content, command) is { } image)
@@ -93,6 +95,20 @@ internal sealed class PipelineFinder(FrameSlots slots)
         }
     }
 
+    private void AddLayer(in PictureContent content, in PictureLayerStyle style, ColorMixing mixing)
+    {
+        Pages.Add(mixing);
+        if (style.IsSeamless)
+        {
+            SeamlessLayers.Add(mixing);
+        }
+        if (style.BlendMode != BlendMode.SourceOver)
+        {
+            Modes.Add(style.BlendMode);
+        }
+        AddFilter(content, style.Filter, mixing);
+    }
+
     private void AddImage(ImageSource? source)
     {
         HasVideos |= source is VideoFrame;
@@ -100,13 +116,14 @@ internal sealed class PipelineFinder(FrameSlots slots)
         {
             // Without a space of its own, it has the one of the frame, also in another image.
             var isEncoded = image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded;
-            HasPages[isEncoded ? 1 : 0] = true;
+            var mixing = new ColorMixing(isEncoded, IsClipped: false);
+            Pages.Add(mixing);
             HasConvertedImage |= isEncoded || HasModes(image.Picture);
-            Add(image.Picture, isEncoded);
+            Add(image.Picture, mixing);
         }
     }
 
-    private void AddFilter(in PictureContent content, in PictureLayerFilter filter, bool isEncoded)
+    private void AddFilter(in PictureContent content, in PictureLayerFilter filter, ColorMixing mixing)
     {
         if (filter.Deviation > 0)
         {
@@ -131,7 +148,12 @@ internal sealed class PipelineFinder(FrameSlots slots)
         }
         foreach (var picture in graph.Pictures)
         {
-            Add(picture, isEncoded);
+            Add(picture, mixing);
         }
     }
 }
+
+/// <summary>What the shaders of shapes must know about the target of a frame, and about the pages of its layers.</summary>
+/// <param name="IsEncoded">Whether they mix the numbers of sRGB, and not linear light.</param>
+/// <param name="IsClipped">Whether the target of the frame only has numbers from 0 to 1.</param>
+internal readonly record struct ColorMixing(bool IsEncoded, bool IsClipped);

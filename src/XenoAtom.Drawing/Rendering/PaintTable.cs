@@ -104,6 +104,10 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
         return _paints.Count - 1;
     }
 
+    /// <summary>Adds a perspective plane paint.</summary>
+    /// <returns>Its index.</returns>
+    public int Add(in GpuPlanePaint plane) => Add(Unsafe.BitCast<GpuPlanePaint, GpuPaint>(plane));
+
     /// <summary>Adds the shadow of a rounded rectangle.</summary>
     /// <param name="kind">Whether it is an inner one.</param>
     /// <param name="toPaint">Moves pixels to standard deviations from the middle of the rectangle. It is small.</param>
@@ -181,9 +185,17 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
 
     private GpuPaint Create(SweepGradient gradient, in Matrix3x2F64 matrix)
     {
-        // The shader has the angle in turns.
-        var (scale, offset) = (Math.Tau / (gradient.EndAngle - gradient.StartAngle), -gradient.StartAngle / (gradient.EndAngle - gradient.StartAngle));
-        var toShape = Matrix3x2F64.CreateTranslation(gradient.Center.X, gradient.Center.Y);
+        // The shader has the angle in turns. In the space of the paint, it counts from the start, and grows to the end.
+        var way = gradient.EndAngle - gradient.StartAngle;
+        var (scale, offset, toShape) = (Math.Tau / Math.Abs(way), 0.0, Matrix3x2F64.CreateTranslation(gradient.Center.X, gradient.Center.Y));
+        if (gradient.CountsFromZero)
+        {
+            (scale, offset) = (Math.Tau / way, -gradient.StartAngle / way);
+        }
+        else
+        {
+            toShape = Matrix3x2F64.CreateScale(1, way < 0 ? -1 : 1) * Matrix3x2F64.CreateRotation(gradient.StartAngle) * toShape;
+        }
         if (!(Math.Abs(scale) < MaxValue && Math.Abs(offset) < MaxValue) || !TryInvert(toShape * gradient.Transform * matrix, out var toPaint))
         {
             return CreateLastColor(gradient);
@@ -195,18 +207,27 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     private GpuPaint Create(GpuPaintKind kind, Gradient gradient, in Matrix3x2F64 toPaint, Vector4 geometry, GradientSpread spread)
     {
         var pieces = GetPieces(gradient);
-        if (!_firstStops.TryGetValue(new(gradient), out var first))
+        var (hasMean, isClipped) = (IsFinerThanPixels(kind, toPaint, geometry, spread), (Target & GpuPaintTarget.Clipped) != 0);
+        var key = new GradientKey(gradient, hasMean, hasMean && isClipped);
+        if (!_firstStops.TryGetValue(key, out var first))
         {
-            var count = pieces.RecordCount;
+            var count = hasMean ? GradientPieces.RecordsOfPiece : pieces.RecordCount;
             if (count > _maxStops - Stops.Count)
             {
                 _hasNoPlace = true;
                 return default;
             }
             first = Stops.Count;
-            _firstStops.Add(new(gradient), first);
+            _firstStops.Add(key, first);
             Stops.UnsafeSetCount(first + count);
-            pieces.WriteRecords(Stops.AsSpan()[first..]);
+            if (hasMean)
+            {
+                pieces.WriteMean(Stops.AsSpan()[first..], isClipped);
+            }
+            else
+            {
+                pieces.WriteRecords(Stops.AsSpan()[first..]);
+            }
         }
         return new()
         {
@@ -215,8 +236,56 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
             Flags = GpuPaint.CreateFlags(kind, spread, Target),
             FirstStop = (uint)first,
             Start = geometry,
-            End = new(pieces.Pieces.Length, 0, 0, 0),
+            End = new(hasMean ? 1 : pieces.Pieces.Length, 0, 0, 0),
         };
+    }
+
+    // Gets whether a gradient repeats all of its colors from each pixel to the next one. Then a pixel would have any of them, so it gets the mean. A sweep is
+    // only so fine close to its center.
+    private static bool IsFinerThanPixels(GpuPaintKind kind, in Matrix3x2F64 toPaint, Vector4 geometry, GradientSpread spread)
+    {
+        if (spread == GradientSpread.Pad || kind == GpuPaintKind.SweepStops)
+        {
+            return false;
+        }
+
+        // How far the place moves with a pixel: along the line, or where the circles are farthest apart
+        var minSlope = spread == GradientSpread.Reflect ? 2 : 1;
+        if (kind == GpuPaintKind.LinearStops)
+        {
+            return double.Hypot(toPaint.M11, toPaint.M21) >= minSlope;
+        }
+        var squares = toPaint.M11 * toPaint.M11 + toPaint.M12 * toPaint.M12 + toPaint.M21 * toPaint.M21 + toPaint.M22 * toPaint.M22;
+        var area = Math.Abs(toPaint.M11 * toPaint.M22 - toPaint.M12 * toPaint.M21);
+        var slope = area / Math.Sqrt((squares + Math.Sqrt(Math.Max(squares * squares - 4 * area * area, 0))) * 0.5);
+        return kind == GpuPaintKind.CircleStops ? slope >= minSlope
+            : slope >= minSlope * (geometry.X + Math.Abs(geometry.Y)) || AreCirclesCloserThan(1.0 / minSlope, toPaint, geometry.X, Math.Abs(geometry.Y));
+    }
+
+    // Gets whether no point of a circle is farther from the same point of the next circle. The centers move by the length, and the radius grows. The largest
+    // distance can be at any angle, because the matrix can stretch the circles in another direction than the one in which they move.
+    private static bool AreCirclesCloserThan(double distance, in Matrix3x2F64 toPaint, double length, double growth)
+    {
+        if (!toPaint.TryInvert(out var toPixels) || !IsCloser(1, 0) || !IsCloser(-1, 0))
+        {
+            return false;
+        }
+        const int count = 64;
+        for (var i = 1; i < count; i++)
+        {
+            var (sin, cos) = Math.SinCos(i * (Math.Tau / count));
+            if (!IsCloser(cos, sin))
+            {
+                return false;
+            }
+        }
+        return true;
+
+        bool IsCloser(double cos, double sin)
+        {
+            var (x, y) = (length + growth * cos, growth * sin);
+            return double.Hypot(x * toPixels.M11 + y * toPixels.M21, x * toPixels.M12 + y * toPixels.M22) <= distance;
+        }
     }
 
     // Without a length, every place is behind the last stop. Nothing repeats there.
@@ -230,11 +299,13 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
 
     private static bool TryInvert(in Matrix3x2F64 matrix, out Matrix3x2F64 result) => matrix.TryInvert(out result) && IsSmall(result);
 
-    private readonly struct GradientKey(Gradient gradient) : IEquatable<GradientKey>
+    private readonly struct GradientKey(Gradient gradient, bool hasMean, bool isClipped) : IEquatable<GradientKey>
     {
         private readonly Gradient _gradient = gradient;
+        private readonly bool _hasMean = hasMean;
+        private readonly bool _isClipped = isClipped;
 
-        public bool Equals(GradientKey other) => ReferenceEquals(_gradient, other._gradient);
+        public bool Equals(GradientKey other) => ReferenceEquals(_gradient, other._gradient) && _hasMean == other._hasMean && _isClipped == other._isClipped;
 
         public override bool Equals(object? obj) => obj is GradientKey other && Equals(other);
 

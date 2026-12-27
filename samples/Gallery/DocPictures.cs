@@ -72,13 +72,13 @@ internal sealed class DocPictures
         {
             return $"{page}: doc/gallery.md does not show img/gallery/{page}.png.";
         }
-        (difference, var place, var count) = Compare(Bitmap.Load(path), drawn);
+        (difference, var place, var count) = Compare(Bitmap.Load(path, new BitmapDecodeOptions { Format = drawn.Format }), drawn);
         return difference <= MaxDifference ? null : string.Create(CultureInfo.InvariantCulture,
             $"{page}: it does not look like its picture any more in {count} squares of {SquareSize} pixels. The largest difference is {difference:0.0} of 255, around pixel {place}. If this is right, `Gallery docs` draws the picture again.");
     }
 
     /// <summary>Tells whether the picture of a page is there and looks like the page. Then it stays as it is, also if some pixels are not the same.</summary>
-    public bool IsCurrent(string page, Bitmap drawn) => File.Exists(GetPath(page)) && Compare(Bitmap.Load(GetPath(page)), drawn).Difference <= MaxDifference;
+    public bool IsCurrent(string page, Bitmap drawn) => File.Exists(GetPath(page)) && Compare(Bitmap.Load(GetPath(page), new BitmapDecodeOptions { Format = drawn.Format }), drawn).Difference <= MaxDifference;
 
     public void Save(string page, Bitmap drawn)
     {
@@ -99,8 +99,9 @@ internal sealed class DocPictures
         {
             return (255, Point32.Zero, int.MaxValue);
         }
-        first = first.ConvertTo(BitmapFormat.Rgba8Srgb);
-        second = second.ConvertTo(BitmapFormat.Rgba8Srgb);
+        var format = first.Format == BitmapFormat.Rgba8DisplayP3 && second.Format == BitmapFormat.Rgba8DisplayP3 ? BitmapFormat.Rgba8DisplayP3 : BitmapFormat.Rgba8Srgb;
+        first = first.ConvertTo(format);
+        second = second.ConvertTo(format);
         var (largest, place, count) = (0.0, Point32.Zero, 0);
         for (var top = 0; top < first.Height; top += SquareSize)
         {

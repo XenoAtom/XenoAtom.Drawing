@@ -26,6 +26,10 @@ internal sealed class PngHeader
     private const uint eXIf = 0x65584966;
     private const uint pHYs = 0x70485973;
     private const uint cICP = 0x63494350;
+    private const uint cLLI = 0x634C4C49; // PNG Third Edition §11.3.3.7 (Content Light Level Information)
+    private const uint cLLi = 0x634C4C69; // Early draft name of cLLI
+    private const uint mDCV = 0x6D444356; // PNG Third Edition §11.3.3.6 (Mastering Display Color Volume)
+    private const uint mDCv = 0x6D444376; // Early draft name of mDCV
     private const uint iCCP = 0x69434350;
     private const uint sRGB = 0x73524742;
     private const uint gAMA = 0x67414D41;
@@ -40,6 +44,8 @@ internal sealed class PngHeader
     private ColorProfile? _srgbProfile;
     private double? _gamma;
     private ColorSpaceMatrix? _primaries;
+    private double? _maxContentLightLevel;
+    private double? _maxMasteringLuminance;
 
     public static ReadOnlySpan<byte> Signature => [0x89, (byte)'P', (byte)'N', (byte)'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
@@ -65,6 +71,11 @@ internal sealed class PngHeader
 
     /// <summary>Gets the pixels per inch, if a chunk of the format has them.</summary>
     public SizeF64? Density { get; private set; }
+
+    /// <summary>
+    /// Gets the content peak luminance in candelas per square meter from <c>cLLI</c> if greater than 0, else <c>mDCV</c> if greater than 0.
+    /// </summary>
+    public double? PeakLuminance => _maxContentLightLevel ?? _maxMasteringLuminance;
 
     /// <summary>
     /// Gets what the colors mean. Several chunks can tell it. The one that wins is the first one here that can be converted: cICP, iCCP, sRGB,
@@ -282,6 +293,20 @@ internal sealed class PngHeader
                 // The colors are always red, green and blue, and use all values. Anything else is for video.
                 _cicpProfile = content[2] == 0 && content[3] == 1 ? ColorProfile.FromCicp(content[0], content[1])
                     : ColorProfile.CreateUnsupported($"H.273 matrix {content[2]}, range {content[3]}");
+                break;
+            case cLLI or cLLi when content.Length == 8:
+                // PNG Third Edition §11.3.3.7: MaxCLL in units of 0.0001 cd/m²; 0 means unspecified.
+                if (BinaryPrimitives.ReadUInt32BigEndian(content) is > 0 and var maxCll && (type == cLLI || _maxContentLightLevel is null))
+                {
+                    _maxContentLightLevel = maxCll / 10_000.0;
+                }
+                break;
+            case mDCV or mDCv when content.Length == 24:
+                // PNG Third Edition §11.3.3.6: 16 bytes primaries + white point, then max mastering luminance in 0.0001 cd/m².
+                if (BinaryPrimitives.ReadUInt32BigEndian(content[16..]) is > 0 and var maxMastering && (type == mDCV || _maxMasteringLuminance is null))
+                {
+                    _maxMasteringLuminance = maxMastering / 10_000.0;
+                }
                 break;
             case iCCP when _iccProfile is null:
                 // The format allows only one. A small file with many large ones would take long.

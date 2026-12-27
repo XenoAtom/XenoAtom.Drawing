@@ -144,12 +144,14 @@ public sealed class ColorGlyphTests
         recorder.DrawGlyphs(run, color, matrix);
         var actual = painter.Draw(recorder, s_exact with { BlendSpace = blendSpace });
 
-        // Where a color changes at once, a pixel can be on the other side. So the colors of the places beside it are right too.
+        // Where a color changes at once, a pixel can be on the other side. So the colors of the places beside it are right too. The same for the modes that
+        // jump from one color to the next: black over a color burns it completely, except the largest number.
         var (min, max) = (new Vector4[Width * Height], new Vector4[Width * Height]);
         Array.Fill(min, Vector4.One);
-        foreach (var (x, y) in ((double, double)[])[(0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)])
+        var runOfNextColors = new GlyphRun(CreateFont(1e-5f).Add(12, graph), size, [12], [new(0, 0)]);
+        foreach (var (x, y, nextRun) in ((double, double, GlyphRun)[])[(0, 0, run), (1, 0, run), (-1, 0, run), (0, 1, run), (0, -1, run), (0, 0, runOfNextColors)])
         {
-            var expected = DrawReference(run, color, matrix, new(x / 128, y / 128), blendSpace);
+            var expected = DrawReference(nextRun, color, matrix, new(x / 128, y / 128), blendSpace);
             for (var j = 0; j < expected.Length; j++)
             {
                 (min[j], max[j]) = (Vector4.Min(min[j], expected[j]), Vector4.Max(max[j], expected[j]));
@@ -458,8 +460,9 @@ public sealed class ColorGlyphTests
     }
 
     // Glyph 1 to 3 are outlines, 10 is made of them, and 11 is a bitmap. They have no curves, because the renderer draws those as lines.
-    private static InventedFont CreateFont()
-        => new InventedFont(Colors.Red, Color.FromLinear(1, 0.8f, 0), Colors.Black)
+    // The margin is how far its colors are from the smallest and the largest number.
+    private static InventedFont CreateFont(float margin = 0)
+        => new InventedFont(Color.FromLinear(1 - margin, margin, margin), Color.FromLinear(1 - margin, 0.8f, margin), Color.FromLinear(margin, margin, margin))
             .Add(1, new PathBuilder().AddPolygon(new(250, 0), new(650, 0), new(900, 250), new(900, 650), new(650, 900), new(250, 900), new(0, 650), new(0, 250)).Build())
             .Add(2, new PathBuilder().AddPolygon(new(275, 500), new(350, 600), new(275, 700), new(200, 600)).AddPolygon(new(625, 500), new(700, 600), new(625, 700), new(550, 600)).Build())
             .Add(3, new PathBuilder().MoveTo(new(200, 350)).LineTo(new(700, 350)).LineTo(new(450, 100)).Close().Build())
@@ -621,13 +624,30 @@ public sealed class ColorGlyphTests
                 stops[i] = (offset, Random.NextInt(4) == 0 ? TextColor : Random.NextInt(3), (float)Random.Next(0.3, 1));
                 offset += step * Random.Next(0.2, 0.8);
             }
-            return Random.NextInt(4) switch
+            InventedFont.Paint paint = Random.NextInt(4) switch
             {
                 0 => new Solid(stops[0].Color, stops[0].Alpha),
                 1 => new Linear(CreatePoint(), CreatePoint(), CreatePoint(), spread, stops),
                 2 => new Radial(CreatePoint(), Random.Next(0, 300), CreatePoint(), Random.Next(0, 600), spread, stops),
                 _ => new Sweep(CreatePoint(), Random.Next(0, 360), Random.Next(0, 360), spread, stops),
             };
+
+            // Colors that repeat within a pixel become their mean, which GradientRenderingTests checks. The smallest glyphs have 50 units in a pixel, and
+            // two matrices can make them smaller.
+            var minLength = 150 / (stops[^1].Offset - stops[0].Offset);
+            return paint switch
+            {
+                Linear linear when GetLength(linear) < minLength => linear with { Spread = GradientSpread.Pad },
+                Radial radial when PointF64.Distance(radial.Center0, radial.Center1) + Math.Abs(radial.Radius1 - radial.Radius0) < minLength => radial with { Spread = GradientSpread.Pad },
+                _ => paint,
+            };
+
+            // Across the way from the first to the third point
+            static double GetLength(Linear linear)
+            {
+                SizeF64 way = linear.Point1 - linear.Point0, turned = linear.Point2 - linear.Point0;
+                return Math.Abs(way.Width * turned.Height - way.Height * turned.Width) / turned.Length;
+            }
         }
 
         // An outline that is turned more would leave the box of the font, which cuts it.

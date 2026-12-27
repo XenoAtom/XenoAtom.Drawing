@@ -113,7 +113,7 @@ internal sealed class GradientPiecesCache
         public Key(Gradient gradient, bool isEncoded)
         {
             _stops = gradient.StopArray;
-            _kind = (int)gradient.Interpolation << 1 | (isEncoded ? 1 : 0);
+            _kind = gradient.WayKey << 1 | (isEncoded ? 1 : 0);
             var hash = (ulong)(uint)_kind << 32 | (uint)_stops.Length;
             foreach (ref readonly var stop in _stops.AsSpan())
             {

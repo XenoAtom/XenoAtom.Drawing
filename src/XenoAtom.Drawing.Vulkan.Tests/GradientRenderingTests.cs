@@ -13,6 +13,9 @@ public sealed class GradientRenderingTests
     private const int Width = 160;
     private const int Height = 120;
 
+    // The common ones, and one with a hue. A renderer only sees the pieces, and GradientPiecesTests has all spaces.
+    private static readonly ColorSpace[] s_spaces = [ColorSpace.Linear, ColorSpace.EncodedSrgb, ColorSpace.Oklab, ColorSpace.Hsl];
+
     private static readonly RectF64 s_all = new(0, 0, Width, Height);
 
     [TestMethod]
@@ -76,6 +79,10 @@ public sealed class GradientRenderingTests
         {
             // At a hard change, both sides are right, and also what is between two stops that are closer than a float can say where the pixel is.
             var point = new PointF64(pixel % Width + 0.5, pixel / Width + 0.5);
+            if (gradient is SweepGradient sweep && (toGradient.Transform(point) - sweep.Center).Length < 1e-6)
+            {
+                continue; // The center has no angle, so every color is right.
+            }
             var color = GradientReference.GetColor(gradient, toGradient.Transform(point)) * opacity;
             var (min, max) = (color, color);
             if (!(GetDistance(pixels[pixel], min, max) <= error))
@@ -109,20 +116,45 @@ public sealed class GradientRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void ASweepFromTheTop_IsTheOneOfCss(PainterKind kind)
     {
-        // The example of doc/paints.md. It turns clockwise, as conic-gradient(red, lime 25%, blue).
+        // The example of doc/paints.md, and in the long way. It turns clockwise, as conic-gradient(red, lime 25%, blue).
         using var painter = new TestPainter(kind, Width, Height);
         PointF64 center = new(60, 60);
         GradientStop[] stops = [new(0, Colors.Red), new(0.25, Colors.Lime), new(1, Colors.Blue)];
-        var fromTop = new SweepGradient(center, -0.5 * Math.PI, 1.5 * Math.PI, stops) { Spread = GradientSpread.Repeat };
-        var recorder = new PictureRecorder();
-        recorder.FillRect(s_all, fromTop);
-        var pixels = painter.Draw(recorder);
-        CheckColor(60, 2, Colors.Red);
-        CheckColor(118, 60, Colors.Lime);
-        CheckColor(59, 2, Colors.Blue);
+        Vector4[] pixels = [];
+        foreach (var fromTop in (SweepGradient[])
+                 [
+                     new(center, -Math.PI / 2, stops),
+                     new(center, -Math.PI / 2, stops) { Spread = GradientSpread.Repeat },
+                     new(center, 1.5 * Math.PI, 3.5 * Math.PI, stops),
+                     new(center, -Math.PI / 2, 5.5 * Math.PI, [new(0, Colors.Red), new(0.25 / 3, Colors.Lime), new(1 / 3.0, Colors.Blue), new(1, Colors.Gold)]), // What is after the first turn
+                 ])
+        {
+            pixels = Draw(fromTop);
+            CheckColor(60, 2, Colors.Red);
+            CheckColor(118, 60, Colors.Lime);
+            CheckColor(59, 2, Colors.Blue);
+        }
+
+        // A part of the circle: the last color goes on up to the first one, also in the other direction.
+        pixels = Draw(new(center, 1, 2, stops));
+        CheckColor(60 + (int)(50 * Math.Cos(1.02)), 60 + (int)(50 * Math.Sin(1.02)), Colors.Red, 0.25f);
+        CheckColor(2, 60, Colors.Blue);
+        CheckColor(118, 60, Colors.Blue);
+        pixels = Draw(new(center, 0, -Math.PI, stops));
+        CheckColor(118, 59, Colors.Red);
+        CheckColor(118, 60, Colors.Blue);
+        CheckColor(60, 118, Colors.Blue);
+        CheckColor(2, 59, Colors.Blue);
+
+        Vector4[] Draw(SweepGradient gradient)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, gradient);
+            return painter.Draw(recorder);
+        }
 
         // Half a pixel beside the exact direction, the color is a little different.
-        void CheckColor(int x, int y, Color color) => Assert.IsLessThan(0.05f, (pixels[y * Width + x] - color.ToPremultiplied()).Length(), $"{x}, {y}: {pixels[y * Width + x]}");
+        void CheckColor(int x, int y, Color color, float limit = 0.05f) => Assert.IsLessThan(limit, (pixels[y * Width + x] - color.ToPremultiplied()).Length(), $"{x}, {y}: {pixels[y * Width + x]}");
     }
 
     [TestMethod]
@@ -299,8 +331,13 @@ public sealed class GradientRenderingTests
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm)]
     [DataRow(PixelFormat.R8_G8_B8_A8_UNorm_SRgb)]
     [DataRow(PixelFormat.R10_G10_B10_A2_UNorm)]
+    [DataRow(PixelFormat.B10_G10_R10_A2_UNorm)]
     public void TargetsWithFewBits_HaveAPatternAgainstBands(PixelFormat format)
     {
+        if (!GpuTarget.Device.GetPixelFormatSupport(format, TextureKind.Texture2D, TextureUsage.RenderTarget | TextureUsage.Sampled))
+        {
+            Assert.Inconclusive($"The device does not have {format}.");
+        }
         using var target = new GpuTarget(Width, Height, format: format);
         using var rented = RendererPool.Rent(out var renderer);
 
@@ -313,7 +350,19 @@ public sealed class GradientRenderingTests
             PixelFormat.R8_G8_B8_A8_UNorm_SRgb => (1.5f, 0.4f, 255),
             _ => (1.5f, 0.4f, 1023),
         };
-        CheckPattern(pixelLimit, blockLimit, max, (recorder, blendSpace) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace })));
+        CheckPattern(pixelLimit, blockLimit, max, (recorder, blendSpace) =>
+        {
+            var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
+            if (format == PixelFormat.B10_G10_R10_A2_UNorm)
+            {
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    var p = pixels[i];
+                    pixels[i] = (p & 0xC00FFC00u) | ((p >> 20) & 0x3FFu) | ((p & 0x3FFu) << 20);
+                }
+            }
+            return pixels;
+        });
     }
 
     [TestMethod]
@@ -352,7 +401,7 @@ public sealed class GradientRenderingTests
             foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
                 var (worst, worstPlain) = ((Pixel: 0f, Block: 0f), (Pixel: 0f, Block: 0f));
-                foreach (var interpolation in Enum.GetValues<ColorSpace>())
+                foreach (var interpolation in s_spaces)
                 {
                     var gradient = new LinearGradient(new(0, 0), new(Width, Height), from, end) { Interpolation = interpolation };
                     var reference = GetReference(gradient, Matrix3x2F64.Identity);
@@ -488,7 +537,7 @@ public sealed class GradientRenderingTests
         for (var i = 0; i < 256; i += 3)
         {
             var color = new ColorRgba8((byte)i, (byte)(255 - i), (byte)(i * 7), 255);
-            foreach (var interpolation in Enum.GetValues<ColorSpace>())
+            foreach (var interpolation in s_spaces)
             {
                 foreach (var blendSpace in Enum.GetValues<BlendSpace>())
                 {
@@ -516,7 +565,7 @@ public sealed class GradientRenderingTests
         Color first = Colors.Tomato, second = Colors.SeaGreen.WithAlpha(0.4), third = Colors.RoyalBlue;
         PointF64 start = new(40, 30), end = new(60, 36);
         var way = end - start;
-        foreach (var interpolation in Enum.GetValues<ColorSpace>())
+        foreach (var interpolation in s_spaces)
         {
             // Without a repetition, the same colors at the same places, with another start and end
             Check("Both sides", Create(start, end, GradientSpread.Pad, new(-1, first), new(0.5, second), new(2, third)),
@@ -564,7 +613,7 @@ public sealed class GradientRenderingTests
     {
         using var painter = new TestPainter(kind, Width, Height);
         PointF64 center = new(50.5, 40.5);
-        foreach (var interpolation in Enum.GetValues<ColorSpace>())
+        foreach (var interpolation in s_spaces)
         {
             foreach (var spread in Enum.GetValues<GradientSpread>())
             {
@@ -594,6 +643,60 @@ public sealed class GradientRenderingTests
             recorder.FillRect(s_all, gradient);
             var worst = 0f;
             Assert.IsNull(Compare(painter.Draw(recorder), gradient, 1, 0.002f + (float)painter.Error, ref worst), name);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ColorsThatRepeatWithinAPixel_AreTheirMean(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        PointF64 center = new(50.3, 40.7);
+        ReadOnlySpan<GradientStop> stops = [new(0.1, Colors.Teal), new(0.4, Colors.Gold.WithAlpha(0.6)), new(0.4, Colors.Crimson), new(0.8, Colors.White)];
+        foreach (var spread in new[] { GradientSpread.Repeat, GradientSpread.Reflect })
+        {
+            foreach (var length in new[] { 0.01, 0.3, 0.95 })
+            {
+                // Reflected, the colors are there twice
+                var size = spread == GradientSpread.Reflect ? length / 2 : length;
+                Matrix3x2F64 wide = Matrix3x2F64.CreateScale(size, 0.4 * size) * Matrix3x2F64.CreateRotation(0.4), turned = Matrix3x2F64.CreateRotation(1.1);
+                foreach (var gradient in (Gradient[])
+                         [
+                             new LinearGradient(center, new(center.X + size, center.Y), stops) { Spread = spread },
+                             new LinearGradient(new(5, 7), new(6, 7), stops) { Spread = spread, Transform = wide },
+                             new LinearGradient(center, new(center.X, center.Y - size), stops) { Spread = spread, Interpolation = ColorSpace.EncodedSrgb, Transform = turned },
+                             new RadialGradient(center, size, stops) { Spread = spread },
+                             new RadialGradient(new(5, 7), 1, stops) { Spread = spread, Transform = wide },
+                             new RadialGradient(center, size * 0.5, center, 0, stops) { Spread = spread },
+                             new RadialGradient(center, 0, new(center.X + size * 0.1, center.Y), size * 0.5, stops) { Spread = spread },
+                         ])
+                {
+                    var mean = Vector4.Zero;
+                    const int count = 2000;
+                    for (var i = 0; i < count; i++)
+                    {
+                        var color = GradientReference.GetColorAt(gradient, (i + 0.5) / count);
+                        mean += new Vector4((float)color.X, (float)color.Y, (float)color.Z, 1) * (float)color.W / count;
+                    }
+                    Check(Draw(gradient), 0.002 + painter.Error, $"{gradient.GetType().Name}, {spread}, {length}", (_, _) => mean);
+                }
+            }
+        }
+
+        // Each circle is less than a pixel from the next one, although the matrix stretches them by 0.8 in one direction, and they move by 1.8 in another.
+        var turnedCircles = new RadialGradient(default, 0, new(0.8, 0), 1, [new(0, Colors.Black), new(1, Colors.White)]) { Spread = GradientSpread.Repeat, Interpolation = ColorSpace.Linear, Transform = Matrix3x2F64.CreateScale(0.25, 0.8) };
+        Check(Draw(turnedCircles), 0.002 + painter.Error, "Circles that move", (_, _) => new(0.5f, 0.5f, 0.5f, 1));
+
+        // Within more than a pixel, there still are different colors.
+        var pixels = Draw(new LinearGradient(center, new(center.X + 2.7, center.Y), stops) { Spread = GradientSpread.Repeat });
+        Assert.IsGreaterThan(0.3f, Vector4.Distance(pixels[10], pixels[11]) + Vector4.Distance(pixels[11], pixels[12]));
+
+        Vector4[] Draw(Gradient gradient)
+        {
+            var recorder = new PictureRecorder();
+            recorder.FillRect(s_all, gradient);
+            return painter.Draw(recorder);
         }
     }
 
@@ -669,7 +772,7 @@ public sealed class GradientRenderingTests
         var visible = new LinearGradient(new(0, 0), new(Width, 0), Colors.White, Colors.Red);
         foreach (var tiny in (float[])[1e-30f, 1.2e-38f, 1e-38f, 1e-40f, float.Epsilon])
         {
-            foreach (var interpolation in Enum.GetValues<ColorSpace>())
+            foreach (var interpolation in s_spaces)
             {
                 var recorder = new PictureRecorder();
                 for (var i = 0; i < 3; i++)
@@ -694,7 +797,7 @@ public sealed class GradientRenderingTests
         using var rented = RendererPool.Rent(out var renderer);
         foreach (var light in (float[])[1e10f, 1e20f, 1e30f, float.MaxValue])
         {
-            foreach (var interpolation in Enum.GetValues<ColorSpace>())
+            foreach (var interpolation in s_spaces)
             {
                 var recorder = new PictureRecorder();
                 recorder.FillRect(s_all, new LinearGradient(new(0, 0), new(Width, 0), Color.FromLinear(light, 0, 0), Color.FromLinear(-light, light, light, 0.1f)) { Interpolation = interpolation });

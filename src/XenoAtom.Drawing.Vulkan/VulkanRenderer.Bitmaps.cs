@@ -142,7 +142,7 @@ public sealed partial class VulkanRenderer
 
     private Bitmap RenderToBitmap(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
-        options.CheckFrame();
+        options.CheckNewSrgbBitmap();
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);

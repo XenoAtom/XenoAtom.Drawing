@@ -25,6 +25,9 @@ internal enum BlendWay
     /// </summary>
     Effect,
 
+    /// <summary>The GPU, with the dedicated perspective plane shader reading a mipmapped plane page.</summary>
+    Plane,
+
     /// <summary>Nothing is mixed: a step of a filter, whose shader has the final numbers of a page.</summary>
     Filter,
 

@@ -429,7 +429,7 @@ internal static class GradientKernels
     // Moves colors by less than half a step of the final target. In linear light, a step depends on how bright the pixel gets. What
     // is below is not known. It can be brighter and have larger steps, up to the ones of white, and black has nothing to take away. The part that is
     // missing goes into the alpha, and is never too much.
-    // Each result is between 0 and 1, whatever the colors are. If one is NaN, the processor decides about the alpha: MinNative gives NaN or the other number.
+    // When clipped, each result is between 0 and 1, whatever the colors are. When unclipped, colors outside of sRGB keep their range while alpha stays in 0 to 1.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static PixelColors AddPattern(in PixelColors colors, Vector128<float> pattern, GpuPaintTarget target)
     {
@@ -443,8 +443,12 @@ internal static class GradientKernels
             (red, green, blue) = (pattern * red, pattern * green, pattern * blue);
         }
         (red, green, blue) = (colors.Red + red, colors.Green + green, colors.Blue + blue);
-        var below = one - colors.Alpha + alpha + Vector128.MinNative(Vector128.MinNative(Vector128.MinNative(red, green), blue), Vector128<float>.Zero);
-        return new(Clamp(red), Clamp(green), Clamp(blue), Clamp(one - below));
+        if ((target & GpuPaintTarget.Clipped) != 0)
+        {
+            var below = one - colors.Alpha + alpha + Vector128.MinNative(Vector128.MinNative(Vector128.MinNative(red, green), blue), Vector128<float>.Zero);
+            return new(Clamp(red), Clamp(green), Clamp(blue), Clamp(one - below));
+        }
+        return new(red, green, blue, Clamp(colors.Alpha - alpha));
     }
 
     // How much light a step of the target is. The mix of a mode can be a little less than 0.

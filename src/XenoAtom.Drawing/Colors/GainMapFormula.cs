@@ -1,0 +1,159 @@
+// Copyright (c) Alexandre Mutel. All rights reserved.
+// Licensed under the BSD-Clause 2 license.
+// See license.txt file in the project root for full license information.
+
+namespace XenoAtom.Drawing;
+
+/// <summary>
+/// Gain map evaluation (ISO/IEC 21496-1 Clause 6.4) and HDR highlight roll-off in linear Rec. 2020.
+/// </summary>
+internal static class GainMapFormula
+{
+    /// <summary>Clamp bound on <c>weight * logGain</c> (in stops) so <c>2^(weight * logGain)</c> is always finite.</summary>
+    internal const double MaxLogGainExponent = 64.0;
+
+    /// <summary>Maximum finite magnitude of a half-precision float, used to bound extreme gain map results identically on CPU and GPU.</summary>
+    internal const double MaxHalfValue = 65504.0;
+
+    /// <summary>
+    /// Computes the effective headroom for a gain map. Without an output headroom, the base rendition is shown (1).
+    /// <paramref name="maxHeadroom"/> only lowers the effective headroom.
+    /// </summary>
+    public static double GetEffectiveGainMapHeadroom(double? outputHeadroom, double? maxHeadroom)
+        => Math.Min(outputHeadroom ?? 1.0, maxHeadroom ?? double.PositiveInfinity);
+
+    /// <summary>
+    /// Computes the effective headroom for PQ/HLG highlight roll-off. Without either value, returns positive infinity (no roll-off).
+    /// <paramref name="maxHeadroom"/> only lowers the effective headroom.
+    /// </summary>
+    public static double GetEffectiveRollOffHeadroom(double? outputHeadroom, double? maxHeadroom)
+        => Math.Min(outputHeadroom ?? double.PositiveInfinity, maxHeadroom ?? double.PositiveInfinity);
+
+    /// <summary>
+    /// Computes the signed gain map weight in [-1, 1] for a target display headroom, per ISO/IEC 21496-1 Clause 6.4.
+    /// </summary>
+    /// <remarks>
+    /// When <paramref name="alternateHeadroom"/> equals <paramref name="baseHeadroom"/>, the weight is 0.
+    /// When <paramref name="alternateHeadroom"/> is less than <paramref name="baseHeadroom"/> (HDR base), the weight is negated so that
+    /// <c>2^(w * g)</c> moves from the HDR base toward the SDR alternate, matching libavif's <c>avifGetGainMapWeight</c>.
+    /// </remarks>
+    public static double GetWeight(double headroom, double baseHeadroom, double alternateHeadroom)
+    {
+        if (baseHeadroom == alternateHeadroom)
+        {
+            return 0.0;
+        }
+        var h = Math.Max(headroom, 1.0);
+        if (alternateHeadroom > baseHeadroom)
+        {
+            if (h <= baseHeadroom) return 0.0;
+            if (h >= alternateHeadroom) return 1.0;
+        }
+        else
+        {
+            if (h >= baseHeadroom) return 0.0;
+            if (h <= alternateHeadroom) return -1.0;
+        }
+
+        var logBase = Math.Log2(baseHeadroom);
+        var logAlt = Math.Log2(alternateHeadroom);
+        if (logAlt == logBase)
+        {
+            return 0.0;
+        }
+        var raw = Math.Clamp((Math.Log2(h) - logBase) / (logAlt - logBase), 0.0, 1.0);
+        return alternateHeadroom < baseHeadroom ? -raw : raw;
+    }
+
+    /// <summary>Resolves <see cref="ColorPrimaries.Automatic"/> against the format of the base bitmap.</summary>
+    public static ColorPrimaries ResolvePrimaries(ColorPrimaries primaries, BitmapFormat baseFormat)
+        => primaries == ColorPrimaries.Automatic
+            ? (baseFormat == BitmapFormat.Rgba8DisplayP3 ? ColorPrimaries.DisplayP3 : ColorPrimaries.Srgb)
+            : primaries;
+
+    /// <summary>
+    /// Applies a gain map to one base color in extended linear sRGB, returning extended linear sRGB with the same alpha.
+    /// </summary>
+    public static Color ApplyPixel(Color baseLinearSrgb, double mapR, double mapG, double mapB, in GainMapMetadata metadata, BitmapFormat baseFormat, double weight)
+    {
+        if (weight == 0.0)
+        {
+            return baseLinearSrgb;
+        }
+
+        var primaries = ResolvePrimaries(metadata.Primaries, baseFormat);
+        var rgb = new ColorVector(baseLinearSrgb.R, baseLinearSrgb.G, baseLinearSrgb.B);
+        rgb = primaries switch
+        {
+            ColorPrimaries.DisplayP3 => ColorSpaceMatrix.SrgbToDisplayP3 * rgb,
+            ColorPrimaries.Rec2020 => ColorSpaceMatrix.SrgbToRec2020 * rgb,
+            _ => rgb,
+        };
+
+        var r = ApplyChannel(rgb.X, mapR, metadata.Red, weight);
+        var g = ApplyChannel(rgb.Y, mapG, metadata.Green, weight);
+        var b = ApplyChannel(rgb.Z, mapB, metadata.Blue, weight);
+
+        var outRgb = new ColorVector(r, g, b);
+        outRgb = primaries switch
+        {
+            ColorPrimaries.DisplayP3 => ColorSpaceMatrix.DisplayP3ToSrgb * outRgb,
+            ColorPrimaries.Rec2020 => ColorSpaceMatrix.Rec2020ToSrgb * outRgb,
+            _ => outRgb,
+        };
+        return Color.FromLinear(ClampHalf(outRgb.X), ClampHalf(outRgb.Y), ClampHalf(outRgb.Z), baseLinearSrgb.A);
+    }
+
+    /// <summary>Evaluates one channel of ISO/IEC 21496-1 Clause 6.4, bounding extreme values to finite half-float range.</summary>
+    public static double ApplyChannel(double baseValue, double mapValue, in GainMapChannel channel, double weight)
+    {
+        var v = Math.Clamp(mapValue, 0.0, 1.0);
+        var decoded = v == 0.0 ? 0.0 : Math.Pow(v, 1.0 / channel.Gamma);
+        var logGain = channel.Min + (channel.Max - channel.Min) * decoded;
+        var exponent = double.IsNaN(logGain) ? 0.0 : Math.Clamp(weight * logGain, -MaxLogGainExponent, MaxLogGainExponent);
+        var result = (baseValue + channel.BaseOffset) * Math.Pow(2.0, exponent) - channel.AlternateOffset;
+        return ClampHalf(result);
+    }
+
+    /// <summary>
+    /// Computes the multiplicative scale factor for hue-preserving C1 rational highlight roll-off given the maximum Rec. 2020 linear channel.
+    /// Returns 1 when no roll-off is needed.
+    /// </summary>
+    public static double GetRollOffScale(double maxChannel, double headroom, double peakLuminance)
+    {
+        var peak = peakLuminance / ToneCurve.DefaultWhiteLevel;
+        if (!double.IsFinite(headroom) || peak <= headroom)
+        {
+            return 1.0;
+        }
+
+        var knee = Math.Min(1.0, 0.75 + 0.25 * (headroom - 1.0));
+        if (!(maxChannel > knee))
+        {
+            return 1.0;
+        }
+
+        var u = Math.Min(maxChannel, peak) - knee;
+        var l = peak - knee;
+        var d = headroom - knee;
+        var mapped = knee + (d * u) / (d + u * (1.0 - d / l));
+        return mapped / maxChannel;
+    }
+
+    /// <summary>Applies hue-preserving C1 rational highlight roll-off in linear Rec. 2020.</summary>
+    public static (double R, double G, double B) ApplyRollOffRec2020(double r, double g, double b, double headroom, double peakLuminance)
+    {
+        var scale = GetRollOffScale(Math.Max(r, Math.Max(g, b)), headroom, peakLuminance);
+        return scale == 1.0 ? (r, g, b) : (r * scale, g * scale, b * scale);
+    }
+
+    /// <summary>Applies hue-preserving C1 rational highlight roll-off to a linear sRGB color using the maximum channel in Rec. 2020.</summary>
+    public static Color ApplyRollOffLinearSrgb(Color color, double headroom, double peakLuminance)
+    {
+        var rec2020 = ColorSpaceMatrix.SrgbToRec2020 * new ColorVector(color.R, color.G, color.B);
+        var scale = (float)GetRollOffScale(Math.Max(rec2020.X, Math.Max(rec2020.Y, rec2020.Z)), headroom, peakLuminance);
+        return scale == 1.0f ? color : Color.FromLinear(color.R * scale, color.G * scale, color.B * scale, color.A);
+    }
+
+    private static double ClampHalf(double value) => double.IsNaN(value) ? 0.0 : Math.Clamp(value, -MaxHalfValue, MaxHalfValue);
+}

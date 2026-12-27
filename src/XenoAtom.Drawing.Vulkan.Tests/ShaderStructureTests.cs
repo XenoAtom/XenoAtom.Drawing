@@ -10,6 +10,31 @@ namespace XenoAtom.Drawing.Vulkan.Tests;
 public sealed class ShaderStructureTests
 {
     [TestMethod]
+    public void ImageFlags_MatchTheShaderAndLeaveTheWindowSeparate()
+    {
+        using var stream = typeof(ShaderStructureTests).Assembly.GetManifestResourceStream("Image.glsl");
+        Assert.IsNotNull(stream);
+        using var reader = new StreamReader(stream);
+        var shader = reader.ReadToEnd();
+        Check("FlagWindow", GpuImage.WindowFlag);
+        Check("FlagExtendedRange", Bits(ImageColors.Extended));
+        Check("FlagDisplayP3", Bits(ImageColors.DisplayP3));
+        Check("FlagEncodedAlpha", Bits(ImageColors.EncodedAlpha));
+        Check("FlagDecodedAlpha", Bits(ImageColors.DecodedAlpha) ^ Bits(ImageColors.EncodedAlpha));
+
+        foreach (var colors in Enum.GetValues<ImageColors>())
+        {
+            var flags = GpuImage.CreateFlags(default, colors, default);
+            Assert.AreEqual(0u, flags & GpuImage.WindowFlag);
+            Assert.AreEqual(colors, GpuImage.GetColors(flags | GpuImage.WindowFlag));
+            Assert.IsTrue(GpuImage.IsRare(flags | GpuImage.WindowFlag));
+        }
+
+        static uint Bits(ImageColors colors) => GpuImage.CreateFlags(default, colors, default) ^ GpuImage.CreateFlags(default, ImageColors.Srgb, default);
+        void Check(string name, uint bits) => StringAssert.Contains(shader, $"const uint {name} = 0x{bits:X8}u;");
+    }
+
+    [TestMethod]
     public void Structures_AreTheSameInTheShaders()
     {
         var vertex = ReadBuffers(CompiledShaders.Shaders.Shape_vert);

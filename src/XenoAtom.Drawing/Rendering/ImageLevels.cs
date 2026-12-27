@@ -42,7 +42,7 @@ internal readonly struct ImageLevels
     /// <summary>Finds the pixels of the levels to read.</summary>
     /// <param name="size">The size of the image in its largest level.</param>
     /// <param name="source">The part of the image to show, in pixels of the largest level. It is not empty.</param>
-    /// <param name="wanted">The level, with the share of the next one behind the point, see <see cref="GetLevel"/>.</param>
+    /// <param name="wanted">The level, with the share of the next one behind the point, see <see cref="GetLevel(Size32, int, RectF64, double, bool, double)"/>.</param>
     /// <param name="hasPartialPixels">
     /// Whether a pixel of the level n always has 2^n × 2^n of the image. Only the last ones have fewer, where the image ends. Without this, the pixels are
     /// stretched to the image.
@@ -96,6 +96,20 @@ internal readonly struct ImageLevels
         }
         return Math.Clamp(level - bias, 0, levels - 1);
     }
+
+    /// <summary>Finds the mipmap level for a minification scale using <see cref="Bias"/>, clamped to <c>[0, maxLevel]</c>.</summary>
+    /// <param name="scale">How many pixels of the source are in one pixel of the target.</param>
+    /// <param name="maxLevel">The highest available level.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static double GetLevel(double scale, int maxLevel)
+        => scale > 1 && maxLevel > 0 ? Math.Clamp(Math.Log2(scale) - Bias, 0, maxLevel) : 0;
+
+    /// <summary>Finds the mipmap level for a minification scale using <see cref="Bias"/>, clamped to <c>[0, maxLevel]</c>.</summary>
+    /// <param name="scale">How many pixels of the source are in one pixel of the target.</param>
+    /// <param name="maxLevel">The highest available level.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static float GetLevel(float scale, int maxLevel)
+        => scale > 1f && maxLevel > 0 ? Math.Clamp(MathF.Log2(scale) - (float)Bias, 0f, maxLevel) : 0f;
 
     /// <summary>Gets whether an image shares a texture with others on a GPU. Then it has fewer levels, also in a renderer without one.</summary>
     /// <param name="size">The size of the image.</param>

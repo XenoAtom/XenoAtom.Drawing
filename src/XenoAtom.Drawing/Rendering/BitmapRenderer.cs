@@ -61,6 +61,7 @@ public sealed partial class BitmapRenderer
     private CellShared _shared;
     private CellRenderer _renderer;
     private ListUse _listUse;
+    private OutputPlan? _outputPlan;
 
     /// <summary>Creates a renderer. It gets its memory with the first pictures.</summary>
     public BitmapRenderer() : this(CellLimits.Default)
@@ -229,6 +230,7 @@ public sealed partial class BitmapRenderer
         ArgumentNullException.ThrowIfNull(target);
         var all = new Rect32(Point32.Zero, target.Size);
         var area = GetArea(all, options);
+        var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
         if (area.IsEmpty)
         {
             return default;
@@ -236,30 +238,30 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
             DrawPictureImages(options);
             var pixels = GetBounds(area);
             if (area.Count > 1 || ReadsBackdrop(content, options))
             {
                 using var writer = target.LockWrite(pixels);
-                Draw(content, all, area, writer.Target, options);
+                Draw(content, all, area, writer.Target, options, output);
                 return _renderer.Result.Add(content.Effects);
             }
 
             // The frame is built before the bitmap is locked, so that other threads wait only for the pixels.
-            var frameOptions = GetFrameOptions(all, target.Format, options);
+            var frameOptions = GetFrameOptions(all, target.Format, options, output);
             var view = CellFrame.GetCells(pixels, all);
             if (!_renderer.TryBuild(content, frameOptions, view))
             {
                 using var writer = target.LockWrite(pixels);
-                _renderer.DrawHalves(content, frameOptions, view, GetCells(writer.Target, pixels, options));
+                _renderer.DrawHalves(content, frameOptions, view, GetCells(writer.Target, pixels, options, output));
                 return _renderer.Result.Add(content.Effects);
             }
             var changes = options.Background is null ? _renderer.Frame.Bounds : pixels;
             if (!changes.IsEmpty)
             {
                 using var writer = target.LockWrite(changes);
-                _renderer.DrawRows(GetCells(writer.Target, pixels, options));
+                _renderer.DrawRows(GetCells(writer.Target, pixels, options, output));
             }
             return _renderer.Result.Add(content.Effects);
         }
@@ -277,6 +279,7 @@ public sealed partial class BitmapRenderer
         }
         var all = new Rect32(Point32.Zero, target.Size);
         var area = GetArea(all, options);
+        var output = OutputPlan.Resolve(target.Format, options, ref _outputPlan);
         if (area.IsEmpty)
         {
             return default;
@@ -284,9 +287,9 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
+            _shared.Begin(content, all, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
             DrawPictureImages(options);
-            Draw(content, all, area, target, options);
+            Draw(content, all, area, target, options, output);
             return _renderer.Result.Add(content.Effects);
         }
         finally
@@ -303,7 +306,9 @@ public sealed partial class BitmapRenderer
         {
             var (image, all) = (step.Image, new Rect32(Point32.Zero, step.Image.PixelSize));
             var picture = image.Picture.Content;
-            Draw(picture, all, all, images.GetTarget(image), PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size)));
+            var target = images.GetTarget(image);
+            var pictureOptions = PictureImageState.GetOptions(image, options, image.GetMatrix(all.Size));
+            Draw(picture, all, all, target, pictureOptions, output: null);
             images.SetDrawn(image, _renderer.Result.Add(picture.Effects));
             _renderer.Frame.Clear();
             _renderer.Result = default;
@@ -339,13 +344,13 @@ public sealed partial class BitmapRenderer
         return bounds;
     }
 
-    private void Draw(in PictureContent content, Rect32 all, in PixelArea area, BitmapSpan target, in RenderOptions options)
+    private void Draw(in PictureContent content, Rect32 all, in PixelArea area, BitmapSpan target, in RenderOptions options, OutputPlan? output)
     {
-        var frameOptions = GetFrameOptions(all, target.Format, options);
+        var frameOptions = GetFrameOptions(all, target.Format, options, output);
         if (ReadsBackdrop(content, options))
         {
             // The picture of a backdrop has the old pixels, and is made before any row writes. A later part can also read what an earlier one has replaced.
-            var cells = GetCells(target, all, options);
+            var cells = GetCells(target, all, options, output);
             if (_renderer.TryBuild(content, frameOptions, all, cells))
             {
                 _renderer.DrawRows(cells);
@@ -356,30 +361,32 @@ public sealed partial class BitmapRenderer
                 using var buffer = new PooledBuffer<byte>(checked(stride * target.Size.Height));
                 BitmapMemory.CopyRows(target.Pixels, target.Stride, buffer.Span, stride, stride, target.Size.Height);
                 var old = new BitmapSpan(buffer.Span, target.Size, stride, target.Format, target.Alpha);
-                _renderer.DrawHalves(content, frameOptions, all, cells, GetCells(old, all, options));
+                _renderer.DrawHalves(content, frameOptions, all, cells, GetCells(old, all, options, output));
             }
             return;
         }
         for (var i = 0; i < area.Count; i++)
         {
-            _renderer.Draw(content, frameOptions, area[i], GetCells(target, area[i], options));
+            _renderer.Draw(content, frameOptions, area[i], GetCells(target, area[i], options, output));
         }
     }
 
     private static bool ReadsBackdrop(in PictureContent content, in RenderOptions options)
         => options.ContinuesTarget && (content.Effects & PictureEffects.HasBackdrop) != 0;
 
-    private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options)
+    private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options, OutputPlan? output = null)
     {
-        var ditheredBits = format switch { BitmapFormat.RgbaF16Linear => 0, BitmapFormat.Rgb10Srgb => 10, _ => 8 };
         var text = new TextOptions(options.TextWeightCorrection, new(options.TextOrder, options.IsSmallTextFitted));
-        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped: format.Colors == ImageColors.Srgb, ditheredBits, text);
+        var isClipped = output?.IsClipped ?? OutputPlan.IsDefaultClipped(format);
+        var ditheredBits = output?.GetDitheredBits(format) ?? OutputPlan.GetDefaultDitheredBits(format);
+        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped, ditheredBits, text);
     }
 
-    private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options)
+    private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options, OutputPlan? output = null)
     {
-        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped: target.Format.Colors == ImageColors.Srgb) : null;
-        return new(target, pixels, IsEncoded(options), background) { ContinuesTarget = options.ContinuesTarget };
+        var isClipped = output?.IsClipped ?? OutputPlan.IsDefaultClipped(target.Format);
+        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped) : null;
+        return new(target, pixels, IsEncoded(options), background, output) { ContinuesTarget = options.ContinuesTarget };
     }
 
     private static bool IsEncoded(in RenderOptions options) => options.BlendSpace == BlendSpace.EncodedSrgb;
@@ -387,7 +394,7 @@ public sealed partial class BitmapRenderer
     /// <summary>Draws a picture into a new bitmap.</summary>
     internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
-        options.CheckFrame();
+        options.CheckNewSrgbBitmap();
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);

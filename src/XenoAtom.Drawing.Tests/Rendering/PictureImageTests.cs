@@ -108,6 +108,7 @@ public sealed class PictureImageTests
             recorder.FillEllipse(new(0, 40, 90, 90), new ImagePattern(still));
         });
         var (images, options) = (new LiveImages(), s_options);
+        var view = new Rect32(Point32.Zero, s_size);
         CollectionAssert.AreEqual(new[] { still, changing }, Update());
         CollectionAssert.AreEqual(Array.Empty<PictureImage>(), Update());
         Write(live, new(3, 3, 5, 5));
@@ -124,14 +125,14 @@ public sealed class PictureImageTests
         // Without the image in many frames, its pixels leave.
         for (var i = 0; i < 130; i++)
         {
-            images.Update(Record(recorder => recorder.DrawImage(changing, new(40, 0, 70, 30))).Content, new Rect32(Point32.Zero, s_size), options);
+            images.Update(Record(recorder => recorder.DrawImage(changing, new(40, 0, 70, 30))).Content, view, view, options);
             images.EndFrame();
         }
         CollectionAssert.AreEqual(new[] { still }, Update());
 
         PictureImage[] Update()
         {
-            images.Update(picture.Content, new Rect32(Point32.Zero, s_size), options);
+            images.Update(picture.Content, view, view, options);
             var steps = images.Steps.ToArray();
             foreach (var step in steps)
             {
@@ -230,7 +231,8 @@ public sealed class PictureImageTests
 
         int Update(PictureImage[] shown, int expectedCount = 3)
         {
-            images.Update(Record(recorder => Array.ForEach(shown, image => recorder.DrawImage(image, new(0, 0, 30, 30)))).Content, new Rect32(Point32.Zero, s_size), s_options);
+            var view = new Rect32(Point32.Zero, s_size);
+            images.Update(Record(recorder => Array.ForEach(shown, image => recorder.DrawImage(image, new(0, 0, 30, 30)))).Content, view, view, s_options);
             var steps = images.Steps.ToArray();
             foreach (var step in steps)
             {
@@ -576,7 +578,8 @@ public sealed class PictureImageTests
     {
         try
         {
-            images.Update(picture.Content, new Rect32(Point32.Zero, s_size), s_options);
+            var view = new Rect32(Point32.Zero, s_size);
+            images.Update(picture.Content, view, view, s_options);
             var steps = images.Steps.ToArray();
             foreach (var step in steps)
             {

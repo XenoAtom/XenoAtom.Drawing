@@ -88,9 +88,9 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 | :--- | :--- | :--- | :--- | :--- |
 | `R8_G8_B8_A8_UNorm_SRgb` | sRGB | **direct** | converted | `Rgba8Srgb` |
 | `B8_G8_R8_A8_UNorm_SRgb` | sRGB | **direct** | converted | `Bgra8Srgb` |
-| `R8_G8_B8_A8_UNorm` | sRGB | converted | **direct** | `Rgba8Srgb`, only if it is opaque |
-| `B8_G8_R8_A8_UNorm` | sRGB | converted | **direct** | `Bgra8Srgb`, only if it is opaque |
-| `R10_G10_B10_A2_UNorm` | sRGB | converted | **direct** | `Rgb10Srgb`, only if it is opaque |
+| `R8_G8_B8_A8_UNorm` | sRGB | converted | **direct** | `Rgba8Srgb` |
+| `B8_G8_R8_A8_UNorm` | sRGB | converted | **direct** | `Bgra8Srgb` |
+| `R10_G10_B10_A2_UNorm`, `B10_G10_R10_A2_UNorm` | sRGB | converted | **direct** | `Rgb10Srgb` (for `R10`), only if it is opaque |
 | `R16_G16_B16_A16_UNorm`, `R5_G6_B5_UNorm` | sRGB | converted | **direct** | |
 | `R16_G16_B16_A16_Float` | linear light | **direct** | converted | `RgbaF16Linear` |
 | `R32_G32_B32_A32_Float`, `R11_G11_B10_Float` | linear light | **direct** | converted | |
@@ -99,9 +99,67 @@ A framebuffer has one color target with one sample per pixel. Others throw an `A
 - **A copy preserves the colors beside a draw.** For `R16_G16_B16_A16_UNorm` and `R32_G32_B32_A32_Float`, the renderer uses the target's own format for the frame. Before a backdrop blurs these pixels, it copies the ones it needs to a layer with 16-bit floats. Only that layer needs linear filtering.
 - ***Converted*** means that the GPU cannot mix like this in the target. The picture is then drawn into a target of the renderer with 16-bit floats, and converted once at its end. This needs 12 bytes for each pixel, and for 3072 × 2048 pixels 0.15 to 0.3 ms on an Apple M4 Pro. Text is gray there.
 - **Some GPUs, such as the GeForce RTX 4070, blend into a target with sRGB at half speed.** This is the price of mixing linear light. For a transparent shape over 3840 × 2160 pixels, it is about 0.1 ms instead of 0.05 ms. A format without sRGB and `BlendSpace.EncodedSrgb` avoid it, but colors are then mixed as in a browser.
-- **The alpha of the bitmap** is `Opaque` if the `Background` is, and otherwise `PremultipliedLinear`. The formats that are only for opaque pictures multiply the colors after they were encoded, and no `BitmapAlpha` says that.
+- **The alpha of the bitmap** is `Opaque` if the `Background` is. Otherwise it is `PremultipliedLinear` for a format with sRGB or linear light, and `PremultipliedEncoded` for the others.
 - A texture of your own can have an sRGB view: create it with `TextureUsage.MutableFormat`, and set `Format` in the `FramebufferAttachmentDescription`.
 - LCD text needs a device with `GraphicsFeatures.DualSourceBlend`.
+
+## Wide gamut and HDR
+
+Request a wide-gamut or HDR format on the swapchain with `PreferredFormat`, check `ActiveFormat` after `Acquire`, and pass the matching [`OutputColor`](rendering.md#wide-gamut-and-hdr) in `RenderOptions.Output`:
+
+```csharp
+SwapchainSource source = SwapchainSource.CreateWin32(windowHandle, System.Runtime.InteropServices.NativeLibrary.GetMainProgramHandle());
+var wanted = new SwapchainFormat(PixelFormat.R16_G16_B16_A16_Float, SwapchainColorSpace.ScRgb);
+using var hdrSwapchain = device.CreateSwapchain(new SwapchainDescription(source, 1280, 720, PixelFormat.R32_Float, syncToVerticalBlank: true)
+{
+    ColorSrgb = true,
+    PreferredFormat = wanted,
+});
+
+if (hdrSwapchain.Acquire() is SwapchainStatus.Success or SwapchainStatus.Suboptimal)
+{
+    var output = hdrSwapchain.ActiveFormat switch
+    {
+        { ColorSpace: SwapchainColorSpace.DisplayP3 } => new OutputColor { Primaries = ColorPrimaries.DisplayP3 },
+        { ColorSpace: SwapchainColorSpace.ScRgb } => new OutputColor { Curve = OutputCurve.ScRgb, WhiteLevel = 203, Headroom = 4 },
+        { ColorSpace: SwapchainColorSpace.Rec2020Pq } => new OutputColor { Primaries = ColorPrimaries.Rec2020, Curve = OutputCurve.Pq },
+        _ => default,
+    };
+
+    commands.Begin();
+    renderer.Render(commands, hdrSwapchain.Framebuffer, recorder, new RenderOptions { Background = Colors.Black, Output = output });
+    commands.End();
+    device.Submit(commands, hdrSwapchain);
+    hdrSwapchain.Present();
+}
+```
+
+- **Formats and curves:** see the [format rule](rendering.md#wide-gamut-and-hdr).
+- **Cost of the last pass:** with `default`, there is no working target and no extra pass. With a non-default `Output`, the renderer draws into a 16-bit float working target with depth (or 32-bit float for a 32-bit float target) and runs one conversion pass at the end, created lazily on first use. On an Apple M4 Pro with KosmicKrisp at 3072 × 2048 pixels:
+
+| Mode at 3072 × 2048 | Working target | Full frame GPU delta | 64 × 64 `Area` total GPU |
+| :--- | :--- | ---: | ---: |
+| Display P3, 8-bit (`B8_G8_R8_A8_UNorm_SRgb`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.11 ms (p10), +0.13 ms (median) | 0.034 ms (+0.000 ms) |
+| Linear, 16-bit float (`Headroom = 4`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.13 ms (p10), +0.17 ms (median) | 0.034 ms (+0.000 ms) |
+| Rec. 2020 `Pq`, 10-bit (`R10_G10_B10_A2_UNorm`) | 16-bit float + depth, 72.5 MiB (12 bytes/px) | +0.32 ms (p10) | 0.036 ms (+0.000 ms) |
+
+Partial redraws (`Area`) restrict both passes to the dirty rectangle.
+
+### Where each platform reports display colors
+
+Vulkan does not report the live SDR white level or display headroom, so the application reads them from the windowing system and passes them in `OutputColor`. Changing `WhiteLevel` or `Headroom` updates push constants only and allocates no managed memory.
+
+| Platform | Swapchain `PreferredFormat` | `OutputColor` | Where the application reads `WhiteLevel` and `Headroom` |
+| :--- | :--- | :--- | :--- |
+| Windows (HDR) | `R16_G16_B16_A16_Float` + `ScRgb` | `Curve = OutputCurve.ScRgb`, `WhiteLevel`, `Headroom` | `AdvancedColorInfo.SdrWhiteLevelInNits` and `MaxLuminanceInNits / SdrWhiteLevelInNits` |
+| Windows (PQ) | `R10_G10_B10_A2_UNorm` + `Rec2020Pq` | `Primaries = ColorPrimaries.Rec2020`, `Curve = OutputCurve.Pq`, `WhiteLevel`, `Headroom` | Same as above; pass mastering metadata via `Swapchain.TrySetHdrMetadata` |
+| Windows (SDR) | Default sRGB, or `DisplayP3` if listed | `default`, or `Primaries = ColorPrimaries.DisplayP3` | `WhiteLevel` and `Headroom` not needed (`OutputCurve.Srgb`) |
+| macOS (EDR) | `R16_G16_B16_A16_Float` + `ScRgb` (without HDR metadata) | `Curve = OutputCurve.Linear`, `Headroom` | `NSScreen.maximumExtendedDynamicRangeColorComponentValue` (`1.0` = normal screen white) |
+| macOS (P3 SDR) | `B8_G8_R8_A8_UNorm_SRgb` + `DisplayP3` | `Primaries = ColorPrimaries.DisplayP3` | None needed |
+| Wayland | `color-management-v1` + matching `SwapchainFormat` | Matching `Primaries`, `Curve`, `Headroom` | `wp_image_description_info_v1`: `target_luminance.max_lum / luminances.reference_lum` (estimate) |
+| X11 | Default sRGB (or `DisplayP3` if listed) | `default` | No standard live HDR headroom API |
+
+None of these rows has been tried on a real wide-gamut or HDR screen yet. On macOS with KosmicKrisp, do not call `Swapchain.TrySetHdrMetadata` on an `ScRgb` swapchain unless you want macOS system tone mapping where 1.0 means 1 cd/m²; without metadata, 1.0 is normal screen white (`OutputCurve.Linear`). On KosmicKrisp, `Pq` and `Hlg` swapchains also need `R16_G16_B16_A16_Float` for extended range.
 
 ## Textures of the application
 
@@ -121,8 +179,9 @@ renderer.Render(commands, swapchain.Framebuffer, picture, options);
 - **The pixels** are the ones that the texture has when the GPU executes the commands of `Render`. Write to it with commands that come before: in the same command buffer, or in one that is submitted earlier. No barrier is needed.
 - **When it changes:** a [`RedrawHistory`](redraw.md) draws it again in each frame, because nobody knows when the application writes to it. For a texture that changes less often, such as a 3D view that can be paused, set `HasExplicitChanges`, and call `Invalidate` for each new frame.
 - **The colors**: a format with sRGB is decoded, and all others have linear light. If an 8-bit texture has encoded numbers but no format with sRGB, create it with `TextureUsage.MutableFormat` and give a `TextureView` with this format.
-- **The alpha** is `Opaque` or `PremultipliedLinear`. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a transparent texture whose format has sRGB or floats. Another program has often [multiplied the colors after they were encoded](images.md#pixels-of-other-libraries): convert them before, because neither value is right for them.
-- **The [smaller copies](images.md#smaller-copies)** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For a format that supports it, create the texture with `TextureUsage.GenerateMipmaps` and call `CommandBuffer.GenerateMipmaps` to do this.
+- **The alpha** is `Opaque`, `PremultipliedLinear` or `PremultipliedEncoded`. With `Opaque`, nothing looks at the alpha of the texture, which can be anything, as in many 3D scenes. The second is what a renderer draws into a transparent texture whose format has sRGB or floats. The third is for another program that has [multiplied the colors after they were encoded](images.md#pixels-of-other-libraries), such as a page with WebGL. It uses sRGB numbers even in a format without sRGB, except for floats, which hold linear light. To exchange a color channel and alpha for encoded products, use a view without sRGB.
+- **The [smaller copies](images.md#smaller-copies)** for `LinearMipmap` are the levels of the texture or view. With one level, it looks as with `Linear`. With several, write every level before drawing and update them after each change. For opaque pixels or products in linear light, use `TextureUsage.GenerateMipmaps` and `CommandBuffer.GenerateMipmaps` if the format supports it.
+- **For encoded products**, make each smaller level in linear light. Divide each color by alpha, decode it and multiply by alpha. Average these products and the alpha. Divide by the new alpha, encode and multiply by the new alpha. At zero alpha use transparent black. For example, black and white with alpha 128 average to gray 188 in sRGB, stored as 94 after multiplication.
 - **The planes of a video decoder** have no red, green and blue. A [`VideoImage`](images.md#video) converts them.
 - **The texture belongs to the application.** Keep it as long as pictures with it are drawn, then dispose it. Recordings that need it keep it alive, and a renderer that has drawn it with `Opaque` can keep its memory until the renderer draws its next frame or is disposed. The `TextureImage` itself needs no disposal.
 

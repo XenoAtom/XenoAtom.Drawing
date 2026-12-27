@@ -157,7 +157,8 @@ internal sealed class GlyphPainter : IGlyphPainter
         if (TryGetSpaceOfGradient(out var space) && TryAddStops(colors, out var first, out var last))
         {
             var way = endAngle - startAngle;
-            Fill(new SweepGradient(center, startAngle + way * first, startAngle + way * last, GetStops(first, last)) { Interpolation = ColorSpace.Linear, Spread = colors.Spread, Transform = space });
+            Fill(new SweepGradient(center, startAngle + way * first, startAngle + way * last, GetStops(first, last))
+                { Interpolation = ColorSpace.Linear, Spread = colors.Spread, Transform = space, CountsFromZero = true });
         }
     }
 
@@ -180,8 +181,7 @@ internal sealed class GlyphPainter : IGlyphPainter
         }
         else
         {
-            // BitmapAlpha has no value for numbers that are multiplied after encoding.
-            image = Bitmap.Create(bitmap.Size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight, bitmap.Data, static (pixels, source) => PixelKernels.DivideByAlpha8(source, pixels));
+            image = new Bitmap(bitmap.Size, BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded, bitmap.Data);
         }
         using (ClipToOutline())
         {

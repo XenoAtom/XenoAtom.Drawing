@@ -65,6 +65,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <summary>Gets whether the target gets the numbers of sRGB, and not linear light.</summary>
     public bool IsEncoded { get; private set; }
 
+    /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
+    public bool IsClipped => _isClipped;
+
     /// <summary>The paints of the draws that are not one color.</summary>
     public readonly PaintTable Paints = new(maxBufferSize, new());
 
@@ -96,6 +99,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _cutDraws = default;
         _steps.Clear(); // A glyph or an image in a filter can have thrown before the layer ended.
         _passes.Clear();
+        ClearPlanes();
         _openLayers.Clear();
         (_planCount, _openPlanSize, _graphListSize) = (0, 0, 0);
         _laterInstances = 0;
@@ -108,6 +112,14 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         Images.Begin();
         HasVideos = false;
         Layers.Begin(new(view.Width, view.Height));
+        if (MaxLayerPixels >= 0)
+        {
+            Layers.SetMaxPixels(MaxLayerPixels);
+        }
+        if (PreparedPlanes is { OmittedBy: not RenderLimitKinds.None } preparedPlanes)
+        {
+            AddLimit(preparedPlanes.OmittedBy);
+        }
         foreach (var cells in _drawnCells)
         {
             cells?.Segment = -1;
@@ -251,6 +263,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 return GetBoundsOfLayer(content, command, transform);
             case PictureCommandKind.PathCopy:
                 return GetBoundsOfCopy(content, command);
+            case PictureCommandKind.Plane:
+                return default;
             default:
                 return content.GetRect(command.Shape);
         }
@@ -274,6 +288,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool ReachesClip(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
+        if (command.Kind == PictureCommandKind.Plane)
+        {
+            return true;
+        }
         var effects = command.Kind switch
         {
             PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).Effects,
@@ -302,7 +320,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private void AddObject(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         if (IsOutside(transform.TransformBounds(GetBounds(content, command, transform)), clip)
-            && !((content.Effects & (PictureEffects.ReachesOut | PictureEffects.LeavesBounds)) != 0 && ReachesClip(content, command, transform, clip)))
+            && !((content.Effects & (PictureEffects.ReachesOut | PictureEffects.LeavesBounds | PictureEffects.HasPlanes)) != 0 && ReachesClip(content, command, transform, clip)))
         {
             return;
         }
@@ -329,6 +347,9 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
                 break;
             case PictureCommandKind.BackdropOfLayer:
                 AddBackdropOfLayer(content, command, transform, clip);
+                break;
+            case PictureCommandKind.Plane:
+                AddPlane(content, command, transform, clip);
                 break;
             default:
                 AddImageShape(content, command, transform, clip);

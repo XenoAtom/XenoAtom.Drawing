@@ -91,14 +91,16 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _filterShaders;
     private readonly Shader[] _filterProgramShaders;
     private readonly Shader[] _filterNeighborsShaders;
+    private readonly Shader[] _planeShaders;
     private readonly Shader[] _limitShaders;
     private readonly Shader[] _seamlessShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _seamlessLayout;
     private readonly ResourceLayout _convertLayout;
-    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels, bool IsEncoded), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
+    private readonly Dictionary<(OutputDescription Output, bool HasSubpixels, bool IsEncoded, bool IsClipped), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
     private readonly Dictionary<(OutputDescription Output, bool HasBackground), PipelineSet<Pipeline>> _convertPipelines = [];
-    private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[2]; // For linear light, and for the numbers of sRGB
+    private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[4]; // Linear/Encoded x Clipped/Unclipped
+    private OutputPass? _outputPass;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
     private readonly uint _maxBufferSize;
@@ -153,12 +155,14 @@ public sealed partial class VulkanRenderer : IDisposable
             _filterShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterStepWithImages_frag : CompiledShaders.Shaders.FilterStepWithImage_frag)];
             _filterProgramShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterProgramWithImages_frag : CompiledShaders.Shaders.FilterProgramWithImage_frag)];
             _filterNeighborsShaders = [_solidShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.FilterNeighborsWithImages_frag : CompiledShaders.Shaders.FilterNeighborsWithImage_frag)];
+            _planeShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.PlaneWithImages_frag : CompiledShaders.Shaders.PlaneWithImage_frag)];
             _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
             _seamlessShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.SeamlessShapes_vert), CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessShapesWithImages_frag : CompiledShaders.Shaders.SeamlessShapesWithImage_frag)];
             _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
             _targets = _objects.Add(new WorkingTargets(device));
             _layerTargets = _objects.Add(new LayerTargets(device));
             _pictureTargets = _objects.Add(new LayerTargets(device));
+            _planeTargets = _objects.Add(new PlaneTargets(device));
             _pictureCommands = _objects.Add(device.CreateCommandBuffer());
             _seamlessLayout = CreateLayout(s_seamlessResources);
             _layout = CreateLayout(s_resources);
@@ -250,6 +254,25 @@ public sealed partial class VulkanRenderer : IDisposable
     /// <summary>Gets the images that have textures.</summary>
     internal ImageCache ImageCache => _images;
 
+    /// <summary>Gets the number of pipelines, or of pairs with the one for opaque shapes. All of them stay until the renderer is disposed.</summary>
+    internal int GetPipelineCount()
+    {
+        var count = _filterPipelines.ItemCount + _imageStore.VideoPipelines.ItemCount + (_outputPass?.PipelineCount ?? 0);
+        foreach (var pipelines in (IEnumerable<PipelineSet<Pipeline>>)[.. _convertPipelines.Values, .. _blendPipelines.Values, .. _limitPipelines.Values])
+        {
+            count += pipelines.ItemCount;
+        }
+        foreach (var (shapes, areas) in _pipelines.Values)
+        {
+            count += shapes.ItemCount + areas.ItemCount;
+        }
+        foreach (var shapes in _seamlessPipelines)
+        {
+            count += shapes?.ItemCount ?? 0;
+        }
+        return count;
+    }
+
     /// <summary>Records the commands that draw a picture into a framebuffer.</summary>
     /// <remarks>
     /// <para>
@@ -338,6 +361,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _targets.Clear();
         _layerTargets.Clear();
         TrimPictures();
+        TrimPlanes();
         _images.Clear();
         ImageStore.DisposeOldPages(_images);
         _imageStore.Trim();
@@ -384,6 +408,8 @@ public sealed partial class VulkanRenderer : IDisposable
             pipelines.Dispose();
         }
         _convertPipelines.Clear();
+        _outputPass?.Dispose();
+        _outputPass = null;
         _blendPipelines.Clear();
         _limitPipelines.Clear();
         _images.Clear();
@@ -418,7 +444,7 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             plan.CheckContinuation(framebuffer);
         }
-        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise }, isOpaque);
+        _lastTarget = (target, new() { BlendSpace = options.BlendSpace, SubpixelOrder = options.SubpixelOrder, Background = options.Background, ContinuesTarget = options.ContinuesTarget, IsPrecise = options.IsPrecise, Output = options.Output }, isOpaque);
 
         var view = new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height);
         var area = options.ContinuesTarget && blends ? content.GetWrites(options.Transform, view) : options.Area.Intersect(view);
@@ -444,16 +470,28 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         _targets.BeginFrame(extent);
         _pictureTargets.BeginFrame(extent);
+        _planeTargets.BeginFrame(extent);
+        _preparedPlanes.Clear();
+        _nextPlaneTargetId = 0;
         _images.BeginFrame();
         PictureDraws = 0;
+        PlaneDraws = 0;
         if (content.HasLiveImages)
         {
-            DrawPictures(commands, framebuffer, content, areaToDraw, options);
+            DrawPictures(commands, framebuffer, content, view, areaToDraw, options);
+        }
+        var planeTargetId = 0;
+        var maxLayerPixels = -1L;
+        if ((content.Effects & PictureEffects.HasPlanes) != 0)
+        {
+            var pixelsLeft = LayerPlan.GetMaxPixels(view.Size);
+            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, ref pixelsLeft);
+            maxLayerPixels = pixelsLeft;
         }
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
-        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer), content, options, area, areaToDraw);
+        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw);
         _hasFailed = false;
         return result;
     }
@@ -461,7 +499,21 @@ public sealed partial class VulkanRenderer : IDisposable
     // Draws a frame, or a picture that it shows as an image.
     private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
-        var (framebuffer, workingTarget, view, plan, extent, _) = frameTarget;
+        try
+        {
+            return DrawFrameCore(commands, frameTarget, content, options, area, areaToDraw);
+        }
+        finally
+        {
+            _frame.PreparedPlanes = null;
+            _frame.PlaneTargetId = 0;
+            _frame.MaxLayerPixels = -1;
+        }
+    }
+
+    private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
+    {
+        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
         _layerTargets.BeginFrame(extent);
@@ -472,6 +524,9 @@ public sealed partial class VulkanRenderer : IDisposable
             _frame = CreateFrame();
         }
         _frame.Slots = _frameSlots;
+        _frame.PreparedPlanes = planeTargetId != 0 && (_preparedPlanes.Count > 0 || _preparedPlanes.OmittedBy != RenderLimitKinds.None) ? _preparedPlanes : null;
+        _frame.PlaneTargetId = planeTargetId;
+        _frame.MaxLayerPixels = maxLayerPixels;
         _frame.BeginFrame(extent);
 
         var output = workingTarget?.Framebuffer.OutputDescription ?? target;
@@ -577,7 +632,15 @@ public sealed partial class VulkanRenderer : IDisposable
             else
             {
                 Draw(commands, workingTarget.Framebuffer, areaToDraw, depthScale, hasSubpixels: false, default(RgbaFloat), plan.IsClipped);
-                Convert(commands, workingTarget.Texture, framebuffer, area, plan.Conversion, background);
+                if (plan.UsesOutputPass)
+                {
+                    var pipeline = GetOutputPass().GetPass(framebuffer.OutputDescription, plan, options, background, out var constants);
+                    DrawLastPass(commands, workingTarget.Texture, framebuffer, area, pipeline, constants, background is not null);
+                }
+                else
+                {
+                    Convert(commands, workingTarget.Texture, framebuffer, area, plan.Conversion, background);
+                }
             }
             if (!isComplete)
             {
@@ -1034,7 +1097,7 @@ public sealed partial class VulkanRenderer : IDisposable
 
     // A GPU that draws in tiles then only loads and stores the pixels around a small area. For a large one, the whole target was faster on an Apple
     // M4 Pro: half of it took up to 16 % longer this way, and two small rectangles in opposite corners up to 37 %.
-    private static void SetRenderArea(CommandBuffer commands, Framebuffer framebuffer, in PixelArea area)
+    internal static void SetRenderArea(CommandBuffer commands, Framebuffer framebuffer, in PixelArea area)
     {
         var pixels = area[0];
         for (var i = 1; i < area.Count; i++)
@@ -1065,15 +1128,22 @@ public sealed partial class VulkanRenderer : IDisposable
     private void Convert(CommandBuffer commands, Texture source, Framebuffer framebuffer, PixelArea area, ColorConversion conversion, Vector4? background)
     {
         var pipeline = GetConvertPipelines(framebuffer.OutputDescription, background is not null).GetExact(0);
+        var constants = new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1);
+        DrawLastPass(commands, source, framebuffer, area, pipeline, constants, background is not null);
+    }
+
+    private void DrawLastPass<TConstants>(CommandBuffer commands, Texture source, Framebuffer framebuffer, PixelArea area, Pipeline pipeline, in TConstants constants, bool hasBackground)
+        where TConstants : unmanaged
+    {
         commands.SetFramebuffer(framebuffer);
         SetRenderArea(commands, framebuffer, area);
-        if (background is not null && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
+        if (hasBackground && area[0] == new Rect32(0, 0, (int)framebuffer.Width, (int)framebuffer.Height))
         {
             commands.ClearColorTarget(0, default); // Every pixel is written, so the GPU need not load the old ones
         }
         SetViewport(commands, framebuffer);
         commands.SetPipeline(pipeline);
-        commands.PushConstant(ShaderStages.Fragment, new GpuConvertConstants(background ?? default, conversion, background is null ? 0 : 1));
+        commands.PushConstant(ShaderStages.Fragment, constants);
         commands.SetGraphicsResources(0, source);
         for (var i = 0; i < area.Count; i++)
         {
@@ -1081,6 +1151,8 @@ public sealed partial class VulkanRenderer : IDisposable
             commands.Draw(4, 1, 0, 0);
         }
     }
+
+    private OutputPass GetOutputPass() => _outputPass ??= new(_device, _convertShaders[0], _convertLayout);
 
     private PipelineSet<Pipeline> GetConvertPipelines(OutputDescription output, bool hasBackground)
     {
@@ -1138,14 +1210,15 @@ public sealed partial class VulkanRenderer : IDisposable
         {
             content = use.Way == BlendWay.Effect ? (int)FrameContent.Effects : content;
         }
-        return GetItem(GetSeamlessPipelines(_frame.IsEncoded), Math.Max(content, MinContent));
+        return GetItem(GetSeamlessPipelines(_frame.IsEncoded, _frame.IsClipped), Math.Max(content, MinContent));
     }
 
     private Pipelines GetItem(PipelineSet<Pipelines> pipelines, int content) => HasExactPipelines ? pipelines.GetExact(content) : pipelines.Get(content);
 
-    private PipelineSet<Pipelines> GetSeamlessPipelines(bool isEncoded) => _seamlessPipelines[isEncoded ? 1 : 0] ??= CreateSeamlessPipelines(LayerTargets.Output, isEncoded);
+    private PipelineSet<Pipelines> GetSeamlessPipelines(bool isEncoded, bool isClipped)
+        => _seamlessPipelines[(isEncoded ? 1 : 0) | (isClipped ? 0 : 2)] ??= CreateSeamlessPipelines(LayerTargets.Output, isEncoded, isClipped);
 
-    private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output, bool isEncoded)
+    private PipelineSet<Pipelines> CreateSeamlessPipelines(OutputDescription output, bool isEncoded, bool isClipped)
     {
         return new(content => Create((FrameContent)content), (int)FrameContent.Effects + 1);
 
@@ -1154,7 +1227,7 @@ public sealed partial class VulkanRenderer : IDisposable
             ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
             return new(null, _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
                 BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], _seamlessShaders, GetConstants(content, isEncoded)), [_seamlessLayout, _imageArray.Layout], output)
+                new ShaderSetDescription([], _seamlessShaders, GetConstants(content, isEncoded, isClipped)), [_seamlessLayout, _imageArray.Layout], output)
             {
                 PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
             }), HasImages: true);
@@ -1168,19 +1241,20 @@ public sealed partial class VulkanRenderer : IDisposable
         : FrameContent.Colors;
 
     private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(Framebuffer target, bool hasSubpixels)
-        => GetPipelines(target.OutputDescription, hasSubpixels, _frame.IsEncoded);
+        => GetPipelines(target.OutputDescription, hasSubpixels, _frame.IsEncoded, _frame.IsClipped);
 
-    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(OutputDescription output, bool hasSubpixels, bool isEncoded)
+    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) GetPipelines(OutputDescription output, bool hasSubpixels, bool isEncoded, bool isClipped)
     {
-        if (!_pipelines.TryGetValue((output, hasSubpixels, isEncoded), out var pipelines))
+        var key = (output, hasSubpixels, isEncoded, isClipped);
+        if (!_pipelines.TryGetValue(key, out var pipelines))
         {
-            pipelines = CreatePipelines(output, hasSubpixels, isEncoded);
-            _pipelines.Add((output, hasSubpixels, isEncoded), pipelines);
+            pipelines = CreatePipelines(output, hasSubpixels, isEncoded, isClipped);
+            _pipelines.Add(key, pipelines);
         }
         return pipelines;
     }
 
-    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) CreatePipelines(OutputDescription output, bool hasSubpixels, bool isEncoded)
+    private (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas) CreatePipelines(OutputDescription output, bool hasSubpixels, bool isEncoded, bool isClipped)
     {
         // What comes later has a larger depth. A shape does not blend its edges over its own inside.
         var hasDepth = output.DepthAttachment is not null;
@@ -1192,12 +1266,12 @@ public sealed partial class VulkanRenderer : IDisposable
         Pipelines Create(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content, isEncoded), hasImages) : null;
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content, isEncoded, isClipped), hasImages) : null;
             try
             {
                 var (shaders, shadersWithImages) = hasSubpixels ? (_subpixelShaders, _subpixelShadersWithImages) : (_shapeShaders, _shapeShadersWithImages);
                 ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
-                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content, isEncoded), hasImages), hasImages);
+                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content, isEncoded, isClipped), hasImages), hasImages);
             }
             catch
             {
@@ -1212,7 +1286,7 @@ public sealed partial class VulkanRenderer : IDisposable
             var kind = content switch { AreaContent.Image => GpuPaintKind.Image, AreaContent.Layer => GpuPaintKind.Layer, _ => default };
             SpecializationConstant[] constants =
             [
-                .. GetConstants(content == AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, isEncoded),
+                .. GetConstants(content == AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, isEncoded, isClipped),
                 new(3, content == AreaContent.OnePiece), new(6, (uint)kind),
             ];
             return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, constants, hasImages, isArea: true), hasImages);
@@ -1227,10 +1301,10 @@ public sealed partial class VulkanRenderer : IDisposable
         });
     }
 
-    private static SpecializationConstant[] GetConstants(FrameContent content, bool isEncoded) =>
+    private static SpecializationConstant[] GetConstants(FrameContent content, bool isEncoded, bool isClipped) =>
     [
         new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.AllPaints), new(2, content >= FrameContent.Effects),
-        new(4, content >= FrameContent.AllPaints), new(5, isEncoded ? 1u : 0u), new(7, content >= FrameContent.Clips),
+        new(4, content >= FrameContent.AllPaints), new(5, (isEncoded ? 1u : 0u) + (isClipped ? 0u : 3u)), new(7, content >= FrameContent.Clips),
     ];
 
     // What the shapes have. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel
@@ -1258,7 +1332,15 @@ public sealed partial class VulkanRenderer : IDisposable
 
     // Where a frame is drawn: into the framebuffer, or first into a target of the renderer. Both can have more pixels than the view. The last one is what
     // the caller of the renderer has, also for a picture that is drawn before the frame.
-    private readonly record struct FrameTarget(Framebuffer Framebuffer, WorkingTarget? WorkingTarget, Rect32 View, TargetPlan Plan, FrameExtent Extent, Framebuffer TargetOfCaller);
+    private readonly record struct FrameTarget(
+        Framebuffer Framebuffer,
+        WorkingTarget? WorkingTarget,
+        Rect32 View,
+        TargetPlan Plan,
+        FrameExtent Extent,
+        Framebuffer TargetOfCaller,
+        int PlaneTargetId = 0,
+        long MaxLayerPixels = -1);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable
