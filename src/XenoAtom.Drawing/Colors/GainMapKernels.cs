@@ -200,8 +200,10 @@ internal static class GainMapKernels
         var g2s1 = ToVector3(gainToSrgb.Column1);
         var g2s2 = ToVector3(gainToSrgb.Column2);
 
-        var gainMin = new Vector3((float)metadata.Red.Min, (float)metadata.Green.Min, (float)metadata.Blue.Min);
-        var gainMax = new Vector3((float)metadata.Red.Max, (float)metadata.Green.Max, (float)metadata.Blue.Max);
+        var gainMin = new Vector3(ClampFloat(metadata.Red.Min), ClampFloat(metadata.Green.Min), ClampFloat(metadata.Blue.Min));
+        var gainMax = new Vector3(ClampFloat(metadata.Red.Max), ClampFloat(metadata.Green.Max), ClampFloat(metadata.Blue.Max));
+
+        static float ClampFloat(double value) => (float)Math.Clamp(value, -float.MaxValue, float.MaxValue);
         var invGamma = new Vector3((float)(1.0 / metadata.Red.Gamma), (float)(1.0 / metadata.Green.Gamma), (float)(1.0 / metadata.Blue.Gamma));
         var baseOffset = new Vector3((float)metadata.Red.BaseOffset, (float)metadata.Green.BaseOffset, (float)metadata.Blue.BaseOffset);
         var altOffset = new Vector3((float)metadata.Red.AlternateOffset, (float)metadata.Green.AlternateOffset, (float)metadata.Blue.AlternateOffset);

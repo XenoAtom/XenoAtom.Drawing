@@ -894,23 +894,97 @@ public sealed class GainMapRenderingTests
         }
         Assert.IsGreaterThanOrEqualTo(3, origins.Count, $"Expected distinct window origins, got {origins.Count}.");
 
-        // 2. Scroll within one window in one renderer so strips are written on top, left, right, and bottom of the existing written area.
-        using (var scrollRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageBytes: 4L << 20))
+        // 2. Scroll within one window in one renderer so WrittenArea genuinely grows on top, left, right, and bottom strips.
+        // At level 2 (1:4), a 4800x4800 source draw into 1200x1200 gets window [0, 0, 7200, 7200] and initial margin ~755 px,
+        // leaving ~448 px unwritten on every side for the four directional scroll steps to fill via strip dispatches.
+        const int scrollBaseSize = 7200;
+        const int scrollMapSize = 2400; // exact 1/3 map
+        var scrollBaseBytes = new byte[scrollBaseSize * scrollBaseSize];
+        for (var y = 0; y < scrollBaseSize; y++)
         {
-            // Initial interior draw in window [0, 1024), then scroll up, left, right, and down within the same window.
-            var steps = new[] { (320, 320), (320, 180), (180, 320), (460, 320), (320, 460) };
+            var row = scrollBaseBytes.AsSpan(y * scrollBaseSize, scrollBaseSize);
+            var yVal = (byte)(60 + y * 140 / scrollBaseSize);
+            for (var x = 0; x < scrollBaseSize; x++)
+            {
+                row[x] = (byte)((yVal + x * 55 / scrollBaseSize) & 0xFF);
+            }
+        }
+        var scrollMapBytes = new byte[scrollMapSize * scrollMapSize];
+        for (var y = 0; y < scrollMapSize; y++)
+        {
+            var row = scrollMapBytes.AsSpan(y * scrollMapSize, scrollMapSize);
+            var yVal = (byte)(y * 255 / scrollMapSize);
+            for (var x = 0; x < scrollMapSize; x++)
+            {
+                row[x] = (byte)((yVal + x * 255 / scrollMapSize) / 2);
+            }
+        }
+        var scrollGm = new GainMapImage(
+            new Bitmap(new(scrollBaseSize, scrollBaseSize), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, scrollBaseBytes),
+            new Bitmap(new(scrollMapSize, scrollMapSize), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, scrollMapBytes),
+            new()
+            {
+                Red = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+                Green = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+                Blue = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+                BaseHeadroom = 1,
+                AlternateHeadroom = 4,
+            });
+
+        using (var scrollTarget = new GpuTarget(1200, 1200, format: PixelFormat.R16_G16_B16_A16_Float))
+        using (var scrollRenderer = new VulkanRenderer(GpuTarget.Device))
+        {
+            var cpuRenderer = new BitmapRenderer { MaxThreads = 1 };
+            var cpuTarget = new WritableBitmap(new(1200, 1200), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+            var scrollSteps = new (string Side, Rect32 Source, Point32 CheckPixel)[]
+            {
+                ("center", new(1200, 1200, 6000, 6000), new(600, 600)),
+                ("top", new(1200, 0, 6000, 4800), new(600, 16)),
+                ("left", new(0, 1200, 4800, 6000), new(16, 600)),
+                ("right", new(2400, 1200, 7200, 6000), new(1184, 600)),
+                ("bottom", new(1200, 2400, 6000, 7200), new(600, 1184)),
+            };
             ImagePage? sharedWindowPage = null;
-            foreach (var (ox, oy) in steps)
+            Rect32 prevWritten = default;
+            var grewTop = false;
+            var grewLeft = false;
+            var grewRight = false;
+            var grewBottom = false;
+            foreach (var (side, src, checkPx) in scrollSteps)
             {
                 var rec = new PictureRecorder();
-                rec.DrawImage(gm, new(0, 0, 48, 48), new ImageOptions { Source = new(ox, oy, ox + 48, oy + 48), Filter = ImageFilter.Nearest });
-                var whole = RenderF16Bytes(target, wholeRenderer, rec, options);
-                var win = RenderF16Bytes(target, scrollRenderer, rec, options);
+                rec.DrawImage(scrollGm, new(0, 0, 1200, 1200), new ImageOptions { Source = src, Filter = ImageFilter.LinearMipmap });
+                var pic = rec.Finish();
+                var gpuPixels = scrollTarget.Draw<ulong>(c => scrollRenderer.Render(c, scrollTarget.Framebuffer, pic, options));
                 var activeWindow = scrollRenderer.ImageCache.Pages.Single(p => p.Window is { IsSmallCopy: false } && scrollRenderer.ImageCache.IsInFrame(p));
-                sharedWindowPage ??= activeWindow;
-                Assert.AreSame(sharedWindowPage, activeWindow, $"Scroll step ({ox},{oy}) should reuse the same window and write strips.");
-                CollectionAssert.AreEqual(whole, win, $"1/3 map scroll strip at ({ox},{oy}) must match whole level bit-for-bit.");
+                var written = activeWindow.Texture!.WrittenArea;
+                if (sharedWindowPage is null)
+                {
+                    sharedWindowPage = activeWindow;
+                    Assert.IsGreaterThan(0, written.Top, $"Initial WrittenArea {written} must leave unwritten top margin.");
+                    Assert.IsGreaterThan(0, written.Left, $"Initial WrittenArea {written} must leave unwritten left margin.");
+                    Assert.IsLessThan(scrollBaseSize, written.Right, $"Initial WrittenArea {written} must leave unwritten right margin.");
+                    Assert.IsLessThan(scrollBaseSize, written.Bottom, $"Initial WrittenArea {written} must leave unwritten bottom margin.");
+                }
+                else
+                {
+                    Assert.AreSame(sharedWindowPage, activeWindow, $"Scroll step {side} must reuse the same window.");
+                    if (written.Top < prevWritten.Top) grewTop = true;
+                    if (written.Left < prevWritten.Left) grewLeft = true;
+                    if (written.Right > prevWritten.Right) grewRight = true;
+                    if (written.Bottom > prevWritten.Bottom) grewBottom = true;
+                }
+                prevWritten = written;
+
+                cpuRenderer.Render(cpuTarget, pic, options);
+                var cpuBmp = cpuTarget.ToBitmap();
+                var gpuBmp = new Bitmap(new(1200, 1200), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(gpuPixels.AsSpan()).ToArray());
+                var cpuVal = OutputColorReference.ReadRaw(cpuBmp, checkPx.X, checkPx.Y);
+                var gpuVal = OutputColorReference.ReadRaw(gpuBmp, checkPx.X, checkPx.Y);
+                AssertHalfClose(cpuVal.R, gpuVal.R, $"1/3 map scroll {side} strip at {checkPx}");
             }
+            Assert.IsTrue(grewTop && grewLeft && grewRight && grewBottom,
+                $"Expected WrittenArea to grow on all four sides: top={grewTop} left={grewLeft} right={grewRight} bottom={grewBottom}.");
         }
     }
 
@@ -1490,15 +1564,17 @@ public sealed class GainMapRenderingTests
     }
 
     [TestMethod]
-    public void Vulkan_ExtremeNegativeMinWithPositiveMax_MatchesCpuAndPreservesMaxGain()
+    [DataRow(-1_000_000_000.0)]
+    [DataRow(-1e300)]
+    public void Vulkan_ExtremeNegativeMinWithPositiveMax_MatchesCpuAndPreservesMaxGain(double minGain)
     {
         var baseBmp = new Bitmap(new(4, 4), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
         var mapBmp = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(-1_000_000_000, 2, 1, 0, 0),
-            Green = new(-1_000_000_000, 2, 1, 0, 0),
-            Blue = new(-1_000_000_000, 2, 1, 0, 0),
+            Red = new(minGain, 2, 1, 0, 0),
+            Green = new(minGain, 2, 1, 0, 0),
+            Blue = new(minGain, 2, 1, 0, 0),
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });

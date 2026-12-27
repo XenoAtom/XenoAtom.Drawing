@@ -198,12 +198,12 @@ internal sealed class ImagePyramid
         if (actual <= baseSmall)
         {
             // Levels 0..baseSmall are exact 2^actual squares from the original image.
-            mapping = GainMapMapping.ForWindow(baseSize, mapSize, actual, Point32.Zero);
+            mapping = GainMapMapping.ForWindow(baseSize, mapSize, actual, Point32.Zero, gainMap.MapLevelOffset);
         }
         else
         {
             var smallSize = ImageReducer.GetPixels(new(Point32.Zero, baseSize), baseSmall).Size;
-            mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, baseSmall, actual - baseSmall, smallSize, baseLevel.Size);
+            mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, baseSmall, actual - baseSmall, smallSize, baseLevel.Size, gainMap.MapLevelOffset);
         }
 
         var rawMap = gainMap.RawGainMapLevels;

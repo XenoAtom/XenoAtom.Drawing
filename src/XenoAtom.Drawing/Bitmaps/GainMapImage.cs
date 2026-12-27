@@ -65,7 +65,11 @@ public sealed class GainMapImage : ImageSource
         Base = baseImage;
         GainMap = gainMap;
         Metadata = metadata;
+        MapLevelOffset = GainMapMapping.GetLevelOffset(baseImage.Size, gainMap.Size);
     }
+
+    /// <summary>Gets the precomputed integer map level offset <c>k</c> for <see cref="GainMapMapping"/>.</summary>
+    internal int MapLevelOffset { get; }
 
     /// <summary>Gets the base rendition of the image.</summary>
     public Bitmap Base { get; }

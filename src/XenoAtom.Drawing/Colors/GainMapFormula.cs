@@ -55,10 +55,10 @@ internal readonly struct GainMapMapping
     }
 
     /// <summary>Creates a mapping for image level <paramref name="baseLevel"/> with <paramref name="scaleX"/> × <paramref name="scaleY"/> base pixels per level pixel.</summary>
-    public static GainMapMapping Create(Size32 baseSize, Size32 mapSize, int baseLevel, double scaleX, double scaleY, double originX = 0, double originY = 0)
+    public static GainMapMapping Create(Size32 baseSize, Size32 mapSize, int baseLevel, int levelOffset, double scaleX, double scaleY, double originX = 0, double originY = 0)
     {
         var maxLevel = GetMaxPartialLevel(mapSize);
-        var mapLevel = Math.Clamp(baseLevel + GetLevelOffset(baseSize, mapSize), 0, maxLevel);
+        var mapLevel = Math.Clamp(baseLevel + levelOffset, 0, maxLevel);
         var invMapScale = 1.0 / (1L << mapLevel);
         var rx = scaleX * mapSize.Width / baseSize.Width * invMapScale;
         var ry = scaleY * mapSize.Height / baseSize.Height * invMapScale;
@@ -67,21 +67,21 @@ internal readonly struct GainMapMapping
     }
 
     /// <summary>Creates a mapping for whole mip level <paramref name="baseLevel"/> of size <paramref name="baseLevelSize"/>.</summary>
-    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, int baseLevel, Size32 baseLevelSize)
-        => Create(baseSize, mapSize, baseLevel, (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
+    public static GainMapMapping ForWholeLevel(Size32 baseSize, Size32 mapSize, int baseLevel, Size32 baseLevelSize, int? levelOffset = null)
+        => Create(baseSize, mapSize, baseLevel, levelOffset ?? GetLevelOffset(baseSize, mapSize), (double)baseSize.Width / baseLevelSize.Width, (double)baseSize.Height / baseLevelSize.Height);
 
     /// <summary>Creates a mapping for a window or crop strip at <paramref name="baseLevel"/> beginning at level-0 pixel <paramref name="stripOrigin"/>.</summary>
-    public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin)
+    public static GainMapMapping ForWindow(Size32 baseSize, Size32 mapSize, int baseLevel, Point32 stripOrigin, int? levelOffset = null)
     {
         var s = (double)(1L << baseLevel);
-        return Create(baseSize, mapSize, baseLevel, s, s, stripOrigin.X / s, stripOrigin.Y / s);
+        return Create(baseSize, mapSize, baseLevel, levelOffset ?? GetLevelOffset(baseSize, mapSize), s, s, stripOrigin.X / s, stripOrigin.Y / s);
     }
 
     /// <summary>Creates a mapping for mip <paramref name="mipIndex"/> of size <paramref name="mipSize"/> inside a small copy built at <paramref name="smallLevel"/>.</summary>
-    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, int mipIndex, Size32 smallCopySize, Size32 mipSize)
+    public static GainMapMapping ForSmallCopy(Size32 baseSize, Size32 mapSize, int smallLevel, int mipIndex, Size32 smallCopySize, Size32 mipSize, int? levelOffset = null)
     {
         var s = (double)(1L << smallLevel);
-        return Create(baseSize, mapSize, smallLevel + mipIndex, s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
+        return Create(baseSize, mapSize, smallLevel + mipIndex, levelOffset ?? GetLevelOffset(baseSize, mapSize), s * smallCopySize.Width / mipSize.Width, s * smallCopySize.Height / mipSize.Height);
     }
 
     /// <summary>
