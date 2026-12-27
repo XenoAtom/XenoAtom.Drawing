@@ -43,6 +43,9 @@ internal sealed partial class CellFrame
     /// <summary>Gets or sets whether there was no place for the picture of a blur. In a smaller part of the frame, there can be one.</summary>
     public bool LacksMemory { get; private set; }
 
+    /// <summary>Gets whether <see cref="LacksMemory"/> is true because the pictures of all backdrops have no place together.</summary>
+    public bool HasTooManyBackdrops { get; private set; }
+
     // Counts the pixels that a filter reads in a complete frame, so that each part of one leaves out the same ones. Large tables count more of them.
     private bool TryTakePixels(Rect32 pixels, long morePixels, int copiesBelow = 0)
     {

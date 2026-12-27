@@ -78,6 +78,10 @@ internal sealed class LightSurfaces(int maxPixels)
         }
     }
 
+    /// <summary>Gets whether some surfaces have a place beside the ones that are in use.</summary>
+    /// <param name="count">What <see cref="GetCount"/> says for all of them together.</param>
+    public bool HasRoom(long count) => _usedPixels + count <= maxPixels;
+
     /// <summary>Gets a surface, or null if there is no place for it. This only depends on the ones that are in use, and not on earlier frames.</summary>
     /// <param name="pixels">Its pixels. There is at least one.</param>
     public LightSurface? TryRent(Rect32 pixels)
@@ -120,7 +124,9 @@ internal sealed class LightSurfaces(int maxPixels)
         _free.Add(surface);
     }
 
-    private static long GetCount(Rect32 pixels) => Math.Max((long)pixels.Width * pixels.Height, MinCapacity);
+    /// <summary>Gets for how many pixels a surface counts.</summary>
+    /// <param name="pixels">Its pixels.</param>
+    public static long GetCount(Rect32 pixels) => Math.Max((long)pixels.Width * pixels.Height, MinCapacity);
 
     private LightSurface Create(int capacity)
     {

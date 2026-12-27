@@ -106,6 +106,9 @@ internal sealed partial class CellFrame
     private BackdropWalk _backdropWalk;
     private int _backdropCount;
 
+    // For how many pixels the pictures of the backdrops count that stay until this part of the frame is drawn.
+    private long _pixelsOfBackdrops;
+
     // The layers with steps whose content shows a backdrop.
     private UnsafeList<WaitingLayer> _waitingLayers = new();
 
@@ -251,18 +254,74 @@ internal sealed partial class CellFrame
         {
             return visible;
         }
+        FindNeededPixels(content, ref view, isKept: true);
+        _backdropWalk = BackdropWalk.Known;
+        return view;
+    }
+
+    // Adds what all backdrops read to the pixels that are needed. Returns for how many pixels their pictures count. If it is kept, each backdrop then only has the
+    // pixels that are needed.
+    private long FindNeededPixels(in PictureContent content, ref Rect32 view, bool isKept)
+    {
+        var count = 0L;
         for (var i = _allBackdrops.Count - 1; i >= 0; i--)
         {
             ref var backdrop = ref _allBackdrops.UnsafeGetRefAt(i);
-            backdrop.Pixels = Rect32.Intersect(backdrop.Pixels, view);
+            var pixels = backdrop.Pixels;
+            backdrop.Pixels = Rect32.Intersect(pixels, view);
             if (!backdrop.Pixels.IsEmpty)
             {
-                TryFindSource(backdrop, content, out var source);
-                view = source.IsEmpty ? view : Rect32.Union(view, GetCells(source, visible));
+                count += TryFindSource(backdrop, content, out var source) ? CountPictures(backdrop, source).Last : 0;
+                view = source.IsEmpty ? view : Rect32.Union(view, GetCells(source, _options.Visible));
+            }
+            backdrop.Pixels = isKept ? backdrop.Pixels : pixels;
+        }
+        return count;
+    }
+
+    /// <summary>
+    /// Finds out if it helps to divide a view without enough surfaces for its backdrops. The part of the frame that was built is gone then. Each half needs all that its
+    /// backdrops read. If many are above each other, this is nearly everything, and each division would draw all of it again.
+    /// </summary>
+    /// <param name="content">What was built.</param>
+    /// <param name="view">Its view.</param>
+    /// <param name="first">The first half of the view.</param>
+    /// <param name="second">The second half.</param>
+    /// <returns>Whether both halves have enough surfaces, or need clearly fewer.</returns>
+    public bool HelpsToDivide(in PictureContent content, Rect32 view, Rect32 first, Rect32 second)
+    {
+        _backdropWalk = BackdropWalk.Find;
+        AddAll(content, view, isLeftOut: true);
+        var isKnown = _backdropWalk != BackdropWalk.None;
+        _backdropWalk = BackdropWalk.None;
+        if (!isKnown)
+        {
+            return false; // Too many of them. Then each half needs everything
+        }
+        var (all, one, other) = (FindNeededPixels(content, ref view, isKept: false), FindNeededPixels(content, ref first, isKept: false), FindNeededPixels(content, ref second, isKept: false));
+        return _shared.Surfaces.HasRoom(Math.Max(one, other)) || one + other < all + all / 2;
+    }
+
+    // Counts the pictures of a backdrop like LightSurfaces, after TryFindSource: the most that are in use together, at least, and the last one.
+    private (long Most, long Last) CountPictures(in CellBackdrop backdrop, Rect32 source)
+    {
+        var most = LightSurfaces.GetCount(source);
+        if (backdrop.HasGraph)
+        {
+            var result = LightSurfaces.GetCount(_plan!.LastStep.Pixels);
+            return (Math.Max(most, result), result);
+        }
+        var last = most;
+        for (var i = _steps.Count - 2; i >= 0; i--)
+        {
+            ref readonly var step = ref _steps.UnsafeGetRefAt(i);
+            if (step.Kind != FilterStepKind.Copy)
+            {
+                var next = LightSurfaces.GetCount(step.Pixels);
+                (most, last) = (Math.Max(most, last + next), next);
             }
         }
-        _backdropWalk = BackdropWalk.Known;
-        return view;
+        return (most, last);
     }
 
     // Finds the steps of a backdrop, and the pixels that they read, which can be none. Returns false if nobody sees something of it. The content is only used if it
@@ -389,10 +448,14 @@ internal sealed partial class CellFrame
     // Prepares the picture of a backdrop for the next item. Returns the filter that reads it.
     private CellFilter AddPicture(CellBackdrop backdrop, in PictureContent content, in CellFilter filter)
     {
-        TryFindSource(backdrop, content, out backdrop.Source);
+        var (most, last) = TryFindSource(backdrop, content, out backdrop.Source) ? CountPictures(backdrop, backdrop.Source) : default;
         (backdrop.Blur, backdrop.Item) = (Blurs.Count, Items.Count);
         _reducedBy |= backdrop.HasGraph && _plan!.Halvings > 0 ? RenderLimitKinds.LayerPixels : RenderLimitKinds.None;
-        LacksMemory |= (long)backdrop.Source.Width * backdrop.Source.Height > _shared.Surfaces.MaxPixelsOfOne;
+
+        // It is better to know now that they have no place than after some of them are drawn. A layer that waits for a backdrop has another picture in the end.
+        HasTooManyBackdrops |= !_shared.Surfaces.HasRoom(_pixelsOfBackdrops + most);
+        _pixelsOfBackdrops += backdrop.WaitingLayer < 0 ? last : 0;
+        LacksMemory |= HasTooManyBackdrops || (long)backdrop.Source.Width * backdrop.Source.Height > _shared.Surfaces.MaxPixelsOfOne;
         Backdrops.Add(backdrop);
         Blurs.Add(default);
         return filter with { Blur = Blurs.Count };
@@ -499,6 +562,7 @@ internal sealed partial class CellFrame
         LayersOpenToBackdrops.Clear();
         RowsBelow.Clear();
         _waitingLayers.Clear();
+        (_pixelsOfBackdrops, HasTooManyBackdrops) = (0, false);
     }
 
     // What the next walk begins with. The one that draws a part of a frame needs what the walk before it has found.

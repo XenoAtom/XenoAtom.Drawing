@@ -423,6 +423,40 @@ public sealed class BlurDrawingTests
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, renderer.Result);
     }
 
+    /// <summary>Each half of a pile of backdrops needs nearly all of it, so it is not divided. What is beside it still has room.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void APileOfBackdrops_IsNotDividedForNothing(bool isInLayers)
+    {
+        var size = new Size32(512, 128);
+        for (var i = 0; i < 200; i++)
+        {
+            _recorder.FillRect(new(0, 0, 160, 80), Color.FromSrgb((byte)i, 120, 200, 60));
+            using var layer = isInLayers ? _recorder.Layer(new LayerOptions()) : default;
+            if (isInLayers)
+            {
+                _recorder.FillRect(new(0, 0, 160, 80), Color.FromSrgb(200, (byte)i, 90, 60));
+            }
+            _recorder.DrawBackdrop(new RectF64(20, 20, 140, 60), new Backdrop { Blur = 3 });
+        }
+        _recorder.FillRect(new(400, 30, 450, 90), Colors.Gold);
+        _recorder.DrawBackdrop(new RectF64(380, 20, 480, 100), new Backdrop { Blur = 3 });
+        var expected = Render(_renderer, default, size);
+        Assert.IsTrue(_result.IsComplete);
+
+        // There is room for about 50 of them
+        var renderer = new BitmapRenderer(CellLimits.Default with { SurfacePixels = 1 << 18 });
+        var actual = Render(renderer, default, size);
+        Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, _result);
+        Assert.IsLessThanOrEqualTo(4, CellLimits.Default.Divisions - renderer.DivisionsLeft);
+        for (var y = 0; y < size.Height; y++)
+        {
+            var (start, count) = ((y * size.Width + 256) * 4, (size.Width - 256) * 4);
+            CheckEqual(expected.AsSpan(start, count).ToArray(), actual.AsSpan(start, count).ToArray(), $"Row {y}", size.Width - 256);
+        }
+    }
+
     [TestMethod]
     public void LittleMemory_GivesTheSamePixelsOfGraphs()
     {
