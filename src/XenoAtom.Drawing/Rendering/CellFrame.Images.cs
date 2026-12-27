@@ -173,7 +173,7 @@ internal sealed partial class CellFrame
                 ref var part = ref Unsafe.As<GpuPaint, GpuImage>(ref paint);
                 part.Texture = (uint)image;
                 var levels = _images[image];
-                levels.Prepare(part.FirstLevel, part.NextShare > 0, _shared.Reducer);
+                levels.Prepare(part.FirstLevel, part.NextShare > 0, _shared.Reducer, _shared.GainMaps);
                 if (levels.Size != levels.ImageSize && part.EnlargesCopy(levels.Size, levels.ImageSize))
                 {
                     _reducedBy |= RenderLimitKinds.ImageSize;

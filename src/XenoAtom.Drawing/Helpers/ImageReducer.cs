@@ -31,8 +31,13 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
     private const int TileWidth = 4096;
     private const int TileHeight = 64;
 
+    // Raw reduction tiles at 64 rows (level 6), keeping full thread parallelism; any levels above 6 fold from those unrounded sums on the caller thread.
+    private const int RawSplitLevel = 6;
+
     // One for each thread.
     private Worker[] _workers = [new()];
+    private Vector128<int>[] _splitSums = [];
+    private RawLongSum[] _aboveSums = [];
     private Job _job;
 
     /// <summary>Gets the pixels of a level that a part of the image has.</summary>
@@ -71,6 +76,198 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             length += (long)pixels.Width * pixels.Height * bytesPerPixel;
         }
         return length;
+    }
+
+    /// <summary>Gets the number of bytes of some raw non-color gain-map levels.</summary>
+    public static long GetRawLength(BitmapFormat format, Rect32 area, int level, int count)
+        => GetLength(format.BytesPerPixel, area, level, count);
+
+    /// <summary>
+    /// Makes some levels of a non-color gain map (<see cref="BitmapFormat.Gray8Srgb"/> or <see cref="BitmapFormat.Rgba8Srgb"/>) in one pass,
+    /// averaging raw byte values directly without sRGB decoding. Results are bit-for-bit identical to <see cref="GainMapKernels.ReduceRawRegion"/>.
+    /// </summary>
+    public void ReduceRaw(ReadOnlySpan<byte> pixels, Size32 size, BitmapFormat format, Rect32 area, int level, int count, Span<byte> result, int rowWidth = 0, Span<byte> next = default)
+    {
+        rowWidth = rowWidth == 0 ? size.Width : rowWidth;
+        ArgumentOutOfRangeException.ThrowIfLessThan(rowWidth, size.Width);
+        var last = level + count - 1;
+        Debug.Assert(format is BitmapFormat.Gray8Srgb or BitmapFormat.Rgba8Srgb);
+        Debug.Assert(level >= 1 && count >= 1 && last < 31);
+        Debug.Assert(!area.IsEmpty && new Rect32(0, 0, size.Width, size.Height).Contains(area) && ((area.Left | area.Top) & ((1 << last) - 1)) == 0);
+        var bpp = format.BytesPerPixel;
+        ArgumentOutOfRangeException.ThrowIfLessThan(pixels.Length, ((long)rowWidth * (size.Height - 1) + size.Width) * bpp, nameof(pixels));
+        if (!next.IsEmpty)
+        {
+            ArgumentOutOfRangeException.ThrowIfNotEqual(count, 2);
+            ArgumentOutOfRangeException.ThrowIfLessThan(next.Length, GetLength(bpp, area, last, 1), nameof(next));
+        }
+        ArgumentOutOfRangeException.ThrowIfLessThan(result.Length, GetLength(bpp, area, level, next.IsEmpty ? count : 1), nameof(result));
+
+        var usesSplit = last > RawSplitLevel;
+        var workerFirst = usesSplit ? Math.Min(level, RawSplitLevel) : level;
+        var workerLast = usesSplit ? RawSplitLevel : last;
+        var workerCount = workerLast - workerFirst + 1;
+        var splitPixels = usesSplit ? GetPixels(area, RawSplitLevel) : default;
+        if (usesSplit)
+        {
+            EnsureLength(ref _splitSums, checked(splitPixels.Width * splitPixels.Height));
+        }
+
+        var tile = new Size32(TileWidth, TileHeight);
+        var (columns, rows) = ((area.Width - 1) / tile.Width + 1, (area.Height - 1) / tile.Height + 1);
+        var costOfPixel = 1.0 + 4.0 / (1L << (2 * Math.Min(workerFirst, 2)));
+        var helperCount = GetHelperCount(columns * rows, (long)((double)area.Width * area.Height * costOfPixel / 10));
+        while (_workers.Length <= helperCount)
+        {
+            ObjectArray.Add(ref _workers, new());
+        }
+        fixed (byte* source = pixels, target = result, second = next)
+        fixed (Vector128<int>* splitSums = _splitSums)
+        {
+            _job = new()
+            {
+                Source = source,
+                Target = target,
+                Next = second,
+                Output = format,
+                Size = size,
+                RowWidth = rowWidth,
+                Format = format,
+                Alpha = BitmapAlpha.Opaque,
+                Area = area,
+                Level = workerFirst,
+                Count = workerCount,
+                Tile = tile,
+                Columns = columns,
+                HasWholeNumbers = true,
+                IsRaw = true,
+                WriteFirstLevel = level,
+                SplitLevel = usesSplit ? RawSplitLevel : -1,
+                SplitSums = usesSplit ? splitSums : null,
+                SplitPixels = splitPixels,
+            };
+            try
+            {
+                foreach (var worker in _workers)
+                {
+                    worker.Prepare(_job);
+                }
+                DoAll(columns * rows, helperCount);
+                if (usesSplit)
+                {
+                    FinishRawAboveSplit(splitPixels, area, format, level, last, target, second);
+                }
+            }
+            finally
+            {
+                _job = default;
+            }
+        }
+    }
+
+    // Folds unrounded level-6 whole-number sums up to level last using 64-bit integers (exact, zero overflow at any size).
+    private void FinishRawAboveSplit(Rect32 splitPixels, Rect32 area, BitmapFormat format, int writeFirst, int last, byte* target, byte* next)
+    {
+        var bpp = format.BytesPerPixel;
+        var levelsAbove = last - RawSplitLevel;
+        Span<int> offsets = stackalloc int[levelsAbove];
+        Span<int> widths = stackalloc int[levelsAbove];
+        var total = 0;
+        for (var i = 0; i < levelsAbove; i++)
+        {
+            offsets[i] = total;
+            widths[i] = GetPixels(area, RawSplitLevel + 1 + i).Width;
+            total += widths[i];
+        }
+        EnsureLength(ref _aboveSums, total);
+        _aboveSums.AsSpan(0, total).Clear();
+
+        var splitWidth = splitPixels.Width;
+        var splitHeight = splitPixels.Height;
+        for (var yOff = 0; yOff < splitHeight; yOff++)
+        {
+            var y6 = splitPixels.Top + yOff;
+            var srcRow = _splitSums.AsSpan(yOff * splitWidth, splitWidth);
+            var dst7 = _aboveSums.AsSpan(offsets[0], widths[0]);
+            for (var x = 0; x < splitWidth; x++)
+            {
+                var s = srcRow[x];
+                ref var acc = ref dst7[x >> 1];
+                acc.R += s.GetElement(0);
+                acc.G += s.GetElement(1);
+                acc.B += s.GetElement(2);
+                acc.Count += s.GetElement(3);
+            }
+
+            var isLast6 = yOff + 1 == splitHeight;
+            if ((y6 & 1) == 0 && !isLast6)
+            {
+                continue;
+            }
+
+            var y = y6 >> 1;
+            for (var cur = RawSplitLevel + 1; cur <= last; cur++, y >>= 1)
+            {
+                var idx = cur - RawSplitLevel - 1;
+                var sums = _aboveSums.AsSpan(offsets[idx], widths[idx]);
+                if (cur >= writeFirst)
+                {
+                    var pixels = GetPixels(area, cur);
+                    var dstPtr = next != null && cur > writeFirst ? next : target + GetLength(bpp, area, writeFirst, cur - writeFirst);
+                    var row = new Span<byte>(dstPtr + (nint)(y - pixels.Top) * pixels.Width * bpp, sums.Length * bpp);
+                    if (bpp == 1)
+                    {
+                        for (var x = 0; x < sums.Length; x++)
+                        {
+                            ref readonly var s = ref sums[x];
+                            row[x] = (byte)((s.R * 2 + s.Count) / (2 * s.Count));
+                        }
+                    }
+                    else
+                    {
+                        for (var x = 0; x < sums.Length; x++)
+                        {
+                            ref readonly var s = ref sums[x];
+                            var twoCount = 2 * s.Count;
+                            var di = x * 4;
+                            row[di] = (byte)((s.R * 2 + s.Count) / twoCount);
+                            row[di + 1] = (byte)((s.G * 2 + s.Count) / twoCount);
+                            row[di + 2] = (byte)((s.B * 2 + s.Count) / twoCount);
+                            row[di + 3] = 255;
+                        }
+                    }
+                }
+
+                if (cur < last)
+                {
+                    var nextSums = _aboveSums.AsSpan(offsets[idx + 1], widths[idx + 1]);
+                    for (var x = 0; x < sums.Length; x++)
+                    {
+                        ref readonly var s = ref sums[x];
+                        ref var acc = ref nextSums[x >> 1];
+                        acc.R += s.R;
+                        acc.G += s.G;
+                        acc.B += s.B;
+                        acc.Count += s.Count;
+                    }
+                }
+
+                sums.Clear();
+                var curPixels = GetPixels(area, cur);
+                if (cur == last || ((y & 1) == 0 && y + 1 != curPixels.Bottom))
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private struct RawLongSum
+    {
+        public long R;
+        public long G;
+        public long B;
+        public long Count;
     }
 
     /// <summary>Makes some levels of a part of an image, and returns when they are done.</summary>
@@ -174,6 +371,11 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         public Size32 Tile;
         public int Columns;
         public bool HasWholeNumbers;
+        public bool IsRaw;
+        public int WriteFirstLevel;
+        public int SplitLevel;
+        public Vector128<int>* SplitSums;
+        public Rect32 SplitPixels;
     }
 
     // Reduces one part after the other. Each edge of a part is an edge of a pixel of the last level, or the end of the image.
@@ -201,7 +403,10 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             {
                 _levels[level].Prepare(((width - 1) >> level) + 1, job.HasWholeNumbers);
             }
-            EnsureLength(ref _colors, (width + 1) / 2);
+            if (!job.IsRaw)
+            {
+                EnsureLength(ref _colors, (width + 1) / 2);
+            }
         }
 
         public void Reduce(in Job job, Rect32 part)
@@ -223,12 +428,15 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
 
         private bool IsLastRow(int y, int level) => y + 1 == GetPixels(_part, level).Bottom;
 
-        // Adds the light of all pixels in squares of 2 × 2 or 4 × 4, and then these sums.
+        // Adds the light (or raw gain-map bytes) of all pixels in squares of 2 × 2 or 4 × 4, and then these sums.
         private void ReduceWholeNumbers()
         {
             var first = Math.Min(_job.Level, 2);
             var side = 1 << first;
             var packed = _packed.AsSpan(0, GetWidth(first));
+            var table = _job.IsRaw ? LinearSums.RawTable : LinearSums.LightTable;
+            var unit = _job.IsRaw ? 1 : LinearSums.One;
+            var isGray = _job.Format == BitmapFormat.Gray8Srgb;
             for (var level = _job.Level; level < _job.Level + _job.Count; level++)
             {
                 _levels[level].Width = GetWidth(level);
@@ -240,11 +448,11 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
                 var rows = Math.Min(side, _part.Bottom - y);
                 for (var i = 0; i < rows; i++)
                 {
-                    LinearSums.AddRow(GetSource(y + i), _part.Width, _job.Format, first, packed);
+                    LinearSums.AddRow(GetSource(y + i), _part.Width, _job.Format, first, packed, table);
                 }
 
-                // The alpha of each pixel is 1. So the sum of the alpha is what the others are divided by, also where the image ends.
-                LinearSums.Unpack(packed, _part.Width, rows, _job.Format == BitmapFormat.Gray8Srgb, first, _job.Level - first, _levels[_job.Level].WholeNumbers);
+                // Lane 3 accumulates alpha (or pixel count for raw maps), which is what the other lanes are divided by, also where the image ends.
+                LinearSums.Unpack(packed, _part.Width, rows, isGray, first, _job.Level - first, _levels[_job.Level].WholeNumbers, unit);
                 var row = y >> first;
                 for (var level = first; level < _job.Level && ((row & 1) != 0 || IsLastRow(row, level)); level++)
                 {
@@ -267,13 +475,28 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             for (var level = _job.Level; ; level++, y >>= 1)
             {
                 var sums = _levels[level].WholeNumbers;
-                var colors = _colors.AsSpan(0, sums.Length);
-                for (var x = 0; x < colors.Length; x++)
+                if (_job.IsRaw)
                 {
-                    var sum = Vector128.ConvertToSingle(sums[x]);
-                    colors[x] = (sum / Vector128.Shuffle(sum, Vector128.Create(3))).AsVector4();
+                    if (level >= _job.WriteFirstLevel)
+                    {
+                        WriteRawRow(level, y, sums);
+                    }
+                    if (level == _job.SplitLevel && _job.SplitSums != null)
+                    {
+                        var offset = (nint)(y - _job.SplitPixels.Top) * _job.SplitPixels.Width + (_part.Left >> level) - _job.SplitPixels.Left;
+                        sums.CopyTo(new Span<Vector128<int>>(_job.SplitSums + offset, sums.Length));
+                    }
                 }
-                WriteColors(level, y, colors);
+                else
+                {
+                    var colors = _colors.AsSpan(0, sums.Length);
+                    for (var x = 0; x < colors.Length; x++)
+                    {
+                        var sum = Vector128.ConvertToSingle(sums[x]);
+                        colors[x] = (sum / Vector128.Shuffle(sum, Vector128.Create(3))).AsVector4();
+                    }
+                    WriteColors(level, y, colors);
+                }
                 var isLast = level == _job.Level + _job.Count - 1;
                 if (!isLast)
                 {
@@ -287,6 +510,54 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
                 if (isLast || ((y & 1) == 0 && !IsLastRow(y, level)))
                 {
                     return;
+                }
+            }
+        }
+
+        private void WriteRawRow(int level, int y, ReadOnlySpan<Vector128<int>> sums)
+        {
+            var (pixels, bytesPerPixel) = (GetPixels(_job.Area, level), _job.Output.BytesPerPixel);
+            var target = _job.Next != null && level > _job.WriteFirstLevel ? _job.Next : _job.Target + GetLength(bytesPerPixel, _job.Area, _job.WriteFirstLevel, level - _job.WriteFirstLevel);
+            var offset = (nint)(y - pixels.Top) * pixels.Width + (_part.Left >> level) - pixels.Left;
+            var row = new Span<byte>(target + offset * bytesPerPixel, sums.Length * bytesPerPixel);
+            var shift = 2 * level;
+            var fullCount = 1u << shift;
+            var half = fullCount >> 1;
+            if (bytesPerPixel == 1)
+            {
+                for (var x = 0; x < sums.Length; x++)
+                {
+                    var s = sums[x];
+                    var count = (uint)s.GetElement(3);
+                    row[x] = count == fullCount
+                        ? (byte)(((uint)s.GetElement(0) + half) >> shift)
+                        : (byte)(((uint)s.GetElement(0) * 2u + count) / (count << 1));
+                }
+            }
+            else
+            {
+                var vHalf = Vector128.Create(half);
+                for (var x = 0; x < sums.Length; x++)
+                {
+                    var s = sums[x];
+                    var count = (uint)s.GetElement(3);
+                    var di = x * 4;
+                    if (count == fullCount)
+                    {
+                        var r = Vector128.ShiftRightLogical(s.AsUInt32() + vHalf, shift);
+                        row[di] = (byte)r.GetElement(0);
+                        row[di + 1] = (byte)r.GetElement(1);
+                        row[di + 2] = (byte)r.GetElement(2);
+                        row[di + 3] = 255;
+                    }
+                    else
+                    {
+                        var twoCount = count << 1;
+                        row[di] = (byte)(((uint)s.GetElement(0) * 2u + count) / twoCount);
+                        row[di + 1] = (byte)(((uint)s.GetElement(1) * 2u + count) / twoCount);
+                        row[di + 2] = (byte)(((uint)s.GetElement(2) * 2u + count) / twoCount);
+                        row[di + 3] = 255;
+                    }
                 }
             }
         }
@@ -426,16 +697,20 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
     {
         private const int FieldBits = 21;
         private const ulong Field = (1ul << FieldBits) - 1;
-        private const int One = (1 << 17) - 1;
+        public const int One = (1 << 17) - 1;
 
         // For the first color of a pixel, then for the second one, and for the third one.
-        private static readonly ulong[] s_light = CreateTable();
+        public static readonly ulong[] LightTable = CreateTable();
+        private static ulong[]? s_raw;
+
+        /// <summary>Gets the lazily created table for raw non-color bytes (0..255).</summary>
+        public static ulong[] RawTable => s_raw ?? CreateRawTable();
 
         /// <summary>Adds a row of pixels to the squares in which they are.</summary>
-        public static void AddRow(ReadOnlySpan<byte> row, int width, BitmapFormat format, int level, Span<ulong> sums)
+        public static void AddRow(ReadOnlySpan<byte> row, int width, BitmapFormat format, int level, Span<ulong> sums, ulong[] table)
         {
             fixed (byte* source = row)
-            fixed (ulong* light = s_light)
+            fixed (ulong* light = table)
             fixed (ulong* sum = sums)
             {
                 var count = width >> level;
@@ -478,7 +753,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         private static ulong GetPair(ulong pixels, ulong* red, ulong* green, ulong* blue)
             => (red[(byte)pixels] + green[(byte)(pixels >> 8)] + blue[(byte)(pixels >> 16)]) + (red[(byte)(pixels >> 32)] + green[(byte)(pixels >> 40)] + blue[(byte)(pixels >> 48)]);
 
-        /// <summary>Adds squares to those of a smaller level, as four numbers. The fourth one is the sum of the alpha.</summary>
+        /// <summary>Adds squares to those of a smaller level, as four numbers. The fourth one is the sum of the alpha (or pixel count).</summary>
         /// <param name="packed">The squares.</param>
         /// <param name="width">The number of pixels in a row of the image.</param>
         /// <param name="rows">The number of rows of the image in the squares.</param>
@@ -486,10 +761,11 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
         /// <param name="level">The level of the squares.</param>
         /// <param name="shift">How many levels the result is further.</param>
         /// <param name="sums">Gets the numbers.</param>
-        public static void Unpack(ReadOnlySpan<ulong> packed, int width, int rows, bool isGray, int level, int shift, Span<Vector128<int>> sums)
+        /// <param name="unit">The per-pixel weight added to lane 3 (<see cref="One"/> for sRGB light, <c>1</c> for raw bytes).</param>
+        public static void Unpack(ReadOnlySpan<ulong> packed, int width, int rows, bool isGray, int level, int shift, Span<Vector128<int>> sums, int unit)
         {
             var factor = isGray ? 1 | 1ul << FieldBits | 1ul << 2 * FieldBits : 1;
-            var alpha = (ulong)(rows << level) * One << 32;
+            var alpha = (ulong)(rows << level) * (ulong)unit << 32;
             var count = width >> level;
             for (var x = 0; x < count; x++)
             {
@@ -497,7 +773,7 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
             }
             if (count < packed.Length)
             {
-                sums[count >> shift] += Unpack(packed[count] * factor, (ulong)(rows * (width - (count << level))) * One << 32);
+                sums[count >> shift] += Unpack(packed[count] * factor, (ulong)(rows * (width - (count << level))) * (ulong)unit << 32);
             }
         }
 
@@ -514,6 +790,17 @@ internal sealed unsafe class ImageReducer(int costPerHelper = SharedWork.Default
                 (table[i], table[256 + i], table[512 + i]) = (light, light << FieldBits, light << 2 * FieldBits);
             }
             return table;
+        }
+
+        private static ulong[] CreateRawTable()
+        {
+            var table = new ulong[3 * 256];
+            for (var i = 0; i < 256; i++)
+            {
+                var value = (ulong)i;
+                (table[i], table[256 + i], table[512 + i]) = (value, value << FieldBits, value << 2 * FieldBits);
+            }
+            return Interlocked.CompareExchange(ref s_raw, table, null) ?? table;
         }
     }
 }

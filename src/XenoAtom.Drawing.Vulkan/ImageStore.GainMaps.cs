@@ -61,21 +61,28 @@ internal sealed partial class ImageStore
             var template = GainMapWriter.CreateJobTemplate(gainMap, weight, baseTextureIsEncoded: !baseTex.IsFloat);
             var baseSize = gainMap.Base.Size;
             var mapSize = gainMap.GainMap.Size;
+            var levelCount = page.Levels;
+            Span<Size32> baseSizes = stackalloc Size32[levelCount];
+            Span<GainMapMapping> mappings = stackalloc GainMapMapping[levelCount];
+            Span<Rect32> mapBounds = stackalloc Rect32[levelCount];
+            for (var level = 0; level < levelCount; level++)
+            {
+                baseSizes[level] = GetMipSize(baseSize, level);
+                mappings[level] = GainMapMapping.ForWholeLevel(baseSize, mapSize, level, baseSizes[level], gainMap.MapLevelOffset);
+                mapBounds[level] = mappings[level].GetMapBounds(baseSizes[level]);
+            }
+            if (!TryEnsureBatchLevelMaps(sources, gainMap.GainMap, mappings, mapBounds))
+            {
+                cache.Fail(page);
+                return;
+            }
             var batch = writer.Begin(next);
             try
             {
-                for (var level = 0; level < page.Levels; level++)
+                for (var level = 0; level < levelCount; level++)
                 {
-                    var baseLevelSize = GetMipSize(baseSize, level);
-                    var mapping = GainMapMapping.ForWholeLevel(baseSize, mapSize, level, baseLevelSize, gainMap.MapLevelOffset);
-                    var mapBounds = mapping.GetMapBounds(baseLevelSize);
-                    if (!TryEnsureLevelMap(sources, level, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
-                    {
-                        cache.Fail(page);
-                        return;
-                    }
-                    var job = CreateLevelJob(template, mapping, Point32.Zero, Point32.Zero, baseLevelSize, new(mapBounds.Left, mapBounds.Top));
-                    batch.Dispatch(job, level, baseTex, level, rawMap, baseLevelSize);
+                    var job = CreateLevelJob(template, mappings[level], Point32.Zero, Point32.Zero, baseSizes[level], new(mapBounds[level].Left, mapBounds[level].Top));
+                    batch.Dispatch(job, level, baseTex, level, sources.Maps[level]!, baseSizes[level]);
                 }
                 batch.Submit();
             }
@@ -163,17 +170,24 @@ internal sealed partial class ImageStore
             {
                 if (window.IsSmallCopy)
                 {
-                    for (var i = 0; i < target.Levels; i++)
+                    var levelCount = target.Levels;
+                    Span<Size32> mipSizes = stackalloc Size32[levelCount];
+                    Span<GainMapMapping> mappings = stackalloc GainMapMapping[levelCount];
+                    Span<Rect32> mapBounds = stackalloc Rect32[levelCount];
+                    for (var i = 0; i < levelCount; i++)
                     {
-                        var mipSize = GetMipSize(target.Size, i);
-                        var mapping = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, i, target.Size, mipSize, gainMap.MapLevelOffset);
-                        var mapBounds = mapping.GetMapBounds(mipSize);
-                        if (!TryEnsureLevelMap(sources, i, gainMap.GainMap, mapping.MapLevel, mapBounds, default, out var rawMap))
-                        {
-                            return false;
-                        }
-                        var job = CreateLevelJob(template, mapping, Point32.Zero, Point32.Zero, mipSize, new(mapBounds.Left, mapBounds.Top));
-                        batch.Dispatch(job, i, baseTex, i, rawMap, mipSize);
+                        mipSizes[i] = GetMipSize(target.Size, i);
+                        mappings[i] = GainMapMapping.ForSmallCopy(baseSize, mapSize, window.Level, i, target.Size, mipSizes[i], gainMap.MapLevelOffset);
+                        mapBounds[i] = mappings[i].GetMapBounds(mipSizes[i]);
+                    }
+                    if (!TryEnsureBatchLevelMaps(sources, gainMap.GainMap, mappings, mapBounds))
+                    {
+                        return false;
+                    }
+                    for (var i = 0; i < levelCount; i++)
+                    {
+                        var job = CreateLevelJob(template, mappings[i], Point32.Zero, Point32.Zero, mipSizes[i], new(mapBounds[i].Left, mapBounds[i].Top));
+                        batch.Dispatch(job, i, baseTex, i, sources.Maps[i]!, mipSizes[i]);
                     }
                 }
                 else if (window.IsCrop)
@@ -332,6 +346,93 @@ internal sealed partial class ImageStore
         }
     }
 
+    // Computes all missing whole-map levels in a single multi-threaded ImageReducer.ReduceRaw pass,
+    // avoiding repeated full-image scans when uploading a whole photo or small-copy mip chain.
+    private bool TryEnsureBatchLevelMaps(GainMapPageSources sources, Bitmap mapBitmap, ReadOnlySpan<GainMapMapping> mappings, ReadOnlySpan<Rect32> bounds)
+    {
+        var count = mappings.Length;
+        var minReduced = int.MaxValue;
+        var maxReduced = -1;
+        var anyMissing = false;
+        for (var i = 0; i < count; i++)
+        {
+            var existing = sources.Maps[i];
+            var mapLevel = mappings[i].MapLevel;
+            var mapBounds = bounds[i];
+            if (existing is not null && existing.MapLevel == mapLevel && existing.WrittenArea == mapBounds)
+            {
+                continue;
+            }
+            anyMissing = true;
+            if (mapLevel >= 1 && mapBounds == new Rect32(Point32.Zero, mappings[i].MapLevelSize))
+            {
+                minReduced = Math.Min(minReduced, mapLevel);
+                maxReduced = Math.Max(maxReduced, mapLevel);
+            }
+        }
+        if (!anyMissing)
+        {
+            return true;
+        }
+
+        var fullArea = new Rect32(Point32.Zero, mapBitmap.Size);
+        var bpp = mapBitmap.Format.BytesPerPixel;
+        using var reduced = minReduced <= maxReduced
+            ? new PooledBuffer<byte>(checked((int)ImageReducer.GetRawLength(mapBitmap.Format, fullArea, minReduced, maxReduced - minReduced + 1)))
+            : default;
+        if (minReduced <= maxReduced)
+        {
+            Reducer.ReduceRaw(mapBitmap.Pixels, mapBitmap.Size, mapBitmap.Format, fullArea, minReduced, maxReduced - minReduced + 1, reduced.Span);
+        }
+
+        for (var i = 0; i < count; i++)
+        {
+            var existing = sources.Maps[i];
+            var mapLevel = mappings[i].MapLevel;
+            var mapBounds = bounds[i];
+            if (existing is not null && existing.MapLevel == mapLevel && existing.WrittenArea == mapBounds)
+            {
+                continue;
+            }
+            if (mapLevel >= 1 && mapBounds == new Rect32(Point32.Zero, mappings[i].MapLevelSize))
+            {
+                if (!TryUploadRawMap(sources, i, mapBitmap, mapLevel, mapBounds,
+                    reduced.Span.Slice(checked((int)ImageReducer.GetRawLength(mapBitmap.Format, fullArea, minReduced, mapLevel - minReduced)), checked(mapBounds.Width * mapBounds.Height * bpp))))
+                {
+                    return false;
+                }
+            }
+            else if (!TryEnsureLevelMap(sources, i, mapBitmap, mapLevel, mapBounds, default, out _))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private bool TryUploadRawMap(GainMapPageSources sources, int slot, Bitmap mapBitmap, int mapLevel, Rect32 mapBounds, ReadOnlySpan<byte> data)
+    {
+        try
+        {
+            var rawMap = sources.Maps[slot];
+            if (rawMap is null || rawMap.Size != mapBounds.Size)
+            {
+                sources.Maps[slot] = null;
+                rawMap?.Dispose();
+                rawMap = new RawMapTexture(_device, mapBounds.Size, mapBitmap.Format == BitmapFormat.Gray8Srgb);
+                sources.Maps[slot] = rawMap;
+            }
+            _device.UpdateTexture<byte>(rawMap.Texture, data, 0, 0, 0, (uint)mapBounds.Width, (uint)mapBounds.Height, 1, 0, 0);
+            rawMap.MapLevel = mapLevel;
+            rawMap.WrittenArea = mapBounds;
+            return true;
+        }
+        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+        {
+            return false;
+        }
+    }
+
     private bool TryEnsureLevelMap(GainMapPageSources sources, int slot, Bitmap mapBitmap, int mapLevel, Rect32 mapBounds, Rect32 sourceClip, [NotNullWhen(true)] out RawMapTexture? rawMap)
     {
         rawMap = sources.Maps[slot];
@@ -340,28 +441,40 @@ internal sealed partial class ImageStore
             return true;
         }
 
-        try
+        var fullArea = new Rect32(Point32.Zero, mapBitmap.Size);
+        if (sourceClip.IsEmpty && mapLevel == 0 && mapBounds == fullArea)
         {
-            if (rawMap is null || rawMap.Size != mapBounds.Size)
+            if (!TryUploadRawMap(sources, slot, mapBitmap, 0, mapBounds, mapBitmap.Pixels))
             {
-                sources.Maps[slot] = null;
-                rawMap?.Dispose();
-                rawMap = new RawMapTexture(_device, mapBounds.Size, mapBitmap.Format == BitmapFormat.Gray8Srgb);
-                sources.Maps[slot] = rawMap;
+                rawMap = null;
+                return false;
             }
-            var bpp = mapBitmap.Format.BytesPerPixel;
-            using var buffer = new PooledBuffer<byte>(checked(mapBounds.Width * mapBounds.Height * bpp));
-            GainMapKernels.ReduceRawRegion(mapBitmap.Pixels, mapBitmap.Size, mapBitmap.Format, mapLevel, mapBounds, buffer.Span, sourceClip);
-            _device.UpdateTexture<byte>(rawMap.Texture, buffer.Span, 0, 0, 0, (uint)mapBounds.Width, (uint)mapBounds.Height, 1, 0, 0);
-            rawMap.MapLevel = mapLevel;
-            rawMap.WrittenArea = mapBounds;
+            rawMap = sources.Maps[slot]!;
             return true;
         }
-        catch (GraphicsException ex) when (ex is not GraphicsDeviceLostException)
+
+        var bpp = mapBitmap.Format.BytesPerPixel;
+        using var buffer = new PooledBuffer<byte>(checked(mapBounds.Width * mapBounds.Height * bpp));
+        if (sourceClip.IsEmpty && mapLevel >= 1)
+        {
+            var area = new Rect32(
+                mapBounds.Left << mapLevel,
+                mapBounds.Top << mapLevel,
+                (int)Math.Min((long)mapBounds.Right << mapLevel, mapBitmap.Size.Width),
+                (int)Math.Min((long)mapBounds.Bottom << mapLevel, mapBitmap.Size.Height));
+            Reducer.ReduceRaw(mapBitmap.Pixels, mapBitmap.Size, mapBitmap.Format, area, mapLevel, count: 1, buffer.Span);
+        }
+        else
+        {
+            GainMapKernels.ReduceRawRegion(mapBitmap.Pixels, mapBitmap.Size, mapBitmap.Format, mapLevel, mapBounds, buffer.Span, sourceClip);
+        }
+        if (!TryUploadRawMap(sources, slot, mapBitmap, mapLevel, mapBounds, buffer.Span))
         {
             rawMap = null;
             return false;
         }
+        rawMap = sources.Maps[slot]!;
+        return true;
     }
 
     private static GpuGainMapJob CreateLevelJob(

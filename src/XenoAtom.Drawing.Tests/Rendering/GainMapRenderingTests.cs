@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Helpers;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests.Bitmaps;
 using XenoAtom.Drawing.Tests.Colors;
@@ -768,6 +769,260 @@ public sealed class GainMapRenderingTests
             AssertHalfClose(rightExp.R, OutputColorReference.ReadRaw(actual, 12, 1).R, "Pixelated right texel R");
             Assert.IsGreaterThan(leftExp.R * 2.5, OutputColorReference.ReadRaw(actual, 12, 1).R);
         }
+    }
+
+    [TestMethod]
+    [DataRow(BitmapFormat.Gray8Srgb)]
+    [DataRow(BitmapFormat.Rgba8Srgb)]
+    public void ImageReducer_ReduceRaw_MatchesReduceRawRegion_BitForBit(BitmapFormat format)
+    {
+        var bpp = format.BytesPerPixel;
+        var rng = new Random(format == BitmapFormat.Gray8Srgb ? 12345 : 67890);
+
+        foreach (var maxHelpers in new[] { 0, 7 })
+        {
+            var reducer = new ImageReducer(costPerHelper: 1) { MaxHelpers = maxHelpers };
+
+            // Full pyramids across odd/even/thin sizes, including sizes that cross RawSplitLevel (6) up to level 9.
+            foreach (var size in new Size32[] { new(1, 17), new(17, 1), new(33, 19), new(129, 65), new(257, 131), new(513, 300) })
+            {
+                var src = new byte[size.Width * size.Height * bpp];
+                rng.NextBytes(src);
+                if (bpp == 4)
+                {
+                    for (var i = 3; i < src.Length; i += 4)
+                    {
+                        src[i] = 255;
+                    }
+                }
+                var fullArea = new Rect32(Point32.Zero, size);
+                var maxLevel = GainMapMapping.GetMaxPartialLevel(size);
+                var totalLen = checked((int)ImageReducer.GetRawLength(format, fullArea, 1, maxLevel));
+                var actualAll = new byte[totalLen];
+                reducer.ReduceRaw(src, size, format, fullArea, 1, maxLevel, actualAll);
+
+                var offset = 0;
+                for (var lvl = 1; lvl <= maxLevel; lvl++)
+                {
+                    var lvlSize = ImageReducer.GetPixels(fullArea, lvl).Size;
+                    var len = lvlSize.Width * lvlSize.Height * bpp;
+                    var expected = new byte[len];
+                    GainMapKernels.ReduceRawRegion(src, size, format, lvl, new(Point32.Zero, lvlSize), expected);
+                    Assert.IsTrue(
+                        actualAll.AsSpan(offset, len).SequenceEqual(expected),
+                        $"Full pyramid mismatch for {format} {size.Width}x{size.Height} level {lvl} helpers={maxHelpers}");
+                    offset += len;
+                }
+            }
+
+            // Single level > RawSplitLevel (level 8) and two-level next pairs crossing split boundary (5+6, 6+7, 7+8).
+            {
+                var size = new Size32(515, 293);
+                var src = new byte[size.Width * size.Height * bpp];
+                rng.NextBytes(src);
+                var fullArea = new Rect32(Point32.Zero, size);
+
+                var s8 = ImageReducer.GetPixels(fullArea, 8).Size;
+                var actual8 = new byte[s8.Width * s8.Height * bpp];
+                var expected8 = new byte[actual8.Length];
+                reducer.ReduceRaw(src, size, format, fullArea, 8, 1, actual8);
+                GainMapKernels.ReduceRawRegion(src, size, format, 8, new(Point32.Zero, s8), expected8);
+                Assert.IsTrue(actual8.AsSpan().SequenceEqual(expected8), $"Single level 8 mismatch helpers={maxHelpers}");
+
+                foreach (var first in new[] { 5, 6, 7 })
+                {
+                    var sa = ImageReducer.GetPixels(fullArea, first).Size;
+                    var sb = ImageReducer.GetPixels(fullArea, first + 1).Size;
+                    var aBuf = new byte[sa.Width * sa.Height * bpp];
+                    var bBuf = new byte[sb.Width * sb.Height * bpp];
+                    var aExp = new byte[aBuf.Length];
+                    var bExp = new byte[bBuf.Length];
+                    reducer.ReduceRaw(src, size, format, fullArea, first, 2, aBuf, next: bBuf);
+                    GainMapKernels.ReduceRawRegion(src, size, format, first, new(Point32.Zero, sa), aExp);
+                    GainMapKernels.ReduceRawRegion(src, size, format, first + 1, new(Point32.Zero, sb), bExp);
+                    Assert.IsTrue(aBuf.AsSpan().SequenceEqual(aExp), $"Pair first={first} A mismatch helpers={maxHelpers}");
+                    Assert.IsTrue(bBuf.AsSpan().SequenceEqual(bExp), $"Pair first={first} B mismatch helpers={maxHelpers}");
+                }
+
+                // Non-zero aligned sub-area at level 2 and level 7 (crossing split).
+                foreach (var lvl in new[] { 2, 7 })
+                {
+                    var step = 1 << lvl;
+                    var sub = new Rect32(step, step, size.Width, size.Height);
+                    var subPixels = ImageReducer.GetPixels(sub, lvl);
+                    var actSub = new byte[subPixels.Width * subPixels.Height * bpp];
+                    var expSub = new byte[actSub.Length];
+                    reducer.ReduceRaw(src, size, format, sub, lvl, 1, actSub);
+                    GainMapKernels.ReduceRawRegion(src, size, format, lvl, subPixels, expSub);
+                    Assert.IsTrue(actSub.AsSpan().SequenceEqual(expSub), $"Sub-area level {lvl} mismatch helpers={maxHelpers}");
+                }
+            }
+        }
+    }
+
+    [TestMethod]
+    public void GainMapKernels_ApplyLevelSimdAndThreaded_MatchesScalar()
+    {
+        var rng = new Random(20261227);
+        var threaded = new GainMapRows(costPerHelper: 1) { MaxHelpers = 7 };
+
+        var cases = new (int W, int H, BitmapFormat BaseFmt, BitmapAlpha Alpha, BitmapFormat MapFmt, GainMapMetadata Meta, double Weight)[]
+        {
+            // Fast path: opaque sRGB + uniform gray map + gamma = 1, covering odd widths & 4-wide tail.
+            (1, 3, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, BitmapFormat.Gray8Srgb, UniformMeta(1.0, ColorPrimaries.Automatic), 0.75),
+            (2, 5, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, BitmapFormat.Gray8Srgb, UniformMeta(1.0, ColorPrimaries.Automatic), 1.0),
+            (3, 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, BitmapFormat.Gray8Srgb, UniformMeta(1.0, ColorPrimaries.Automatic), 0.5),
+            (129, 37, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, BitmapFormat.Gray8Srgb, UniformMeta(1.0, ColorPrimaries.Automatic), 0.85),
+            // Non-unit gamma + uniform gray map + negative weight (HDR base).
+            (67, 35, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, BitmapFormat.Gray8Srgb, UniformMeta(1.4, ColorPrimaries.Automatic), -0.65),
+            // Color space matrices (Display P3 / Rec. 2020) + uniform gray map.
+            (53, 33, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque, BitmapFormat.Gray8Srgb, UniformMeta(1.2, ColorPrimaries.Rec2020), 0.9),
+            // Translucent bases with alpha == 0 pixels.
+            (45, 34, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, BitmapFormat.Gray8Srgb, UniformMeta(1.0, ColorPrimaries.DisplayP3), 0.8),
+            (45, 34, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, BitmapFormat.Gray8Srgb, UniformMeta(1.3, ColorPrimaries.Srgb), 0.7),
+            // 3-channel RGB map with gamma = 1 and with per-channel gammas.
+            (51, 36, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, BitmapFormat.Rgba8Srgb, UniformMeta(1.0, ColorPrimaries.Srgb), 0.8),
+            (51, 36, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, BitmapFormat.Rgba8Srgb, PerChannelMeta(ColorPrimaries.Rec2020), 0.6),
+        };
+
+        foreach (var c in cases)
+        {
+            var baseBytes = new byte[c.W * c.H * c.BaseFmt.BytesPerPixel];
+            if (c.BaseFmt == BitmapFormat.RgbaF16Linear)
+            {
+                var halves = MemoryMarshal.Cast<byte, Half>(baseBytes);
+                for (var i = 0; i < c.W * c.H; i++)
+                {
+                    var a = i % 11 == 0 ? 0f : (float)rng.NextDouble();
+                    halves[i * 4] = (Half)((float)rng.NextDouble() * a);
+                    halves[i * 4 + 1] = (Half)((float)rng.NextDouble() * a);
+                    halves[i * 4 + 2] = (Half)((float)rng.NextDouble() * a);
+                    halves[i * 4 + 3] = (Half)a;
+                }
+            }
+            else
+            {
+                rng.NextBytes(baseBytes);
+                for (var i = 0; i < c.W * c.H; i++)
+                {
+                    if (c.Alpha == BitmapAlpha.Opaque)
+                    {
+                        baseBytes[i * 4 + 3] = 255;
+                    }
+                    else if (i % 9 == 0)
+                    {
+                        baseBytes[i * 4 + 3] = 0;
+                    }
+                }
+            }
+
+            var mapSize = new Size32(Math.Max(1, c.W / 2), Math.Max(1, c.H / 2));
+            var mapBytes = new byte[mapSize.Width * mapSize.Height * c.MapFmt.BytesPerPixel];
+            rng.NextBytes(mapBytes);
+            // Force exact 0 and 255 extremes in the map.
+            mapBytes[0] = 0;
+            mapBytes[^1] = 255;
+
+            var basePixels = new ImagePixels(baseBytes, new(c.W, c.H), c.BaseFmt, c.Alpha);
+            var mapPixels = new ImagePixels(mapBytes, mapSize, c.MapFmt, BitmapAlpha.Opaque);
+            var mapping = GainMapMapping.ForWholeLevel(basePixels.Size, mapSize, 0, basePixels.Size);
+
+            var outScalar = new byte[c.W * c.H * 8];
+            var outSimd = new byte[outScalar.Length];
+            var outThreaded = new byte[outScalar.Length];
+
+            GainMapKernels.ApplyLevelScalar(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outScalar);
+            GainMapKernels.ApplyLevel(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outSimd);
+            threaded.Apply(basePixels, mapPixels, mapping, c.Meta, c.BaseFmt, c.Weight, outThreaded);
+
+            // Multi-threaded GainMapRows must be bit-for-bit identical to single-threaded SIMD ApplyLevel.
+            Assert.IsTrue(outSimd.AsSpan().SequenceEqual(outThreaded), $"Threaded vs single-threaded mismatch on {c.W}x{c.H} {c.BaseFmt} {c.MapFmt}");
+
+            // SIMD VectorMath.Pow/Exp2 matches scalar MathF.Pow to within half-float ULP (1e-3 relative).
+            var sHalf = MemoryMarshal.Cast<byte, Half>(outScalar);
+            var vHalf = MemoryMarshal.Cast<byte, Half>(outSimd);
+            for (var i = 0; i < sHalf.Length; i++)
+            {
+                var exp = (float)sHalf[i];
+                var act = (float)vHalf[i];
+                var tol = Math.Max(1e-4f, Math.Abs(exp) * 2e-3f);
+                Assert.IsLessThanOrEqualTo(tol, Math.Abs(exp - act), $"SIMD vs scalar mismatch at half[{i}] on {c.W}x{c.H} {c.BaseFmt}/{c.MapFmt}: simd={act} scalar={exp}");
+            }
+        }
+
+        static GainMapMetadata UniformMeta(double gamma, ColorPrimaries primaries) => new()
+        {
+            Red = new(-0.5, 2.5, gamma, 1.0 / 64.0, 1.0 / 64.0),
+            Green = new(-0.5, 2.5, gamma, 1.0 / 64.0, 1.0 / 64.0),
+            Blue = new(-0.5, 2.5, gamma, 1.0 / 64.0, 1.0 / 64.0),
+            BaseHeadroom = 1.0,
+            AlternateHeadroom = 4.0,
+            Primaries = primaries,
+        };
+
+        static GainMapMetadata PerChannelMeta(ColorPrimaries primaries) => new()
+        {
+            Red = new(-0.2, 2.0, 0.8, 1.0 / 64.0, 1.0 / 64.0),
+            Green = new(0.0, 2.5, 1.0, 1.0 / 32.0, 1.0 / 64.0),
+            Blue = new(-0.5, 1.8, 1.5, 1.0 / 64.0, 1.0 / 32.0),
+            BaseHeadroom = 1.0,
+            AlternateHeadroom = 4.0,
+            Primaries = primaries,
+        };
+    }
+
+    [TestMethod]
+    public void MovingHeadroom_MultiThreaded_AllocatesNothingInSteadyState()
+    {
+        var baseBmp = new Bitmap(new(256, 192), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, CreateGradientBytes(256, 192));
+        var mapBmp = CreateMapBitmap(64, 48, threeChannel: false);
+        var meta = new GainMapMetadata
+        {
+            Red = new(0.0, 2.0, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+            Green = new(0.0, 2.0, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+            Blue = new(0.0, 2.0, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+            BaseHeadroom = 1.0,
+            AlternateHeadroom = 4.0,
+        };
+        var gm = new GainMapImage(baseBmp, mapBmp, meta);
+        var rec = new PictureRecorder();
+        rec.DrawImage(gm, new(0, 0, 256, 192));
+        var picture = rec.Finish();
+
+        var renderer = new BitmapRenderer { MaxThreads = 8 };
+        var target = new WritableBitmap(new(256, 192), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque);
+        var headroom = 2.0;
+
+        // Warm up workers and buffers across several headroom changes before measuring steady-state allocations.
+        for (var i = 0; i < 4; i++)
+        {
+            renderer.Render(target, picture, new RenderOptions
+            {
+                Background = Drawing.Colors.Black,
+                Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = 1.5 + i * 0.4 },
+            });
+        }
+
+        var allocated = AllocatedBytes.Count(
+            fillPools: () =>
+            {
+                headroom = headroom == 2.0 ? 3.0 : 2.0;
+                renderer.Render(target, picture, new RenderOptions
+                {
+                    Background = Drawing.Colors.Black,
+                    Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = headroom },
+                });
+            },
+            action: () =>
+            {
+                headroom = headroom == 2.0 ? 3.0 : 2.0;
+                renderer.Render(target, picture, new RenderOptions
+                {
+                    Background = Drawing.Colors.Black,
+                    Output = new OutputColor { Curve = OutputCurve.Linear, Headroom = headroom },
+                });
+            });
+        Assert.AreEqual(0L, allocated, $"Multi-threaded moving headroom allocated {allocated} bytes in steady state.");
     }
 
     private static void AssertHalfClose(double expected, double actual, string message)

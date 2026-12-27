@@ -113,7 +113,7 @@ internal sealed class ImagePyramid
     }
 
     /// <summary>Makes the levels that a paint reads. A preview skips the large levels before them.</summary>
-    public void Prepare(int level, bool withNext, ImageReducer reducer)
+    public void Prepare(int level, bool withNext, ImageReducer reducer, GainMapRows? gainMaps = null)
     {
         level += Reduction;
         var needed = (withNext ? 3u : 1u) << level;
@@ -126,11 +126,16 @@ internal sealed class ImagePyramid
             var last = level + (withNext ? 1 : 0);
             if (_gainMap is not null)
             {
+                if (withNext && !Ready(level) && !Ready(last))
+                {
+                    PrepareGainMapPair(level, reducer, gainMaps);
+                    return;
+                }
                 for (var i = level; i <= last; i++)
                 {
                     if (!Ready(i))
                     {
-                        PrepareGainMapLevel(i, reducer);
+                        PrepareGainMapLevel(i, reducer, gainMaps);
                     }
                 }
                 return;
@@ -185,7 +190,29 @@ internal sealed class ImagePyramid
         }
     }
 
-    private void PrepareGainMapLevel(int actual, ImageReducer reducer)
+    private void PrepareGainMapPair(int first, ImageReducer reducer, GainMapRows? gainMaps)
+    {
+        var gainMap = _gainMap!;
+        var baseLevels = gainMap.Base.Levels;
+        var baseSmall = baseLevels._smallLevel;
+        // Prepare both base levels together when both are ordinary levels so the base is also read only once.
+        if (_floatBaseLevels is null && first > 0)
+        {
+            baseLevels.Prepare(first - baseLevels.Reduction, withNext: true, reducer);
+        }
+        // Prepare both raw map levels in one ImageReducer pass when they are adjacent.
+        var maxMapLevel = GainMapMapping.GetMaxPartialLevel(gainMap.GainMap.Size);
+        var mapLevel0 = Math.Clamp(first + gainMap.MapLevelOffset, 0, maxMapLevel);
+        var mapLevel1 = Math.Clamp(first + 1 + gainMap.MapLevelOffset, 0, maxMapLevel);
+        if (mapLevel0 > 0 && mapLevel1 == mapLevel0 + 1)
+        {
+            gainMap.RawGainMapLevels.Prepare(mapLevel0, reducer, withNext: true);
+        }
+        PrepareGainMapLevel(first, reducer, gainMaps);
+        PrepareGainMapLevel(first + 1, reducer, gainMaps);
+    }
+
+    private void PrepareGainMapLevel(int actual, ImageReducer reducer, GainMapRows? gainMaps)
     {
         var gainMap = _gainMap!;
         var baseLevels = gainMap.Base.Levels;
@@ -207,13 +234,20 @@ internal sealed class ImagePyramid
         }
 
         var rawMap = gainMap.RawGainMapLevels;
-        rawMap.Prepare(mapping.MapLevel);
+        rawMap.Prepare(mapping.MapLevel, reducer);
         ref readonly var mapLevel = ref rawMap.GetLevel(mapping.MapLevel);
 
         var length = checked(baseLevel.Size.Width * baseLevel.Size.Height * 8);
         var existing = _levels[actual].Bytes;
         var bytes = existing is not null && existing.Length >= length ? existing : GC.AllocateUninitializedArray<byte>(length);
-        GainMapKernels.ApplyLevel(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
+        if (gainMaps is not null)
+        {
+            gainMaps.Apply(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
+        }
+        else
+        {
+            GainMapKernels.ApplyLevel(baseLevel, mapLevel, mapping, gainMap.Metadata, gainMap.Base.Format, _gainMapWeight, bytes);
+        }
         var alpha = gainMap.Base.IsOpaque ? BitmapAlpha.Opaque : BitmapAlpha.PremultipliedLinear;
         _levels[actual] = new(bytes, baseLevel.Size, BitmapFormat.RgbaF16Linear, alpha);
         _ready |= 1u << actual;
