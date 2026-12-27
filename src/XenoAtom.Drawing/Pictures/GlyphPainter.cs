@@ -59,22 +59,33 @@ internal sealed class GlyphPainter : IGlyphPainter
     /// <returns><c>false</c> if the glyph is not a painting, or if it needs something that this painter does not have.</returns>
     public bool TryRecord(GlyphSource source, uint glyph, Color textColor, [NotNullWhen(true)] out Picture? picture)
     {
-        // The last one can have ended with an exception.
-        _recorder.Clear();
+        const int entrySize = 256;
         _transforms.Clear();
-        _clips.Clear();
-        _groups.Clear();
         _stops.Clear();
         _transforms.Add(Matrix3x2F64.Identity);
-        (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size, PixelsOfBitmaps) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, 256, 0);
-        if (!source.TryPaint(glyph, this) || !_isComplete)
+        (_bounds, _textColor, _isComplete, _outline, HasTextColor, Size, PixelsOfBitmaps) = (source.GetBounds(glyph), textColor.WithAlpha(1), true, -1, false, entrySize, 0);
+        picture = null;
+        try
         {
-            picture = null;
-            return false;
+            if (!source.TryPaint(glyph, this) || !_isComplete)
+            {
+                return false;
+            }
+            Size += _recorder.RecordedBytes;
+            picture = _recorder.Finish();
+            return true;
         }
-        Size += _recorder.RecordedBytes;
-        picture = _recorder.Finish();
-        return true;
+        finally
+        {
+            // Finish clears a successful recording. A rejected or interrupted glyph can own bitmaps too.
+            if (picture is null)
+            {
+                _recorder.Clear();
+                Size = entrySize;
+            }
+            _clips.Clear();
+            _groups.Clear();
+        }
     }
 
     /// <inheritdoc />

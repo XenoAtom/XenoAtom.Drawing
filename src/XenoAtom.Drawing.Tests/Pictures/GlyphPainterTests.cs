@@ -200,6 +200,29 @@ public sealed class GlyphPainterTests
     }
 
     [TestMethod]
+    public void AnIncompletePaintingReleasesItsRecording()
+    {
+        WeakReference<GeometryPath>? outline = null;
+        var source = new PaintedSource(target =>
+        {
+            // The path and the decoded bitmap belong to the same abandoned recording.
+            var path = new PathBuilder().AddPolygon(new(0, 0), new(1, 0), new(0, -1)).Build();
+            outline = new(path);
+            target.PushClip(path);
+            target.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded([0, 0, 255, 255], new(1, 1), path.Bounds));
+            target.PopClip();
+            target.DrawBitmap(GlyphBitmap.FromFile([1, 2, 3], path.Bounds));
+        });
+        var paintings = new GlyphPaintings();
+        Assert.IsNull(paintings.Get(source, 0, Colors.Black));
+        paintings.TrimTo(0);
+        Assert.IsNotNull(outline);
+        GC.Collect();
+        Assert.IsFalse(outline.TryGetTarget(out _));
+        GC.KeepAlive(paintings);
+    }
+
+    [TestMethod]
     public void RawPixels_AreMultipliedAfterEncoding()
     {
         // A row for each alpha, with all numbers for blue
