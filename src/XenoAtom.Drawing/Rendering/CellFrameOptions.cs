@@ -48,7 +48,7 @@ internal struct CellFrameOptions
     /// <summary>How to draw glyphs.</summary>
     public TextOptions Text;
 
-    /// <summary>The bounds of a layer around everything, whose shapes leave no seams, or null for none.</summary>
+    /// <summary>The bounds, in pixels, of a layer around everything, whose shapes leave no seams, or null for none.</summary>
     public RectF64? SeamlessBounds;
 
     /// <summary>How large the pictures of a blurred layer can be.</summary>

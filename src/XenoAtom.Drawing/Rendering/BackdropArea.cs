@@ -88,7 +88,7 @@ internal static class BackdropArea
                 case PictureCommandKind.Layer:
                     ref readonly var layer = ref content.GetLayer(command);
                     SizeF64 blur = content.GetReach(layer, transform);
-                    var pixels = Inflate(RectF64.Intersect(inner, PictureContent.GetBoundsInPixels(content.GetOuterBounds(layer), transform).Inflate(1)), blur);
+                    var pixels = Inflate(RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1)), blur);
                     if (!TryAdd(content.GetContent(layer), transform, pixels, pixels, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;

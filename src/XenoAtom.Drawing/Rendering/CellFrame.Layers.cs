@@ -23,8 +23,15 @@ internal struct CellLayer
     /// <summary>With such steps, the bounds of what is in it before them.</summary>
     public RectF64 InnerBounds;
 
+    /// <summary>How far outside of them its pixels can be.</summary>
+    public ClipReach ClipReach;
+
     /// <summary>Gets whether it has a blur or a graph, for which its content needs a picture.</summary>
     public readonly bool HasSteps => Steps.Deviation > 0 || Steps.HasGraph;
+
+    /// <summary>With such steps, gets a rectangle around all pixels that show something of it before them.</summary>
+    /// <param name="matrix">Moves the layer to pixels.</param>
+    public readonly RectF64 GetContentInPixels(in Matrix3x2F64 matrix) => matrix.TransformBounds(ClipReach.AddTo(InnerBounds, matrix));
 }
 
 // The layers. The items of one are between two others: its start, and its end, which is the finished layer. So the painter can give each cell of it
@@ -68,10 +75,10 @@ internal sealed partial class CellFrame
     private void AddLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
     {
         ref readonly var layer = ref content.GetLayer(command);
-        var (style, filter, outerBounds) = (layer.Style, layer.Style.Filter, content.GetOuterBounds(layer));
+        var (style, filter, bounds) = (layer.Style, layer.Style.Filter, content.GetBoundsInPixels(layer, transform));
         if (content.IsOnlyMoved(command))
         {
-            if (!RectF64.Intersect(PictureContent.GetBoundsInPixels(outerBounds, transform), Clips[clip].Rect).IsEmpty)
+            if (!RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
             {
                 Add(content.GetContent(layer), transform, clip);
             }
@@ -80,22 +87,22 @@ internal sealed partial class CellFrame
         var options = new CellLayer
         {
             Opacity = command.Opacity, BlendMode = style.BlendMode, Filter = CreateFilter(content, filter), IsSeamless = style.IsSeamless,
-            Steps = filter, InnerBounds = layer.Bounds,
+            Steps = filter, InnerBounds = layer.Bounds, ClipReach = layer.ClipReach,
         };
-        AddLayer(content.GetContent(layer), outerBounds, options, transform, clip);
+        AddLayer(content.GetContent(layer), bounds, options, transform, clip);
     }
 
     private CellFilter CreateFilter(in PictureContent content, in PictureLayerFilter filter)
         => new(filter.Matrix > 0 ? content.GetColorMatrix(filter) : null, filter.Color is { } color ? GetValues(color) : null) { IsLuminanceMask = filter.IsLuminanceMask };
 
-    // Adds what is in a layer, and how the finished layer is drawn.
+    // Adds what is in a layer, and how the finished layer is drawn. Its bounds are in pixels.
     private void AddLayer(in PictureContent content, RectF64 bounds, in CellLayer layer, in Matrix3x2F64 transform, int clip)
     {
         // All decisions are the same ones in each part of a frame, except which items there are. The first cells of a picture that is blurred can begin before
         // its pixels, but what is in the layer must not see more than these.
         var (mode, visible) = (layer.BlendMode, Rect32.Intersect(Clips[clip].Pixels, _cut));
         var reachesOut = mode.ReachesOut();
-        bounds = RectF64.Intersect(PictureContent.GetBoundsInPixels(bounds, transform), Clips[clip].Rect);
+        bounds = RectF64.Intersect(bounds, Clips[clip].Rect);
         var pixels = bounds.IsEmpty || (mode == BlendMode.SourceOver && layer.Opacity < Paint.MinAlpha) ? Rect32.Empty : Rect32.Intersect(bounds.RoundOut(), visible);
         if (pixels.IsEmpty && !reachesOut)
         {

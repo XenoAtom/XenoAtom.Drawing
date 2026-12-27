@@ -112,7 +112,26 @@ internal struct ShapeFormula
         return result.TryInitialize(default, new(halfLength, halfWidth), new(stroke.Cap == LineCap.Round ? halfWidth : 0), 0, toLine * matrix);
     }
 
+    // Initializes it, unless a matrix slants it so much that a path is better.
     private bool TryInitialize(PointF64 center, SizeF64 halfSize, in Radii radii, double inset, in Matrix3x2F64 matrix)
+        => TryInitialize<BeforeCheck>(center, halfSize, radii, inset, matrix);
+
+    // Few shapes are slanted. This is the last thing that the other method does for them, so all others need not keep their numbers for it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private bool TryInitializeSlanted(PointF64 center, SizeF64 halfSize, in Radii radii, double inset, in Matrix3x2F64 matrix)
+    {
+        double scaleX = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12), scaleY = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
+        var inner = inset < Math.Min(halfSize.Width, halfSize.Height) ? inset : 0; // The corners of a hole are sharper
+        return Math.Abs(matrix.Determinant) >= MinSine * (scaleX * scaleY) && !radii.HasSmaller(inner * scaleX + MinRadius, inner * scaleY + MinRadius, scaleX, scaleY)
+            && TryInitialize<AfterCheck>(center, halfSize, radii, inset, matrix);
+    }
+
+    // Whether the angle between the axes still has to be checked.
+    private readonly struct BeforeCheck;
+
+    private readonly struct AfterCheck;
+
+    private bool TryInitialize<TCheck>(PointF64 center, SizeF64 halfSize, in Radii radii, double inset, in Matrix3x2F64 matrix) where TCheck : struct
     {
         // How long a unit of each axis is in pixels. The space of the shape has the size of pixels too, so all its numbers have a size that the
         // shader can compute with.
@@ -122,9 +141,9 @@ internal struct ShapeFormula
         {
             return false;
         }
-        if (Math.Abs(determinant) < MinSineOfSharpCorner * scale && !IsRoundEnough(radii, inset < Math.Min(halfSize.Width, halfSize.Height) ? inset : 0, Math.Abs(determinant) / scale, scaleX, scaleY))
+        if (typeof(TCheck) == typeof(BeforeCheck) && Math.Abs(determinant) < MinSineOfSharpCorner * scale)
         {
-            return false;
+            return TryInitializeSlanted(center, halfSize, radii, inset, matrix);
         }
 
         // The point where the four corners meet is the middle, unless one of them reaches beyond it.
@@ -161,13 +180,13 @@ internal struct ShapeFormula
         // The box around a turned shape.
         double reachX = Math.Abs(matrix.M11) * halfSize.Width + Math.Abs(matrix.M21) * halfSize.Height;
         double reachY = Math.Abs(matrix.M12) * halfSize.Width + Math.Abs(matrix.M22) * halfSize.Height;
-        var bounds = new RectF64(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
         IsTurned = !matrix.IsAxisAligned;
         IsHollow = inset > 0;
         if (IsTurned)
         {
             // Bounds on a whole pixel must not touch one more because of a rounding error, for which the formula may give something.
-            bounds = bounds.Inflate(-Tolerance);
+            reachX -= Tolerance;
+            reachY -= Tolerance;
         }
         else
         {
@@ -178,14 +197,9 @@ internal struct ShapeFormula
             }
             Inner = GetInner(position, reachX - insetX, reachY - insetY, radiusX, radiusY);
         }
-        Bounds = bounds;
+        Bounds = new(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
         return true;
     }
-
-    // Whether the formula is good enough for a slanted shape, with the corners of its hole. Few shapes are slanted, so this stays out of the way of the others.
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static bool IsRoundEnough(in Radii radii, double inset, double sine, double scaleX, double scaleY)
-        => sine >= MinSine && !radii.HasSmaller(inset * scaleX + MinRadius, inset * scaleY + MinRadius, scaleX, scaleY);
 
     /// <summary>Gets the pixels that are completely in a rectangle.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -229,7 +229,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                return PictureContent.AddRoomOfPixels(((Picture)content.Objects[command.Shape]).OuterBounds, transform);
+                var picture = (Picture)content.Objects[command.Shape];
+                return picture.ClipReach.AddTo(picture.OuterBounds, transform);
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
             case PictureCommandKind.Layer:
@@ -242,7 +243,10 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static RectF64 GetBoundsOfLayer(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform)
-            => PictureContent.AddRoomOfPixels(content.GetOuterBounds(content.GetLayer(command)), transform);
+        {
+            ref readonly var layer = ref content.GetLayer(command);
+            return layer.ClipReach.AddTo(content.GetOuterBounds(layer), transform);
+        }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
         static RectF64 GetBoundsOfCopy(in PictureContent content, in PictureCommand command)
@@ -264,11 +268,12 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     // A picture that is not in the commands: a glyph with colors.
     private void AddPicture(Picture picture, in Matrix3x2F64 transform, int clip)
     {
+        var bounds = picture.GetBoundsInPixels(transform);
         if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None)
         {
-            AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
+            AddLayer(picture.Content, bounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
-        else if (!RectF64.Intersect(PictureContent.GetBoundsInPixels(picture.OuterBounds, transform), _clips[clip].Rect).IsEmpty)
+        else if (!RectF64.Intersect(bounds, _clips[clip].Rect).IsEmpty)
         {
             Add(picture.Content, transform, clip);
         }

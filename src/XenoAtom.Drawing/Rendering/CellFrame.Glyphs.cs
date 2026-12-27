@@ -229,7 +229,8 @@ internal sealed partial class CellFrame
             return;
         }
         var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
-        if (RectF64.Intersect(PictureContent.GetBoundsInPixels(picture.OuterBounds, toPixels), Clips[clip].Rect).IsEmpty)
+        var bounds = picture.GetBoundsInPixels(toPixels);
+        if (RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
         {
             return;
         }
@@ -240,7 +241,7 @@ internal sealed partial class CellFrame
         if ((picture.Effects & ~PictureEffects.AlsoInLayers) != PictureEffects.None || (alpha < 1 && !hasOneCommand))
         {
             // A glyph changes nothing below it, and its parts can overlap.
-            AddLayer(picture.Content, picture.OuterBounds, new() { Opacity = alpha }, toPixels, clip);
+            AddLayer(picture.Content, bounds, new() { Opacity = alpha }, toPixels, clip);
         }
         else if (alpha < 1)
         {

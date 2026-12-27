@@ -739,8 +739,8 @@ public sealed class PictureRecorderTests
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         Assert.IsFalse(picture.IsEmpty);
 
-        // The object itself has 6 arrays, two rectangles and its depth.
-        Assert.IsLessThanOrEqualTo(expected + 144, allocated);
+        // The object itself has 6 arrays, two rectangles, the reach of its clips and its depth.
+        Assert.IsLessThanOrEqualTo(expected + 160, allocated);
         Assert.AreEqual(36, Unsafe.SizeOf<PictureCommand>());
 
         static long Array<T>(int length) => 24 + (((long)length * Unsafe.SizeOf<T>() + 7) & ~7);
