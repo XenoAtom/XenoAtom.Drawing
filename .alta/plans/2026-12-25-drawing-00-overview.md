@@ -72,7 +72,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 15. [Text for a web engine](2026-12-26-drawing-15-web-text.md): the parts below `TextLayout`, web fonts, vertical text.
 - [x] 16. [Images of the web](2026-12-26-drawing-16-web-images.md): files in parts, animations, more formats, video.
 - [ ] 17. [Surfaces and output](2026-12-26-drawing-17-surfaces.md): the canvas of HTML, wide gamut and HDR.
-- [ ] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
+- [x] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
 - [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, guide.
 
 ## Decisions they share
