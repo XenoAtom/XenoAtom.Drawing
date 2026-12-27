@@ -190,7 +190,7 @@ public sealed class BitmapDecodeOptions
             MemoryMarshal.AsBytes(pixels.Slice(y * stride, rowLength)).CopyTo(writer.GetRow());
             writer.EndRow();
         }
-        return writer.ToBitmap();
+        return writer.ToBitmap(info.PeakLuminance);
     }
 
     /// <summary>Gets the same options for another format, and for all pixels of the image.</summary>

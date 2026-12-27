@@ -40,8 +40,12 @@ internal static class JpegDecoder
     {
         profile = options.GetProfile(profile, reader.Colors.Model);
         var scale = GetScale(reader, options, orientation);
-        return reader.HasSingleScan ? new JpegRowSource(reader, scale, profile, options.AllowIncomplete) : new JpegScansSource(reader, scale, profile, options.AllowIncomplete);
+        return CreateSource(reader, profile, scale, options.AllowIncomplete);
     }
+
+    /// <summary>Creates the source of the rows with an already-resolved profile and scale.</summary>
+    internal static RowSource CreateSource(JpegReader reader, ColorProfile profile, int scale, bool allowIncomplete)
+        => reader.HasSingleScan ? new JpegRowSource(reader, scale, profile, allowIncomplete) : new JpegScansSource(reader, scale, profile, allowIncomplete);
 
     /// <summary>Finds out whether the bytes of a file are enough for its blocks. Each one has a bit at least.</summary>
     public static bool CanHaveAllPixels(JpegReader reader, int length)

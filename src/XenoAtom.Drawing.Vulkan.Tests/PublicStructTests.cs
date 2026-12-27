@@ -268,6 +268,16 @@ public sealed class PublicStructTests
             ColorCurve.CreatePower(2, 3, 4),
             colors,
             new FilterChange(new BlurFilter(2), 3),
+            new GainMapChannel(0.5, 2.5, 1.5, 0.01, 0.02),
+            new GainMapMetadata
+            {
+                Red = new(0.1, 2.0, 1.0, 0.01, 0.02),
+                Green = new(0.2, 2.5, 1.1, 0.02, 0.03),
+                Blue = new(0.3, 3.0, 1.2, 0.03, 0.04),
+                BaseHeadroom = 1.5,
+                AlternateHeadroom = 4.0,
+                Primaries = ColorPrimaries.DisplayP3,
+            },
             new GlyphOptions { IsGray = true, IsExact = true },
             new GradientStop(0.5, new ColorComponents(ColorSpace.Hsl, 120, 0.5, 0.25)) { MiddleOffset = 0.75 },
             new ImageOptions { Source = rect, NineSliceCenter = rect, NineSlicePixelsPerUnit = 2, Filter = ImageFilter.Nearest, Opacity = 0.5 },
@@ -288,7 +298,7 @@ public sealed class PublicStructTests
             surface.BeginRead(new(0, 0, 1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight),
             new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
-            new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3 },
+            new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3, PeakLuminance = 1000 },
             new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
 
             // XenoAtom.Drawing.Text
