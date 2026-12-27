@@ -130,13 +130,10 @@ internal sealed class PictureLayers
         return Planes.Add(layerIndex, transform, options);
     }
 
-    /// <summary>Removes the last planes.</summary>
-    /// <param name="count">How many stay.</param>
-    public void RemovePlanesFrom(int count) => Planes?.RemoveFrom(count);
-
-    /// <summary>Removes the last layers.</summary>
-    /// <param name="count">How many stay.</param>
-    public void RemoveFrom(int count)
+    /// <summary>Removes the last layers and planes.</summary>
+    /// <param name="count">How many layers stay.</param>
+    /// <param name="planesCount">How many planes stay.</param>
+    public void RemoveFrom(int count, int planesCount = 0)
     {
         if (count < Layers.Count)
         {
@@ -144,23 +141,19 @@ internal sealed class PictureLayers
             Clips.UnsafeSetCount(Layers[count].FirstClip);
             Layers.UnsafeSetCount(count);
         }
-        if (count == 0)
-        {
-            Planes?.RemoveFrom(0);
-        }
+        Planes?.RemoveFrom(planesCount);
     }
 
     /// <summary>Adds all layers, all planes, all copied paths and all copied glyphs of another picture. There must be none yet.</summary>
     public void Append(PictureLayers other)
     {
-        var layerOffset = Layers.Count;
         Append(ref Layers, other.Layers.AsSpan());
         Append(ref Commands, other.Commands.AsSpan());
         Append(ref Clips, other.Clips.AsSpan());
         if (other.Planes is { Count: > 0 } planes)
         {
             Planes ??= new();
-            Planes.Append(planes, layerOffset);
+            Planes.Append(planes);
         }
         if (other.Paths is { } paths)
         {

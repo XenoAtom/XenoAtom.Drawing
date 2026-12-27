@@ -76,7 +76,7 @@ internal sealed partial class CellFrame
             _reducedBy |= RenderLimitKinds.ImageSize;
         }
 
-        var polyBounds = ComputePolygonBounds(targetVerts[..vertCount]);
+        var polyBounds = PlaneMath.ComputePolygonBounds(targetVerts[..vertCount]);
         var polyPixels = polyBounds.RoundOut();
         if (RectF64.Intersect(polyBounds, Clips[clip].Rect).IsEmpty)
         {
@@ -98,7 +98,7 @@ internal sealed partial class CellFrame
         // Compute the rebased 3x3 inverse homography from target pixels to page pixels.
         var originX = Math.Floor(polyBounds.Left);
         var originY = Math.Floor(polyBounds.Top);
-        ComputePolygonCentroid(targetVerts[..vertCount], out var refX, out var refY);
+        PlaneMath.ComputePolygonCentroid(targetVerts[..vertCount], out var refX, out var refY);
         if (!PlaneMath.TryComputeInverseHomography(pagePlan.PageToLocal, combined, originX, originY, refX, refY, out var homography))
         {
             return;
@@ -112,17 +112,18 @@ internal sealed partial class CellFrame
             return;
         }
 
+        var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
         var planeContent = content.GetContent(layer);
         var pageOptions = _options with
         {
             Matrix = pagePlan.ContentToPage,
-            Visible = pageRect,
-            Cut = pageRect,
+            Visible = contentRect,
+            Cut = contentRect,
             Way = default,
             DitheredBits = 0,
             Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
             SeamlessBounds = null,
-            Blurs = _options.Blurs with { View = pageRect.Size },
+            Blurs = _options.Blurs with { View = contentRect.Size },
             MaxCommands = _commandsLeft,
             MaxClips = _clipsLeft,
             MaxBlurredPixels = _blurredPixelsLeft,
@@ -137,10 +138,16 @@ internal sealed partial class CellFrame
             return;
         }
 
-        // In an EncodedSrgb frame, shapes inside the plane blended in encoded sRGB; decode to linear light for mipmaps and sampling.
+        // In an EncodedSrgb frame, shapes inside the plane blended in encoded sRGB; decode rows to linear light for mipmaps and sampling.
         if (_options.IsEncoded)
         {
-            DecodeEncodedSurface(baseSurface);
+            DecodeEncodedSurface(baseSurface, pagePlan.ContentWidth, pagePlan.ContentHeight);
+        }
+
+        // Repeat the last drawn column/row into any alignment padding so 2^k mipmap halving keeps exact 2x2 weights without an edge halo.
+        if (pagePlan.ContentWidth < pagePlan.PageWidth || pagePlan.ContentHeight < pagePlan.PageHeight)
+        {
+            RepeatEdgePixels(baseSurface, pagePlan.ContentWidth, pagePlan.ContentHeight);
         }
 
         var firstLevel = _planeLevels.Count;
@@ -169,72 +176,43 @@ internal sealed partial class CellFrame
 
         // Add the convex polygon into the reusable path buffer and emit a tiled item with GpuPlanePaint.
         var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageRect.Size, _paints.Target, (uint)planeIndex));
-        var path = AddPolygonPath(targetVerts[..vertCount], polyBounds);
+        var path = PlaneMath.AddPolygonPath(ref _planePaths, targetVerts[..vertCount], polyBounds);
         var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(clip));
-        AddPixels(new CellItem
+        AddItem(new CellItem
         {
-            Kind = CellItemKind.Tiles,
-            Index = tileResult,
             Color = new(0, 0, 0, 1),
             Paint = paintIndex + 1,
             FillRule = FillRule.NonZero,
             IsOpaque = false,
-            Clip = clip,
-        }, polyPixels, clip);
+        }, CellItemKind.Tiles, tileResult, polyPixels, clip);
     }
 
-    private PicturePath AddPolygonPath(ReadOnlySpan<PointF64> vertices, RectF64 bounds)
+    private static void DecodeEncodedSurface(LightSurface surface, int contentWidth, int contentHeight)
     {
-        _planePaths ??= new();
-        Span<PathVerb> verbs = stackalloc PathVerb[PlaneMath.MaxClippedVertices + 1];
-        verbs[0] = PathVerb.Move;
-        for (var i = 1; i < vertices.Length; i++)
+        for (var y = 0; y < contentHeight; y++)
         {
-            verbs[i] = PathVerb.Line;
+            FilterKernels.DecodeRow(surface.GetRow(y)[..contentWidth]);
         }
-        verbs[vertices.Length] = PathVerb.Close;
-        var pathIndex = _planePaths.Add(verbs[..(vertices.Length + 1)], vertices, bounds);
-        return new(_planePaths, pathIndex);
     }
 
-    private static RectF64 ComputePolygonBounds(ReadOnlySpan<PointF64> vertices)
+    private static void RepeatEdgePixels(LightSurface surface, int contentWidth, int contentHeight)
     {
-        double minX = vertices[0].X, maxX = vertices[0].X, minY = vertices[0].Y, maxY = vertices[0].Y;
-        for (var i = 1; i < vertices.Length; i++)
+        var pageWidth = surface.Pixels.Width;
+        var pageHeight = surface.Pixels.Height;
+        if (contentWidth < pageWidth)
         {
-            var v = vertices[i];
-            if (v.X < minX) minX = v.X;
-            if (v.X > maxX) maxX = v.X;
-            if (v.Y < minY) minY = v.Y;
-            if (v.Y > maxY) maxY = v.Y;
-        }
-        return new(minX, minY, maxX, maxY);
-    }
-
-    private static void ComputePolygonCentroid(ReadOnlySpan<PointF64> vertices, out double cx, out double cy)
-    {
-        double sx = 0, sy = 0;
-        for (var i = 0; i < vertices.Length; i++)
-        {
-            sx += vertices[i].X;
-            sy += vertices[i].Y;
-        }
-        var inv = 1.0 / vertices.Length;
-        cx = sx * inv;
-        cy = sy * inv;
-    }
-
-    private static void DecodeEncodedSurface(LightSurface surface)
-    {
-        const float minAlpha = 1f / 32768f;
-        var rect = surface.Pixels;
-        for (var y = rect.Top; y < rect.Bottom; y++)
-        {
-            var row = surface.GetRow(y);
-            for (var x = 0; x < row.Length; x++)
+            for (var y = 0; y < contentHeight; y++)
             {
-                var c = row[x];
-                row[x] = c.W > minAlpha ? Color.FromPremultiplied(c).ToLinear() : default;
+                var row = surface.GetRow(y);
+                row[contentWidth..pageWidth].Fill(row[contentWidth - 1]);
+            }
+        }
+        if (contentHeight < pageHeight)
+        {
+            var lastRow = surface.GetRow(contentHeight - 1);
+            for (var y = contentHeight; y < pageHeight; y++)
+            {
+                lastRow.CopyTo(surface.GetRow(y));
             }
         }
     }

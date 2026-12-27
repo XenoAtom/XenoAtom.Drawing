@@ -2,14 +2,33 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Numerics;
 using System.Runtime.CompilerServices;
 
 namespace XenoAtom.Drawing;
+
+/// <summary>A vertex in local plane coordinates <c>(u, v)</c> with the exact line equation of its outgoing edge.</summary>
+internal readonly record struct PlaneLocalVertex(double U, double V, double EdgeA, double EdgeB, double EdgeC);
 
 /// <summary>
 /// The planned page of a visible plane: its visible pixel slice locked to the content grid, whole-pixel scale, mip level count,
 /// and exact affine maps between plane local coordinates and page pixels.
 /// </summary>
+/// <param name="ContentBounds">The effective local bounds on the plane (including any turned-clip reach).</param>
+/// <param name="VisibleLocal">The target-clipped local bounds.</param>
+/// <param name="ScaleX">Whole-pixel aligned scale along local x.</param>
+/// <param name="ScaleY">Whole-pixel aligned scale along local y.</param>
+/// <param name="GridOffsetX">Start column in content pixels (locked to a multiple of <c>2^MaxLevel</c> when clipped).</param>
+/// <param name="GridOffsetY">Start row in content pixels (locked to a multiple of <c>2^MaxLevel</c> when clipped).</param>
+/// <param name="ContentWidth">Width in page pixels drawn with content (at most <paramref name="PageWidth"/>).</param>
+/// <param name="ContentHeight">Height in page pixels drawn with content (at most <paramref name="PageHeight"/>).</param>
+/// <param name="PageWidth">Total width of the page texture in pixels (a multiple of <c>2^MaxLevel</c> when <paramref name="MaxLevel"/> &gt; 0).</param>
+/// <param name="PageHeight">Total height of the page texture in pixels (a multiple of <c>2^MaxLevel</c> when <paramref name="MaxLevel"/> &gt; 0).</param>
+/// <param name="MaxLevel">Highest mip level needed for the visible polygon.</param>
+/// <param name="ContentToPage">Affine map from plane local coordinates to page pixels.</param>
+/// <param name="PageToLocal">Affine map from page pixels to plane local coordinates.</param>
+/// <param name="IsScaleReduced">Whether the page scale was reduced to fit the size or pixel cap.</param>
+/// <param name="IsBackFacing">Whether the back face of the plane is shown.</param>
 internal readonly record struct PlanePagePlan(
     RectF64 ContentBounds,
     RectF64 VisibleLocal,
@@ -17,6 +36,8 @@ internal readonly record struct PlanePagePlan(
     double ScaleY,
     long GridOffsetX,
     long GridOffsetY,
+    int ContentWidth,
+    int ContentHeight,
     int PageWidth,
     int PageHeight,
     int MaxLevel,
@@ -36,7 +57,7 @@ internal readonly record struct PlaneHomography(
     float OriginX, float OriginY);
 
 /// <summary>
-/// Pure geometry and scale math shared by both renderers and the recorder: clipping a plane to <c>w &gt; 0</c> and a target,
+/// Pure geometry and scale math shared by both renderers, <see cref="PlaneSpace"/>, and the recorder: clipping a plane to <c>w &gt; 0</c> and a target,
 /// deriving the visible grid-locked page box and whole-pixel scale, computing the rebased 3×3 inverse homography, and projecting bounds.
 /// All methods are stateless and allocate nothing.
 /// </summary>
@@ -51,10 +72,11 @@ internal static class PlaneMath
     /// <summary>The maximum number of vertices produced when clipping a rectangle against 5 half-planes (4 + 5 = 9).</summary>
     public const int MaxClippedVertices = 16;
 
-    private const double MinWRatio = 1e-9;
-    private const double SingularTolerance = 1.0 / (1L << 48);
+    internal const double MinWRatio = 1e-9;
+    internal const double SingularTolerance = 1.0 / (1L << 48);
     private const long MaxGridPixels = 1L << 30;
     private const int MaxMipShift = 14;
+    private const double ReachOfPixel = 0.8661;
 
     /// <summary>Computes the projected bounding rectangle of <paramref name="bounds"/> in picture space.</summary>
     /// <param name="bounds">The local bounds on the plane at <c>z = 0</c>.</param>
@@ -103,19 +125,101 @@ internal static class PlaneMath
     }
 
     /// <summary>Computes a conservative pixel bounding rectangle for a plane command under a 2D picture-to-pixel transform.</summary>
-    public static RectF64 GetProjectedBoundsInPixels(RectF64 localBounds, ClipReach clipReach, in Matrix4x4F64 planeTransform, in Matrix3x2F64 frameMatrix)
+    public static RectF64 GetProjectedBoundsInPixels(RectF64 localBounds, ClipReach clipReach, in Matrix4x4F64 planeTransform, in Matrix3x2F64 frameMatrix, in PlaneOptions options)
     {
         if (!localBounds.IsFinite || localBounds.IsEmpty || !planeTransform.IsFinite || !frameMatrix.IsFinite)
         {
             return default;
         }
 
-        // Expand slightly for any turned clips inside the plane when estimating bounds.
-        var expanded = clipReach.XX == 0 ? localBounds : localBounds.Inflate(2);
         var combined = planeTransform * (Matrix4x4F64)frameMatrix;
         var everything = new RectF64(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
-        var projected = GetProjectedBounds(expanded, combined, everything);
-        return projected.IsEmpty ? default : projected.IsFinite ? projected.Inflate(PictureContent.RoomOfGlyphs) : everything;
+        var hasTurnedClip = clipReach.XX != 0 && (clipReach.XY != 0 || clipReach.YX != 0);
+
+        if (options.Scale is { } explicitScale)
+        {
+            // With an explicit scale, the recorder already added ClipReach.AddTo(content, CreateScale(scale)) into localBounds.
+            // If the page could be reduced by DefaultMaxSide or MaxPagePixels, expand for the reduced scale too.
+            var expanded = localBounds;
+            if (hasTurnedClip)
+            {
+                var bw = localBounds.Width;
+                var bh = localBounds.Height;
+                var factor = ComputeLimitReductionFactor(bw * explicitScale, bh * explicitScale, DefaultMaxSide, MaxPagePixels);
+                if (factor < 1.0)
+                {
+                    var reduced = explicitScale * factor;
+                    if (reduced > 0 && double.IsFinite(reduced))
+                    {
+                        expanded = clipReach.AddTo(localBounds, Matrix3x2F64.CreateScale(reduced, reduced));
+                    }
+                }
+            }
+            var projectedExplicit = GetProjectedBounds(expanded, combined, everything);
+            return projectedExplicit.IsEmpty ? default : projectedExplicit.IsFinite ? projectedExplicit.Inflate(PictureContent.RoomOfGlyphs) : everything;
+        }
+
+        // Without an explicit scale, a page pixel is at most one target pixel (scaled up only if the page hits its size/pixel limit).
+        var projected = GetProjectedBounds(localBounds, combined, everything);
+        if (projected.IsEmpty)
+        {
+            return default;
+        }
+        if (!projected.IsFinite)
+        {
+            return everything;
+        }
+        if (!hasTurnedClip)
+        {
+            return projected.Inflate(PictureContent.RoomOfGlyphs);
+        }
+
+        // Evaluate the exact corner scales so anisotropic foreshortening and limit reduction are both covered conservatively.
+        var m = NormalizeMatrix(combined);
+        Span<PointF64> localCorners =
+        [
+            new(localBounds.Left, localBounds.Top),
+            new(localBounds.Right, localBounds.Top),
+            new(localBounds.Right, localBounds.Bottom),
+            new(localBounds.Left, localBounds.Bottom),
+        ];
+        Span<PointF64> targetCorners = stackalloc PointF64[4];
+        for (var i = 0; i < 4; i++)
+        {
+            var (hx, hy, _, hw) = m.Transform(localCorners[i]);
+            if (!IsAllFinite(hx, hy, hw, 0) || hw <= 0)
+            {
+                return everything;
+            }
+            targetCorners[i] = new(hx / hw, hy / hw);
+        }
+
+        var factorAuto = 1.0;
+        var expandedAuto = localBounds;
+        if (TryComputeMaxScale(m, localCorners, targetCorners, out var sx, out var sy))
+        {
+            factorAuto = ComputeLimitReductionFactor(localBounds.Width * sx, localBounds.Height * sy, DefaultMaxSide, MaxPagePixels);
+            var effSx = sx * factorAuto;
+            var effSy = sy * factorAuto;
+            if (effSx > 0 && effSy > 0 && double.IsFinite(effSx) && double.IsFinite(effSy))
+            {
+                expandedAuto = clipReach.AddTo(localBounds, Matrix3x2F64.CreateScale(effSx, effSy));
+            }
+        }
+
+        var projectedExpanded = GetProjectedBounds(expandedAuto, combined, everything);
+        if (!projectedExpanded.IsFinite)
+        {
+            return everything;
+        }
+        var invFactor = factorAuto > 0 ? 1.0 / factorAuto : 1.0;
+        var targetRoomX = ReachOfPixel * (clipReach.XX + clipReach.XY) * invFactor + PictureContent.RoomOfGlyphs;
+        var targetRoomY = ReachOfPixel * (clipReach.YX + clipReach.YY) * invFactor + PictureContent.RoomOfGlyphs;
+        var withTargetRoom = double.IsFinite(targetRoomX) && double.IsFinite(targetRoomY)
+            ? projected.Inflate(new InsetsF64(targetRoomX, targetRoomY))
+            : everything;
+        var result = RectF64.Union(projectedExpanded.Inflate(PictureContent.RoomOfGlyphs), withTargetRoom);
+        return result.IsFinite ? result : everything;
     }
 
     /// <summary>
@@ -170,8 +274,9 @@ internal static class PlaneMath
             return false;
         }
 
-        // Account for turned clips inside the plane's content using ClipReach.AddTo with the page's scale matrix.
-        var effectiveBounds = clipReach.AddTo(contentBounds, Matrix3x2F64.CreateScale(sx, sy));
+        // For an explicit scale, the recorder already applied ClipReach.AddTo into contentBounds.
+        // For automatic scale, apply ClipReach.AddTo now using the page's scale matrix.
+        var effectiveBounds = options.Scale is null ? clipReach.AddTo(contentBounds, Matrix3x2F64.CreateScale(sx, sy)) : contentBounds;
         if (!effectiveBounds.IsFinite || effectiveBounds.IsEmpty)
         {
             return false;
@@ -187,7 +292,7 @@ internal static class PlaneMath
             {
                 return false;
             }
-            if (options.Scale is null && !TryComputeMaxScale(m, localVertices[..vertexCount], targetVertices[..vertexCount], out sx, out sy))
+            if (!TryComputeMaxScale(m, localVertices[..vertexCount], targetVertices[..vertexCount], out sx, out sy))
             {
                 return false;
             }
@@ -215,48 +320,56 @@ internal static class PlaneMath
 
         var maxSideAllowed = Math.Min(maxSide, DefaultMaxSide);
         var maxPixelsAllowed = Math.Min(maxPixels, MaxPagePixels);
+        var maxStepShift = ComputeMaxStepShift(maxSideAllowed, maxPixelsAllowed);
         var isReduced = false;
 
         ComputeVisiblePageBox(
             effectiveBounds, visibleLocal, totalW, totalH, alignedSx, alignedSy, m,
             localVertices[..vertexCount], targetVertices[..vertexCount],
-            out var px0, out var py0, out var px1, out var py1, out var maxLevel);
+            maxSideAllowed, maxStepShift,
+            out var px0, out var py0, out var contentW, out var contentH, out var pageW, out var pageH, out var maxLevel);
 
-        var pageW = px1 - px0;
-        var pageH = py1 - py0;
-
-        // If the visible slice still exceeds maxSide or maxPixels, scale both axes proportionally while keeping whole content pixels.
+        // If the visible slice exceeds maxSide or maxPixels, scale both axes proportionally while keeping whole content pixels.
+        // Because pageW <= aligned(totalW) and when totalW == totalH == 1 we have pageW == pageH == 1 <= maxSideAllowed,
+        // strictly shrinking totalW/totalH is guaranteed to converge without ever discarding the visible region.
         if (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed)
         {
             isReduced = true;
-            for (var attempt = 0; attempt < 8 && (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed); attempt++)
+            for (var attempt = 0; pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed; attempt++)
             {
-                var factor = 1.0;
-                if (pageW > maxSideAllowed)
-                {
-                    factor = Math.Min(factor, (double)maxSideAllowed / pageW);
-                }
-                if (pageH > maxSideAllowed)
-                {
-                    factor = Math.Min(factor, (double)maxSideAllowed / pageH);
-                }
-                var area = (double)pageW * pageH;
-                if (area * factor * factor > maxPixelsAllowed)
-                {
-                    factor = Math.Min(factor, Math.Sqrt(maxPixelsAllowed / area));
-                }
+                var factor = ComputeLimitReductionFactor(pageW, pageH, maxSideAllowed, maxPixelsAllowed);
                 if (attempt > 0)
                 {
-                    factor *= 0.95;
+                    factor *= attempt >= 8 ? 0.5 : 0.9;
                 }
 
-                var nextW = Math.Max(1L, (long)Math.Floor(totalW * factor));
-                var nextH = Math.Max(1L, (long)Math.Floor(totalH * factor));
+                var nextW = Math.Clamp((long)Math.Floor(totalW * factor), 1L, totalW);
+                var nextH = Math.Clamp((long)Math.Floor(totalH * factor), 1L, totalH);
+                if (pageW > maxSideAllowed && nextW == totalW && totalW > 1)
+                {
+                    nextW = Math.Max(1L, attempt >= 8 ? totalW / 2 : totalW - 1);
+                }
+                if (pageH > maxSideAllowed && nextH == totalH && totalH > 1)
+                {
+                    nextH = Math.Max(1L, attempt >= 8 ? totalH / 2 : totalH - 1);
+                }
                 if (nextW == totalW && nextH == totalH)
                 {
-                    nextW = Math.Max(1L, totalW - 1);
-                    nextH = Math.Max(1L, totalH - 1);
+                    if (totalW >= totalH && totalW > 1)
+                    {
+                        nextW = Math.Max(1L, attempt >= 8 ? totalW / 2 : totalW - 1);
+                    }
+                    else if (totalH > 1)
+                    {
+                        nextH = Math.Max(1L, attempt >= 8 ? totalH / 2 : totalH - 1);
+                    }
+                    else
+                    {
+                        // Both are 1: drop alignment step to 1 (k = 0) so page is 1x1.
+                        maxStepShift = 0;
+                    }
                 }
+
                 totalW = nextW;
                 totalH = nextH;
                 alignedSx = totalW / bw;
@@ -265,33 +378,15 @@ internal static class PlaneMath
                 ComputeVisiblePageBox(
                     effectiveBounds, visibleLocal, totalW, totalH, alignedSx, alignedSy, m,
                     localVertices[..vertexCount], targetVertices[..vertexCount],
-                    out px0, out py0, out px1, out py1, out maxLevel);
-                pageW = px1 - px0;
-                pageH = py1 - py0;
-            }
-
-            // Final hard clamp if extreme alignment still exceeded limits.
-            if (pageW > maxSideAllowed || pageH > maxSideAllowed || pageW * pageH > maxPixelsAllowed)
-            {
-                var factor = Math.Min(
-                    Math.Min((double)maxSideAllowed / pageW, (double)maxSideAllowed / pageH),
-                    Math.Sqrt(maxPixelsAllowed / ((double)pageW * pageH)));
-                totalW = Math.Max(1L, (long)Math.Floor(totalW * factor * 0.9));
-                totalH = Math.Max(1L, (long)Math.Floor(totalH * factor * 0.9));
-                alignedSx = totalW / bw;
-                alignedSy = totalH / bh;
-                px0 = 0;
-                py0 = 0;
-                px1 = Math.Clamp(totalW, 1, maxSideAllowed);
-                py1 = Math.Clamp(totalH, 1, maxSideAllowed);
-                pageW = px1 - px0;
-                pageH = py1 - py0;
-                maxLevel = Math.Min(maxLevel, ImageLevels.GetCount(new Size32((int)pageW, (int)pageH), isShared: false) - 1);
+                    maxSideAllowed, maxStepShift,
+                    out px0, out py0, out contentW, out contentH, out pageW, out pageH, out maxLevel);
             }
         }
 
         var finalW = (int)pageW;
         var finalH = (int)pageH;
+        var finalContentW = (int)contentW;
+        var finalContentH = (int)contentH;
         var availableLevels = ImageLevels.GetCount(new Size32(finalW, finalH), isShared: false);
         maxLevel = Math.Clamp(maxLevel, 0, availableLevels - 1);
 
@@ -316,6 +411,8 @@ internal static class PlaneMath
             alignedSy,
             px0,
             py0,
+            finalContentW,
+            finalContentH,
             finalW,
             finalH,
             maxLevel,
@@ -454,12 +551,271 @@ internal static class PlaneMath
             && float.IsFinite(homography.H20) && float.IsFinite(homography.H21) && float.IsFinite(homography.H22);
     }
 
-    /// <summary>
-    /// Computes the mipmap level using <see cref="ImageLevels"/>'s rule (<c>log2(rho) - 0.5</c>, clamped to <c>[0, maxLevel]</c>).
-    /// </summary>
+    /// <summary>Computes the axis-aligned bounding box of a non-empty polygon.</summary>
+    public static RectF64 ComputePolygonBounds(ReadOnlySpan<PointF64> vertices)
+    {
+        double minX = vertices[0].X, maxX = vertices[0].X, minY = vertices[0].Y, maxY = vertices[0].Y;
+        for (var i = 1; i < vertices.Length; i++)
+        {
+            var v = vertices[i];
+            if (v.X < minX) minX = v.X;
+            if (v.X > maxX) maxX = v.X;
+            if (v.Y < minY) minY = v.Y;
+            if (v.Y > maxY) maxY = v.Y;
+        }
+        return new(minX, minY, maxX, maxY);
+    }
+
+    /// <summary>Computes the vertex average (interior reference point) of a convex polygon.</summary>
+    public static void ComputePolygonCentroid(ReadOnlySpan<PointF64> vertices, out double cx, out double cy)
+    {
+        double sx = 0, sy = 0;
+        for (var i = 0; i < vertices.Length; i++)
+        {
+            sx += vertices[i].X;
+            sy += vertices[i].Y;
+        }
+        var inv = 1.0 / vertices.Length;
+        cx = sx * inv;
+        cy = sy * inv;
+    }
+
+    /// <summary>Adds a closed polygon path into a reusable <see cref="PicturePaths"/> buffer.</summary>
+    public static PicturePath AddPolygonPath(ref PicturePaths? paths, ReadOnlySpan<PointF64> vertices, RectF64 bounds)
+    {
+        paths ??= new();
+        Span<PathVerb> verbs = stackalloc PathVerb[MaxClippedVertices + 1];
+        verbs[0] = PathVerb.Move;
+        for (var i = 1; i < vertices.Length; i++)
+        {
+            verbs[i] = PathVerb.Line;
+        }
+        verbs[vertices.Length] = PathVerb.Close;
+        var pathIndex = paths.Add(verbs[..(vertices.Length + 1)], vertices, bounds);
+        return new(paths, pathIndex);
+    }
+
+    /// <summary>Clips a convex polygon in local <c>(u, v)</c> coordinates against the half-plane <c>ca*u + cb*v + cc &gt;= 0</c>.</summary>
+    internal static int ClipLocal(ReadOnlySpan<PlaneLocalVertex> input, Span<PlaneLocalVertex> output, double ca, double cb, double cc)
+    {
+        var count = input.Length;
+        if (count < 3 || !double.IsFinite(ca) || !double.IsFinite(cb) || !double.IsFinite(cc))
+        {
+            return 0;
+        }
+
+        var maxLine = MaxAbs3(ca, cb, cc);
+        if (maxLine == 0)
+        {
+            input.CopyTo(output);
+            return count;
+        }
+
+        var scale = InvPowerOfTwo(maxLine);
+        ca *= scale;
+        cb *= scale;
+        cc *= scale;
+
+        if (ca == 0 && cb == 0)
+        {
+            if (cc < 0)
+            {
+                return 0;
+            }
+            input.CopyTo(output);
+            return count;
+        }
+
+        var prev = input[count - 1];
+        var prevDist = EvalLine(ca, cb, cc, prev.U, prev.V);
+        if (!double.IsFinite(prevDist))
+        {
+            return 0;
+        }
+        var prevInside = prevDist >= 0;
+        var write = 0;
+
+        for (var i = 0; i < count; i++)
+        {
+            var curr = input[i];
+            var currDist = EvalLine(ca, cb, cc, curr.U, curr.V);
+            if (!double.IsFinite(currDist))
+            {
+                return 0;
+            }
+            var currInside = currDist >= 0;
+
+            if (prevInside != currInside)
+            {
+                IntersectLocalEdge(prev, prevDist, curr, currDist, ca, cb, cc, out var iu, out var iv);
+                output[write++] = prevInside
+                    ? new PlaneLocalVertex(iu, iv, ca, cb, cc)
+                    : new PlaneLocalVertex(iu, iv, prev.EdgeA, prev.EdgeB, prev.EdgeC);
+            }
+            if (currInside)
+            {
+                output[write++] = curr;
+            }
+
+            prev = curr;
+            prevDist = currDist;
+            prevInside = currInside;
+        }
+
+        return write;
+    }
+
+    internal static void IntersectLocalEdge(
+        in PlaneLocalVertex a, double da,
+        in PlaneLocalVertex b, double db,
+        double ca, double cb, double cc,
+        out double u, out double v)
+    {
+        if (TrySolveLineIntersection(a.EdgeA, a.EdgeB, a.EdgeC, ca, cb, cc, out u, out v))
+        {
+            u = Math.Clamp(u, Math.Min(a.U, b.U), Math.Max(a.U, b.U));
+            v = Math.Clamp(v, Math.Min(a.V, b.V), Math.Max(a.V, b.V));
+            return;
+        }
+
+        if (Math.Abs(da) <= Math.Abs(db))
+        {
+            var denom = da - db;
+            var t = denom == 0 ? 0.5 : Math.Clamp(da / denom, 0.0, 1.0);
+            u = a.U + (b.U - a.U) * t;
+            v = a.V + (b.V - a.V) * t;
+        }
+        else
+        {
+            var denom = db - da;
+            var t = denom == 0 ? 0.5 : Math.Clamp(db / denom, 0.0, 1.0);
+            u = b.U + (a.U - b.U) * t;
+            v = b.V + (a.V - b.V) * t;
+        }
+    }
+
+    internal static bool TrySolveLineIntersection(double a1, double b1, double c1, double a2, double b2, double c2, out double u, out double v)
+    {
+        u = v = 0;
+        var r1 = Math.Max(Math.Abs(a1), Math.Abs(b1));
+        var r2 = Math.Max(Math.Abs(a2), Math.Abs(b2));
+        if (r1 == 0 || r2 == 0)
+        {
+            return false;
+        }
+
+        var e1 = Math.Clamp(Math.ILogB(r1), -1022, 1022);
+        var e2 = Math.Clamp(Math.ILogB(r2), -1022, 1022);
+        double m11 = Math.ScaleB(a1, -e1), m12 = Math.ScaleB(b1, -e1);
+        double m21 = Math.ScaleB(a2, -e2), m22 = Math.ScaleB(b2, -e2);
+
+        var p = m11 * m22;
+        var q = m12 * m21;
+        var det = p - q;
+        if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * SingularTolerance))
+        {
+            return false;
+        }
+
+        double rhs1 = -c1, rhs2 = -c2;
+        if (rhs1 == 0 && rhs2 == 0)
+        {
+            return true;
+        }
+
+        var er1 = rhs1 == 0 ? int.MinValue : Math.ILogB(rhs1) - e1;
+        var er2 = rhs2 == 0 ? int.MinValue : Math.ILogB(rhs2) - e2;
+        var commonExp = Math.Max(er1, er2);
+        var k1 = rhs1 == 0 ? 0 : Math.ScaleB(rhs1, -(e1 + commonExp));
+        var k2 = rhs2 == 0 ? 0 : Math.ScaleB(rhs2, -(e2 + commonExp));
+
+        u = Math.ScaleB((k1 * m22 - m12 * k2) / det, commonExp);
+        v = Math.ScaleB((m11 * k2 - k1 * m21) / det, commonExp);
+        return double.IsFinite(u) && double.IsFinite(v);
+    }
+
+    internal static Matrix4x4F64 NormalizeMatrix(in Matrix4x4F64 m)
+    {
+        var max = Math.Max(
+            Math.Max(MaxAbs4(m.M11, m.M12, m.M13, m.M14), MaxAbs4(m.M21, m.M22, m.M23, m.M24)),
+            Math.Max(MaxAbs4(m.M31, m.M32, m.M33, m.M34), MaxAbs4(m.M41, m.M42, m.M43, m.M44)));
+        if (max == 0 || (max >= Math.ScaleB(1.0, -500) && max <= Math.ScaleB(1.0, 500)))
+        {
+            return m;
+        }
+
+        var scale = InvPowerOfTwo(max);
+        return new(
+            m.M11 * scale, m.M12 * scale, m.M13 * scale, m.M14 * scale,
+            m.M21 * scale, m.M22 * scale, m.M23 * scale, m.M24 * scale,
+            m.M31 * scale, m.M32 * scale, m.M33 * scale, m.M34 * scale,
+            m.M41 * scale, m.M42 * scale, m.M43 * scale, m.M44 * scale);
+    }
+
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static float ComputeLod(float rho, int maxLevel)
-        => rho > 1f && maxLevel > 0 ? Math.Clamp(MathF.Log2(rho) - 0.5f, 0f, maxLevel) : 0f;
+    internal static double EvalLine(double a, double b, double c, double u, double v)
+    {
+        var au = a * u;
+        var bv = b * v;
+        double absAu = Math.Abs(au), absBv = Math.Abs(bv), absC = Math.Abs(c);
+        if (absC <= absAu && absC <= absBv)
+        {
+            return (au + bv) + c;
+        }
+        if (absBv <= absAu)
+        {
+            return (au + c) + bv;
+        }
+        return (bv + c) + au;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsValidTarget(RectF64 target)
+        => target.IsFinite && !target.IsEmpty && double.IsFinite(target.Right - target.Left) && double.IsFinite(target.Bottom - target.Top);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsAllFinite(double a, double b, double c, double d)
+        => double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(d);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double MaxAbs3(double a, double b, double c)
+        => Math.Max(Math.Abs(a), Math.Max(Math.Abs(b), Math.Abs(c)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double MaxAbs4(double a, double b, double c, double d)
+        => Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static double InvPowerOfTwo(double value)
+    {
+        var exponent = Math.Clamp(Math.ILogB(value), -1022, 1022);
+        return BitConverter.Int64BitsToDouble((long)(1023 - exponent) << 52);
+    }
+
+    private static int ComputeMaxStepShift(int maxSideAllowed, long maxPixelsAllowed)
+    {
+        var sideBudget = Math.Min(maxSideAllowed, (long)Math.Sqrt(maxPixelsAllowed)) / 8;
+        return sideBudget < 2 ? 0 : Math.Min(BitOperations.Log2((ulong)sideBudget), MaxMipShift);
+    }
+
+    private static double ComputeLimitReductionFactor(double width, double height, int maxSideAllowed, long maxPixelsAllowed)
+    {
+        var factor = 1.0;
+        if (width > maxSideAllowed)
+        {
+            factor = Math.Min(factor, maxSideAllowed / width);
+        }
+        if (height > maxSideAllowed)
+        {
+            factor = Math.Min(factor, maxSideAllowed / height);
+        }
+        var area = width * height;
+        if (area * factor * factor > maxPixelsAllowed)
+        {
+            factor = Math.Min(factor, Math.Sqrt(maxPixelsAllowed / area));
+        }
+        return factor;
+    }
 
     private static void ComputeVisiblePageBox(
         RectF64 effectiveBounds,
@@ -471,10 +827,14 @@ internal static class PlaneMath
         in Matrix4x4F64 m,
         ReadOnlySpan<PointF64> localVertices,
         ReadOnlySpan<PointF64> targetVertices,
+        int maxSideAllowed,
+        int maxStepShift,
         out long px0,
         out long py0,
-        out long px1,
-        out long py1,
+        out long contentW,
+        out long contentH,
+        out long pageW,
+        out long pageH,
         out int maxLevel)
     {
         // Find the largest minification rho (page pixels per target pixel) across the clipped polygon vertices.
@@ -489,7 +849,6 @@ internal static class PlaneMath
             var invW = 1.0 / w;
             var tx = targetVertices[i].X;
             var ty = targetVertices[i].Y;
-            // Forward Jacobian from page pixels (pu, pv) to target pixels (x, y).
             var a = (m.M11 - tx * m.M14) * invW / sx;
             var c = (m.M12 - ty * m.M14) * invW / sx;
             var b = (m.M21 - tx * m.M24) * invW / sy;
@@ -507,9 +866,10 @@ internal static class PlaneMath
             }
         }
 
-        // Highest mip level that ImageLevels's rule (log2(rho) - 0.5) can read on the visible polygon.
-        var wantedLod = maxRho > 1.0 ? Math.Max(0.0, Math.Log2(maxRho) - 0.5) : 0.0;
-        var k = Math.Clamp((int)Math.Ceiling(wantedLod), 0, MaxMipShift);
+        // Highest mip level that ImageLevels's rule can read on the visible polygon.
+        // Cap the grid step to at most an eighth of the allowed side so alignment never prevents fitting within limits.
+        var wantedLod = ImageLevels.GetLevel(maxRho, MaxMipShift);
+        var k = Math.Clamp((int)Math.Ceiling(wantedLod), 0, maxStepShift);
         var step = 1L << k;
 
         var gx0 = (visibleLocal.Left - effectiveBounds.Left) * sx;
@@ -517,24 +877,32 @@ internal static class PlaneMath
         var gy0 = (visibleLocal.Top - effectiveBounds.Top) * sy;
         var gy1 = (visibleLocal.Bottom - effectiveBounds.Top) * sy;
 
-        // Lock the page start to a multiple of 2^k from the content origin so moving the visible box never shakes text or mipmaps.
-        // Add one texel at level k on sides that were clipped so bilinear filtering never clamps prematurely inside the target.
-        px0 = visibleLocal.Left <= effectiveBounds.Left ? 0 : Math.Max(0L, ((long)Math.Floor(gx0) - step) & ~(step - 1));
-        px1 = visibleLocal.Right >= effectiveBounds.Right ? totalW : Math.Min(totalW, ((long)Math.Ceiling(gx1) + step + step - 1) & ~(step - 1));
-        py0 = visibleLocal.Top <= effectiveBounds.Top ? 0 : Math.Max(0L, ((long)Math.Floor(gy0) - step) & ~(step - 1));
-        py1 = visibleLocal.Bottom >= effectiveBounds.Bottom ? totalH : Math.Min(totalH, ((long)Math.Ceiling(gy1) + step + step - 1) & ~(step - 1));
+        // Lock the page start and end to multiples of 2^k from the content origin so moving the visible box never shakes
+        // text or changes odd/even mipmap reduction weights. Add one level-k texel margin on clipped sides when limits permit.
+        var margin = maxSideAllowed >= 4 ? step : 0;
+        var alignedTotalW = (totalW + step - 1) & ~(step - 1);
+        var alignedTotalH = (totalH + step - 1) & ~(step - 1);
+
+        px0 = visibleLocal.Left <= effectiveBounds.Left ? 0 : Math.Max(0L, ((long)Math.Floor(gx0) - margin) & ~(step - 1));
+        var px1 = visibleLocal.Right >= effectiveBounds.Right ? alignedTotalW : Math.Min(alignedTotalW, ((long)Math.Ceiling(gx1) + margin + step - 1) & ~(step - 1));
+        py0 = visibleLocal.Top <= effectiveBounds.Top ? 0 : Math.Max(0L, ((long)Math.Floor(gy0) - margin) & ~(step - 1));
+        var py1 = visibleLocal.Bottom >= effectiveBounds.Bottom ? alignedTotalH : Math.Min(alignedTotalH, ((long)Math.Ceiling(gy1) + margin + step - 1) & ~(step - 1));
 
         if (px1 <= px0)
         {
-            px0 = Math.Clamp(px0, 0, Math.Max(0, totalW - 1));
-            px1 = Math.Min(totalW, px0 + 1);
+            px0 = Math.Clamp(px0, 0, Math.Max(0, alignedTotalW - step));
+            px1 = Math.Min(alignedTotalW, px0 + step);
         }
         if (py1 <= py0)
         {
-            py0 = Math.Clamp(py0, 0, Math.Max(0, totalH - 1));
-            py1 = Math.Min(totalH, py0 + 1);
+            py0 = Math.Clamp(py0, 0, Math.Max(0, alignedTotalH - step));
+            py1 = Math.Min(alignedTotalH, py0 + step);
         }
 
+        pageW = px1 - px0;
+        pageH = py1 - py0;
+        contentW = Math.Clamp(Math.Min(px1, totalW) - px0, 1L, pageW);
+        contentH = Math.Clamp(Math.Min(py1, totalH) - py0, 1L, pageH);
         maxLevel = k;
     }
 
@@ -618,8 +986,8 @@ internal static class PlaneMath
         }
         var wMin = Math.Max(maxW * MinWRatio, double.Epsilon);
 
-        Span<LocalVertex> bufA = stackalloc LocalVertex[MaxClippedVertices];
-        Span<LocalVertex> bufB = stackalloc LocalVertex[MaxClippedVertices];
+        Span<PlaneLocalVertex> bufA = stackalloc PlaneLocalVertex[MaxClippedVertices];
+        Span<PlaneLocalVertex> bufB = stackalloc PlaneLocalVertex[MaxClippedVertices];
         bufA[0] = new(b.Left, b.Top, 0, 1, -b.Top);
         bufA[1] = new(b.Right, b.Top, 1, 0, -b.Right);
         bufA[2] = new(b.Right, b.Bottom, 0, 1, -b.Bottom);
@@ -687,205 +1055,7 @@ internal static class PlaneMath
         return true;
     }
 
-    private static int ClipLocal(ReadOnlySpan<LocalVertex> input, Span<LocalVertex> output, double ca, double cb, double cc)
-    {
-        var count = input.Length;
-        if (count < 3 || !double.IsFinite(ca) || !double.IsFinite(cb) || !double.IsFinite(cc))
-        {
-            return 0;
-        }
-
-        var maxLine = MaxAbs3(ca, cb, cc);
-        if (maxLine == 0)
-        {
-            input.CopyTo(output);
-            return count;
-        }
-
-        var scale = InvPowerOfTwo(maxLine);
-        ca *= scale;
-        cb *= scale;
-        cc *= scale;
-
-        if (ca == 0 && cb == 0)
-        {
-            if (cc < 0)
-            {
-                return 0;
-            }
-            input.CopyTo(output);
-            return count;
-        }
-
-        var prev = input[count - 1];
-        var prevDist = EvalLine(ca, cb, cc, prev.U, prev.V);
-        if (!double.IsFinite(prevDist))
-        {
-            return 0;
-        }
-        var prevInside = prevDist >= 0;
-        var write = 0;
-
-        for (var i = 0; i < count; i++)
-        {
-            var curr = input[i];
-            var currDist = EvalLine(ca, cb, cc, curr.U, curr.V);
-            if (!double.IsFinite(currDist))
-            {
-                return 0;
-            }
-            var currInside = currDist >= 0;
-
-            if (prevInside != currInside)
-            {
-                IntersectLocalEdge(prev, prevDist, curr, currDist, ca, cb, cc, out var iu, out var iv);
-                output[write++] = prevInside
-                    ? new LocalVertex(iu, iv, ca, cb, cc)
-                    : new LocalVertex(iu, iv, prev.EdgeA, prev.EdgeB, prev.EdgeC);
-            }
-            if (currInside)
-            {
-                output[write++] = curr;
-            }
-
-            prev = curr;
-            prevDist = currDist;
-            prevInside = currInside;
-        }
-
-        return write;
-    }
-
-    private static void IntersectLocalEdge(
-        in LocalVertex a, double da,
-        in LocalVertex b, double db,
-        double ca, double cb, double cc,
-        out double u, out double v)
-    {
-        if (TrySolveLineIntersection(a.EdgeA, a.EdgeB, a.EdgeC, ca, cb, cc, out u, out v))
-        {
-            u = Math.Clamp(u, Math.Min(a.U, b.U), Math.Max(a.U, b.U));
-            v = Math.Clamp(v, Math.Min(a.V, b.V), Math.Max(a.V, b.V));
-            return;
-        }
-
-        if (Math.Abs(da) <= Math.Abs(db))
-        {
-            var denom = da - db;
-            var t = denom == 0 ? 0.5 : Math.Clamp(da / denom, 0.0, 1.0);
-            u = a.U + (b.U - a.U) * t;
-            v = a.V + (b.V - a.V) * t;
-        }
-        else
-        {
-            var denom = db - da;
-            var t = denom == 0 ? 0.5 : Math.Clamp(db / denom, 0.0, 1.0);
-            u = b.U + (a.U - b.U) * t;
-            v = b.V + (a.V - b.V) * t;
-        }
-    }
-
-    private static bool TrySolveLineIntersection(double a1, double b1, double c1, double a2, double b2, double c2, out double u, out double v)
-    {
-        u = v = 0;
-        var r1 = Math.Max(Math.Abs(a1), Math.Abs(b1));
-        var r2 = Math.Max(Math.Abs(a2), Math.Abs(b2));
-        if (r1 == 0 || r2 == 0)
-        {
-            return false;
-        }
-
-        var e1 = Math.Clamp(Math.ILogB(r1), -1022, 1022);
-        var e2 = Math.Clamp(Math.ILogB(r2), -1022, 1022);
-        double m11 = Math.ScaleB(a1, -e1), m12 = Math.ScaleB(b1, -e1);
-        double m21 = Math.ScaleB(a2, -e2), m22 = Math.ScaleB(b2, -e2);
-
-        var p = m11 * m22;
-        var q = m12 * m21;
-        var det = p - q;
-        if (!(Math.Abs(det) > (Math.Abs(p) + Math.Abs(q)) * SingularTolerance))
-        {
-            return false;
-        }
-
-        double rhs1 = -c1, rhs2 = -c2;
-        if (rhs1 == 0 && rhs2 == 0)
-        {
-            return true;
-        }
-
-        var er1 = rhs1 == 0 ? int.MinValue : Math.ILogB(rhs1) - e1;
-        var er2 = rhs2 == 0 ? int.MinValue : Math.ILogB(rhs2) - e2;
-        var commonExp = Math.Max(er1, er2);
-        var k1 = rhs1 == 0 ? 0 : Math.ScaleB(rhs1, -(e1 + commonExp));
-        var k2 = rhs2 == 0 ? 0 : Math.ScaleB(rhs2, -(e2 + commonExp));
-
-        u = Math.ScaleB((k1 * m22 - m12 * k2) / det, commonExp);
-        v = Math.ScaleB((m11 * k2 - k1 * m21) / det, commonExp);
-        return double.IsFinite(u) && double.IsFinite(v);
-    }
-
-    private static Matrix4x4F64 NormalizeMatrix(in Matrix4x4F64 m)
-    {
-        var max = Math.Max(
-            Math.Max(MaxAbs4(m.M11, m.M12, m.M13, m.M14), MaxAbs4(m.M21, m.M22, m.M23, m.M24)),
-            Math.Max(MaxAbs4(m.M31, m.M32, m.M33, m.M34), MaxAbs4(m.M41, m.M42, m.M43, m.M44)));
-        if (max == 0 || (max >= Math.ScaleB(1.0, -500) && max <= Math.ScaleB(1.0, 500)))
-        {
-            return m;
-        }
-
-        var scale = InvPowerOfTwo(max);
-        return new(
-            m.M11 * scale, m.M12 * scale, m.M13 * scale, m.M14 * scale,
-            m.M21 * scale, m.M22 * scale, m.M23 * scale, m.M24 * scale,
-            m.M31 * scale, m.M32 * scale, m.M33 * scale, m.M34 * scale,
-            m.M41 * scale, m.M42 * scale, m.M43 * scale, m.M44 * scale);
-    }
-
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static long ClampPositiveCeiling(double value, long max)
         => !(value > 1) ? 1 : value >= max ? max : (long)Math.Ceiling(value);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double EvalLine(double a, double b, double c, double u, double v)
-    {
-        var au = a * u;
-        var bv = b * v;
-        double absAu = Math.Abs(au), absBv = Math.Abs(bv), absC = Math.Abs(c);
-        if (absC <= absAu && absC <= absBv)
-        {
-            return (au + bv) + c;
-        }
-        if (absBv <= absAu)
-        {
-            return (au + c) + bv;
-        }
-        return (bv + c) + au;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsValidTarget(RectF64 target)
-        => target.IsFinite && !target.IsEmpty && double.IsFinite(target.Right - target.Left) && double.IsFinite(target.Bottom - target.Top);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsAllFinite(double a, double b, double c, double d)
-        => double.IsFinite(a) && double.IsFinite(b) && double.IsFinite(c) && double.IsFinite(d);
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double MaxAbs3(double a, double b, double c)
-        => Math.Max(Math.Abs(a), Math.Max(Math.Abs(b), Math.Abs(c)));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double MaxAbs4(double a, double b, double c, double d)
-        => Math.Max(Math.Max(Math.Abs(a), Math.Abs(b)), Math.Max(Math.Abs(c), Math.Abs(d)));
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static double InvPowerOfTwo(double value)
-    {
-        var exponent = Math.Clamp(Math.ILogB(value), -1022, 1022);
-        return BitConverter.Int64BitsToDouble((long)(1023 - exponent) << 52);
-    }
-
-    private readonly record struct LocalVertex(double U, double V, double EdgeA, double EdgeB, double EdgeC);
 }

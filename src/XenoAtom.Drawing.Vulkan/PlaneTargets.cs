@@ -77,6 +77,10 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
         for (var i = 0; i < _free.Count; i++)
         {
             var tex = _free[i].ImageTexture;
+            if (tex.Readers.HasAny())
+            {
+                continue;
+            }
             var area = (long)tex.Size.Width * tex.Size.Height;
             if (tex.Size.Width >= size.Width && tex.Size.Height >= size.Height && tex.Levels >= levels && area < bestArea)
             {
@@ -127,7 +131,7 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
     {
         for (var i = _free.Count - 1; i >= 0; i--)
         {
-            if (_clock.IsOld(_free[i].LastUse, age))
+            if (_clock.IsOld(_free[i].LastUse, age) && !_free[i].ImageTexture.Readers.HasAny())
             {
                 _free[i].Dispose();
                 _free.RemoveAt(i);

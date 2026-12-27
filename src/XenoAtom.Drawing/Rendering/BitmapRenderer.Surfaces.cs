@@ -58,7 +58,7 @@ public sealed partial class BitmapRenderer
         const FrameExtent extent = FrameExtent.Small;
         try
         {
-            _shared.Begin(content, all, options, extent);
+            _shared.Begin(content, all, options, extent, view: all);
             DrawPictureImages(options);
             var frame = GetFrameOptions(all, bitmap.Format, options);
             var writer = bitmap.LockWrite();

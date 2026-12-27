@@ -346,12 +346,15 @@ internal sealed class PictureComparer : ILiveImageVisitor
         (_area, _way) = (PixelArea.Empty, Way);
         var shiftX = Math.Round(Way - layerAfter.Bounds.Left);
         var shiftY = Math.Round(Way - layerAfter.Bounds.Top);
+        const double maxSpan = 1 << 29;
+        var fitsWindow = double.IsFinite(shiftX) && double.IsFinite(shiftY)
+            && layerAfter.Bounds.Width <= maxSpan && layerAfter.Bounds.Height <= maxSpan
+            && layerBefore.Bounds.Width <= maxSpan && layerBefore.Bounds.Height <= maxSpan;
         var innerMatrix = Matrix3x2F64.CreateTranslation(shiftX, shiftY);
         var innerVisible = new RectF64(0, 0, 1 << 30, 1 << 30);
         var first = pair.Before.GetContent(layerBefore);
         var second = pair.After.GetContent(layerAfter);
-        var isKnown = double.IsFinite(shiftX) && double.IsFinite(shiftY)
-            && TryCompare(first, second, innerMatrix, innerVisible, pair.Depth + 1);
+        var isKnown = fitsWindow && TryCompare(first, second, innerMatrix, innerVisible, pair.Depth + 1);
         var changes = _area;
         (_area, _way) = (savedArea, savedWay);
 

@@ -109,9 +109,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         Images.Begin();
         HasVideos = false;
         Layers.Begin(new(view.Width, view.Height));
-        if (PlanePixelsUsed > 0)
+        if (MaxLayerPixels >= 0)
         {
-            Layers.ReservePixels(PlanePixelsUsed);
+            Layers.SetMaxPixels(MaxLayerPixels);
+        }
+        if (PreparedPlanes is { OmittedBy: not RenderLimitKinds.None } preparedPlanes)
+        {
+            AddLimit(preparedPlanes.OmittedBy);
         }
         foreach (var cells in _drawnCells)
         {

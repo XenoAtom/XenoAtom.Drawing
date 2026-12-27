@@ -236,7 +236,7 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
+            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots, all);
             DrawPictureImages(options);
             var pixels = GetBounds(area);
             if (area.Count > 1 || ReadsBackdrop(content, options))
@@ -284,7 +284,7 @@ public sealed partial class BitmapRenderer
         var extent = options.GetExtent(area, all.Size);
         try
         {
-            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots);
+            _shared.Begin(content, BackdropArea.GetAreaToDraw(content, options.Transform, area, all), options, extent, slots, all);
             DrawPictureImages(options);
             Draw(content, all, area, target, options);
             return _renderer.Result.Add(content.Effects);

@@ -25,17 +25,19 @@ public sealed class PlaneMathTests
         Assert.AreEqual(4, count);
         Assert.AreEqual(101, plan.PageWidth);
         Assert.AreEqual(51, plan.PageHeight);
+        Assert.AreEqual(101, plan.ContentWidth);
+        Assert.AreEqual(51, plan.ContentHeight);
         Assert.AreEqual(0L, plan.GridOffsetX);
         Assert.AreEqual(0L, plan.GridOffsetY);
         Assert.IsFalse(plan.IsScaleReduced);
 
-        // Both corners of content map to exact integer pixels [0, PageWidth] x [0, PageHeight].
+        // Both corners of content map to exact integer pixels [0, ContentWidth] x [0, ContentHeight].
         var topLeft = plan.ContentToPage.Transform(new PointF64(content.Left, content.Top));
         var bottomRight = plan.ContentToPage.Transform(new PointF64(content.Right, content.Bottom));
         Assert.AreEqual(0.0, topLeft.X, 1e-12);
         Assert.AreEqual(0.0, topLeft.Y, 1e-12);
-        Assert.AreEqual(plan.PageWidth, bottomRight.X, 1e-12);
-        Assert.AreEqual(plan.PageHeight, bottomRight.Y, 1e-12);
+        Assert.AreEqual(plan.ContentWidth, bottomRight.X, 1e-12);
+        Assert.AreEqual(plan.ContentHeight, bottomRight.Y, 1e-12);
     }
 
     [TestMethod]
@@ -64,10 +66,12 @@ public sealed class PlaneMathTests
             Assert.IsLessThan(2000, plan.PageHeight);
             Assert.AreEqual(400, plan.PageWidth);
 
-            // Grid offset is locked to a multiple of 2^MaxLevel from the content origin so moving the slice does not shake text/mipmaps.
+            // Grid offset and page size are locked to multiples of 2^MaxLevel from the content origin.
             var step = 1L << plan.MaxLevel;
             Assert.AreEqual(0L, plan.GridOffsetX % step);
             Assert.AreEqual(0L, plan.GridOffsetY % step);
+            Assert.AreEqual(0L, plan.PageWidth % step);
+            Assert.AreEqual(0L, plan.PageHeight % step);
 
             // Fixed scale stays identical across scroll frames.
             if (prevPlan is { } prev)
@@ -76,6 +80,30 @@ public sealed class PlaneMathTests
                 Assert.AreEqual(prev.ScaleY, plan.ScaleY, 1e-15);
             }
             prevPlan = plan;
+        }
+    }
+
+    [TestMethod]
+    public void OddSizedMinifiedPlane_KeepsPowerOfTwoPageWidthAcrossEdgeScroll()
+    {
+        // 15-wide plane projected at half width onto a 6-wide target: scrolling across the right edge must keep PageWidth a multiple of 2^MaxLevel.
+        var content = new RectF64(0, 0, 15, 8);
+        var target = new RectF64(0, 0, 6, 8);
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+
+        foreach (var tx in new[] { -1.5, -2.5 })
+        {
+            var m = Matrix4x4F64.CreateScale(0.5, 1, 1) * Matrix4x4F64.CreateTranslation(tx, 0, 0);
+            Assert.IsTrue(PlaneMath.TryPlanPage(
+                content, default, m, new PlaneOptions { Scale = 1.0 },
+                target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
+                verts, out _, out var plan));
+
+            var step = 1 << plan.MaxLevel;
+            Assert.AreEqual(0, plan.PageWidth % step);
+            Assert.AreEqual(0, plan.PageHeight % step);
+            Assert.IsLessThanOrEqualTo(plan.PageWidth, plan.ContentWidth);
+            Assert.AreEqual(1.0, plan.ScaleX, 1e-12);
         }
     }
 
@@ -94,13 +122,9 @@ public sealed class PlaneMathTests
             content, default, m, default, target, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels,
             verts, out var count, out var plan));
 
-        double cx = 0, cy = 0;
-        for (var i = 0; i < count; i++) { cx += verts[i].X; cy += verts[i].Y; }
-        cx /= count; cy /= count;
-
+        PlaneMath.ComputePolygonCentroid(verts[..count], out var cx, out var cy);
         Assert.IsTrue(PlaneMath.TryComputeInverseHomography(plan.PageToLocal, m, Math.Floor(cx - 20), Math.Floor(cy - 20), cx, cy, out var h));
 
-        // Sample interior points and verify round-trip page -> target -> page and analytic derivatives vs central differences.
         for (var ty = cy - 10; ty <= cy + 10; ty += 5)
         {
             for (var tx = cx - 10; tx <= cx + 10; tx += 5)
@@ -108,13 +132,11 @@ public sealed class PlaneMathTests
                 EvalH(h, tx, ty, out var pu, out var pv, out var qw, out var dpuDx, out var dpvDx, out var dpuDy, out var dpvDy);
                 Assert.IsGreaterThan(0.0, qw);
 
-                // Round-trip page pixel -> local -> target pixel must recover (tx, ty).
                 var local = plan.PageToLocal.Transform(new PointF64(pu, pv));
                 var (hx, hy, _, hw) = m.Transform(local);
                 Assert.AreEqual(tx, hx / hw, 1e-3);
                 Assert.AreEqual(ty, hy / hw, 1e-3);
 
-                // Analytic derivatives match central finite differences.
                 const double eps = 1e-2;
                 EvalH(h, tx + eps, ty, out var puXp, out var pvXp, out _, out _, out _, out _, out _);
                 EvalH(h, tx - eps, ty, out var puXm, out var pvXm, out _, out _, out _, out _, out _);
@@ -146,7 +168,7 @@ public sealed class PlaneMathTests
     }
 
     [TestMethod]
-    public void ComputeLod_MatchesImageLevelsRule()
+    public void ImageLevels_GetLevel_MatchesExactBiasRule()
     {
         var size = new Size32(256, 256);
         var levels = ImageLevels.GetCount(size, isShared: false);
@@ -154,8 +176,86 @@ public sealed class PlaneMathTests
         foreach (var rho in new[] { 0.5f, 1.0f, 1.4f, 1.4142135f, 2.0f, 4.0f, 6.0f, 32.0f, 1000.0f })
         {
             var expected = (float)ImageLevels.GetLevel(size, levels, all, rho, isAligned: false);
-            var actual = PlaneMath.ComputeLod(rho, levels - 1);
+            var actual = ImageLevels.GetLevel(rho, levels - 1);
             Assert.AreEqual(expected, actual, 1e-5f, $"rho={rho}");
+        }
+    }
+
+    [TestMethod]
+    public void TryPlanPage_RandomScalesSizesAndLimits_AlwaysRespectsCapsAndContainsVisiblePart()
+    {
+        var random = new RandomNumbers(18);
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+
+        // Explicit extreme case: 100,000,000-square plane translated to expose its central 1x1 region with maxPixels = 1.
+        var huge = new RectF64(0, 0, 100_000_000, 100_000_000);
+        var hugeShift = Matrix4x4F64.CreateTranslation(-50_000_000, -50_000_000, 0);
+        Assert.IsTrue(PlaneMath.TryPlanPage(huge, default, hugeShift, default, new RectF64(0, 0, 1, 1), maxSide: 1024, maxPixels: 1, verts, out _, out var hugePlan));
+        Assert.AreEqual(1, hugePlan.PageWidth);
+        Assert.AreEqual(1, hugePlan.PageHeight);
+        AssertContainsVisible(hugePlan, "extreme huge maxPixels=1");
+
+        var plannedCount = 0;
+        for (var i = 0; i < 1500; i++)
+        {
+            var w = Math.Pow(10, random.Next(-1, 7));
+            var h = Math.Pow(10, random.Next(-1, 7));
+            var ox = random.Next(-w, w);
+            var oy = random.Next(-h, h);
+            var content = new RectF64(ox, oy, ox + w, oy + h);
+
+            var targetW = random.Next(1, 1024);
+            var targetH = random.Next(1, 1024);
+            var target = new RectF64(0, 0, targetW, targetH);
+
+            var maxSide = i % 10 == 0 ? 1 + random.NextInt(12) : 1 + random.NextInt(2048);
+            var maxPixels = i % 10 == 0 ? 1L + random.NextInt(32) : 1L + random.NextInt(500_000);
+
+            var options = random.NextInt(2) == 0
+                ? default
+                : new PlaneOptions { Scale = Math.Pow(10, random.Next(-3, 3)) };
+
+            var cx = ox + w * random.Next(0.1, 0.9);
+            var cy = oy + h * random.Next(0.1, 0.9);
+            var m = Matrix4x4F64.CreateTranslation(-cx, -cy, 0)
+                * Matrix4x4F64.CreateRotationX(random.Next(-1.2, 1.2))
+                * Matrix4x4F64.CreateRotationY(random.Next(-1.2, 1.2))
+                * Matrix4x4F64.CreatePerspective(random.Next(50, 1000))
+                * Matrix4x4F64.CreateTranslation(targetW * 0.5, targetH * 0.5, 0);
+
+            if (!PlaneMath.TryPlanPage(content, default, m, options, target, maxSide, maxPixels, verts, out _, out var plan))
+            {
+                continue;
+            }
+            plannedCount++;
+
+            Assert.IsGreaterThanOrEqualTo(1, plan.PageWidth);
+            Assert.IsGreaterThanOrEqualTo(1, plan.PageHeight);
+            Assert.IsLessThanOrEqualTo(maxSide, plan.PageWidth, $"Trial {i}: PageWidth exceeded maxSide={maxSide}");
+            Assert.IsLessThanOrEqualTo(maxSide, plan.PageHeight, $"Trial {i}: PageHeight exceeded maxSide={maxSide}");
+            Assert.IsLessThanOrEqualTo(maxPixels, (long)plan.PageWidth * plan.PageHeight, $"Trial {i}: PagePixels exceeded maxPixels={maxPixels}");
+            Assert.IsLessThanOrEqualTo(plan.PageWidth, plan.ContentWidth);
+            Assert.IsLessThanOrEqualTo(plan.PageHeight, plan.ContentHeight);
+
+            var step = 1 << plan.MaxLevel;
+            Assert.AreEqual(0, plan.PageWidth % step, $"Trial {i}: PageWidth not aligned to 2^{plan.MaxLevel}");
+            Assert.AreEqual(0, plan.PageHeight % step, $"Trial {i}: PageHeight not aligned to 2^{plan.MaxLevel}");
+
+            AssertContainsVisible(plan, $"Trial {i}");
+        }
+
+        Assert.IsGreaterThan(500, plannedCount);
+
+        static void AssertContainsVisible(in PlanePagePlan plan, string label)
+        {
+            var topLeft = plan.PageToLocal.Transform(new PointF64(0, 0));
+            var bottomRight = plan.PageToLocal.Transform(new PointF64(plan.ContentWidth, plan.ContentHeight));
+            var tolX = Math.Max(1e-9, Math.Abs(plan.VisibleLocal.Left) + Math.Abs(plan.VisibleLocal.Right)) * 1e-9;
+            var tolY = Math.Max(1e-9, Math.Abs(plan.VisibleLocal.Top) + Math.Abs(plan.VisibleLocal.Bottom)) * 1e-9;
+            Assert.IsLessThanOrEqualTo(plan.VisibleLocal.Left + tolX, topLeft.X, $"{label}: page starts right of VisibleLocal.Left");
+            Assert.IsLessThanOrEqualTo(plan.VisibleLocal.Top + tolY, topLeft.Y, $"{label}: page starts below VisibleLocal.Top");
+            Assert.IsGreaterThanOrEqualTo(plan.VisibleLocal.Right - tolX, bottomRight.X, $"{label}: page ends left of VisibleLocal.Right");
+            Assert.IsGreaterThanOrEqualTo(plan.VisibleLocal.Bottom - tolY, bottomRight.Y, $"{label}: page ends above VisibleLocal.Bottom");
         }
     }
 
@@ -165,7 +265,7 @@ public sealed class PlaneMathTests
         var target = new RectF64(0, 0, 200, 200);
         Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
 
-        // Turned ClipReach expands effective content bounds.
+        // Turned ClipReach expands effective content bounds for automatic scale.
         var turnedReach = new ClipReach(1, 1, 1, 1);
         Assert.IsTrue(PlaneMath.TryPlanPage(
             new RectF64(10, 10, 50, 50), turnedReach, Matrix4x4F64.Identity, default,

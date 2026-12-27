@@ -93,14 +93,23 @@ internal sealed class ImageSampler
             {
                 var dx = left + column + 0.5f - originX;
                 var qw = h02 * dx + baseW;
+                var sampleDx = dx;
+                var sampleDy = dy;
                 if (!(qw > 0))
                 {
-                    _colors[rowOffset + column] = default;
-                    continue;
+                    // Covered edge pixel whose center crossed the inverse horizon: step toward the qw > 0 corner inside the pixel.
+                    sampleDx = dx + (h02 >= 0f ? 0.499f : -0.499f);
+                    sampleDy = dy + (h12 >= 0f ? 0.499f : -0.499f);
+                    qw = h02 * sampleDx + h12 * sampleDy + h22;
+                    if (!(qw > 0))
+                    {
+                        _colors[rowOffset + column] = default;
+                        continue;
+                    }
                 }
                 var invQw = 1f / qw;
-                var pu = (h00 * dx + baseU) * invQw;
-                var pv = (h01 * dx + baseV) * invQw;
+                var pu = (h00 * sampleDx + h10 * sampleDy + h20) * invQw;
+                var pv = (h01 * sampleDx + h11 * sampleDy + h21) * invQw;
 
                 var lod = 0f;
                 if (maxLevel > 0)
@@ -111,7 +120,7 @@ internal sealed class ImageSampler
                     var dpuDy = (h10 - pu * h12) * invQw;
                     var dpvDy = (h11 - pv * h12) * invQw;
                     var rho = MathF.Max(MathF.Sqrt(dpuDx * dpuDx + dpvDx * dpvDx), MathF.Sqrt(dpuDy * dpuDy + dpvDy * dpvDy));
-                    lod = PlaneMath.ComputeLod(rho, maxLevel);
+                    lod = ImageLevels.GetLevel(rho, maxLevel);
                 }
 
                 var level0 = (int)lod;

@@ -19,8 +19,13 @@ public sealed partial class PictureRecorder
     /// larger <c>z / w</c> is nearer to the viewer, as in CSS.
     /// </para>
     /// <para>
-    /// A plane isolates its content: blend modes and backdrops inside it only see what is drawn on that plane, and text inside it uses grayscale
-    /// antialiasing. A nested plane inside a plane flattens into the parent plane's page. With a matrix that is not finite, nothing of the plane is drawn.
+    /// Outside of a space, when the matrix has no perspective (<c>M14 = M24 = 0</c>, <c>M44 &gt; 0</c>) and <see cref="PlaneOptions.Scale"/> is not set,
+    /// the plane is drawn directly as a sharp layer with the 2D matrix <c>(M11, M12, M21, M22, M41, M42) / M44</c> and no intermediate page, keeping edges
+    /// and glyphs sharp. With <see cref="PlaneOptions.Scale"/> set, it always uses a page so an animation keeps one look across flat and tilted frames.
+    /// </para>
+    /// <para>
+    /// A plane isolates its content: blend modes and backdrops inside it only see what is drawn on that plane. When drawn through a page, text inside it
+    /// uses grayscale antialiasing and nested planes flatten into the parent plane's page. With a matrix that is not finite, nothing of the plane is drawn.
     /// </para>
     /// </remarks>
     /// <param name="transform">The 4×4 matrix from the space of the plane to the one of the picture.</param>
@@ -34,6 +39,16 @@ public sealed partial class PictureRecorder
     /// <returns>What ends the plane when it is disposed.</returns>
     public RecordingScope Plane(in Matrix4x4F64 transform, in PlaneOptions options)
     {
+        // Outside of a space, a non-perspective plane without an explicit Scale stays a sharp layer with no intermediate page.
+        if (options.Scale is null && TryGetFlatMatrix(transform, out var flatMatrix, out var isBackFacing))
+        {
+            if (!flatMatrix.IsFinite || (options.IsBackHidden && isBackFacing))
+            {
+                return Layer(0);
+            }
+            return Layer(default, flatMatrix);
+        }
+
         var data = GetDataCounts();
         var style = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, _effects, default);
         _openPlanes.Add(new(transform, options));
@@ -57,6 +72,31 @@ public sealed partial class PictureRecorder
         return new(this, _recording, _layer, 0);
     }
 
+    private static bool TryGetFlatMatrix(in Matrix4x4F64 transform, out Matrix3x2F64 matrix2D, out bool isBackFacing)
+    {
+        matrix2D = default;
+        isBackFacing = false;
+        if (!transform.IsFinite || transform.M14 != 0 || transform.M24 != 0 || !(transform.M44 > 0))
+        {
+            return false;
+        }
+
+        var w = transform.M44;
+        matrix2D = new Matrix3x2F64(
+            transform.M11 / w, transform.M12 / w,
+            transform.M21 / w, transform.M22 / w,
+            transform.M41 / w, transform.M42 / w);
+
+        var maxLinear = PlaneMath.MaxAbs4(transform.M11, transform.M12, transform.M21, transform.M22);
+        if (maxLinear > 0)
+        {
+            var scale = PlaneMath.InvPowerOfTwo(maxLinear);
+            var det = (transform.M11 * scale) * (transform.M22 * scale) - (transform.M12 * scale) * (transform.M21 * scale);
+            isBackFacing = det < 0;
+        }
+        return true;
+    }
+
     private void EndPlane(in OpenLayer open)
     {
         var openPlane = _openPlanes.RemoveLast();
@@ -65,6 +105,13 @@ public sealed partial class PictureRecorder
 
         var commands = _commands.AsSpan()[(open.Command + 1)..];
         var clips = _clips.AsSpan()[firstClip..];
+
+        // With an explicit scale, the recorder already knows the exact turned-clip reach on the page.
+        if (openPlane.Options.Scale is { } explicitScale)
+        {
+            content = clipReach.AddTo(content, Matrix3x2F64.CreateScale(explicitScale, explicitScale));
+        }
+
         var projectedBounds = PlaneMath.GetProjectedBounds(localBounds, openPlane.Transform, s_farthest);
         var projectedOuter = PlaneMath.GetProjectedBounds(content, openPlane.Transform, s_farthest);
         var hasContent = commands.Length > 0 && !content.IsEmpty && openPlane.Transform.IsFinite && TryAddGlyphBounds(projectedBounds, projectedOuter);

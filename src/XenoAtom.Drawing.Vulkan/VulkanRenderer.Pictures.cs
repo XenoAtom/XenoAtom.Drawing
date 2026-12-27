@@ -27,12 +27,12 @@ public sealed partial class VulkanRenderer
 
     // What can be kept is drawn with commands of the renderer that are submitted at once: the ones of the caller can come later, twice or never. What shows a
     // texture of the application is drawn with those, because only then its pixels are the right ones.
-    private void DrawPictures(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, in PixelArea area, in RenderOptions options)
+    private void DrawPictures(CommandBuffer commands, Framebuffer framebuffer, in PictureContent content, Rect32 view, in PixelArea area, in RenderOptions options)
     {
         _images.SetPictureOptions(options, _frameSlots);
         try
         {
-            _picturePlan.Find(content, options.Transform, area, _frameSlots, _images);
+            _picturePlan.Find(content, options.Transform, view, area, _frameSlots, _images);
             var steps = _picturePlan.Steps;
             var count = 0;
             while (count < steps.Length && !steps[count].HasTexture)
@@ -155,28 +155,15 @@ public sealed partial class VulkanRenderer
                 return false;
             }
             PixelArea view = new Rect32(Point32.Zero, size);
-            var planePixelsUsed = 0L;
+            var planeTargetId = 0;
+            var maxLayerPixels = -1L;
             if ((content.Effects & PictureEffects.HasPlanes) != 0)
             {
-                var maxPixels = LayerPlan.GetMaxPixels(size);
-                var pixelsLeft = maxPixels;
-                PreparePlanes(commands, framebuffer, content, view[0], frameOptions, ref pixelsLeft);
-                planePixelsUsed = maxPixels - pixelsLeft;
+                var pixelsLeft = LayerPlan.GetMaxPixels(size);
+                planeTargetId = PreparePlanes(commands, framebuffer, content, view[0], view, frameOptions, ref pixelsLeft);
+                maxLayerPixels = pixelsLeft;
             }
-            var savedPlanes = _frame.PreparedPlanes;
-            var savedUsed = _frame.PlanePixelsUsed;
-            _frame.PreparedPlanes = _preparedPlanes.Items.Count > 0 ? _preparedPlanes : null;
-            _frame.PlanePixelsUsed = planePixelsUsed;
-            RenderResult result;
-            try
-            {
-                result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer), content, frameOptions, view, view);
-            }
-            finally
-            {
-                _frame.PreparedPlanes = savedPlanes;
-                _frame.PlanePixelsUsed = savedUsed;
-            }
+            var result = DrawFrame(commands, new(target.Framebuffer, workingTarget, view[0], plan, FrameExtent.Small, framebuffer, planeTargetId, maxLayerPixels), content, frameOptions, view, view);
             PictureDraws++;
             if (isPack && result != default)
             {

@@ -65,15 +65,20 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
     /// <param name="slots">The table of the frame.</param>
     /// <param name="pixels">What the renderer keeps.</param>
     public void Find(in PictureContent content, in Matrix3x2F64 matrix, in PixelArea area, FrameSlots slots, IPictureImagePixels pixels)
+        => Find(content, matrix, default, area, slots, pixels);
+
+    /// <summary>Finds the images of a frame, using <paramref name="view"/> as the unclipped target for plane page planning.</summary>
+    public void Find(in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, in PixelArea area, FrameSlots slots, IPictureImagePixels pixels)
     {
         (_slots, _pixels, _visitsLeft, _highestLevel) = (slots, pixels, VisibleImageFinder.MaxVisits, 0);
         if (_thread != Thread.CurrentThread)
         {
             (_thread, _turn) = (Thread.CurrentThread, Interlocked.Increment(ref s_lastTurn));
         }
+        var target = view.IsEmpty ? default(RectF64) : (RectF64)view;
         for (var i = 0; i < area.Count; i++)
         {
-            Search(content, matrix, area[i]); // Not the rectangle around all of them, because between two there can be other images
+            Search(content, matrix, area[i], view.IsEmpty ? area[i] : target); // Not the rectangle around all of them, because between two there can be other images
         }
         if (_steps.Count > 1)
         {
@@ -106,9 +111,9 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
         }
     }
 
-    private void Search(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible)
+    private void Search(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 target)
     {
-        if (VisibleImageFinder.TryFind(content, matrix, visible, this, findsAll: false, ref _visitsLeft))
+        if (VisibleImageFinder.TryFind(content, matrix, visible, target, this, findsAll: false, ref _visitsLeft))
         {
             return;
         }
@@ -150,7 +155,8 @@ internal sealed class PictureImagePlan : ILiveImageVisitor, IVisibleImageVisitor
 
         var (before, size) = (_highestLevel, _pixels.GetSize(image));
         _highestLevel = 0;
-        Search(image.Picture.Content, image.GetMatrix(size), new(0, 0, size.Width, size.Height));
+        var imageRect = new RectF64(0, 0, size.Width, size.Height);
+        Search(image.Picture.Content, image.GetMatrix(size), imageRect, imageRect);
         var level = _highestLevel + 1;
         _highestLevel = before;
         _levels[image.Id] = level;

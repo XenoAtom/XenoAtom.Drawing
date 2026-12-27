@@ -4,6 +4,7 @@
 
 using System.Numerics;
 using XenoAtom.Drawing.Testing;
+using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
 
@@ -16,8 +17,6 @@ public sealed class PlaneRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void SolidOpaqueCard_MatchesDirectlyFilledPolygon(PainterKind kind)
     {
-        // A card filled with one opaque color must produce the same pixels as filling its projected polygon directly
-        // (no double-coverage or semi-transparent outer border pixels from fractional page rounding).
         const int width = 96, height = 96;
         using var painter = new TestPainter(kind, width, height);
 
@@ -33,6 +32,7 @@ public sealed class PlaneRenderingTests
                 r.FillRect(rect, Colors.SteelBlue);
             }
         });
+        AssertNoMissedPlanes(painter);
 
         Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
         Assert.IsTrue(PlaneMath.TryClipPolygon(rect, m, new RectF64(0, 0, width, height), verts, out var count, out _));
@@ -50,7 +50,100 @@ public sealed class PlaneRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
-    public void TurnedCheckerCard_Matches16x16RayReference_AndGpuMatchesCpu(PainterKind kind)
+    public void FlatPlaneWithoutPerspective_StaysSharp_IsolatesModesAndBackdrops_AndUsesPageWithScale(PainterKind kind)
+    {
+        const int width = 96, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Sharp!", 18);
+
+        // 1. Non-perspective translate3d without Scale: must match Layer(default, matrix2D) bit-for-bit, including LCD text.
+        var m3d = Matrix4x4F64.CreateTranslation(12.25, 34.5, 42.0);
+        var m2d = Matrix3x2F64.CreateTranslation(12.25, 34.5);
+
+        var flatPlane = painter.Draw(r =>
+        {
+            using (r.Plane(m3d))
+            {
+                r.FillRect(new RectF64(-4, -22, 72, 10), Colors.White);
+                r.DrawGlyphs(run, Colors.Black);
+            }
+        }, new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb });
+
+        if (painter.Renderer is { } gpuRenderer)
+        {
+            Assert.AreEqual(0, gpuRenderer.PlaneDraws, "Non-perspective plane without Scale must not rasterize a plane page.");
+        }
+
+        var directLayer = painter.Draw(r =>
+        {
+            using (r.Layer(default, m2d))
+            {
+                r.FillRect(new RectF64(-4, -22, 72, 10), Colors.White);
+                r.DrawGlyphs(run, Colors.Black);
+            }
+        }, new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb });
+
+        AssertPixelsExact(directLayer, flatPlane, "Non-perspective plane without Scale vs sharp Layer");
+
+        // 2. BlendMode inside a non-perspective plane must still see ONLY the plane (never folded into outer background).
+        var blendIsolated = painter.Draw(r =>
+        {
+            r.FillRect(new RectF64(0, 0, width, height), Colors.Blue);
+            using (r.Plane(Matrix4x4F64.CreateTranslation(10, 10, 0)))
+            {
+                using (r.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }))
+                {
+                    r.FillRect(new RectF64(0, 0, 40, 40), Colors.Red);
+                }
+            }
+        });
+        // Without isolation, Red * Blue = Black; with isolation, Red multiplies transparent inside the plane and draws over Blue -> Red.
+        var pBlend = blendIsolated[25 * width + 25];
+        Assert.IsGreaterThan(0.95f, pBlend.X, "Multiply inside flat plane must not see outer blue background.");
+        Assert.IsLessThan(0.05f, pBlend.Z);
+
+        // 3. DrawBackdrop inside a non-perspective plane must also see ONLY the plane.
+        var backdropIsolated = painter.Draw(r =>
+        {
+            r.FillRect(new RectF64(0, 0, width, height), Colors.Red);
+            using (r.Plane(Matrix4x4F64.CreateTranslation(40, 32, 0)))
+            {
+                r.FillRect(new RectF64(-25, -20, -15, 20), Colors.Green);
+                r.DrawBackdrop(new RectF64(0, -10, 20, 10), new Backdrop { ColorMatrix = ColorMatrix.CreateInversion(1) });
+            }
+        });
+        var atBackdrop = backdropIsolated[32 * width + 50];
+        Assert.IsGreaterThan(0.95f, atBackdrop.X, "Backdrop inside flat plane must not invert outer red background.");
+        Assert.IsLessThan(0.05f, atBackdrop.Y);
+
+        // 4. With explicit Scale, even a non-perspective plane uses a page (so an animation keeps one look).
+        var scaledGray = painter.Draw(r =>
+        {
+            using (r.Plane(m3d, new PlaneOptions { Scale = 1.0 }))
+            {
+                r.FillRect(new RectF64(-4, -22, 72, 10), Colors.White);
+                r.DrawGlyphs(run, Colors.Black);
+            }
+        }, new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None });
+        var scaledLcd = painter.Draw(r =>
+        {
+            using (r.Plane(m3d, new PlaneOptions { Scale = 1.0 }))
+            {
+                r.FillRect(new RectF64(-4, -22, 72, 10), Colors.White);
+                r.DrawGlyphs(run, Colors.Black);
+            }
+        }, new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.Rgb });
+        AssertPixelsExact(scaledGray, scaledLcd, "Flat plane with explicit Scale uses a page (grayscale text)");
+        if (painter.Renderer is { } gpuScaled)
+        {
+            Assert.AreEqual(1, gpuScaled.PlaneDraws);
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TurnedCheckerCard_Matches16x16RayReference_InteriorAndEdgeErrors(PainterKind kind)
     {
         const int width = 96, height = 96;
         using var painter = new TestPainter(kind, width, height);
@@ -70,6 +163,7 @@ public sealed class PlaneRenderingTests
                 r.FillRect(new RectF64(0, 0, 32, 32), Colors.RoyalBlue);
             }
         }, new RenderOptions { Background = Colors.White });
+        AssertNoMissedPlanes(painter);
 
         var reference = PlaneReference.Render(
             new Rect32(0, 0, width, height),
@@ -83,20 +177,93 @@ public sealed class PlaneRenderingTests
             },
             Colors.White);
 
-        // Compare interior pixels (and overall RMSE) against exact 16x16 double ray reference.
-        var sumSq = 0.0;
-        var count = 0;
+        // Classify every pixel using the exact ray reference: interior of a single checker field vs outer edge vs internal seam.
+        var maxFieldError = 0.0;
+        var maxOuterEdgeError = 0.0;
+        var fieldCount = 0;
+        var outerEdgeCount = 0;
+
+        var white = Colors.White.ToLinear();
+        var colors = new[] { Colors.Crimson.ToLinear(), Colors.Gold.ToLinear(), Colors.SeaGreen.ToLinear(), Colors.RoyalBlue.ToLinear() };
+
         for (var y = 0; y < height; y++)
         {
             for (var x = 0; x < width; x++)
             {
-                var err = Vector4D.GetError(reference[y, x], actual[y * width + x]);
-                sumSq += err * err;
-                count++;
+                var refColor = reference[y, x];
+                var actColor = actual[y * width + x];
+                var err = Vector4D.GetError(refColor, actColor);
+
+                // Check whether all 16x16 samples of this pixel lie inside one solid field, or straddle the outer border.
+                var isPureField = false;
+                for (var c = 0; c < colors.Length; c++)
+                {
+                    if (Vector4D.GetError(refColor, colors[c]) < 1e-6)
+                    {
+                        isPureField = true;
+                        break;
+                    }
+                }
+                var isPureBackground = Vector4D.GetError(refColor, white) < 1e-6;
+
+                // A pixel whose 3x3 neighborhood in the reference is all the same solid color is strictly inside a checker field.
+                if (isPureField && x > 0 && y > 0 && x + 1 < width && y + 1 < height)
+                {
+                    var allSame = true;
+                    for (var dy = -1; dy <= 1 && allSame; dy++)
+                    {
+                        for (var dx = -1; dx <= 1 && allSame; dx++)
+                        {
+                            if (Vector4D.GetError(reference[y + dy, x + dx], refColor) > 1e-6)
+                            {
+                                allSame = false;
+                            }
+                        }
+                    }
+                    if (allSame)
+                    {
+                        fieldCount++;
+                        maxFieldError = Math.Max(maxFieldError, err);
+                    }
+                }
+                else if (!isPureField && !isPureBackground && x > 0 && y > 0 && x + 1 < width && y + 1 < height)
+                {
+                    // Outer edge pixel: touches background in 3x3 neighborhood and is away from the u=0/v=0 internal cross.
+                    var touchesBg = false;
+                    var touchesCross = false;
+                    var seenField = -1;
+                    for (var dy = -1; dy <= 1; dy++)
+                    {
+                        for (var dx = -1; dx <= 1; dx++)
+                        {
+                            var nb = reference[y + dy, x + dx];
+                            if (Vector4D.GetError(nb, white) < 1e-6)
+                            {
+                                touchesBg = true;
+                            }
+                            for (var c = 0; c < colors.Length; c++)
+                            {
+                                if (Vector4D.GetError(nb, colors[c]) < 1e-6)
+                                {
+                                    if (seenField >= 0 && seenField != c) touchesCross = true;
+                                    seenField = c;
+                                }
+                            }
+                        }
+                    }
+                    if (touchesBg && !touchesCross)
+                    {
+                        outerEdgeCount++;
+                        maxOuterEdgeError = Math.Max(maxOuterEdgeError, err);
+                    }
+                }
             }
         }
-        var rmse = Math.Sqrt(sumSq / count);
-        Assert.IsLessThan(0.025, rmse, $"RMSE vs 16x16 ray reference too large ({kind}): {rmse:F4}");
+
+        Assert.IsGreaterThan(200, fieldCount);
+        Assert.IsGreaterThan(20, outerEdgeCount);
+        Assert.IsLessThan(0.002, maxFieldError, $"Max error inside checker fields ({kind}): {maxFieldError:F5}");
+        Assert.IsLessThan(0.03, maxOuterEdgeError, $"Max error at outer edge ({kind}): {maxOuterEdgeError:F5}");
     }
 
     [TestMethod]
@@ -121,8 +288,482 @@ public sealed class PlaneRenderingTests
         using var cpu = new TestPainter(PainterKind.Cpu, width, height);
         var gpuPixels = gpu.Draw(draw, new RenderOptions { Background = Colors.MidnightBlue });
         var cpuPixels = cpu.Draw(draw, new RenderOptions { Background = Colors.MidnightBlue });
+        AssertNoMissedPlanes(gpu);
 
         AssertPixelsNear(gpuPixels, cpuPixels, 0.015f, "GPU vs CPU turned card");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SamePlaneDrawnTwice_InBlurredLayers_PictureImage_AndNestedPlane_UsesExactPages(PainterKind kind)
+    {
+        const int width = 64, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+
+        // A 256-wide red (0..128) / blue (128..256) strip recorded once as a Picture with a perspective plane.
+        var stripRec = new PictureRecorder();
+        var stripMatrix = Matrix4x4F64.CreateRotationY(0.15) * Matrix4x4F64.CreatePerspective(800);
+        using (stripRec.Plane(stripMatrix, new PlaneOptions { Scale = 1.0 }))
+        {
+            stripRec.FillRect(new RectF64(0, 0, 128, 32), Colors.Red);
+            stripRec.FillRect(new RectF64(128, 0, 256, 32), Colors.Blue);
+        }
+        var strip = stripRec.Finish();
+
+        // 1. Drawn twice in the same frame at two translations: top half shows red (left end), bottom half shows blue (right end).
+        var twice = painter.Draw(r =>
+        {
+            r.Draw(strip, Matrix3x2F64.Identity);
+            r.Draw(strip, Matrix3x2F64.CreateTranslation(-192, 32));
+        });
+        AssertNoMissedPlanes(painter);
+        Assert.IsGreaterThan(0.9f, twice[16 * width + 32].X, "Top half must sample left (red) page.");
+        Assert.IsLessThan(0.05f, twice[16 * width + 32].Z);
+        Assert.IsGreaterThan(0.9f, twice[48 * width + 32].Z, "Bottom half must sample right (blue) page.");
+        Assert.IsLessThan(0.05f, twice[48 * width + 32].X);
+
+        // 2. Drawn twice inside two blurred layers (halved passes): each blurred layer gets its own exact page.
+        var twiceBlurred = painter.Draw(r =>
+        {
+            using (r.Layer(new LayerOptions { Blur = 8 }))
+            {
+                r.Draw(strip, Matrix3x2F64.Identity);
+            }
+            using (r.Layer(new LayerOptions { Blur = 8 }))
+            {
+                r.Draw(strip, Matrix3x2F64.CreateTranslation(-192, 32));
+            }
+        });
+        AssertNoMissedPlanes(painter);
+        Assert.IsGreaterThan(0.8f, twiceBlurred[16 * width + 32].X, "First blurred layer must show red.");
+        Assert.IsGreaterThan(0.8f, twiceBlurred[48 * width + 32].Z, "Second blurred layer must show blue.");
+
+        // 3. Same plane drawn both inside a PictureImage and directly in the frame with equal matrices must never collide.
+        var picImg = new PictureImage(strip, new RectF64(0, 0, 64, 32), new Size32(64, 32));
+        var bothTargets = painter.Draw(r =>
+        {
+            r.DrawImage(picImg, new RectF64(0, 0, 64, 32));
+            r.Draw(strip, Matrix3x2F64.CreateTranslation(-192, 32));
+        });
+        AssertNoMissedPlanes(painter);
+        Assert.IsGreaterThan(0.9f, bothTargets[16 * width + 32].X);
+        Assert.IsGreaterThan(0.9f, bothTargets[48 * width + 32].Z);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PlaneHalfBesideTargetInBlurredLayer_MatchesLargerTarget(PainterKind kind)
+    {
+        const int smallW = 64, smallH = 64;
+        const int pad = 32;
+        const int largeW = smallW + pad * 2, largeH = smallH + pad * 2;
+
+        // Plane 1 lies half beside the target (-16..24); Plane 2 lies completely beside the target (-12..-2) inside Blur = 12 reach.
+        var mHalf = Matrix4x4F64.CreateRotationY(0.25) * Matrix4x4F64.CreatePerspective(300) * Matrix4x4F64.CreateTranslation(4, 32, 0);
+        var mOutside = Matrix4x4F64.CreateRotationY(0.2) * Matrix4x4F64.CreatePerspective(300) * Matrix4x4F64.CreateTranslation(-7, 32, 0);
+
+        Action<PictureRecorder> drawScene = r =>
+        {
+            using (r.Layer(new LayerOptions { Blur = 12 }))
+            {
+                using (r.Plane(mHalf, new PlaneOptions { Scale = 1.0 }))
+                {
+                    r.FillRect(new RectF64(-20, -20, 0, 20), Colors.Crimson);
+                    r.FillRect(new RectF64(0, -20, 20, 20), Colors.Gold);
+                }
+                using (r.Plane(mOutside, new PlaneOptions { Scale = 1.0 }))
+                {
+                    r.FillRect(new RectF64(-5, -20, 5, 20), Colors.DodgerBlue);
+                }
+            }
+        };
+
+        using var smallPainter = new TestPainter(kind, smallW, smallH);
+        using var largePainter = new TestPainter(kind, largeW, largeH);
+
+        var smallPixels = smallPainter.Draw(drawScene, new RenderOptions { Background = Colors.White });
+        var largePixels = largePainter.Draw(drawScene, new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateTranslation(pad, pad) });
+        AssertNoMissedPlanes(smallPainter);
+        AssertNoMissedPlanes(largePainter);
+
+        // Extract the matching [pad..pad+smallW, pad..pad+smallH] region from the larger target.
+        var expected = new Vector4[smallW * smallH];
+        for (var y = 0; y < smallH; y++)
+        {
+            for (var x = 0; x < smallW; x++)
+            {
+                expected[y * smallW + x] = largePixels[(y + pad) * largeW + (x + pad)];
+            }
+        }
+
+        // The left edge of smallPixels must show the blurred Crimson + DodgerBlue from x < 0, matching the larger target.
+        Assert.IsLessThan(0.95f, smallPixels[32 * smallW + 0].Y, "Blur from plane beside left edge must reach pixel x=0.");
+        AssertPixelsNear(expected, smallPixels, 0.015f, $"Blurred plane beside target vs larger target ({kind})");
+    }
+
+    [TestMethod]
+    public void PartialFrame_DrawsOnlyTouchedPlanePages()
+    {
+        const int width = 220, height = 100;
+        using var painter = new TestPainter(PainterKind.Gpu, width, height);
+        var rec = new PictureRecorder();
+        var perspective = Matrix4x4F64.CreatePerspective(300);
+
+        // Ten tilted cards laid out at x = 20, 40, ..., 200; a blinking caret sits at x = 2..6.
+        for (var i = 0; i < 10; i++)
+        {
+            var m = Matrix4x4F64.CreateRotationY(0.35) * perspective * Matrix4x4F64.CreateTranslation(22 + i * 20, 50, 0);
+            using (rec.Plane(m))
+            {
+                rec.FillRect(new RectF64(-7, -20, 7, 20), Colors.SteelBlue);
+            }
+        }
+        rec.FillRect(new RectF64(2, 30, 5, 70), Colors.Black);
+        var pic = rec.Finish();
+
+        // Full frame draws all 10 plane pages.
+        DrawPicture(painter, pic, new RenderOptions { Background = Colors.White });
+        Assert.AreEqual(10, painter.Renderer!.PlaneDraws);
+        Assert.AreEqual(0, painter.Renderer.MissedPlanes);
+
+        // Blinking caret area (0..8) touches none of the 10 cards -> 0 plane pages drawn!
+        DrawPicture(painter, pic, new RenderOptions { Background = Colors.White, Area = new Rect32(0, 20, 8, 80) });
+        Assert.AreEqual(0, painter.Renderer.PlaneDraws);
+        Assert.AreEqual(0, painter.Renderer.MissedPlanes);
+
+        // Partial area touching only the 3rd card (x = 56..68) draws exactly 1 plane page!
+        DrawPicture(painter, pic, new RenderOptions { Background = Colors.White, Area = new Rect32(58, 40, 66, 60) });
+        Assert.AreEqual(1, painter.Renderer.PlaneDraws);
+        Assert.AreEqual(0, painter.Renderer.MissedPlanes);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void LowScaleTurnedClip_RedrawAfterRemovalMatchesFullFrame(PainterKind kind)
+    {
+        const int width = 160, height = 160;
+        using var painter = new TestPainter(kind, width, height);
+        var history = new RedrawHistory();
+
+        var withPlaneRec = new PictureRecorder();
+        using (withPlaneRec.Plane(Matrix4x4F64.CreateTranslation(80, 80, 0), new PlaneOptions { Scale = 0.05 }))
+        using (withPlaneRec.Layer(default, new Matrix3x2F64(1, 0, 1.5, 1, 0, 0)))
+        using (withPlaneRec.Clip(new RectF64(-10, -10, 10, 10)))
+        {
+            withPlaneRec.FillRect(new RectF64(-10, -10, 10, 10), Colors.Crimson);
+        }
+        var withPlane = withPlaneRec.Finish();
+        var empty = new PictureRecorder().Finish();
+
+        history.Update(withPlane, default);
+        history.GetArea(new Size32(width, height), age: 0);
+        history.EndFrame();
+
+        var frameBefore = DrawPicture(painter, withPlane, new RenderOptions { Background = Colors.White });
+
+        history.Update(empty, default);
+        var dirtyArea = history.GetArea(new Size32(width, height), age: 1);
+        history.EndFrame();
+
+        // Redraw ONLY the dirty area on top of frameBefore: every changed pixel must be cleared back to White!
+        var redrawn = painter.Draw(r => r.Draw(empty), new RenderOptions { Background = Colors.White, Area = dirtyArea });
+        var white = Colors.White.ToLinear();
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var idx = y * width + x;
+                var pixelAfter = RedrawRenderingTests.Contains(dirtyArea, x, y) ? redrawn[idx] : frameBefore[idx];
+                Assert.IsLessThanOrEqualTo(1e-3f, Vector4.Distance(white, pixelAfter),
+                    $"Stale pixel left at ({x},{y}) after removing Scale=0.05 turned-clip plane ({kind}): {pixelAfter}");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ExactSecondWay_RoundedClip_BlendOpacity_NestedPlane_AndEncodedSrgb(PainterKind kind)
+    {
+        const int width = 80, height = 80;
+        using var painter = new TestPainter(kind, width, height);
+        var m = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(40, 40, 0);
+
+        // 1. Plane in a rounded clip == unclipped plane multiplied by rounded clip coverage.
+        var clipRect = new RoundedRectF64(new(20, 20, 60, 60), 12);
+        var clipped = painter.Draw(r =>
+        {
+            using (r.Clip(clipRect))
+            using (r.Plane(m))
+            {
+                r.FillRect(new RectF64(-35, -35, 35, 35), Colors.Crimson);
+            }
+        });
+        var clipMask = painter.Draw(r => r.FillRoundedRect(clipRect, Colors.White));
+        var refCard = PlaneReference.Render(
+            new Rect32(0, 0, width, height),
+            [new ReferencePlane(new RectF64(-35, -35, 35, 35), m)],
+            (_, _, _) => Colors.Crimson,
+            Colors.Transparent);
+        var expectedClipped = new Vector4[width * height];
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                var c = refCard[y, x];
+                expectedClipped[y * width + x] = new Vector4((float)c.X, (float)c.Y, (float)c.Z, (float)c.W) * clipMask[y * width + x].W;
+            }
+        }
+        AssertPixelsNear(expectedClipped, clipped, 0.035f, $"Plane in rounded clip vs PlaneReference * clip ({kind})");
+
+        // 2. Layer with BlendMode.Multiply and Opacity = 0.5 around a plane == plane alone, multiplied and blended by hand.
+        var bgColor = Color.FromLinear(0.6f, 0.8f, 0.7f, 1.0f);
+        var bgLin = bgColor.ToLinear();
+        var planeAlone = painter.Draw(r =>
+        {
+            using (r.Plane(m))
+            {
+                r.FillRect(new RectF64(-30, -30, 30, 30), Colors.Coral);
+            }
+        });
+        var layered = painter.Draw(r =>
+        {
+            r.FillRect(new RectF64(0, 0, width, height), bgColor);
+            using (r.Layer(new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply }))
+            using (r.Plane(m))
+            {
+                r.FillRect(new RectF64(-30, -30, 30, 30), Colors.Coral);
+            }
+        });
+        var expectedLayered = new Vector4[width * height];
+        for (var i = 0; i < planeAlone.Length; i++)
+        {
+            var s = planeAlone[i] * 0.5f; // premultiplied source with layer opacity 0.5
+            // Porter-Duff Multiply over opaque dst: src_rgb * dst_rgb + dst_rgb * (1 - src_a)
+            var rgb = new Vector3(s.X * bgLin.X, s.Y * bgLin.Y, s.Z * bgLin.Z) + new Vector3(bgLin.X, bgLin.Y, bgLin.Z) * (1f - s.W);
+            expectedLayered[i] = new Vector4(rgb, 1f);
+        }
+        AssertPixelsNear(expectedLayered, layered, 0.01f, $"Plane in Multiply + Opacity layer vs hand-mixed ({kind})");
+
+        // 3. Nested plane (no perspective in inner plane, same axis) == single plane with inner * outer matrix.
+        var innerFlat = Matrix4x4F64.CreateScale(0.6, 0.6, 1.0) * Matrix4x4F64.CreateTranslation(5, -4, 0);
+        var nested = painter.Draw(r =>
+        {
+            using (r.Plane(m, new PlaneOptions { Scale = 2.0 }))
+            {
+                using (r.Plane(innerFlat, new PlaneOptions { Scale = 2.0 }))
+                {
+                    r.FillRect(new RectF64(-20, -20, 20, 20), Colors.MediumPurple);
+                }
+            }
+        });
+        var combined = painter.Draw(r =>
+        {
+            using (r.Plane(innerFlat * m, new PlaneOptions { Scale = 2.0 }))
+            {
+                r.FillRect(new RectF64(-20, -20, 20, 20), Colors.MediumPurple);
+            }
+        });
+        AssertPixelsNear(combined, nested, 0.03f, $"Nested plane vs single plane with product matrix ({kind})");
+
+        // 4. EncodedSrgb frame: opaque mid-gray + translucent Coral over Navy must match encoded sRGB mixing (also tests Astra #1!).
+        var navy = Colors.Navy;
+        var midGray = Color.FromSrgb(128, 128, 128);
+        var translucentCoral = Colors.Coral.WithAlpha(0.5);
+        var srgbActual = painter.Draw(r =>
+        {
+            using (r.Plane(m))
+            {
+                r.FillRect(new RectF64(-30, -30, 0, 30), midGray);
+                r.FillRect(new RectF64(0, -30, 30, 30), translucentCoral);
+            }
+        }, new RenderOptions { Background = navy, BlendSpace = BlendSpace.EncodedSrgb });
+
+        // Compare interior pixels against exact encoded sRGB blend (in encoded space: out = src_srgb * a + bg_srgb * (1 - a)).
+        static float EncodeChannel(double c) => (float)(c <= 0.0031308 ? 12.92 * c : 1.055 * Math.Pow(c, 1.0 / 2.4) - 0.055);
+        static Vector3 EncodeSrgb(Vector4 lin) => new(EncodeChannel(lin.X), EncodeChannel(lin.Y), EncodeChannel(lin.Z));
+        static Vector3 DecodeSrgb(Vector3 enc) => new(
+            (float)ToneCurve.DecodeSrgb(enc.X),
+            (float)ToneCurve.DecodeSrgb(enc.Y),
+            (float)ToneCurve.DecodeSrgb(enc.Z));
+
+        var bgEnc = EncodeSrgb(navy.ToLinear());
+        var grayLin = midGray.ToLinear();
+        var coralEnc = EncodeSrgb(Colors.Coral.ToLinear());
+        var expectedCoralOverNavyLin = DecodeSrgb(coralEnc * 0.5f + bgEnc * 0.5f);
+
+        // Sample interior of left half (opaque mid-gray at (30, 40)) and right half (translucent coral at (50, 40)).
+        var actualGray = srgbActual[40 * width + 30];
+        var actualCoral = srgbActual[40 * width + 50];
+        Assert.IsLessThanOrEqualTo(0.01f, Vector4.Distance(grayLin, actualGray),
+            $"EncodedSrgb opaque mid-gray mismatch ({kind}): expected={grayLin}, actual={actualGray}");
+        Assert.IsLessThanOrEqualTo(0.01f, Vector3.Distance(expectedCoralOverNavyLin, new Vector3(actualCoral.X, actualCoral.Y, actualCoral.Z)),
+            $"EncodedSrgb translucent coral over navy mismatch ({kind}): expected={expectedCoralOverNavyLin}, actual={actualCoral}");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void OddWidthMinifiedPlane_AndHorizonEdgePixel_RenderAccurately(PainterKind kind)
+    {
+        // 1. Odd-width 15-wide black plane with white stripe at x=9..10, projected at half width onto 6-wide target, translated by 1 px.
+        using (var painter = new TestPainter(kind, 6, 8))
+        {
+            var draw1 = painter.Draw(r =>
+            {
+                using (r.Plane(Matrix4x4F64.CreateScale(0.5, 1, 1) * Matrix4x4F64.CreateTranslation(-1.5, 0, 0), new PlaneOptions { Scale = 1.0 }))
+                {
+                    r.FillRect(new RectF64(0, 0, 15, 8), Colors.Black);
+                    r.FillRect(new RectF64(9, 0, 10, 8), Colors.White);
+                }
+            });
+            var draw2 = painter.Draw(r =>
+            {
+                using (r.Plane(Matrix4x4F64.CreateScale(0.5, 1, 1) * Matrix4x4F64.CreateTranslation(-2.5, 0, 0), new PlaneOptions { Scale = 1.0 }))
+                {
+                    r.FillRect(new RectF64(0, 0, 15, 8), Colors.Black);
+                    r.FillRect(new RectF64(9, 0, 10, 8), Colors.White);
+                }
+            });
+            // Pixel x=3 in draw1 corresponds to pixel x=2 in draw2 (shifted left by 1 pixel): brightness must match!
+            Assert.IsLessThanOrEqualTo(0.005f, MathF.Abs(draw1[4 * 6 + 3].X - draw2[4 * 6 + 2].X),
+                $"Odd-width mipmap brightness shifted across edge scroll ({kind}): {draw1[4 * 6 + 3].X:F4} vs {draw2[4 * 6 + 2].X:F4}");
+        }
+
+        // 2. Covered edge pixel whose center (x=10.5) lies past the inverse horizon (x=10.375) must keep its coverage (~0.25), not vanish!
+        using (var painter = new TestPainter(kind, 12, 2))
+        {
+            // x = 10.375 * u / (1 + u), y = v / (1 + u), 0 <= u <= 82, 0 <= v <= 166 -> right edge at x = 10.25.
+            var m = new Matrix4x4F64(
+                10.375, 0, 0, 1,
+                0, 1, 0, 0,
+                0, 0, 1, 0,
+                0, 0, 0, 1);
+            var pixels = painter.Draw(r =>
+            {
+                using (r.Plane(m))
+                {
+                    r.FillRect(new RectF64(0, 0, 82, 166), Colors.Red);
+                }
+            });
+            var edgePixel = pixels[10]; // row 0, col 10 -> [10, 10.25] covered
+            Assert.IsGreaterThan(0.2f, edgePixel.W, $"Horizon edge pixel must not be discarded ({kind}): {edgePixel}");
+            Assert.IsGreaterThan(0.2f, edgePixel.X, $"Horizon edge pixel must carry plane color ({kind}): {edgePixel}");
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PlaneInSeamlessLayer_PartialFrameMatchesFullFrame(PainterKind kind)
+    {
+        const int width = 96, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+        var distantPlane = Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(220) * Matrix4x4F64.CreateTranslation(76, 32, 0);
+
+        var rec = new PictureRecorder();
+        using (rec.Layer(new LayerOptions { IsSeamless = true }))
+        {
+            rec.FillRect(new RectF64(8, 8, 24.4, 56), Colors.Crimson);
+            using (rec.Plane(distantPlane))
+            {
+                rec.FillRect(new RectF64(-10, -10, 10, 10), Colors.Gold);
+            }
+            rec.FillRect(new RectF64(24.4, 8, 44, 56), Colors.Crimson);
+        }
+        var pic = rec.Finish();
+
+        var full = DrawPicture(painter, pic, new RenderOptions { Background = Colors.White });
+        var partRect = new Rect32(16, 16, 36, 48);
+        var part = DrawPicture(painter, pic, new RenderOptions { Background = Colors.White, Area = partRect });
+
+        for (var y = partRect.Top; y < partRect.Bottom; y++)
+        {
+            for (var x = partRect.Left; x < partRect.Right; x++)
+            {
+                Assert.AreEqual(full[y * width + x], part[y * width + x], $"Seamless layer partial frame mismatch ({kind}) at ({x},{y})");
+            }
+        }
+    }
+
+    [TestMethod]
+    public void GpuOverlappingRecordings_ListShrink_AndSharedLayerLimits()
+    {
+        // 1. Overlapping recordings: record frame A (with plane as both PictureImage and direct draw), submit frame B with different color, then submit A.
+        using (var targetA = new GpuTarget(64, 64, hasDepth: true))
+        using (var targetB = new GpuTarget(64, 64, hasDepth: true))
+        using (var rented = RendererPool.Rent(out var renderer))
+        using (var cmdA = GpuTarget.Device.CreateCommandBuffer())
+        using (var cmdB = GpuTarget.Device.CreateCommandBuffer())
+        {
+            var m = Matrix4x4F64.CreateRotationY(0.35) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+
+            var redRec = new PictureRecorder();
+            using (redRec.Plane(m)) redRec.FillRect(new RectF64(-24, -24, 24, 24), Colors.Red);
+            var redPic = redRec.Finish();
+            var redImg = new PictureImage(redPic, new RectF64(0, 0, 64, 64), new Size32(64, 64));
+
+            var frameARec = new PictureRecorder();
+            frameARec.DrawImage(redImg, new RectF64(0, 0, 16, 16));
+            frameARec.Draw(redPic);
+
+            var frameBRec = new PictureRecorder();
+            using (frameBRec.Plane(m)) frameBRec.FillRect(new RectF64(-24, -24, 24, 24), Colors.Blue);
+
+            targetA.Record(cmdA, c => renderer.Render(c, targetA.Framebuffer, frameARec, new RenderOptions { Background = Colors.Black }));
+            targetB.Record(cmdB, c => renderer.Render(c, targetB.Framebuffer, frameBRec, new RenderOptions { Background = Colors.Black }));
+
+            // Submit B first, then A: A must still show Red, never overwritten by B!
+            targetB.Submit<Vector4>(cmdB);
+            var pixelsA = targetA.Submit<Vector4>(cmdA);
+            var centerA = pixelsA[32 * 64 + 32];
+            Assert.IsGreaterThan(0.9f, centerA.X, $"Frame A plane was overwritten by Frame B: {centerA}");
+            Assert.IsLessThan(0.05f, centerA.Z);
+        }
+
+        // 2. ListUse.EndFrame replacing _frame after a large scene must NOT drop prepared planes on the shrinking frame.
+        using (var painter = new TestPainter(PainterKind.Gpu, 64, 64))
+        {
+            var largeRec = new PictureRecorder();
+            for (var i = 0; i < 4000; i++)
+            {
+                largeRec.FillRect(new RectF64(i % 60, (i / 60) % 60, (i % 60) + 1, ((i / 60) % 60) + 1), Colors.Gray);
+            }
+            DrawPicture(painter, largeRec.Finish(), new RenderOptions { Background = Colors.Black });
+
+            var m = Matrix4x4F64.CreateRotationY(0.35) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+            var smallRec = new PictureRecorder();
+            using (smallRec.Plane(m)) smallRec.FillRect(new RectF64(-20, -20, 20, 20), Colors.LimeGreen);
+            var smallPic = smallRec.Finish();
+
+            // Draw enough small frames to trigger ListUse shrinking.
+            for (var f = 0; f < 40; f++)
+            {
+                var px = DrawPicture(painter, smallPic, new RenderOptions { Background = Colors.Black });
+                Assert.IsGreaterThan(0.5f, px[32 * 64 + 32].Y, $"Plane dropped on frame {f} after ListUse shrink.");
+            }
+        }
+
+        // 3. 64 nested layers around a plane reports Nesting limit (never silently omitted).
+        using (var painter = new TestPainter(PainterKind.Gpu, 64, 64))
+        {
+            var deepRec = new PictureRecorder();
+            var scopes = new RecordingScope[65];
+            for (var i = 0; i < 65; i++)
+            {
+                scopes[i] = deepRec.Layer(default, Matrix3x2F64.CreateTranslation(0.01, 0));
+            }
+            var m = Matrix4x4F64.CreateRotationY(0.3) * Matrix4x4F64.CreatePerspective(200) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+            using (deepRec.Plane(m)) deepRec.FillRect(new RectF64(-10, -10, 10, 10), Colors.Red);
+            for (var i = 64; i >= 0; i--) scopes[i].Dispose();
+
+            DrawPicture(painter, deepRec.Finish(), default);
+            Assert.IsTrue((painter.Result.OmittedBy & RenderLimitKinds.Nesting) != 0,
+                $"Deeply nested plane must report Nesting limit, got OmittedBy={painter.Result.OmittedBy}");
+        }
     }
 
     [TestMethod]
@@ -149,11 +790,11 @@ public sealed class PlaneRenderingTests
         Assert.IsTrue(painter.Result.IsComplete);
         Assert.IsTrue(crossingPixels.Any(p => p.W > 0.5f));
 
-        // 2. Backface culling hides flipped card when IsBackHidden = true, shows it when false.
-        var flipped = Matrix4x4F64.CreateRotationY(Math.PI) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+        // 2. Backface culling hides flipped card when IsBackHidden = true, shows it when false (both perspective and flat).
+        var flippedPersp = Matrix4x4F64.CreateRotationY(Math.PI - 0.15) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
         var hidden = painter.Draw(r =>
         {
-            using (r.Plane(flipped, new PlaneOptions { IsBackHidden = true }))
+            using (r.Plane(flippedPersp, new PlaneOptions { IsBackHidden = true }))
             {
                 r.FillRect(new RectF64(-20, -20, 20, 20), Colors.LimeGreen);
             }
@@ -162,7 +803,7 @@ public sealed class PlaneRenderingTests
 
         var shown = painter.Draw(r =>
         {
-            using (r.Plane(flipped, new PlaneOptions { IsBackHidden = false }))
+            using (r.Plane(flippedPersp, new PlaneOptions { IsBackHidden = false }))
             {
                 r.FillRect(new RectF64(-20, -20, 20, 20), Colors.LimeGreen);
             }
@@ -217,12 +858,10 @@ public sealed class PlaneRenderingTests
         var full2 = DrawPicture(painter, picture, new RenderOptions { Background = Colors.White });
         AssertPixelsExact(full1, full2, "Repeated frame");
 
-        // After Trim(), pixels must remain identical.
         painter.Renderer?.Trim();
         var afterTrim = DrawPicture(painter, picture, new RenderOptions { Background = Colors.White });
         AssertPixelsExact(full1, afterTrim, "After Trim");
 
-        // Four quadrants drawn with RenderOptions.Area must match the full frame pixel-for-pixel.
         Rect32[] quadrants =
         [
             new(0, 0, 40, 40),
@@ -245,100 +884,110 @@ public sealed class PlaneRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Gpu)]
-    [DataRow(PainterKind.Cpu)]
-    public void Clips_Layers_Backdrops_NestedPlanes_ContinuesTarget_AndEncodedSrgb(PainterKind kind)
+    public void RandomPlanes_ClipsLayersBlursAndPartialFrames_MatchFullFrameAndGpuVsCpu()
     {
-        const int width = 80, height = 80;
-        using var painter = new TestPainter(kind, width, height);
-        var m = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(40, 40, 0);
+        const int width = 80, height = 64;
+        const float gpuPartialTolerance = 0.004f;
+        const float gpuVsCpuTolerance = 0.035f;
 
-        // 1. Rounded clip around plane cuts projected plane cleanly.
-        var clipped = painter.Draw(r =>
-        {
-            using (r.Clip(new RoundedRectF64(new(20, 20, 60, 60), 12)))
-            using (r.Plane(m))
-            {
-                r.FillRect(new RectF64(-35, -35, 35, 35), Colors.Crimson);
-            }
-        });
-        Assert.AreEqual(Vector4.Zero, clipped[5 * width + 5]);
-        Assert.IsGreaterThan(0.9f, clipped[40 * width + 40].W);
+        using var gpu = new TestPainter(PainterKind.GpuWithDepth, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+        var random = new RandomNumbers(181);
+        var rec = new PictureRecorder();
 
-        // 2. Plane inside a Layer with Opacity and BlendMode + Layer inside a Plane.
-        var layered = painter.Draw(r =>
+        for (var i = 0; i < 150; i++)
         {
-            r.FillRect(new RectF64(0, 0, width, height), Colors.White);
-            using (r.Layer(new LayerOptions { Opacity = 0.5, BlendMode = BlendMode.Multiply }))
-            using (r.Plane(m))
+            rec.Clear();
+            var mode = i % 6;
+            var rx = random.Next(-1.2, 1.2);
+            var ry = random.Next(-1.2, 1.2);
+            var rz = random.Next(-1.0, 1.0);
+            var dist = random.Next(80, 500);
+            var tx = random.Next(-10, width + 10);
+            var ty = random.Next(-10, height + 10);
+
+            Matrix4x4F64 m = mode switch
             {
-                r.FillRect(new RectF64(-30, -30, 30, 30), Colors.Red);
-                using (r.Layer(new LayerOptions { Opacity = 0.5 }))
+                // Crossing w = 0
+                0 => Matrix4x4F64.CreateTranslation(-20, -20, 0)
+                    * Matrix4x4F64.CreateRotationY(random.Next(-1.3, -0.8))
+                    * Matrix4x4F64.CreateTranslation(0, 0, random.Next(10, 30))
+                    * Matrix4x4F64.CreatePerspective(random.Next(25, 45))
+                    * Matrix4x4F64.CreateTranslation(width * 0.5, height * 0.5, 0),
+                // Flipped back-facing
+                1 => Matrix4x4F64.CreateRotationY(Math.PI + random.Next(-0.4, 0.4))
+                    * Matrix4x4F64.CreatePerspective(dist)
+                    * Matrix4x4F64.CreateTranslation(tx, ty, 0),
+                // Tiny / far away
+                2 => Matrix4x4F64.CreateScale(random.Next(0.05, 0.3), random.Next(0.05, 0.3), 1)
+                    * Matrix4x4F64.CreateRotationX(rx)
+                    * Matrix4x4F64.CreatePerspective(dist)
+                    * Matrix4x4F64.CreateTranslation(tx, ty, 0),
+                // Non-perspective flat (sharp layer or scaled page)
+                3 => Matrix4x4F64.CreateRotationZ(rz) * Matrix4x4F64.CreateTranslation(tx, ty, random.Next(-50, 50)),
+                // Ordinary tilted perspective
+                _ => Matrix4x4F64.CreateRotationX(rx)
+                    * Matrix4x4F64.CreateRotationY(ry)
+                    * Matrix4x4F64.CreatePerspective(dist)
+                    * Matrix4x4F64.CreateTranslation(tx, ty, 0),
+            };
+
+            var options = new PlaneOptions
+            {
+                IsBackHidden = random.NextInt(3) == 0,
+                Scale = random.NextInt(3) == 0 ? random.Next(0.25, 2.5) : null,
+            };
+            var hasClip = random.NextInt(2) == 0;
+            var layerKind = random.NextInt(4); // 0: none, 1: opacity, 2: blur, 3: multiply
+            var clipRect = new RectF64(random.Next(0, 30), random.Next(0, 20), random.Next(40, width), random.Next(35, height));
+            var rect = new RectF64(random.Next(-35, -5), random.Next(-30, -5), random.Next(5, 35), random.Next(5, 30));
+
+            using (hasClip ? rec.Clip(new RoundedRectF64(clipRect, random.Next(0, 10))) : default)
+            using (layerKind switch
+            {
+                1 => rec.Layer(0.7),
+                2 => rec.Layer(new LayerOptions { Blur = random.Next(1, 8) }),
+                3 => rec.Layer(new LayerOptions { BlendMode = BlendMode.Multiply }),
+                _ => default,
+            })
+            using (rec.Plane(m, options))
+            {
+                rec.FillRect(rect, Colors.Crimson);
+                var inner = new RectF64(rect.Left + rect.Width * 0.25, rect.Top + rect.Height * 0.25, rect.Right - rect.Width * 0.25, rect.Bottom - rect.Height * 0.25);
+                if (!inner.IsEmpty)
                 {
-                    r.FillRect(new RectF64(-15, -15, 15, 15), Colors.Blue);
+                    rec.FillRect(inner, Colors.Gold.WithAlpha(0.75));
                 }
             }
-        });
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.1f, layered[40 * width + 40].Z);
 
-        // 3. Nested Plane inside a Plane flattens cleanly.
-        var nested = painter.Draw(r =>
-        {
-            using (r.Plane(m))
+            var pic = rec.Finish();
+            var bg = new RenderOptions { Background = Colors.White };
+            var part = Rect32.FromSize(random.NextInt(width - 24), random.NextInt(height - 20), 1 + random.NextInt(24), 1 + random.NextInt(20));
+
+            var gpuFull = DrawPicture(gpu, pic, bg);
+            var gpuPart = DrawPicture(gpu, pic, bg with { Area = part });
+            AssertNoMissedPlanes(gpu);
+
+            var cpuFull = DrawPicture(cpu, pic, bg);
+            var cpuPart = DrawPicture(cpu, pic, bg with { Area = part });
+
+            for (var y = part.Top; y < part.Bottom; y++)
             {
-                r.FillRect(new RectF64(-30, -30, 30, 30), Colors.LightGray);
-                using (r.Plane(Matrix4x4F64.CreateRotationX(0.5) * Matrix4x4F64.CreatePerspective(160)))
+                for (var x = part.Left; x < part.Right; x++)
                 {
-                    r.FillRect(new RectF64(-15, -15, 15, 15), Colors.MediumPurple);
+                    var idx = y * width + x;
+                    Assert.AreEqual(cpuFull[idx], cpuPart[idx], $"Case {i}: CPU partial mismatch at ({x},{y})");
+                    Assert.IsLessThanOrEqualTo(gpuPartialTolerance, Vector4.Distance(gpuFull[idx], gpuPart[idx]),
+                        $"Case {i}: GPU partial mismatch at ({x},{y}): full={gpuFull[idx]}, part={gpuPart[idx]}");
                 }
             }
-        });
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.2f, nested[40 * width + 40].Z);
 
-        // 4. Backdrop inside a Plane reads ONLY the plane's page (not the outer red background).
-        var backdropIsolated = painter.Draw(r =>
-        {
-            r.FillRect(new RectF64(0, 0, width, height), Colors.Red);
-            using (r.Plane(Matrix4x4F64.CreateTranslation(40, 40, 0)))
+            // Skip GPU-vs-CPU comparison on extreme grazing angles near w=0 (mode 0) or heavy blurs where halving scales differ slightly.
+            if (mode != 0 && layerKind != 2)
             {
-                r.FillRect(new RectF64(-25, -25, 25, 25), Colors.Transparent);
-                r.FillRect(new RectF64(-25, -25, -15, 25), Colors.Green);
-                r.DrawBackdrop(new RectF64(0, -10, 20, 10), new Backdrop { ColorMatrix = ColorMatrix.CreateInversion(1) });
+                AssertPixelsNear(gpuFull, cpuFull, gpuVsCpuTolerance, $"Case {i} (mode={mode}, layer={layerKind}): GPU vs CPU");
             }
-        });
-        // At (50, 40), inside the plane where the plane itself is transparent, the inner backdrop must not invert the outer red background.
-        var atBackdrop = backdropIsolated[40 * width + 50];
-        Assert.IsGreaterThan(0.9f, atBackdrop.X, "Outer red background should show through where plane is transparent.");
-        Assert.IsLessThan(0.05f, atBackdrop.Y);
-
-        // 5. ContinuesTarget preserves existing ground pixels under a plane.
-        var continued = painter.Draw(
-            CreateRecorder(r =>
-            {
-                using (r.Plane(m))
-                {
-                    r.FillRect(new RectF64(-20, -20, 20, 20), Colors.Blue.WithAlpha(0.5));
-                }
-            }),
-            new RenderOptions { ContinuesTarget = true },
-            ground: Colors.LimeGreen.ToLinear());
-        // Corner pixel keeps ground LimeGreen (linear Y ≈ 0.6105); center mixes blue over green.
-        Assert.IsGreaterThan(0.55f, continued[2 * width + 2].Y);
-        Assert.IsGreaterThan(0.15f, continued[40 * width + 40].Y);
-        Assert.IsGreaterThan(0.2f, continued[40 * width + 40].Z);
-
-        // 6. EncodedSrgb frame renders cleanly on both GPU and CPU.
-        var srgb = painter.Draw(r =>
-        {
-            using (r.Plane(m))
-            {
-                r.FillRect(new RectF64(-25, -25, 25, 25), Colors.Coral.WithAlpha(0.5));
-            }
-        }, new RenderOptions { Background = Colors.Navy, BlendSpace = BlendSpace.EncodedSrgb });
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.1f, srgb[40 * width + 40].X);
+        }
     }
 
     [TestMethod]
@@ -351,7 +1000,6 @@ public sealed class PlaneRenderingTests
         var center = Matrix4x4F64.CreateTranslation(64, 64, 0);
         var card = new RectF64(-40, -30, 40, 30);
 
-        // Warm up over the full turning range so all pooled surface buckets and mip levels are populated.
         var allocated = AllocatedBytes.Count(
             () =>
             {
@@ -405,7 +1053,7 @@ public sealed class PlaneRenderingTests
             {
                 recorder.FillRect(card, Colors.SteelBlue);
             }
-            commands.Begin(Graphics.CommandBufferBeginFlags.OneTime);
+            commands.Begin(CommandBufferBeginFlags.OneTime);
             renderer.Render(commands, target.Framebuffer, recorder, new RenderOptions { Background = Colors.White });
             commands.End();
             GpuTarget.Device.Submit(commands);
@@ -442,7 +1090,6 @@ public sealed class PlaneRenderingTests
     public void MinifiedPlane_UsesMipmapsAndGpuMatchesCpu()
     {
         const int width = 64, height = 64;
-        // High-frequency 2x2 checkerboard shrunk sharply into the distance (minification > 4x -> mipmaps read).
         var m = Matrix4x4F64.CreateTranslation(-64, -64, 0)
             * Matrix4x4F64.CreateRotationX(1.0)
             * Matrix4x4F64.CreateTranslation(0, 0, -240)
@@ -467,46 +1114,47 @@ public sealed class PlaneRenderingTests
         using var cpu = new TestPainter(PainterKind.Cpu, width, height);
         var gpuPixels = gpu.Draw(draw, new RenderOptions { Background = Colors.Gray });
         var cpuPixels = cpu.Draw(draw, new RenderOptions { Background = Colors.Gray });
+        AssertNoMissedPlanes(gpu);
         AssertPixelsNear(gpuPixels, cpuPixels, 0.015f, "Minified mipmapped plane GPU vs CPU");
     }
 
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
-    public void PlaneInBlurredLayer_SeamlessLayer_AndPictureImage(PainterKind kind)
+    public void ContinuesTarget_AndPictureImageWithPlane(PainterKind kind)
     {
         const int width = 80, height = 80;
         using var painter = new TestPainter(kind, width, height);
         var m = Matrix4x4F64.CreateRotationY(0.45) * Matrix4x4F64.CreatePerspective(220) * Matrix4x4F64.CreateTranslation(40, 40, 0);
 
-        // 1. Plane inside a blurred layer (exercises halved blur layer + plane lookup fallback).
-        var blurred = painter.Draw(r =>
+        // 1. ContinuesTarget preserves ground pixels under a translucent plane.
+        var ground = Colors.LimeGreen.ToLinear();
+        var planeAlone = painter.Draw(r =>
         {
-            using (r.Layer(new LayerOptions { Blur = 12 }))
             using (r.Plane(m))
             {
-                r.FillRect(new RectF64(-24, -24, 24, 24), Colors.DodgerBlue);
+                r.FillRect(new RectF64(-20, -20, 20, 20), Colors.Blue.WithAlpha(0.5));
             }
         });
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.5f, blurred[40 * width + 40].Z);
-
-        // 2. Plane inside a seamless layer (interrupts seamless pass cleanly).
-        var seamless = painter.Draw(r =>
-        {
-            using (r.Layer(new LayerOptions { IsSeamless = true }))
+        var continued = painter.Draw(
+            CreateRecorder(r =>
             {
-                r.FillRect(new RectF64(10, 10, 70, 70), Colors.White);
                 using (r.Plane(m))
                 {
-                    r.FillRect(new RectF64(-20, -20, 20, 20), Colors.Coral);
+                    r.FillRect(new RectF64(-20, -20, 20, 20), Colors.Blue.WithAlpha(0.5));
                 }
-            }
-        });
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.7f, seamless[40 * width + 40].X);
+            }),
+            new RenderOptions { ContinuesTarget = true },
+            ground: ground);
+        var expectedContinued = new Vector4[width * height];
+        for (var i = 0; i < planeAlone.Length; i++)
+        {
+            var s = planeAlone[i];
+            expectedContinued[i] = new Vector4(s.X + ground.X * (1f - s.W), s.Y + ground.Y * (1f - s.W), s.Z + ground.Z * (1f - s.W), 1f);
+        }
+        AssertPixelsNear(expectedContinued, continued, 0.006f, $"ContinuesTarget over ground ({kind})");
 
-        // 3. PictureImage inside a Plane, and Plane inside a PictureImage.
+        // 2. PictureImage inside a Plane, and Plane inside a PictureImage.
         var innerRecorder = new PictureRecorder();
         innerRecorder.FillRect(new RectF64(0, 0, 32, 32), Colors.MediumSeaGreen);
         var picImage = new PictureImage(innerRecorder.Finish(), new RectF64(0, 0, 32, 32), new Size32(32, 32));
@@ -518,18 +1166,34 @@ public sealed class PlaneRenderingTests
                 r.DrawImage(picImage, new RectF64(-20, -20, 20, 20));
             }
         });
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.3f, imgInPlane[40 * width + 40].Y);
+        var directInPlane = painter.Draw(r =>
+        {
+            using (r.Plane(m))
+            {
+                r.FillRect(new RectF64(-20, -20, 20, 20), Colors.MediumSeaGreen);
+            }
+        });
+        AssertPixelsNear(directInPlane, imgInPlane, 0.005f, $"PictureImage inside plane ({kind})");
 
         var planeRecorder = new PictureRecorder();
         using (planeRecorder.Plane(m))
         {
             planeRecorder.FillRect(new RectF64(-20, -20, 20, 20), Colors.Gold);
         }
-        var planeAsPicImage = new PictureImage(planeRecorder.Finish(), new RectF64(0, 0, width, height), new Size32(width, height));
+        var planePic = planeRecorder.Finish();
+        var planeAsPicImage = new PictureImage(planePic, new RectF64(0, 0, width, height), new Size32(width, height));
         var planeInPicImage = painter.Draw(r => r.DrawImage(planeAsPicImage, new RectF64(0, 0, width, height)));
-        Assert.IsTrue(painter.Result.IsComplete);
-        Assert.IsGreaterThan(0.7f, planeInPicImage[40 * width + 40].X);
+        var directPlane = DrawPicture(painter, planePic, default);
+        AssertPixelsNear(directPlane, planeInPicImage, 0.005f, $"Plane inside PictureImage ({kind})");
+        AssertNoMissedPlanes(painter);
+    }
+
+    private static void AssertNoMissedPlanes(TestPainter painter)
+    {
+        if (painter.Renderer is { } gpu)
+        {
+            Assert.AreEqual(0, gpu.MissedPlanes, "Prepared plane lookup missed a visible plane.");
+        }
     }
 
     private static PictureRecorder CreateRecorder(Action<PictureRecorder> draw)

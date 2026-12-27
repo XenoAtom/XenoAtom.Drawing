@@ -68,7 +68,7 @@ internal static class PictureEffectsExtensions
     /// A blend mode or a backdrop interrupts the samples of an entire seamless layer. A shared edge far from the mode can change
     /// when the mode comes into view. Draw the whole layer in a part of a frame, and include it all when its content changes.
     /// </summary>
-    public static bool InterruptsSamples(this PictureEffects effects, bool isSeamless) => isSeamless && (effects & PictureEffects.Blends) != 0;
+    public static bool InterruptsSamples(this PictureEffects effects, bool isSeamless) => isSeamless && (effects & (PictureEffects.Blends | PictureEffects.HasPlanes)) != 0;
 }
 
 /// <summary>What the modes do.</summary>

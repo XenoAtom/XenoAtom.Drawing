@@ -2,6 +2,7 @@
 // Licensed under the BSD-Clause 2 license.
 // See license.txt file in the project root for full license information.
 
+using System.Diagnostics;
 using XenoAtom.Collections;
 
 namespace XenoAtom.Drawing;
@@ -35,21 +36,10 @@ internal sealed class PicturePlanes
         }
     }
 
-    public void Append(PicturePlanes other, int layerOffset)
+    public void Append(PicturePlanes other)
     {
-        var source = other.Planes.AsSpan();
-        var start = Planes.Count;
-        Planes.UnsafeSetCount(start + source.Length);
-        var destination = Planes.AsSpan()[start..];
-        if (layerOffset == 0)
-        {
-            source.CopyTo(destination);
-            return;
-        }
-        for (var i = 0; i < source.Length; i++)
-        {
-            destination[i] = source[i] with { LayerIndex = source[i].LayerIndex + layerOffset };
-        }
+        Debug.Assert(Planes.Count == 0);
+        PictureLayers.Append(ref Planes, other.Planes.AsSpan());
     }
 
     public PicturePlanes Copy() => new() { Planes = new(Planes.ToArray()) };

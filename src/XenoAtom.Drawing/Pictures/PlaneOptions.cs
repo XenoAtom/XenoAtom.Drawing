@@ -13,9 +13,13 @@ public readonly record struct PlaneOptions
     public bool IsBackHidden { get; init; }
 
     /// <summary>
-    /// Gets the rasterization scale in page pixels per unit of the plane, or <see langword="null"/> to derive the largest scale on the target automatically.
-    /// Set a fixed scale while a plane moves so text does not change scale between frames.
+    /// Gets the rasterization scale in page pixels per unit of the plane, or <see langword="null"/> to choose it automatically.
     /// </summary>
+    /// <remarks>
+    /// Without a scale, a plane outside of a space that has no perspective (<c>M14 = M24 = 0</c>, <c>M44 &gt; 0</c>) is drawn directly as a sharp
+    /// layer without an intermediate page. With a scale set, it always uses a page so an animation keeps one look across flat and tilted frames
+    /// and text does not change scale between frames.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">The value is not finite or is not positive.</exception>
     public double? Scale
     {

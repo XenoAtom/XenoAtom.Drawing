@@ -82,7 +82,8 @@ internal sealed partial class FrameBuilder : IVisibleImageVisitor
                         ? content.GetContent(content.GetLayer(command))
                         : content with { Commands = new(in command) };
                 var innerMatrix = command.Kind == PictureCommandKind.Plane ? matrix : content.GetTransform(command.Transform) * matrix;
-                if (!VisibleImageFinder.TryFind(inner, innerMatrix, _outsideClip, this, findsAll: true, ref _commandsLeft))
+                var fullView = new RectF64(0, 0, _view.Width, _view.Height);
+                if (!VisibleImageFinder.TryFind(inner, innerMatrix, _outsideClip, fullView, this, findsAll: true, ref _commandsLeft))
                 {
                     _commandsLeft = 0;
                     AddLimit(RenderLimitKinds.Shapes);

@@ -518,7 +518,7 @@ internal readonly ref struct PictureContent
                 return GetBoundsInPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Plane:
                 ref readonly var plane = ref GetPlane(command);
-                return PlaneMath.GetProjectedBoundsInPixels(GetPlaneLayer(plane).Bounds, GetPlaneLayer(plane).ClipReach, plane.Transform, GetTransform(command.Transform) * matrix);
+                return PlaneMath.GetProjectedBoundsInPixels(GetPlaneLayer(plane).Bounds, GetPlaneLayer(plane).ClipReach, plane.Transform, GetTransform(command.Transform) * matrix, plane.Options);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
                 or PictureCommandKind.Image or PictureCommandKind.ImageInParts or PictureCommandKind.Shadow or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer:
                 bounds = GetRect(command.Shape);

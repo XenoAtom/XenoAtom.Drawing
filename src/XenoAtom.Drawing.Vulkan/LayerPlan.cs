@@ -205,8 +205,11 @@ internal sealed class LayerPlan
     /// <summary>Gets the shared layer and plane pixel budget for a target.</summary>
     public static long GetMaxPixels(Size32 target) => Math.Max((long)target.Width * target.Height * MaxTargetsPerFrame, CellFrameOptions.MinBlurredPixels);
 
-    /// <summary>Counts pixels already consumed by plane pages against the shared layer pixel budget.</summary>
-    public void ReservePixels(long pixels) => _pixelsLeft = Math.Max(0, _pixelsLeft - pixels);
+    /// <summary>Gets how many layer pixels remain in this frame's budget.</summary>
+    public long PixelsLeft => _pixelsLeft;
+
+    /// <summary>Caps the remaining layer pixel budget to at most <paramref name="maxPixels"/>.</summary>
+    public void SetMaxPixels(long maxPixels) => _pixelsLeft = Math.Min(_pixelsLeft, Math.Max(0, maxPixels));
 
     /// <summary>Starts a layer. What is drawn next goes into it.</summary>
     /// <param name="size">Its size.</param>

@@ -338,8 +338,7 @@ public sealed partial class PictureRecorder
         CopiedPaths.RemoveFrom(counts.Paths);
         CopiedRuns.RemoveFrom(counts.Runs);
         (_source, _depth, _hasImages, _hasLiveImages) = (counts.Source, counts.Depth, counts.HasImages, counts.HasLiveImages);
-        _layers.RemoveFrom(counts.Layers);
-        _layers.RemovePlanesFrom(counts.Planes);
+        _layers.RemoveFrom(counts.Layers, counts.Planes);
     }
 
     // Moves the content of a layer from its space to the one around it.

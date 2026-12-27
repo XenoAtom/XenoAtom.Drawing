@@ -27,6 +27,36 @@ public sealed class PlaneRecordingTests
     }
 
     [TestMethod]
+    public void FlatPlaneWithoutPerspective_RecordsSharpLayerUnlessScaleIsSet()
+    {
+        var recorder = new PictureRecorder();
+
+        // Non-perspective 3D translation without Scale: recorded as a sharp layer (no HasPlanes effect).
+        using (recorder.Plane(Matrix4x4F64.CreateTranslation(12, 8, 50)))
+        {
+            recorder.FillRect(new RectF64(0, 0, 20, 10), Drawing.Colors.Blue);
+        }
+        var flat = recorder.Finish();
+        Assert.AreEqual(PictureEffects.None, flat.Effects & PictureEffects.HasPlanes);
+        Assert.AreEqual(new RectF64(12, 8, 32, 18), flat.Bounds);
+
+        // Non-perspective flip with IsBackHidden omits the plane completely.
+        using (recorder.Plane(Matrix4x4F64.CreateRotationY(Math.PI), new PlaneOptions { IsBackHidden = true }))
+        {
+            recorder.FillRect(new RectF64(-10, -10, 10, 10), Drawing.Colors.Red);
+        }
+        Assert.IsTrue(recorder.Finish().IsEmpty);
+
+        // With explicit Scale, even a non-perspective plane keeps a plane page so animations stay consistent.
+        using (recorder.Plane(Matrix4x4F64.CreateTranslation(12, 8, 0), new PlaneOptions { Scale = 1.0 }))
+        {
+            recorder.FillRect(new RectF64(0, 0, 20, 10), Drawing.Colors.Blue);
+        }
+        var paged = recorder.Finish();
+        Assert.AreEqual(PictureEffects.HasPlanes, paged.Effects & PictureEffects.HasPlanes);
+    }
+
+    [TestMethod]
     public void PlaneBounds_HandleProjectedCorners_CrossingW_Clip_AndOpenScope()
     {
         var recorder = new PictureRecorder();
@@ -36,7 +66,6 @@ public sealed class PlaneRecordingTests
         using (recorder.Plane(m))
         {
             recorder.FillRect(new RectF64(-50, -40, 50, 40), Drawing.Colors.Blue);
-            // Open plane bounds are available before scope ends.
             Assert.IsFalse(recorder.Bounds.IsEmpty);
             Assert.IsTrue(recorder.Bounds.IsFinite);
         }
@@ -90,7 +119,7 @@ public sealed class PlaneRecordingTests
     {
         var recorder = new PictureRecorder();
         using (recorder.Layer(0)) // Zero opacity -> layer and its inner plane are discarded via RemoveData
-        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.4)))
+        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(400)))
         {
             recorder.FillRect(new RectF64(0, 0, 40, 40), Drawing.Colors.Red);
         }
@@ -98,7 +127,7 @@ public sealed class PlaneRecordingTests
         Assert.IsTrue(recorder.Finish().IsEmpty);
 
         // Recording a real plane after a discarded one still gets valid indices.
-        using (recorder.Plane(Matrix4x4F64.CreateTranslation(10, 10, 0)))
+        using (recorder.Plane(Matrix4x4F64.CreateTranslation(10, 10, 0), new PlaneOptions { Scale = 1.0 }))
         {
             recorder.FillRect(new RectF64(0, 0, 20, 20), Drawing.Colors.Blue);
         }
@@ -108,7 +137,7 @@ public sealed class PlaneRecordingTests
     }
 
     [TestMethod]
-    public void RedrawHistory_TracksUnchangedMovedAndModifiedPlanes()
+    public void RedrawHistory_TracksUnchangedMovedModifiedFarOriginAndLowScaleTurnedClip()
     {
         var history = new RedrawHistory();
         var size = new Size32(200, 200);
@@ -121,14 +150,12 @@ public sealed class PlaneRecordingTests
         var pic2Moved = RecordPlane(m2, Drawing.Colors.Red);
 
         history.Update(pic1, default);
-        var firstArea = history.GetArea(size, age: 0);
-        Assert.IsFalse(firstArea.IsEmpty);
+        Assert.IsFalse(history.GetArea(size, age: 0).IsEmpty);
         history.EndFrame();
 
         // Identical plane -> empty dirty area.
         history.Update(pic1Same, default);
-        var sameArea = history.GetArea(size, age: 1);
-        Assert.IsTrue(sameArea.IsEmpty);
+        Assert.IsTrue(history.GetArea(size, age: 1).IsEmpty);
         history.EndFrame();
 
         // Changed content inside plane -> dirties the plane's projected bounds (not the whole view).
@@ -147,6 +174,43 @@ public sealed class PlaneRecordingTests
         Assert.IsTrue(bounds.Contains(new Point32(140, 140)));
         history.EndFrame();
 
+        // Change far from local origin (> 2^29 units away) must still dirty the target.
+        var farHistory = new RedrawHistory();
+        var farMatrix = Matrix4x4F64.CreateTranslation(-900_000_000, 0, 0);
+        var farBefore = RecordFar(farMatrix, Drawing.Colors.Red);
+        var farAfter = RecordFar(farMatrix, Drawing.Colors.Blue);
+        farHistory.Update(farBefore, default);
+        farHistory.GetArea(size, age: 0);
+        farHistory.EndFrame();
+        farHistory.Update(farAfter, default);
+        var farDirty = farHistory.GetArea(size, age: 1);
+        Assert.IsFalse(farDirty.IsEmpty, "Changes far from plane local origin must not be missed.");
+        farHistory.EndFrame();
+
+        // Explicit Scale = 0.05 with a turned clip (via a slanted layer inside the plane): 1 page pixel is 20 local units,
+        // so removing the plane dirties the full expanded bounds (well past a fixed 2-unit inflation).
+        var lowScaleHistory = new RedrawHistory();
+        var rec = new PictureRecorder();
+        using (rec.Plane(Matrix4x4F64.CreateTranslation(100, 100, 0), new PlaneOptions { Scale = 0.05 }))
+        using (rec.Layer(default, new Matrix3x2F64(1, 0, 1.5, 1, 0, 0)))
+        using (rec.Clip(new RectF64(-10, -10, 10, 10)))
+        {
+            rec.FillRect(new RectF64(-10, -10, 10, 10), Drawing.Colors.Orange);
+        }
+        var lowScalePic = rec.Finish();
+        var emptyPic = rec.Finish();
+        lowScaleHistory.Update(lowScalePic, default);
+        lowScaleHistory.GetArea(size, age: 0);
+        lowScaleHistory.EndFrame();
+        lowScaleHistory.Update(emptyPic, default);
+        var removedArea = lowScaleHistory.GetArea(size, age: 1);
+        var removedBounds = Rect32.Empty;
+        for (var i = 0; i < removedArea.Count; i++) removedBounds = Rect32.Union(removedBounds, removedArea[i]);
+        // Layer bounds are [-25..25] -> [75..125]; with Scale = 0.05 and slanted ClipReach, bounds expand by > 30 units on each side.
+        Assert.IsLessThan(50, removedBounds.Left);
+        Assert.IsGreaterThan(150, removedBounds.Right);
+        lowScaleHistory.EndFrame();
+
         static Picture RecordPlane(in Matrix4x4F64 m, Color color)
         {
             var r = new PictureRecorder();
@@ -156,34 +220,73 @@ public sealed class PlaneRecordingTests
             }
             return r.Finish();
         }
+
+        static Picture RecordFar(in Matrix4x4F64 m, Color color)
+        {
+            var r = new PictureRecorder();
+            using (r.Plane(m, new PlaneOptions { Scale = 1.0 }))
+            {
+                r.FillRect(new RectF64(0, 0, 10, 10), Drawing.Colors.Green);
+                r.FillRect(new RectF64(900_000_000, 0, 900_000_050, 50), color);
+            }
+            return r.Finish();
+        }
     }
 
     [TestMethod]
-    public void VisibleImagesAndLiveImages_FindImagesInsidePlaneAtPageScale()
+    public void VisibleImagesAndLiveImages_UseFullTargetForPlaneScale_AndFindPictureImageBehindBackdrop()
     {
         var bmp = new WritableBitmap(new Size32(32, 32), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-        var recorder = new PictureRecorder();
-        var m = Matrix4x4F64.CreateScale(2, 2, 1) * Matrix4x4F64.CreateTranslation(20, 20, 0);
-        using (recorder.Plane(m))
-        {
-            recorder.DrawImage(bmp, new RectF64(0, 0, 32, 32));
-        }
-        var pic = recorder.Finish();
-        Assert.IsTrue(pic.HasImages);
-        Assert.IsTrue(pic.HasLiveImages);
+        var m = Matrix4x4F64.CreateRotationY(0.55) * Matrix4x4F64.CreatePerspective(220) * Matrix4x4F64.CreateTranslation(100, 100, 0);
 
-        // VisibleImages discovers the image inside the plane with the plane's 2x page scale (64x64).
-        var visible = new VisibleImages();
-        visible.Update(pic, default, new Rect32(0, 0, 200, 200));
-        Assert.AreEqual(1, visible.Items.Length);
-        Assert.AreSame(bmp, visible.Items[0].Image);
-        Assert.AreEqual(new SizeF64(64, 64), visible.Items[0].Size);
+        // Unclipped vs clipped plane: VisibleImages must plan the plane against the full target, giving the exact same image size.
+        var unclippedRec = new PictureRecorder();
+        using (unclippedRec.Plane(m))
+        {
+            unclippedRec.DrawImage(bmp, new RectF64(-40, -30, 40, 30));
+        }
+        var unclippedPic = unclippedRec.Finish();
+
+        var clippedRec = new PictureRecorder();
+        using (clippedRec.Clip(new RectF64(110, 80, 150, 120)))
+        using (clippedRec.Plane(m))
+        {
+            clippedRec.DrawImage(bmp, new RectF64(-40, -30, 40, 30));
+        }
+        var clippedPic = clippedRec.Finish();
+
+        var visUnclipped = new VisibleImages();
+        visUnclipped.Update(unclippedPic, default, new Rect32(0, 0, 200, 200));
+        var visClipped = new VisibleImages();
+        visClipped.Update(clippedPic, default, new Rect32(0, 0, 200, 200));
+
+        Assert.AreEqual(1, visUnclipped.Items.Length);
+        Assert.AreEqual(1, visClipped.Items.Length);
+        Assert.AreEqual(visUnclipped.Items[0].Size, visClipped.Items[0].Size);
 
         // LiveImageFinder visits the WritableBitmap inside the plane.
         var liveCount = 0;
         var finder = new LiveImageFinder();
-        finder.Find(pic.Content, new CountingVisitor(() => liveCount++));
+        finder.Find(unclippedPic.Content, new CountingVisitor(() => liveCount++));
         Assert.AreEqual(1, liveCount);
+
+        // Partial frame (x=65..70) touching a blurred backdrop inside a plane must still schedule a PictureImage at x=40..60 on the same plane.
+        var innerPicRec = new PictureRecorder();
+        innerPicRec.FillRect(new RectF64(0, 0, 20, 20), Drawing.Colors.Red);
+        var picImg = new PictureImage(innerPicRec.Finish(), new RectF64(0, 0, 20, 20), new Size32(20, 20));
+
+        var planeWithBackdropRec = new PictureRecorder();
+        using (planeWithBackdropRec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 }))
+        {
+            planeWithBackdropRec.DrawImage(picImg, new RectF64(40, 10, 60, 30));
+            planeWithBackdropRec.DrawBackdrop(new RectF64(60, 10, 100, 30), new Backdrop { Blur = 10 });
+        }
+        var planeWithBackdrop = planeWithBackdropRec.Finish();
+
+        var liveImages = new LiveImages();
+        liveImages.Update(planeWithBackdrop.Content, new PixelArea(new Rect32(65, 10, 70, 30)), default, FrameExtent.Small, null, view: new Rect32(0, 0, 100, 40));
+        Assert.AreEqual(1, liveImages.Steps.Length, "Partial frame must schedule PictureImage needed by backdrop inside the plane.");
+        Assert.AreSame(picImg, liveImages.Steps[0].Image);
     }
 
     private sealed class CountingVisitor(Action onVisit) : ILiveImageVisitor
