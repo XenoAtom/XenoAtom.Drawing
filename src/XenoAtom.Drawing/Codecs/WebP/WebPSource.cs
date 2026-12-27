@@ -25,7 +25,7 @@ internal sealed class WebPSource : RowSource
         : base(header.Size, header.HasAlpha ? RowLayout.Rgba8 : RowLayout.Rgbx8, options.GetProfile(header.Profile, ColorModel.Rgb))
     {
         _options = options;
-        _maxCodeMemory = options.MaxMemory - RowWriter.GetMemory(header.Size, options.Format) - GetMemory(header);
+        _maxCodeMemory = options.MaxBytes - RowWriter.GetMemory(header.Size, options.Format) - GetMemory(header);
     }
 
     public override bool CanRepeat => false;

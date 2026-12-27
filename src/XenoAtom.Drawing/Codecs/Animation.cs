@@ -123,9 +123,9 @@ internal abstract class Animation : IDisposable
     protected void AddFrame(AnimationFrame frame)
     {
         var index = _frames.Count;
-        if ((index + 1L) * Unsafe.SizeOf<AnimationFrame>() > Options.MaxMemory)
+        if ((index + 1L) * Unsafe.SizeOf<AnimationFrame>() > Options.MaxBytes)
         {
-            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {index:N0} frames. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxMemory)} allows no more."));
+            throw new BitmapDecodeException(BitmapDecodeError.LimitExceeded, string.Create(CultureInfo.InvariantCulture, $"The file has more than {index:N0} frames. {nameof(BitmapDecodeOptions)}.{nameof(BitmapDecodeOptions.MaxBytes)} allows no more."));
         }
         _framePixelCount += (long)frame.Area.Width * frame.Area.Height;
         if (_framePixelCount > Options.MaxAnimationPixels)

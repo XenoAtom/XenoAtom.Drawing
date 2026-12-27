@@ -31,10 +31,10 @@ namespace XenoAtom.Drawing;
 /// <code>
 /// // The window, and 500 pixels below it, which come into view soon
 /// var images = new VisibleImages();
-/// images.Update(recorder, options, new Rect32(0, 0, size.Width, size.Height + 500));
+/// images.Update(recorder, new Rect32(0, 0, size.Width, size.Height + 500), options.Transform);
 /// foreach (VisibleImage visible in images.Items)
 /// {
-///     if (visible.Image is ImageSlot { Content: null } slot)
+///     if (visible.Image is ImageSlot slot &amp;&amp; slot.GetContent(out _) is null)
 ///     {
 ///         Console.WriteLine($"The slot with {slot.Size} covers {visible.Size} pixels.");
 ///     }
@@ -65,28 +65,36 @@ public sealed class VisibleImages : IVisibleImageVisitor
 
     /// <summary>Finds the images of a picture.</summary>
     /// <param name="picture">What the frame shows.</param>
-    /// <param name="options">
-    /// The options that the renderer gets for it. Only <see cref="RenderOptions.Transform"/> counts here, and not <see cref="RenderOptions.Area"/>.
-    /// </param>
-    /// <param name="pixels">The pixels of the target that count. They can also be outside of it. If this is empty, no image is found.</param>
+    /// <param name="viewport">The pixels of the target that count. They can also be outside of it. If this is empty, no image is found.</param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
-    public void Update(Picture picture, in RenderOptions options, Rect32 pixels)
+    public void Update(Picture picture, Rect32 viewport) => Update(picture, viewport, Matrix3x2F64.Identity);
+
+    /// <summary>Finds the images of a picture.</summary>
+    /// <param name="picture">What the frame shows.</param>
+    /// <param name="viewport">The pixels of the target that count. They can also be outside of it. If this is empty, no image is found.</param>
+    /// <param name="transform">The matrix from the picture to the target pixels, as <see cref="RenderOptions.Transform"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    public void Update(Picture picture, Rect32 viewport, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(picture);
-        Find(picture.Content, options.Transform, pixels);
+        Find(picture.Content, transform, viewport);
     }
 
     /// <summary>Finds the images of what is in a recorder.</summary>
     /// <param name="recorder">What the frame shows. The recorder can be cleared and used again after this call.</param>
-    /// <param name="options">
-    /// The options that the renderer gets for it. Only <see cref="RenderOptions.Transform"/> counts here, and not <see cref="RenderOptions.Area"/>.
-    /// </param>
-    /// <param name="pixels">The pixels of the target that count. They can also be outside of it. If this is empty, no image is found.</param>
+    /// <param name="viewport">The pixels of the target that count. They can also be outside of it. If this is empty, no image is found.</param>
     /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
-    public void Update(PictureRecorder recorder, in RenderOptions options, Rect32 pixels)
+    public void Update(PictureRecorder recorder, Rect32 viewport) => Update(recorder, viewport, Matrix3x2F64.Identity);
+
+    /// <summary>Finds the images of what is in a recorder.</summary>
+    /// <param name="recorder">What the frame shows. The recorder can be cleared and used again after this call.</param>
+    /// <param name="viewport">The pixels of the target that count. They can also be outside of it. If this is empty, no image is found.</param>
+    /// <param name="transform">The matrix from the picture to the target pixels, as <see cref="RenderOptions.Transform"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="recorder"/> is null.</exception>
+    public void Update(PictureRecorder recorder, Rect32 viewport, in Matrix3x2F64 transform)
     {
         ArgumentNullException.ThrowIfNull(recorder);
-        Find(recorder.Content, options.Transform, pixels);
+        Find(recorder.Content, transform, viewport);
     }
 
     /// <summary>Forgets all images, so that they can be collected. The memory for the list stays.</summary>

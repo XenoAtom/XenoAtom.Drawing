@@ -64,7 +64,7 @@ public sealed class BackgroundRenderingTests
             Check(pixels[15 * Width + 35], Colors.White);
 
             // Half of the red one, and a quarter of the blue one: two thirds and one third of the color.
-            Check(pixels[15 * Width + 15], isEncoded ? Color.FromSrgbF32(2 / 3f, 0, 1 / 3f, 0.75f) : Color.FromLinear(2 / 3f, 0, 1 / 3f, 0.75f));
+            Check(pixels[15 * Width + 15], isEncoded ? Color.FromEncodedSrgb(2 / 3.0, 0, 1 / 3.0, 0.75) : Color.FromLinear(2 / 3.0, 0, 1 / 3.0, 0.75));
 
             void Check(Vector4 actual, Color expected) => Assert.IsLessThan(1.6f / 255, GetLargest(GetNumbers(format, expected) - actual), $"{actual} and not {expected}, {options.BlendSpace}, precise: {options.IsPrecise}");
         }

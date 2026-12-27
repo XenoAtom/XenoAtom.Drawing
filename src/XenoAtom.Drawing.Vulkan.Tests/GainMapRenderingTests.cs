@@ -34,9 +34,9 @@ public sealed class GainMapRenderingTests
         var isHdrBase = altHeadroom < baseHeadroom;
         var meta = new GainMapMetadata
         {
-            Red = isHdrBase ? new(-2.0, 0.0, 1.1, 1.0 / 64.0, 1.0 / 64.0) : new(0.0, 2.0, 1.1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = isHdrBase ? new(-1.8, 0.0, 1.0, 1.0 / 64.0, 1.0 / 64.0) : new(0.0, 1.8, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = isHdrBase ? new(-1.5, 0.0, 0.9, 1.0 / 64.0, 1.0 / 64.0) : new(0.0, 1.5, 0.9, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = isHdrBase ? -2.0 : 0.0, MaxStops = isHdrBase ? 0.0 : 2.0, Gamma = 1.1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = isHdrBase ? -1.8 : 0.0, MaxStops = isHdrBase ? 0.0 : 1.8, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = isHdrBase ? -1.5 : 0.0, MaxStops = isHdrBase ? 0.0 : 1.5, Gamma = 0.9, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = baseHeadroom,
             AlternateHeadroom = altHeadroom,
             Primaries = primaries,
@@ -109,9 +109,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(size, size), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, size * size).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 2, 1, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -166,9 +166,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(16, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 256).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 4, 1, 0, 0),
-            Green = new(0, 4, 1, 0, 0),
-            Blue = new(0, 4, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 4, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 4, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 4, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 16,
         });
@@ -197,9 +197,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = CreateMapBitmap(129, 127, threeChannel: true);
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1.1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 1.7, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 1.5, 0.9, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1.1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 1.7, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 1.5, Gamma = 0.9, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
             Primaries = ColorPrimaries.DisplayP3,
@@ -276,9 +276,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = CreateMapBitmap(128, 128, threeChannel: true);
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 1.5, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 1.25, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 1.5, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 1.25, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
             Primaries = ColorPrimaries.DisplayP3,
@@ -329,9 +329,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(32, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 1024).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -394,9 +394,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(300, 300), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)200, 90000).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -446,9 +446,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(16, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 256).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -537,9 +537,9 @@ public sealed class GainMapRenderingTests
         {
             var gm = new GainMapImage(p3Base, map, new()
             {
-                Red = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-                Green = new(0, 1.5, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-                Blue = new(0, 1.2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+                Green = new() { MinStops = 0, MaxStops = 1.5, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+                Blue = new() { MinStops = 0, MaxStops = 1.2, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
                 Primaries = primaries,
@@ -579,9 +579,9 @@ public sealed class GainMapRenderingTests
         var fullMap = new Bitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
         var f16Gm = new GainMapImage(f16Base, fullMap, new()
         {
-            Red = new(0, 2, 1.0, 0.5, 0.5),
-            Green = new(0, 2, 1.0, 0.5, 0.5),
-            Blue = new(0, 2, 1.0, 0.5, 0.5),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 0.5, AlternateOffset = 0.5 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 0.5, AlternateOffset = 0.5 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 0.5, AlternateOffset = 0.5 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -599,9 +599,9 @@ public sealed class GainMapRenderingTests
         var recPat = new PictureRecorder();
         recPat.FillRect(new(0, 0, 32, 32), new ImagePattern(new GainMapImage(p3Base, fullMap, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         })) { TileX = ImageTile.Repeat, TileY = ImageTile.Repeat });
@@ -634,9 +634,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(1000, 750), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[1000 * 750]);
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -672,9 +672,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(512, 512), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 512 * 512).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -705,9 +705,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(128, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 128 * 128).ToArray());
         var image = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -741,9 +741,9 @@ public sealed class GainMapRenderingTests
             new Bitmap(new(size, size), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes),
             new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -783,9 +783,9 @@ public sealed class GainMapRenderingTests
         }
         var meta = new GainMapMetadata
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         };
@@ -832,9 +832,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -865,9 +865,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = CreateMapBitmap(512, 512, threeChannel: true);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1.1, 1.0 / 64.0, 1.0 / 64.0),
-            Green = new(0, 1.7, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-            Blue = new(0, 1.5, 0.9, 1.0 / 64.0, 1.0 / 64.0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1.1, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Green = new() { MinStops = 0, MaxStops = 1.7, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+            Blue = new() { MinStops = 0, MaxStops = 1.5, Gamma = 0.9, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
             Primaries = ColorPrimaries.DisplayP3,
@@ -925,9 +925,9 @@ public sealed class GainMapRenderingTests
             new Bitmap(new(scrollMapSize, scrollMapSize), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, scrollMapBytes),
             new()
             {
-                Red = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-                Green = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
-                Blue = new(0, 2, 1.0, 1.0 / 64.0, 1.0 / 64.0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1.0, BaseOffset = 1.0 / 64.0, AlternateOffset = 1.0 / 64.0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1008,9 +1008,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(2, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [0, 255]);
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1030,9 +1030,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(32768, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 32768).ToArray());
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1051,9 +1051,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(512, 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1091,9 +1091,9 @@ public sealed class GainMapRenderingTests
             new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes),
             new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1153,9 +1153,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(32, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 1024).ToArray());
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1175,9 +1175,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(128, 128), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 128 * 128).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1297,9 +1297,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1369,9 +1369,9 @@ public sealed class GainMapRenderingTests
         }
         var wideGm = new GainMapImage(baseBmp, new Bitmap(new(mw, mh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, wideMapBytes), new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1410,9 +1410,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(2400, 32), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 2400 * 32).ToArray());
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1450,9 +1450,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(18000, 16), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 18000 * 16).ToArray());
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });
@@ -1491,9 +1491,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = CreateMapBitmap(size / 4, size / 4, threeChannel: false);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1544,9 +1544,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = CreateMapBitmap(128, 128, threeChannel: false);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1581,9 +1581,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(minGain, 2, 1, 0, 0),
-            Green = new(minGain, 2, 1, 0, 0),
-            Blue = new(minGain, 2, 1, 0, 0),
+            Red = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1632,9 +1632,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(bw, bh), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, mapBytes);
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0.0, 2.0, 1.0, 0.0, 0.0),
-            Green = new(0.0, 2.0, 1.0, 0.0, 0.0),
-            Blue = new(0.0, 2.0, 1.0, 0.0, 0.0),
+            Red = new() { MinStops = 0.0, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
+            Green = new() { MinStops = 0.0, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
+            Blue = new() { MinStops = 0.0, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 0.0, AlternateOffset = 0.0 },
             BaseHeadroom = 1.0,
             AlternateHeadroom = 4.0,
         });
@@ -1705,9 +1705,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(8, 8), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 64).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -1733,9 +1733,9 @@ public sealed class GainMapRenderingTests
         // null, 1000, 4 -> base (1.0); 2 -> halfway (0.5); 1 -> SDR alternate (0.25).
         var hdrBaseGm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 4,
             AlternateHeadroom = 1,
         });
@@ -1981,7 +1981,7 @@ public sealed class GainMapRenderingTests
                 Profile = ColorProfile.FromCicp(9, 16),
                 PeakLuminance = 4000.0,
             });
-            gpuVideo.SetPlanes(new VideoTextures(viewY, viewU, viewV));
+            gpuVideo.SetTextures(new VideoTextures(viewY, viewU, viewV));
 
             var innerRec = new PictureRecorder();
             innerRec.DrawImage(gpuVideo, new(0, 0, 4, 4), new ImageOptions { Filter = ImageFilter.Nearest });
@@ -2073,9 +2073,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(w / 2, h / 2), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, (w / 2) * (h / 2)).ToArray());
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });
@@ -2132,9 +2132,9 @@ public sealed class GainMapRenderingTests
         var mapBmp = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, Enumerable.Repeat((byte)255, 16).ToArray());
         var gm = new GainMapImage(hdrBase, mapBmp, new()
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 4,
             AlternateHeadroom = 1,
         });
@@ -2188,7 +2188,7 @@ public sealed class GainMapRenderingTests
         using var viewU = device.CreateTextureView(texU);
         using var viewV = device.CreateTextureView(texV);
         var video = new VideoImage(new(4, 4), new VideoFormat { Subsampling = ChromaSubsampling.Chroma444 });
-        video.SetPlanes(new VideoTextures(viewY, viewU, viewV));
+        video.SetTextures(new VideoTextures(viewY, viewU, viewV));
 
         using var target = new GpuTarget(4, 4, device: device);
         using var renderer = new VulkanRenderer(device);
@@ -2262,9 +2262,9 @@ public sealed class GainMapRenderingTests
             var mapBmp = new Bitmap(new(512, 256), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[512 * 256]);
             var gm = new GainMapImage(baseBmp, mapBmp, new()
             {
-                Red = new(0, 2, 1, 0, 0),
-                Green = new(0, 2, 1, 0, 0),
-                Blue = new(0, 2, 1, 0, 0),
+                Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+                Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
                 BaseHeadroom = 1,
                 AlternateHeadroom = 4,
             });

@@ -164,7 +164,7 @@ public sealed class CopiedPathTests
         {
             var recorder = new PictureRecorder();
             draw(recorder);
-            return recorder.ToBitmap(Width, Height).Pixels.ToArray();
+            return recorder.ToBitmap(new(Width, Height)).Pixels.ToArray();
         }
     }
 
@@ -181,7 +181,7 @@ public sealed class CopiedPathTests
         Check(0, recorder => recorder.Fill(path, FillRule.EvenOdd, Colors.Red), recorder => recorder.Fill(ToBuilder(path), FillRule.EvenOdd, Colors.Red));
         var recorder = new PictureRecorder();
         recorder.Fill(path, FillRule.EvenOdd, Colors.Red);
-        var bitmap = recorder.ToBitmap(Width, Height);
+        var bitmap = recorder.ToBitmap(new(Width, Height));
         for (var x = 0; x < 6; x++)
         {
             Assert.AreEqual(x < 2 ? 0 : 255, bitmap.GetRow(2)[x * 4 + 3], $"{x}");
@@ -302,11 +302,11 @@ public sealed class CopiedPathTests
         var layer = recorder.Layer(0.5);
         recorder.Fill(ToBuilder(path), Colors.Teal);
         recorder.Fill(ToBuilder(path), Colors.Blue, s_turned);
-        var open = recorder.ToBitmap(Width, Height).Pixels.ToArray();
+        var open = recorder.ToBitmap(new(Width, Height)).Pixels.ToArray();
         layer.Dispose();
         clip.Dispose();
-        CollectionAssert.AreEqual(recorder.ToBitmap(Width, Height).Pixels.ToArray(), open);
-        CollectionAssert.AreEqual(recorder.Finish().ToBitmap(Width, Height).Pixels.ToArray(), open);
+        CollectionAssert.AreEqual(recorder.ToBitmap(new(Width, Height)).Pixels.ToArray(), open);
+        CollectionAssert.AreEqual(recorder.Finish().ToBitmap(new(Width, Height)).Pixels.ToArray(), open);
     }
 
     [TestMethod]
@@ -349,7 +349,7 @@ public sealed class CopiedPathTests
                 history.Update(recorder, default);
                 var area = history.GetArea(target.Size, 1);
                 renderer.Render(target, recorder, new RenderOptions { Area = area, Background = Colors.White });
-                history.EndFrame();
+                history.EndFrame(default);
             }
         }
 
@@ -372,11 +372,11 @@ public sealed class CopiedPathTests
         drawCopies(copies);
         Assert.AreEqual(objects.Bounds, copies.Bounds, $"{index}");
         CheckContent(objects.Content, copies.Content);
-        var expected = objects.ToBitmap(Width, Height).Pixels.ToArray();
-        CollectionAssert.AreEqual(expected, copies.ToBitmap(Width, Height).Pixels.ToArray(), $"{index}");
+        var expected = objects.ToBitmap(new(Width, Height)).Pixels.ToArray();
+        CollectionAssert.AreEqual(expected, copies.ToBitmap(new(Width, Height)).Pixels.ToArray(), $"{index}");
         var picture = copies.Finish();
         CheckContent(objects.Content, picture.Content);
-        CollectionAssert.AreEqual(expected, picture.ToBitmap(Width, Height).Pixels.ToArray(), $"{index}");
+        CollectionAssert.AreEqual(expected, picture.ToBitmap(new(Width, Height)).Pixels.ToArray(), $"{index}");
 
         void CheckContent(in PictureContent first, in PictureContent second)
             => Assert.IsTrue(new PictureComparer().Compare(first, second, Matrix3x2F64.Identity).IsEmpty, $"{index}");

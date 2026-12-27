@@ -132,7 +132,7 @@ internal sealed class FilterGraph
         {
             var step = steps[i];
             var edges = step.EdgesOfInput is >= ImageTile.Clamp and <= ImageTile.Mirror and var tile ? tile : ImageTile.None;
-            BlendSpace? space = step.Space is { } value ? value.Normalize() : null;
+            BlendSpace? space = step.BlendSpace is { } value ? value.Normalize() : null;
             var end = count + step.NumberCount;
             _nodes[i] = new(step, step.Kind, space, input, step.InputCount, count, step.Region is null ? -1 : end, edges, false);
             count = step.Region is null ? end : end + numbersOfRegion;

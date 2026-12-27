@@ -73,7 +73,7 @@ public sealed class Font : IEquatable<Font>
         {
             ref readonly var metrics = ref Instance.UnitMetrics;
             return _options.HasMetrics
-                ? ((_options.AscentOverride ?? metrics.Ascent) * Size, (_options.DescentOverride ?? metrics.Descent) * Size, (_options.LineGapOverride ?? metrics.LineGap) * Size)
+                ? ((_options.AscentOverrideEm ?? metrics.Ascent) * Size, (_options.DescentOverrideEm ?? metrics.Descent) * Size, (_options.LineGapOverrideEm ?? metrics.LineGap) * Size)
                 : (metrics.Ascent * Size, metrics.Descent * Size, metrics.LineGap * Size);
         }
     }
@@ -83,8 +83,8 @@ public sealed class Font : IEquatable<Font>
 
     /// <summary>
     /// Gets the weight, the slant and the width that the glyphs have. In a variable font they come from the places on the axes, so they can be others
-    /// than those of the <see cref="Face"/>. A font with <see cref="FontOptions.SyntheticBold"/> is bold, and one with
-    /// <see cref="FontOptions.SyntheticSlant"/> is oblique.
+    /// than those of the <see cref="Face"/>. A font with <see cref="FontOptions.SyntheticBoldEm"/> is bold, and one with
+    /// <see cref="FontOptions.SyntheticSlantDegrees"/> is oblique.
     /// </summary>
     public FontStyle Style => Instance.Style;
 
@@ -126,8 +126,8 @@ public sealed class Font : IEquatable<Font>
             Variations = variations,
             Palette = key.Palette,
             PaletteColors = key.PaletteColors,
-            SyntheticBold = key.Bold,
-            SyntheticSlant = double.RadiansToDegrees(Math.Atan(key.Slant)),
+            SyntheticBoldEm = key.Bold,
+            SyntheticSlantDegrees = double.RadiansToDegrees(Math.Atan(key.Slant)),
         };
         if (options.Variations.Length != variations.Length)
         {

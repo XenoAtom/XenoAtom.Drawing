@@ -110,7 +110,7 @@ public sealed class WebFilterTests
                 static recorder =>
                 {
                     DrawBlueLines(recorder);
-                    var blend = new BlendFilter(BlendMode.Multiply, below: LayerFilter.Source) { Region = Rect(60, 60, 80, 80), Space = BlendSpace.Linear };
+                    var blend = new BlendFilter(BlendMode.Multiply, below: LayerFilter.Source) { Region = Rect(60, 60, 80, 80), BlendSpace = BlendSpace.Linear };
                     Draw(recorder, blend, static recorder => recorder.FillEllipse(Rect(20, 20, 160, 160), Colors.Green));
                 },
                 static recorder =>
@@ -122,7 +122,7 @@ public sealed class WebFilterTests
                 static recorder =>
                 {
                     DrawBlueLines(recorder);
-                    var merge = new MergeFilter(LayerFilter.Source) { Region = Rect(60, 60, 80, 80), Space = BlendSpace.Linear };
+                    var merge = new MergeFilter(LayerFilter.Source) { Region = Rect(60, 60, 80, 80), BlendSpace = BlendSpace.Linear };
                     Draw(recorder, merge, static recorder => recorder.FillEllipse(Rect(20, 20, 160, 160), Colors.Green.WithAlpha(0.5)));
                 },
                 static recorder =>
@@ -214,15 +214,15 @@ public sealed class WebFilterTests
                     recorder.FillRect(Rect(200, 0, 100, 200), Colors.Black);
                 }),
             new("svg-shorthand-hue-rotate-001",
-                recorder => Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)), recorder => recorder.FillRect(box, Color.FromSrgbF32(0.7179f, 0.2882f, 0))),
+                recorder => Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotationDegrees(90)), recorder => recorder.FillRect(box, Color.FromEncodedSrgb(0.7179, 0.2882, 0))),
                 recorder => recorder.FillRect(box, Colors.Green)),
             new("svg-multiple-filter-functions",
                 recorder =>
                 {
-                    var brown = Color.FromSrgbF32(0.7179f, 0.2882f, 0);
+                    var brown = Color.FromEncodedSrgb(0.7179, 0.2882, 0);
                     var left = new FloodFilter(brown) { Region = Rect(0, 0, 50, 100) };
                     var both = new MergeFilter(left, new FloodFilter(brown) { Region = Rect(50, 0, 50, 100) });
-                    Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)) { Input = both }, recorder => recorder.FillRect(box, Colors.Red));
+                    Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotationDegrees(90)) { Input = both }, recorder => recorder.FillRect(box, Colors.Red));
                 },
                 recorder => recorder.FillRect(box, Colors.Green)),
             new("filter-with-mix-blend-mode",
@@ -254,7 +254,7 @@ public sealed class WebFilterTests
                     recorder.FillRect(box, Colors.Yellow);
                 }),
             new("svg-filter-gradient-interpolation",
-                static recorder => Draw(recorder, new TileFilter { Input = new CropFilter(Rect(-10, -10, 240, 240)), Region = Rect(-10, -10, 240, 240), Space = BlendSpace.Linear }, DrawGradient),
+                static recorder => Draw(recorder, new TileFilter { Input = new CropFilter(Rect(-10, -10, 240, 240)), Region = Rect(-10, -10, 240, 240), BlendSpace = BlendSpace.Linear }, DrawGradient),
                 DrawGradient),
             new("invert-scale",
                 static recorder =>
@@ -276,7 +276,7 @@ public sealed class WebFilterTests
             new("filter-scale-001, filter-scaling-001",
                 static recorder =>
                 {
-                    using (recorder.Layer(new() { Filter = new BlurFilter(0) { Space = BlendSpace.Linear } }, Matrix3x2F64.CreateScale(10, 10)))
+                    using (recorder.Layer(new() { Filter = new BlurFilter(0) { BlendSpace = BlendSpace.Linear } }, Matrix3x2F64.CreateScale(10, 10)))
                     {
                         recorder.FillRect(Rect(0, 0, 15, 15), Colors.Green);
                     }
@@ -286,7 +286,7 @@ public sealed class WebFilterTests
                 static recorder =>
                 {
                     var area = Rect(0, 0, 150, 150);
-                    Draw(recorder, new BlurFilter(30) { Edges = ImageTile.Clamp, Input = new CropFilter(area), Space = BlendSpace.Linear }, static recorder =>
+                    Draw(recorder, new BlurFilter(30) { Edges = ImageTile.Clamp, Input = new CropFilter(area), BlendSpace = BlendSpace.Linear }, static recorder =>
                     {
                         recorder.FillRect(Rect(0, 0, 75, 150), Color.FromSrgb(0xff, 0x3b, 0x30));
                         recorder.FillRect(Rect(75, 0, 75, 150), Color.FromSrgb(0, 0x7a, 0xff));
@@ -296,7 +296,7 @@ public sealed class WebFilterTests
                 {
                     using (recorder.Clip(Rect(0, 0, 150, 150)))
                     {
-                        Draw(recorder, new BlurFilter(30) { Space = BlendSpace.Linear }, static recorder =>
+                        Draw(recorder, new BlurFilter(30) { BlendSpace = BlendSpace.Linear }, static recorder =>
                         {
                             recorder.FillRect(Rect(-200, -200, 275, 550), Color.FromSrgb(0xff, 0x3b, 0x30));
                             recorder.FillRect(Rect(75, -200, 275, 550), Color.FromSrgb(0, 0x7a, 0xff));
@@ -306,27 +306,27 @@ public sealed class WebFilterTests
             new("feGaussianBlur-stdDeviation-axis-zero",
                 static recorder =>
                 {
-                    Draw(recorder, new BlurFilter(new SizeF64(0, 10)) { Space = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(20, 25, 50, 50), Colors.Green));
-                    Draw(recorder, new BlurFilter(new SizeF64(10, 0)) { Space = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(120, 25, 50, 50), Colors.Green));
+                    Draw(recorder, new BlurFilter(new SizeF64(0, 10)) { BlendSpace = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(20, 25, 50, 50), Colors.Green));
+                    Draw(recorder, new BlurFilter(new SizeF64(10, 0)) { BlendSpace = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(120, 25, 50, 50), Colors.Green));
                 },
                 static recorder =>
                 {
                     // Where it does not blur, the shape has the pixels of one that is long enough.
                     using (recorder.Clip(Rect(20, 0, 50, 100)))
                     {
-                        Draw(recorder, new BlurFilter(10) { Space = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(-80, 25, 250, 50), Colors.Green));
+                        Draw(recorder, new BlurFilter(10) { BlendSpace = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(-80, 25, 250, 50), Colors.Green));
                     }
                     using (recorder.Clip(Rect(70, 25, 150, 50)))
                     {
-                        Draw(recorder, new BlurFilter(10) { Space = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(120, -75, 50, 250), Colors.Green));
+                        Draw(recorder, new BlurFilter(10) { BlendSpace = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(120, -75, 50, 250), Colors.Green));
                     }
                 }),
             new("feGaussianBlur-negative-deviation",
-                static recorder => DrawFourTimes(recorder, -2, static blur => new BlurFilter(blur) { Space = BlendSpace.Linear }),
-                static recorder => DrawFourTimes(recorder, 0, static blur => new BlurFilter(blur) { Space = BlendSpace.Linear })),
+                static recorder => DrawFourTimes(recorder, -2, static blur => new BlurFilter(blur) { BlendSpace = BlendSpace.Linear }),
+                static recorder => DrawFourTimes(recorder, 0, static blur => new BlurFilter(blur) { BlendSpace = BlendSpace.Linear })),
             new("feDropShadow-negative-deviation",
-                static recorder => DrawFourTimes(recorder, -2, static blur => new DropShadowFilter(new(2, 2), blur, Colors.Black) { Space = BlendSpace.Linear }),
-                static recorder => DrawFourTimes(recorder, 0, static blur => new DropShadowFilter(new(2, 2), blur, Colors.Black) { Space = BlendSpace.Linear })),
+                static recorder => DrawFourTimes(recorder, -2, static blur => new DropShadowFilter(new(2, 2), blur, Colors.Black) { BlendSpace = BlendSpace.Linear }),
+                static recorder => DrawFourTimes(recorder, 0, static blur => new DropShadowFilter(new(2, 2), blur, Colors.Black) { BlendSpace = BlendSpace.Linear })),
             new("filters-drop-shadow-001",
                 static recorder =>
                 {
@@ -490,7 +490,7 @@ public sealed class WebFilterTests
                 static recorder =>
                 {
                     recorder.FillRect(Rect(100, 100, 100, 100), Colors.LightGreen);
-                    var light = new DiffuseLightFilter(LightSource.CreateDistant(0, 30)) { Region = Rect(125, 125, 50, 50), Space = BlendSpace.Linear };
+                    var light = new DiffuseLightFilter(LightSource.CreateDistant(0, 30)) { Region = Rect(125, 125, 50, 50), BlendSpace = BlendSpace.Linear };
                     Draw(recorder, light, static recorder => recorder.FillRect(Rect(100, 100, 100, 100), Colors.Black));
                 },
                 static recorder =>
@@ -553,14 +553,14 @@ public sealed class WebFilterTests
         static void DrawShine(PictureRecorder recorder, RectF64 rect, Color below, Color color, double strength)
         {
             recorder.FillRect(rect, below);
-            var light = new SpecularLightFilter(LightSource.CreateDistant(0, 90)) { Color = color, Strength = strength, Input = new CropFilter(rect), Region = rect, Space = BlendSpace.Linear };
+            var light = new SpecularLightFilter(LightSource.CreateDistant(0, 90)) { Color = color, Strength = strength, Input = new CropFilter(rect), Region = rect, BlendSpace = BlendSpace.Linear };
             Draw(recorder, light, recorder => recorder.FillRect(rect, Colors.Black));
         }
 
         void DrawWithDivisor(PictureRecorder recorder, double divisor)
         {
             recorder.FillRect(box, Colors.Red);
-            var mean = new ConvolutionFilter(3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1) { Divisor = divisor, Bias = 0.5, Input = new CropFilter(box), Region = box, Space = BlendSpace.Linear };
+            var mean = new ConvolutionFilter(3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1) { Divisor = divisor, Bias = 0.5, Input = new CropFilter(box), Region = box, BlendSpace = BlendSpace.Linear };
             Draw(recorder, mean, recorder => recorder.FillRect(box, Colors.Lime));
         }
     }
@@ -949,7 +949,7 @@ public sealed class WebFilterTests
     }
 
     private static ConvolutionFilter CreateMean(double bias, RectF64 region, LayerFilter input)
-        => new(3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1) { Bias = bias, Input = new CropFilter(region) { Input = input }, Region = region, Space = BlendSpace.Linear };
+        => new(3, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1) { Bias = bias, Input = new CropFilter(region) { Input = input }, Region = region, BlendSpace = BlendSpace.Linear };
 
     private static void DrawConvolvedSquare(PictureRecorder recorder)
     {
@@ -962,7 +962,7 @@ public sealed class WebFilterTests
     private static void DrawLight(PictureRecorder recorder, LightSource light)
     {
         var region = Rect(90, 90, 120, 120);
-        Draw(recorder, new DiffuseLightFilter(light) { Input = new CropFilter(region), Region = region, Space = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(100, 100, 100, 100), Colors.Black));
+        Draw(recorder, new DiffuseLightFilter(light) { Input = new CropFilter(region), Region = region, BlendSpace = BlendSpace.Linear }, static recorder => recorder.FillRect(Rect(100, 100, 100, 100), Colors.Black));
     }
 
     private static void DrawNoise(PictureRecorder recorder, params ReadOnlySpan<int> seeds)
@@ -970,7 +970,7 @@ public sealed class WebFilterTests
         for (var i = 0; i < seeds.Length; i++)
         {
             var region = Rect(110 * i, 0, 100, 100);
-            Draw(recorder, new NoiseFilter(new(0.05, 0.05)) { OctaveCount = 2, Seed = seeds[i], Region = region, Space = BlendSpace.Linear }, static _ => { });
+            Draw(recorder, new NoiseFilter(new(0.05, 0.05)) { OctaveCount = 2, Seed = seeds[i], Region = region, BlendSpace = BlendSpace.Linear }, static _ => { });
         }
     }
 
@@ -1018,14 +1018,14 @@ public sealed class WebFilterTests
 
     private static void DrawSquares(PictureRecorder recorder, float page, Vector3 square)
     {
-        recorder.FillRect(Rect(50, 50, 200, 200), Color.FromSrgbF32(page, page, page));
-        recorder.FillRect(Rect(100, 100, 100, 100), Color.FromSrgbF32(square.X, square.Y, square.Z));
+        recorder.FillRect(Rect(50, 50, 200, 200), Color.FromEncodedSrgb(page, page, page));
+        recorder.FillRect(Rect(100, 100, 100, 100), Color.FromEncodedSrgb(square.X, square.Y, square.Z));
         recorder.FillRect(Rect(125, 125, 50, 50), Colors.Green);
     }
 
     private static GeometryPath CreateHeart()
         => new PathBuilder().MoveTo(new(0.5, 1)).CubicTo(new(0.5, 1), new(0, 0.7), new(0, 0.3))
-            .ArcTo(new(0.25, 0.25), 1, isLargeArc: true, SweepDirection.Clockwise, new(0.5, 0.3)).ArcTo(new(0.25, 0.25), 1, isLargeArc: true, SweepDirection.Clockwise, new(1, 0.3))
+            .ArcTo(new(0.25, 0.25), 1, ArcSize.Large, SweepDirection.Clockwise, new(0.5, 0.3)).ArcTo(new(0.25, 0.25), 1, ArcSize.Large, SweepDirection.Clockwise, new(1, 0.3))
             .CubicTo(new(1, 0.7), new(0.5, 1), new(0.5, 1)).Close().Build();
 
     private static Matrix3x2F64 CreateSquareMatrix() => Matrix3x2F64.CreateScale(200, 200) * Matrix3x2F64.CreateTranslation(50, 100);

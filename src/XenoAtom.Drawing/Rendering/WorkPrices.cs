@@ -8,7 +8,7 @@ using XenoAtom.Drawing.Helpers;
 namespace XenoAtom.Drawing;
 
 /// <summary>
-/// The price of everything that a picture can have, for <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. A new kind of command, paint, filter
+/// The price of everything that a picture can have, for <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>. A new kind of command, paint, filter
 /// or image needs a price here. Without one, its method throws, and a test finds it.
 /// </summary>
 /// <remarks>

@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using XenoAtom.Collections;
 using XenoAtom.Drawing.Text.Matching;
@@ -169,33 +170,36 @@ public sealed unsafe class FontFace
     }
 
     /// <summary>Loads the first font of a piece of memory.</summary>
-    /// <param name="data">
-    /// The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font. Only those in the format WOFF or WOFF2
-    /// are no longer used once the method returns.
-    /// </param>
+    /// <param name="data">The bytes of the font.</param>
     /// <returns>The font.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns.
+    /// </remarks>
     /// <exception cref="InvalidDataException">The data is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
     public static FontFace Load(ReadOnlyMemory<byte> data) => Load(data, 0);
 
     /// <summary>Loads a font of a piece of memory.</summary>
-    /// <param name="data">
-    /// The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font. Only those in the format WOFF or WOFF2
-    /// are no longer used once the method returns.
-    /// </param>
+    /// <param name="data">The bytes of the font.</param>
     /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
     /// <returns>The font.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream, int)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns.
+    /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
     /// <exception cref="InvalidDataException">The data is not a supported font, or is larger than <see cref="FontLoadOptions.Default"/> allows.</exception>
     public static FontFace Load(ReadOnlyMemory<byte> data, int index) => Load(data, index, FontLoadOptions.Default);
 
     /// <summary>Loads a font of a piece of memory, with a limit for the memory that it needs besides.</summary>
-    /// <param name="data">
-    /// The bytes of the font. They are not copied: they stay in use, and must not change, as long as the font. Only those in the format WOFF or WOFF2
-    /// are no longer used once the method returns.
-    /// </param>
+    /// <param name="data">The bytes of the font.</param>
     /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
     /// <param name="options">How much the font may cost.</param>
     /// <returns>The font.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream, int, FontLoadOptions)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns.
+    /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
     /// <exception cref="InvalidDataException">The data is not a supported font, or is larger than allowed.</exception>
@@ -204,6 +208,34 @@ public sealed unsafe class FontFace
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentNullException.ThrowIfNull(options);
         return Load(FontData.Create(data, options), index, out _);
+    }
+
+    /// <summary>Loads a font of a piece of memory without throwing on invalid or oversized font data.</summary>
+    /// <param name="data">The bytes of the font.</param>
+    /// <param name="index">The place of the font in a collection. It is 0 for data with one font.</param>
+    /// <param name="options">How much the font may cost.</param>
+    /// <param name="face">The loaded font when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <returns><see langword="true"/> if the font was loaded; <see langword="false"/> if the data is not a supported font or exceeds the limit.</returns>
+    /// <remarks>
+    /// The memory is kept without a copy for as long as the font is in use, and must not change or be returned to a pool (unlike <see cref="Load(Stream, int, FontLoadOptions)"/>,
+    /// which copies). Only bytes in the format WOFF or WOFF2 are unpacked at once and no longer used after the method returns. Invalid or oversized font data still costs an exception internally.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="index"/> is negative, or the data has not so many fonts.</exception>
+    public static bool TryLoad(ReadOnlyMemory<byte> data, int index, FontLoadOptions options, [NotNullWhen(true)] out FontFace? face)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentNullException.ThrowIfNull(options);
+        try
+        {
+            face = Load(FontData.Create(data, options), index, out _);
+            return true;
+        }
+        catch (InvalidDataException)
+        {
+            face = null;
+            return false;
+        }
     }
 
     // This takes the reference of the blob. A collection can have a damaged first face, so the caller gets the count even if the face fails to load.
@@ -263,7 +295,7 @@ public sealed unsafe class FontFace
         get
         {
             var style = Style;
-            var (weight, otherWeight, width, otherWidth) = (style.Weight, style.Weight, style.Width, style.Width);
+            var (weight, otherWeight, width, otherWidth) = (style.Weight, style.Weight, style.WidthPercent, style.WidthPercent);
             var hasItalic = style.Slant == FontSlant.Italic;
             var (hasAngles, angle, otherAngle) = (!hasItalic, style.ObliqueDegrees, style.ObliqueDegrees);
             foreach (var axis in _axes)
@@ -319,7 +351,7 @@ public sealed unsafe class FontFace
         {
             double? value =
                 axis.Tag == s_weight ? (double)style.Weight
-                : axis.Tag == s_width ? style.Width
+                : axis.Tag == s_width ? style.WidthPercent
                 : axis.Tag == s_italic ? (slant.IsItalic ? 1 : 0)
                 : axis.Tag == s_slant ? 0 - slant.Angle
                 : null;
@@ -464,10 +496,10 @@ public sealed unsafe class FontFace
         }
 
         var paletteColors = options.PaletteColorArray;
-        var slant = options.SyntheticSlant == 0 ? 0 : Math.Tan(Math.Clamp(options.SyntheticSlant, -maximumSlant, maximumSlant) * Math.PI / 180);
+        var slant = options.SyntheticSlantDegrees == 0 ? 0 : Math.Tan(Math.Clamp(options.SyntheticSlantDegrees, -maximumSlant, maximumSlant) * Math.PI / 180);
         var key = new FontInstanceKey(
             coordinates, _hasTracking ? (float)Math.Min(size, 1 << 20) : 0, options.Palette, paletteColors.Length > 0 && !Palettes.IsEmpty ? paletteColors : [],
-            (float)options.SyntheticBold, (float)slant);
+            (float)options.SyntheticBoldEm, (float)slant);
         return GetInstance(key);
     }
 

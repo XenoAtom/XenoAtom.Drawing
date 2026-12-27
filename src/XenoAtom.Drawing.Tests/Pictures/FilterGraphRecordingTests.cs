@@ -21,10 +21,10 @@ public sealed class FilterGraphRecordingTests
     public void AStep_HasWhatItsConstructorSays()
     {
         var blur = new BlurFilter(8);
-        Assert.AreEqual((new SizeF64(8, 8), null, LayerFilter.Source), (blur.Blur, blur.Space, blur.Input));
+        Assert.AreEqual((new SizeF64(8, 8), null, LayerFilter.Source), (blur.Blur, blur.BlendSpace, blur.Input));
         Assert.AreEqual(new SizeF64(3, 0), new BlurFilter(new SizeF64(3, 0)).Blur);
-        var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Input = blur, Space = BlendSpace.EncodedSrgb };
-        Assert.AreEqual((ColorMatrix.CreateGrayscale(1), BlendSpace.EncodedSrgb, (LayerFilter)blur), (gray.Matrix, gray.Space, gray.Input));
+        var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Input = blur, BlendSpace = BlendSpace.EncodedSrgb };
+        Assert.AreEqual((ColorMatrix.CreateGrayscale(1), BlendSpace.EncodedSrgb, (LayerFilter)blur), (gray.Matrix, gray.BlendSpace, gray.Input));
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Teal) { Input = gray };
         Assert.AreEqual((new SizeF64(1, 2), new SizeF64(3, 3), Colors.Teal, (LayerFilter)gray), (shadow.Offset, shadow.Blur, shadow.Color, shadow.Input));
         var crop = new CropFilter(s_rect) { Input = shadow };
@@ -46,6 +46,7 @@ public sealed class FilterGraphRecordingTests
         CollectionAssert.AreEqual((LayerFilter[])[blur, curves], merge.Inputs.ToArray());
 
         Assert.ThrowsExactly<ArgumentNullException>(() => new BlurFilter(1) { Input = null! });
+        Assert.ThrowsExactly<ArgumentNullException>(() => new CropFilter(s_rect) { Region = null });
         Assert.AreEqual("inputs", Assert.ThrowsExactly<ArgumentNullException>(() => new MergeFilter(blur, null!)).ParamName);
         Assert.AreEqual("below", Assert.ThrowsExactly<ArgumentNullException>(() => new BlendFilter(BlendMode.Plus, null!)).ParamName);
         Assert.AreEqual("below", Assert.ThrowsExactly<ArgumentNullException>(() => new ArithmeticFilter(0, 1, 1, 0, null!)).ParamName);
@@ -78,7 +79,7 @@ public sealed class FilterGraphRecordingTests
 
         Assert.AreEqual("map", Assert.ThrowsExactly<ArgumentNullException>(() => new DisplacementFilter(null!, 1)).ParamName);
         Assert.AreEqual("kernel", Assert.ThrowsExactly<ArgumentException>(() => new ConvolutionFilter(3, 2, 1, 2, 3)).ParamName);
-        foreach (var (columns, rows, name) in ((int, int, string)[])[(0, 1, "columns"), (ConvolutionFilter.MaxLength + 1, 1, "columns"), (1, -1, "rows"), (1, ConvolutionFilter.MaxLength + 1, "rows")])
+        foreach (var (columns, rows, name) in ((int, int, string)[])[(0, 1, "columns"), (ConvolutionFilter.MaxSide + 1, 1, "columns"), (1, -1, "rows"), (1, ConvolutionFilter.MaxSide + 1, "rows")])
         {
             Assert.AreEqual(name, Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ConvolutionFilter(columns, rows)).ParamName);
         }
@@ -86,6 +87,35 @@ public sealed class FilterGraphRecordingTests
         {
             Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new ConvolutionFilter(3, 2, 1, 2, 3, 4, 5, 6) { Target = target });
         }
+    }
+
+    [TestMethod]
+    public void LightSource_GettersThrowForWrongKind()
+    {
+        var distant = LightSource.CreateDistant(45, 30);
+        Assert.AreEqual((45.0, 30.0), (distant.AzimuthDegrees, distant.ElevationDegrees));
+        Assert.AreEqual((0.0, 0.0), (default(LightSource).AzimuthDegrees, default(LightSource).ElevationDegrees));
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = distant.Position);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = distant.Height);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = distant.Target);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = distant.TargetHeight);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = distant.Exponent);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = distant.ConeDegrees);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = default(LightSource).Position);
+
+        var point = LightSource.CreatePoint(new(1, 2), 3);
+        Assert.AreEqual((new PointF64(1, 2), 3.0), (point.Position, point.Height));
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = point.AzimuthDegrees);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = point.ElevationDegrees);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = point.Target);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = point.TargetHeight);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = point.Exponent);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = point.ConeDegrees);
+
+        var spot = LightSource.CreateSpot(new(1, 2), 3, new(4, 5), 6, 7, 30);
+        Assert.AreEqual((new PointF64(1, 2), 3.0, new PointF64(4, 5), 6.0, 7.0, 30.0), (spot.Position, spot.Height, spot.Target, spot.TargetHeight, spot.Exponent, spot.ConeDegrees));
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = spot.AzimuthDegrees);
+        Assert.ThrowsExactly<InvalidOperationException>(() => _ = spot.ElevationDegrees);
     }
 
     /// <summary>What a step has without a number of its own, as the initial values of the attributes of SVG.</summary>
@@ -100,7 +130,7 @@ public sealed class FilterGraphRecordingTests
         ];
         foreach (var step in steps)
         {
-            Assert.AreEqual((null, null), (step.Region, step.Space), $"{step}");
+            Assert.AreEqual((null, null), (step.Region, step.BlendSpace), $"{step}");
             Assert.IsTrue(step.InputCount == 0 || step.GetInput(step.InputCount - 1) == LayerFilter.Source, $"{step}");
         }
         Assert.AreEqual(ImageTile.None, new BlurFilter(1).Edges); // edgeMode="none"
@@ -181,8 +211,8 @@ public sealed class FilterGraphRecordingTests
     [TestMethod]
     public void AGraph_HasItsStepsInOrder()
     {
-        var blur = new BlurFilter(new SizeF64(8, 4)) { Space = (BlendSpace)77, Edges = ImageTile.Mirror };
-        var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Input = blur, Space = BlendSpace.EncodedSrgb };
+        var blur = new BlurFilter(new SizeF64(8, 4)) { BlendSpace = (BlendSpace)77, Edges = ImageTile.Mirror };
+        var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Input = blur, BlendSpace = BlendSpace.EncodedSrgb };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Teal) { Input = gray };
         var graph = shadow.Graph;
         Assert.AreSame(graph, shadow.Graph);

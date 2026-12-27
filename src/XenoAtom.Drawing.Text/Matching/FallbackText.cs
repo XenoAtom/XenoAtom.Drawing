@@ -26,7 +26,7 @@ internal readonly ref struct FallbackText
     public int Length => Text.Length;
 
     /// <summary>Tests whether the text should be a colored picture. Its first character decides.</summary>
-    public bool IsEmoji => Look == EmojiLook.Auto ? EmojiRules.IsEmoji(Text, Properties[0]) : Look == EmojiLook.Emoji;
+    public bool IsEmoji => Look == EmojiLook.Automatic ? EmojiRules.IsEmoji(Text, Properties[0]) : Look == EmojiLook.Emoji;
 
     public FallbackText Slice(int start, int end) => new()
     {

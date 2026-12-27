@@ -108,7 +108,7 @@ public sealed class BmpTests
         for (var length = 1; length <= file.Length; length++)
         {
             var message = $"{name}, {length} of {file.Length} bytes";
-            var status = decoder.Update(file.AsSpan(length - 1, 1), isComplete: length == file.Length);
+            var status = decoder.Update(file.AsSpan(length - 1, 1), isFinalBlock: length == file.Length);
             if (status == BitmapDecodeStatus.NeedsHeader)
             {
                 continue;

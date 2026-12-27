@@ -67,7 +67,7 @@ public sealed class GraphReference(FilterPixels source, BlendSpace space, SizeF6
 
     private StepResult Compute(LayerFilter step)
     {
-        var spaceOfStep = step.Space ?? space;
+        var spaceOfStep = step.BlendSpace ?? space;
         switch (step)
         {
             case CropFilter crop:

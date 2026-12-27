@@ -59,7 +59,7 @@ internal enum PictureEffects : ushort
 
     /// <summary>
     /// It draws a picture with a limit, also in its layers and in the pictures that their filters draw: see
-    /// <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>. A renderer passes the others on without looking for one.
+    /// <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>. A renderer passes the others on without looking for one.
     /// </summary>
     HasLimits = 2048,
 

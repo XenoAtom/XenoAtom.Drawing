@@ -827,7 +827,7 @@ internal sealed partial class CellFrame
         }
         if (isEncoded)
         {
-            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
+            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToEncodedSrgb();
             values = new(red, green, blue, values.W);
         }
         return new(values.AsVector3() * values.W, values.W);

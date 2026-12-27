@@ -91,8 +91,8 @@ public sealed class VideoImage : ImageSource
     public Rect32 VisibleArea => _layout.VisibleArea;
 
     /// <summary>
-    /// Gets whether the frames can have an alpha, as some videos of the web do. By default, it is <c>false</c>: the video hides what is below it, and the
-    /// alpha of its planes has no effect.
+    /// Gets whether the frames can have an alpha, as some videos of the web do. By default, it is <c>false</c>: the video hides what is below it, and
+    /// supplying an alpha plane to <see cref="SetPlanes"/> or <see cref="SetTextures"/> throws <see cref="ArgumentException"/>.
     /// </summary>
     public bool HasAlpha { get; init; }
 
@@ -108,10 +108,14 @@ public sealed class VideoImage : ImageSource
     /// one after its next <see cref="RedrawHistory.Update(Picture, in RenderOptions)"/>.
     /// </remarks>
     /// <param name="planes">The planes, which can change after the call.</param>
-    /// <exception cref="ArgumentException">A plane has too few bytes.</exception>
+    /// <exception cref="ArgumentException">A plane has too few bytes, or an alpha plane is given when <see cref="HasAlpha"/> is <c>false</c>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">A stride is shorter than a row.</exception>
     public void SetPlanes(in VideoPlanes planes)
     {
+        if (!HasAlpha && !planes.Alpha.IsEmpty)
+        {
+            throw new ArgumentException($"An alpha plane cannot be supplied when {nameof(HasAlpha)} is false.", nameof(planes));
+        }
         _layout.Check(planes);
         var frame = GetFreeFrame();
         frame.Copy(planes, HasAlpha);
@@ -126,15 +130,20 @@ public sealed class VideoImage : ImageSource
     /// </remarks>
     /// <param name="textures">The textures.</param>
     /// <exception cref="ArgumentException">
-    /// A texture is missing, has another format or usage, is too small, or belongs to another device than the first one.
+    /// A texture is missing, has another format or usage, is too small, belongs to another device than the first one, or an alpha texture is given when
+    /// <see cref="HasAlpha"/> is <c>false</c>.
     /// </exception>
     /// <exception cref="ObjectDisposedException">A texture is disposed.</exception>
-    public void SetPlanes(in VideoTextures textures)
+    public void SetTextures(in VideoTextures textures)
     {
         var (y, u) = (textures.Y, textures.U);
         if (y is null || u is null)
         {
             throw new ArgumentException("The frame has no planes.", nameof(textures));
+        }
+        if (!HasAlpha && textures.Alpha is not null)
+        {
+            throw new ArgumentException($"An alpha plane cannot be supplied when {nameof(HasAlpha)} is false.", nameof(textures));
         }
         ObjectDisposedException.ThrowIf(textures.IsDisposed, typeof(TextureView));
         Check(y, y, _layout.PlaneSize, isPair: false);

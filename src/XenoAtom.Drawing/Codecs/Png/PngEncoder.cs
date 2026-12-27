@@ -166,7 +166,7 @@ internal static class PngEncoder
     {
         for (var x = 0; x < colors.Length; x++)
         {
-            var (red, green, blue) = colors[x].ToSrgbF32();
+            var (red, green, blue) = colors[x].ToEncodedSrgb();
             var samples = row.Slice(x * channels * 2, channels * 2);
             BinaryPrimitives.WriteUInt16BigEndian(samples, Round(red));
             BinaryPrimitives.WriteUInt16BigEndian(samples[2..], Round(green));

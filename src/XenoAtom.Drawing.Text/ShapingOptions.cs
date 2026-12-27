@@ -12,7 +12,7 @@ namespace XenoAtom.Drawing.Text;
 public readonly record struct ShapingOptions
 {
     /// <summary>
-    /// Gets the direction. With <see cref="TextDirection.Auto"/>, it is the one of the first letter of the shaped text. For vertical text, that is always from
+    /// Gets the direction. With <see cref="TextDirection.Automatic"/>, it is the one of the first letter of the shaped text. For vertical text, that is always from
     /// the left to the right, which is down, and <see cref="TextDirection.RightToLeft"/> goes up.
     /// </summary>
     public TextDirection Direction { get; init; }

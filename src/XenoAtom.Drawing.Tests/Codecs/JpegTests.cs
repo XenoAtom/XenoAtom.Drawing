@@ -543,7 +543,7 @@ public sealed class JpegTests
             BinaryPrimitives.WriteUInt32BigEndian(data.AsSpan(frame + 5), 0x4000_4000);
             AssertError(BitmapDecodeError.LimitExceeded, data);
             var allocated = GC.GetAllocatedBytesForCurrentThread();
-            var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data, new BitmapDecodeOptions { MaxWidth = 100_000, MaxHeight = 100_000, MaxMemory = long.MaxValue }));
+            var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(data, new BitmapDecodeOptions { MaxWidth = 100_000, MaxHeight = 100_000, MaxBytes = long.MaxValue }));
             Assert.AreEqual(BitmapDecodeError.Damaged, exception.Error, name);
             Assert.IsLessThan(200_000, GC.GetAllocatedBytesForCurrentThread() - allocated, name);
         }
@@ -551,8 +551,8 @@ public sealed class JpegTests
         // The coefficients of a progressive file count.
         var progressive = TestFiles.Read("Jpeg", "progressive-420.jpg");
         const int memory = 123 * 85 * 4 + 123 * 48 + (16 * 12 + 2 * 8 * 6) * 64 * 2;
-        Assert.AreEqual(new Size32(123, 85), Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxMemory = memory }).Size);
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxMemory = memory - 1 })).Error);
+        Assert.AreEqual(new Size32(123, 85), Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxBytes = memory }).Size);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(progressive, new BitmapDecodeOptions { MaxBytes = memory - 1 })).Error);
     }
 
     [TestMethod]

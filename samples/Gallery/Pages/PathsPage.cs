@@ -40,7 +40,7 @@ internal sealed class PathsPage : Page
         // Four arcs of the same ellipse go from one point to another: a long or a short one, clockwise or not
         for (var i = 0; i < _arcs.Length; i++)
         {
-            _arcs[i] = new PathBuilder().MoveTo(new(-26, 14)).ArcTo(new SizeF64(46, 30), -0.35, isLargeArc: i / 2 == 0, i % 2 == 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, new(26, -14)).Build();
+            _arcs[i] = new PathBuilder().MoveTo(new(-26, 14)).ArcTo(new SizeF64(46, 30), -0.35, i / 2 == 0 ? ArcSize.Large : ArcSize.Small, i % 2 == 0 ? SweepDirection.Clockwise : SweepDirection.Counterclockwise, new(26, -14)).Build();
         }
     }
 

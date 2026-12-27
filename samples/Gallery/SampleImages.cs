@@ -44,7 +44,7 @@ internal static class SampleImages
     public static WritableBitmap[] LoadFrames(string name)
     {
         using var decoder = BitmapCodecs.Gif.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Images", name)), isComplete: true);
+        decoder.Update(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "Images", name)), isFinalBlock: true);
         var frames = new WritableBitmap[decoder.FrameCount];
         for (var i = 0; i < frames.Length; i++)
         {
@@ -105,7 +105,7 @@ internal static class SampleImages
         }
     });
 
-    private static Bitmap Draw(Action<PictureRecorder> draw) => Record(draw).ToBitmap((int)s_bounds.Width, (int)s_bounds.Height);
+    private static Bitmap Draw(Action<PictureRecorder> draw) => Record(draw).ToBitmap(new((int)s_bounds.Width, (int)s_bounds.Height));
 
     private static Picture Record(Action<PictureRecorder> draw)
     {

@@ -28,7 +28,7 @@ internal static class JpegDecoder
     /// <summary>Refuses an image that is too large for the options.</summary>
     /// <exception cref="BitmapDecodeException">The image is over a limit.</exception>
     public static void CheckLimits(JpegReader reader, BitmapDecodeOptions options, BitmapOrientation orientation)
-        => options.CheckImage(reader.Size, GetSize(reader, GetScale(reader, options, orientation)), reader.HasSingleScan ? 0 : JpegCoefficients.GetMemory(reader));
+        => options.ThrowIfTooLarge(reader.Size, GetSize(reader, GetScale(reader, options, orientation)), reader.HasSingleScan ? 0 : JpegCoefficients.GetMemory(reader));
 
     /// <summary>Creates the source of the rows, which begins at the first one.</summary>
     /// <param name="reader">The file, after the header of its first scan was read. If it has several scans, the source reads on with it.</param>

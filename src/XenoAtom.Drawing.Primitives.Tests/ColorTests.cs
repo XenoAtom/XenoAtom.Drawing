@@ -253,15 +253,15 @@ public sealed class ColorTests
         // The same colors in several spaces, from the examples of CSS Color 4. Each tolerance is what the examples differ by among each other:
         // some have three digits, and those with five agree to four. OtherSpaces_FollowTheirDefinition has the strict check.
         AreClose(Color.FromSrgb(0x76, 0x54, 0xCD), Color.FromOklab(0.5443237f, 0.0681665f, -0.1656703f), 1e-5);
-        AreClose(Color.FromLinear(0.435f, 0.017f, 0.055f), Color.FromSrgbF32(0.691f, 0.139f, 0.259f), 1e-3);
+        AreClose(Color.FromLinear(0.435, 0.017, 0.055), Color.FromEncodedSrgb(0.691, 0.139, 0.259), 1e-3);
         AreClose(Color.FromLinear(1, 0, 0), Color.FromDisplayP3(0.91748756f, 0.20028681f, 0.13856059f), 1e-6);
         AreClose(Color.FromOklch(0.65f, 0.15f, 270), Color.FromDisplayP3(0.445f, 0.529f, 0.891f), 2e-3);
         AreClose(Color.FromOklch(0.65f, 0.15f, 270), Color.FromRec2020(0.522f, 0.557f, 0.892f), 2e-3);
         AreClose(Color.FromOklch(0.65f, 0.25f, 270), Color.FromDisplayP3(0.3731f, 0.4673f, 1.105f), 2e-3);
         AreClose(Color.FromOklch(0.65f, 0.25f, 270), Color.FromRec2020(0.4929f, 0.5062f, 1.094f), 2e-3);
-        AreClose(Color.FromOklch(0.65f, 0.25f, 270), Color.FromSrgbF32(0.3475f, 0.4707f, 1.146f), 2e-3);
-        AreClose(Color.FromSrgbF32(0.41587f, 0.503670f, 0.36664f), Color.FromDisplayP3(0.43313f, 0.50108f, 0.37950f), 5e-5);
-        AreClose(Color.FromSrgbF32(0.41587f, 0.503670f, 0.36664f), Color.FromRec2020(0.47428f, 0.52316f, 0.41425f), 5e-5);
+        AreClose(Color.FromOklch(0.65, 0.25, 270), Color.FromEncodedSrgb(0.3475, 0.4707, 1.146), 2e-3);
+        AreClose(Color.FromEncodedSrgb(0.41587, 0.503670, 0.36664), Color.FromDisplayP3(0.43313, 0.50108, 0.37950), 5e-5);
+        AreClose(Color.FromEncodedSrgb(0.41587, 0.503670, 0.36664), Color.FromRec2020(0.47428, 0.52316, 0.41425), 5e-5);
         AreClose(Color.FromRec2020(0.42053f, 0.979780f, 0.00579f), Color.FromDisplayP3(-0.350289f, 1.00707f, -0.144209f), 5e-5);
         AreClose(Color.FromRec2020(0.54f, 0.9f, 0), Color.FromOklch(0.8072f, 0.3296f, 141.6f), 2e-3);
         AreClose(Color.FromRec2020(0.54f, 0.9f, 0), Color.FromDisplayP3(0.3265f, 0.9165f, -0.1262f), 5e-4);
@@ -386,8 +386,8 @@ public sealed class ColorTests
         for (var i = 0; i < 2000; i++)
         {
             var color = Color.FromLinear((float)random.Next(-0.2, 1.2), (float)random.Next(-0.2, 1.2), (float)random.Next(-0.2, 1.2), 0.25f);
-            var (red, green, blue) = color.ToSrgbF32();
-            AreClose(color, Color.FromSrgbF32(red, green, blue, 0.25f), 1e-6);
+            var (red, green, blue) = color.ToEncodedSrgb();
+            AreClose(color, Color.FromEncodedSrgb(red, green, blue, 0.25), 1e-6);
             var (lightness, a, b) = color.ToOklab();
             AreClose(color, Color.FromOklab(lightness, a, b, 0.25f), 3e-6);
             var (lightness2, chroma, hue) = color.ToOklch();
@@ -427,12 +427,12 @@ public sealed class ColorTests
     {
         Color[] colors =
         [
-            Color.FromLinear(1, 0, 0, 0.5f), Color.FromLinear(new Vector4(1, 0, 0, 0.5f)), Color.FromSrgbF32(1, 0, 0, 0.5f), Color.FromDisplayP3(1, 0, 0, 0.5f),
+            Color.FromLinear(1, 0, 0, 0.5), Color.FromLinear(new Vector4(1, 0, 0, 0.5f)), Color.FromEncodedSrgb(1, 0, 0, 0.5), Color.FromDisplayP3(1, 0, 0, 0.5),
             Color.FromRec2020(1, 0, 0, 0.5f), Color.FromHsl(0, 1, 0.5f, 0.5f), Color.FromOklab(0.6f, 0, 0, 0.5f), Color.FromOklch(0.6f, 0, 0, 0.5f),
         ];
         Color[] opaque =
         [
-            Color.FromLinear(1, 0, 0), Color.FromLinear(new Vector4(1, 0, 0, 1)), Color.FromSrgbF32(1, 0, 0), Color.FromDisplayP3(1, 0, 0),
+            Color.FromLinear(1, 0, 0), Color.FromLinear(new Vector4(1, 0, 0, 1)), Color.FromEncodedSrgb(1, 0, 0), Color.FromDisplayP3(1, 0, 0),
             Color.FromRec2020(1, 0, 0), Color.FromHsl(0, 1, 0.5f), Color.FromOklab(0.6f, 0, 0), Color.FromOklch(0.6f, 0, 0),
         ];
         for (var i = 0; i < colors.Length; i++)
@@ -511,7 +511,7 @@ public sealed class ColorTests
     {
         Assert.AreEqual(Color.FromLinear(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f));
         Assert.AreEqual(Color.Lerp(Colors.Red, Colors.Blue, 0.3f), Color.Lerp(Colors.Red, Colors.Blue, 0.3f, ColorSpace.Linear));
-        AreClose(Color.FromSrgbF32(0.5f, 0.5f, 0.5f), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorSpace.EncodedSrgb), 1e-6);
+        AreClose(Color.FromEncodedSrgb(0.5, 0.5, 0.5), Color.Lerp(Colors.Black, Colors.White, 0.5, ColorSpace.EncodedSrgb), 1e-6);
         AreClose(Color.FromOklab(0.5f, 0, 0), Color.Lerp(Colors.Black, Colors.White, 0.5f, ColorSpace.Oklab), 1e-6);
 
         // An amount outside of 0 to 1 continues the line. Colors with 8 bits become linear light first.

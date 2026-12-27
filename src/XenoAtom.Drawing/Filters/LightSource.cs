@@ -22,28 +22,42 @@ public readonly struct LightSource : IEquatable<LightSource>
     public LightSourceKind Kind => _kind;
 
     /// <summary>Gets the direction of a distant light in the picture, in degrees.</summary>
-    public double AzimuthDegrees => _x;
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is not <see cref="LightSourceKind.Distant"/>.</exception>
+    public double AzimuthDegrees => _kind == LightSourceKind.Distant ? _x : throw WrongKind(nameof(AzimuthDegrees), LightSourceKind.Distant);
 
     /// <summary>Gets the elevation of a distant light in degrees.</summary>
-    public double ElevationDegrees => _y;
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is not <see cref="LightSourceKind.Distant"/>.</exception>
+    public double ElevationDegrees => _kind == LightSourceKind.Distant ? _y : throw WrongKind(nameof(ElevationDegrees), LightSourceKind.Distant);
 
     /// <summary>Gets the position of a point light or spot.</summary>
-    public PointF64 Position => new(_x, _y);
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is <see cref="LightSourceKind.Distant"/>.</exception>
+    public PointF64 Position => _kind is LightSourceKind.Point or LightSourceKind.Spot ? new(_x, _y) : throw WrongKind(nameof(Position));
 
     /// <summary>Gets the height of a point light or spot.</summary>
-    public double Height => _z;
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is <see cref="LightSourceKind.Distant"/>.</exception>
+    public double Height => _kind is LightSourceKind.Point or LightSourceKind.Spot ? _z : throw WrongKind(nameof(Height));
 
     /// <summary>Gets where a spot points.</summary>
-    public PointF64 Target => new(_targetX, _targetY);
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is not <see cref="LightSourceKind.Spot"/>.</exception>
+    public PointF64 Target => _kind == LightSourceKind.Spot ? new(_targetX, _targetY) : throw WrongKind(nameof(Target), LightSourceKind.Spot);
 
     /// <summary>Gets the height of the target of a spot.</summary>
-    public double TargetHeight => _targetZ;
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is not <see cref="LightSourceKind.Spot"/>.</exception>
+    public double TargetHeight => _kind == LightSourceKind.Spot ? _targetZ : throw WrongKind(nameof(TargetHeight), LightSourceKind.Spot);
 
     /// <summary>Gets the exponent of a spot.</summary>
-    public double Exponent => _exponent;
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is not <see cref="LightSourceKind.Spot"/>.</exception>
+    public double Exponent => _kind == LightSourceKind.Spot ? _exponent : throw WrongKind(nameof(Exponent), LightSourceKind.Spot);
 
     /// <summary>Gets the angle of the cone of a spot in degrees.</summary>
-    public double ConeDegrees => _coneDegrees;
+    /// <exception cref="InvalidOperationException"><see cref="Kind"/> is not <see cref="LightSourceKind.Spot"/>.</exception>
+    public double ConeDegrees => _kind == LightSourceKind.Spot ? _coneDegrees : throw WrongKind(nameof(ConeDegrees), LightSourceKind.Spot);
+
+    private InvalidOperationException WrongKind(string property, LightSourceKind expected)
+        => new($"{property} is only available for a {expected} light, not {_kind}.");
+
+    private InvalidOperationException WrongKind(string property)
+        => new($"{property} is only available for a Point or Spot light, not {_kind}.");
 
     internal static LightSource FromNumbers(ReadOnlySpan<double> values)
         => new((LightSourceKind)values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8]);

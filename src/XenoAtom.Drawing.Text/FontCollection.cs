@@ -285,7 +285,7 @@ public sealed class FontCollection
     /// <returns><see langword="true"/> if there is a font.</returns>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is negative or not finite.</exception>
     public bool TryGetFallback(ReadOnlySpan<char> text, double size, FontStyle style, string? language, [NotNullWhen(true)] out Font? font, out int length) =>
-        TryGetFallback(text, size, style, language, EmojiLook.Auto, out font, out length);
+        TryGetFallback(text, size, style, language, EmojiLook.Automatic, out font, out length);
 
     /// <summary>Gets how often an order of the fonts was made, for the tests.</summary>
     internal int FallbackSearchCount

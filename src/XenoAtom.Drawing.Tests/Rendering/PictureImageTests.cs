@@ -316,7 +316,7 @@ public sealed class PictureImageTests
                 var (seed, area, size) = (random.Next(), new RectF64(0, 0, 100 + random.Next(100), 150), new Size32(random.Next(20, 100), random.Next(20, 100)));
                 Picture CreateLevel(List<ImageSource> sources) => Record(recorder =>
                 {
-                    recorder.FillEllipse(new(seed % 50, 10, 120, 100), Color.FromSrgbF32(seed % 7 / 7f, 0.5f, 0.3f, 0.7f));
+                    recorder.FillEllipse(new(seed % 50, 10, 120, 100), Color.FromEncodedSrgb(seed % 7 / 7.0, 0.5, 0.3, 0.7));
                     if (sources.Count > 0)
                     {
                         DrawImages(recorder, new(seed), [.. sources], 3);
@@ -394,7 +394,7 @@ public sealed class PictureImageTests
         {
             var history = new RedrawHistory();
             history.Update(picture, s_options);
-            history.EndFrame();
+            history.EndFrame(default);
             history.Update(picture, s_options);
             var target = new WritableBitmap(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
             var result = _renderer.Render(target, picture, s_options with { History = history });
@@ -437,7 +437,7 @@ public sealed class PictureImageTests
         Half[] DrawFloats(ImageSource source)
         {
             var pixels = new Half[size.Width * size.Height * 4];
-            var target = new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), size, size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear);
+            var target = new BitmapSpan(size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(pixels.AsSpan()), size.Width * 8);
             Assert.IsTrue(_renderer.Render(target, Record(recorder => recorder.DrawImage(source, new(0, 0, 50, 40))), default).IsComplete);
             return pixels;
         }
@@ -496,7 +496,7 @@ public sealed class PictureImageTests
                 history.Update(picture, s_options);
                 var area = history.GetArea(s_size, 1);
                 renderer.Render(target, picture, s_options with { Area = area, History = random.Next(2) == 0 ? history : null });
-                history.EndFrame();
+                history.EndFrame(default);
                 Render(picture, out var expected, new BitmapRenderer());
                 AssertSame(expected, target.ToBitmap().Pixels.ToArray(), $"Run {run}, frame {frame}, {area}: {actions}");
                 if (frame > 0)
@@ -599,7 +599,7 @@ public sealed class PictureImageTests
         for (var i = 0; i < 6; i++)
         {
             var rect = RectF64.FromSize(random.NextDouble() * 70, random.NextDouble() * 70, 5 + random.NextDouble() * 50, 5 + random.NextDouble() * 50);
-            var color = Color.FromSrgbF32(random.NextSingle(), random.NextSingle(), random.NextSingle(), random.Next(2) == 0 ? 1 : 0.6f);
+            var color = Color.FromEncodedSrgb(random.NextSingle(), random.NextSingle(), random.NextSingle(), random.Next(2) == 0 ? 1 : 0.6);
             switch (random.Next(4))
             {
                 case 0:
@@ -655,7 +655,7 @@ public sealed class PictureImageTests
     private static Bitmap DrawBitmap(Picture picture, RectF64 area, Size32 size, RenderOptions options)
     {
         var pixels = new byte[size.Width * size.Height * 8];
-        var result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), picture, new()
+        var result = new BitmapRenderer().Render(new BitmapSpan(size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, pixels, size.Width * 8), picture, new()
         {
             Transform = Matrix3x2F64.CreateFromRects(area, new(0, 0, size.Width, size.Height)),
             BlendSpace = options.BlendSpace,
@@ -695,7 +695,7 @@ public sealed class PictureImageTests
     private RenderResult Render(Picture picture, out byte[] pixels, BitmapRenderer? renderer = null, RenderOptions? options = null)
     {
         pixels = new byte[s_size.Width * s_size.Height * 4];
-        return (renderer ?? _renderer).Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque), picture, options ?? s_options);
+        return (renderer ?? _renderer).Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels, s_size.Width * 4), picture, options ?? s_options);
     }
 
     private static void AssertSame(byte[] expected, byte[] actual, string message = "")

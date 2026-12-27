@@ -88,7 +88,7 @@ internal static class ShapePictures
         var small = new PictureRecorder();
         small.FillRoundedRect(new RoundedRectF64(new RectF64(0, 0, 32, 32), 12), Colors.MidnightBlue);
         small.FillRoundedRect(new RoundedRectF64(new RectF64(2, 2, 30, 30), 10), new LinearGradient(new(0, 2), new(0, 30), Colors.LightSkyBlue, Colors.SteelBlue));
-        var button = small.ToBitmap(32, 32);
+        var button = small.ToBitmap(new(32, 32));
 
         recorder.FillRect(new(0, 0, 420, 120), Colors.White);
         recorder.DrawImage(button, RectF64.FromSize(20, 44, 32, 32));
@@ -104,7 +104,7 @@ internal static class ShapePictures
         small.FillRect(new(0, 0, 32, 32), Colors.Gold);
         small.FillRect(new(0, 0, 32, 10), Colors.Teal);
         small.Fill(new PathBuilder().AddPolygon(new(8, 14), new(26, 21), new(8, 28)).Build(), Colors.Crimson);
-        var image = small.ToBitmap(32, 32);
+        var image = small.ToBitmap(new(32, 32));
 
         recorder.FillRect(new(0, 0, 480, 140), Colors.White);
         foreach (var tile in Enum.GetValues<ImageTile>())

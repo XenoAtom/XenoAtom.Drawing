@@ -30,13 +30,13 @@ public sealed class PropertyTests
             "IsClipOut", "ClipShapeCount", "Picture", "MaxWork", "Glyphs", "GlyphOptions", "Image", "Destination", "ImageOptions", "Shadow", "Backdrop",
             "PlaneTransform", "PlaneOptions", "LayerOptions");
 
-        Check<LayerFilter>("Source", "Space", "Region");
+        Check<LayerFilter>("Source", "BlendSpace", "Region");
         Check<ArithmeticFilter>("K1", "K2", "K3", "K4", "Below", "Input");
         Check<BlendFilter>("Mode", "Below", "Input");
         Check<BlurFilter>("Blur", "Input", "Edges");
         Check<ColorCurveFilter>("Input", "Red", "Green", "Blue", "Alpha");
         Check<ColorMatrixFilter>("Matrix", "Input");
-        Check<ConvolutionFilter>("Columns", "Rows", "Kernel", "Divisor", "Bias", "Target", "Edges", "PreservesAlpha", "Input");
+        Check<ConvolutionFilter>("Columns", "Rows", "Kernel", "Divisor", "Bias", "Target", "Edges", "PreservesAlpha", "Input", "MaxSide");
         Check<CropFilter>("Input");
         Check<DiffuseLightFilter>("Light", "Color", "SurfaceScale", "Strength", "Input");
         Check<DisplacementFilter>("Map", "Scale", "ChannelX", "ChannelY", "Input");

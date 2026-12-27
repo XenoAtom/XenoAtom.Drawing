@@ -45,7 +45,7 @@ internal static class PictureReplay
                     recorder.Stroke(r.Path, r.Stroke, r.Paint, r.Transform);
                     break;
                 case PictureItemKind.Picture when r.MaxWork is { } maxWork:
-                    recorder.Draw(r.Picture, r.Transform, maxWork);
+                    recorder.Draw(r.Picture, maxWork, r.Transform);
                     break;
                 case PictureItemKind.Picture:
                     recorder.Draw(r.Picture, r.Transform);
@@ -86,7 +86,7 @@ internal static class PictureReplay
                     {
                         changes.Add(reader.Current);
                     }
-                    scopes.Push((PictureItemKind.EndLayer, recorder.Layer(r.LayerOptions, r.Transform, CollectionsMarshal.AsSpan(changes))));
+                    scopes.Push((PictureItemKind.EndLayer, recorder.Layer(r.LayerOptions, CollectionsMarshal.AsSpan(changes), r.Transform)));
                     break;
                 case PictureItemKind.SharpEdges:
                     scopes.Push((PictureItemKind.EndSharpEdges, recorder.SharpEdges(r.Transform)));

@@ -174,7 +174,7 @@ public sealed class ReuseTests
             recorder.FillRect(RectF64.FromSize(100 + i / 25 * 10, 10, 10, 10), Colors.Red);
             history.Update(recorder, options);
             var area = history.GetArea(new(Width, Height), 1);
-            history.EndFrame();
+            history.EndFrame(default);
             var pixels = window.DrawOver<Vector4>(commands => renderer.Render(commands, window.Framebuffer, recorder, options with { Area = area }));
             CheckSame(DrawWhole(recorder), pixels, $"Frame {i}");
             foreach (var page in renderer.ImageCache.Pages)
@@ -469,7 +469,7 @@ public sealed class ReuseTests
         GradientStop[] stops = [new(0, Colors.Red), new(0.2, Colors.Lime), new(1, Colors.Blue)];
         Gradient[] others = [new RadialGradient(new(50, 50), 40, stops), new SweepGradient(new(50, 50), stops) { Spread = GradientSpread.Repeat }]; // The last one is rare
         BlendMode[] modes = [BlendMode.Plus, BlendMode.Multiply, BlendMode.Overlay, BlendMode.DestinationIn, BlendMode.Luminosity]; // Each way to mix, and one that removes
-        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Space = BlendSpace.EncodedSrgb };
+        var inversion = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { BlendSpace = BlendSpace.EncodedSrgb };
         var shadow = new DropShadowFilter(new(1, 2), 3, Colors.Black) { Input = inversion };
         var all = RandomFilters.CreateAllSteps(out var offset, out var flood, out var mix);
         var (glyphs, smallGlyphs) = (CreateGlyphs(500), CreateGlyphs(40));
@@ -573,7 +573,7 @@ public sealed class ReuseTests
                     recorder.Fill(s_paths[i], Colors.Red, matrix);
                 }
                 var turn = frame % 2 == 0 ? matrix : Matrix3x2F64.CreateRotation(0.1 + frame % 50 * 0.01);
-                using (recorder.Layer(new LayerOptions { Filter = all }, turn, [new(offset, new(frame % 50, 2.5)), new(flood, new RectF64(10, frame % 50, 90, 80)), new(mix, 0.1, 0.5, frame % 50 * 0.02, 0)]))
+                using (recorder.Layer(new LayerOptions { Filter = all }, [new(offset, new(frame % 50, 2.5)), new(flood, new RectF64(10, frame % 50, 90, 80)), new(mix, 0.1, 0.5, frame % 50 * 0.02, 0)], turn))
                 {
                     recorder.Fill(s_paths[6], Colors.Red);
                 }

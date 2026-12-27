@@ -81,7 +81,7 @@ public sealed partial class PictureRecorder
     /// The options have a <see cref="LayerOptions.Filter"/> and a short form of one, or a <see cref="LayerOptions.BackdropFilter"/> without a
     /// <see cref="LayerOptions.BackdropArea"/>.
     /// </exception>
-    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform) => Layer(options, transform, []);
+    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform) => Layer(options, [], transform);
 
     /// <summary>Starts a layer with a space of its own, whose filters get other numbers.</summary>
     /// <remarks>
@@ -89,14 +89,14 @@ public sealed partial class PictureRecorder
     /// one counts. A step that is in the <see cref="LayerOptions.Filter"/> and in the <see cref="LayerOptions.BackdropFilter"/> changes in both.
     /// </remarks>
     /// <param name="options">How it is drawn.</param>
-    /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
     /// <param name="changes">The new numbers of some steps. The others keep their own ones.</param>
+    /// <param name="transform">The matrix from the space of the layer to the one of the picture. With one that is not finite, nothing of the layer is drawn.</param>
     /// <returns>What ends the layer when it is disposed.</returns>
     /// <exception cref="ArgumentException">
     /// A change is for a step that no filter of the layer has, or the options have a <see cref="LayerOptions.Filter"/> and a short form of one, or a
     /// <see cref="LayerOptions.BackdropFilter"/> without a <see cref="LayerOptions.BackdropArea"/>.
     /// </exception>
-    public RecordingScope Layer(in LayerOptions options, in Matrix3x2F64 transform, ReadOnlySpan<FilterChange> changes)
+    public RecordingScope Layer(in LayerOptions options, ReadOnlySpan<FilterChange> changes, in Matrix3x2F64 transform)
     {
         var (mode, opacity) = GetModeToDraw(options.BlendMode, (float)Math.Min(options.Opacity, 1));
         var areaBelow = options.BackdropFilter is null ? default : options.BackdropArea.GetValueOrDefault();

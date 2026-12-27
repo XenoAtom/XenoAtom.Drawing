@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -131,6 +132,34 @@ public sealed partial class Bitmap
         ArgumentNullException.ThrowIfNull(options);
         cancellationToken.ThrowIfCancellationRequested();
         return BitmapCodecs.FindOrThrow(data).Decode(data, options, cancellationToken);
+    }
+
+    /// <summary>Decodes an image from memory without throwing on bad or oversized files.</summary>
+    /// <param name="data">The whole file. Its first bytes say which format it has.</param>
+    /// <param name="options">The format of the bitmap, and the limits.</param>
+    /// <param name="bitmap">The decoded bitmap when the method returns <see langword="true"/>, or <see langword="null"/> on failure.</param>
+    /// <param name="error">The reason decoding failed, or <see langword="null"/> when the method returns <see langword="true"/>.</param>
+    /// <param name="cancellationToken">Stops the work.</param>
+    /// <returns><see langword="true"/> if the image was decoded; <see langword="false"/> if the data is not a supported image, is damaged, or exceeds the limits.</returns>
+    /// <remarks>A file that cannot be decoded still costs an exception internally. Caller errors and cancellation still throw.</remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is null.</exception>
+    /// <exception cref="OperationCanceledException">The work was stopped.</exception>
+    public static bool TryDecode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, [NotNullWhen(true)] out Bitmap? bitmap, [NotNullWhen(false)] out BitmapDecodeError? error, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        cancellationToken.ThrowIfCancellationRequested();
+        try
+        {
+            bitmap = Decode(data, options, cancellationToken);
+            error = null;
+            return true;
+        }
+        catch (BitmapDecodeException e)
+        {
+            bitmap = null;
+            error = e.Error;
+            return false;
+        }
     }
 
     /// <summary>Encodes the bitmap as a file in memory.</summary>

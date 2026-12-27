@@ -73,7 +73,7 @@ public sealed class ContinuedRenderingTests
             {
                 if (isOfLayer)
                 {
-                    var filter = new ColorMatrixFilter(matrix) { Space = BlendSpace.Linear };
+                    var filter = new ColorMatrixFilter(matrix) { BlendSpace = BlendSpace.Linear };
                     recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = new(s_view, 0) }).Dispose();
                 }
                 else
@@ -206,7 +206,7 @@ public sealed class ContinuedRenderingTests
         for (var trial = 0; trial < 12; trial++)
         {
             whole.Clear();
-            canvas?.Write(s_view, background, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+            canvas?.Write(s_view, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, background);
             var actual = canvas is null ? painter.Draw(part, options, ground) : [];
             for (var i = 0; i < 20; i++)
             {
@@ -289,7 +289,7 @@ public sealed class ContinuedRenderingTests
             else
             {
                 actual = ReadProducts(canvas);
-                canvas.Write(s_view, background, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded);
+                canvas.Write(s_view, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedEncoded, background);
                 Assert.AreEqual(default(RenderResult), canvas.Render(whole));
                 expected = ReadProducts(canvas);
             }
@@ -356,7 +356,7 @@ public sealed class ContinuedRenderingTests
             part.FillRect(s_view, Color.FromSrgb(20, 0, 0, 1));
         }
         var pixels = new byte[4];
-        var target = new BitmapSpan(pixels, new(1, 1), 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
+        var target = new BitmapSpan(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels, 4);
         Assert.AreEqual(default(RenderResult), renderer.Render(target, ground, s_continue));
         CollectionAssert.AreEqual(new byte[] { 0, 0, 0, 1 }, pixels);
         Assert.AreEqual(default(RenderResult), renderer.Render(target, part, s_continue));
@@ -469,10 +469,10 @@ public sealed class ContinuedRenderingTests
         painter.CheckThrows<ArgumentException>(recorder, s_continue with { History = history });
         Assert.ThrowsExactly<ArgumentException>(() => history.Update(recorder, s_continue));
         Assert.ThrowsExactly<ArgumentException>(() => history.Update(Picture.Empty, s_continue));
-        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(1, 1, s_continue));
+        Assert.ThrowsExactly<ArgumentException>(() => recorder.ToBitmap(new(1, 1), s_continue));
         if (painter.Renderer is { } renderer)
         {
-            Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, 1, 1, s_continue));
+            Assert.ThrowsExactly<ArgumentException>(() => renderer.RenderToBitmap(recorder, new(1, 1), s_continue));
             painter.CheckThrows<ArgumentException>(recorder, s_continue with { BlendSpace = BlendSpace.EncodedSrgb });
         }
     }

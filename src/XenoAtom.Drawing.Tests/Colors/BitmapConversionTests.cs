@@ -331,7 +331,7 @@ public sealed class BitmapConversionTests
             ColorKernels.Read(bitmap.Pixels, format, alpha, light);
             for (var i = 0; i < 16; i++)
             {
-                var (red, green, blue) = light[i].ToSrgbF32();
+                var (red, green, blue) = light[i].ToEncodedSrgb();
                 var difference = numbers[i].ToLinear() - new System.Numerics.Vector4(red, green, blue, light[i].A);
                 Assert.IsLessThan(1e-5f, difference.Length(), $"{format}, {alpha}, pixel {i}");
             }

@@ -54,7 +54,7 @@ public sealed class IcoTests
         TestImages.AssertEqual(Bitmap.Decode(images[0].Data), Bitmap.Decode(cursor));
         Assert.AreEqual(new Point32(1, 4), BitmapInfo.Read(cursor).HotSpot);
         using var decoder = BitmapCodecs.Ico.CreateDecoder(BitmapDecodeOptions.Default);
-        decoder.Update(cursor, isComplete: true);
+        decoder.Update(cursor, isFinalBlock: true);
         Assert.AreEqual(new Point32(1, 4), decoder.Info!.HotSpot);
     }
 
@@ -192,7 +192,7 @@ public sealed class IcoTests
         {
             var part = file.AsSpan(length, Math.Min(partLength, file.Length - length));
             length += part.Length;
-            var status = decoder.Update(part, isComplete: length == file.Length);
+            var status = decoder.Update(part, isFinalBlock: length == file.Length);
             if (status == BitmapDecodeStatus.NeedsHeader)
             {
                 continue;

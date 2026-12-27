@@ -5,7 +5,7 @@
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>A line of a <see cref="TextLayout"/>.</summary>
-public readonly struct TextLine
+public readonly record struct TextLine
 {
     /// <summary>Gets the text of the line, with the spaces and the line break at its end. The lines of a layout have the whole text, also what is not shown.</summary>
     public TextRange Range { get; internal init; }
@@ -46,6 +46,6 @@ public readonly struct TextLine
     /// <summary>Gets the number of runs in the line. An empty line has none.</summary>
     public int RunCount { get; internal init; }
 
-    /// <summary>The end of the text that has a place: with the spaces at the end, without the line break and what is hidden.</summary>
-    internal int ShownEnd { get; init; }
+    /// <summary>Gets the end of the text that has a place: with the spaces at the end, without the line break and what is hidden.</summary>
+    public int ShownEnd { get; internal init; }
 }

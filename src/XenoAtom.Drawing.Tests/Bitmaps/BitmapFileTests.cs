@@ -146,18 +146,18 @@ public sealed class BitmapFileTests
 
         // The pixels, and 48 bytes for each column: the rows in work.
         const int memory = 120 * 80 * 4 + 120 * 48;
-        TestImages.AssertEqual(s_bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = 120, MaxHeight = 80, MaxMemory = memory }));
-        foreach (var options in new BitmapDecodeOptions[] { new() { MaxWidth = 119 }, new() { MaxHeight = 79 }, new() { MaxMemory = memory - 1 } })
+        TestImages.AssertEqual(s_bitmap, Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = 120, MaxHeight = 80, MaxBytes = memory }));
+        foreach (var options in new BitmapDecodeOptions[] { new() { MaxWidth = 119 }, new() { MaxHeight = 79 }, new() { MaxBytes = memory - 1 } })
         {
             Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, options)).Error);
         }
 
         // The size of the file counts too. An endless stream ends there.
         var endless = new SlowStream(null, 5000);
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(endless, new BitmapDecodeOptions { MaxMemory = 100_000 })).Error);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(endless, new BitmapDecodeOptions { MaxBytes = 100_000 })).Error);
         Assert.IsLessThan(120_000, endless.Count);
-        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new MemoryStream(file), new BitmapDecodeOptions { MaxMemory = file.Length - 1 })).Error);
-        Assert.AreEqual(BitmapDecodeError.UnknownFormat, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new SlowStream(new byte[1000], 1000), new BitmapDecodeOptions { MaxMemory = 1000 })).Error);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new MemoryStream(file), new BitmapDecodeOptions { MaxBytes = file.Length - 1 })).Error);
+        Assert.AreEqual(BitmapDecodeError.UnknownFormat, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Load(new SlowStream(new byte[1000], 1000), new BitmapDecodeOptions { MaxBytes = 1000 })).Error);
 
         // A small file that says it has many pixels.
         var bomb = file.ToArray();
@@ -167,7 +167,7 @@ public sealed class BitmapFileTests
         bomb[22] = 0x40;
         PngTests.InsertChunk(bomb.AsSpan(0, 33), "IHDR"u8, bomb.AsSpan(16, 13)).AsSpan(33, 25).CopyTo(bomb.AsSpan(8));
         var allocated = GC.GetAllocatedBytesForCurrentThread();
-        var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(bomb, new BitmapDecodeOptions { MaxMemory = long.MaxValue }));
+        var exception = Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(bomb, new BitmapDecodeOptions { MaxBytes = long.MaxValue }));
         Assert.AreEqual(BitmapDecodeError.Damaged, exception.Error, exception.Message);
         Assert.IsLessThan(1_000_000, GC.GetAllocatedBytesForCurrentThread() - allocated);
     }
@@ -181,7 +181,7 @@ public sealed class BitmapFileTests
         {
             BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(16), width);
             BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(29), Crc32.Compute(file.AsSpan(12, 17)));
-            var options = new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxWidth = int.MaxValue, MaxMemory = long.MaxValue };
+            var options = new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxWidth = int.MaxValue, MaxBytes = long.MaxValue };
             Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, options)).Error, $"{width}");
         }
 
@@ -189,7 +189,7 @@ public sealed class BitmapFileTests
         BinaryPrimitives.WriteInt32BigEndian(file.AsSpan(16), 1 << 25);
         BinaryPrimitives.WriteUInt32BigEndian(file.AsSpan(29), Crc32.Compute(file.AsSpan(12, 17)));
         Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb, MaxWidth = int.MaxValue })).Error);
-        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = int.MaxValue, MaxMemory = long.MaxValue })).Error);
+        Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => Bitmap.Decode(file, new BitmapDecodeOptions { MaxWidth = int.MaxValue, MaxBytes = long.MaxValue })).Error);
     }
 
     [TestMethod]
@@ -210,7 +210,7 @@ public sealed class BitmapFileTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { Format = (BitmapFormat)99 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxWidth = 0 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxHeight = -1 });
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxMemory = 0 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxBytes = 0 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MaxAnimationPixels = 0 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new BitmapDecodeOptions { MinSize = new(-1, 1) });
         Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.Decode([], null!));
@@ -249,6 +249,8 @@ public sealed class BitmapFileTests
         Assert.AreSame(codec, BitmapCodecs.All[0]);
         Assert.AreSame(codec, BitmapCodecs.Find(file));
         Assert.AreEqual(new Size32(3, 1), BitmapInfo.Read(file).Size);
+        Assert.IsFalse(BitmapInfo.TryRead("TEST\x03"u8, out var partialInfo));
+        Assert.IsNull(partialInfo);
         CollectionAssert.AreEqual(new byte[] { 10, 20, 30 }, Bitmap.Decode(file, new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb }).Pixels.ToArray());
 
         // It cannot write, and says so.
@@ -270,8 +272,14 @@ public sealed class BitmapFileTests
 
         public bool TryReadInfo(ReadOnlySpan<byte> data, [NotNullWhen(true)] out BitmapInfo? info)
         {
-            info = data.Length < 6 ? null : new() { Codec = this, StoredSize = new(data[4], data[5]) };
-            return info is not null;
+            if (data.Length < 6)
+            {
+                // Populate a partial info on length 5 to verify BitmapInfo.TryRead clears it when returning false.
+                info = data.Length == 5 ? new() { Codec = this, StoredSize = new(data[4], 1) } : null;
+                return false;
+            }
+            info = new() { Codec = this, StoredSize = new(data[4], data[5]) };
+            return true;
         }
 
         public Bitmap Decode(ReadOnlySpan<byte> data, BitmapDecodeOptions options, CancellationToken cancellationToken)
@@ -347,5 +355,120 @@ public sealed class BitmapFileTests
                 void Decode() => result = Bitmap.Decode(file, options);
             }
         }
+    }
+
+    [TestMethod]
+    public void ThrowIfTooLarge_ChecksCombinedSizeAndOverflow()
+    {
+        var options = new BitmapDecodeOptions { MaxBytes = 300 };
+        options.ThrowIfTooLarge(new(4, 4), new(4, 4), 44); // 4*4*4 pixels + 4*48 row buffers + 44 = 300
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => options.ThrowIfTooLarge(new(4, 4), new(4, 4), 45)).Error);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => options.ThrowIfTooLarge(new(4, 4), new(4, 4), long.MaxValue)).Error);
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => options.ThrowIfTooLarge(new(4, 4), new(4, 4), -1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => options.ThrowIfTooLarge(new(4, 4), -1));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => options.ThrowIfTooLarge(new(-1, 4), new(4, 4), 0));
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => options.ThrowIfTooLarge(new(4, 4), new(4, -1), 0));
+    }
+
+    [TestMethod]
+    public void ThrowIfTooLarge_DoesNotOverflowOnHugeDimensions()
+    {
+        var huge = new Size32(1_073_741_824, 2_147_483_647);
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
+        {
+            foreach (var options in new[]
+                     {
+                         new BitmapDecodeOptions { Format = format },
+                         new BitmapDecodeOptions { Format = format, MaxBytes = long.MaxValue },
+                         new BitmapDecodeOptions { Format = format, MaxWidth = int.MaxValue, MaxHeight = int.MaxValue, MaxBytes = long.MaxValue },
+                     })
+            {
+                Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => options.ThrowIfTooLarge(huge, huge, 0)).Error);
+            }
+        }
+
+        // Valid PNG signature + IHDR with 1_073_741_824 x 2_147_483_647
+        var png = s_bitmap.Encode(PngEncodeOptions.Default);
+        BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(16, 4), huge.Width);
+        BinaryPrimitives.WriteInt32BigEndian(png.AsSpan(20, 4), huge.Height);
+        BinaryPrimitives.WriteUInt32BigEndian(png.AsSpan(29, 4), Crc32.Compute(png.AsSpan(12, 17)));
+
+        // Valid interlaced 16-bit RGBA PNG header with 2^30 x 2^30 (where width * height * 8 wraps signed long to long.MinValue)
+        var interlacedPng = s_bitmap.Encode(PngEncodeOptions.Default);
+        BinaryPrimitives.WriteInt32BigEndian(interlacedPng.AsSpan(16, 4), 1 << 30);
+        BinaryPrimitives.WriteInt32BigEndian(interlacedPng.AsSpan(20, 4), 1 << 30);
+        interlacedPng[24] = 16; // bit depth
+        interlacedPng[25] = 6;  // RGBA
+        interlacedPng[28] = 1;  // Adam7 interlaced
+        BinaryPrimitives.WriteUInt32BigEndian(interlacedPng.AsSpan(29, 4), Crc32.Compute(interlacedPng.AsSpan(12, 17)));
+
+        // Valid BMP header (BITMAPINFOHEADER) with 1_073_741_824 x 2_147_483_647
+        var bmp = new byte[54];
+        bmp[0] = (byte)'B';
+        bmp[1] = (byte)'M';
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(2, 4), bmp.Length);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(10, 4), 54);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(14, 4), 40);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(18, 4), huge.Width);
+        BinaryPrimitives.WriteInt32LittleEndian(bmp.AsSpan(22, 4), huge.Height);
+        BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(26, 2), 1);
+        BinaryPrimitives.WriteUInt16LittleEndian(bmp.AsSpan(28, 2), 24);
+
+        var hugeInfo = new BitmapInfo { Codec = BitmapCodecs.Png, StoredSize = huge };
+        foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
+        {
+            var options = new BitmapDecodeOptions { Format = format, MaxBytes = long.MaxValue };
+            Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => options.CreateBitmap(hugeInfo, huge, ReadOnlySpan<byte>.Empty, 0)).Error);
+        }
+
+        foreach (var (codec, file) in new (IBitmapCodec, byte[])[] { (BitmapCodecs.Png, png), (BitmapCodecs.Png, interlacedPng), (BitmapCodecs.Bmp, bmp) })
+        {
+            foreach (var format in (BitmapFormat[])[BitmapFormat.Rgba8Srgb, BitmapFormat.RgbaF16Linear])
+            {
+                var options = new BitmapDecodeOptions { Format = format, MaxBytes = long.MaxValue };
+                Assert.IsFalse(Bitmap.TryDecode(file, options, out var bitmap, out var error));
+                Assert.IsNull(bitmap);
+                Assert.AreEqual(BitmapDecodeError.LimitExceeded, error);
+
+                using var decoder = codec.CreateDecoder(options);
+                Assert.AreEqual(BitmapDecodeError.LimitExceeded, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Update(file, isFinalBlock: true)).Error);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void TryReadAndTryDecode_ReturnFalseForFileErrorsAndThrowForCallerErrors()
+    {
+        var png = s_bitmap.Encode(PngEncodeOptions.Default);
+
+        Assert.IsTrue(BitmapInfo.TryRead(png, out var info));
+        Assert.IsNotNull(info);
+        Assert.AreEqual(s_bitmap.Size, info.Size);
+        Assert.IsFalse(BitmapInfo.TryRead([], out info));
+        Assert.IsNull(info);
+        Assert.IsFalse(BitmapInfo.TryRead("not an image"u8, out info));
+        Assert.IsNull(info);
+        Assert.IsFalse(BitmapInfo.TryRead(png.AsSpan(0, 12), out info));
+        Assert.IsNull(info);
+
+        Assert.IsTrue(Bitmap.TryDecode(png, BitmapDecodeOptions.Default, out var bitmap, out var error));
+        Assert.IsNotNull(bitmap);
+        Assert.IsNull(error);
+        TestImages.AssertEqual(s_bitmap, bitmap);
+
+        Assert.IsFalse(Bitmap.TryDecode("not an image"u8, BitmapDecodeOptions.Default, out bitmap, out error));
+        Assert.IsNull(bitmap);
+        Assert.AreEqual(BitmapDecodeError.UnknownFormat, error);
+
+        Assert.IsFalse(Bitmap.TryDecode(png.AsSpan(0, 20), BitmapDecodeOptions.Default, out bitmap, out error));
+        Assert.IsNull(bitmap);
+        Assert.AreEqual(BitmapDecodeError.Damaged, error);
+
+        Assert.IsFalse(Bitmap.TryDecode(png, new BitmapDecodeOptions { MaxWidth = 1 }, out bitmap, out error));
+        Assert.IsNull(bitmap);
+        Assert.AreEqual(BitmapDecodeError.LimitExceeded, error);
+
+        Assert.ThrowsExactly<ArgumentNullException>(() => Bitmap.TryDecode(png, null!, out _, out _));
+        Assert.ThrowsExactly<OperationCanceledException>(() => Bitmap.TryDecode(png, BitmapDecodeOptions.Default, out _, out _, new CancellationToken(canceled: true)));
     }
 }

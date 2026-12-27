@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing.Codecs;
 internal sealed class RowWriter : RowSink, IDisposable
 {
     // Two rows of the decoder, one before and one after the conversion to 8 bits, and one with four floats for each pixel.
-    private const int BytesPerColumn = 48;
+    internal const int BytesPerColumn = 48;
 
     /// <summary>The largest width whose rows have a length that fits into an <see cref="int"/> with some distance.</summary>
     public const int MaxWidth = 1 << 25;

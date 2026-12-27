@@ -65,7 +65,7 @@ public sealed class EncodedSurfaceTests
     {
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
         using var source = Create(renderer, new(1, 1));
-        source.Write(new(0, 0, 1, 1), [204, 204, 204, 255], Rgba, Product);
+        source.Write(new(0, 0, 1, 1), Rgba, Product, [204, 204, 204, 255]);
         using var target = Create(renderer, new(8, 8));
         var recorder = new PictureRecorder();
         using (recorder.Layer(new LayerOptions { IsCutOnce = true }))
@@ -157,7 +157,7 @@ public sealed class EncodedSurfaceTests
             bytes[c * 4 + 1] = (byte)(255 - c);
             bytes[c * 4 + 2] = 92;
         }
-        source.Write(area, bytes, Rgba, BitmapAlpha.Straight);
+        source.Write(area, Rgba, BitmapAlpha.Straight, bytes);
         var recorder = new PictureRecorder();
         recorder.DrawImage(source.View, area);
         Assert.AreEqual(default(RenderResult), target.Render(recorder));
@@ -190,7 +190,7 @@ public sealed class EncodedSurfaceTests
 
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
         using var source = Create(renderer, area.Size);
-        source.Write(area, bytes, Rgba, Product);
+        source.Write(area, Rgba, Product, bytes);
         using var snapshot = source.Snapshot();
         var recorder = new PictureRecorder();
         foreach (var image in new ImageSource[] { source.View, snapshot })
@@ -253,13 +253,13 @@ public sealed class EncodedSurfaceTests
                 bytes[i + 3] = products[i + 3] = clamped[i + 3] = straight[i + 3] = (byte)a;
             }
         }
-        surface.Write(area, bytes, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight);
+        surface.Write(area, BitmapFormat.Bgra8Srgb, BitmapAlpha.Straight, bytes);
         CollectionAssert.AreEqual(products, Read(surface, area, Product));
-        surface.Write(area, bytes, Rgba, Product);
+        surface.Write(area, Rgba, Product, bytes);
         CollectionAssert.AreEqual(clamped, Read(surface, area, Product));
         CollectionAssert.AreEqual(straight, Read(surface, area, BitmapAlpha.Straight, BitmapFormat.Bgra8Srgb));
         using var opaque = Create(renderer, area.Size, opaque: true);
-        opaque.Write(area, bytes, Rgba, Product);
+        opaque.Write(area, Rgba, Product, bytes);
         for (var i = 3; i < straight.Length; i += 4)
         {
             straight[i] = 255;
@@ -348,7 +348,7 @@ public sealed class EncodedSurfaceTests
         using var source = Create(renderer, area.Size, opaque);
         // Equal areas of red and blue. With transparency, blue has three times as much light.
         byte[] colors = [64, 0, 0, 64, 0, 0, 192, 192, 64, 0, 0, 64, 0, 0, 192, 192];
-        source.Write(area, colors, Rgba, Product);
+        source.Write(area, Rgba, Product, colors);
         using var snapshot = source.Snapshot();
         using var target = Create(renderer, new(3, 3));
         var recorder = new PictureRecorder();

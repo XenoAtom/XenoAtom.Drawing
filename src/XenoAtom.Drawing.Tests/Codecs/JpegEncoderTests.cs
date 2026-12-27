@@ -13,21 +13,21 @@ public sealed class JpegEncoderTests
     [TestMethod]
     public void Files_AreThoseOfCjpeg()
     {
-        Check("420.jpg", s_photo, 85, JpegSubsampling.Chroma420);
-        Check("422.jpg", s_photo, 85, JpegSubsampling.Chroma422);
-        Check("444.jpg", s_photo, 85, JpegSubsampling.Chroma444);
-        Check("gray.jpg", ToGray(s_photo), 85, JpegSubsampling.Chroma420);
+        Check("420.jpg", s_photo, 85, ChromaSubsampling.Chroma420);
+        Check("422.jpg", s_photo, 85, ChromaSubsampling.Chroma422);
+        Check("444.jpg", s_photo, 85, ChromaSubsampling.Chroma444);
+        Check("gray.jpg", ToGray(s_photo), 85, ChromaSubsampling.Chroma420);
         foreach (var size in new Size32[] { new(1, 1), new(2, 2), new(3, 3), new(4, 1), new(1, 9), new(5, 17), new(16, 16), new(17, 16), new(33, 31) })
         {
             var part = new Bitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, s_photo.Pixels, s_photo.Stride);
-            Check($"size-{size.Width}x{size.Height}-2x2.jpg", part, 90, JpegSubsampling.Chroma420);
-            Check($"size-{size.Width}x{size.Height}-2x1.jpg", part, 90, JpegSubsampling.Chroma422);
+            Check($"size-{size.Width}x{size.Height}-2x2.jpg", part, 90, ChromaSubsampling.Chroma420);
+            Check($"size-{size.Width}x{size.Height}-2x1.jpg", part, 90, ChromaSubsampling.Chroma422);
         }
 
         // This file has its own codes, but the same pixels.
         TestImages.AssertEqual(Bitmap.Decode(TestFiles.Read("Jpeg", "420-q100.jpg")), Bitmap.Decode(s_photo.Encode(new JpegEncodeOptions { Quality = 100 })));
 
-        static void Check(string name, Bitmap bitmap, int quality, JpegSubsampling subsampling)
+        static void Check(string name, Bitmap bitmap, int quality, ChromaSubsampling subsampling)
         {
             var expected = TestFiles.Read("Jpeg", name);
             var actual = bitmap.Encode(new JpegEncodeOptions { Quality = quality, Subsampling = subsampling });
@@ -49,7 +49,7 @@ public sealed class JpegEncoderTests
         }
         Assert.IsTrue(expected.AsSpan().SequenceEqual(new Bitmap(s_photo.Size, BitmapFormat.Bgra8Srgb, BitmapAlpha.Opaque, bgra).Encode(JpegEncodeOptions.Default)));
         Assert.IsTrue(expected.AsSpan().SequenceEqual(new Bitmap(s_photo.Size, BitmapFormat.Rgb10Srgb, BitmapAlpha.Opaque, rgb10).Encode(JpegEncodeOptions.Default)));
-        Assert.IsTrue(expected.AsSpan().SequenceEqual(s_photo.Encode(new JpegEncodeOptions { Quality = 90, Subsampling = JpegSubsampling.Chroma420 })));
+        Assert.IsTrue(expected.AsSpan().SequenceEqual(s_photo.Encode(new JpegEncodeOptions { Quality = 90, Subsampling = ChromaSubsampling.Chroma420 })));
     }
 
     [TestMethod]
@@ -71,7 +71,7 @@ public sealed class JpegEncoderTests
             AssertClose(extreme, Bitmap.Decode(extreme.Encode(new JpegEncodeOptions { Quality = 100 }), new BitmapDecodeOptions { Format = BitmapFormat.Gray8Srgb }), 2);
 
             var color = TestImages.CreateRandom(random, size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-            AssertClose(color, Bitmap.Decode(color.Encode(new JpegEncodeOptions { Quality = 100, Subsampling = JpegSubsampling.Chroma444 })), 5);
+            AssertClose(color, Bitmap.Decode(color.Encode(new JpegEncodeOptions { Quality = 100, Subsampling = ChromaSubsampling.Chroma444 })), 5);
         }
     }
 
@@ -232,7 +232,7 @@ public sealed class JpegEncoderTests
         Assert.AreEqual(new Size32(65500, 1), Bitmap.Decode(new Bitmap(new(65500, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[65500]).Encode(JpegEncodeOptions.Default), new BitmapDecodeOptions { MaxWidth = 65500 }).Size);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JpegEncodeOptions { Quality = 0 });
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JpegEncodeOptions { Quality = 101 });
-        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JpegEncodeOptions { Subsampling = (JpegSubsampling)3 });
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new JpegEncodeOptions { Subsampling = (ChromaSubsampling)3 });
 
         using var source = new CancellationTokenSource();
         source.Cancel();

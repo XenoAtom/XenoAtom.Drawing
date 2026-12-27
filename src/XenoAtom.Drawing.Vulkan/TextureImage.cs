@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing.Vulkan;
 /// <para>
 /// <b>Pixels.</b> They are the ones that the texture has when the GPU executes the commands of <see cref="VulkanRenderer"/>. So the application
 /// can write to the texture for each frame, with commands that come before these, and draw the same <see cref="Picture"/> again. If it changes
-/// less often, set <see cref="HasExplicitChanges"/>, and call <see cref="Invalidate()"/> after each change. A <see cref="RedrawHistory"/> then
+/// less often, set <see cref="UsesExplicitInvalidation"/>, and call <see cref="Invalidate()"/> after each change. A <see cref="RedrawHistory"/> then
 /// does not draw it again in between.
 /// </para>
 /// <para>
@@ -142,7 +142,7 @@ public sealed class TextureImage : ImageSource
     /// Gets whether the pixels only change with <see cref="Invalidate()"/>. By default, it is <c>false</c>, and a <see cref="RedrawHistory"/> draws the image
     /// again in each frame. With <c>true</c>, it does so only after a call.
     /// </summary>
-    public bool HasExplicitChanges { get; init; }
+    public bool UsesExplicitInvalidation { get; init; }
 
     /// <summary>Says that all pixels have changed, or will have with the commands of the next frame. See <see cref="Invalidate(Rect32)"/>.</summary>
     public void Invalidate() => Invalidate(new Rect32(Point32.Zero, Size));
@@ -150,7 +150,7 @@ public sealed class TextureImage : ImageSource
     /// <summary>Says that some pixels have changed, or will have with the commands of the next frame.</summary>
     /// <remarks>
     /// Any thread can call this. The change counts from the next <see cref="RedrawHistory.Update(Picture, in RenderOptions)"/> on. Without
-    /// <see cref="HasExplicitChanges"/>, it has no effect, because all pixels count as changed in each frame.
+    /// <see cref="UsesExplicitInvalidation"/>, it has no effect, because all pixels count as changed in each frame.
     /// </remarks>
     /// <param name="area">The pixels, where 0, 0 is the first one of the image. If it is empty, nothing has changed.</param>
     /// <exception cref="ArgumentOutOfRangeException">The area is not completely in the image.</exception>
@@ -183,7 +183,7 @@ public sealed class TextureImage : ImageSource
             revision = long.MaxValue;
             return isKnown ? Rect32.Empty : all;
         }
-        if (!HasExplicitChanges)
+        if (!UsesExplicitInvalidation)
         {
             return all;
         }
@@ -215,7 +215,7 @@ public sealed class TextureImage : ImageSource
     });
 
     /// <summary>Gets the view of the application, or null if the image has the whole texture.</summary>
-    internal TextureView? View => _view;
+    public TextureView? View => _view;
 
     /// <summary>Gets what the shaders read.</summary>
     internal BindableResource Resource => _view is null ? Texture : _view;

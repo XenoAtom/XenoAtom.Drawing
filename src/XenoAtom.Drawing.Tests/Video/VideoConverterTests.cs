@@ -369,7 +369,7 @@ public sealed class VideoConverterTests
         const int Stride = 21 * 4 + 5;
         var pixels = new byte[Stride * 3 + 21 * 4];
         pixels.AsSpan().Fill(77);
-        converter.Convert(frame.Planes, new BitmapSpan(pixels, size, Stride, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque));
+        converter.Convert(frame.Planes, new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, pixels, Stride));
         for (var y = 0; y < 4; y++)
         {
             Assert.IsTrue(expected.Pixels.Slice(y * 21 * 4, 21 * 4).SequenceEqual(pixels.AsSpan(y * Stride, 21 * 4)));
@@ -442,6 +442,12 @@ public sealed class VideoConverterTests
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(static () => new VideoConverter(new(1, 1), new() { ChromaPosition = (ChromaPosition)3 }));
         Assert.ThrowsExactly<ArgumentException>(static () => new VideoConverter(new(1, 1), new() { Profile = ColorProfile.FromCicp(2, 2) }));
         Assert.AreEqual(new VideoFormat(), new() { BitDepth = 8, Profile = ColorProfile.Srgb });
+        Assert.AreEqual(new VideoFormat().GetHashCode(), new VideoFormat { BitDepth = 8, Profile = ColorProfile.Srgb }.GetHashCode());
+        Assert.AreEqual(new VideoFormat { Profile = ColorProfile.FromCicp(9, 16) }, new VideoFormat { Profile = ColorProfile.FromCicp(9, 16) });
+        Assert.IsNull(default(VideoFormat).EffectivePeakLuminance);
+        Assert.AreEqual(10_000, new VideoFormat { Profile = ColorProfile.FromCicp(9, 16) }.EffectivePeakLuminance);
+        Assert.AreEqual(3.7743 * 203, new VideoFormat { Profile = ColorProfile.FromCicp(9, 18) }.EffectivePeakLuminance!.Value, 1e-6);
+        Assert.AreEqual(4_000, new VideoFormat { Profile = ColorProfile.FromCicp(9, 16), PeakLuminance = 4_000 }.EffectivePeakLuminance);
         Assert.AreEqual(new Size32(3, 2), new VideoFormat().GetChromaSize(new(5, 3)));
         Assert.AreEqual(new Size32(3, 3), new VideoFormat { Subsampling = ChromaSubsampling.Chroma422 }.GetChromaSize(new(5, 3)));
         Assert.AreEqual(new Size32(5, 3), new VideoFormat { Subsampling = ChromaSubsampling.Chroma444 }.GetChromaSize(new(5, 3)));

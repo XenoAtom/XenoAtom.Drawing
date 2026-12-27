@@ -16,7 +16,7 @@ namespace XenoAtom.Drawing;
 internal sealed class GlyphPainter : IGlyphPainter
 {
     // The bitmaps of fonts are small. A larger one is an attack.
-    private static readonly BitmapDecodeOptions s_options = new() { MaxWidth = 2048, MaxHeight = 2048, MaxMemory = 64 << 20, IgnoreUnsupportedProfile = true };
+    private static readonly BitmapDecodeOptions s_options = new() { MaxWidth = 2048, MaxHeight = 2048, MaxBytes = 64 << 20, IgnoreUnsupportedProfile = true };
 
     // Shown in the place of a bitmap whose pixels are not read
     private static readonly Bitmap s_empty = new(new(1, 1), BitmapFormat.Bgra8Srgb, BitmapAlpha.PremultipliedEncoded, [0, 0, 0, 0]);

@@ -10,8 +10,8 @@ Two renderers draw the same picture, with the same options:
 ```csharp
 var options = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(2) };
 
-recorder.ToBitmap(1280, 720, options).Save("processor.png");
-renderer.RenderToBitmap(recorder, 1280, 720, options).Save("gpu.png");
+recorder.ToBitmap(new(1280, 720), options).Save("processor.png");
+renderer.RenderToBitmap(recorder, new(1280, 720), options).Save("gpu.png");
 ```
 
 The size is the one of the target in pixels. A new bitmap is transparent where nothing is drawn, unless there is a `Background`.
@@ -160,7 +160,7 @@ The renderer does not know what is below a text, and assumes the opposite of its
 No picture is too large for `Render`. What goes over a limit is left out, or drawn in a lower quality, and the `RenderResult` says so:
 
 ```csharp
-Bitmap bitmap = renderer.RenderToBitmap(recorder, 1280, 720, options, out RenderResult result);
+Bitmap bitmap = renderer.RenderToBitmap(recorder, new(1280, 720), options, out RenderResult result);
 if (!result.IsComplete)
 {
     Console.WriteLine($"Something is missing: {result.OmittedBy}"); // for example Nesting
@@ -180,6 +180,7 @@ if (!result.IsComplete)
 | `ImageSize` | Pixels of a [very large image](images.md#very-large-images), or of a `PictureImage` | The image is less sharp, or a slot has no valid pixel in the smaller copy and is left out |
 | `Memory` | Images and layers for the memory of the GPU, or new glyphs in one frame | They are missing, and the next frame tries again. An image that only lacks its [smaller copies](images.md#smaller-copies) is drawn without them, and a very large one is less sharp |
 | `Work` | Work for a picture that is drawn [with a limit](#pictures-of-strangers) | The last commands of this picture are missing. What is drawn after it is there |
+| `Planes` | Visible planes or split pieces in a `PictureRecorder.Space()` | Planes are sorted without splitting where they cross |
 
 - **A program does not reach the limits with what it draws itself.** Look at the result when you draw the pictures of somebody else, and in your tests. The numbers are on the pages of the renderers: [with a GPU](vulkan.md#limits) and [without one](cpu.md#memory-and-limits).
 - **A limit can also be there when nobody sees a difference**, because what is missing is outside of the view or below an opaque shape.
@@ -193,7 +194,7 @@ A picture from somebody else, such as a page of the web, can be made to be slow:
 
 ```csharp
 long maxWork = 4000L * size.Width * size.Height;
-recorder.Draw(picture, Matrix3x2F64.CreateTranslation(0, 80), maxWork);
+recorder.Draw(picture, maxWork, Matrix3x2F64.CreateTranslation(0, 80));
 recorder.FillRect(new(0, 0, size.Width, 80), Colors.White); // what comes after the picture is always there
 ```
 

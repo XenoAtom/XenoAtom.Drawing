@@ -38,7 +38,8 @@ public readonly struct ClipShape : IEquatable<ClipShape>
     /// <summary>Gets the path, or <see langword="null"/> for a builder or the default value. A finished picture always gives a path.</summary>
     public GeometryPath? Path { get; }
 
-    internal PathBuilder? Builder { get; }
+    /// <summary>Gets the builder, or <see langword="null"/> for a path or the default value. A finished picture always gives a path.</summary>
+    public PathBuilder? Builder { get; }
 
     /// <summary>Gets what is inside where contours of this shape overlap. The default is <see cref="FillRule.NonZero"/>.</summary>
     public FillRule FillRule { get; init; }

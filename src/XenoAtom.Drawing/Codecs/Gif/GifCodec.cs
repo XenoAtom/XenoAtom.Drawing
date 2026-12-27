@@ -38,7 +38,7 @@ internal sealed class GifCodec : IBitmapCodec
         {
             throw BitmapInfo.Incomplete();
         }
-        options.CheckImage(header.Size, header.Size, Animation.GetMemory(header.Size));
+        options.ThrowIfTooLarge(header.Size, header.Size, Animation.GetMemory(header.Size));
         using var animation = new GifAnimation(header, options);
         animation.ReadFrames(data, isComplete: true);
         return animation.DecodeFirst(data, cancellationToken);

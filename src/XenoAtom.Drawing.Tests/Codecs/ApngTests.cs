@@ -70,7 +70,7 @@ public sealed class ApngTests
                 builder.AddControl(new(Point32.Zero, size)).AddPixels(size, new byte[4], isFrame: i > 0);
             }
             using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(builder.ToArray(), isComplete: true);
+            decoder.Update(builder.ToArray(), isFinalBlock: true);
             Assert.AreEqual(expected, decoder.LoopCount);
         }
     }
@@ -92,7 +92,7 @@ public sealed class ApngTests
         foreach (var file in files)
         {
             using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isComplete: false));
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isFinalBlock: false));
             Assert.AreEqual(1, decoder.FrameCount);
             Assert.IsNull(decoder.LoopCount);
             Assert.AreEqual(new BitmapFrameInfo { IsComplete = true }, decoder.GetFrame(0));
@@ -129,9 +129,9 @@ public sealed class ApngTests
         foreach (var (name, file, frameCount) in files)
         {
             using var strict = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => strict.Update(file, isComplete: true), name).Error);
+            Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => strict.Update(file, isFinalBlock: true), name).Error);
             using var decoder = BitmapCodecs.Png.CreateDecoder(s_incomplete);
-            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isComplete: false), name);
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file, isFinalBlock: false), name);
             Assert.AreEqual(frameCount, decoder.FrameCount, name);
             var target = decoder.CreateTarget();
             for (var i = 0; i < frameCount; i++)
@@ -147,7 +147,7 @@ public sealed class ApngTests
         foreach (var second in (ApngBuilder[])[Start().AddControl(all), Start().AddControl(all).AddPixels(new(3, 1), pixels, isFrame: true)])
         {
             using var decoder = BitmapCodecs.Png.CreateDecoder(BitmapDecodeOptions.Default);
-            decoder.Update(second.AddControl(all).AddPixels(size, pixels, isFrame: true).ToArray(), isComplete: true);
+            decoder.Update(second.AddControl(all).AddPixels(size, pixels, isFrame: true).ToArray(), isFinalBlock: true);
             var target = decoder.CreateTarget();
             Assert.AreEqual(BitmapDecodeError.Damaged, Assert.ThrowsExactly<BitmapDecodeException>(() => decoder.Decode(1, target)).Error);
             Assert.IsTrue(decoder.Decode(2, target).IsFinal);
@@ -214,12 +214,12 @@ public sealed class ApngTests
         {
             using var decoder = BitmapCodecs.Png.CreateDecoder(s_incomplete);
             var target = new WritableBitmap(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight);
-            decoder.Update(file.AsSpan(0, firstLength), isComplete: false);
+            decoder.Update(file.AsSpan(0, firstLength), isFinalBlock: false);
             if (decoder.FrameCount > 0)
             {
                 decoder.Decode(0, target);
             }
-            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file.AsSpan(firstLength, length - firstLength), isComplete: true));
+            Assert.AreEqual(BitmapDecodeStatus.Complete, decoder.Update(file.AsSpan(firstLength, length - firstLength), isFinalBlock: true));
             var result = decoder.Decode(0, target);
             Assert.IsTrue(result.IsFinal);
             rowCount = result.Available.Height;

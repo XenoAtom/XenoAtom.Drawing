@@ -140,7 +140,7 @@ public sealed unsafe class TextShaper : IDisposable
         var text = paragraph[range.Start..range.End];
         var isRightToLeft = options.Direction switch
         {
-            TextDirection.Auto => !options.IsVertical && TextAnalysis.GetDirection(text) == TextDirection.RightToLeft,
+            TextDirection.Automatic => !options.IsVertical && TextAnalysis.GetDirection(text) == TextDirection.RightToLeft,
             TextDirection.LeftToRight => false,
             TextDirection.RightToLeft => true,
             _ => throw new ArgumentOutOfRangeException(nameof(options), "The direction is not a valid value."),

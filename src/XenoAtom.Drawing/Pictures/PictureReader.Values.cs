@@ -117,7 +117,7 @@ public ref partial struct PictureReader
     /// <exception cref="InvalidOperationException">The item is not a picture.</exception>
     public readonly Picture Picture => _kind == PictureItemKind.Picture ? _content.GetPicture(Command) : throw InvalidItem();
 
-    /// <summary>Gets the limit for the work of the nested picture, or null if it has none: see <see cref="PictureRecorder.Draw(Picture, in Matrix3x2F64, long)"/>.</summary>
+    /// <summary>Gets the limit for the work of the nested picture, or null if it has none: see <see cref="PictureRecorder.Draw(Picture, long, in Matrix3x2F64)"/>.</summary>
     /// <exception cref="InvalidOperationException">The item is not a picture.</exception>
     public readonly long? MaxWork => _kind != PictureItemKind.Picture ? throw InvalidItem() : Command.MaxWork is > 0 and var limit ? limit : null;
 

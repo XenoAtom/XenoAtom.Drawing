@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing;
 /// <summary>Draws pictures into memory, without a GPU and without a driver: for servers, tools, tests and shared memory.</summary>
 /// <remarks>
 /// <para>
-/// For a single image, call <see cref="Picture.ToBitmap(int, int)"/>. Keep a renderer for many frames: it keeps its memory, so that it allocates
+/// For a single image, call <see cref="Picture.ToBitmap(Size32)"/>. Keep a renderer for many frames: it keeps its memory, so that it allocates
 /// nothing any more after the first ones. If the last 120 frames needed much less than one before them, it frees all of it and begins again, as with
 /// <see cref="Trim"/>. But what the last frame without a <see cref="RenderOptions.Area"/> needed stays, however many small areas are drawn after it.
 /// There is nothing to dispose. Only one thread at a time can use a renderer.
@@ -382,7 +382,7 @@ public sealed partial class BitmapRenderer
                 var stride = target.Size.Width * target.Format.BytesPerPixel;
                 using var buffer = new PooledBuffer<byte>(checked(stride * target.Size.Height));
                 BitmapMemory.CopyRows(target.Pixels, target.Stride, buffer.Span, stride, stride, target.Size.Height);
-                var old = new BitmapSpan(buffer.Span, target.Size, stride, target.Format, target.Alpha);
+                var old = new BitmapSpan(target.Size, target.Format, target.Alpha, buffer.Span, stride);
                 _renderer.DrawHalves(content, frameOptions, all, cells, GetCells(old, all, options, output));
             }
             return;
@@ -414,15 +414,14 @@ public sealed partial class BitmapRenderer
     }
 
     /// <summary>Draws a picture into a new bitmap.</summary>
-    internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)
+    internal static Bitmap Draw(in PictureContent content, Size32 size, in RenderOptions options, FrameSlots? slots, out RenderResult result)
     {
         options.CheckNewSrgbBitmap();
         const BitmapFormat format = BitmapFormat.Rgba8Srgb;
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(width);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(height);
-        var size = new Size32(width, height);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Width, nameof(size));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(size.Height, nameof(size));
         var pixels = new byte[BitmapMemory.GetLength(size, format, BitmapAlpha.Straight)];
-        result = new BitmapRenderer().Render(new BitmapSpan(pixels, size, size.Width * format.BytesPerPixel, format, BitmapAlpha.Straight), content, options with { Background = options.Background ?? default(Color) }, slots, default);
+        result = new BitmapRenderer().Render(new BitmapSpan(size, format, BitmapAlpha.Straight, pixels), content, options with { Background = options.Background ?? default(Color) }, slots, default);
         return Bitmap.FromArray(pixels, size, format, PixelKernels.IsOpaque8(pixels) ? BitmapAlpha.Opaque : BitmapAlpha.Straight);
     }
 }

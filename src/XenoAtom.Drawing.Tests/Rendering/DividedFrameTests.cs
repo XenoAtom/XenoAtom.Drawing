@@ -146,7 +146,7 @@ public sealed class DividedFrameTests
         }
         var (size, area, renderer) = (new Size32(7680, 4320), Rect32.FromSize(4000, 2000, 16, 16), new BitmapRenderer());
         var pixels = GC.AllocateUninitializedArray<byte>(size.Width * size.Height * 4); // Only the area is written
-        var result = renderer.Render(new BitmapSpan(pixels, size, size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, new RenderOptions { Area = area, Background = Color.FromSrgb(255, 255, 255) });
+        var result = renderer.Render(new BitmapSpan(size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels), _recorder, new RenderOptions { Area = area, Background = Color.FromSrgb(255, 255, 255) });
         Assert.AreEqual(new RenderResult { ReducedBy = RenderLimitKinds.LayerPixels }, result);
         Assert.AreEqual(CellLimits.Default.Divisions, renderer.DivisionsLeft);
         var place = ((area.Top + 8) * size.Width + area.Left + 8) * 4;
@@ -178,7 +178,7 @@ public sealed class DividedFrameTests
     private byte[] Render(BitmapRenderer renderer)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        _result = renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), _recorder, default);
+        _result = renderer.Render(new BitmapSpan(s_size, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight, pixels), _recorder, default);
         return pixels;
     }
 

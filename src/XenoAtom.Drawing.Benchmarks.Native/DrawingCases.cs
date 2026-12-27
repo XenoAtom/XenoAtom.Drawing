@@ -35,7 +35,7 @@ internal static class DrawingCases
         yield return ("Color to sRGB", () => ToSrgbOneByOne(colors, result8));
         yield return ("Color from Oklab", () => FromOklab(colors, result));
         yield return ("Color to Oklab", () => ToOklab(colors));
-        yield return ("Color from sRGB float", () => FromSrgbF32(colors, result));
+        yield return ("Color from encoded sRGB", () => FromEncodedSrgb(colors, result));
         foreach (var interpolation in (ColorSpace[])[ColorSpace.Linear, ColorSpace.EncodedSrgb, ColorSpace.Oklab])
         {
             yield return ($"Lerp {interpolation}", () => Lerp(colors, result, interpolation));
@@ -128,11 +128,11 @@ internal static class DrawingCases
         return sum;
     }
 
-    private static double FromSrgbF32(Color[] colors, Color[] result)
+    private static double FromEncodedSrgb(Color[] colors, Color[] result)
     {
         for (var i = 0; i < colors.Length && i < result.Length; i++)
         {
-            result[i] = Color.FromSrgbF32(colors[i].R, colors[i].G, colors[i].B);
+            result[i] = Color.FromEncodedSrgb(colors[i].R, colors[i].G, colors[i].B);
         }
         return result[1].R;
     }

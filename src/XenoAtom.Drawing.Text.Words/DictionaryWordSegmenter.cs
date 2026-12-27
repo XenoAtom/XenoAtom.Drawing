@@ -67,6 +67,7 @@ public sealed class DictionaryWordSegmenter : IWordSegmenter
         {
             return false;
         }
+        isWordStart[..text.Length].Clear();
         if (text.Length <= MaximumLengthOnStack)
         {
             FindShortText(text, list.Value, isWordStart);

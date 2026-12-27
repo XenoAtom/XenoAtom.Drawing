@@ -383,7 +383,7 @@ public static class ExpensivePictures
     // The photos are for a bright screen, and each draw wants the colors of a normal one, which need the map.
     private static Picture CreateNewGainMaps(int count, Size32 size, int length)
     {
-        var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
+        var channel = new GainMapChannel { MinStops = -1, MaxStops = 2, Gamma = 1.5, BaseOffset = 0.01, AlternateOffset = 0.01 };
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
         return Record(count, size, (recorder, i, size) =>
         {
@@ -395,7 +395,7 @@ public static class ExpensivePictures
     // Each limit for the headroom has other colors.
     private static Picture CreateHeadrooms(int count, Size32 size, int length)
     {
-        var channel = new GainMapChannel(-1, 2, 1.5, 0.01, 0.01);
+        var channel = new GainMapChannel { MinStops = -1, MaxStops = 2, Gamma = 1.5, BaseOffset = 0.01, AlternateOffset = 0.01 };
         var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, BaseHeadroom = 4, AlternateHeadroom = 1 };
         var photo = new GainMapImage(CreateBitmap(new(length, length), 1), CreateBitmap(new(length, length), 2, BitmapAlpha.Opaque), metadata);
         return Record(count, size, (recorder, i, size) => recorder.DrawImage(photo, GetSmall(i, size, 100), new ImageOptions { MaxHeadroom = 1 + 2.0 * i / count }));
@@ -424,7 +424,7 @@ public static class ExpensivePictures
         var (image, all) = (new PictureImage(Record(1, size, static (recorder, _, _) => recorder.FillRect(new(0, 0, 4, 4), s_glass)), new(0, 0, 4, 4), new(4, 4)), new RectF64(0, 0, 4, 4));
         var inner = Record(10_000, size, (recorder, _, _) => recorder.DrawImage(image, all));
         var recorder = new PictureRecorder();
-        recorder.Draw(inner, Matrix3x2F64.Identity, 1);
+        recorder.Draw(inner, 1, Matrix3x2F64.Identity);
         var picture = recorder.Finish();
         return Record(count, size, (recorder, i, size) => recorder.DrawImage(new PictureImage(picture, all, new(1, 1)), GetSmall(i, size, 4)));
     }
@@ -576,8 +576,8 @@ public static class ExpensivePictures
     {
         var maxWork = 1500L * size.Width * size.Height;
         var recorder = new PictureRecorder();
-        recorder.Draw(Record(100_000, s_pile, static (recorder, i, size) => recorder.FillRect(GetAll(size).Inflate(-20), s_glass)), Matrix3x2F64.Identity, maxWork);
-        recorder.Draw(Record(count, s_pile, static (recorder, i, size) => recorder.DrawBackdrop(GetAll(size).Inflate(-30), new Backdrop { Blur = 3 })), Matrix3x2F64.Identity, maxWork);
+        recorder.Draw(Record(100_000, s_pile, static (recorder, i, size) => recorder.FillRect(GetAll(size).Inflate(-20), s_glass)), maxWork, Matrix3x2F64.Identity);
+        recorder.Draw(Record(count, s_pile, static (recorder, i, size) => recorder.DrawBackdrop(GetAll(size).Inflate(-30), new Backdrop { Blur = 3 })), maxWork, Matrix3x2F64.Identity);
         return recorder.Finish();
     }
 

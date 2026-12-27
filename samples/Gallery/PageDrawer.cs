@@ -56,7 +56,7 @@ internal sealed class PageDrawer : IDisposable
             }
             return DrawDisplayP3OnGpu(width, height, options);
         }
-        return _renderer is null ? _recorder.ToBitmap(width, height, options) : _renderer.RenderToBitmap(_recorder, width, height, options);
+        return _renderer is null ? _recorder.ToBitmap(new(width, height), options) : _renderer.RenderToBitmap(_recorder, new(width, height), options);
     }
 
     private Bitmap DrawDisplayP3OnGpu(int width, int height, in RenderOptions options)

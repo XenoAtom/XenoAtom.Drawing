@@ -388,6 +388,16 @@ public sealed partial class PictureRecorder : ITextTarget
     /// </param>
     /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
     /// <param name="options">What this text does not take from the frame, such as the <see cref="RenderOptions.SubpixelOrder"/>.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
+    [OverloadResolutionPriority(2)] // So that new() { IsGray = true } or default means these options, and new(…) makes a run.
+    public void DrawGlyphs(GlyphRun glyphs, Paint paint, in GlyphOptions options) => DrawGlyphs(glyphs, paint, options, Matrix3x2F64.Identity);
+
+    /// <summary>Draws glyphs, such as those of a text, and says how.</summary>
+    /// <param name="glyphs">
+    /// The glyphs with their places. They are drawn one after the other, so where two of them overlap, a transparent paint is there twice.
+    /// </param>
+    /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
+    /// <param name="options">What this text does not take from the frame, such as the <see cref="RenderOptions.SubpixelOrder"/>.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
     /// <exception cref="ArgumentNullException"><paramref name="glyphs"/> is null.</exception>
     [OverloadResolutionPriority(1)]
@@ -413,6 +423,16 @@ public sealed partial class PictureRecorder : ITextTarget
     /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
     /// <param name="transform">The matrix from the space of the places to the one of the picture.</param>
     public void DrawGlyphs(GlyphSpan glyphs, Paint paint, in Matrix3x2F64 transform) => DrawGlyphs(glyphs, paint, default, transform);
+
+    /// <summary>Draws glyphs that are new in each frame, such as those of a counter, and says how.</summary>
+    /// <param name="glyphs">
+    /// The glyphs with their places. The recorder copies them, into memory that it uses again after <see cref="Clear"/>. They are drawn one after the other, so
+    /// where two of them overlap, a transparent paint is there twice.
+    /// </param>
+    /// <param name="paint">What fills them. A gradient goes over all glyphs: its points are in the space of their places.</param>
+    /// <param name="options">What this text does not take from the frame, such as the <see cref="RenderOptions.SubpixelOrder"/>.</param>
+    [OverloadResolutionPriority(1)] // So that new() { IsGray = true } or default means these options, and not a matrix.
+    public void DrawGlyphs(GlyphSpan glyphs, Paint paint, in GlyphOptions options) => DrawGlyphs(glyphs, paint, options, Matrix3x2F64.Identity);
 
     /// <summary>Draws glyphs that are new in each frame, such as those of a counter, and says how.</summary>
     /// <param name="glyphs">
@@ -533,23 +553,35 @@ public sealed partial class PictureRecorder : ITextTarget
 
     /// <summary>Draws another picture.</summary>
     /// <param name="picture">
-    /// The picture. Pictures can be <see cref="Picture.MaxDepth"/> deep in each other. One that would be deeper is not drawn, and the
-    /// <see cref="RenderResult"/> of each frame with this picture says so.
+    /// The picture. Pictures can be <see cref="Picture.MaxDepth"/> deep in each other. One that would be deeper is not drawn, <see cref="Picture.IsComplete"/>
+    /// becomes <see langword="false"/>, and the <see cref="RenderResult"/> of each frame with this picture says so.
     /// </param>
     /// <param name="transform">
     /// The matrix from the space of that picture to the one of this picture. A renderer reuses the most when it moves the picture by whole
     /// pixels.
     /// </param>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    [OverloadResolutionPriority(1)] // So that new(…) means a matrix, and not a long.
     public void Draw(Picture picture, in Matrix3x2F64 transform) => DrawPicture(picture, transform, 0);
 
     /// <summary>Draws a picture that you do not trust, such as a page of the web, with a limit for the work of a frame.</summary>
     /// <param name="picture">The picture, as for <see cref="Draw(Picture, in Matrix3x2F64)"/>.</param>
-    /// <param name="transform">The matrix from the space of that picture to the one of this picture.</param>
     /// <param name="maxWork">
     /// How much work a frame may do for this picture, at least 1. The unit is a pixel that is filled once with one color. So <c>4000L * width * height</c>, with the
     /// size of the target in pixels, is as much as if everything was filled 4,000 times, and more than normal pages need.
     /// </param>
+    /// <inheritdoc cref="Draw(Picture, long, in Matrix3x2F64)" path="/remarks" />
+    /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxWork"/> is less than 1.</exception>
+    public void Draw(Picture picture, long maxWork) => Draw(picture, maxWork, Matrix3x2F64.Identity);
+
+    /// <summary>Draws a picture that you do not trust, such as a page of the web, with a limit for the work of a frame.</summary>
+    /// <param name="picture">The picture, as for <see cref="Draw(Picture, in Matrix3x2F64)"/>.</param>
+    /// <param name="maxWork">
+    /// How much work a frame may do for this picture, at least 1. The unit is a pixel that is filled once with one color. So <c>4000L * width * height</c>, with the
+    /// size of the target in pixels, is as much as if everything was filled 4,000 times, and more than normal pages need.
+    /// </param>
+    /// <param name="transform">The matrix from the space of that picture to the one of this picture.</param>
     /// <remarks>
     /// <para>
     /// Everything has a price in this unit, whatever a renderer still has from the last frame: a command or a glyph costs about 8,000, and a pixel of a gradient 16. The
@@ -568,7 +600,7 @@ public sealed partial class PictureRecorder : ITextTarget
     /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="picture"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="maxWork"/> is less than 1.</exception>
-    public void Draw(Picture picture, in Matrix3x2F64 transform, long maxWork)
+    public void Draw(Picture picture, long maxWork, in Matrix3x2F64 transform)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(maxWork, 1);
         DrawPicture(picture, transform, maxWork);
@@ -578,7 +610,7 @@ public sealed partial class PictureRecorder : ITextTarget
     {
         ArgumentNullException.ThrowIfNull(picture);
         _effects |= picture.Depth < Picture.MaxDepth ? picture.Effects & PictureEffects.LacksPicture : PictureEffects.LacksPicture;
-        if (picture.Depth is > 0 and < Picture.MaxDepth
+        if (picture.Depth > 0 && picture.Depth < Picture.MaxDepth
             && (TryAddGlyphBounds(transform.TransformBounds(picture.Bounds), transform.TransformBounds(picture.OuterBounds)) || CanReachOut(picture.Effects, transform)))
         {
             _commands.Add(new(AddObject(picture), maxWork, AddTransform(transform), _clip));
@@ -607,40 +639,37 @@ public sealed partial class PictureRecorder : ITextTarget
     }
 
     /// <summary>Draws what was recorded into a new bitmap, without a GPU. A unit is a pixel. The recorder keeps its content.</summary>
-    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
-    /// <param name="width">The width in pixels, at least 1.</param>
-    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <inheritdoc cref="Picture.ToBitmap(Size32, in RenderOptions)" path="/remarks" />
+    /// <param name="size">The size in pixels. Both sides must be at least 1.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not positive in both directions.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
     /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height) => ToBitmap(width, height, default);
+    public Bitmap ToBitmap(Size32 size) => ToBitmap(size, default);
 
     /// <summary>Draws what was recorded into a new bitmap, without a GPU. The recorder keeps its content.</summary>
-    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
-    /// <param name="width">The width in pixels, at least 1.</param>
-    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <inheritdoc cref="Picture.ToBitmap(Size32, in RenderOptions)" path="/remarks" />
+    /// <param name="size">The size in pixels. Both sides must be at least 1.</param>
     /// <param name="options">How to draw it, such as its scale.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not positive in both directions.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
     /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options) => ToBitmap(width, height, options, out _);
+    public Bitmap ToBitmap(Size32 size, in RenderOptions options) => ToBitmap(size, options, out _);
 
     /// <summary>Draws what was recorded into a new bitmap, without a GPU, and says whether everything is in it. The recorder keeps its content.</summary>
-    /// <inheritdoc cref="Picture.ToBitmap(int, int, in RenderOptions)" path="/remarks" />
-    /// <param name="width">The width in pixels, at least 1.</param>
-    /// <param name="height">The height in pixels, at least 1.</param>
+    /// <inheritdoc cref="Picture.ToBitmap(Size32, in RenderOptions)" path="/remarks" />
+    /// <param name="size">The size in pixels. Both sides must be at least 1.</param>
     /// <param name="options">How to draw it, such as its scale.</param>
     /// <param name="result">Gets whether everything was drawn, and with full quality, or which limits were reached.</param>
     /// <returns>The pixels from (0, 0) on. What is outside of them is cut off.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="size"/> is not positive in both directions.</exception>
     /// <exception cref="ArgumentException">One bitmap cannot have so many pixels or <see cref="RenderOptions.ContinuesTarget"/> is set.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes an image of the recorder.</exception>
     /// <exception cref="NotSupportedException">The recorder has an image that only a GPU can read, without a fallback.</exception>
-    public Bitmap ToBitmap(int width, int height, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, width, height, options, options.GetSlots(this), out result);
+    public Bitmap ToBitmap(Size32 size, in RenderOptions options, out RenderResult result) => BitmapRenderer.Draw(Content, size, options, options.GetSlots(this), out result);
 
     /// <summary>Forgets everything recorded, and starts again with nothing. The memory stays for the next picture.</summary>
     public void Clear()

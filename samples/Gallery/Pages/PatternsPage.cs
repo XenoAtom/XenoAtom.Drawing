@@ -91,7 +91,7 @@ internal sealed class PatternsPage : Page
         recorder.FillEllipse(RectF64.FromSize(58, 37, 5, 5), Palette.Ink);
         recorder.StrokeLine(new(46, 64), new(46, 75), new Stroke(3), Palette.Coral);
         recorder.StrokeLine(new(53, 63), new(53, 75), new Stroke(3), Palette.Coral);
-        return recorder.ToBitmap(96, 96);
+        return recorder.ToBitmap(new(96, 96));
     }
 
     private static Bitmap CreateDots()
@@ -100,7 +100,7 @@ internal sealed class PatternsPage : Page
         recorder.FillRect(new RectF64(0, 0, 48, 48), Palette.Coral);
         recorder.FillEllipse(GetCircle(new(12, 12), 7), Color.Parse("#fff3dc"));
         recorder.FillEllipse(GetCircle(new(36, 36), 7), Color.Parse("#fff3dc"));
-        return recorder.ToBitmap(48, 48);
+        return recorder.ToBitmap(new(48, 48));
     }
 
     private static Bitmap CreateStripe()
@@ -109,7 +109,7 @@ internal sealed class PatternsPage : Page
         recorder.FillRect(new RectF64(0, 0, 48, 48), Colors.White);
         recorder.FillRect(new RectF64(0, 0, 22, 48), Color.Parse("#e5394f"));
         recorder.FillRect(new RectF64(32, 0, 37, 48), Palette.Teal);
-        return recorder.ToBitmap(48, 48);
+        return recorder.ToBitmap(new(48, 48));
     }
 
     // The renderer draws this picture once, and then it is an image. So it never has to go through a bitmap
@@ -142,6 +142,6 @@ internal sealed class PatternsPage : Page
         recorder.FillEllipse(GetCircle(new(90, 0), 22), Palette.Coral);
         recorder.FillEllipse(GetCircle(new(0, 0), 11), Color.Parse("#fff3dc"));
         recorder.FillEllipse(GetCircle(new(90, 0), 11), Color.Parse("#fff3dc"));
-        return recorder.ToBitmap(90, 69);
+        return recorder.ToBitmap(new(90, 69));
     }
 }

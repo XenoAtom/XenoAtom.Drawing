@@ -449,7 +449,7 @@ public sealed class LayerFilterRenderingTests
 
         static Vector4 ToEncoded(Color color)
         {
-            var (red, green, blue) = color.ToSrgbF32();
+            var (red, green, blue) = color.ToEncodedSrgb();
             return new Vector4(red, green, blue, 1) * color.A;
         }
     }

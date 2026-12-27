@@ -5,7 +5,7 @@
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>A part of a line with one style, one font and one direction.</summary>
-public readonly struct TextRun
+public readonly record struct TextRun
 {
     /// <summary>Gets the text of the run. It is empty for a hyphen or an ellipsis that is not in the text.</summary>
     public TextRange Range { get; internal init; }

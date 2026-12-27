@@ -10,7 +10,7 @@ namespace XenoAtom.Drawing;
 /// <list type="table">
 /// <listheader><term>Space</term><description>First, second and third number</description></listheader>
 /// <item><term><see cref="Linear"/></term><description>Red, green and blue, from 0 to 1: <see cref="Color.FromLinear(double, double, double)"/></description></item>
-/// <item><term><see cref="EncodedSrgb"/></term><description>Red, green and blue, from 0 to 1: <see cref="Color.FromSrgbF32(float, float, float)"/></description></item>
+/// <item><term><see cref="EncodedSrgb"/></term><description>Red, green and blue, from 0 to 1: <see cref="Color.FromEncodedSrgb(double, double, double)"/></description></item>
 /// <item>
 /// <term><see cref="Oklab"/></term>
 /// <description>Lightness, from 0 to 1, then a and b, from about -0.4 to 0.4: <see cref="Color.FromOklab(double, double, double)"/></description>

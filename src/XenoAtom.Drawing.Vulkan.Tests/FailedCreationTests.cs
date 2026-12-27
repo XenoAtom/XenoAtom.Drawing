@@ -81,10 +81,10 @@ public sealed class FailedCreationTests
             using var renderer = new VulkanRenderer(device.Device, minEdgeCapacity: 256, minAtlasCapacity: 256);
             if (content == Content.Paths)
             {
-                renderer.RenderToBitmap(CreatePicture(Content.Path, null), Width, Height, s_options); // Its edges move when the next frame needs more room
+                renderer.RenderToBitmap(CreatePicture(Content.Path, null), new(Width, Height), s_options); // Its edges move when the next frame needs more room
             }
-            before(renderer, () => renderer.RenderToBitmap(picture, Width, Height, s_options));
-            return renderer.RenderToBitmap(picture, Width, Height, s_options).Pixels.ToArray();
+            before(renderer, () => renderer.RenderToBitmap(picture, new(Width, Height), s_options));
+            return renderer.RenderToBitmap(picture, new(Width, Height), s_options).Pixels.ToArray();
         }
     }
 
@@ -99,9 +99,9 @@ public sealed class FailedCreationTests
         {
             using (var renderer = new VulkanRenderer(device.Device))
             {
-                var expected = renderer.RenderToBitmap(picture, Width, Height, s_options);
+                var expected = renderer.RenderToBitmap(picture, new(Width, Height), s_options);
                 hasFailed = device.Fail(count, renderer.Trim);
-                CollectionAssert.AreEqual(expected.Pixels.ToArray(), renderer.RenderToBitmap(picture, Width, Height, s_options).Pixels.ToArray(), $"Creation {count}");
+                CollectionAssert.AreEqual(expected.Pixels.ToArray(), renderer.RenderToBitmap(picture, new(Width, Height), s_options).Pixels.ToArray(), $"Creation {count}");
             }
             Assert.AreEqual("", device.TakeAlive(), $"Creation {count}");
             count++;

@@ -166,7 +166,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
             recorder.FillRect(new(80, 0, 96, 16), Colors.Black);
         }
         using (recorder.Clip(new RectF64(96, 0, 112, 16)))
-        using (recorder.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { Space = BlendSpace.EncodedDisplayP3 } }))
+        using (recorder.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { BlendSpace = BlendSpace.EncodedDisplayP3 } }))
         {
             recorder.FillRect(new(96, 0, 112, 16), Colors.Black);
         }
@@ -246,7 +246,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
         var p3Opts = new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3 };
         using var source = Create(renderer, area.Size, p3Opts);
-        source.Write(area, bytes, RgbaP3, Product);
+        source.Write(area, RgbaP3, Product, bytes);
         using var snapshot = source.Snapshot();
         var recorder = new PictureRecorder();
         foreach (var image in new ImageSource[] { source.View, snapshot })
@@ -281,7 +281,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var small = new Rect32(0, 0, 2, 1);
         using var srgb = Create(renderer, small.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb });
         using var p3 = Create(renderer, small.Size, p3Opts);
-        srgb.Write(small, [255, 0, 0, 255, 0, 255, 0, 255], RgbaSrgb, Straight);
+        srgb.Write(small, RgbaSrgb, Straight, [255, 0, 0, 255, 0, 255, 0, 255]);
         recorder.DrawImage(srgb.View, small);
         Assert.AreEqual(default(RenderResult), p3.Render(recorder.Finish()));
         var inP3 = ReadBytes(p3, small, RgbaP3, Straight);
@@ -444,8 +444,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
             var opts = new SurfaceOptions { BlendSpace = space, IsFloat16 = true };
             using var cpuSurf = cpuRenderer.CreateSurface(area.Size, opts);
             using var gpuSurf = gpuRenderer.CreateSurface(area.Size, opts);
-            cpuSurf.Write(area, inputBytes, RgbaF16, LinearPremul);
-            gpuSurf.Write(area, inputBytes, RgbaF16, LinearPremul);
+            cpuSurf.Write(area, RgbaF16, LinearPremul, inputBytes);
+            gpuSurf.Write(area, RgbaF16, LinearPremul, inputBytes);
 
             // (a) PremultipliedLinear readback: CPU == GPU, Linear keeps alpha-0 additive light, encoded spaces zero it.
             var cpuRead = ReadHalves(cpuSurf, area, LinearPremul);
@@ -558,9 +558,9 @@ public sealed class DisplayP3AndFloatSurfaceTests
         rec.FillRect(area, Color.FromDisplayP3(0.08, 0.10, 0.14));
 
         // Top-left: filter chain hopping EncodedDisplayP3 -> EncodedSrgb -> Linear -> EncodedDisplayP3.
-        var step1 = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.7)) { Space = BlendSpace.EncodedSrgb };
-        var step2 = new BlurFilter(2) { Input = step1, Space = BlendSpace.Linear };
-        var step3 = new DropShadowFilter(new(2, 2), 2, p3Cyan) { Input = step2, Space = BlendSpace.EncodedDisplayP3 };
+        var step1 = new ColorMatrixFilter(ColorMatrix.CreateSaturation(0.7)) { BlendSpace = BlendSpace.EncodedSrgb };
+        var step2 = new BlurFilter(2) { Input = step1, BlendSpace = BlendSpace.Linear };
+        var step3 = new DropShadowFilter(new(2, 2), 2, p3Cyan) { Input = step2, BlendSpace = BlendSpace.EncodedDisplayP3 };
         using (rec.Layer(new LayerOptions { Filter = step3 }))
         {
             rec.FillRect(new(6, 6, 34, 34), p3Red);
@@ -656,7 +656,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
         using (var f16Srgb = Create(renderer, one.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsFloat16 = true }))
         using (var u8P3Back = Create(renderer, one.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3 }))
         {
-            u8P3.Write(one, [255, 0, 0, 255], RgbaP3, Straight);
+            u8P3.Write(one, RgbaP3, Straight, [255, 0, 0, 255]);
             var rec = new PictureRecorder();
             rec.DrawImage(u8P3.View, one);
             Assert.AreEqual(default(RenderResult), f16Srgb.Render(rec.Finish()));
@@ -676,7 +676,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
         using (var f16P3 = Create(renderer, strip.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3, IsFloat16 = true }))
         using (var u8SrgbBack = Create(renderer, strip.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb }))
         {
-            u8Srgb.Write(strip, srgbTest, RgbaSrgb, Straight);
+            u8Srgb.Write(strip, RgbaSrgb, Straight, srgbTest);
             var rec = new PictureRecorder();
             rec.DrawImage(u8Srgb.View, strip);
             Assert.AreEqual(default(RenderResult), f16P3.Render(rec.Finish()));
@@ -712,7 +712,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
                         src[o + 3] = 255;
                     }
                 }
-                surface.Write(box, src, writeStride, RgbaP3, Straight);
+                surface.Write(box, RgbaP3, Straight, src, writeStride);
 
                 foreach (var (fmt, alpha) in new[] { (RgbaP3, Straight), (RgbaSrgb, Straight), (BgraSrgb, Opaque), (RgbaF16, Straight), (RgbaF16, LinearPremul) })
                 {
@@ -795,7 +795,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
                             row[x * 4 + 3] = (Half)1.0f;
                         }
                     }
-                    surface.Write(box, f16Src, f16Stride, RgbaF16, LinearPremul);
+                    surface.Write(box, RgbaF16, LinearPremul, f16Src, f16Stride);
                     var back = ReadHalves(surface, box, LinearPremul);
                     Assert.AreEqual(1.5, (double)back[0], 0.02, $"{space} f16 write/read R");
                     Assert.AreEqual(-0.25, (double)back[1], 0.02, $"{space} f16 write/read G");
@@ -911,13 +911,13 @@ public sealed class DisplayP3AndFloatSurfaceTests
                         rec.FillRect(new(0, 0, 8, 8), color);
 
                         using (rec.Clip(new RectF64(8, 0, 16, 8)))
-                        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(color) { Space = BlendSpace.EncodedDisplayP3 } }))
+                        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(color) { BlendSpace = BlendSpace.EncodedDisplayP3 } }))
                         {
                             rec.FillRect(new(8, 0, 16, 8), Colors.White);
                         }
 
                         using (rec.Clip(new RectF64(24, 0, 32, 8)))
-                        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(24, 0), 0, color) { Space = BlendSpace.EncodedDisplayP3 } }))
+                        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(24, 0), 0, color) { BlendSpace = BlendSpace.EncodedDisplayP3 } }))
                         {
                             rec.FillRect(new(0, 0, 8, 8), Colors.White);
                         }
@@ -966,7 +966,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
 
         var rec = new PictureRecorder();
         rec.FillRect(area, Colors.Black);
-        using (rec.Layer(new LayerOptions { Filter = new BlurFilter(2) { Space = BlendSpace.Linear } }))
+        using (rec.Layer(new LayerOptions { Filter = new BlurFilter(2) { BlendSpace = BlendSpace.Linear } }))
         {
             rec.FillRect(area, p3Red);
         }
@@ -991,7 +991,7 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var one = new Rect32(0, 0, 1, 1);
         using var surface = Create(renderer, one.Size, new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3, IsFloat16 = isFloat16 });
 
-        surface.Write(one, [255, 0, 0, 0], RgbaSrgb, Opaque);
+        surface.Write(one, RgbaSrgb, Opaque, [255, 0, 0, 0]);
         var srgb = ReadBytes(surface, one, RgbaSrgb, Straight);
         Assert.AreEqual(255, srgb[0], 1, "R");
         Assert.AreEqual(0, srgb[1], 1, "G");
@@ -1012,12 +1012,12 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var rec = new PictureRecorder();
         rec.FillRect(area, Colors.Black);
         using (rec.Clip(new RectF64(0, 0, 8, 8)))
-        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { Space = BlendSpace.Linear } }))
+        using (rec.Layer(new LayerOptions { Filter = new FloodFilter(p3Red) { BlendSpace = BlendSpace.Linear } }))
         {
             rec.FillRect(new(0, 0, 8, 8), Colors.White);
         }
         using (rec.Clip(new RectF64(16, 0, 24, 8)))
-        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(16, 0), 0, p3Red) { Space = BlendSpace.Linear } }))
+        using (rec.Layer(new LayerOptions { Filter = new DropShadowFilter(new(16, 0), 0, p3Red) { BlendSpace = BlendSpace.Linear } }))
         {
             rec.FillRect(new(0, 0, 8, 8), Colors.White);
         }
@@ -1046,8 +1046,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var p3Green = Color.FromDisplayP3(0, 1, 0, 0.5);
         using var surface = Create(renderer, area.Size, new SurfaceOptions { BlendSpace = targetSpace, IsFloat16 = false });
 
-        var flood = new FloodFilter(p3Green) { Space = BlendSpace.EncodedDisplayP3 };
-        var merge = new MergeFilter(flood) { Space = BlendSpace.Linear };
+        var flood = new FloodFilter(p3Green) { BlendSpace = BlendSpace.EncodedDisplayP3 };
+        var merge = new MergeFilter(flood) { BlendSpace = BlendSpace.Linear };
 
         var rec = new PictureRecorder();
         rec.FillRect(area, Colors.White);
@@ -1114,8 +1114,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
         var cpuRenderer = new BitmapRenderer();
         using var cpuSurf = cpuRenderer.CreateSurface(area.Size, f16Linear);
         using var gpuSurf = gpuRenderer.CreateSurface(area.Size, f16Linear);
-        cpuSurf.Write(area, rawBytes, RgbaF16, LinearPremul);
-        gpuSurf.Write(area, rawBytes, RgbaF16, LinearPremul);
+        cpuSurf.Write(area, RgbaF16, LinearPremul, rawBytes);
+        gpuSurf.Write(area, RgbaF16, LinearPremul, rawBytes);
 
         var cpuRead = ReadHalves(cpuSurf, area, LinearPremul);
         var gpuRead = ReadHalves(gpuSurf, area, LinearPremul);
@@ -1164,8 +1164,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
         {
             using var cpuU8 = cpuRenderer.CreateSurface(area.Size, opts);
             using var gpuU8 = gpuRenderer.CreateSurface(area.Size, opts);
-            cpuU8.Write(area, rawBytes, RgbaF16, Straight);
-            gpuU8.Write(area, rawBytes, RgbaF16, Straight);
+            cpuU8.Write(area, RgbaF16, Straight, rawBytes);
+            gpuU8.Write(area, RgbaF16, Straight, rawBytes);
 
             var cpuBytes = ReadBytes(cpuU8, area, RgbaSrgb, Straight);
             var gpuBytes = ReadBytes(gpuU8, area, RgbaSrgb, Straight);
@@ -1223,8 +1223,8 @@ public sealed class DisplayP3AndFloatSurfaceTests
     {
         var area = new Rect32(0, 0, 8, 8);
         var f16Linear = new SurfaceOptions { BlendSpace = BlendSpace.Linear, IsFloat16 = true };
-        var flood = new FloodFilter(Color.FromLinear(262144, 0, 0, 1.0 / 16384)) { Space = BlendSpace.Linear };
-        var p3Merge = new MergeFilter(flood) { Space = BlendSpace.EncodedDisplayP3 };
+        var flood = new FloodFilter(Color.FromLinear(262144, 0, 0, 1.0 / 16384)) { BlendSpace = BlendSpace.Linear };
+        var p3Merge = new MergeFilter(flood) { BlendSpace = BlendSpace.EncodedDisplayP3 };
 
         var rec = new PictureRecorder();
         using (rec.Clip(area))

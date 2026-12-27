@@ -99,6 +99,6 @@ internal sealed class ColorMixingPage : Page
                 recorder.StrokeLine(new(6 + i * 6, 154), new(-8 + i * 7, 128), new Stroke(1), Color.Parse("#fff3dc"));
             }
         }
-        return recorder.ToBitmap(316, 320, new RenderOptions { BlendSpace = blendSpace, Transform = Matrix3x2F64.CreateScale(2) });
+        return recorder.ToBitmap(new(316, 320), new RenderOptions { BlendSpace = blendSpace, Transform = Matrix3x2F64.CreateScale(2) });
     }
 }

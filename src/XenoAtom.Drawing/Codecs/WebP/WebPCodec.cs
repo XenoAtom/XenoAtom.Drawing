@@ -47,7 +47,7 @@ internal sealed class WebPCodec : IBitmapCodec
         {
             throw BitmapInfo.Incomplete();
         }
-        options.CheckImage(header.Size, header.Size, WebPSource.GetMemory(header));
+        options.ThrowIfTooLarge(header.Size, header.Size, WebPSource.GetMemory(header));
         if (header.FrameStart > 0)
         {
             using var animation = new WebPAnimation(header, options);

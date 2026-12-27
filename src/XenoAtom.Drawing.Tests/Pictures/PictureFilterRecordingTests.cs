@@ -78,14 +78,14 @@ public sealed class PictureFilterRecordingTests
 
             // The place where it is visible decides, and not the one of the picture.
             var images = new VisibleImages();
-            images.Update(picture, default, new(0, 0, 200, 100));
+            images.Update(picture, new(0, 0, 200, 100));
             Assert.AreEqual(1, images.Items.Length);
             Assert.AreSame(image, images.Items[0].Image);
-            images.Update(picture, default, new(100, 0, 200, 100));
+            images.Update(picture, new(100, 0, 200, 100));
             Assert.IsTrue(images.Items.IsEmpty);
             recorder.DrawImage(image, s_rect);
             recorder.Layer(new LayerOptions { Filter = new OffsetFilter(new(100, 0)) { Input = new PictureFilter(recorder.Finish()) } }).Dispose();
-            images.Update(recorder.Finish(), default, new(100, 0, 200, 100));
+            images.Update(recorder.Finish(), new(100, 0, 200, 100));
             Assert.AreEqual(1, images.Items.Length);
         }
     }
@@ -120,7 +120,7 @@ public sealed class PictureFilterRecordingTests
         {
             history.Update(picture, default);
             var changes = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             return changes;
         }
     }
@@ -174,7 +174,7 @@ public sealed class PictureFilterRecordingTests
         {
             history.Update(picture, default);
             var changes = history.GetArea(s_size, 1);
-            history.EndFrame();
+            history.EndFrame(default);
             return changes;
         }
     }
@@ -206,7 +206,7 @@ public sealed class PictureFilterRecordingTests
             }
             history.Update(picture, default);
             Assert.IsTrue(Contains(history.GetArea(s_size, 1), new Rect32(10, 20, 30, 40)));
-            history.EndFrame();
+            history.EndFrame(default);
         }
         Assert.IsLessThan(10, watch.Elapsed.TotalSeconds);
     }

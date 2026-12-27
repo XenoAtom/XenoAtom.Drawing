@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Text;
 public enum TextDirection
 {
     /// <summary>Each paragraph has the direction of its first letter. Without letters, it goes from left to right.</summary>
-    Auto,
+    Automatic,
 
     /// <summary>From left to right.</summary>
     LeftToRight,

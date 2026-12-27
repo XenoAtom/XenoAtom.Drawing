@@ -29,7 +29,7 @@ namespace XenoAtom.Drawing;
 /// do
 /// {
 ///     count = upload.Read(part);
-///     if (decoder.Update(part.AsSpan(0, count), isComplete: count == 0) != BitmapDecodeStatus.NeedsHeader)
+///     if (decoder.Update(part.AsSpan(0, count), isFinalBlock: count == 0) != BitmapDecodeStatus.NeedsHeader &amp;&amp; decoder.FrameCount > 0)
 ///     {
 ///         target ??= decoder.CreateTarget();
 ///         BitmapDecodeResult result = decoder.Decode(0, target);
@@ -60,13 +60,13 @@ public abstract class BitmapDecoder : IDisposable
     /// The bytes that follow those of the last call. There can be any number of them, also none. The decoder copies them, so the memory is yours
     /// again when the method returns.
     /// </param>
-    /// <param name="isComplete">Whether nothing follows, also if the connection was lost. Until then, missing bytes are never a fault.</param>
+    /// <param name="isFinalBlock">Whether nothing follows, also if the connection was lost. Until then, missing bytes are never a fault.</param>
     /// <exception cref="BitmapDecodeException">
     /// The file is damaged, has something that is not supported, or is over a limit. Each later call throws the same again.
     /// </exception>
     /// <exception cref="InvalidOperationException">The file is already complete.</exception>
     /// <exception cref="ObjectDisposedException">The decoder is disposed.</exception>
-    public abstract BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isComplete);
+    public abstract BitmapDecodeStatus Update(ReadOnlySpan<byte> data, bool isFinalBlock);
 
     /// <summary>Gets what the file says about its image, or <c>null</c> as long as its header has not arrived.</summary>
     public abstract BitmapInfo? Info { get; }
@@ -90,12 +90,12 @@ public abstract class BitmapDecoder : IDisposable
     public abstract int? LoopCount { get; }
 
     /// <summary>Gets what is known about a frame.</summary>
-    /// <param name="index">The number of the frame. The first one is 0.</param>
+    /// <param name="frameIndex">The number of the frame. The first one is 0.</param>
     /// <exception cref="ArgumentOutOfRangeException">There is no such frame, or it has not arrived.</exception>
-    public abstract BitmapFrameInfo GetFrame(int index);
+    public abstract BitmapFrameInfo GetFrame(int frameIndex);
 
     /// <summary>Writes a frame into a bitmap, as far as it has arrived.</summary>
-    /// <param name="frame">The number of the frame. The first one is 0.</param>
+    /// <param name="frameIndex">The number of the frame. The first one is 0.</param>
     /// <param name="target">
     /// The bitmap to write into. It has <see cref="DecodedSize"/>, and any format. If the image can have transparent pixels and the format has an
     /// alpha, the bitmap must not be <see cref="BitmapAlpha.Opaque"/>. <see cref="CreateTarget"/> makes one that fits.
@@ -122,23 +122,20 @@ public abstract class BitmapDecoder : IDisposable
     /// <exception cref="OperationCanceledException">The work was stopped.</exception>
     /// <exception cref="InvalidOperationException">This thread already reads or writes the target.</exception>
     /// <exception cref="ObjectDisposedException">The decoder is disposed.</exception>
-    public abstract BitmapDecodeResult Decode(int frame, WritableBitmap target, CancellationToken cancellationToken);
-
-    /// <summary>Writes a frame into a bitmap, as far as it has arrived.</summary>
-    /// <param name="frame">The number of the frame. The first one is 0.</param>
-    /// <param name="target">The bitmap to write into. <see cref="CreateTarget"/> makes one that fits.</param>
-    /// <returns>The area with pixels to show, the area that has changed, and whether more of the file could still change it.</returns>
-    /// <inheritdoc cref="Decode(int, WritableBitmap, CancellationToken)" path="/remarks|/exception[not(@cref='T:System.OperationCanceledException')]" />
-    public BitmapDecodeResult Decode(int frame, WritableBitmap target) => Decode(frame, target, CancellationToken.None);
+    public abstract BitmapDecodeResult Decode(int frameIndex, WritableBitmap target, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Creates a bitmap that fits: it has <see cref="DecodedSize"/>, the format of the options, and an alpha if the image can have one.
+    /// Creates a bitmap that fits: it has <see cref="DecodedSize"/>, the format of the options, an alpha if the image can have one, and
+    /// <see cref="BitmapInfo.PeakLuminance"/> when the format is <see cref="BitmapFormat.RgbaF16Linear"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">The header of the file has not arrived, so that <see cref="Info"/> is <c>null</c>.</exception>
     public WritableBitmap CreateTarget()
     {
         var info = Info ?? throw new InvalidOperationException("The header of the file has not arrived yet, so the size of the image is not known.");
-        return new(DecodedSize, Options.Format, info.HasAlpha && Options.Format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque);
+        return new(DecodedSize, Options.Format, info.HasAlpha && Options.Format.HasAlpha ? BitmapAlpha.Straight : BitmapAlpha.Opaque)
+        {
+            PeakLuminance = Options.Format == BitmapFormat.RgbaF16Linear ? info.PeakLuminance : null,
+        };
     }
 
     /// <summary>Gives the memory of the decoder back, and forgets the file. The targets stay as they are.</summary>

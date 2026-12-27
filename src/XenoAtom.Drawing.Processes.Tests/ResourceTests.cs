@@ -38,8 +38,8 @@ public sealed class ResourceTests
         Assert.IsTrue(r.MoveNext());
         var loaded = r.Glyphs;
         Assert.AreNotSame(font, loaded.Source);
-        Assert.AreEqual(font.CapHeight, loaded.Source.CapHeight);
-        Assert.AreEqual(font.XHeight, loaded.Source.XHeight);
+        Assert.AreEqual(font.CapHeightEm, loaded.Source.CapHeightEm);
+        Assert.AreEqual(font.XHeightEm, loaded.Source.XHeightEm);
         Assert.AreEqual(run.Text, loaded.Text);
         Assert.AreEqual(run.IsVertical, loaded.IsVertical);
         Assert.IsTrue(run.Clusters.SequenceEqual(loaded.Clusters));
@@ -55,7 +55,7 @@ public sealed class ResourceTests
         Assert.IsTrue(next.MoveNext());
         Assert.AreSame(loaded.Source, next.Glyphs.Source);
         Assert.AreEqual(GlyphKind.Empty, loaded.Source.GetKind(77));
-        Assert.IsTrue(original.ToBitmap(48, 30).Pixels.SequenceEqual(copy.ToBitmap(48, 30).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(48, 30)).Pixels.SequenceEqual(copy.ToBitmap(new(48, 30)).Pixels));
     }
 
     [TestMethod]
@@ -173,7 +173,7 @@ public sealed class ResourceTests
             count++;
         }
         Assert.AreEqual(2, count);
-        Assert.IsTrue(original.ToBitmap(16, 16).Pixels.SequenceEqual(page.ToBitmap(16, 16).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(16, 16)).Pixels.SequenceEqual(page.ToBitmap(new(16, 16)).Pixels));
     }
 
     [TestMethod]
@@ -243,7 +243,7 @@ public sealed class ResourceTests
             r.Stroke(path, new Stroke(6) { Join = (LineJoin)99 }, Colors.Red);
         }
         var picture = r.Finish();
-        Assert.IsTrue(picture.ToBitmap(16, 16).Pixels.SequenceEqual(Send(picture).ToBitmap(16, 16).Pixels));
+        Assert.IsTrue(picture.ToBitmap(new(16, 16)).Pixels.SequenceEqual(Send(picture).ToBitmap(new(16, 16)).Pixels));
     }
 
     [TestMethod]
@@ -259,7 +259,7 @@ public sealed class ResourceTests
         }
         var original = r.Finish();
         var page = Send(original);
-        Assert.IsTrue(original.ToBitmap(8, 8).Pixels.SequenceEqual(page.ToBitmap(8, 8).Pixels));
+        Assert.IsTrue(original.ToBitmap(new(8, 8)).Pixels.SequenceEqual(page.ToBitmap(new(8, 8)).Pixels));
     }
 
     [TestMethod]
@@ -267,7 +267,7 @@ public sealed class ResourceTests
     {
         var baseImage = new Bitmap(new(1, 1), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque, [80, 16, 24, 255]);
         var gainMap = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [165]);
-        var channel = new GainMapChannel(0, 2, 1, 0, 0);
+        var channel = new GainMapChannel { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 };
         var metadata = new GainMapMetadata
         {
             Red = channel, Green = channel, Blue = channel,
@@ -292,9 +292,9 @@ public sealed class ResourceTests
         public int Outlines;
         public int Paintings;
 
-        public override double XHeight => 0.5;
+        public override double XHeightEm => 0.5;
 
-        public override double CapHeight => 0.75;
+        public override double CapHeightEm => 0.75;
 
         public GeometryPath Clip { get; } = new PathBuilder().AddRect(new(0, -1, 1, 0)).Build();
 
@@ -326,7 +326,7 @@ public sealed class ResourceTests
             painter.PushGroup();
             var line = new GlyphColorLine([new(0, GlyphColor.FromText(1)), new(1, new GlyphColor(Colors.Blue))], GradientSpread.Pad);
             painter.FillLinear(new(0, 0), new(1, 0), line);
-            painter.DrawBitmap(GlyphBitmap.FromPixels([0, 255, 0, 255], new(1, 1), new(0, -1, 0.5, 0)));
+            painter.DrawBitmap(GlyphBitmap.FromBgra8PremultipliedEncoded([0, 255, 0, 255], new(1, 1), new(0, -1, 0.5, 0)));
             if (glyph == 4)
             {
                 var png = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [80]).Encode(PngEncodeOptions.Default);

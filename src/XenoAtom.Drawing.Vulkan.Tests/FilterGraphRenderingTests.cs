@@ -105,7 +105,7 @@ public sealed class FilterGraphRenderingTests
                 LayerFilter NextInput() => random.NextInt(4) switch
                 {
                     0 or 3 when isBetweenPixels => new CropFilter(NextRegion()),
-                    1 => new ColorMatrixFilter(ColorMatrix.CreateHueRotation(random.Next(0, 360))) { Space = NextSpace() },
+                    1 => new ColorMatrixFilter(ColorMatrix.CreateHueRotationDegrees(random.Next(0, 360))) { BlendSpace = NextSpace() },
                     _ => LayerFilter.Source,
                 };
 
@@ -136,7 +136,7 @@ public sealed class FilterGraphRenderingTests
         {
             var pixels = painter.Draw(recorder =>
             {
-                using var layer = recorder.Layer(new LayerOptions { Filter = new ConvolutionFilter(1, 1, 1) { Bias = 0.2, PreservesAlpha = preservesAlpha, Region = new(0, 0, 40, 40), Space = BlendSpace.Linear } });
+                using var layer = recorder.Layer(new LayerOptions { Filter = new ConvolutionFilter(1, 1, 1) { Bias = 0.2, PreservesAlpha = preservesAlpha, Region = new(0, 0, 40, 40), BlendSpace = BlendSpace.Linear } });
                 recorder.FillRect(new(0, 0, 20, 40), Color.FromLinear(0.8f, 0.2f, 0, 0.5));
             });
             Check(preservesAlpha ? new(0.5f, 0.2f, 0.1f, 0.5f) : new(0.6f, 0.3f, 0.2f, 0.7f), pixels[10 * Width + 10]);
@@ -185,12 +185,12 @@ public sealed class FilterGraphRenderingTests
         {
             foreach (var other in (BlendSpace[])[BlendSpace.Linear, BlendSpace.EncodedSrgb])
             {
-                var filter = new BlendFilter(mode, new OffsetFilter(new(-Cell, 0)) { Input = new OffsetFilter(new(0, Cell)) }) { Space = other };
+                var filter = new BlendFilter(mode, new OffsetFilter(new(-Cell, 0)) { Input = new OffsetFilter(new(0, Cell)) }) { BlendSpace = other };
                 Check(filter, 1.5);
             }
         }
         Check(new ArithmeticFilter(0.5, 0.25, 0.75, -0.1, new OffsetFilter(new(-Cell, 0))), 1.5);
-        Check(new ArithmeticFilter(-1, 1, 1, 0, new OffsetFilter(new(-Cell, 0))) { Space = BlendSpace.EncodedSrgb }, 1.5);
+        Check(new ArithmeticFilter(-1, 1, 1, 0, new OffsetFilter(new(-Cell, 0))) { BlendSpace = BlendSpace.EncodedSrgb }, 1.5);
         Check(new ArithmeticFilter(0, 2, -1, 0.2, new OffsetFilter(new(-Cell, 0))) { Region = new(0, 0, Width, Height) }, 1.5);
 
         void Check(LayerFilter filter, double steps)
@@ -219,8 +219,8 @@ public sealed class FilterGraphRenderingTests
             foreach (var other in (BlendSpace[])[BlendSpace.Linear, BlendSpace.EncodedSrgb])
             {
                 var next = curves[(i + 1) % curves.Length];
-                Check(new ColorCurveFilter { Red = curves[i], Green = next, Blue = curves[(i + 2) % curves.Length], Space = other }, $"{i}");
-                Check(new ColorCurveFilter { Red = curves[i], Alpha = next, Space = other, Region = new(0, 0, Width, Height) }, $"{i}, alpha");
+                Check(new ColorCurveFilter { Red = curves[i], Green = next, Blue = curves[(i + 2) % curves.Length], BlendSpace = other }, $"{i}");
+                Check(new ColorCurveFilter { Red = curves[i], Alpha = next, BlendSpace = other, Region = new(0, 0, Width, Height) }, $"{i}, alpha");
             }
         }
 
@@ -552,7 +552,7 @@ public sealed class FilterGraphRenderingTests
 
         // Beside the lamp, its light depends on less than a thousandth of a pixel.
         const int way = 16368;
-        var light = new DiffuseLightFilter(LightSource.CreatePoint(new(way + 0.50025, 0.5), 0.00025)) { Region = new(way, 0, way + 64, 1), Space = BlendSpace.Linear };
+        var light = new DiffuseLightFilter(LightSource.CreatePoint(new(way + 0.50025, 0.5), 0.00025)) { Region = new(way, 0, way + 64, 1), BlendSpace = BlendSpace.Linear };
         var moved = new OffsetFilter(new(-way, 0)) { Input = light };
         var (whole, part) = (Draw(moved, null), Draw(moved, new(0, 0, 8, 1)));
         Assert.AreEqual(Math.Sqrt(0.5), whole[0].X, 0.002);
@@ -747,7 +747,7 @@ public sealed class FilterGraphRenderingTests
             SpecularLightFilter light => string.Create(CultureInfo.InvariantCulture, $"{GetText(light.Input)} > Specular({GetText(light.Light)}, scale {light.SurfaceScale}, strength {light.Strength}, exponent {light.Exponent}"),
             _ => null,
         };
-        return text is null ? "Source" : $"{text}{(filter.Space is { } space ? $", {space}" : "")}{(filter.Region is { } region ? $", in {region}" : "")})";
+        return text is null ? "Source" : $"{text}{(filter.BlendSpace is { } space ? $", {space}" : "")}{(filter.Region is { } region ? $", in {region}" : "")})";
     }
 
     private static string GetText(LightSource light)
@@ -829,24 +829,24 @@ public sealed class FilterGraphRenderingTests
         Assert.IsTrue(plain.Any(static color => color.X < -0.01) && plain.Any(static color => color.X > 1.05), "Not outside of sRGB");
         foreach (var other in (BlendSpace[])[BlendSpace.Linear, BlendSpace.EncodedSrgb])
         {
-            Check(plain, Draw(new DropShadowFilter(new(0, 40), 0, Colors.Black) { Space = other }), 40, 0.002, $"Shadow, {other}");
-            var both = new DropShadowFilter(new(0, 40), 3, Colors.Black) { Space = other, Input = new DropShadowFilter(new(0, 40), 3, Colors.Black) { Space = 1 - other } };
+            Check(plain, Draw(new DropShadowFilter(new(0, 40), 0, Colors.Black) { BlendSpace = other }), 40, 0.002, $"Shadow, {other}");
+            var both = new DropShadowFilter(new(0, 40), 3, Colors.Black) { BlendSpace = other, Input = new DropShadowFilter(new(0, 40), 3, Colors.Black) { BlendSpace = 1 - other } };
             Check(plain, Draw(both), 40, 0.004, $"Two shadows, {other}");
 
             // The picture of the layer moves and is cut, and comes together with itself.
-            var moved = new CropFilter(new(0, 0, 80, 40)) { Input = new OffsetFilter(new(0, 10)) { Input = new CropFilter(new(0, 0, 80, 20)) }, Space = other };
-            Check(plain, Draw(new MergeFilter(LayerFilter.Source, moved) { Space = other }), 40, 0.002, $"Merge, {other}");
-            Check(plain, Draw(new BlendFilter(BlendMode.SourceIn, new FloodFilter(Colors.Black)) { Space = other }), 40, 0.002, $"SourceIn, {other}");
+            var moved = new CropFilter(new(0, 0, 80, 40)) { Input = new OffsetFilter(new(0, 10)) { Input = new CropFilter(new(0, 0, 80, 20)) }, BlendSpace = other };
+            Check(plain, Draw(new MergeFilter(LayerFilter.Source, moved) { BlendSpace = other }), 40, 0.002, $"Merge, {other}");
+            Check(plain, Draw(new BlendFilter(BlendMode.SourceIn, new FloodFilter(Colors.Black)) { BlendSpace = other }), 40, 0.002, $"SourceIn, {other}");
 
             // In the middle of a color that is larger than the blur
-            Check(plain, Draw(new BlurFilter(new SizeF64(0, 4)) { Space = other }), 20, 0.01, $"Blur, {other}");
+            Check(plain, Draw(new BlurFilter(new SizeF64(0, 4)) { BlendSpace = other }), 20, 0.01, $"Blur, {other}");
 
             // The matrix changes nothing, but its numbers are new ones.
             var cut = plain.Select(static color => Vector4.Clamp(color, Vector4.Zero, Vector4.One)).ToArray();
-            Check(cut, Draw(new ColorMatrixFilter(ColorMatrix.Identity) { Space = other }), 40, 0.002, $"Matrix, {other}");
-            Check(cut, Draw(new ColorCurveFilter { Space = other }), 40, 0.002, $"Curves, {other}");
-            Check(cut, Draw(new ArithmeticFilter(0, 1, 0, 0, LayerFilter.Source) { Space = other }), 40, 0.002, $"Arithmetic, {other}");
-            Check(cut, Draw(new BlendFilter(BlendMode.Lighten, LayerFilter.Source) { Space = other }), 40, 0.002, $"Lighten, {other}");
+            Check(cut, Draw(new ColorMatrixFilter(ColorMatrix.Identity) { BlendSpace = other }), 40, 0.002, $"Matrix, {other}");
+            Check(cut, Draw(new ColorCurveFilter { BlendSpace = other }), 40, 0.002, $"Curves, {other}");
+            Check(cut, Draw(new ArithmeticFilter(0, 1, 0, 0, LayerFilter.Source) { BlendSpace = other }), 40, 0.002, $"Arithmetic, {other}");
+            Check(cut, Draw(new BlendFilter(BlendMode.Lighten, LayerFilter.Source) { BlendSpace = other }), 40, 0.002, $"Lighten, {other}");
         }
 
         Vector4[] Draw(LayerFilter? filter) => painter.Draw(recorder =>
@@ -897,11 +897,11 @@ public sealed class FilterGraphRenderingTests
         using var painter = new TestPainter(kind, Width, Height);
         var content = LayerFilterRenderingTests.CreateContent(new(15));
         var (blur, matrix) = (new BlurFilter(3), ColorMatrix.CreateSepia(1));
-        var colors = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Input = blur, Space = BlendSpace.EncodedSrgb };
+        var colors = new ColorMatrixFilter(ColorMatrix.CreateInversion(1)) { Input = blur, BlendSpace = BlendSpace.EncodedSrgb };
         var shadow = new DropShadowFilter(new(2, 2), 0, Colors.Red) { Input = colors };
         var expected = Draw(new DropShadowFilter(new(-5, 7), new SizeF64(8, 2), Colors.Blue)
         {
-            Input = new ColorMatrixFilter(matrix) { Input = new BlurFilter(new SizeF64(1, 6)), Space = BlendSpace.EncodedSrgb },
+            Input = new ColorMatrixFilter(matrix) { Input = new BlurFilter(new SizeF64(1, 6)), BlendSpace = BlendSpace.EncodedSrgb },
         });
         CollectionAssert.AreEqual(expected, Draw(shadow, new(colors, matrix), new(shadow, new(-5, 7), new SizeF64(8, 2), Colors.Blue), new(blur, new SizeF64(1, 6))));
 

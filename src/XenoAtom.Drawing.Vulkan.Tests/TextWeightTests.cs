@@ -48,7 +48,7 @@ public sealed class TextWeightTests
             for (var i = 0; i < pixels.Length; i++)
             {
                 var expected = coverage[i].W * text + (1 - coverage[i].W) * ground;
-                Assert.AreEqual(expected, Color.FromLinear(pixels[i].X, pixels[i].Y, pixels[i].Z).ToSrgbF32().Green, 0.025, $"Black: {isBlack}, coverage {coverage[i].W}");
+                Assert.AreEqual(expected, Color.FromLinear(pixels[i].X, pixels[i].Y, pixels[i].Z).ToEncodedSrgb().Green, 0.025, $"Black: {isBlack}, coverage {coverage[i].W}");
             }
         }
     }

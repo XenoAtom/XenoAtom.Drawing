@@ -274,7 +274,7 @@ public sealed class LayerRenderingTests
         void Fill(PictureRecorder recorder, Vector4D[] pixels, RectF64 rect, RectF64 clip, Color color)
         {
             recorder.FillRect(rect, color);
-            var (red, green, blue) = color.ToSrgbF32();
+            var (red, green, blue) = color.ToEncodedSrgb();
             var linear = color.ToLinear();
             var source = isEncoded ? new Vector4D(red, green, blue, 1) * color.A : new Vector4D(linear.X, linear.Y, linear.Z, 1) * color.A;
             var visible = RectF64.Intersect(rect, clip);
@@ -503,7 +503,7 @@ public sealed class LayerRenderingTests
             draw(recorder);
             if (kind == PainterKind.Cpu)
             {
-                return [.. MemoryMarshal.Cast<byte, ColorRgba8>(recorder.Finish().ToBitmap(Width, Height, options).Pixels).ToArray().Select(static pixel => pixel.R)];
+                return [.. MemoryMarshal.Cast<byte, ColorRgba8>(recorder.Finish().ToBitmap(new(Width, Height), options).Pixels).ToArray().Select(static pixel => pixel.R)];
             }
             return Array.ConvertAll(target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options)), pixel => (byte)pixel);
         }

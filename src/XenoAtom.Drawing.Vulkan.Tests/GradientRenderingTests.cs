@@ -49,7 +49,7 @@ public sealed class GradientRenderingTests
         Assert.AreEqual(127.5, ((ColorRgba8)Color.FromLinear(pixels[400])).R, 0.5);
         if (kind == PainterKind.Cpu)
         {
-            Assert.AreEqual((byte)128, recorder.ToBitmap(200, 3, options).GetRow(2)[0]);
+            Assert.AreEqual((byte)128, recorder.ToBitmap(new(200, 3), options).GetRow(2)[0]);
         }
     }
 
@@ -548,7 +548,7 @@ public sealed class GradientRenderingTests
 
         static Vector3 Encode(Vector3 light)
         {
-            var (red, green, blue) = Color.FromLinear(light.X, light.Y, light.Z).ToSrgbF32();
+            var (red, green, blue) = Color.FromLinear(light.X, light.Y, light.Z).ToEncodedSrgb();
             return new(red, green, blue);
         }
     }
@@ -933,7 +933,7 @@ public sealed class GradientRenderingTests
     private static uint[] DrawBitmap(PictureRecorder recorder, BitmapFormat format, BlendSpace blendSpace)
     {
         var pixels = new uint[Width * Height];
-        var target = new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), new(Width, Height), Width * sizeof(uint), format, BitmapAlpha.Opaque);
+        var target = new BitmapSpan(new(Width, Height), format, BitmapAlpha.Opaque, MemoryMarshal.AsBytes(pixels.AsSpan()), Width * sizeof(uint));
         new BitmapRenderer().Render(target, recorder, new() { BlendSpace = blendSpace });
         return pixels;
     }

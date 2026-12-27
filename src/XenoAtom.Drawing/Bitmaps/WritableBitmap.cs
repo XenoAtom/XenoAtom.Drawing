@@ -62,6 +62,7 @@ public sealed class WritableBitmap : ImageSource
     public WritableBitmap(Bitmap bitmap)
         : this(Check(bitmap).Size, bitmap.Format, bitmap.Alpha, bitmap.Pixels.ToArray())
     {
+        PeakLuminance = bitmap.PeakLuminance;
     }
 
     private WritableBitmap(Size32 size, BitmapFormat format, BitmapAlpha alpha, byte[] pixels)
@@ -87,6 +88,36 @@ public sealed class WritableBitmap : ImageSource
 
     /// <summary>Gets what the alpha of the pixels means.</summary>
     public BitmapAlpha Alpha { get; }
+
+    /// <summary>
+    /// Gets the content peak luminance in candelas per square meter (such as PNG <c>cLLI</c> or <c>mDCV</c>), or <c>null</c> if unknown.
+    /// Only kept for <see cref="BitmapFormat.RgbaF16Linear"/>, because the other formats end at normal white.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="Snapshot"/>, <see cref="ToBitmap"/> and sending across processes keep this value. Drawn directly, a <see cref="WritableBitmap"/> is not
+    /// rolled off: light brighter than the headroom of the target is cut. To roll off highlights, draw the <see cref="Bitmap"/> from <see cref="ToBitmap"/>.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The peak is not finite or is not greater than zero.</exception>
+    /// <exception cref="ArgumentException">A peak is given for a format other than <see cref="BitmapFormat.RgbaF16Linear"/>.</exception>
+    public double? PeakLuminance
+    {
+        get;
+        init
+        {
+            if (value is { } peak)
+            {
+                if (!(peak > 0 && double.IsFinite(peak)))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "The peak luminance must be a finite number greater than 0.");
+                }
+                if (Format != BitmapFormat.RgbaF16Linear)
+                {
+                    throw new ArgumentException("Only a bitmap in RgbaF16Linear can have a peak luminance.", nameof(value));
+                }
+            }
+            field = value;
+        }
+    }
 
     /// <summary>Gets the bytes of all pixels, for a decoder that keeps them between two changes. Use them only while the bitmap is locked.</summary>
     internal byte[] LockedPixels => _pixels;
@@ -199,7 +230,7 @@ public sealed class WritableBitmap : ImageSource
     public Bitmap Snapshot()
     {
         using var reader = LockRead();
-        var result = Bitmap.FromArray(_pixels, _size, Format, Alpha);
+        var result = Bitmap.FromArray(_pixels, _size, Format, Alpha, PeakLuminance);
         _isShared = true;
         return result;
     }
@@ -209,7 +240,7 @@ public sealed class WritableBitmap : ImageSource
     public Bitmap ToBitmap()
     {
         using var reader = LockRead();
-        return Bitmap.FromArray(reader.Pixels.ToArray(), _size, Format, Alpha);
+        return Bitmap.FromArray(reader.Pixels.ToArray(), _size, Format, Alpha, PeakLuminance);
     }
 
     /// <inheritdoc />
@@ -331,7 +362,7 @@ public sealed class WritableBitmap : ImageSource
             get
             {
                 ObjectDisposedException.ThrowIf(_bitmap is null || _bitmap._accessId != _accessId, typeof(Writer));
-                return new(_bitmap._pixels, _bitmap._size, _bitmap.Stride, _bitmap.Format, _bitmap.Alpha);
+                return new(_bitmap._size, _bitmap.Format, _bitmap.Alpha, _bitmap._pixels, _bitmap.Stride);
             }
         }
 

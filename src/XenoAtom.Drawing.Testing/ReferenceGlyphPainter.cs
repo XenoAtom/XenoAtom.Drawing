@@ -47,7 +47,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
             double pb = 0.0170826307 * lr + 0.0723974407 * lg + 0.9105199286 * lb;
             return new Vector4(new Vector3(Encode(pr), Encode(pg), Encode(pb)) * light.W, light.W);
         }
-        var (r, g, b) = Color.FromPremultiplied(light).ToSrgbF32();
+        var (r, g, b) = Color.FromPremultiplied(light).ToEncodedSrgb();
         return new Vector4(new Vector3(r, g, b) * light.W, light.W);
 
         static float Encode(double value)
@@ -62,7 +62,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
     public static Vector4 ToLight(Vector4 numbers, bool isEncoded, bool isDisplayP3 = false)
         => !isEncoded || numbers.W == 0 ? numbers
             : isDisplayP3 ? Color.FromDisplayP3(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied()
-            : Color.FromSrgbF32(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied();
+            : Color.FromEncodedSrgb(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied();
 
     /// <summary>Gets the number of fills and bitmaps.</summary>
     public int DrawCount { get; private set; }
@@ -187,7 +187,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
     public void DrawBitmap(in GlyphBitmap bitmap)
     {
         // The nearest pixel is enough here.
-        Check(bitmap.Format == GlyphBitmapFormat.Bgra8PremultipliedSrgb, "This painter reads no files.");
+        Check(bitmap.Format == GlyphBitmapFormat.Bgra8PremultipliedEncoded, "This painter reads no files.");
         DrawCount++;
         var data = bitmap.Data.ToArray();
         var (size, bounds) = (bitmap.Size, bitmap.Bounds);
@@ -205,7 +205,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
             var y = Math.Min((int)((point.Y - bounds.Top) / bounds.Height * size.Height), size.Height - 1);
             var pixel = data.AsSpan((y * size.Width + x) * 4, 4);
             var alpha = pixel[3] / 255f;
-            return alpha == 0 ? default : Color.FromSrgbF32(pixel[2] / 255f / alpha, pixel[1] / 255f / alpha, pixel[0] / 255f / alpha, alpha).ToPremultiplied();
+            return alpha == 0 ? default : Color.FromEncodedSrgb(pixel[2] / 255f / alpha, pixel[1] / 255f / alpha, pixel[0] / 255f / alpha, alpha).ToPremultiplied();
         });
     }
 

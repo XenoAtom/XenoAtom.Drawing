@@ -18,12 +18,12 @@ public sealed class GlyphSourceTests
                 {
                     Check(new Font(face, size, new FontOptions
                     {
-                        SyntheticBold = 0.035,
-                        SyntheticSlant = slant,
+                        SyntheticBoldEm = 0.035,
+                        SyntheticSlantDegrees = slant,
                         Variations = [new("wght", 2000), new("wdth", 72.5), new("zzzz", 123)],
                         PaletteColors = [new(0, Colors.Orange), new(1, Colors.Red)],
                         Features = [new("tnum")],
-                        AscentOverride = 0.8,
+                        AscentOverrideEm = 0.8,
                     }));
                 }
             }
@@ -38,7 +38,7 @@ public sealed class GlyphSourceTests
             Assert.AreSame(source, new Font(font.Face, font.Size, font.Options).GlyphSource);
             Assert.AreEqual(font.Face.Axes.Length, font.Options.Variations.Length);
             Assert.IsTrue(font.Options.Features.IsEmpty);
-            Assert.IsNull(font.Options.AscentOverride);
+            Assert.IsNull(font.Options.AscentOverrideEm);
         }
     }
 

@@ -122,7 +122,7 @@ public readonly struct ColorMatrix(Vector4 red, Vector4 green, Vector4 blue, Vec
     /// <summary>Creates a matrix that turns the hue of colors, as <c>hue-rotate()</c> of CSS.</summary>
     /// <param name="degrees">The angle in degrees. With 0, 360 and so on, nothing changes. Red becomes a green with 120, and a blue with 240.</param>
     /// <remarks>The new colors are as bright as the old ones, by the factors of <see cref="CreateSaturation"/>, but a strong color can leave the range from 0 to 1.</remarks>
-    public static ColorMatrix CreateHueRotation(double degrees)
+    public static ColorMatrix CreateHueRotationDegrees(double degrees)
     {
         var (sin, cos) = ((float, float))Math.SinCos(double.DegreesToRadians(Math.IEEERemainder(degrees, 360)));
         var matrix = CreateMix(s_grayOfSaturation, s_grayOfSaturation, s_grayOfSaturation, cos);

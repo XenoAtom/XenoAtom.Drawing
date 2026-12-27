@@ -99,7 +99,7 @@ public sealed class EnumTests
         // All BitmapFormat and BitmapAlpha pairs are also checked for pixel equality in FrameTests.
         foreach (var primaries in Enum.GetValues<ColorPrimaries>())
         {
-            var channel = new GainMapChannel(0, 2, 1, 0, 0);
+            var channel = new GainMapChannel { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 };
             var metadata = new GainMapMetadata { Red = channel, Green = channel, Blue = channel, Primaries = primaries, AlternateHeadroom = 4 };
             recorder.DrawImage(new GainMapImage(bitmap, bitmap, metadata), s_box);
             Assert.AreEqual(primaries, ((GainMapImage)First(recorder).Image).Metadata.Primaries);
@@ -118,7 +118,7 @@ public sealed class EnumTests
     {
         foreach (var space in Enum.GetValues<BlendSpace>())
         {
-            Assert.AreEqual(space, CopyStep(new BlurFilter(2) { Space = space }).Space);
+            Assert.AreEqual(space, CopyStep(new BlurFilter(2) { BlendSpace = space }).BlendSpace);
         }
         foreach (var mode in Enum.GetValues<BlendMode>())
         {

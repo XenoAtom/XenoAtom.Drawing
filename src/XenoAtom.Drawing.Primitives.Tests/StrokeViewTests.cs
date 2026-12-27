@@ -7,7 +7,7 @@ namespace XenoAtom.Drawing.Tests;
 [TestClass]
 public sealed class StrokeViewTests
 {
-    private const double Tolerance = PathFlattener.DefaultTolerance;
+    private static readonly double Tolerance = PathFlattener.DefaultTolerance;
 
     [TestMethod]
     public void RandomPaths_AreTheSameInTheView()

@@ -122,7 +122,7 @@ public sealed class GlyphRenderingTests
                 // Nothing has to be drawn again.
                 history.Update(recorder, default);
                 var area = history.GetArea(new(Width, Height), 1);
-                history.EndFrame();
+                history.EndFrame(default);
                 Assert.IsTrue(ReferenceEquals(pixels, expected) || area.IsEmpty, $"Scene {seed}, spans: {hasSpans}, {area}");
             }
             used |= scene.Used;
@@ -519,7 +519,7 @@ public sealed class GlyphRenderingTests
                 i % 5 == 0 ? [new(random.NextAny()), GlyphRotation.FromDirection(new(random.NextAny(), random.NextAny())), default] : []);
             var recorder = new PictureRecorder();
             recorder.DrawGlyphs(run, Colors.White);
-            recorder.DrawGlyphs(run, Colors.White, new(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()));
+            recorder.DrawGlyphs(run, Colors.White, new Matrix3x2F64(random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny(), random.NextAny()));
             var pixels = painter.Draw(recorder, s_exact);
             Assert.IsTrue(pixels.All(pixel => pixel.X is >= 0 and <= 1), $"Source {i}");
         }
@@ -607,7 +607,7 @@ public sealed class GlyphRenderingTests
 
     private sealed class WrongHeight : GlyphSource
     {
-        public override double XHeight => throw new NotSupportedException();
+        public override double XHeightEm => throw new NotSupportedException();
 
         public override GlyphKind GetKind(uint glyph) => GlyphKind.Outline;
 

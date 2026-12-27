@@ -20,7 +20,7 @@ public class GradientPiecesBenchmarks
     {
         // Opaque colors, some of them dark. Every fourth one is transparent, so that the alpha changes with the color.
         var random = new Random(1);
-        _stops = [.. Enumerable.Range(0, Stops).Select(i => new GradientStop(i / (Stops - 1.0), Color.FromSrgbF32(random.NextSingle(), random.NextSingle(), random.NextSingle(), i % 4 == 3 ? 0.5f : 1)))];
+        _stops = [.. Enumerable.Range(0, Stops).Select(i => new GradientStop(i / (Stops - 1.0), Color.FromEncodedSrgb(random.NextSingle(), random.NextSingle(), random.NextSingle(), i % 4 == 3 ? 0.5 : 1)))];
     }
 
     [Benchmark(Baseline = true)]

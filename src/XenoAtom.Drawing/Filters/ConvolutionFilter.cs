@@ -27,12 +27,12 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("Convolution {Columns} x {Rows}")]
 public sealed class ConvolutionFilter : LayerFilter
 {
-    /// <summary>The most columns, and the most rows.</summary>
+    /// <summary>Gets the most columns, and the most rows.</summary>
     /// <remarks>
     /// The time grows with the number of factors. So a table with more than 64 of them, such as one larger than 8 × 8, takes more of the limit for the pixels of all
     /// layers, <see cref="RenderLimitKinds.LayerPixels"/>: each of its pixels counts once for every 64 factors.
     /// </remarks>
-    public const int MaxLength = 32;
+    public static int MaxSide => 32;
 
     // A number that was a float is off by at most 2^-24 of its size, and so a sum by this part of all sizes together. This is twice as much, which leaves room for
     // the rounding of the sum itself: at most 1,023 times 2^-53.
@@ -42,17 +42,17 @@ public sealed class ConvolutionFilter : LayerFilter
     private readonly double _sum;
 
     /// <summary>Creates a step that mixes pixels.</summary>
-    /// <param name="columns">The number of columns of the table, from 1 to <see cref="MaxLength"/>.</param>
-    /// <param name="rows">The number of its rows, from 1 to <see cref="MaxLength"/>.</param>
+    /// <param name="columns">The number of columns of the table, from 1 to <see cref="MaxSide"/>.</param>
+    /// <param name="rows">The number of its rows, from 1 to <see cref="MaxSide"/>.</param>
     /// <param name="kernel">The factors, row by row: <c>kernelMatrix</c> of SVG.</param>
     /// <exception cref="ArgumentOutOfRangeException">There are no columns or rows, or too many.</exception>
     /// <exception cref="ArgumentException">The number of factors is not the one of the columns times the one of the rows.</exception>
     public ConvolutionFilter(int columns, int rows, params ReadOnlySpan<double> kernel)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxLength);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxSide);
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxLength);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxSide);
         if (kernel.Length != columns * rows)
         {
             throw new ArgumentException($"A table with {columns} columns and {rows} rows needs {columns * rows} factors, and not {kernel.Length}.", nameof(kernel));

@@ -20,7 +20,7 @@ public sealed class SyntheticStyleTests
     public void Bold_GrowsToBothSidesAndUp(double value)
     {
         // The letter l is a box that stands on the baseline.
-        var font = Change(s_latin, new FontOptions { SyntheticBold = value });
+        var font = Change(s_latin, new FontOptions { SyntheticBoldEm = value });
         var glyph = Shape(s_latin, "l").Glyphs[0];
         var (box, bold) = (GetOutline(s_latin, glyph).Bounds, GetOutline(font, glyph).Bounds);
         Assert.AreEqual(0, box.Bottom);
@@ -35,7 +35,7 @@ public sealed class SyntheticStyleTests
     {
         foreach (var (degrees, expected) in new[] { (14.0, 14.0), (-20, -20), (80, 80), (81, 80), (90, 80), (-90, -80), (1e-3, 1e-3) })
         {
-            var font = Change(s_latin, new FontOptions { SyntheticSlant = degrees });
+            var font = Change(s_latin, new FontOptions { SyntheticSlantDegrees = degrees });
             var slant = new Matrix3x2F64(1, 0, -Math.Tan(expected * Math.PI / 180), 1, 0, 0);
             foreach (var glyph in Shape(s_latin, "Hogy&").Glyphs)
             {
@@ -63,14 +63,14 @@ public sealed class SyntheticStyleTests
             var expected = shaper.Shape(text, new(0, text.Length), font, options);
             var run = expected.CreateRun(default);
 
-            var bold = shaper.Shape(text, new(0, text.Length), Change(font, new FontOptions { SyntheticBold = 0.1 }), options);
+            var bold = shaper.Shape(text, new(0, text.Length), Change(font, new FontOptions { SyntheticBoldEm = 0.1 }), options);
             Assert.AreEqual(expected.Advance, bold.Advance, $"{options}");
             var changed = bold.CreateRun(default);
             CollectionAssert.AreEqual(run.Glyphs.ToArray(), changed.Glyphs.ToArray());
             CollectionAssert.AreEqual(run.Positions.ToArray(), changed.Positions.ToArray(), $"{options}");
             CollectionAssert.AreEqual(run.Rotations.ToArray(), changed.Rotations.ToArray());
 
-            var slanted = shaper.Shape(text, new(0, text.Length), Change(font, new FontOptions { SyntheticSlant = 14 }), options);
+            var slanted = shaper.Shape(text, new(0, text.Length), Change(font, new FontOptions { SyntheticSlantDegrees = 14 }), options);
             Assert.AreEqual(expected.Advance, slanted.Advance, $"{options}");
             changed = slanted.CreateRun(default);
             CollectionAssert.AreEqual(run.Glyphs.ToArray(), changed.Glyphs.ToArray());
@@ -93,7 +93,7 @@ public sealed class SyntheticStyleTests
     {
         foreach (var name in new[] { TestFonts.NotoSans, TestFonts.Arabic, TestFonts.Japanese })
         {
-            var font = new Font(ShapingCase.GetFace(name), 20, new FontOptions { SyntheticBold = 0.1, SyntheticSlant = 14 });
+            var font = new Font(ShapingCase.GetFace(name), 20, new FontOptions { SyntheticBoldEm = 0.1, SyntheticSlantDegrees = 14 });
             var plain = new Font(font.Face, 20);
             for (var glyph = 0u; glyph < font.Face.GlyphCount; glyph++)
             {
@@ -106,7 +106,7 @@ public sealed class SyntheticStyleTests
                 }
             }
         }
-        Assert.AreEqual(GlyphKind.Empty, Change(s_latin, new FontOptions { SyntheticBold = 1 }).GlyphSource.GetKind(Shape(s_latin, " ").Glyphs[0]), "A space stays empty.");
+        Assert.AreEqual(GlyphKind.Empty, Change(s_latin, new FontOptions { SyntheticBoldEm = 1 }).GlyphSource.GetKind(Shape(s_latin, " ").Glyphs[0]), "A space stays empty.");
     }
 
     [TestMethod]
@@ -115,7 +115,7 @@ public sealed class SyntheticStyleTests
         foreach (var name in new[] { TestFonts.NotoSans, TestFonts.Japanese })
         {
             var font = new Font(ShapingCase.GetFace(name), 20);
-            var changed = Change(font, new FontOptions { SyntheticBold = 0.1, SyntheticSlant = 14 });
+            var changed = Change(font, new FontOptions { SyntheticBoldEm = 0.1, SyntheticSlantDegrees = 14 });
             Assert.AreEqual(font.Metrics, changed.Metrics, "A bold word does not move the lines.");
             Assert.AreEqual(font.VerticalMetrics, changed.VerticalMetrics);
             foreach (var baseline in Enum.GetValues<FontBaseline>())
@@ -128,10 +128,10 @@ public sealed class SyntheticStyleTests
     [TestMethod]
     public void Style_SaysWhatTheGlyphsHave()
     {
-        Assert.AreEqual(new FontStyle(FontWeight.Bold), Change(s_latin, new FontOptions { SyntheticBold = Bold }).Style);
-        Assert.AreEqual(new FontStyle(FontWeight.Regular, FontSlant.Oblique), Change(s_latin, new FontOptions { SyntheticSlant = 14 }).Style);
-        Assert.AreEqual(FontStyle.CreateOblique(FontWeight.Bold, -20.5), Change(s_latin, new FontOptions { SyntheticSlant = -20.5, SyntheticBold = Bold }).Style);
-        Assert.AreEqual(new FontStyle(FontWeight.Black), Change(s_latin, new FontOptions { Variations = [new("wght", 900)], SyntheticBold = Bold }).Style);
+        Assert.AreEqual(new FontStyle(FontWeight.Bold), Change(s_latin, new FontOptions { SyntheticBoldEm = Bold }).Style);
+        Assert.AreEqual(new FontStyle(FontWeight.Regular, FontSlant.Oblique), Change(s_latin, new FontOptions { SyntheticSlantDegrees = 14 }).Style);
+        Assert.AreEqual(FontStyle.CreateOblique(FontWeight.Bold, -20.5), Change(s_latin, new FontOptions { SyntheticSlantDegrees = -20.5, SyntheticBoldEm = Bold }).Style);
+        Assert.AreEqual(new FontStyle(FontWeight.Black), Change(s_latin, new FontOptions { Variations = [new("wght", 900)], SyntheticBoldEm = Bold }).Style);
         Assert.AreEqual(default, s_latin.Face.Style);
     }
 
@@ -140,11 +140,11 @@ public sealed class SyntheticStyleTests
     {
         foreach (var value in new[] { -1e-9, 1.001, double.NaN, double.PositiveInfinity })
         {
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { SyntheticBold = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { SyntheticBoldEm = value });
         }
         foreach (var value in new[] { -90.001, 90.001, double.NaN, double.NegativeInfinity })
         {
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { SyntheticSlant = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { SyntheticSlantDegrees = value });
         }
     }
 
@@ -179,8 +179,8 @@ public sealed class SyntheticStyleTests
 
         static void Check(FontStyleRange range, FontStyle wanted, double bold, double slant)
         {
-            range.GetSynthesis(wanted, out var actualBold, out var actualSlant);
-            Assert.AreEqual((bold, slant), (actualBold, actualSlant), $"{wanted} from {range}");
+            var result = range.GetSynthesis(wanted);
+            Assert.AreEqual((bold, slant), (result.BoldEm, result.SlantDegrees), $"{wanted} from {range}");
         }
     }
 
@@ -192,15 +192,15 @@ public sealed class SyntheticStyleTests
         var features = new FontOptions { Features = [new("kern", 0)] };
         var font = new Font(latin, 16, features with
         {
-            SyntheticBold = 0.05, SyntheticSlant = 14, AscentOverride = 2, DescentOverride = 1, LineGapOverride = 1, PaletteColors = [new(0, Colors.Red)],
+            SyntheticBoldEm = 0.05, SyntheticSlantDegrees = 14, AscentOverrideEm = 2, DescentOverrideEm = 1, LineGapOverrideEm = 1, PaletteColors = [new(0, Colors.Red)],
         });
 
         // What belongs to the first font stays there: its measures and its colors.
-        Assert.AreEqual(features with { SyntheticBold = 0.05, SyntheticSlant = 14 }, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Regular"))));
-        Assert.AreEqual(features with { SyntheticSlant = 14 }, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Bold", weight: 700))));
-        Assert.AreEqual(features with { SyntheticBold = 0.05 }, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Italic", slant: FontSlant.Italic))));
+        Assert.AreEqual(features with { SyntheticBoldEm = 0.05, SyntheticSlantDegrees = 14 }, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Regular"))));
+        Assert.AreEqual(features with { SyntheticSlantDegrees = 14 }, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Bold", weight: 700))));
+        Assert.AreEqual(features with { SyntheticBoldEm = 0.05 }, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Italic", slant: FontSlant.Italic))));
         Assert.AreEqual(features, FindOptions(FontFace.Load(FontBuilder.WithStyle(data, "Both", weight: 700, slant: FontSlant.Italic))));
-        Assert.AreEqual(features with { SyntheticSlant = 14, Variations = [new("wght", 700), new("wdth", 100)] }, FindOptions(FontFace.Load(data)));
+        Assert.AreEqual(features with { SyntheticSlantDegrees = 14, Variations = [new("wght", 700), new("wdth", 100)] }, FindOptions(FontFace.Load(data)));
 
         // Nobody asked for it.
         font = new Font(ShapingCase.GetFace(TestFonts.NotoSans), 16, features with { Variations = [new("wght", 700)] });
@@ -218,7 +218,7 @@ public sealed class SyntheticStyleTests
     [TestMethod]
     public void ALayout_KeepsTheStyle()
     {
-        var font = Change(s_latin, new FontOptions { SyntheticBold = Bold, SyntheticSlant = 14 });
+        var font = Change(s_latin, new FontOptions { SyntheticBoldEm = Bold, SyntheticSlantDegrees = 14 });
         var expected = TextLayout.Create("Office", new TextStyle(s_latin));
         var layout = TextLayout.Create("Office", new TextStyle(font));
         Assert.AreEqual(expected.Width, layout.Width);

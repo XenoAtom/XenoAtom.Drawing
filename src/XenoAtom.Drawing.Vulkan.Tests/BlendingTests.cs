@@ -160,7 +160,7 @@ public sealed class BlendingTests
             recorder.FillRect(new(0, 0, Width, Height), Color.FromSrgb(240, 240, 240));
             for (var shape = 0; shape < 12; shape++)
             {
-                var color = Color.FromSrgbF32((float)random.Next(0, 1), (float)random.Next(0, 1), (float)random.Next(0, 1), random.NextInt(2) == 0 ? 0.5f : 1);
+                var color = Color.FromEncodedSrgb(random.Next(0, 1), random.Next(0, 1), random.Next(0, 1), random.NextInt(2) == 0 ? 0.5 : 1);
                 recorder.Fill(new PathBuilder().AddPolygon(Next(), Next(), Next(), Next()).Build(), color);
                 recorder.FillEllipse(RectF64.FromPoints(Next(), Next()), color);
             }
@@ -401,7 +401,7 @@ public sealed class BlendingTests
 
         static Vector3 ToSrgb(float r, float g, float b)
         {
-            var (red, green, blue) = Color.FromLinear(r, g, b).ToSrgbF32();
+            var (red, green, blue) = Color.FromLinear(r, g, b).ToEncodedSrgb();
             return new(red, green, blue);
         }
 

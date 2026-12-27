@@ -5,6 +5,13 @@
 namespace XenoAtom.Drawing.Text;
 
 /// <summary>A line below or through a text, as a rectangle to fill.</summary>
-/// <param name="Bounds">The place in the layout.</param>
-/// <param name="Color">The color.</param>
-public readonly record struct TextDecorationLine(RectF64 Bounds, Color Color);
+public readonly record struct TextDecorationLine
+{
+    internal TextDecorationLine(RectF64 bounds, Color color) => (Bounds, Color) = (bounds, color);
+
+    /// <summary>Gets the place in the layout.</summary>
+    public RectF64 Bounds { get; }
+
+    /// <summary>Gets the color.</summary>
+    public Color Color { get; }
+}

@@ -225,7 +225,7 @@ public sealed class LayerDrawingTests
         {
             _recorder.FillEllipse(new(50, 40, 120, 100), Colors.Black);
         }
-        _renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, default);
+        _renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, s_size.Width * 4), _recorder, default);
         var changes = 0;
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -415,14 +415,14 @@ public sealed class LayerDrawingTests
     private byte[] Render(BitmapRenderer renderer, RenderOptions options)
     {
         var pixels = new byte[s_size.Width * s_size.Height * 4];
-        _result = renderer.Render(new BitmapSpan(pixels, s_size, s_size.Width * 4, Rgba, BitmapAlpha.Straight), _recorder, options);
+        _result = renderer.Render(new BitmapSpan(s_size, Rgba, BitmapAlpha.Straight, pixels, s_size.Width * 4), _recorder, options);
         return pixels;
     }
 
     private Vector4[] RenderFloats(RenderOptions options)
     {
         var pixels = new Half[s_size.Width * s_size.Height * 4];
-        _renderer.Render(new BitmapSpan(MemoryMarshal.AsBytes(pixels.AsSpan()), s_size, s_size.Width * 8, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear), _recorder, options);
+        _renderer.Render(new BitmapSpan(s_size, BitmapFormat.RgbaF16Linear, BitmapAlpha.PremultipliedLinear, MemoryMarshal.AsBytes(pixels.AsSpan()), s_size.Width * 8), _recorder, options);
         return [.. Enumerable.Range(0, pixels.Length / 4).Select(i => new Vector4((float)pixels[i * 4], (float)pixels[i * 4 + 1], (float)pixels[i * 4 + 2], (float)pixels[i * 4 + 3]))];
     }
 

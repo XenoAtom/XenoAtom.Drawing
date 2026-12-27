@@ -49,10 +49,10 @@ public sealed class ColorComponentsTests
 
         static void Check(ReadOnlySpan<ColorComponents> colors)
         {
-            var (red, green, blue) = colors[0].ToColor().ToSrgbF32();
+            var (red, green, blue) = colors[0].ToColor().ToEncodedSrgb();
             foreach (var color in colors)
             {
-                var (r, g, b) = color.ToColor().ToSrgbF32();
+                var (r, g, b) = color.ToColor().ToEncodedSrgb();
                 Assert.IsLessThan(1 / 255f, Math.Max(Math.Max(Math.Abs(r - red), Math.Abs(g - green)), Math.Abs(b - blue)), $"{colors[0]} and {color}");
             }
         }

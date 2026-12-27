@@ -178,7 +178,7 @@ public sealed class PictureReaderTests
         }).Dispose();
         var picture = recorder.Finish();
         Assert.IsFalse(picture.Read().MoveNext());
-        Assert.IsTrue(picture.ToBitmap(32, 32).Pixels.SequenceEqual(Picture.Empty.ToBitmap(32, 32).Pixels));
+        Assert.IsTrue(picture.ToBitmap(new(32, 32)).Pixels.SequenceEqual(Picture.Empty.ToBitmap(new(32, 32)).Pixels));
     }
 
     [TestMethod]
@@ -255,7 +255,7 @@ public sealed class PictureReaderTests
     {
         var bitmap = new Bitmap(new(1, 1), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, [80, 90, 100, 255]);
         var map = new Bitmap(new(1, 1), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, [128]);
-        var channel = new GainMapChannel(0, 2, 1, 0, 0);
+        var channel = new GainMapChannel { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 };
         var image = new GainMapImage(bitmap, map, new GainMapMetadata { Red = channel, Green = channel, Blue = channel, AlternateHeadroom = 4 });
         var recorder = new PictureRecorder();
         recorder.DrawImage(image, s_rect);
@@ -289,7 +289,7 @@ public sealed class PictureReaderTests
         recorder.DrawGlyphs(run, pattern, glyphOptions, Matrix3x2F64.Identity);
         recorder.DrawGlyphs(new GlyphSpan(font, 16, run.Glyphs, run.Positions, run.Rotations) { IsVertical = true }, Colors.Blue);
         recorder.Draw(nested);
-        recorder.Draw(nested, Matrix3x2F64.Identity, 123_456_789_012);
+        recorder.Draw(nested, 123_456_789_012, Matrix3x2F64.Identity);
         using (recorder.Layer(new LayerOptions { Filter = new PictureFilter(nested) }))
         {
             recorder.DrawImage(image, s_rect);
@@ -626,10 +626,9 @@ public sealed class PictureReaderTests
             count++;
             if (r.Kind == Layer)
             {
-                var changes = r.ReadFilterChanges();
-                while (changes.MoveNext())
+                foreach (var change in r.ReadFilterChanges())
                 {
-                    if (changes.Current.Step is not null)
+                    if (change.Step is not null)
                     {
                         count++;
                     }
@@ -637,6 +636,42 @@ public sealed class PictureReaderTests
             }
         }
         return count;
+    }
+
+    [TestMethod]
+    public void PictureIsComplete_ReflectsDepthLimitInPicturesAndFilters()
+    {
+        Assert.IsTrue(Picture.Empty.IsComplete);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(s_rect, Colors.Red);
+        var picture = recorder.Finish();
+        Assert.IsTrue(picture.IsComplete);
+
+        for (var i = 1; i < Picture.MaxDepth; i++)
+        {
+            recorder.Draw(picture);
+            picture = recorder.Finish();
+            Assert.IsTrue(picture.IsComplete, $"Depth {i + 1}");
+        }
+
+        recorder.Draw(picture);
+        var dropped = recorder.Finish();
+        Assert.IsFalse(dropped.IsComplete);
+
+        recorder.Draw(dropped);
+        Assert.IsFalse(recorder.Finish().IsComplete);
+
+        using (recorder.Layer(new LayerOptions { Filter = new PictureFilter(picture) }))
+        {
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+        Assert.IsFalse(recorder.Finish().IsComplete);
+
+        using (recorder.Layer(new LayerOptions { Filter = new PictureFilter(dropped) }))
+        {
+            recorder.FillRect(s_rect, Colors.Blue);
+        }
+        Assert.IsFalse(recorder.Finish().IsComplete);
     }
 
     private static void Next(ref PictureReader reader, PictureItemKind kind)

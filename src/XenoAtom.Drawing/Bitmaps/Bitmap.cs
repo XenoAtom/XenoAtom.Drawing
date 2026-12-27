@@ -155,6 +155,14 @@ public sealed partial class Bitmap : ImageSource
         }
     }
 
+    /// <summary>Returns a bitmap with the same pixels and another <see cref="PeakLuminance"/>, without copying the pixels.</summary>
+    /// <param name="peakLuminance">The peak luminance in candelas per square meter, or <see langword="null"/>.</param>
+    /// <returns>This bitmap if the value is unchanged, otherwise a new bitmap sharing the same pixels.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The peak is not finite or is not greater than zero.</exception>
+    /// <exception cref="ArgumentException">A peak is given for a format other than <see cref="BitmapFormat.RgbaF16Linear"/>.</exception>
+    public Bitmap WithPeakLuminance(double? peakLuminance)
+        => PeakLuminance == peakLuminance ? this : new(_pixels, _size, Format, Alpha, peakLuminance);
+
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque;
 
     internal override bool IsLive => PeakLuminance is not null;

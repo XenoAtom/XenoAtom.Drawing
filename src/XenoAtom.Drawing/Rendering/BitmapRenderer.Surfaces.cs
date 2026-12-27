@@ -95,7 +95,7 @@ public sealed partial class BitmapRenderer
                 }
                 using var copy = new PooledBuffer<byte>(target.Pixels.Length);
                 target.Pixels.CopyTo(copy.Span);
-                var scratch = new BitmapSpan(copy.Span, target.Size, target.Stride, target.Format, target.Alpha);
+                var scratch = new BitmapSpan(target.Size, target.Format, target.Alpha, copy.Span, target.Stride);
                 _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options, isEncodedFloat: bitmap.IsEncodedFloat), cells);
                 var split = _renderer.Result.Add(content.Effects);
                 if (split.IsComplete)

@@ -65,6 +65,6 @@ internal sealed class SmallTextPage : Page
     {
         var recorder = new PictureRecorder();
         TextLayout.Create(text, new TextStyle(Fonts.GetSans(12), color), new TextLayoutOptions { MaxWidth = size.Width - 4 }).Draw(recorder, new PointF64(4, 2));
-        return recorder.ToBitmap(size.Width, size.Height, options with { Background = ground });
+        return recorder.ToBitmap(size, options with { Background = ground });
     }
 }

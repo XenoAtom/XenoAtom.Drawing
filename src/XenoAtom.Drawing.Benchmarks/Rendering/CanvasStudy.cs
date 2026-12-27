@@ -97,7 +97,7 @@ internal static class CanvasStudy
         }
         var write = Measure(() => GetTime(() =>
         {
-            canvas.Write(s_part, pixels, format, BitmapAlpha.Straight);
+            canvas.Write(s_part, format, BitmapAlpha.Straight, pixels);
             wait();
         }));
         var read = Measure(() => GetTime(() =>

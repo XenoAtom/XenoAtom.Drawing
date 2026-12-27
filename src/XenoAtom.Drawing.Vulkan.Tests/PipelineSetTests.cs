@@ -694,9 +694,9 @@ public class PipelineSetTests
         var mapBmp = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, new byte[16]);
         var gm = new GainMapImage(baseBmp, mapBmp, new GainMapMetadata
         {
-            Red = new(0, 2, 1, 0, 0),
-            Green = new(0, 2, 1, 0, 0),
-            Blue = new(0, 2, 1, 0, 0),
+            Red = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Blue = new() { MinStops = 0, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
         });

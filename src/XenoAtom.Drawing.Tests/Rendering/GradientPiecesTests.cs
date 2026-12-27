@@ -120,7 +120,7 @@ public sealed class GradientPiecesTests
                     {
                         var place = j / 256f;
                         var fitted = Color.Lerp(from, to, place, space).FitTo(gamut);
-                        var (r, g, b) = isEncoded ? fitted.ToSrgbF32() : (fitted.R, fitted.G, fitted.B);
+                        var (r, g, b) = isEncoded ? fitted.ToEncodedSrgb() : (fitted.R, fitted.G, fitted.B);
                         var expected = new Vector4D(r * fitted.A, g * fitted.A, b * fitted.A, fitted.A);
                         var actual = pieces.Pieces[pieces.Find(place)].GetColor(place, isClipped: false);
                         Assert.IsLessThan(0.5 / 255, GetError(actual, expected, isEncoded), $"{space} into {gamut}, {from} to {to} at {place}");
@@ -627,7 +627,7 @@ public sealed class GradientPiecesTests
         {
             0 => Color.FromLinear(random.NextInt(2), random.NextInt(2), random.NextInt(2), (float)alpha),
             1 => Color.FromLinear((float)random.Next(-0.2, 3), (float)random.Next(-0.2, 3), (float)random.Next(-0.2, 3), (float)alpha),
-            _ => Color.FromSrgbF32((float)(random.Next(0, 1) * scale), (float)(random.Next(0, 1) * scale), (float)(random.Next(0, 1) * scale), (float)alpha),
+            _ => Color.FromEncodedSrgb(random.Next(0, 1) * scale, random.Next(0, 1) * scale, random.Next(0, 1) * scale, alpha),
         };
     }
 

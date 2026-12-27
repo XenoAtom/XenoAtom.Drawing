@@ -282,7 +282,7 @@ public sealed partial class PictureLoader
                     if (input.OptionalLong() is { } maxWork)
                     {
                         Require(maxWork > 0);
-                        r.Draw(child, m, maxWork);
+                        r.Draw(child, maxWork, m);
                     }
                     else
                     {
@@ -431,7 +431,7 @@ public sealed partial class PictureLoader
             Charge(1024);
             _filterChanges.Add(ReadChange(ref input));
         }
-        var result = recorder.Layer(layer, transform, _filterChanges.AsSpan());
+        var result = recorder.Layer(layer, _filterChanges.AsSpan(), transform);
         _filterChanges.Clear();
         return result;
     }

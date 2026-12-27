@@ -118,7 +118,10 @@ public sealed class PublicStructTests
 
     // A constructor may refuse null for these.
     private static object? CreateArgument(Type type)
-        => type == typeof(GeometryPath) ? GeometryPath.Empty : type == typeof(PathBuilder) ? new PathBuilder() : type.IsValueType ? RuntimeHelpers.GetUninitializedObject(type) : null;
+        => type == typeof(GeometryPath) ? GeometryPath.Empty
+            : type == typeof(PathBuilder) ? new PathBuilder()
+            : type == typeof(TextureView) ? RuntimeHelpers.GetUninitializedObject(typeof(TextureView))
+            : type.IsValueType ? RuntimeHelpers.GetUninitializedObject(type) : null;
 
     private static void CompareDefaults<T>(T filled) where T : struct
     {
@@ -234,7 +237,15 @@ public sealed class PublicStructTests
     {
         var (color, rect, matrix) = (Colors.Teal, new RectF64(1, 2, 3, 5), new Matrix3x2F64(1, 2, 3, 4, 5, 6));
         var font = new Font(FontFace.Load(TestFonts.GetPath(TestFonts.NotoSans)), 12);
-        var layout = TextLayout.Create("ab", new TextStyle(font));
+        var style = new TextStyle(font, color) { Decorations = TextDecorations.Underline };
+        var layout = new TextLayoutBuilder()
+            .Append("ab", style)
+            .AppendInlineBox(new SizeF64(4, 5), 3, style)
+            .Build();
+        var visibleRecorder = new PictureRecorder();
+        visibleRecorder.DrawImage(new ImageSlot(new(4, 2)), new RectF64(0, 0, 8, 4));
+        var visibleImages = new VisibleImages();
+        visibleImages.Update(visibleRecorder, new Rect32(0, 0, 20, 20));
         using var shaper = new TextShaper();
         var breakOptions = new LineBreakOptions { Strictness = LineBreakStrictness.Strict, WordBreak = WordBreakMode.KeepAll, Language = "ja", Segmenter = new NoWords() };
         var colors = new ColorMatrix(new(1, 2, 3, 4), new(5, 6, 7, 8), new(9, 10, 11, 12), new(13, 14, 15, 16), new(17, 18, 19, 20));
@@ -274,12 +285,12 @@ public sealed class PublicStructTests
             ColorCurve.CreatePower(2, 3, 4),
             colors,
             new FilterChange(new BlurFilter(2), 3),
-            new GainMapChannel(0.5, 2.5, 1.5, 0.01, 0.02),
+            new GainMapChannel { MinStops = 0.5, MaxStops = 2.5, Gamma = 1.5, BaseOffset = 0.01, AlternateOffset = 0.02 },
             new GainMapMetadata
             {
-                Red = new(0.1, 2.0, 1.0, 0.01, 0.02),
-                Green = new(0.2, 2.5, 1.1, 0.02, 0.03),
-                Blue = new(0.3, 3.0, 1.2, 0.03, 0.04),
+                Red = new() { MinStops = 0.1, MaxStops = 2.0, Gamma = 1.0, BaseOffset = 0.01, AlternateOffset = 0.02 },
+                Green = new() { MinStops = 0.2, MaxStops = 2.5, Gamma = 1.1, BaseOffset = 0.02, AlternateOffset = 0.03 },
+                Blue = new() { MinStops = 0.3, MaxStops = 3.0, Gamma = 1.2, BaseOffset = 0.03, AlternateOffset = 0.04 },
                 BaseHeadroom = 1.5,
                 AlternateHeadroom = 4.0,
                 Primaries = ColorPrimaries.DisplayP3,
@@ -306,15 +317,15 @@ public sealed class PublicStructTests
             new SurfaceOptions { BlendSpace = BlendSpace.EncodedSrgb, IsOpaque = true, IsFloat16 = true },
             new Shadow { Color = color, Offset = new(1, 2), Blur = 3, Spread = 4, IsInner = true },
             new VideoFormat { Matrix = VideoMatrix.Bt2020, Subsampling = ChromaSubsampling.Chroma444, ChromaPosition = ChromaPosition.Center, IsFullRange = true, BitDepth = 10, UsesUpperBits = true, Profile = ColorProfile.DisplayP3, PeakLuminance = 1000 },
-            new VisibleImage(new ImageSlot(new(4, 2)), new(8, 4)),
+            visibleImages.Items[0],
 
             // XenoAtom.Drawing.Text
             new FontFeature("tnum", 2),
             font.Metrics,
             new FontOptions
             {
-                Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1, PaletteColors = [new(1, color)], SyntheticBold = 0.1, SyntheticSlant = 14,
-                AscentOverride = 1, DescentOverride = 0, LineGapOverride = 2,
+                Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1, PaletteColors = [new(1, color)], SyntheticBoldEm = 0.1, SyntheticSlantDegrees = 14,
+                AscentOverrideEm = 1, DescentOverrideEm = 0, LineGapOverrideEm = 2,
             },
             new FontPaletteColor(1, color),
             FontStyle.CreateOblique(FontWeight.Bold, -10, 75),
@@ -322,14 +333,14 @@ public sealed class PublicStructTests
             new FontVariation("wght", 700),
             font.VerticalMetrics,
             new OpenTypeTag("wght"),
-            new InlineBox(1, rect),
+            layout.InlineBoxes[0],
             breakOptions,
             new LineBreakPart(new TextRange(1, 3), breakOptions),
             shaper.Shape("office", new TextRange(1, 5), font, default),
             new ShapingOptions { Direction = TextDirection.RightToLeft, Script = UnicodeScript.Latin, Language = "sr", IsVertical = true },
-            new TextDecorationLine(rect, color),
+            layout.Decorations[0],
             new TextFeature(new FontFeature("tnum", 2), new TextRange(1, 3)),
-            new TextHit(new TextPosition(1) { IsAfterPrevious = true }, new TextRange(1, 3), true),
+            layout.HitTest(new PointF64(1, 1)),
             layout.Lines[0],
             new TextPosition(1) { IsAfterPrevious = true },
             layout.Runs[0],

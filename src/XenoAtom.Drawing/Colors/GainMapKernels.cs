@@ -145,8 +145,8 @@ internal readonly struct GainMapApplyContext
         G2s1 = ToVector128(gainToSrgb.Column1);
         G2s2 = ToVector128(gainToSrgb.Column2);
 
-        GainMin = Vector128.Create(ClampFloat(metadata.Red.Min), ClampFloat(metadata.Green.Min), ClampFloat(metadata.Blue.Min), 0f);
-        GainMax = Vector128.Create(ClampFloat(metadata.Red.Max), ClampFloat(metadata.Green.Max), ClampFloat(metadata.Blue.Max), 0f);
+        GainMin = Vector128.Create(ClampFloat(metadata.Red.MinStops), ClampFloat(metadata.Green.MinStops), ClampFloat(metadata.Blue.MinStops), 0f);
+        GainMax = Vector128.Create(ClampFloat(metadata.Red.MaxStops), ClampFloat(metadata.Green.MaxStops), ClampFloat(metadata.Blue.MaxStops), 0f);
         InvGamma = Vector128.Create(ClampInvGamma(metadata.Red.Gamma), ClampInvGamma(metadata.Green.Gamma), ClampInvGamma(metadata.Blue.Gamma), 1f);
         BaseOffset = Vector128.Create((float)metadata.Red.BaseOffset, (float)metadata.Green.BaseOffset, (float)metadata.Blue.BaseOffset, 0f);
         AltOffset = Vector128.Create((float)metadata.Red.AlternateOffset, (float)metadata.Green.AlternateOffset, (float)metadata.Blue.AlternateOffset, 0f);

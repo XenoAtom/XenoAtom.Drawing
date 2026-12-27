@@ -64,7 +64,7 @@ public sealed class KeptPictureImageTests
         // It is also there when it comes later.
         Assert.AreEqual(Vector4.One, painter.Draw(recorder => recorder.Draw(shown), s_options)[8]);
         history.Update(shown, s_options);
-        history.EndFrame();
+        history.EndFrame(default);
         slot.SetContent(black);
         history.Update(shown, s_options);
         Assert.IsFalse(history.GetArea(s_size, 1).Intersect(new Rect32(8, 0, 9, Length)).IsEmpty);
@@ -106,7 +106,7 @@ public sealed class KeptPictureImageTests
         // It is also there when it comes later, and where another image shows it.
         painter.Draw(recorder => recorder.Draw(shown), s_options);
         history.Update(shown, s_options);
-        history.EndFrame();
+        history.EndFrame(default);
         slot.SetContent(black);
         history.Update(shown, s_options);
         Assert.IsFalse(history.GetArea(s_size, 1).Intersect(new Rect32(8, 0, 10, 4)).IsEmpty);
@@ -195,7 +195,7 @@ public sealed class KeptPictureImageTests
             history.Update(shown, s_options);
             Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty, $"Frame {i}");
             var pixels = DrawAndCheck(painter, recorder => recorder.Draw(shown), s_options);
-            history.EndFrame();
+            history.EndFrame(default);
             Assert.AreEqual(isCyclic ? RenderLimitKinds.Nesting : RenderLimitKinds.None, painter.Result.OmittedBy);
             Assert.AreEqual(isCyclic ? Vector4.One : new Vector4(1, 0, 0, 1), pixels[0]);
         }
@@ -293,7 +293,7 @@ public sealed class KeptPictureImageTests
                     Assert.AreEqual(i > 0, history.GetArea(s_size, 1).IsEmpty, $"Frame {i}");
                     var pixels = painter.Draw(recorder => recorder.Draw(shown), s_options);
                     Assert.AreEqual(Vector4.One, pixels[0]);
-                    history.EndFrame();
+                    history.EndFrame(default);
                 }
                 Assert.AreEqual(i == 0 ? 1 : 0, painter.Renderer?.PictureDraws ?? (i == 0 ? 1 : 0), $"Frame {i}");
             }
@@ -302,7 +302,7 @@ public sealed class KeptPictureImageTests
             history.Update(shown, s_options);
             Assert.IsFalse(history.GetArea(s_size, 1).IsEmpty);
             Assert.AreEqual(new Vector4(1, 0, 0, 1), DrawAndCheck(painter, recorder => recorder.Draw(shown), s_options)[0]);
-            history.EndFrame();
+            history.EndFrame(default);
         }
     }
 

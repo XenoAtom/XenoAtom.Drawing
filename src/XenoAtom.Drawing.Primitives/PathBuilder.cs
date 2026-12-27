@@ -139,7 +139,7 @@ public sealed class PathBuilder : ILineSink
     /// until they do. If one is 0, the arc is a line.
     /// </param>
     /// <param name="rotation">The angle in radians by which the ellipse is turned. A positive one turns to the right on a screen.</param>
-    /// <param name="isLargeArc">Whether to take the way around the ellipse that is longer than half of it.</param>
+    /// <param name="arcSize">Whether to take the shorter or the longer way around the ellipse.</param>
     /// <param name="direction">The way around the ellipse.</param>
     /// <param name="end">The end of the arc. If it is the last point, nothing is added.</param>
     /// <remarks>
@@ -147,10 +147,10 @@ public sealed class PathBuilder : ILineSink
     /// radius: 0.004 pixels for a radius of 1000 pixels. The arc back from the end to the start has the same curves.
     /// </remarks>
     /// <exception cref="InvalidOperationException">There is no contour. Start one with <see cref="MoveTo"/>.</exception>
-    public PathBuilder ArcTo(SizeF64 radius, double rotation, bool isLargeArc, SweepDirection direction, PointF64 end)
+    public PathBuilder ArcTo(SizeF64 radius, double rotation, ArcSize arcSize, SweepDirection direction, PointF64 end)
     {
         Continue();
-        if (Arc.TryCreate(CurrentPoint, radius, rotation, isLargeArc, direction == SweepDirection.Clockwise, end, out var arc))
+        if (Arc.TryCreate(CurrentPoint, radius, rotation, arcSize == ArcSize.Large, direction == SweepDirection.Clockwise, end, out var arc))
         {
             AddArc(arc);
         }

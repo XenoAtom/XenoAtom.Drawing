@@ -21,17 +21,17 @@ public readonly ref struct GlyphBitmap
     public static GlyphBitmap FromFile(ReadOnlySpan<byte> file, RectF64 bounds) => new(file, GlyphBitmapFormat.File, default, bounds);
 
     /// <summary>Creates a bitmap from pixels.</summary>
-    /// <param name="pixels">The pixels as <see cref="GlyphBitmapFormat.Bgra8PremultipliedSrgb"/>, row by row from the top, without gaps.</param>
+    /// <param name="pixels">The pixels as <see cref="GlyphBitmapFormat.Bgra8PremultipliedEncoded"/>, row by row from the top, without gaps.</param>
     /// <param name="size">The number of pixels in a row, and of rows.</param>
     /// <param name="bounds">Where the bitmap goes, in the current space of the painter. Its first row is at the top.</param>
     /// <exception cref="ArgumentException"><paramref name="pixels"/> does not have four bytes for each pixel.</exception>
-    public static GlyphBitmap FromPixels(ReadOnlySpan<byte> pixels, Size32 size, RectF64 bounds)
+    public static GlyphBitmap FromBgra8PremultipliedEncoded(ReadOnlySpan<byte> pixels, Size32 size, RectF64 bounds)
     {
         if (size.Width <= 0 || size.Height <= 0 || (long)size.Width * size.Height * 4 != pixels.Length)
         {
             throw new ArgumentException($"{pixels.Length} bytes are not {size.Width} x {size.Height} pixels with 4 bytes each.", nameof(pixels));
         }
-        return new(pixels, GlyphBitmapFormat.Bgra8PremultipliedSrgb, size, bounds);
+        return new(pixels, GlyphBitmapFormat.Bgra8PremultipliedEncoded, size, bounds);
     }
 
     /// <summary>Gets the file or the pixels. They are only valid during the call of the painter.</summary>
@@ -57,5 +57,5 @@ public enum GlyphBitmapFormat
     /// Blue, green, red and alpha, one byte each. The colors are encoded as sRGB, and <b>then</b> multiplied by the alpha, as fonts have them: half
     /// transparent white is 128 four times. A color that is larger than its alpha counts as the largest one.
     /// </summary>
-    Bgra8PremultipliedSrgb,
+    Bgra8PremultipliedEncoded,
 }

@@ -104,7 +104,7 @@ internal sealed class LayersPage : Page
         {
             DrawGem(recorder, new(0, 8));
         }
-        var image = recorder.ToBitmap(Size, Size, new RenderOptions { Background = s_night, Transform = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(Size / 2 + 0.5, Size / 2 + 0.5) });
+        var image = recorder.ToBitmap(new(Size, Size), new RenderOptions { Background = s_night, Transform = Matrix3x2F64.CreateScale(2) * Matrix3x2F64.CreateTranslation(Size / 2 + 0.5, Size / 2 + 0.5) });
         return new ImagePattern(image) { Filter = ImageFilter.Nearest, Transform = Matrix3x2F64.CreateFromRects(new RectF64(0, 0, Size, Size), GetCircle(new(center + 62, 400), 32)) };
     }
 

@@ -13,7 +13,7 @@ namespace XenoAtom.Drawing;
 /// <c>y</c> are numbers of the map at this pixel, from 0 to 1 and not multiplied by their alpha. So a number of 0.5 moves nothing, and an empty map moves all of the
 /// picture. A color of the map with an alpha below 1/255 counts in proportion to it. A place between pixels has a mix of them.
 /// </para>
-/// <para><see cref="LayerFilter.Space"/> is the one of the map only. The colors of the picture stay as they are.</para>
+/// <para><see cref="LayerFilter.BlendSpace"/> is the one of the map only. The colors of the picture stay as they are.</para>
 /// </remarks>
 /// <example>
 /// Waves that come from a noise:

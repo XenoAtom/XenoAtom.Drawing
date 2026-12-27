@@ -26,13 +26,13 @@ public sealed class FilterPlanTests
     [TestMethod]
     public void Steps_HaveFewPasses()
     {
-        var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { Space = BlendSpace.EncodedSrgb };
+        var gray = new ColorMatrixFilter(ColorMatrix.CreateGrayscale(1)) { BlendSpace = BlendSpace.EncodedSrgb };
         var blur = new BlurFilter(4) { Input = gray };
         var shadow = new DropShadowFilter(new(5, 5), 4, Colors.Black);
         LayerFilter chain = gray;
         for (var i = 0; i < 6; i++)
         {
-            chain = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.9)) { Input = chain, Space = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
+            chain = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.9)) { Input = chain, BlendSpace = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
         }
         Check("Content", new BlurFilter(0));
         Check("Content, Points", gray);
@@ -55,7 +55,7 @@ public sealed class FilterPlanTests
         Check("Content, Points", offset);
         Check("Content, Points", new MergeFilter(flood, offset, LayerFilter.Source));
         Check("Content, Points", new OffsetFilter(new(3, 3)) { Input = new ColorMatrixFilter(ColorMatrix.CreateSepia(1)) { Input = new CropFilter(new(110, 110, 200, 200)) { Input = offset } } });
-        Check("Content, Points", new BlendFilter(BlendMode.Multiply, flood) { Input = new ColorCurveFilter { Input = offset, Red = ColorCurve.CreateTable(0, 1, 0) }, Space = BlendSpace.EncodedSrgb });
+        Check("Content, Points", new BlendFilter(BlendMode.Multiply, flood) { Input = new ColorCurveFilter { Input = offset, Red = ColorCurve.CreateTable(0, 1, 0) }, BlendSpace = BlendSpace.EncodedSrgb });
         Check("Content, BlurRows, BlurColumns, Points", new BlurFilter(4) { Input = offset }); // The result moves instead
         Check("Content, BlurRows, BlurColumns, Points, BlurRows, BlurColumns", new BlurFilter(4) { Input = new MergeFilter(new BlurFilter(4), LayerFilter.Source) });
 
@@ -79,7 +79,7 @@ public sealed class FilterPlanTests
         var filter = LayerFilter.Source;
         for (var i = 0; i < LayerFilter.MaxSteps; i++)
         {
-            filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.99)) { Input = filter, Space = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
+            filter = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.99)) { Input = filter, BlendSpace = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
         }
         var plan = new FilterPlan();
         Assert.IsTrue(TryBuild(plan, filter, s_content, s_view, Matrix3x2F64.Identity, s_limits));
@@ -806,7 +806,7 @@ public sealed class FilterPlanTests
         LayerFilter chain = gray;
         for (var i = 0; i < 40; i++)
         {
-            chain = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.99)) { Input = chain, Space = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
+            chain = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.99)) { Input = chain, BlendSpace = i % 2 == 0 ? BlendSpace.Linear : BlendSpace.EncodedSrgb };
         }
         Assert.IsTrue(TryBuildBackdrop(plan, new BlurFilter(2) { Edges = ImageTile.Repeat, Input = chain }, new(0, 0, 20_000, 8), drawn, drawn, Matrix3x2F64.Identity, s_limits));
         Assert.IsGreaterThan(0, plan.Halvings);

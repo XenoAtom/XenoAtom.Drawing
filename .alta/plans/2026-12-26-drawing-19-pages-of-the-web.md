@@ -32,7 +32,7 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 A program that shows a page of a stranger cannot check the picture first. The numbers of commands, layers and clips are limited, but they do not bound the time. So a picture can be drawn with a limit for its work:
 
 ```csharp
-public void Draw(Picture picture, in Matrix3x2F64 transform, long maxWork) // PictureRecorder
+public void Draw(Picture picture, long maxWork, in Matrix3x2F64 transform) // PictureRecorder
 RenderLimitKinds.Work                                                      // in OmittedBy
 ```
 
