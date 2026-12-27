@@ -230,7 +230,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         switch (command.Kind)
         {
             case PictureCommandKind.Picture:
-                return ((Picture)content.Objects[command.Shape]).OuterBounds;
+                return PictureContent.AddRoomOfPixels(((Picture)content.Objects[command.Shape]).OuterBounds, transform);
             case PictureCommandKind.Glyphs or PictureCommandKind.GlyphsCopy:
                 return content.GetGlyphBounds(command);
             case PictureCommandKind.Layer:
@@ -274,7 +274,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         {
             AddLayer(picture.Content, picture.OuterBounds, 1, isSeamless: false, transform, clip); // A glyph changes nothing below it
         }
-        else if (!RectF64.Intersect(picture.Effects.GetPixels(transform.TransformBounds(picture.OuterBounds)), _clips[clip].Rect).IsEmpty)
+        else if (!RectF64.Intersect(picture.Effects.GetPixels(picture.OuterBounds, transform), _clips[clip].Rect).IsEmpty)
         {
             Add(picture.Content, transform, clip);
         }

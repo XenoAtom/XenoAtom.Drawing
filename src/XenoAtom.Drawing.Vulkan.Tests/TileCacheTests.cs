@@ -452,7 +452,9 @@ public sealed class TileCacheTests
     }
 
     [TestMethod]
-    public void NewAtlas_HasTheSlotsThatFramesNeed()
+    [DataRow(false)]
+    [DataRow(true)]
+    public void NewAtlas_HasTheSlotsThatFramesNeed(bool onlyCanvas)
     {
         const int minCapacity = 64;
         var paths = Enumerable.Range(0, 20).Select(CreatePath).ToArray();
@@ -482,7 +484,7 @@ public sealed class TileCacheTests
 
         bool DrawFrame(GeometryPath[] shapes, out int newCapacity)
         {
-            _cache.BeginFrame();
+            _cache.BeginFrame(onlyCanvas ? FrameExtent.Small : FrameExtent.Complete);
             var isNew = _cache.NeedsNewAtlas(minCapacity, out newCapacity);
             if (isNew)
             {

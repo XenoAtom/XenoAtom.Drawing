@@ -3,6 +3,7 @@
 // See license.txt file in the project root for full license information.
 
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -410,7 +411,7 @@ internal readonly ref struct PictureContent
     /// <summary>Gets the pixels that a finished layer can change, unless its mode reaches out.</summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public RectF64 GetOuterPixels(in PictureLayer layer, in Matrix3x2F64 matrix) => GetOuterEffects(layer).GetPixels(GetBoundsInPixels(GetOuterBounds(layer), matrix));
+    public RectF64 GetOuterPixels(in PictureLayer layer, in Matrix3x2F64 matrix) => GetOuterEffects(layer).GetPixels(GetOuterBounds(layer), matrix);
 
     /// <summary>Gets what is in this picture because of a layer.</summary>
     public PictureEffects GetOuterEffects(in PictureLayer layer)
@@ -502,7 +503,7 @@ internal readonly ref struct PictureContent
                 break;
             case PictureCommandKind.Picture when (((Picture)Objects[command.Shape]).Effects & PictureEffects.ReachesOut) == 0:
                 var (picture, toPixels) = ((Picture)Objects[command.Shape], GetTransform(command.Transform) * matrix);
-                return picture.Effects.GetPixels(GetBoundsInPixels(picture.OuterBounds, toPixels)).Inflate(RoomOfGlyphs);
+                return picture.Effects.GetPixels(picture.OuterBounds, toPixels).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Layer when !GetLayer(command).Style.BlendMode.ReachesOut():
                 return GetOuterPixels(GetLayer(command), GetTransform(command.Transform) * matrix).Inflate(RoomOfGlyphs);
             case PictureCommandKind.Rect or PictureCommandKind.UniformRoundedRect or PictureCommandKind.RoundedRect or PictureCommandKind.Ellipse
@@ -531,9 +532,13 @@ internal readonly ref struct PictureContent
     /// A pixel that touches an edge of a shape and one of its clip shows a part of both. If the matrix turns the edges, such a pixel can be outside of what the
     /// shape and the clip have in common: the smaller the angle between the edges, the farther.
     /// </remarks>
-    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static RectF64 AddRoomOfPixels(RectF64 bounds, in Matrix3x2F64 matrix) => matrix.IsAxisAligned ? bounds : AddRoomOfTurnedPixels(bounds, matrix);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static RectF64 AddRoomOfTurnedPixels(RectF64 bounds, in Matrix3x2F64 matrix)
     {
-        if (matrix.IsAxisAligned || bounds.IsEmpty || !matrix.TryInvert(out var inverse))
+        if (bounds.IsEmpty || !matrix.TryInvert(out var inverse))
         {
             return bounds;
         }

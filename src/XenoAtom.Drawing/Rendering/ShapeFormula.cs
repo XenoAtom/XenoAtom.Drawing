@@ -17,10 +17,14 @@ internal struct ShapeFormula
 
     // The sine of the smallest angle between the two axes. The formula is exact for a straight side, but not next to a corner, and the error grows if a matrix
     // makes this corner sharper: up to 0.02 of a pixel at 90°, 0.10 at 60°, 0.18 at 30° and 0.24 at 10°. A path has no such error, but loses up to 0.12 where it
-    // is a curve. So corners with a small radius need 60°, and rounder ones 30°.
-    private const double MinSine = 0.5;
-    private const double MinSineOfSharpCorner = 0.866;
-    private const double MinRadius = 1.5;
+    // is a curve. So corners with a small radius need 60°, and rounder ones 30°. The limits are a little lower than these usual angles, and than a usual radius:
+    // a rounding error must not decide whether such a shape is a path.
+    private const double MinSine = 0.499;
+    private const double MinSineOfSharpCorner = 0.865;
+    private const double MinRadius = 1.499;
+
+    // What is farther away than this cannot touch a pixel of a target or of a layer.
+    private const double MaxDistance = MaxSize * 4;
 
     // Numbers that should be the same can differ by the rounding of a rectangle, such as the radius of a circle and half the size of its bounds.
     private const double Tolerance = 1e-6;
@@ -113,14 +117,12 @@ internal struct ShapeFormula
         // How long a unit of each axis is in pixels. The space of the shape has the size of pixels too, so all its numbers have a size that the
         // shader can compute with.
         double scaleX = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12), scaleY = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
-        double determinant = matrix.Determinant, width = halfSize.Width * scaleX, height = halfSize.Height * scaleY;
-        if (!(double.IsNormal(determinant) && Math.Abs(determinant) >= MinSine * scaleX * scaleY && scaleX * scaleY > 0 && width <= MaxSize && height <= MaxSize))
+        double determinant = matrix.Determinant, width = halfSize.Width * scaleX, height = halfSize.Height * scaleY, scale = scaleX * scaleY;
+        if (!(double.IsNormal(determinant) && scale > 0 && width <= MaxSize && height <= MaxSize))
         {
             return false;
         }
-
-        double insetX = inset * scaleX, insetY = inset * scaleY;
-        if (Math.Abs(determinant) < MinSineOfSharpCorner * scaleX * scaleY && radii.HasSmaller(insetX + MinRadius, insetY + MinRadius, scaleX, scaleY))
+        if (Math.Abs(determinant) < MinSineOfSharpCorner * scale && !IsRoundEnough(radii, inset < Math.Min(halfSize.Width, halfSize.Height) ? inset : 0, Math.Abs(determinant) / scale, scaleX, scaleY))
         {
             return false;
         }
@@ -134,7 +136,7 @@ internal struct ShapeFormula
         }
 
         var position = matrix.Transform(center);
-        if (!(Math.Abs(position.X) <= MaxSize * 2 && Math.Abs(position.Y) <= MaxSize * 2))
+        if (!(Math.Abs(position.X) <= MaxDistance && Math.Abs(position.Y) <= MaxDistance))
         {
             return false;
         }
@@ -152,19 +154,20 @@ internal struct ShapeFormula
         Shape.Split = new(
             (float)((Math.Max(left - halfSize.Width, 0) + Math.Min(halfSize.Width - right, 0)) * scaleX),
             (float)((Math.Max(top - halfSize.Height, 0) + Math.Min(halfSize.Height - bottom, 0)) * scaleY));
+        double insetX = inset * scaleX, insetY = inset * scaleY;
         Shape.Inset = inset > 0 ? new((float)insetX, (float)insetY) : Shape.HalfSize;
         (Shape.Next, Shape.Tiles) = (GpuShape.None, GpuShape.None);
 
         // The box around a turned shape.
         double reachX = Math.Abs(matrix.M11) * halfSize.Width + Math.Abs(matrix.M21) * halfSize.Height;
         double reachY = Math.Abs(matrix.M12) * halfSize.Width + Math.Abs(matrix.M22) * halfSize.Height;
-        Bounds = new(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
+        var bounds = new RectF64(position.X - reachX, position.Y - reachY, position.X + reachX, position.Y + reachY);
         IsTurned = !matrix.IsAxisAligned;
         IsHollow = inset > 0;
         if (IsTurned)
         {
             // Bounds on a whole pixel must not touch one more because of a rounding error, for which the formula may give something.
-            Bounds = Bounds.Inflate(-Tolerance);
+            bounds = bounds.Inflate(-Tolerance);
         }
         else
         {
@@ -175,8 +178,14 @@ internal struct ShapeFormula
             }
             Inner = GetInner(position, reachX - insetX, reachY - insetY, radiusX, radiusY);
         }
+        Bounds = bounds;
         return true;
     }
+
+    // Whether the formula is good enough for a slanted shape, with the corners of its hole. Few shapes are slanted, so this stays out of the way of the others.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static bool IsRoundEnough(in Radii radii, double inset, double sine, double scaleX, double scaleY)
+        => sine >= MinSine && !radii.HasSmaller(inset * scaleX + MinRadius, inset * scaleY + MinRadius, scaleX, scaleY);
 
     /// <summary>Gets the pixels that are completely in a rectangle.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

@@ -229,7 +229,7 @@ internal sealed partial class CellFrame
             return;
         }
         var toPixels = new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
-        var bounds = picture.Effects.GetPixels(PictureContent.GetBoundsInPixels(picture.OuterBounds, toPixels));
+        var bounds = picture.Effects.GetPixels(picture.OuterBounds, toPixels);
         if (RectF64.Intersect(bounds, Clips[clip].Rect).IsEmpty)
         {
             return;

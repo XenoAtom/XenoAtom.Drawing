@@ -340,7 +340,7 @@ internal sealed partial class CellFrame
         }
         if (_options.SeamlessBounds is { } bounds)
         {
-            AddLayer(content, content.Effects.GetPixels(PictureContent.GetBoundsInPixels(bounds, _options.Matrix)), new() { Opacity = 1, IsSeamless = true }, _options.Matrix, Everything);
+            AddLayer(content, content.Effects.GetPixels(bounds, _options.Matrix), new() { Opacity = 1, IsSeamless = true }, _options.Matrix, Everything);
         }
         else
         {
@@ -486,7 +486,7 @@ internal sealed partial class CellFrame
             {
                 // A blend mode in it can change pixels outside of its bounds. The view does not matter: the commands count in each part of a frame.
                 var picture = (Picture)content.Objects[command.Shape];
-                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.Effects.GetPixels(transform.TransformBounds(picture.OuterBounds)), Clips[clip].Rect).IsEmpty)
+                if ((picture.Effects & PictureEffects.ReachesOut) != 0 || !RectF64.Intersect(picture.Effects.GetPixels(picture.OuterBounds, transform), Clips[clip].Rect).IsEmpty)
                 {
                     Add(picture.Content, transform, clip);
                 }

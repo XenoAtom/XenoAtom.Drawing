@@ -337,9 +337,11 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             return false;
         }
-        var wasComplete = _lastExtent == FrameExtent.Complete;
+        // A canvas alone has no window to keep slots for. Once the atlas is old enough, it can start again and shrink.
+        var extent = CanAtlasStartAgain && !_clock.HasPreviousLargeFrame ? FrameExtent.Complete : _lastExtent;
+        var wasComplete = extent == FrameExtent.Complete;
         capacity = (int)Math.Clamp(BitOperations.RoundUpToPowerOf2((uint)AtlasDemand) * 2L, wasComplete ? minCapacity : AtlasCapacity, AtlasStore.MaxCapacity);
-        return capacity > AtlasCapacity || (CanAtlasStartAgain ? IsAtlasOld(_lastExtent == FrameExtent.Small ? 1 : 0.25) : wasComplete && IsAtlasOld(0.75));
+        return capacity > AtlasCapacity || (CanAtlasStartAgain ? IsAtlasOld(extent == FrameExtent.Small ? 1 : 0.25) : wasComplete && IsAtlasOld(0.75));
     }
 
     /// <summary>Says that the new tiles are in the atlas.</summary>

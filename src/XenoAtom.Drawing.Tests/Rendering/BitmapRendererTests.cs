@@ -50,13 +50,38 @@ public sealed class BitmapRendererTests
     }
 
     [TestMethod]
-    [DataRow(BitmapAlpha.Straight)]
-    [DataRow(BitmapAlpha.PremultipliedLinear)]
-    public void ContinuedSource_KeepsSmallHalfFloats(BitmapAlpha alpha)
+    public void ContinuedSourceOver_KeepsAFaintEdgeWithOrWithoutAModeBesideIt()
+    {
+        // A little red over black. Neither its alpha nor the premultiplied difference reaches 1/32768.
+        var options = new RenderOptions { ContinuesTarget = true };
+        foreach (var split in new[] { false, true })
+        {
+            var target = new WritableBitmap(new(3, 1), Rgba, BitmapAlpha.Straight);
+            target.Write(new(0, 0, 2, 1), [0, 0, 0, 1, 37, 1, 2, 0], 8);
+            _recorder.Clear();
+            _recorder.FillRect(new(0, 0, 0.007, 1), Color.FromSrgb(255, 0, 0, 1));
+            if (split)
+            {
+                Assert.AreEqual(default(RenderResult), _renderer.Render(target, _recorder.Finish(), options));
+            }
+            _recorder.ClearRect(new(2, 0, 3, 1));
+            Assert.AreEqual(default(RenderResult), _renderer.Render(target, _recorder, options));
+            var bitmap = target.ToBitmap();
+            Assert.AreEqual(new ColorRgba8(20, 0, 0, 1), GetPixel(bitmap, 0, 0));
+            Assert.AreEqual(new ColorRgba8(37, 1, 2, 0), GetPixel(bitmap, 1, 0));
+        }
+    }
+
+    [TestMethod]
+    [DataRow(BitmapAlpha.Straight, true)]
+    [DataRow(BitmapAlpha.Straight, false)]
+    [DataRow(BitmapAlpha.PremultipliedLinear, true)]
+    [DataRow(BitmapAlpha.PremultipliedLinear, false)]
+    public void ContinuedSource_KeepsSmallHalfFloats(BitmapAlpha alpha, bool replace)
     {
         const float faint = 1f / 65536;
         var target = new WritableBitmap(new(1, 1), BitmapFormat.RgbaF16Linear, alpha);
-        using (_recorder.Layer(new LayerOptions { BlendMode = BlendMode.Source }))
+        using (replace ? _recorder.Layer(new LayerOptions { BlendMode = BlendMode.Source }) : default)
         {
             _recorder.FillRect(new(0, 0, 1, 1), Colors.Red.WithAlpha(faint));
         }
