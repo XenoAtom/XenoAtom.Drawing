@@ -17,7 +17,8 @@
 | `Image.FromFile`, `Image.Save` | `Bitmap.Load`, `Bitmap.Save`, see [Images](images.md) |
 | `Bitmap.LockBits` | `WritableBitmap.LockWrite`, see [Pixels that change](images.md#pixels-that-change) |
 | `GetThumbnailImage` | `BitmapDecodeOptions.MinSize`, or `DrawImage` into a small picture |
-| `SmoothingMode`, `TextRenderingHint`, `InterpolationMode` | Edges and text are always smooth. [`RenderOptions`](rendering.md#options) has the options for text, and [`ImageOptions.Filter`](images.md#filters) the one for images |
+| `SmoothingMode` | Edges are smooth by default. A [`SharpEdges`](drawing.md#sharp-edges) scope turns off smoothing for shapes, clips and images |
+| `TextRenderingHint`, `InterpolationMode` | [`RenderOptions`](rendering.md#options) has the options for text, and [`ImageOptions.Filter`](images.md#filters) the one for images |
 
 **What is different**
 
