@@ -5,6 +5,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing.Vulkan;
 
@@ -62,6 +63,9 @@ internal struct CachedTiles
     /// <summary>Whether they are for a clip, and have a grid.</summary>
     public bool IsClip;
 
+    /// <summary>Whether only this exact view can use the tiles, because of the dash limit.</summary>
+    public bool IsViewOnly;
+
     /// <summary>The size of the grid in tiles, from <see cref="Origin"/> on. Outside, there is nothing.</summary>
     public Size32 GridSize;
 
@@ -89,6 +93,21 @@ internal readonly struct TilePlacement
     // Tiles have half a step of it as their unit. What is nearer is the same place, up to rounding errors.
     private const double FractionsPerPixel = 4096;
 
+    // Rounding can move a line just far enough to change the dash count of the whole contour.
+    // Only strokes that need the exact translation have to pass the cache by.
+    private static bool NeedsExactMove(in Stroke stroke, RectF64 bounds, double length, in Matrix3x2F64 transform)
+    {
+        double x = transform.M31 * FractionsPerPixel, y = transform.M32 * FractionsPerPixel;
+        if (x == Math.Round(x) && y == Math.Round(y))
+        {
+            return false;
+        }
+        // A shape and its path must round the move alike. Allow for the points of the largest simple shape
+        // in PathBuilder, a rounded rectangle with a line and two cubics at each corner.
+        const int shapePoints = 1 + 4 * (1 + 2 * 3);
+        return DashWalker.MayReachLimit(stroke, Math.Max(length, PathData.GetMaxContourLength(bounds, shapePoints)), transform);
+    }
+
     /// <summary>From the space of the shape to the one of the tiles.</summary>
     public readonly Matrix3x2F64 Matrix;
 
@@ -112,9 +131,11 @@ internal readonly struct TilePlacement
     /// <param name="stroke">Its stroke, or null to fill it.</param>
     /// <param name="transform">Moves it to pixels.</param>
     /// <param name="view">The pixels that can be seen.</param>
+    /// <param name="pathLength">The bound of the length for a path, or zero for a simple shape.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public TilePlacement(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, Rect32 view)
-        : this(stroke is null ? GetLocalBounds(bounds, transform) : GetLocalBounds(bounds, stroke.GetValueOrDefault(), transform), transform, view)
+    public TilePlacement(RectF64 bounds, in Stroke? stroke, in Matrix3x2F64 transform, Rect32 view, double pathLength = 0)
+        : this(stroke is null ? GetLocalBounds(bounds, transform) : GetLocalBounds(bounds, stroke.GetValueOrDefault(), transform), transform, view,
+            stroke is { Dashes.IsEmpty: false } && NeedsExactMove(stroke.GetValueOrDefault(), bounds, pathLength, transform))
     {
     }
 
@@ -122,8 +143,9 @@ internal readonly struct TilePlacement
     /// <param name="local">What <c>GetLocalBounds</c> gives for the shape.</param>
     /// <param name="transform">Moves it to pixels.</param>
     /// <param name="view">The pixels that can be seen.</param>
+    /// <param name="needsExactMove">Whether rounding to the nearest fraction could change the dashes.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public TilePlacement(RectF64 local, in Matrix3x2F64 transform, Rect32 view)
+    public TilePlacement(RectF64 local, in Matrix3x2F64 transform, Rect32 view, bool needsExactMove = false)
     {
         double x = transform.M31, y = transform.M32;
         if (!local.IsFinite || !double.IsFinite(x) || !double.IsFinite(y))
@@ -137,7 +159,7 @@ internal readonly struct TilePlacement
         y = Math.Round(y * FractionsPerPixel) / FractionsPerPixel;
         double wholeX = Math.Floor(x), wholeY = Math.Floor(y);
         double placeX = wholeX + left, placeY = wholeY + top;
-        CanBeKept = local.Width <= MaxSize && local.Height <= MaxSize && Math.Abs(placeX) <= MaxDistance && Math.Abs(placeY) <= MaxDistance;
+        CanBeKept = !needsExactMove && local.Width <= MaxSize && local.Height <= MaxSize && Math.Abs(placeX) <= MaxDistance && Math.Abs(placeY) <= MaxDistance;
         if (!CanBeKept)
         {
             (X, Y, Fraction) = (0, 0, 0);
@@ -518,6 +540,7 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             ref var tiles = ref this[index];
             tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
+            SetDashView(ref tiles, stroke, placement.Visible);
             tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
         }
         return index;
@@ -534,6 +557,7 @@ internal sealed partial class TileCache(TileBatch batch)
         var index = AddEntry(placement.GetRegion(isKept: false));
         ref var tiles = ref this[index];
         tiles.Job = _batch.Add(path, fillRule, stroke, placement.Matrix, tiles.Region);
+        SetDashView(ref tiles, stroke, placement.Visible);
         tiles.IsEvenOdd = !stroke.HasValue && fillRule == FillRule.EvenOdd;
         return index;
     }
@@ -552,8 +576,19 @@ internal sealed partial class TileCache(TileBatch batch)
         {
             ref var tiles = ref this[index];
             tiles.Job = _batch.Add(content, command, placement.Matrix, tiles.Region);
+            SetDashView(ref tiles, stroke, placement.Visible);
         }
         return index;
+    }
+
+    private void SetDashView(ref CachedTiles tiles, in Stroke? stroke, Rect32 visible)
+    {
+        if (stroke is { Dashes.IsEmpty: false } && _batch.TrySetDashView(tiles.Job, visible))
+        {
+            // Each return to the view costs a pattern. Even a smaller view can need more of them.
+            tiles.Region = visible;
+            tiles.IsViewOnly = true;
+        }
     }
 
     /// <summary>Makes all tiles that are not ready.</summary>
@@ -604,7 +639,8 @@ internal sealed partial class TileCache(TileBatch batch)
             if (exists)
             {
                 ref var tiles = ref this[index];
-                if (tiles.Region.Contains(placement.Visible))
+                // A move can bring too many dashes into view, or hide enough of them to draw the pattern again.
+                if (tiles.IsViewOnly ? tiles.Region == placement.Visible : tiles.Region.Contains(placement.Visible))
                 {
                     if (tiles.LastUse.Frame != _clock.Frame)
                     {

@@ -331,6 +331,70 @@ public sealed class PathStrokerTests
     }
 
     [TestMethod]
+    public void DashBound_CoversTheControlPolygonAndCaps()
+    {
+        var random = new RandomNumbers(93);
+        var lists = StrokeLists.Rent();
+        try
+        {
+            for (var i = 0; i < 2000; i++)
+            {
+                var point = Next();
+                var path = i % 8 == 0 ? new PathBuilder().MoveTo(point).LineTo(point).Build() : NextPath(random, Next);
+                var pathTransform = Matrix3x2F64.CreateScale(random.Next(0.01, 100), random.Next(0.1, 2));
+                path = path.Transform(pathTransform);
+                var matrix = Matrix3x2F64.CreateRotation(random.Next(0, 6)) * Matrix3x2F64.CreateScale(random.Next(0.1, 10), 1);
+                var length = 0.0;
+                for (var j = 1; j < path.Points.Length; j++)
+                {
+                    length += PointF64.Distance(path.Points[j - 1], path.Points[j]);
+                }
+                if (path.Verbs[^1] == PathVerb.Close)
+                {
+                    length += PointF64.Distance(path.Points[^1], path.Points[0]);
+                }
+                Assert.IsLessThanOrEqualTo(path.MaxContourLength, length);
+                var step = Math.Pow(10, random.Next(-4, 2));
+                var stroke = new Stroke(Math.Pow(10, random.Next(-2, 6))) { Cap = i % 2 == 0 ? LineCap.Round : LineCap.Square, Dashes = i % 3 == 0 ? [0, step, step] : [step, step] };
+                Assert.IsTrue(StrokeSpace.TryCreate(path.Points, stroke, matrix, Tolerance, out var space, out _));
+                var outline = new StrokeOutline(space, stroke, lists);
+                var count = stroke.Dashes.Length == 3 ? 6 : 2;
+                var patterns = Math.Ceiling(length / (step * (count == 6 ? 4 : 2)));
+                if (length == 0)
+                {
+                    Assert.IsFalse(DashWalker.MayReachLimit(stroke, path.MaxContourLength, matrix), $"Point {i}");
+                }
+                else if (patterns * count * Math.Max(1, outline.CapLineCount / 32) > 262144)
+                {
+                    Assert.IsTrue(DashWalker.MayReachLimit(stroke, path.MaxContourLength, matrix), $"Path {i}");
+                }
+            }
+        }
+        finally
+        {
+            lists.Return();
+        }
+
+        PointF64 Next() => new(random.Next(-100, 100), random.Next(-100, 100));
+    }
+
+    [TestMethod]
+    public void DashBound_RejectsTinyPatternsAndNonFiniteResults()
+    {
+        var stroke = new Stroke(2) { Dashes = [10, 5], Cap = LineCap.Round };
+        var matrix = Matrix3x2F64.Identity;
+        Assert.IsFalse(DashWalker.MayReachLimit(stroke, 0, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke, double.PositiveInfinity, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke, double.NegativeInfinity, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke, double.NaN, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke with { Dashes = [double.PositiveInfinity, 1] }, 1, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke with { Dashes = [double.NaN, 1] }, 1, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke with { Dashes = [double.Epsilon, double.Epsilon] }, 1, matrix));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke, 1, Matrix3x2F64.CreateScale(double.PositiveInfinity)));
+        Assert.IsTrue(DashWalker.MayReachLimit(stroke, 1, Matrix3x2F64.CreateScale(double.MaxValue)));
+    }
+
+    [TestMethod]
     public void ManyZeroDashes_StillCountTowardsTheLimit()
     {
         var dashes = new double[262146];

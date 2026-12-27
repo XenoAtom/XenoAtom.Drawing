@@ -117,6 +117,8 @@ public sealed class GeometryPath
     /// </remarks>
     public RectF64 Bounds { get; }
 
+    internal double MaxContourLength => PathData.GetMaxContourLength(_controlBounds, _points.Length);
+
     /// <summary>Gets the simple shape that this path has, also if it was made by lines, or by a transform that keeps the shape.</summary>
     /// <remarks>
     /// The points must be where <see cref="PathBuilder"/> puts them for such a shape, up to a billionth of its size. They can start at

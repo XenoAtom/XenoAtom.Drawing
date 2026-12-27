@@ -591,7 +591,7 @@ internal static class PlaneMath
             verbs[i] = PathVerb.Line;
         }
         verbs[vertices.Length] = PathVerb.Close;
-        var pathIndex = paths.Add(verbs[..(vertices.Length + 1)], vertices, bounds);
+        var pathIndex = paths.Add(verbs[..(vertices.Length + 1)], vertices, bounds, bounds);
         return new(paths, pathIndex);
     }
 

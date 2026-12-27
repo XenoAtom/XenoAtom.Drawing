@@ -337,6 +337,34 @@ public sealed class FilterGraphRenderingTests
         }
     }
 
+    /// <summary>A curve can make a pixel opaque that is almost empty after a move. Then its color shows the exact share of a neighbor, on each device.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void SmallSharesOfNeighbors_AreExact(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var share in (ReadOnlySpan<double>)[1 / 256.0, 7 / 256.0, 100 / 256.0])
+        {
+            // The color of a pixel with less alpha than one step of 8 bits counts in proportion to that
+            var alpha = 0.8 / 255 / share;
+            foreach (var isRow in (bool[])[false, true])
+            {
+                var move = isRow ? new SizeF64(0, 1 - share) : new(1 - share, 0);
+                var pixels = painter.Draw(recorder =>
+                {
+                    using var layer = recorder.Layer(new LayerOptions { Filter = new ColorCurveFilter { Input = new OffsetFilter(move), Alpha = ColorCurve.CreateLine(0, 1) } });
+                    recorder.FillRect(new(20, 20, 60, 60), Color.FromLinear(1, 1, 1, (float)Math.Min(alpha, 1)));
+                }, new RenderOptions { BlendSpace = BlendSpace.Linear });
+                var expected = Math.Min(alpha, 1) * share * 255;
+                var pixel = isRow ? pixels[20 * Width + 40] : pixels[40 * Width + 20];
+                Assert.AreEqual((float)expected, pixel.X, 0.004f, $"{share}, {isRow}: {pixel}");
+                Assert.AreEqual(1, pixel.W);
+            }
+        }
+    }
+
     /// <summary>A region is a rectangle of the layer, and not of the target. So a turned layer shows its upright result, which is turned as a picture.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear)]

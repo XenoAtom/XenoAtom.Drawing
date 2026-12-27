@@ -18,6 +18,7 @@ public sealed class FilterPlanTests
 {
     private static readonly Rect32 s_view = new(0, 0, 600, 400);
     private static readonly RectF64 s_content = new(100, 100, 300, 200);
+    private static readonly RectF64 s_endless = new(double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity);
     private static readonly ColorMatrix s_fill = new(Vector4.UnitX, Vector4.UnitY, Vector4.UnitZ, Vector4.UnitW, new(0, 0, 0, 0.5f));
     private static readonly FilterLimits s_limits = new(new(600, 400), FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength);
 
@@ -216,6 +217,15 @@ public sealed class FilterPlanTests
                 : new Matrix3x2F64(random.Next(-3, 3), random.Next(-3, 3), random.Next(-3, 3), random.Next(-3, 3), 0, 0);
             var limits = new FilterLimits(target, Math.Max(2L * target.Width * target.Height, FilterPlan.MinMaxPixels), 16384);
             var filter = CreateFilter(i % 4 == 0);
+            if (!filter.Graph.GetBounds(content, s_endless, filter.Graph.Numbers).IsFinite)
+            {
+                // The recorder makes the content cover all that can be seen then.
+                if (!matrix.TryInvert(out var inverse))
+                {
+                    continue;
+                }
+                content = RectF64.Union(content, inverse.TransformBounds(new RectF64(0, 0, target.Width, target.Height)));
+            }
             if (!TryBuild(plan, filter, content, visible, matrix, limits, effects: i % 5 == 0 ? PictureEffects.HasBackdrop : i % 5 == 1 ? PictureEffects.LeavesBounds : PictureEffects.None, isEncoded: i % 7 < 3))
             {
                 continue;
@@ -677,6 +687,32 @@ public sealed class FilterPlanTests
         return text.ToString();
     }
 
+    /// <summary>The axes of a layer can be almost parallel. Then a few pixels of the target touch very many of the layer, and a color without an end has all of them.</summary>
+    [TestMethod]
+    public void ASlantedResultWithoutAnEnd_HasALimit()
+    {
+        var (plan, target) = (new FilterPlan(), new Size32(300, 200));
+        var limits = new FilterLimits(target, FilterPlan.MinMaxPixels, 16384);
+        var fill = new ColorMatrixFilter(new([1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0.5])) { Input = new CropFilter(new(0, 0, 10, 10)) };
+        foreach (var slant in (ReadOnlySpan<double>)[1, 10, 100, 1e3, 1e4, 1e5])
+        {
+            // As the recorder does it, the content covers all that can be seen
+            var matrix = new Matrix3x2F64(1, 1, 1, 1 + 1 / slant, 0, 0);
+            Assert.IsTrue(matrix.TryInvert(out var inverse));
+            var bounds = inverse.TransformBounds(new RectF64(0, 0, target.Width, target.Height));
+            foreach (var visible in (ReadOnlySpan<Rect32>)[new(0, 0, target.Width, target.Height), new(147, 1, 149, 3)])
+            {
+                Assert.IsTrue(TryBuild(plan, fill, bounds, visible, matrix, limits));
+                Assert.IsTrue(plan.Passes[plan.Result].IsTurned);
+                foreach (ref readonly var pass in plan.Passes)
+                {
+                    Assert.IsLessThanOrEqualTo(2 * limits.MaxPixels, (long)pass.Step.Pixels.Width * pass.Step.Pixels.Height, $"{slant}, {pass.Step.Kind} with {pass.Step.Pixels} and {plan.Halvings} halvings");
+                }
+                Assert.IsTrue(plan.LastStep.Pixels.Width << plan.Halvings >= visible.Width && plan.LastStep.Pixels.Height << plan.Halvings >= visible.Height, $"{slant}");
+            }
+        }
+    }
+
     /// <summary>What a clip in the content shows beside the bounds depends on the pixels in which the content is drawn, and these are not always the ones of the target.</summary>
     [TestMethod]
     public void TheRoomForClips_IsTheOneOfThePixelsOfTheContent()
@@ -684,7 +720,7 @@ public sealed class FilterPlanTests
         var plan = new FilterPlan();
         var (matrix, everything) = (Matrix3x2F64.CreateRotation(0.5), new Rect32(-8192, -8192, 8192, 8192));
         LayerFilter colors = new ColorMatrixFilter(ColorMatrix.CreateBrightness(0.5)), crop = new CropFilter(new(-1e4, -1e4, 1e4, 1e4));
-        foreach (var length in (ReadOnlySpan<double>)[19.5, 7999.5])
+        foreach (var length in (ReadOnlySpan<double>)[19.5, 4999.5])
         {
             var bounds = new RectF64(0.5, 0.5, length, length);
             var limits = new FilterLimits(everything.Size, FilterPlan.MinMaxPixels, FilterPlan.MinMaxLength);

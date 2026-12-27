@@ -22,6 +22,9 @@ internal struct StrokeSpace
 
     public bool HasAfter;
 
+    /// <summary>Moves an outline to the tile grid after the last matrix has rounded its points.</summary>
+    public SizeF64 Offset;
+
     /// <summary>How much longer lengths of the path are here.</summary>
     public double Scale;
 

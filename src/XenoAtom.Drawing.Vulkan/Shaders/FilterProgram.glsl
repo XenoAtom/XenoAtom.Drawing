@@ -67,6 +67,16 @@ vec4 ReadPixelOfPicture(bool isSecond, Filter layer, vec2 place)
     return isSecond ? texelFetch(SecondPicture, pixel, 0) : texelFetch(TEXTURE(layer.Texture), pixel, 0);
 }
 
+// The four pixels around a place, or the two in the direction in which the picture is moved. The place is a multiple of 1/256, so the shares are exact. With a
+// sampler they are not on each device (see ReadLayer), and what follows can make an almost empty pixel opaque: then it shows the error of a very small share.
+vec4 ReadBetweenPixels(bool isSecond, Filter layer, vec2 place)
+{
+    vec2 first = floor(place - 0.5) + 0.5, next = first + layer.Step, share = place - first;
+    return MixColors(
+        MixColors(ReadPixelOfPicture(isSecond, layer, first), ReadPixelOfPicture(isSecond, layer, vec2(next.x, first.y)), share.x),
+        MixColors(ReadPixelOfPicture(isSecond, layer, vec2(first.x, next.y)), ReadPixelOfPicture(isSecond, layer, next), share.x), share.y);
+}
+
 // In each direction, a picture can be moved by a part of a pixel, or be halved. Then the spline of GetBlurredColor makes it smooth.
 vec4 GetPicture(bool isSecond, Filter layer)
 {
@@ -78,7 +88,7 @@ vec4 GetPicture(bool isSecond, Filter layer)
     vec2 isHalved = vec2(notEqual(layer.Scale, vec2(1)));
     if (isHalved == vec2(0))
     {
-        return ReadPicture(isSecond, layer, place);
+        return ReadBetweenPixels(isSecond, layer, place);
     }
     vec2 near, far, high;
     GetSpline(place, isHalved, near, far, high);
