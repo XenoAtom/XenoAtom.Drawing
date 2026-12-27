@@ -38,7 +38,7 @@ public readonly struct PlaneOptions
 
 1. What lies behind the viewer is cut away, where $w \le 0$, and what lies outside of the target. This happens before the division by $w$, because close to the viewer nothing has a largest size.
 2. In a space, planes that cross are cut into parts, and all parts are sorted from back to front.
-3. The content is drawn once into a page. Its scale is the largest that the plane has on the screen, within a limit, and never depends on `Area`. While a plane moves, a changing scale would make text tremble. So the caller can set the scale. The renderer does not remember one, because then a picture would look different after `Trim`.
+3. The content is drawn once into a page. Chosen automatically, its scale goes in steps of $2^{1/4}$ above the largest scale on the screen (with 1 % room downwards, within a limit, and never depending on `Area`), so text stays calm while a plane turns and is rasterized again only when a step changes. An explicit `PlaneOptions.Scale` never changes. The renderer does not remember a scale across frames, because then a picture would look different after `Trim`.
 4. The polygon of the plane is an ordinary path. Its paint reads the page with perspective.
 
 So clips, blend modes and smooth edges work as they are. Only the paint is new, and it has a pipeline of its own.
@@ -103,6 +103,11 @@ Step (2) `Space()` rendering (`PlaneStudy spaces`, 3072 × 2048, all cards turni
 | 10 cards 600×400 crossing | 14.942 | 3.552 | 53.168 | 11.212 |
 | 10 cards 600×400 no contact | 1.571 | 0.637 | 34.189 | 6.654 |
 | 100 cards 200×150 no contact | 9.348 | 7.362 | 42.400 | 16.408 |
+
+GPU breakdown of the 100 cards (with per-page hardware timestamps): page render passes 47 %, `CopyPageWithPadding` 26 %, mipmap levels 24 %, main pass 3 %.
+Batching several pages into one render pass is deferred until desktop Windows numbers are available, as Metal/KosmicKrisp per-pass overhead is much higher than desktop GPUs.
+
+Automatic scale steps ($2^{1/4}$, 1 % room downwards) on 10 turning crossing cards (`PlaneStudy steps`, 3072 × 2048, 40 frames): continuous automatic scale was `11.226 / 14.713 ms` GPU wall (`3.619 / 5.578 ms` GPU time, `3.68M` page px/frame); stepped automatic scale is `2.939 ms` GPU wall / `1.719 ms` GPU time on the 37 unchanged-step frames (`0` new glyph atlas slots, `0` restarts) and `3.223 ms` med / `3.318 ms` max (`1.952 ms` GPU time, `6` new atlas slots) on the 3 step-changed frames (`4.48M` page px/frame, +21.7 %), matching explicit `Scale = 1.5` (`4.067 ms` before / `1.787 ms` after TieredPGO, `5.48M` page px/frame). Thin-shape 20-angle error vs `PlaneReference` improved from `0.00573 / 0.3445` (GPU) to `0.00350 / 0.2846`.
 
 T-junction background-leak measurement (16×16-ray `PlaneReference`, opaque planes over pure green background):
 - 16 random 3–8 opaque plane components (75,127 fully covered pixels): GPU `0` leaked (`0.0000 %`, max leak `0.00000`), CPU `0` leaked (`0.0000 %`, max leak `0.00000`).

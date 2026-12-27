@@ -178,11 +178,16 @@ public sealed class PlaneRenderingTests
             Colors.White);
 
         // Classify every pixel using the exact ray reference: interior of a single checker field vs outer edge vs internal seam.
+        var worstEdgeX = -1;
+        var worstEdgeY = -1;
         var maxFieldError = 0.0;
         var maxOuterEdgeError = 0.0;
+        var maxCrossEdgeError = 0.0;
         var fieldCount = 0;
         var outerEdgeCount = 0;
+        var crossEdgeExcludedCount = 0;
 
+        Assert.IsTrue(PlaneMath.TryComputeInverseHomography(Matrix3x2F64.Identity, m, 0, 0, 48, 48, out var inv));
         var white = Colors.White.ToLinear();
         var colors = new[] { Colors.Crimson.ToLinear(), Colors.Gold.ToLinear(), Colors.SeaGreen.ToLinear(), Colors.RoyalBlue.ToLinear() };
 
@@ -228,42 +233,61 @@ public sealed class PlaneRenderingTests
                 }
                 else if (!isPureField && !isPureBackground && x > 0 && y > 0 && x + 1 < width && y + 1 < height)
                 {
-                    // Outer edge pixel: touches background in 3x3 neighborhood and is away from the u=0/v=0 internal cross.
+                    // Outer edge pixel: touches background in 3x3 neighborhood. Pixels where the u=0/v=0 internal cross meets
+                    // the outer edge are decided uniformly by local distance to the cross and checked separately.
                     var touchesBg = false;
-                    var touchesCross = false;
-                    var seenField = -1;
-                    for (var dy = -1; dy <= 1; dy++)
+                    for (var dy = -1; dy <= 1 && !touchesBg; dy++)
                     {
                         for (var dx = -1; dx <= 1; dx++)
                         {
-                            var nb = reference[y + dy, x + dx];
-                            if (Vector4D.GetError(nb, white) < 1e-6)
+                            if (Vector4D.GetError(reference[y + dy, x + dx], white) < 1e-6)
                             {
                                 touchesBg = true;
-                            }
-                            for (var c = 0; c < colors.Length; c++)
-                            {
-                                if (Vector4D.GetError(nb, colors[c]) < 1e-6)
-                                {
-                                    if (seenField >= 0 && seenField != c) touchesCross = true;
-                                    seenField = c;
-                                }
+                                break;
                             }
                         }
                     }
-                    if (touchesBg && !touchesCross)
+                    if (!touchesBg)
+                    {
+                        continue;
+                    }
+
+                    var nearCross = false;
+                    var rx = x + 0.5f;
+                    var ry = y + 0.5f;
+                    var qw = rx * inv.H02 + ry * inv.H12 + inv.H22;
+                    if (qw > 0f)
+                    {
+                        var lu = (rx * inv.H00 + ry * inv.H10 + inv.H20) / qw;
+                        var lv = (rx * inv.H01 + ry * inv.H11 + inv.H21) / qw;
+                        nearCross = MathF.Abs(lu) <= 2f || MathF.Abs(lv) <= 2f;
+                    }
+
+                    if (nearCross)
+                    {
+                        crossEdgeExcludedCount++;
+                        maxCrossEdgeError = Math.Max(maxCrossEdgeError, err);
+                    }
+                    else
                     {
                         outerEdgeCount++;
-                        maxOuterEdgeError = Math.Max(maxOuterEdgeError, err);
+                        if (err > maxOuterEdgeError)
+                        {
+                            maxOuterEdgeError = err;
+                            worstEdgeX = x;
+                            worstEdgeY = y;
+                        }
                     }
                 }
             }
         }
 
         Assert.IsGreaterThan(200, fieldCount);
-        Assert.IsGreaterThan(20, outerEdgeCount);
+        Assert.IsGreaterThan(100, outerEdgeCount, $"Expected > 100 outer edge pixels ({kind}), got {outerEdgeCount} (excluded near cross: {crossEdgeExcludedCount}).");
+        Assert.IsLessThanOrEqualTo(20, crossEdgeExcludedCount, $"Too many outer edge pixels excluded near cross ({kind}): {crossEdgeExcludedCount}");
         Assert.IsLessThan(0.002, maxFieldError, $"Max error inside checker fields ({kind}): {maxFieldError:F5}");
-        Assert.IsLessThan(0.03, maxOuterEdgeError, $"Max error at outer edge ({kind}): {maxOuterEdgeError:F5}");
+        Assert.IsLessThan(0.03, maxOuterEdgeError, $"Max error at outer edge ({kind}) at ({worstEdgeX},{worstEdgeY}): {maxOuterEdgeError:F5} ref={reference[worstEdgeY, worstEdgeX]} act={actual[worstEdgeY * width + worstEdgeX]}");
+        Assert.IsLessThan(0.25, maxCrossEdgeError, $"Max error at cross/edge junctions ({kind}): {maxCrossEdgeError:F5}");
     }
 
     [TestMethod]
@@ -1820,5 +1844,232 @@ public sealed class PlaneRenderingTests
             }
         }
         Assert.IsLessThanOrEqualTo(tolerance, maxDiff, $"{label}: max channel diff {maxDiff:F5} at pixel {worst} (expected={expected[worst]}, actual={actual[worst]})");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TurningCardWithThinShapes_20Angles_MatchesPlaneReferenceAccuracy(PainterKind kind)
+    {
+        const int w = 128, h = 128;
+        var cardRect = new RectF64(-40, -30, 40, 30);
+        using var painter = new TestPainter(kind, w, h);
+        var opts = new RenderOptions { Background = Colors.White };
+
+        double sumMean = 0, maxErr = 0;
+        for (var a = 0; a < 20; a++)
+        {
+            var angleY = 0.05 + a * 0.048; // 0.05 .. 0.962 rad
+            var angleX = -0.15 + (a % 5) * 0.075;
+            var m = Matrix4x4F64.CreateRotationY(angleY)
+                * Matrix4x4F64.CreateRotationX(angleX)
+                * Matrix4x4F64.CreatePerspective(280)
+                * Matrix4x4F64.CreateTranslation(64, 64, 0);
+
+            var pixels = painter.Draw(rec =>
+            {
+                using (rec.Plane(m))
+                {
+                    rec.FillRect(cardRect, Color.FromSrgb(235, 240, 248));
+                    for (var gx = -30; gx <= 30; gx += 15)
+                    {
+                        rec.FillRect(new RectF64(gx - 0.75, -26, gx + 0.75, 26), Colors.MidnightBlue);
+                    }
+                    for (var gy = -16; gy <= 16; gy += 16)
+                    {
+                        rec.FillRect(new RectF64(-36, gy - 0.75, 36, gy + 0.75), Colors.Crimson);
+                    }
+                }
+            }, opts);
+            AssertNoMissedPlanes(painter);
+
+            var reference = PlaneReference.Render(
+                new Rect32(0, 0, w, h),
+                [new ReferencePlane(cardRect, m)],
+                (_, u, v) =>
+                {
+                    if (u >= -36 && u <= 36)
+                    {
+                        for (var gy = -16; gy <= 16; gy += 16)
+                        {
+                            if (Math.Abs(v - gy) <= 0.75) return Colors.Crimson;
+                        }
+                    }
+                    if (v >= -26 && v <= 26)
+                    {
+                        for (var gx = -30; gx <= 30; gx += 15)
+                        {
+                            if (Math.Abs(u - gx) <= 0.75) return Colors.MidnightBlue;
+                        }
+                    }
+                    return Color.FromSrgb(235, 240, 248);
+                },
+                Colors.White);
+
+            double sum = 0;
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var err = Vector4D.GetError(reference[y, x], pixels[y * w + x]);
+                    sum += err;
+                    if (err > maxErr) maxErr = err;
+                }
+            }
+            sumMean += sum / (w * h);
+        }
+
+        var mean = sumMean / 20.0;
+        Console.WriteLine(string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"ThinShapes20Angles ({kind}): mean={mean:F6}, max={maxErr:F5}"));
+        Assert.IsLessThanOrEqualTo(0.006, mean, $"{kind}: mean error regressed: {mean:F6}");
+        Assert.IsLessThanOrEqualTo(0.35, maxErr, $"{kind}: max error regressed: {maxErr:F5}");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TurningCardWithText_InsideOneScaleStep_CreatesNoNewGlyphTiles(PainterKind kind)
+    {
+        const int w = 256, h = 256;
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Calm Turning Text 12345", 16);
+        var cardRect = new RectF64(-80, -40, 80, 40);
+        var opts = new RenderOptions { Background = Colors.White };
+
+        Picture MakeFrame(double angleY)
+        {
+            var m = Matrix4x4F64.CreateRotationY(angleY)
+                * Matrix4x4F64.CreatePerspective(500)
+                * Matrix4x4F64.CreateTranslation(128, 128, 0);
+            var rec = new PictureRecorder();
+            using (rec.Plane(m))
+            {
+                rec.FillRect(cardRect, Color.FromSrgb(235, 240, 248));
+                rec.DrawGlyphs(run, Colors.Black, Matrix3x2F64.CreateTranslation(-70, 6));
+            }
+            return rec.Finish();
+        }
+
+        // Small angles 0.25..0.32 rad stay well inside one 2^(1/4) step.
+        double[] angles = [0.25, 0.26, 0.27, 0.28, 0.29, 0.30, 0.31, 0.32];
+        if (kind == PainterKind.Gpu)
+        {
+            using var target = new GpuTarget(w, h, hasDepth: true);
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
+            _ = target.Draw(cmd => renderer.Render(cmd, target.Framebuffer, MakeFrame(angles[0]), opts));
+            var glyphSlotsAfterFirst = renderer.AtlasTaken - renderer.AtlasCount;
+            Assert.IsGreaterThan(0, glyphSlotsAfterFirst, "First frame must populate glyph atlas.");
+
+            for (var i = 1; i < angles.Length; i++)
+            {
+                _ = target.Draw(cmd => renderer.Render(cmd, target.Framebuffer, MakeFrame(angles[i]), opts));
+                Assert.AreEqual(glyphSlotsAfterFirst, renderer.AtlasTaken - renderer.AtlasCount,
+                    $"GPU created new glyph atlas tiles at angle {angles[i]} inside the same scale step.");
+            }
+        }
+        else
+        {
+            var view = new Rect32(0, 0, w, h);
+            var frameOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, view, isEncoded: false, isClipped: true, ditheredBits: 8, default);
+            var buf = new byte[w * h * 4];
+            var targetSpan = new BitmapSpan(buf, view.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+            var shared = new CellShared(CellLimits.Default);
+            var renderer = new CellRenderer(CellLimits.Default, shared);
+
+            shared.BeginPicture();
+            renderer.Draw(MakeFrame(angles[0]).Content, frameOpts, view, new(targetSpan, view, false, null));
+            var glyphBytesAfterFirst = renderer.Frame.Inner!.Frame.Glyphs.Size;
+            Assert.IsGreaterThan(0L, glyphBytesAfterFirst, "First frame must populate CPU glyph cache.");
+
+            for (var i = 1; i < angles.Length; i++)
+            {
+                shared.BeginPicture();
+                renderer.Draw(MakeFrame(angles[i]).Content, frameOpts, view, new(targetSpan, view, false, null));
+                Assert.AreEqual(glyphBytesAfterFirst, renderer.Frame.Inner!.Frame.Glyphs.Size,
+                    $"CPU created new glyph tiles at angle {angles[i]} inside the same scale step.");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void TurningCardAcrossMultipleScaleSteps_AllocatesNothingInSteadyState(PainterKind kind)
+    {
+        const int w = 256, h = 256;
+        var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Step Zero Alloc", 16);
+        var cardRect = new RectF64(-90, -50, 90, 50);
+        var opts = new RenderOptions { Background = Colors.White };
+
+        // Angles from 0.05 to 1.05 rad span at least 3 distinct 2^(1/4) scale steps.
+        var pictures = new Picture[16];
+        var distinctSteps = new HashSet<double>();
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        for (var i = 0; i < pictures.Length; i++)
+        {
+            var angleY = 0.05 + i * (1.0 / (pictures.Length - 1));
+            var m = Matrix4x4F64.CreateRotationY(angleY)
+                * Matrix4x4F64.CreatePerspective(220)
+                * Matrix4x4F64.CreateTranslation(128, 128, 0);
+            Assert.IsTrue(PlaneMath.TryPlanPage(cardRect, default, m, default, new RectF64(0, 0, w, h), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out _, out var plan));
+            distinctSteps.Add(plan.ScaleX);
+
+            var rec = new PictureRecorder();
+            using (rec.Plane(m))
+            {
+                rec.FillRect(cardRect, Color.FromSrgb(235, 240, 248));
+                rec.DrawGlyphs(run, Colors.Black, Matrix3x2F64.CreateTranslation(-75, 6));
+            }
+            pictures[i] = rec.Finish();
+        }
+        Assert.IsGreaterThanOrEqualTo(3, distinctSteps.Count, "Test must span at least 3 scale steps.");
+
+        if (kind == PainterKind.Gpu)
+        {
+            using var target = new GpuTarget(w, h, hasDepth: true);
+            using var rented = RendererPool.Rent(out var renderer);
+            using var cmd = GpuTarget.Device.CreateCommandBuffer();
+
+            void RunRound()
+            {
+                for (var i = 0; i < pictures.Length; i++)
+                {
+                    cmd.Begin(CommandBufferBeginFlags.OneTime);
+                    renderer.Render(cmd, target.Framebuffer, pictures[i], opts);
+                    cmd.End();
+                    GpuTarget.Device.Submit(cmd);
+                    GpuTarget.Device.WaitForIdle();
+                    cmd.Reset();
+                }
+            }
+
+            // Warm up three full rounds so all step page sizes and glyph strikes are cached.
+            RunRound();
+            RunRound();
+            RunRound();
+
+            var bytes = AllocatedBytes.Count(fillPools: RunRound, action: RunRound);
+            Assert.AreEqual(0L, bytes, $"GPU allocated {bytes} B across a steady-state round spanning {distinctSteps.Count} scale steps.");
+        }
+        else
+        {
+            var buf = GC.AllocateArray<byte>(w * h * 4, pinned: true);
+            var renderer = new BitmapRenderer { MaxThreads = 1 };
+
+            void RunRound()
+            {
+                var span = new BitmapSpan(buf, new(w, h), w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+                for (var i = 0; i < pictures.Length; i++)
+                {
+                    renderer.Render(span, pictures[i], opts);
+                }
+            }
+
+            RunRound();
+            RunRound();
+
+            var bytes = AllocatedBytes.Count(fillPools: RunRound, action: RunRound);
+            Assert.AreEqual(0L, bytes, $"CPU allocated {bytes} B across a steady-state round spanning {distinctSteps.Count} scale steps.");
+        }
     }
 }

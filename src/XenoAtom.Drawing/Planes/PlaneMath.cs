@@ -226,6 +226,8 @@ internal static class PlaneMath
         var expandedAuto = localBounds;
         if (TryComputeMaxScale(m, localCorners, targetCorners, out var sx, out var sy))
         {
+            sx = RoundUpToStep(sx);
+            sy = RoundUpToStep(sy);
             factorAuto = ComputeLimitReductionFactor(localBounds.Width * sx, localBounds.Height * sy, DefaultMaxSide, MaxPagePixels);
             var effSx = sx * factorAuto;
             var effSy = sy * factorAuto;
@@ -301,6 +303,11 @@ internal static class PlaneMath
         {
             return false;
         }
+        else
+        {
+            sx = RoundUpToStep(sx);
+            sy = RoundUpToStep(sy);
+        }
 
         // For an explicit scale, the recorder already applied ClipReach.AddTo into contentBounds.
         // For automatic scale, apply ClipReach.AddTo now using the page's scale matrix.
@@ -323,6 +330,11 @@ internal static class PlaneMath
             if (!TryComputeMaxScale(m, localVertices[..vertexCount], targetVertices[..vertexCount], out sx, out sy))
             {
                 return false;
+            }
+            if (options.Scale is null)
+            {
+                sx = RoundUpToStep(sx);
+                sy = RoundUpToStep(sy);
             }
         }
 
@@ -1161,6 +1173,59 @@ internal static class PlaneMath
         count = write;
         isBackFacing = twoArea < 0;
         return true;
+    }
+
+    // Exact 2^(k/4) step constants in [1, 2) so rounding is identical on every CPU/runtime without Math.Log2/Math.Pow.
+    private const double Step1 = 1.1892071150027210667; // 2^(1/4)
+    private const double Step2 = 1.4142135623730950488; // 2^(2/4)
+    private const double Step3 = 1.6817928305074290861; // 2^(3/4)
+    private const double StepRoom = 1.01;               // 1 % room downwards
+
+    /// <summary>
+    /// Rounds a positive automatic rasterization scale up to a step of <c>2^(k/4)</c>, with 1 % room downwards
+    /// so tiny tilts near a step keep the lower step and text glyph caches stay warm while a plane turns.
+    /// </summary>
+    internal static double RoundUpToStep(double scale)
+    {
+        if (!(scale > 0 && double.IsFinite(scale)))
+        {
+            return scale;
+        }
+
+        var exp = Math.ILogB(scale);
+        var m = Math.ScaleB(scale, -exp); // Exact mantissa in [1, 2)
+        var check = m / StepRoom;         // <= step iff m <= step * 1.01, guaranteeing result >= scale / 1.01
+
+        // Subnormal values (exp < -1022) cannot represent fractional steps without rounding drift; snap to exact powers of 2.
+        if (exp < -1022)
+        {
+            return Math.ScaleB(check <= 1.0 ? 1.0 : 2.0, exp);
+        }
+
+        double step;
+        if (check <= 1.0)
+        {
+            step = 1.0;
+        }
+        else if (check <= Step1)
+        {
+            step = Step1;
+        }
+        else if (check <= Step2)
+        {
+            step = Step2;
+        }
+        else if (check <= Step3)
+        {
+            step = Step3;
+        }
+        else
+        {
+            step = 2.0;
+        }
+
+        var result = Math.ScaleB(step, exp);
+        return double.IsFinite(result) ? result : Math.ScaleB(Step3, 1023);
     }
 
     /// <summary>

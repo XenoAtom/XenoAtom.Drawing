@@ -25,6 +25,11 @@ internal static class PlaneStudy
 
     public static void Run(string[] arguments)
     {
+        if (arguments is ["steps", ..])
+        {
+            RunScaleStepsStudy();
+            return;
+        }
         if (arguments is ["spaces", ..])
         {
             RunSpaces();
@@ -493,5 +498,266 @@ internal static class PlaneStudy
         }
         times.Sort();
         return (times[times.Count / 2], bytes / runs);
+    }
+
+    private static void RunScaleStepsStudy()
+    {
+        SceneText.LoadFonts();
+        using var builder = new TextLayoutBuilder(FontCollection.Empty);
+        var titleStyle = new TextStyle(new Font(SceneText.Regular.Face, 24), Colors.White);
+        var bodyStyle = new TextStyle(new Font(SceneText.Regular.Face, 15), Color.FromSrgb(235, 240, 250));
+        var gradients600 = CreateCardGradients(10, 600, 400);
+
+        using var manager = GraphicsManager.Create();
+        using var device = GpuChoice.GetAdapter(manager).CreateDevice();
+
+        Console.WriteLine("| Mode (10 cards 600x400 crossing, 3072x2048) | GPU wall med / max (ms) | GPU time med / max (ms) | CPU 1T med / max (ms) | CPU 8T med / max (ms) | Avg page px/frame |");
+        Console.WriteLine("|---|--:|--:|--:|--:|--:|");
+
+        var distinctTitles = new TextLayout[10];
+        var distinctBodies = new TextLayout[10];
+        for (var i = 0; i < 10; i++)
+        {
+            distinctTitles[i] = builder.Clear().Append($"Card {i + 1}: Perspective Plane", titleStyle).Build(new() { MaxWidth = 540 });
+            distinctBodies[i] = builder.Clear().Append(SceneText.CreateText(12, 60), bodyStyle).Build(new() { MaxWidth = 540 });
+        }
+
+        // Warm up GPU P-state before timing any mode so clock ramp-up doesn't skew the first mode.
+        WarmupCrossingGpu(device, distinctTitles, distinctBodies, gradients600);
+
+        MeasureCrossingMode(device, "Automatic scale", null, distinctTitles, distinctBodies, gradients600);
+        MeasureCrossingMode(device, "Explicit Scale = 1.5", 1.5, distinctTitles, distinctBodies, gradients600);
+    }
+
+    private static void WarmupCrossingGpu(GraphicsDevice device, TextLayout[] titles, TextLayout[] bodies, LinearGradient[] gradients)
+    {
+        using var renderer = new VulkanRenderer(device);
+        using var texture = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
+        using var depth = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
+        using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
+        using var cmd = device.CreateCommandBuffer();
+        var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
+        var rec = new PictureRecorder();
+        for (var f = 0; f < 40; f++)
+        {
+            rec.Clear();
+            using (rec.Space())
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    var cx = 900 + (i % 5) * 320;
+                    var cy = 780 + (i / 5) * 480;
+                    var angleY = (i % 2 == 0 ? 0.65 : -0.65) + 0.15 * Math.Sin(0.1 + f * 0.03 + i * 0.4);
+                    var angleX = -0.18 + 0.12 * Math.Cos(0.1 + f * 0.03 + i * 0.3);
+                    var m = Matrix4x4F64.CreateTranslation(-300, -200, 0)
+                        * Matrix4x4F64.CreateRotationY(angleY)
+                        * Matrix4x4F64.CreateRotationX(angleX)
+                        * Matrix4x4F64.CreatePerspective(1100)
+                        * Matrix4x4F64.CreateTranslation(cx, cy, 0);
+                    var rect = new RectF64(0, 0, 600, 400);
+                    using (rec.Plane(m))
+                    {
+                        rec.FillRoundedRect(new RoundedRectF64(rect, 12), gradients[i]);
+                        titles[i].Draw(rec, Matrix3x2F64.CreateTranslation(18, 18));
+                        bodies[i].Draw(rec, Matrix3x2F64.CreateTranslation(18, 60));
+                    }
+                }
+            }
+            cmd.Begin(CommandBufferBeginFlags.OneTime);
+            renderer.Render(cmd, fb, rec, options);
+            cmd.End();
+            device.Submit(cmd);
+            device.WaitForIdle();
+            cmd.Reset();
+        }
+    }
+
+    private static void MeasureCrossingMode(GraphicsDevice device, string label, double? explicitScale, TextLayout[] titles, TextLayout[] bodies, LinearGradient[] gradients)
+    {
+        void Record(PictureRecorder rec, double phase)
+        {
+            const double cardW = 600, cardH = 400;
+            rec.Clear();
+            using (rec.Space())
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    var cx = 900 + (i % 5) * 320;
+                    var cy = 780 + (i / 5) * 480;
+                    var angleY = (i % 2 == 0 ? 0.65 : -0.65) + 0.15 * Math.Sin(phase + i * 0.4);
+                    var angleX = -0.18 + 0.12 * Math.Cos(phase + i * 0.3);
+                    var m = Matrix4x4F64.CreateTranslation(-cardW * 0.5, -cardH * 0.5, 0)
+                        * Matrix4x4F64.CreateRotationY(angleY)
+                        * Matrix4x4F64.CreateRotationX(angleX)
+                        * Matrix4x4F64.CreatePerspective(1100)
+                        * Matrix4x4F64.CreateTranslation(cx, cy, 0);
+                    var rect = new RectF64(0, 0, cardW, cardH);
+                    using (rec.Plane(m, new PlaneOptions { Scale = explicitScale }))
+                    {
+                        rec.FillRoundedRect(new RoundedRectF64(rect, 12), gradients[i]);
+                        rec.FillRoundedRect(new RoundedRectF64(new(12, 12, cardW - 12, 48), 6), Colors.White.WithAlpha(0.16));
+                        rec.StrokeRoundedRect(new RoundedRectF64(rect, 12), new Stroke(1.5), Colors.White.WithAlpha(0.3));
+                        titles[i].Draw(rec, Matrix3x2F64.CreateTranslation(18, 18));
+                        bodies[i].Draw(rec, Matrix3x2F64.CreateTranslation(18, 60));
+                    }
+                }
+            }
+        }
+
+        // Compute average total page pixels and detect per-frame step changes across all 60 frames.
+        long totalPagePixels = 0;
+        const int totalFrames = 60;
+        const int warmupFrames = 20;
+        const int pixelFrames = totalFrames - warmupFrames;
+        var frameStepChanged = new bool[totalFrames];
+        var prevScales = new (double Sx, double Sy)[10];
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        var fullTarget = new RectF64(0, 0, SpaceWidth, SpaceHeight);
+        var planRec = new PictureRecorder();
+        for (var f = 0; f < totalFrames; f++)
+        {
+            Record(planRec, 0.1 + f * 0.03);
+            var content = planRec.Content;
+            ref readonly var space = ref content.GetSpace(content.Commands[0]);
+            var spaceContent = content.GetContent(content.GetSpaceLayer(space));
+            var children = content.GetSpaceChildren(space);
+            var changed = false;
+            for (var i = 0; i < children.Length; i++)
+            {
+                ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[children[i].FirstCommand]);
+                ref readonly var layer = ref spaceContent.GetPlaneLayer(plane);
+                if (PlaneMath.TryPlanPage(layer.Bounds, layer.ClipReach, plane.Transform, plane.Options, fullTarget, PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out _, out var plan))
+                {
+                    if (f >= warmupFrames)
+                    {
+                        totalPagePixels += (long)plan.PageWidth * plan.PageHeight;
+                    }
+                    if (f > 0 && (plan.ScaleX != prevScales[i].Sx || plan.ScaleY != prevScales[i].Sy))
+                    {
+                        changed = true;
+                    }
+                    prevScales[i] = (plan.ScaleX, plan.ScaleY);
+                }
+            }
+            frameStepChanged[f] = changed;
+        }
+        var avgPagePixels = totalPagePixels / pixelFrames;
+
+        // GPU: 20 warmup + 40 measured frames (wide enough to cross step boundaries!).
+        using var renderer = new VulkanRenderer(device);
+        using var texture = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.R8_G8_B8_A8_UNorm_SRgb, TextureUsage.RenderTarget));
+        using var depth = device.CreateTexture(TextureDescription.Texture2D(SpaceWidth, SpaceHeight, 1, 1, PixelFormat.D32_Float_S8_UInt, TextureUsage.DepthStencil));
+        using var fb = device.CreateFramebuffer(new FramebufferDescription(depth, texture));
+        using var cmd = device.CreateCommandBuffer();
+        using var queries = device.CreateTimestampQueryPool(2);
+        var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
+        var rec = new PictureRecorder();
+
+        var gpuWalls = new List<double>(pixelFrames);
+        var gpuTimes = new List<double>(pixelFrames);
+        var sameWalls = new List<double>(pixelFrames);
+        var sameCpus = new List<double>(pixelFrames);
+        var sameGpus = new List<double>(pixelFrames);
+        var chgWalls = new List<double>(pixelFrames);
+        var chgCpus = new List<double>(pixelFrames);
+        var chgGpus = new List<double>(pixelFrames);
+        int sameNewAtlas = 0, chgNewAtlas = 0, sameRestarts = 0, chgRestarts = 0;
+        long sameNewEdges = 0, chgNewEdges = 0;
+        int sameNewTiles = 0, chgNewTiles = 0;
+        var prevAtlas = 0;
+        var prevTiles = 0;
+        for (var i = 0; i < totalFrames; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            Record(rec, 0.1 + i * 0.03);
+            cmd.Begin(CommandBufferBeginFlags.OneTime);
+            cmd.WriteTimestamp(queries, 0, GraphicsPipelineStage.TopOfPipe);
+            renderer.Render(cmd, fb, rec, options);
+            cmd.WriteTimestamp(queries, 1, GraphicsPipelineStage.BottomOfPipe);
+            cmd.End();
+            var renderCpu = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            device.Submit(cmd);
+            device.WaitForIdle();
+            var wall = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            cmd.Reset();
+            var curAtlas = renderer.AtlasTaken;
+            var curTiles = renderer.TileCount;
+            var atlasDelta = curAtlas - prevAtlas;
+            var tileDelta = curTiles - prevTiles;
+            var restarted = renderer.IsAtlasFull || curAtlas < prevAtlas;
+            if (i >= warmupFrames)
+            {
+                gpuWalls.Add(wall);
+                var gpuMs = queries.TryGetTimestamp(0, out var t0) && queries.TryGetTimestamp(1, out var t1) ? (t1 - t0).TotalMilliseconds : 0;
+                gpuTimes.Add(gpuMs);
+                if (frameStepChanged[i])
+                {
+                    chgWalls.Add(wall);
+                    chgCpus.Add(renderCpu);
+                    chgGpus.Add(gpuMs);
+                    if (atlasDelta > 0) chgNewAtlas += atlasDelta;
+                    if (tileDelta > 0) chgNewTiles += tileDelta;
+                    chgNewEdges += renderer.NewEdgeCount;
+                    if (restarted) chgRestarts++;
+                }
+                else
+                {
+                    sameWalls.Add(wall);
+                    sameCpus.Add(renderCpu);
+                    sameGpus.Add(gpuMs);
+                    if (atlasDelta > 0) sameNewAtlas += atlasDelta;
+                    if (tileDelta > 0) sameNewTiles += tileDelta;
+                    sameNewEdges += renderer.NewEdgeCount;
+                    if (restarted) sameRestarts++;
+                }
+            }
+            prevAtlas = curAtlas;
+            prevTiles = curTiles;
+        }
+        device.WaitForIdle();
+
+        var (cpu1Med, cpu1Max) = MeasureTurningSpaceCpuMedMax(Record, threads: 1);
+        var (cpu8Med, cpu8Max) = MeasureTurningSpaceCpuMedMax(Record, threads: 8);
+
+        gpuWalls.Sort();
+        gpuTimes.Sort();
+        sameWalls.Sort(); sameCpus.Sort(); sameGpus.Sort();
+        chgWalls.Sort(); chgCpus.Sort(); chgGpus.Sort();
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+            $"| {label} | {gpuWalls[gpuWalls.Count / 2]:F3} / {gpuWalls[^1]:F3} | {gpuTimes[gpuTimes.Count / 2]:F3} / {gpuTimes[^1]:F3} | {cpu1Med:F3} / {cpu1Max:F3} | {cpu8Med:F3} / {cpu8Max:F3} | {avgPagePixels:N0} |"));
+        if (sameWalls.Count > 0)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  same-step ({sameWalls.Count} f): wall med={sameWalls[sameWalls.Count / 2]:F3}, renderCPU med={sameCpus[sameCpus.Count / 2]:F3}, GPU med={sameGpus[sameGpus.Count / 2]:F3}, newAtlas={sameNewAtlas}, newTiles={sameNewTiles}, avgNewEdges={sameNewEdges / sameWalls.Count}, restarts={sameRestarts}, finalAtlas={prevAtlas}"));
+        }
+        if (chgWalls.Count > 0)
+        {
+            Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"  step-changed ({chgWalls.Count} f): wall med={chgWalls[chgWalls.Count / 2]:F3} max={chgWalls[^1]:F3}, renderCPU med={chgCpus[chgCpus.Count / 2]:F3}, GPU med={chgGpus[chgGpus.Count / 2]:F3}, newAtlas={chgNewAtlas}, newTiles={chgNewTiles}, avgNewEdges={chgNewEdges / chgWalls.Count}, restarts={chgRestarts}"));
+        }
+    }
+
+    private static (double MedMs, double MaxMs) MeasureTurningSpaceCpuMedMax(Action<PictureRecorder, double> record, int threads)
+    {
+        var pixels = GC.AllocateArray<byte>(SpaceWidth * SpaceHeight * 4, pinned: true);
+        var target = new BitmapSpan(pixels, new(SpaceWidth, SpaceHeight), SpaceWidth * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+        var renderer = new BitmapRenderer { MaxThreads = threads };
+        var options = new RenderOptions { Background = Color.FromSrgb(20, 22, 28) };
+        var rec = new PictureRecorder();
+
+        var times = new List<double>(20);
+        for (var i = 0; i < 25; i++)
+        {
+            var start = Stopwatch.GetTimestamp();
+            record(rec, 0.1 + i * 0.03);
+            renderer.Render(target, rec, options);
+            var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            if (i >= 5)
+            {
+                times.Add(elapsed);
+            }
+        }
+        times.Sort();
+        return (times[times.Count / 2], times[^1]);
     }
 }
