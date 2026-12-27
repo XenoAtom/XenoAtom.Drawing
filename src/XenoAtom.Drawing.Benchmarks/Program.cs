@@ -36,6 +36,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- motion           content that moves, turns or grows, as a picture and as a PictureImage. Names of scenes can follow
 // dotnet run -c Release -- planes           cards in perspective, alone and in a space where they cross each other: with a GPU, with one thread and with
 //                                           eight. spaces after it measures only the spaces, and steps the scale that the renderer chooses against a fixed one
+// dotnet run -c Release -- canvas           a DrawingSurface in each blend space, with 8 and 16 bits: a stroke, a frame that shows it, and pixels that are written
+//                                           and read, with a GPU and with one thread
 // dotnet run -c Release -- --filter *Rect*  benchmarks. Add --iterationCount and --warmupCount for longer runs
 //
 // On a computer with several GPUs, the variable XENOATOM_DRAWING_GPU chooses one for all of them, with its number or a part of its name.
@@ -123,6 +125,12 @@ if (args is ["pipelines", .. var pipelineArguments])
 if (args is ["planes", .. var planeArguments])
 {
     PlaneStudy.Run(planeArguments);
+    return 0;
+}
+
+if (args is ["canvas"])
+{
+    CanvasStudy.Run();
     return 0;
 }
 
