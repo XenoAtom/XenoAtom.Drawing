@@ -105,7 +105,7 @@ public sealed class FilterGraphRenderingTests
                 LayerFilter NextInput() => random.NextInt(4) switch
                 {
                     0 or 3 when isBetweenPixels => new CropFilter(NextRegion()),
-                    1 => new ColorMatrixFilter(ColorMatrix.CreateHueRotation(random.Next(0, 360))) { Space = NextSpace() },
+                    1 => new ColorMatrixFilter(ColorMatrix.CreateHueRotationDegrees(random.Next(0, 360))) { Space = NextSpace() },
                     _ => LayerFilter.Source,
                 };
 

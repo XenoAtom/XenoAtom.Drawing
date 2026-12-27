@@ -39,9 +39,9 @@ public readonly record struct ColorComponents
 
     /// <summary>Creates an opaque color from the numbers of a space.</summary>
     /// <param name="space">What the numbers say.</param>
-    /// <param name="first">The first number, or null if it is missing.</param>
+    /// <param name="first">The first number, or null if it is missing. In <see cref="ColorSpace.Hsl"/> and <see cref="ColorSpace.Hwb"/>, this is the hue in degrees.</param>
     /// <param name="second">The second number, or null if it is missing.</param>
-    /// <param name="third">The third number, or null if it is missing.</param>
+    /// <param name="third">The third number, or null if it is missing. In <see cref="ColorSpace.Lch"/> and <see cref="ColorSpace.Oklch"/>, this is the hue in degrees.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="space"/> is not a value of the enumeration.</exception>
     public ColorComponents(ColorSpace space, double? first, double? second, double? third) : this(space, first, second, third, 1)
     {
@@ -49,9 +49,9 @@ public readonly record struct ColorComponents
 
     /// <summary>Creates a color from the numbers of a space.</summary>
     /// <param name="space">What the numbers say.</param>
-    /// <param name="first">The first number, or null if it is missing.</param>
+    /// <param name="first">The first number, or null if it is missing. In <see cref="ColorSpace.Hsl"/> and <see cref="ColorSpace.Hwb"/>, this is the hue in degrees.</param>
     /// <param name="second">The second number, or null if it is missing.</param>
-    /// <param name="third">The third number, or null if it is missing.</param>
+    /// <param name="third">The third number, or null if it is missing. In <see cref="ColorSpace.Lch"/> and <see cref="ColorSpace.Oklch"/>, this is the hue in degrees.</param>
     /// <param name="alpha">The alpha, or null if it is missing: 0 is transparent, 1 is opaque.</param>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="space"/> is not a value of the enumeration.</exception>
     public ColorComponents(ColorSpace space, double? first, double? second, double? third, double? alpha)
@@ -66,13 +66,13 @@ public readonly record struct ColorComponents
     /// <summary>Gets what the numbers say.</summary>
     public ColorSpace Space { get; }
 
-    /// <summary>Gets the first number, or null if it is missing.</summary>
+    /// <summary>Gets the first number, or null if it is missing. In <see cref="ColorSpace.Hsl"/> and <see cref="ColorSpace.Hwb"/>, this is the hue in degrees.</summary>
     public double? First => Get(_first, 0);
 
     /// <summary>Gets the second number, or null if it is missing.</summary>
     public double? Second => Get(_second, 1);
 
-    /// <summary>Gets the third number, or null if it is missing.</summary>
+    /// <summary>Gets the third number, or null if it is missing. In <see cref="ColorSpace.Lch"/> and <see cref="ColorSpace.Oklch"/>, this is the hue in degrees.</summary>
     public double? Third => Get(_third, 2);
 
     /// <summary>Gets the alpha, or null if it is missing.</summary>

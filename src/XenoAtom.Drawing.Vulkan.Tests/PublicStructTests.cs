@@ -313,8 +313,8 @@ public sealed class PublicStructTests
             font.Metrics,
             new FontOptions
             {
-                Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1, PaletteColors = [new(1, color)], SyntheticBold = 0.1, SyntheticSlant = 14,
-                AscentOverride = 1, DescentOverride = 0, LineGapOverride = 2,
+                Variations = [new("wght", 650)], Features = [new("tnum")], Palette = 1, PaletteColors = [new(1, color)], SyntheticBoldEm = 0.1, SyntheticSlantDegrees = 14,
+                AscentOverrideEm = 1, DescentOverrideEm = 0, LineGapOverrideEm = 2,
             },
             new FontPaletteColor(1, color),
             FontStyle.CreateOblique(FontWeight.Bold, -10, 75),

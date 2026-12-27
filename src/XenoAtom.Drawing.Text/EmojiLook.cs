@@ -8,7 +8,7 @@ namespace XenoAtom.Drawing.Text;
 public enum EmojiLook
 {
     /// <summary>The text decides, with the rules of UTS #51: see <see cref="TextAnalysis.IsEmoji"/>.</summary>
-    Auto,
+    Automatic,
 
     /// <summary>As a text, in the color of the letters around.</summary>
     Text,

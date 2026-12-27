@@ -83,7 +83,7 @@ internal sealed partial class SvgPainter
                 var unit = value.TrimStart("+-.0123456789".ToCharArray());
                 var scale = unit switch { "deg" => 1, "grad" => 0.9, "rad" => 180 / Math.PI, "turn" => 360, _ => double.NaN };
                 return value is "" or "0" ? input => input : SvgText.TryParseNumber(value[..^unit.Length], style, out number) && double.IsFinite(scale)
-                    ? Change(ColorMatrix.CreateHueRotation(number * scale)) : null;
+                    ? Change(ColorMatrix.CreateHueRotationDegrees(number * scale)) : null;
             case "drop-shadow":
                 var parts = FilterValue.Matches(value).Select(match => match.Value).ToList();
                 var color = style.CurrentColor;
@@ -333,7 +333,7 @@ internal sealed partial class SvgPainter
             case "saturate":
                 return ColorMatrix.CreateSaturation(values is [var amount] ? amount : 1);
             case "hueRotate":
-                return ColorMatrix.CreateHueRotation(values is [var angle] ? angle : 0);
+                return ColorMatrix.CreateHueRotationDegrees(values is [var angle] ? angle : 0);
             case "luminanceToAlpha":
                 return ColorMatrix.LuminanceToAlpha;
             default:

@@ -536,7 +536,8 @@ public sealed class WebFontTests
 
         // A font that is not packed takes no memory besides.
         Assert.IsNotNull(FontFace.Load(Read("Features.ttf"), 0, new() { MaxUnpackedBytes = 1 }));
-        Assert.AreEqual(128 << 20, FontLoadOptions.Default.MaxUnpackedBytes);
+        Assert.AreEqual(128L << 20, FontLoadOptions.Default.MaxUnpackedBytes);
+        Assert.AreEqual(4L << 30, new FontLoadOptions { MaxUnpackedBytes = 4L << 30 }.MaxUnpackedBytes);
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(static () => new FontLoadOptions { MaxUnpackedBytes = 0 });
         Assert.ThrowsExactly<ArgumentNullException>(static () => FontFace.Load(Read(Woff), 0, null!));
         Assert.ThrowsExactly<ArgumentNullException>(static () => FontFace.Load(new MemoryStream(), 0, null!));

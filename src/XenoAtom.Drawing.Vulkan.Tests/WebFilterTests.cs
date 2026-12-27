@@ -214,7 +214,7 @@ public sealed class WebFilterTests
                     recorder.FillRect(Rect(200, 0, 100, 200), Colors.Black);
                 }),
             new("svg-shorthand-hue-rotate-001",
-                recorder => Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)), recorder => recorder.FillRect(box, Color.FromEncodedSrgb(0.7179, 0.2882, 0))),
+                recorder => Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotationDegrees(90)), recorder => recorder.FillRect(box, Color.FromEncodedSrgb(0.7179, 0.2882, 0))),
                 recorder => recorder.FillRect(box, Colors.Green)),
             new("svg-multiple-filter-functions",
                 recorder =>
@@ -222,7 +222,7 @@ public sealed class WebFilterTests
                     var brown = Color.FromEncodedSrgb(0.7179, 0.2882, 0);
                     var left = new FloodFilter(brown) { Region = Rect(0, 0, 50, 100) };
                     var both = new MergeFilter(left, new FloodFilter(brown) { Region = Rect(50, 0, 50, 100) });
-                    Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotation(90)) { Input = both }, recorder => recorder.FillRect(box, Colors.Red));
+                    Draw(recorder, new ColorMatrixFilter(ColorMatrix.CreateHueRotationDegrees(90)) { Input = both }, recorder => recorder.FillRect(box, Colors.Red));
                 },
                 recorder => recorder.FillRect(box, Colors.Green)),
             new("filter-with-mix-blend-mode",

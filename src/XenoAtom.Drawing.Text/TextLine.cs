@@ -46,6 +46,6 @@ public readonly record struct TextLine
     /// <summary>Gets the number of runs in the line. An empty line has none.</summary>
     public int RunCount { get; internal init; }
 
-    /// <summary>The end of the text that has a place: with the spaces at the end, without the line break and what is hidden.</summary>
-    internal int ShownEnd { get; init; }
+    /// <summary>Gets the end of the text that has a place: with the spaces at the end, without the line break and what is hidden.</summary>
+    public int ShownEnd { get; internal init; }
 }

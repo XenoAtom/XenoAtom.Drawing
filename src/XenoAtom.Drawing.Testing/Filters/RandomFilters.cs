@@ -233,7 +233,7 @@ public static class RandomFilters
         {
             0 => ColorMatrix.CreateBrightness(0.5 + next() * 0.8),
             1 => ColorMatrix.CreateContrast(0.4 + next()),
-            2 => ColorMatrix.CreateHueRotation(next() * 360),
+            2 => ColorMatrix.CreateHueRotationDegrees(next() * 360),
             3 => ColorMatrix.CreateSaturation(next() * 2),
             4 => ColorMatrix.CreateSepia(next()),
             5 => ColorMatrix.CreateInversion(next()),

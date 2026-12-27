@@ -75,7 +75,7 @@ public sealed class FontTests
     public void Overrides_ChangeTheLinesAndNotTheGlyphs()
     {
         var font = new Font(s_latin, 20);
-        var changed = new Font(s_latin, 20, new FontOptions { AscentOverride = 1, DescentOverride = 0.5, LineGapOverride = 0.25 });
+        var changed = new Font(s_latin, 20, new FontOptions { AscentOverrideEm = 1, DescentOverrideEm = 0.5, LineGapOverrideEm = 0.25 });
         Assert.AreSame(font.GlyphSource, changed.GlyphSource);
         Assert.AreEqual((20, 10, 5, 35), (changed.Metrics.Ascent, changed.Metrics.Descent, changed.Metrics.LineGap, changed.Metrics.LineHeight));
         Assert.AreEqual(font.Metrics.XHeight, changed.Metrics.XHeight);
@@ -83,9 +83,9 @@ public sealed class FontTests
         Assert.AreEqual(17.5, changed.WithSize(10).Metrics.LineHeight);
 
         // Each one alone, also with 0
-        Assert.AreEqual(font.Metrics with { Ascent = 0 }, new Font(s_latin, 20, new FontOptions { AscentOverride = 0 }).Metrics);
-        Assert.AreEqual(font.Metrics with { Descent = 0 }, new Font(s_latin, 20, new FontOptions { DescentOverride = 0 }).Metrics);
-        Assert.AreEqual(font.Metrics with { LineGap = 20 }, new Font(s_latin, 20, new FontOptions { LineGapOverride = 1 }).Metrics);
+        Assert.AreEqual(font.Metrics with { Ascent = 0 }, new Font(s_latin, 20, new FontOptions { AscentOverrideEm = 0 }).Metrics);
+        Assert.AreEqual(font.Metrics with { Descent = 0 }, new Font(s_latin, 20, new FontOptions { DescentOverrideEm = 0 }).Metrics);
+        Assert.AreEqual(font.Metrics with { LineGap = 20 }, new Font(s_latin, 20, new FontOptions { LineGapOverrideEm = 1 }).Metrics);
 
         var layout = TextLayout.Create("a\nb", new TextStyle(changed));
         Assert.AreEqual(70, layout.Height, 1e-9);
@@ -94,9 +94,9 @@ public sealed class FontTests
 
         foreach (var value in new[] { -0.001, double.NaN, double.PositiveInfinity })
         {
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { AscentOverride = value });
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { DescentOverride = value });
-            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { LineGapOverride = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { AscentOverrideEm = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { DescentOverrideEm = value });
+            Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontOptions { LineGapOverrideEm = value });
         }
     }
 
@@ -206,18 +206,18 @@ public sealed class FontTests
 
         options = new FontOptions
         {
-            PaletteColors = [new(3, Colors.Red), new(1, Colors.Lime), new(3, Colors.Blue)], SyntheticBold = 0.25, SyntheticSlant = -14, AscentOverride = 1.5, DescentOverride = 0, LineGapOverride = 0.5,
+            PaletteColors = [new(3, Colors.Red), new(1, Colors.Lime), new(3, Colors.Blue)], SyntheticBoldEm = 0.25, SyntheticSlantDegrees = -14, AscentOverrideEm = 1.5, DescentOverrideEm = 0, LineGapOverrideEm = 0.5,
         };
         same = new FontOptions
         {
-            LineGapOverride = 0.5, DescentOverride = -0.0, AscentOverride = 1.5, SyntheticSlant = -14, SyntheticBold = 0.25, PaletteColors = [new(1, Colors.Lime), new(3, Colors.Blue)],
+            LineGapOverrideEm = 0.5, DescentOverrideEm = -0.0, AscentOverrideEm = 1.5, SyntheticSlantDegrees = -14, SyntheticBoldEm = 0.25, PaletteColors = [new(1, Colors.Lime), new(3, Colors.Blue)],
         };
         Assert.IsTrue(options == same && options.GetHashCode() == same.GetHashCode());
         Assert.AreEqual($"color 1: {Colors.Lime}, color 3: {Colors.Blue}, bold 0.25, slant -14, ascent 1.5, descent 0, line gap 0.5", options.ToString());
         Assert.IsTrue(options != options with { PaletteColors = [new(1, Colors.Lime)] });
-        Assert.IsTrue(options != options with { DescentOverride = null }, "0 is not the number of the font.");
-        Assert.AreEqual(default, options with { PaletteColors = [], SyntheticBold = -0.0, SyntheticSlant = -0.0, AscentOverride = null, DescentOverride = null, LineGapOverride = null });
-        Assert.AreEqual(default(FontOptions).GetHashCode(), new FontOptions { SyntheticSlant = -0.0 }.GetHashCode());
+        Assert.IsTrue(options != options with { DescentOverrideEm = null }, "0 is not the number of the font.");
+        Assert.AreEqual(default, options with { PaletteColors = [], SyntheticBoldEm = -0.0, SyntheticSlantDegrees = -0.0, AscentOverrideEm = null, DescentOverrideEm = null, LineGapOverrideEm = null });
+        Assert.AreEqual(default(FontOptions).GetHashCode(), new FontOptions { SyntheticSlantDegrees = -0.0 }.GetHashCode());
         Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => new FontPaletteColor(-1, Colors.Red));
         Assert.AreEqual("", default(FontOptions).ToString());
         Assert.IsTrue(default(FontOptions).Variations.IsEmpty && default(FontOptions).Features.IsEmpty);
@@ -236,10 +236,10 @@ public sealed class FontTests
         Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { Variations = [new("wght", 401)] }).Instance);
 
         // The font has no palette, and the measures do not change the glyphs.
-        Assert.AreSame(instance, new Font(s_latin, 14, new FontOptions { PaletteColors = [new(0, Colors.Red)], AscentOverride = 1 }).Instance);
-        Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { SyntheticBold = 0.01 }).Instance);
-        Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { SyntheticSlant = 1 }).Instance);
-        Assert.AreSame(new Font(s_latin, 14, new FontOptions { SyntheticSlant = 80 }).Instance, new Font(s_latin, 14, new FontOptions { SyntheticSlant = 90 }).Instance);
+        Assert.AreSame(instance, new Font(s_latin, 14, new FontOptions { PaletteColors = [new(0, Colors.Red)], AscentOverrideEm = 1 }).Instance);
+        Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { SyntheticBoldEm = 0.01 }).Instance);
+        Assert.AreNotSame(instance, new Font(s_latin, 14, new FontOptions { SyntheticSlantDegrees = 1 }).Instance);
+        Assert.AreSame(new Font(s_latin, 14, new FontOptions { SyntheticSlantDegrees = 80 }).Instance, new Font(s_latin, 14, new FontOptions { SyntheticSlantDegrees = 90 }).Instance);
     }
 
     [TestMethod]

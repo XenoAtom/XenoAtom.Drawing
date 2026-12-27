@@ -132,7 +132,7 @@ using (recorder.Layer(new LayerOptions { ColorMatrix = ColorMatrix.CreateSaturat
 
 ![A city with more and more blur, balloons with four matrices, a neon sign, drops that flow together, the shadow of a text, and pale icons](img/gallery/effects.png)
 
-- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateContrast`, `CreateGrayscale`, `CreateHueRotation`, `CreateInversion`, `CreateSepia` and `CreateOpacity`. They are the functions of `filter` in CSS, with the same numbers.
+- **There are matrices for common cases:** `CreateSaturation`, where 0 gives gray, 1 changes nothing and 2 gives strong colors, `CreateBrightness`, `CreateContrast`, `CreateGrayscale`, `CreateHueRotationDegrees`, `CreateInversion`, `CreateSepia` and `CreateOpacity`. They are the functions of `filter` in CSS, with the same numbers.
 - **Two matrices change what the alpha is:** `LuminanceToAlpha` replaces it by the brightness, and `AlphaOnly` keeps it and makes all colors black. A [mask by brightness](layers.md#masks) needs no matrix.
 - **Any other one is created from 20 numbers**, in the order of SVG, CSS and Skia: a row for each of red, green, blue and alpha, with its constant at the end. A constant of 1 is the whole light or the whole alpha, and not 255. All numbers can be negative or larger than 1.
 - **A constant for the alpha fills what is empty:** a pixel without a color has four zeros, and gets the constants. So put a clip around such a layer. Without one, it covers everything.

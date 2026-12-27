@@ -27,14 +27,12 @@ namespace XenoAtom.Drawing;
 [DebuggerDisplay("Convolution {Columns} x {Rows}")]
 public sealed class ConvolutionFilter : LayerFilter
 {
-    internal const int MaxSideValue = 32;
-
     /// <summary>Gets the most columns, and the most rows.</summary>
     /// <remarks>
     /// The time grows with the number of factors. So a table with more than 64 of them, such as one larger than 8 × 8, takes more of the limit for the pixels of all
     /// layers, <see cref="RenderLimitKinds.LayerPixels"/>: each of its pixels counts once for every 64 factors.
     /// </remarks>
-    public static int MaxSide => MaxSideValue;
+    public static int MaxSide => 32;
 
     // A number that was a float is off by at most 2^-24 of its size, and so a sum by this part of all sizes together. This is twice as much, which leaves room for
     // the rounding of the sum itself: at most 1,023 times 2^-53.
@@ -52,9 +50,9 @@ public sealed class ConvolutionFilter : LayerFilter
     public ConvolutionFilter(int columns, int rows, params ReadOnlySpan<double> kernel)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(columns, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxSideValue);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(columns, MaxSide);
         ArgumentOutOfRangeException.ThrowIfLessThan(rows, 1);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxSideValue);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows, MaxSide);
         if (kernel.Length != columns * rows)
         {
             throw new ArgumentException($"A table with {columns} columns and {rows} rows needs {columns * rows} factors, and not {kernel.Length}.", nameof(kernel));

@@ -314,7 +314,6 @@ internal static class TailoredLineBreaker
     {
         using var buffer = new PooledBuffer<bool>(text.Length);
         var isWordStart = buffer.Span;
-        isWordStart.Clear();
         if (segmenter.TryFindWords(text, script, language, isWordStart))
         {
             for (var i = 1; i < text.Length; i++)

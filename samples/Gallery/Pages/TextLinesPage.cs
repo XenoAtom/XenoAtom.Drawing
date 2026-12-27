@@ -18,7 +18,7 @@ internal sealed class TextLinesPage : Page
         }
         recorder.Draw(Captions.Create("Lines of text", "What a web engine takes from the library, because it makes its lines itself",
             ("`GetInk`: gaps in an underline", 149, 246), ("`IsVertical`: from top to bottom", 400, 246), ("`LineBreakOptions`: inside of words", 651, 246),
-            ("`IWordSegmenter`: Thai words", 149, 446), ("`SyntheticBold`, `SyntheticSlant`", 400, 446), ("`CreateTextTarget`: one paint", 651, 446)));
+            ("`IWordSegmenter`: Thai words", 149, 446), ("`FontOptions`: synthetic bold and slant", 400, 446), ("`CreateTextTarget`: one paint", 651, 446)));
 
         using var shaper = new TextShaper();
         using var pen = new TextPen(recorder);
@@ -151,8 +151,8 @@ internal sealed class TextLinesPage : Page
         var plain = new FontOptions { Variations = [new FontVariation("wght", 400), new FontVariation("opsz", 40)] };
         (FontOptions Options, Color Color)[] styles =
         [
-            (plain, Palette.Ink), (plain with { SyntheticBold = 1 / 24.0 }, Palette.Indigo),
-            (plain with { SyntheticSlant = 14 }, Palette.Coral), (plain with { SyntheticBold = 1 / 24.0, SyntheticSlant = 14 }, Palette.Pink),
+            (plain, Palette.Ink), (plain with { SyntheticBoldEm = 1 / 24.0 }, Palette.Indigo),
+            (plain with { SyntheticSlantDegrees = 14 }, Palette.Coral), (plain with { SyntheticBoldEm = 1 / 24.0, SyntheticSlantDegrees = 14 }, Palette.Pink),
         ];
         for (var i = 0; i < styles.Length; i++)
         {

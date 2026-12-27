@@ -101,7 +101,7 @@ public sealed class OpenLayerRenderingTests
                     recorder.Draw(content, matrix);
                     break;
                 case 1:
-                    recorder.DrawBackdrop(rect, new Backdrop { Blur = blur < 5 ? 0 : blur, ColorMatrix = ColorMatrix.CreateHueRotation(blur * 10) }, matrix);
+                    recorder.DrawBackdrop(rect, new Backdrop { Blur = blur < 5 ? 0 : blur, ColorMatrix = ColorMatrix.CreateHueRotationDegrees(blur * 10) }, matrix);
                     break;
                 default:
                     using (recorder.Layer(new LayerOptions { BackdropFilter = filter, BackdropArea = rect, IsCutOnce = blur < 10 }, matrix))

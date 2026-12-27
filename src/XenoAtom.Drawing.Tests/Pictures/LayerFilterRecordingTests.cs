@@ -147,7 +147,7 @@ public sealed class LayerFilterRecordingTests
     public static IEnumerable<(string, Func<double, ColorMatrix>, double)> FunctionsOfCss =>
     [
         ("brightness", ColorMatrix.CreateBrightness, 1), ("contrast", ColorMatrix.CreateContrast, 1), ("grayscale", ColorMatrix.CreateGrayscale, 0),
-        ("hue-rotate", ColorMatrix.CreateHueRotation, 0), ("invert", ColorMatrix.CreateInversion, 0), ("opacity", ColorMatrix.CreateOpacity, 1),
+        ("hue-rotate", ColorMatrix.CreateHueRotationDegrees, 0), ("invert", ColorMatrix.CreateInversion, 0), ("opacity", ColorMatrix.CreateOpacity, 1),
         ("saturate", ColorMatrix.CreateSaturation, 1), ("sepia", ColorMatrix.CreateSepia, 0),
     ];
 
