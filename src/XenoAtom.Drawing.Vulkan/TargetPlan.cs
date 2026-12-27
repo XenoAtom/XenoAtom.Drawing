@@ -27,6 +27,15 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
     /// </summary>
     public int DitheredBits { get; private init; }
 
+    /// <summary>Gets whether the last pass uses <see cref="OutputPass"/> instead of the default sRGB conversion.</summary>
+    public bool UsesOutputPass { get; private init; }
+
+    /// <summary>Gets the resolved primaries of the target.</summary>
+    public ColorPrimaries OutputPrimaries { get; private init; }
+
+    /// <summary>Gets the resolved transfer curve of the target.</summary>
+    public OutputCurve OutputCurve { get; private init; }
+
     private enum Kind
     {
         /// <summary>Numbers of sRGB, but the GPU reads and writes linear light.</summary>
@@ -52,7 +61,8 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         KeepsAlpha = isOpaque || format is PixelFormat.R5_G6_B5_UNorm or PixelFormat.R11_G11_B10_Float,
     };
 
-    /// <summary>Finds the way for a format, or returns <c>false</c> if there is none.</summary>
+    /// <summary>Finds the way for a format, or returns <c>false</c> if the format itself is not supported.</summary>
+    /// <exception cref="ArgumentException">The requested <see cref="RenderOptions.Output"/> does not fit the target format or options.</exception>
     public static bool TryCreate(PixelFormat format, in RenderOptions options, out TargetPlan plan)
     {
         plan = default;
@@ -68,17 +78,85 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
             _ => kind == Kind.Float ? 0 : 8,
         };
 
-        // Each kind of target mixes the numbers that it has, and an sRGB format mixes light.
+        var output = options.Output;
         var isEncoded = options.BlendSpace == BlendSpace.EncodedSrgb;
-        var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
-        if (isDirect && (!options.IsPrecise || kind == Kind.Float))
+        if (output.IsDefault)
         {
-            plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            // Each kind of target mixes the numbers that it has, and an sRGB format mixes light.
+            var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
+            if (isDirect && (!options.IsPrecise || kind == Kind.Float))
+            {
+                plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            }
+            else
+            {
+                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            }
+            return true;
         }
-        else
+
+        output.Validate("options");
+        var primaries = output.Primaries == ColorPrimaries.Automatic ? ColorPrimaries.Srgb : output.Primaries;
+        var curve = output.Curve == OutputCurve.Automatic ? (kind == Kind.Float ? OutputCurve.Linear : OutputCurve.Srgb) : output.Curve;
+
+        var isSupported = kind switch
         {
-            plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float) { DitheredBits = bits };
+            Kind.Srgb => curve == OutputCurve.Srgb,
+            Kind.Normalized when format is PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm or PixelFormat.R16_G16_B16_A16_UNorm
+                => curve is OutputCurve.Srgb or OutputCurve.Pq or OutputCurve.Hlg,
+            Kind.Normalized => curve == OutputCurve.Srgb,
+            Kind.Float when format == PixelFormat.R11_G11_B10_Float => curve == OutputCurve.Linear,
+            Kind.Float => curve != OutputCurve.ScRgb || primaries == ColorPrimaries.Srgb,
+            _ => false,
+        };
+        if (!isSupported)
+        {
+            throw new ArgumentException($"The output ({primaries}, {curve}) is not supported for {format}.", "options");
         }
+        if (curve is OutputCurve.Pq or OutputCurve.Hlg && options.Background is null)
+        {
+            throw new ArgumentException("PQ and HLG output require RenderOptions.Background.", "options");
+        }
+
+        // Equivalent to default when no extra transform or headroom clip is needed.
+        var isDefaultEquivalent = (kind != Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb)
+            || (kind == Kind.Float && primaries == ColorPrimaries.Srgb && curve == OutputCurve.Linear && output.Headroom is null);
+        if (isDefaultEquivalent)
+        {
+            var isDirect = isEncoded ? kind == Kind.Normalized : kind != Kind.Normalized;
+            if (isDirect && (!options.IsPrecise || kind == Kind.Float))
+            {
+                plan = new(null, ColorConversion.None, isEncoded, IsClipped: kind != Kind.Float)
+                {
+                    DitheredBits = bits,
+                    OutputPrimaries = primaries,
+                    OutputCurve = curve,
+                };
+            }
+            else
+            {
+                plan = new(LayerTargets.Format, isDirect ? ColorConversion.None : isEncoded ? ColorConversion.ToLinear : ColorConversion.ToSrgb, isEncoded, IsClipped: kind != Kind.Float)
+                {
+                    DitheredBits = bits,
+                    OutputPrimaries = primaries,
+                    OutputCurve = curve,
+                };
+            }
+            return true;
+        }
+
+        var isClipped = primaries == ColorPrimaries.Srgb && curve == OutputCurve.Srgb;
+        // PQ and HLG have infinite slope at 0, so a 16-bit float working target's 10-bit mantissa leaks ~11 steps into dark channels of wide-gamut colors.
+        var workingFormat = curve is OutputCurve.Pq or OutputCurve.Hlg || format == PixelFormat.R32_G32_B32_A32_Float
+            ? PixelFormat.R32_G32_B32_A32_Float
+            : LayerTargets.Format;
+        plan = new(workingFormat, ColorConversion.None, isEncoded, isClipped)
+        {
+            DitheredBits = curve == OutputCurve.Srgb ? bits : 0,
+            UsesOutputPass = true,
+            OutputPrimaries = primaries,
+            OutputCurve = curve,
+        };
         return true;
     }
 
