@@ -81,6 +81,9 @@ internal static class WorkPrices
     /// <summary>A pixel in which a plane can be seen. Its page can have fewer of them.</summary>
     public const double ShownPlanePixel = 16;
 
+    /// <summary>A piece of a plane that the others of its space have cut. To find it takes longer than to draw it.</summary>
+    public const double PlanePiece = 32768;
+
     /// <summary>A pixel of a blur.</summary>
     public const double BlurPixel = 64;
 

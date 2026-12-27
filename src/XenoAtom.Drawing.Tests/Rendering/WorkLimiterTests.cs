@@ -307,7 +307,7 @@ public sealed class WorkLimiterTests
         {
             Assert.IsGreaterThan(count * WorkPrices.Group, limit, $"{count}");
         }
-        Assert.IsGreaterThan(limits[2].Limit + 100 * 99 / 2 * WorkPrices.Command, limits[3].Limit);
+        Assert.IsGreaterThan(limits[2].Limit + 100 * 99 / 2 * WorkPrices.PlanePiece, limits[3].Limit);
         Assert.IsLessThan(4 * limits[3].Limit, limits[4].Limit);
         Assert.AreEqual(1, GetCount(CreateSpace(10), limits[2].Limit, out var isCut));
         Assert.IsFalse(isCut);

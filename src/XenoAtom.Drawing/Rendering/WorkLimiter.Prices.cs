@@ -222,7 +222,7 @@ partial class WorkLimiter
         var pairs = count * (count - 1.0) / 2;
         var pieces = count + Math.Min(pairs + pairs * (count - 2) / 3, PlaneSpace.MaxPieces); // The others cut a plane along lines, and also where two lines cross
         var groups = Math.Min(count, PlaneSpace.MaxSplitPlanes) / 2;
-        if (!TryPay(pieces * WorkPrices.Command + groups * (WorkPrices.Group + pixels)))
+        if (!TryPay(pieces * WorkPrices.PlanePiece + groups * (WorkPrices.Group + pixels)))
         {
             return false;
         }
