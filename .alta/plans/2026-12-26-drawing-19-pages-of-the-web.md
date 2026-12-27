@@ -134,6 +134,15 @@ RenderLimitKinds.Work                                                      // in
 
 All of them are within their goals.
 
+On a Ryzen 9 9950X with Windows, they are too without a GPU: at most 1,739 ms with all threads and 3,986 ms with one. With a GPU, a few first frames take longer than the goal, and the next frames of these pictures at most 153 ms:
+
+| | Over 750 ms | The slowest ones |
+| :--- | ---: | :--- |
+| GeForce RTX 4070 | 4 of 72 | 907 ms (tiny writable images), 837 (headrooms of a tiny photo), 792 (clips by 64 shapes), 770 (tiny gain maps) |
+| Radeon RX 7600 XT | 3 of 72 | 983 ms (tiny picture images), 831 (tiny writable images), 774 (headrooms of a tiny photo) |
+
+At most 67 ms of each are on the GPU, the rest is the processor. The prices stay as they are: they say how much work a picture is, and not how long a computer needs for it.
+
 **What the limit costs,** in instructions of `FrameBuilder.Build`:
 
 - Nothing without such a picture: the five scenes have at most 0.1 % more in both renderers.

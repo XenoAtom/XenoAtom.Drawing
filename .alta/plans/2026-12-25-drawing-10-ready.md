@@ -13,7 +13,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
 
 - [x] **Partial redraws.** A `RedrawHistory` compares each frame with the one before, and gives the area that an image of the window lacks. `Render` takes this area and only changes its pixels, to those of a full redraw. [Steps and decisions](#partial-redraws).
 - [ ] **The last comparison with Skia** over all scenes: CPU time, GPU time, memory, first frame. The numbers go into the readme and the page of the design, with the machine and the versions. What is slower than Skia gets a reason or a fix.
-- [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks/readme.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. The first run on Windows says that this translation is not why gradients and images are slower than with Skia: [what it has shown, and what the next run must confirm](#the-gpu-on-windows).
+- [ ] **The GPU on Windows.** One command, `gpu`, measures our renderer and Skia, and writes one file ([how to run and read it](../../doc/benchmarks/readme.md)). On Windows and Linux, both draw on the same Vulkan device. On a Mac, our renderer goes through a driver that translates Vulkan to Metal, and Skia uses Metal itself. Two runs on Windows are done. The second one, with the code of all plans, says that our shaders are no longer the limit there, and finds what is left to repair: [the numbers, and what is still open](#the-gpu-on-windows).
 - [x] **Speed without a profile.** NativeAOT has no profile of the JIT, so small methods stayed calls in hot loops: with `DOTNET_TieredPGO=0`, text took 1.8 times as long to flatten and dashes 1.2 to 1.6 times. Paths, tiles and colors now take about as long without a profile and with NativeAOT as before with one: 0.94 and 0.92 times on ARM64 in the geometric mean. A test reads the machine code and finds calls of small methods that come back. Bitmaps, the rows of colors and the codecs were measured too and need nothing. The numbers for ARM64 and x64, what is still slower, and the way to measure are in [plan 2](2026-12-25-drawing-02-paths.md).
 - [ ] **The shader as a whole.** When all features are in it, measure once, on the Mac and on Windows, what each of them costs a frame that does not use it: the weight of text (1 to 5 %, plan 6), clips, images and layers. Then arrange the shader anew as a whole, and not for one of them. Gradients and images come first, because transparent ones took 3 to 9 times as long as with Skia Ganesh on the Mac, and up to 10.6 times on an RX 7600 XT. [The study](#the-paints-in-the-shader) says why, and what is built in which order.
   - [x] Large areas push the color of their draw. [What it gives](#the-pushed-color-in-the-renderer): 7 to 22 % less time for a layer with a gradient, and 31 to 48 % less for one with an image.
@@ -26,7 +26,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] A picture that begins with its background does not run a shader for it. [The clear](#a-background-as-a-clear) takes 2 to 8 % off a still frame in six of ten scenes.
   - [x] Clips with a shape have a pipeline of their own. [What it gives](#clips-with-a-shape): 3 to 13 % less time for still frames with many small shapes.
   - [x] [A shorter formula](#a-shorter-formula-for-rounded-rectangles) for rounded rectangles that are not turned.
-  - [ ] A part of the study in `all`, with the variants that decide something on NVIDIA and AMD.
+  - [x] No study of the variants for NVIDIA and AMD. On both, a transparent gradient with two colors takes 1.0 to 1.2 times as long as one color, so another shader has nothing to gain there. What is slow on AMD [is not the shader](#the-gpu-on-windows).
 - [x] **Many small paths.** `Icons` takes 6 to 8 % more cycles than before the clips with a profile of the JIT, and 21 to 22 % more without one. The loop waits more for values, in many places at once, so there is no single line to repair. [Where the cycles go](#many-small-paths).
 - [x] **Memory and start.** [The first frame](#the-first-frame) is measured. [One page](../../doc/memory.md) has the budgets of all caches. Both renderers give memory back after a huge frame, and `Trim` frees what a hidden window does not need. A `BitmapRenderer` then makes everything again: the next frame takes as long as the first one of a new renderer, up to 5 ms longer than usual in seven scenes of the benchmarks. With small areas only, what the last complete frame needed stays, and so does what the last area of at least a quarter of the target after it needed: a window shows a spinner for some seconds and then scrolls, and this must not allocate everything again. Before, a window with 40,000 ellipses allocated 27 MB without a GPU and 19 MB with one each time, which took 2 to 6 ms.
 - [x] **One pool of memory.** Buffers of types without references come from `ArrayPool<byte>.Shared` through `PooledBuffer<T>`. .NET has a pool for each type, and never uses an array of one for another type: 64 KB for each of eight types, one after the other, allocated 581 KB, and now 66 KB. To decode eleven files and draw one frame, the first allocations go from 58,962 to 58,681 KB. `ImageShrinker.Halve` needs 6 to 9 % fewer instructions, because the loop over its columns is a method of its own. WebP is a little slower with NativeAOT, alone on the Mac, in the middle of 24 pairs: a photo without loss takes 0.15 % more instructions and 0.8 % more cycles, a window 0.19 % and 1.7 %, a small picture 0.22 % and 0.6 %, one with alpha 0.15 % and 0.9 %, and a photo with loss 0.42 % and 0.8 %. The cause was not separated: it can be the buffers, or only the new place of the hot loop in the machine code. `Span` needs the attribute for inlining: without it, NativeAOT made a call, and WebP without loss took up to 1.3 % more instructions. The text library follows with [plan 15](2026-12-26-drawing-15-web-text.md).
@@ -151,22 +151,69 @@ The first run used an NVIDIA GeForce RTX 4070 and an AMD Radeon RX 7600 XT, with
 
 **A GPU lowers its clock when it has little to do.** The command now lets it work right before each measured frame, and checks whether this was enough. `scenes --gpu` and `scenes --glyphs` do the same. Do not compare new numbers of light scenes with older ones of these commands: on the Mac, `Icons` took 0.30 to 1.03 ms before, and 0.25 ms now.
 
-**To be confirmed by the run of the user**
+### The second run
 
-| What | What we expect |
+Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs was steady: four times as much work before a frame changed a layer by 0.0 % and 0.3 %. The reports are [the processor and the RTX 4070](../../doc/benchmarks/amd-ryzen-9-9950x.md) and [the RX 7600 XT](../../doc/benchmarks/amd-ryzen-9-9950x-rx-7600-xt.md). The small Radeon in the processor was not measured.
+
+**Transparent layers**, each further one, in ns for each pixel:
+
+| Alpha 0.5 | RTX 4070, ours | Ganesh | RX 7600 XT, ours | Ganesh |
+| :--- | --: | --: | --: | --: |
+| One color | 0.0117 | 0.0059 | 0.0107 | 0.0107 |
+| One color, sRGB numbers | 0.0059 | 0.0059 | 0.0107 | 0.0107 |
+| Two colors, linear light | 0.0117 | 0.0059 | 0.0107 | 0.0105 |
+| Two colors, sRGB | 0.0124 | 0.0059 | 0.0125 | 0.0105 |
+| Radial, 8 stops | 0.0137 | 0.0059 | 0.0155 | 0.0108 |
+| Sweep, 8 stops | 0.0143 | 0.0085 | 0.0180 | 0.0110 |
+| Linear, 256 stops | 0.0130 | 0.0155 | 0.0134 | 0.0236 |
+| Image, enlarged 3 times | 0.0118 | 0.0059 | 0.0108 | 0.0108 |
+| Image, with its own size | 0.0118 | 0.0059 | 0.0229 | 0.0101 |
+| Image, reduced to 2/3 | 0.0164 | 0.0219 | 0.0527 | 0.0092 |
+
+- **The RTX 4070 blends into a target with sRGB at half speed.** One color takes 0.0117 ns there, and gradients and images take hardly longer. So the price is linear light, as [the docs say](../../doc/vulkan.md), and not our shader.
+- **The RX 7600 XT reads images slowly,** and only when it reads many pixels of them. That looks like the bandwidth of its memory, because our textures may not be compressed there. A study is on its way.
+
+**The scenes.** The sum of the processor and the GPU for a still frame, in ms, and the fastest of the three Skia renderers:
+
+| Scene | RTX 4070, ours | Skia | RX 7600 XT, ours | Skia |
+| :--- | --: | --: | --: | --: |
+| Dashboard | 0.20 | 0.84 | 0.25 | 1.24 |
+| Icons | 0.28 | 2.58 | 0.35 | 3.04 |
+| Map | 0.48 | 2.73 | 0.70 | 3.24 |
+| Moving shapes | 0.62 | 6.24 | 0.85 | 7.89 |
+| Page | 0.15 | 0.38 | 0.22 | 0.55 |
+| Small groups | 0.32 | 7.89 | 0.43 | 11.69 |
+| Blended cards | 1.30 | 5.34 | 1.32 | 7.35 |
+| Soft icons | 0.92 | 55.26 | 1.10 | 80.43 |
+| Web tables | 0.22 | 1.29 | 0.33 | 1.46 |
+| Web feed | 0.33 | 0.36 | 0.53 | 0.42 |
+| Web animations | 0.50 | 0.50 | 0.90 | 0.68 |
+| Slanted blur | 1.90 | 1.76 | 3.31 | 2.67 |
+| Shadows | 0.47 | 0.26 | 0.70 | 0.43 |
+| Nested layers | 0.78 | 0.36 | 0.85 | 0.52 |
+
+- Of 24 scenes with nothing changed, ours take less time in 21 on the RTX 4070 and in 17 on the RX 7600 XT. `Seamless map` counts among them, although Skia draws it with seams.
+- `Slanted blur`, `Shadows` and `Nested layers` are slower on both. Their time is in the GPU.
+- The first frame of a page with images takes longer than with Skia: `Web shop` 1.51 ms against 0.56 ms on the RTX 4070. Skia has its images in the GPU before the clock starts, and we copy them in this frame.
+- Without a GPU, 20 of 23 scenes are faster than SkiaSharp with one thread. `Shadows`, `Blurred window` and `Seamless map` are not.
+
+**What the run had to confirm**
+
+| What | Result |
 | :--- | :--- |
-| `SharedEdge_StaysTheSame` and `TilesOfTheAtlas_HaveTheCoverageOfTheirEdges` failed on the RTX 4070 | They pass with the limits they had. Vulkan lets a GPU store either of the two nearest steps of 8 bits, and this one was up to 0.54 steps off. Our shader now rounds by itself |
-| `Pictures_AreTheSameAsInAFloatTarget` failed there | It passes. The GPU rounds the alpha to 8 bits before it mixes, or cuts it to 16 bits, and Vulkan allows both. The test measures this error, writes it into its output, and only allows that much more |
-| `Images_HaveTheirColors` and `NineParts_HaveTheirColors` failed there | They pass. The weights between pixels are probably up to 2/256 off, which the conformance tests of Vulkan allow. The test measures this too. If they still fail, the reason is another one |
-| 55 tests failed on the small Radeon in the processor, most of them with several textures in one draw call | They pass. Its compiler lost the mark that two pixels can have different textures, because the mark was on a copy. Now it is where the texture is loaded, and a test checks this in the code of all shaders |
-| Light scenes | The file says that the clock was steady, and their ranges are narrow |
-| The column *XenoAtom, sRGB numbers* | On the RTX 4070, the least for such a target takes about as long as one color of Skia. Then ours, times this least, says what our shader costs |
-| The small GPU in the processor, with `--adapter 1` | Nothing is known yet. It shows best what our shaders cost on weak hardware |
-| `Small groups` and `Blurred window` | They take as long as before. All textures of layers with the same size share one depth now, so the GPU cannot draw two of them at the same time any more. On the Mac the difference was below 1 % in both directions, also with five layers as large as the target beside each other |
-| `Area_IsAsInACompleteFrame` (text and pictures, `R8_G8_B8_A8_UNorm`) failed on the RX 7600 XT, by one step in one pixel | It passes, and so do `TilesOfTheAtlas_HaveTheCoverageOfTheirEdges` and the same test for glyphs, which want the same bits. If one of these two fails, its message says by how much: then the two shaders add up the edges differently, which Lavapipe and the Mac do not |
-| `Render_DrawsThePixelsOfABitmap` and `RenderToBitmap_IsTheBitmapOfTheCpu` failed on the RTX 4070, by two steps | They pass, and write how far the alpha of the target is off. This is measured, and only this much more is allowed: the 150 in the place of 148 and the 65 in the place of 63 of the first run are inside. The Mac with an alpha of 8 bits in the shader also differs by two steps, but in another pixel. So the alpha is the likely reason, and no more. If they still fail, the reason is another one |
-| `ManyLayersThatAreAlmostTransparent` (254) and `TargetsWithFewBits_HaveAPatternAgainstBands` (10 bits) failed on both AMD GPUs | They pass, and write what the target makes of each number. The first test draws one layer over all 256 numbers, and wants the result of 32 layers that follows from them. In the second one, the slow gradients for 10 bits are now as slow as the ones for 8 bits, in steps of the target |
-| What other programs used of the GPU | The file names them. The CI has shown that the counters of Windows are there, but it has no GPU, so no numbers were seen yet |
+| Failures of the first run in `SharedEdge_StaysTheSame`, `TilesOfTheAtlas_HaveTheCoverageOfTheirEdges`, `Pictures_AreTheSameAsInAFloatTarget`, `Area_IsAsInACompleteFrame`, `Render_DrawsThePixelsOfABitmap`, `RenderToBitmap_IsTheBitmapOfTheCpu`, `ManyLayersThatAreAlmostTransparent` and `TargetsWithFewBits_HaveAPatternAgainstBands` | All pass |
+| `Images_HaveTheirColors` and `NineParts_HaveTheirColors` on the RTX 4070 | They still fail. The shares of its sampler are off by at most 0.5 of 1/256, so these are not the reason |
+| Light scenes | The clock was steady, and the ranges are narrow |
+| The least for a target with sRGB numbers | 0.0059 ns on the RTX 4070, the same as one color of Skia, and as one color of ours |
+| `Small groups` and `Blurred window` | They did not become slower |
+| What other programs used of the GPU | The file names them: nothing else than Windows itself, with 6.4 % on the RTX 4070 that shows the desktop |
+| 55 failures on the small Radeon in the processor, and its numbers | Not run yet |
+
+**What failed.** 29 tests of the renderer: 19 on the RTX 4070 and 10 on the RX 7600 XT. All other projects pass. Two of them show wrong pictures, with huge numbers in a table of a curve and in a gain map: the driver mixes two numbers in another order than the shader says, and the small one is lost. Six on the RX 7600 XT differ by one step between a part and the complete frame. For the others, it is not clear yet whether the test or the picture is wrong.
+
+- [ ] The 29 tests are repaired, and pass on all three GPUs.
+- [ ] Images on the RX 7600 XT: the reason is measured, and repaired if it is ours.
+- [ ] The tests and the numbers of the small Radeon.
 
 ## The paints in the shader
 

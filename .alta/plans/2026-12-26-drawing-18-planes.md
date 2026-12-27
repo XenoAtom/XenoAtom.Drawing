@@ -105,6 +105,16 @@ Step (2) `Space()` rendering (`PlaneStudy spaces`, 3072 × 2048, all cards turni
 | 100 cards 200×150 no contact | 9.348 | 7.362 | 42.400 | 16.408 |
 
 GPU breakdown of the 100 cards (with per-page hardware timestamps): page render passes 47 %, `CopyPageWithPadding` 26 %, mipmap levels 24 %, main pass 3 %.
+
+On Windows, the GPU takes for the same scenes:
+
+| Scene, all cards turning | RTX 4070 | RX 7600 XT |
+| :--- | ---: | ---: |
+| 10 cards 600×400 crossing | 0.607 ms | 1.893 ms |
+| 10 cards 600×400 no contact | 0.352 ms | 0.546 ms |
+| 100 cards 200×150 no contact | 0.986 ms | 2.601 ms |
+
+The 100 cards have 1.25 times the pixels of the ten without contact. So about half of their time on the RTX 4070, and three quarters on the RX 7600 XT, is for the passes and not for the pixels. Several pages in one pass would save most of it. At 2.6 ms for a hundred cards that all turn, that is not needed for 1.0.0, and [the known issues](../../doc/known-issues.md#what-can-be-added) have it.
 Batching several pages into one render pass is deferred until desktop Windows numbers are available, as Metal/KosmicKrisp per-pass overhead is much higher than desktop GPUs.
 
 Automatic scale steps ($2^{1/4}$, 1 % room downwards) on 10 turning crossing cards (`PlaneStudy steps`, 3072 × 2048, 40 frames): continuous automatic scale was `11.226 / 14.713 ms` GPU wall (`3.619 / 5.578 ms` GPU time, `3.68M` page px/frame); stepped automatic scale is `2.939 ms` GPU wall / `1.719 ms` GPU time on the 37 unchanged-step frames (`0` new glyph atlas slots, `0` restarts) and `3.223 ms` med / `3.318 ms` max (`1.952 ms` GPU time, `6` new atlas slots) on the 3 step-changed frames (`4.48M` page px/frame, +21.7 %), matching explicit `Scale = 1.5` (`4.067 ms` before / `1.787 ms` after TieredPGO, `5.48M` page px/frame). Thin-shape 20-angle error vs `PlaneReference` improved from `0.00573 / 0.3445` (GPU) to `0.00350 / 0.2846`.
