@@ -10,6 +10,10 @@ public readonly record struct PlaneOptions
     private readonly double? _scale;
 
     /// <summary>Gets whether the plane is omitted when its back face is shown (as CSS <c>backface-visibility: hidden</c>).</summary>
+    /// <remarks>
+    /// Which side faces the viewer is decided with all transforms around the plane, including <see cref="RenderOptions.Transform"/>,
+    /// so a mirrored picture shows the back face regardless of whether <see cref="Scale"/> is set.
+    /// </remarks>
     public bool IsBackHidden { get; init; }
 
     /// <summary>

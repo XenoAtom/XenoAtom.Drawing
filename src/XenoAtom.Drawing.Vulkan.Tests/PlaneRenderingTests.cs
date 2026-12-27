@@ -1387,13 +1387,12 @@ public sealed class PlaneRenderingTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
-    public void AreaSkippedFilteredCopy_ShearedBlurredFilter_NestedHorizon_AndReflectedBackHidden(PainterKind kind)
+    public void AreaSkippedDirectPlane_DoesNotSuppressFilteredCopyInPartialFrame(PainterKind kind)
     {
         const int width = 64, height = 64;
         using var painter = new TestPainter(kind, width, height);
         var bg = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
 
-        // 1. Area-skipped direct plane must NOT suppress a later filtered copy of the same picture that lands inside Area.
         var cardRec = new PictureRecorder();
         using (cardRec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 }))
         {
@@ -1423,8 +1422,17 @@ public sealed class PlaneRenderingTests
                 Assert.AreEqual(fullDual[y * width + x], p, $"Partial vs full mismatch ({kind}) at ({x},{y})");
             }
         }
+    }
 
-        // 2. Sheared region filter with subpixel / odd translation inside an outer blur halving must not drop the plane.
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void ShearedRegionFilterInsideOuterBlur_DoesNotDropPlane(PainterKind kind)
+    {
+        const int width = 64, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+        var bg = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
+
         var sheared = new Matrix3x2F64(1, 0, 1, 1, 21, 0);
         var regionFilter = new OffsetFilter(new(0, 0)) { Region = new(-20, -20, 40, 40) };
         var shearPixels = painter.Draw(r =>
@@ -1438,8 +1446,17 @@ public sealed class PlaneRenderingTests
         }, bg);
         AssertNoMissedPlanes(painter);
         Assert.IsTrue(shearPixels.Any(p => p.X - p.Y > 0.2f), $"Plane inside sheared region filter + outer blur must render ({kind}).");
+    }
 
-        // 3. Nested crossing-horizon child plane must NOT collapse its parent's Scale = 1 resolution.
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void NestedCrossingHorizonChild_DoesNotCollapseParentResolution(PainterKind kind)
+    {
+        const int width = 64, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+        var bg = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
+
         var childHorizon = new Matrix4x4F64(1, 0, 0, 1.0 / 32.0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
         var nestedHorizonPixels = painter.Draw(r =>
         {
@@ -1456,8 +1473,16 @@ public sealed class PlaneRenderingTests
         var centerRed = nestedHorizonPixels[32 * width + 32];
         Assert.IsGreaterThan(0.95f, centerRed.X, $"Parent plane red square must stay full resolution ({kind}): {centerRed}");
         Assert.IsLessThan(0.05f, centerRed.Y);
+    }
 
-        // 4. IsBackHidden = true under a horizontally reflected RenderOptions.Transform must hide BOTH Scale = null and Scale = 1.
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void IsBackHidden_HonorsReflectedTransformWithAndWithoutScale(PainterKind kind)
+    {
+        const int width = 64, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+
         var reflected = new RenderOptions { Background = Colors.White, Transform = Matrix3x2F64.CreateScale(-1, 1) * Matrix3x2F64.CreateTranslation(width, 0) };
         var flatHidden = painter.Draw(r =>
         {
@@ -1478,122 +1503,263 @@ public sealed class PlaneRenderingTests
     }
 
     [TestMethod]
-    public void RegionFilterScale_HdrPlanePage_PackedPictureImage_AndNestedBudget_MatchBetweenRenderersAndAreas()
+    public void AutoScalePlaneInRegionFilter_MatchesBetweenGpuAndCpu()
     {
-        // 1. Automatic-scale plane inside OffsetFilter with tight Region must choose the same scale on GPU and CPU.
+        const int width = 64, height = 64;
+        var persp = new Matrix4x4F64(1, 0, 0, -1.0 / 64.0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+        var filter = new OffsetFilter(new(1, 0)) { Region = new(1, 0, 17, 16) };
+        Action<PictureRecorder> draw = r =>
         {
-            const int width = 64, height = 64;
-            var persp = new Matrix4x4F64(1, 0, 0, -1.0 / 64.0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-            var filter = new OffsetFilter(new(1, 0)) { Region = new(1, 0, 17, 16) };
-            Action<PictureRecorder> draw = r =>
-            {
-                using (r.Layer(new LayerOptions { Filter = filter }))
-                using (r.Plane(persp))
-                {
-                    for (var y = 0; y < 8; y++)
-                    {
-                        r.FillRect(new RectF64(0, y, 32, y + 1), (y & 1) == 0 ? Colors.Red : Colors.White);
-                    }
-                }
-            };
-            using var gpu = new TestPainter(PainterKind.Gpu, width, height);
-            using var cpu = new TestPainter(PainterKind.Cpu, width, height);
-            var bg = new RenderOptions { Background = Colors.Black };
-            var g = gpu.Draw(draw, bg);
-            var c = cpu.Draw(draw, bg);
-            AssertNoMissedPlanes(gpu);
-            AssertPixelsNear(g, c, 0.025f, "Auto-scale plane in OffsetFilter+Region GPU vs CPU");
-        }
-
-        // 2. HDR color inside a plane page on an 8-bit sRGB bitmap target must NOT clip before blending inside the plane.
-        {
-            var rec = new PictureRecorder();
-            using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 }))
-            {
-                rec.FillRect(new RectF64(0, 0, 16, 16), Color.FromLinear(2f, 0f, 0f, 1f));
-                rec.FillRect(new RectF64(0, 0, 16, 16), Color.FromLinear(0f, 0f, 0f, 0.5f));
-            }
-            var pic = rec.Finish();
-            var bmp = new WritableBitmap(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-            new BitmapRenderer { MaxThreads = 1 }.Render(bmp, pic, new RenderOptions { Background = Colors.Black });
-            using var reader = bmp.LockRead();
-            var row = reader.GetRow(8);
-            // Linear 2.0 * 0.5 = 1.0 -> sRGB byte 255 (if clipped early to 1.0 * 0.5 = 0.5 -> sRGB byte ~188).
-            Assert.IsGreaterThanOrEqualTo((byte)250, row[8 * 4], $"CPU plane page must not clip HDR colors early; got R={row[8 * 4]}");
-        }
-
-        // 3. PictureImage containing a plane must produce identical pixels whether drawn alone or alongside another PictureImage.
-        {
-            const int width = 64, height = 32;
-            var persp = new Matrix4x4F64(1, 0, 0, -1.0 / 64.0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-            var planePicRec = new PictureRecorder();
-            using (planePicRec.Plane(persp))
+            using (r.Layer(new LayerOptions { Filter = filter }))
+            using (r.Plane(persp))
             {
                 for (var y = 0; y < 8; y++)
                 {
-                    planePicRec.FillRect(new RectF64(0, y, 32, y + 1), (y & 1) == 0 ? Colors.Crimson : Colors.White);
+                    r.FillRect(new RectF64(0, y, 32, y + 1), (y & 1) == 0 ? Colors.Red : Colors.White);
                 }
             }
-            var planeImg = new PictureImage(planePicRec.Finish(), new RectF64(0, 0, 16, 16), new Size32(16, 16));
-            var neighborRec = new PictureRecorder();
-            neighborRec.FillRect(new RectF64(0, 0, 48, 16), Colors.Teal);
-            var neighborImg = new PictureImage(neighborRec.Finish(), new RectF64(0, 0, 48, 16), new Size32(48, 16));
+        };
+        using var gpu = new TestPainter(PainterKind.Gpu, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+        var bg = new RenderOptions { Background = Colors.Black };
+        var g = gpu.Draw(draw, bg);
+        var c = cpu.Draw(draw, bg);
+        AssertNoMissedPlanes(gpu);
+        AssertPixelsNear(g, c, 0.025f, "Auto-scale plane in OffsetFilter+Region GPU vs CPU");
+    }
 
-            using var gpu = new TestPainter(PainterKind.Gpu, width, height);
-            var alone = gpu.Draw(r => r.DrawImage(planeImg, new RectF64(0, 0, 16, 16)), new RenderOptions { Background = Colors.Black });
-            gpu.Renderer!.Trim();
-            var packed = gpu.Draw(r =>
-            {
-                r.DrawImage(planeImg, new RectF64(0, 0, 16, 16));
-                r.DrawImage(neighborImg, new RectF64(16, 0, 64, 16));
-            }, new RenderOptions { Background = Colors.Black });
-            for (var y = 0; y < 16; y++)
-            {
-                for (var x = 0; x < 16; x++)
-                {
-                    Assert.AreEqual(alone[y * width + x], packed[y * width + x], $"PictureImage with plane changed when drawn beside neighbor at ({x},{y})");
-                }
-            }
-        }
-
-        // 4. Skipping a left-hand parent plane by Area must still account for its nested child's pixel budget on GPU and CPU.
-        foreach (var kind in new[] { PainterKind.Gpu, PainterKind.Cpu })
+    [TestMethod]
+    public void HdrColorInPlanePage_DoesNotClipOnNormalizedCpuTarget()
+    {
+        var rec = new PictureRecorder();
+        using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 }))
         {
-            const int width = 256, height = 256;
-            var rec = new PictureRecorder();
-            using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 }))
-            {
-                rec.FillRect(new RectF64(0, 0, 128, 128), Colors.Gray);
-                using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 32.0 }))
-                {
-                    rec.FillRect(new RectF64(0, 0, 128, 128), Colors.Blue);
-                }
-            }
-            for (var p = 0; p < 3; p++)
-            {
-                using (rec.Plane(Matrix4x4F64.CreateTranslation(128, 0, 0), new PlaneOptions { Scale = 32.0 }))
-                {
-                    rec.FillRect(new RectF64(0, 0, 128, 128), p == 2 ? Colors.LimeGreen : Colors.Red);
-                }
-            }
-            var pic = rec.Finish();
-            using var painter = new TestPainter(kind, width, height);
-            var bg = new RenderOptions { Background = Colors.Black };
-            var full = DrawPicture(painter, pic, bg);
-            var fullOmitted = painter.Result.OmittedBy;
-            var rightArea = new Rect32(128, 0, 256, 256);
-            var part = DrawPicture(painter, pic, bg with { Area = rightArea });
-            var partOmitted = painter.Result.OmittedBy;
+            rec.FillRect(new RectF64(0, 0, 16, 16), Color.FromLinear(2f, 0f, 0f, 1f));
+            rec.FillRect(new RectF64(0, 0, 16, 16), Color.FromLinear(0f, 0f, 0f, 0.5f));
+        }
+        var pic = rec.Finish();
+        var bmp = new WritableBitmap(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(bmp, pic, new RenderOptions { Background = Colors.Black });
+        using var reader = bmp.LockRead();
+        var row = reader.GetRow(8);
+        // Linear 2.0 * 0.5 = 1.0 -> sRGB byte 255 (if clipped early to 1.0 * 0.5 = 0.5 -> sRGB byte ~188).
+        Assert.IsGreaterThanOrEqualTo((byte)250, row[8 * 4], $"CPU plane page must not clip HDR colors early; got R={row[8 * 4]}");
+    }
 
-            Assert.AreEqual(fullOmitted, partOmitted, $"Budget omission changed between full and partial frame ({kind})");
-            for (var y = 0; y < height; y++)
+    [TestMethod]
+    public void PictureImageWithPlane_MatchesAloneAndBesideNeighbor()
+    {
+        const int width = 64, height = 32;
+        var persp = new Matrix4x4F64(1, 0, 0, -1.0 / 64.0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
+        var planePicRec = new PictureRecorder();
+        using (planePicRec.Plane(persp))
+        {
+            for (var y = 0; y < 8; y++)
             {
-                for (var x = 128; x < width; x++)
-                {
-                    Assert.AreEqual(full[y * width + x], part[y * width + x], $"Budget-dependent right pixel mismatch ({kind}) at ({x},{y})");
-                }
+                planePicRec.FillRect(new RectF64(0, y, 32, y + 1), (y & 1) == 0 ? Colors.Crimson : Colors.White);
             }
         }
+        var planeImg = new PictureImage(planePicRec.Finish(), new RectF64(0, 0, 16, 16), new Size32(16, 16));
+        var neighborRec = new PictureRecorder();
+        neighborRec.FillRect(new RectF64(0, 0, 48, 16), Colors.Teal);
+        var neighborImg = new PictureImage(neighborRec.Finish(), new RectF64(0, 0, 48, 16), new Size32(48, 16));
+
+        using var gpu = new TestPainter(PainterKind.Gpu, width, height);
+        var alone = gpu.Draw(r => r.DrawImage(planeImg, new RectF64(0, 0, 16, 16)), new RenderOptions { Background = Colors.Black });
+        gpu.Renderer!.Trim();
+        var packed = gpu.Draw(r =>
+        {
+            r.DrawImage(planeImg, new RectF64(0, 0, 16, 16));
+            r.DrawImage(neighborImg, new RectF64(16, 0, 64, 16));
+        }, new RenderOptions { Background = Colors.Black });
+        for (var y = 0; y < 16; y++)
+        {
+            for (var x = 0; x < 16; x++)
+            {
+                Assert.AreEqual(alone[y * width + x], packed[y * width + x], $"PictureImage with plane changed when drawn beside neighbor at ({x},{y})");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SkippedParentPlane_PreservesNestedBudgetForLaterPlanes(PainterKind kind)
+    {
+        const int width = 256, height = 256;
+        var rec = new PictureRecorder();
+        using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.0 }))
+        {
+            rec.FillRect(new RectF64(0, 0, 128, 128), Colors.Gray);
+            using (rec.Plane(Matrix4x4F64.Identity, new PlaneOptions { Scale = 32.0 }))
+            {
+                rec.FillRect(new RectF64(0, 0, 128, 128), Colors.Blue);
+            }
+        }
+        for (var p = 0; p < 3; p++)
+        {
+            using (rec.Plane(Matrix4x4F64.CreateTranslation(128, 0, 0), new PlaneOptions { Scale = 32.0 }))
+            {
+                rec.FillRect(new RectF64(0, 0, 128, 128), p == 2 ? Colors.LimeGreen : Colors.Red);
+            }
+        }
+        var pic = rec.Finish();
+        using var painter = new TestPainter(kind, width, height);
+        var bg = new RenderOptions { Background = Colors.Black };
+        var full = DrawPicture(painter, pic, bg);
+        var fullOmitted = painter.Result.OmittedBy;
+        var rightArea = new Rect32(128, 0, 256, 256);
+        var part = DrawPicture(painter, pic, bg with { Area = rightArea });
+        var partOmitted = painter.Result.OmittedBy;
+
+        Assert.AreEqual(fullOmitted, partOmitted, $"Budget omission changed between full and partial frame ({kind})");
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 128; x < width; x++)
+            {
+                Assert.AreEqual(full[y * width + x], part[y * width + x], $"Budget-dependent right pixel mismatch ({kind}) at ({x},{y})");
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void OpenLayer_InsidePlaneAndAroundPlane_RespectsBackdropBoundaries(PainterKind kind)
+    {
+        const int width = 64, height = 64;
+        using var painter = new TestPainter(kind, width, height);
+        var persp = Matrix4x4F64.CreateRotationY(0.25) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+
+        // 1. An open layer inside a plane (both perspective and flat) must NEVER see the red background below the plane.
+        var swapRedGreen = new ColorMatrix([0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]);
+        foreach (var transform in new[] { persp, Matrix4x4F64.CreateTranslation(32, 32, 0) })
+        {
+            var pixels = painter.Draw(r =>
+            {
+                r.FillRect(new RectF64(0, 0, width, height), Colors.Red);
+                using (r.Plane(transform))
+                using (r.Layer(new LayerOptions { IsOpenToBackdrops = true }))
+                {
+                    r.DrawBackdrop(new RectF64(-16, -16, 16, 16), new Backdrop { ColorMatrix = swapRedGreen });
+                }
+            });
+            AssertNoMissedPlanes(painter);
+            // If the backdrop saw red below the plane, swapRedGreen(red) would produce green (G=1). Because the plane is closed,
+            // it sees transparent (alpha=0) so the background stays pure red!
+            var center = pixels[32 * width + 32];
+            Assert.IsGreaterThan(0.95f, center.X, $"Open layer inside plane leaked background ({kind}): {center}");
+            Assert.IsLessThan(0.05f, center.Y, $"Open layer inside plane must not see background below plane ({kind}): {center}");
+            Assert.IsLessThan(0.05f, center.Z, $"Open layer inside plane must not see background below plane ({kind}): {center}");
+        }
+
+        // 2. A plane inside an open layer: a backdrop after the plane in the same open layer sees BOTH the outer green background and the red plane.
+        var inOpen = painter.Draw(r =>
+        {
+            r.FillRect(new RectF64(0, 0, width, height), Colors.Lime);
+            using (r.Layer(new LayerOptions { IsOpenToBackdrops = true }))
+            {
+                using (r.Plane(persp))
+                {
+                    r.FillRect(new RectF64(-14, -14, 14, 14), Colors.Red);
+                }
+                r.DrawBackdrop(new RectF64(12, 12, 52, 52), new Backdrop { Blur = 6 });
+            }
+        });
+        AssertNoMissedPlanes(painter);
+        // Near the blurred edge of the red plane over the lime background, the backdrop mixes both green (from outside the open layer) and red (from the plane).
+        var edge = inOpen[32 * width + 18];
+        Assert.IsGreaterThan(0.15f, edge.X, $"Backdrop in open layer must see the red plane ({kind}): {edge}");
+        Assert.IsGreaterThan(0.15f, edge.Y, $"Backdrop in open layer must see the lime background below the open layer ({kind}): {edge}");
+    }
+
+    [TestMethod]
+    public void DisplayP3Output_WithPlane_PreservesWideGamutInLinearPageAndMatchesBetweenRenderers()
+    {
+        const int width = 64, height = 64;
+        var p3Red = Color.FromDisplayP3(1, 0, 0);
+        var p3Green = Color.FromDisplayP3(0, 1, 0);
+        var persp = Matrix4x4F64.CreateRotationY(0.25) * Matrix4x4F64.CreatePerspective(240) * Matrix4x4F64.CreateTranslation(32, 32, 0);
+
+        var rec = new PictureRecorder();
+        using (rec.Plane(persp))
+        {
+            rec.FillRect(new RectF64(-24, -24, 0, 24), p3Red);
+            rec.FillRect(new RectF64(0, -24, 24, 24), p3Green);
+        }
+        var pic = rec.Finish();
+
+        var options = new RenderOptions
+        {
+            Background = Colors.Black,
+            Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb },
+        };
+
+        // GPU Display P3 8-bit sRGB output.
+        using var target = new GpuTarget(width, height, format: PixelFormat.R8_G8_B8_A8_UNorm_SRgb);
+        using var rented = RendererPool.Rent(out var gpuRenderer);
+        var gpuBytes = target.Draw<ColorRgba8>(c => gpuRenderer.Render(c, target.Framebuffer, pic, options));
+        Assert.AreEqual(0, gpuRenderer.MissedPlanes);
+
+        // CPU Display P3 8-bit sRGB output.
+        var cpuBmp = new WritableBitmap(new Size32(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        new BitmapRenderer { MaxThreads = 1 }.Render(cpuBmp, pic, options);
+        using var reader = cpuBmp.LockRead();
+
+        // Wide-gamut P3 primaries must survive the linear plane page without clipping to sRGB: pure P3 red -> (255, 0, 0), P3 green -> (0, 255, 0).
+        var leftGpu = gpuBytes[32 * width + 22];
+        var rightGpu = gpuBytes[32 * width + 42];
+        var row32 = reader.GetRow(32);
+        Assert.IsGreaterThanOrEqualTo((byte)253, leftGpu.R, $"GPU Display P3 red clipped in plane page: {leftGpu}");
+        Assert.IsLessThanOrEqualTo((byte)2, leftGpu.G, $"GPU Display P3 red leaked green: {leftGpu}");
+        Assert.IsGreaterThanOrEqualTo((byte)253, rightGpu.G, $"GPU Display P3 green clipped in plane page: {rightGpu}");
+        Assert.IsLessThanOrEqualTo((byte)2, rightGpu.R, $"GPU Display P3 green leaked red: {rightGpu}");
+
+        Assert.IsGreaterThanOrEqualTo((byte)253, row32[22 * 4], $"CPU Display P3 red clipped in plane page: R={row32[22 * 4]}");
+        Assert.IsLessThanOrEqualTo((byte)2, row32[22 * 4 + 1], $"CPU Display P3 red leaked green: G={row32[22 * 4 + 1]}");
+        Assert.IsGreaterThanOrEqualTo((byte)253, row32[42 * 4 + 1], $"CPU Display P3 green clipped in plane page: G={row32[42 * 4 + 1]}");
+        Assert.IsLessThanOrEqualTo((byte)2, row32[42 * 4], $"CPU Display P3 green leaked red: R={row32[42 * 4]}");
+    }
+
+    [TestMethod]
+    public void PlaneWithImageLargerThanTextureLimit_MatchesCpu()
+    {
+        const int width = 96, height = 96;
+        const int imgSize = 512;
+        var bytes = new byte[imgSize * imgSize * 4];
+        for (var y = 0; y < imgSize; y++)
+        {
+            for (var x = 0; x < imgSize; x++)
+            {
+                var i = (y * imgSize + x) * 4;
+                bytes[i] = x < imgSize / 2 ? (byte)230 : (byte)40;
+                bytes[i + 1] = y < imgSize / 2 ? (byte)210 : (byte)60;
+                bytes[i + 2] = ((x / 64 + y / 64) & 1) == 0 ? (byte)200 : (byte)30;
+                bytes[i + 3] = 255;
+            }
+        }
+        var largeBitmap = new Bitmap(new Size32(imgSize, imgSize), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, bytes);
+        var persp = Matrix4x4F64.CreateRotationY(0.35) * Matrix4x4F64.CreateRotationX(-0.2) * Matrix4x4F64.CreatePerspective(260) * Matrix4x4F64.CreateTranslation(48, 48, 0);
+
+        var rec = new PictureRecorder();
+        using (rec.Plane(persp))
+        {
+            rec.DrawImage(largeBitmap, new RectF64(-36, -36, 36, 36));
+        }
+        var pic = rec.Finish();
+        var options = new RenderOptions { Background = Colors.White };
+
+        // Limit GPU textures to 128x128 so the 512x512 bitmap is 4x larger than the texture limit.
+        using var target = new GpuTarget(width, height, hasDepth: true);
+        using var gpuRenderer = new VulkanRenderer(GpuTarget.Device, EdgeStore.DefaultMinCapacity, AtlasStore.DefaultMinCapacity, maxImageSize: 128);
+        var gpuResult = default(RenderResult);
+        var gpuPixels = target.Draw<Vector4>(c => gpuResult = gpuRenderer.Render(c, target.Framebuffer, pic, options));
+        Assert.IsTrue(gpuResult.IsComplete, $"Large image in plane omitted: {gpuResult.OmittedBy}");
+        Assert.AreEqual(0, gpuRenderer.MissedPlanes);
+
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+        var cpuPixels = DrawPicture(cpu, pic, options);
+        AssertPixelsNear(gpuPixels, cpuPixels, 0.03f, "Large image (> maxImageSize) inside perspective plane GPU vs CPU");
     }
 
     private static int CountDifferingPixels(Vector4[] expected, Vector4[] actual, float tolerance)
