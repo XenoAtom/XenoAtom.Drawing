@@ -131,6 +131,9 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
         return pipeline;
     }
 
+    /// <summary>Gets the number of pipelines.</summary>
+    public int PipelineCount => _pipelines.Count;
+
     public void Dispose()
     {
         foreach (var pipeline in _pipelines.Values)

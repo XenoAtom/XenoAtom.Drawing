@@ -114,12 +114,16 @@ using (recorder.Layer(new LayerOptions { Filter = contrast }, [new(blur, 32 * t)
   - The five scenes have no such layer. They need between 0.019 % less and 0.011 % more instructions, and no picture of the Gallery changes.
   - With `ContinuesTarget`, the backdrop of a layer at the root sees the old pixels, as `DrawBackdrop` does.
 - [x] `IsOpenToBackdrops`.
+  - The five scenes have no such layer. They need between 0.011 % less and 0.003 % more instructions, and no picture of the Gallery changes.
 - [ ] The rest: morphology, noise, displacement, tile, a picture as an input, convolution, light. Each is rare, but an engine with SVG that ignores one draws something wrong without a word.
+  - All but the picture are there. The five scenes, which have no filter, need between 0.005 % less and 0.002 % more instructions, and no picture of the Gallery changes.
+  - The noise is the one of browsers. They keep the long directions of its table, which the current text of the specification leaves out.
+  - On an Apple M4 Pro, 16 layers of 3072 × 2048 pixels with a table of 32 × 32 took 2.06 s, and 5.9 s without a GPU. With 8 × 8 they took 157 ms and 525 ms. So a pass with more than 64 factors counts its reads for `LayerPixels`: its pixels, times the factors divided by 64. With a GPU, a frame then has three such layers, by these numbers about 0.4 s. Without one it has 15, by these numbers about 5.5 s, and 250 with a table of 8 × 8, about 8 s.
 - [ ] All of it without a GPU, with threads and `Vector128`.
 - [ ] `PrepareAsync`. A measurement decides whether it also takes a `BlendMode`: only if the first frame with one costs more than 4 ms with a cold cache of the driver.
 - [ ] The limits: the memory of all results that live at the same time, and a smaller scale for a layer that is too large, which `RenderResult` reports. Lengths and places of the filter stay the same then. Tests: a chain of 200 steps, and one result that is read many times.
 - [x] The matrices of all functions of CSS in `ColorMatrix`: `CreateContrast`, `CreateGrayscale`, `CreateHueRotation(degrees)`, `CreateInversion` and `CreateSepia` are new, and `CreateSaturation` gets the numbers of the specification.
 
-**Tests.** The formulas of the specification in `double` are the reference, and the C program of the specification for the noise. The files of resvg that are left out today because of a filter agree. Cases for regions, edges and spaces come from `css/filter-effects` of [web-platform-tests](https://github.com/web-platform-tests/wpt), written as calls of our API.
+**Tests.** The formulas of the specification in `double` are the reference, and the C program of the specification for the noise, without the change that no browser has. The files of resvg that are left out today because of a filter agree. Cases for regions, edges and spaces come from `css/filter-effects` of [web-platform-tests](https://github.com/web-platform-tests/wpt), written as calls of our API.
 
 **Zero allocations:** a graph that stays, on content that changes in each frame, a graph whose numbers change in each frame, and an animated blur of the short form.

@@ -115,13 +115,15 @@ public sealed partial class PictureRecorder
         var effects = options.IsCutOnce || options.Filter == LayerFilter.Source || options.BackdropFilter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
         effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null } ? PictureEffects.IsOpen : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
+        var canBeEndless = fillsEmpty;
         if (filter.HasGraph)
         {
             GetNumbersOfGraph(filter, out var graph);
             effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
             fillsEmpty = !GetFilledBounds(filter, s_farthest).IsEmpty;
+            canBeEndless = fillsEmpty || graph.CanBeEndless;
         }
-        var area = fillsEmpty && transform.TryInvert(out var toLayer) ? RectF64.Intersect(toLayer.TransformBounds(GetClipBounds()), s_farthest) : default; // Of the clips around the layer
+        var area = canBeEndless && transform.TryInvert(out var toLayer) ? RectF64.Intersect(toLayer.TransformBounds(GetClipBounds()), s_farthest) : default; // Of the clips around the layer
         _openLayers.Add(new()
         {
             Layer = _layer, Opacity = opacity, Style = style, Transform = transform, Command = _commands.Count, FirstClip = _firstClip, Clip = _clip,
@@ -249,6 +251,10 @@ public sealed partial class PictureRecorder
         {
             EndPlane(open);
             return;
+        }
+        if (!open.Everything.IsEmpty && open.Style.Filter.HasGraph)
+        {
+            AddTransparentAround(open);
         }
         if ((_effects & PictureEffects.HasBackdrop) == 0 || open.Style.BlendMode != BlendMode.SourceOver || open.Style.Filter != default)
         {
@@ -468,7 +474,7 @@ public sealed partial class PictureRecorder
         public RectF64 GlyphBounds;
         public ClipReach ClipReach;
 
-        /// <summary>If its filter gives a color to pixels that have none, all that can be seen of them, in its space.</summary>
+        /// <summary>If its filter can give a color to pixels at any distance, all that can be seen of them, in its space.</summary>
         public RectF64 Everything;
 
         /// <summary>What the recorder had before the layer began.</summary>

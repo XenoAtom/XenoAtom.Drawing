@@ -40,9 +40,9 @@ public static class SvgSuite
 {
     private const int TargetLength = 2048;
 
-    // SVG mixes the numbers of sRGB, but a filter or a mask can ask for linear light, and the library changes colors in the numbers that the frame mixes. In
-    // these files nothing else is mixed, so all of the frame can be in linear light.
-    private static bool IsInLinearLight(string name) => name.StartsWith("filters/feColorMatrix/", StringComparison.Ordinal) || name == "masking/mask/color-interpolation=linearRGB";
+    // SVG mixes the numbers of sRGB, but a mask can ask for linear light, and the library takes the luminance of the numbers that the frame mixes. In this file
+    // nothing else is mixed, so all of the frame can be in linear light.
+    private static bool IsInLinearLight(string name) => name == "masking/mask/color-interpolation=linearRGB";
 
     /// <summary>Draws all files, many of them into each picture, and compares them.</summary>
     /// <param name="render">The renderer.</param>
@@ -114,8 +114,10 @@ public static class SvgSuite
             foreach (var (name, expected, place) in batch)
             {
                 var comparison = new SvgComparison(expected, pixels.AsSpan(place.Y * TargetLength + place.X), TargetLength);
+
+                // A renderer can be just inside of a limit where another one is just outside. So for a file of the list, only its numbers count.
                 var result = !differences.TryGetValue(name, out var numbers) ? new SvgResult(name, comparison.IsSame ? SvgOutcome.Same : SvgOutcome.Different, comparison.ToString())
-                    : !comparison.IsSame && comparison.IsAs(numbers) ? new(name, SvgOutcome.Explained, comparison.ToString())
+                    : comparison.IsAs(numbers) ? new(name, SvgOutcome.Explained, comparison.ToString())
                     : new(name, SvgOutcome.Different, $"{comparison}, but {numbers} in the list of differences");
                 results.Add(result with { Values = comparison.Values });
                 if (output is not null && !comparison.IsEqual)

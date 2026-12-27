@@ -107,7 +107,11 @@ public sealed class SvgComparison
     public bool IsAs(string numbers)
     {
         var values = numbers.Split(' ').Select(number => double.Parse(number, CultureInfo.InvariantCulture)).ToArray();
-        return Math.Abs(_share - values[0]) <= 0.1 && Math.Abs(_square - values[1]) <= 0.02 && Math.Abs(_mean - values[2]) <= 0.01;
+
+        // A pixel that has no edge in the picture of resvg counts as 1 as soon as it differs by one step more than the rounding, and the renderers can round it to
+        // different sides. So above the limit, only the two means say how large the difference is.
+        var isSamePixel = Math.Abs(_share - values[0]) <= 0.1 || Math.Min(_share, values[0]) > MaxShare;
+        return isSamePixel && Math.Abs(_square - values[1]) <= 0.02 && Math.Abs(_mean - values[2]) <= 0.01;
     }
 
     /// <summary>Writes the three values that have limits.</summary>

@@ -68,7 +68,7 @@ The names in brackets are the kinds of limits in the [`RenderResult`](rendering.
 - **A picture** is drawn up to its first 4,194,304 commands (`Shapes`). What is in more than 64 clips or 64 layers is not drawn (`Nesting`).
 - **An image** has up to 65,535 pixels in one direction. A larger one is drawn from a smaller copy, and is less sharp (`ImageSize`).
 - **A [`PictureImage`](images.md#a-picture-as-an-image)** has up to 16,777,216 pixels, and 65,535 in one direction. A larger one is drawn with fewer (`ImageSize`).
-- **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. The layers and backdrops after that are left out (`LayerPixels`).
+- **All blurs of a picture** can read 256 times as many pixels as the target has, or 67,108,864 if this is more. A pixel of a [`ConvolutionFilter`](effects.md#several-steps) with more than 64 factors counts once for every 64 of them. The layers and backdrops after that are left out (`LayerPixels`).
 
 The time has no limit: it grows with the pixels that all shapes cover together, and a small picture can draw others very often. A program that draws the pictures of strangers has to limit them itself.
 

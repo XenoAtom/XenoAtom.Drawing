@@ -173,6 +173,10 @@ vec4 BlendColors(int mode, vec4 source, vec4 below)
     return CutColor(result);
 }
 
+#ifdef HAS_NEIGHBORS
+#include "FilterNeighbors.glsl"
+#endif
+
 void main()
 {
     uint index = uint(InColor.x), first = Filters[index].FirstStop, end = first + Filters[index].Count;
@@ -233,6 +237,12 @@ void main()
             case OperationArithmetic:
                 color = CutColor(numbers.x * color * below + numbers.y * color + numbers.z * below + numbers.w);
                 break;
+#ifdef HAS_NEIGHBORS
+            default:
+                below = color;
+                color = ReadNeighbors(index, i);
+                break;
+#endif
         }
     }
     OutColor = RoundTo16Bits(color);

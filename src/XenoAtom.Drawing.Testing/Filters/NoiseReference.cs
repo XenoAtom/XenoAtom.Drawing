@@ -4,7 +4,10 @@
 
 namespace XenoAtom.Drawing.Testing.Filters;
 
-/// <summary>The noise of <c>feTurbulence</c>, after the program in section 9.21 of Filter Effects Level 1, with the same order of its random numbers.</summary>
+/// <summary>
+/// The noise of <c>feTurbulence</c>, after the program in section 9.21 of Filter Effects Level 1, with the same order of its random numbers. As in browsers, a
+/// direction that is longer than 1 counts too.
+/// </summary>
 public sealed class NoiseReference
 {
     private const int Size = 256;

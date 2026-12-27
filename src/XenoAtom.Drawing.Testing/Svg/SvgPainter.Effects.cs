@@ -84,7 +84,10 @@ internal sealed partial class SvgPainter
         var isLuminance = style.GetWord("mask-type", "luminance", "alpha") == "luminance";
         if (isLuminance)
         {
-            CheckSpace(style.GetWord("color-interpolation", "sRGB", "auto", "linearRGB"), "a mask by luminance");
+            if (style.GetWord("color-interpolation", "sRGB", "auto", "linearRGB") == "linearRGB" != (frameSpace == BlendSpace.Linear))
+            {
+                throw new SvgNotSupportedException("a mask by luminance in other numbers than the ones that the frame mixes");
+            }
         }
         var isRelative = (string?)element.Attribute("maskUnits") != "userSpaceOnUse";
         var viewport = isRelative ? new SizeF64(1, 1) : node.Viewport;
