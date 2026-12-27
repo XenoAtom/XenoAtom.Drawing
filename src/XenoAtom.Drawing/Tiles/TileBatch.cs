@@ -147,6 +147,54 @@ internal sealed class TileBatch : SharedWork
         return _jobs.Count - 1;
     }
 
+    /// <summary>Sets the view for counting dashes if a contour can reach the limit. The grid of tiles stays in place.</summary>
+    public bool TrySetDashView(int index, Rect32 visible)
+    {
+        ref var job = ref _jobs.UnsafeGetRefAt(index);
+        double length;
+        if (job.Path.IsNone)
+        {
+            ref readonly var shape = ref _shapes.UnsafeGetRefAt(job.Shape);
+            var bounds = shape.Kind == PictureCommandKind.Line ? RectF64.FromPoints(shape.Line.From, shape.Line.To) : shape.Rect.Rect;
+            length = 2 * (bounds.Width + bounds.Height);
+        }
+        else
+        {
+            length = job.Path.MaxContourLength;
+        }
+        if (!DashWalker.MayReachLimit(job.Stroke.GetValueOrDefault(), length, job.Matrix))
+        {
+            return false;
+        }
+        SetDashView(ref job, visible);
+        return true;
+    }
+
+    // Intersect with the bounds that the recorder gave the stroke. When a layer grows, the extra
+    // room that the tiler gives a miter or a curve must not change the count.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void SetDashView(ref Job job, Rect32 visible)
+    {
+        var stroke = job.Stroke.GetValueOrDefault();
+        RectF64 bounds;
+        if (job.Path.IsNone)
+        {
+            ref readonly var shape = ref _shapes.UnsafeGetRefAt(job.Shape);
+            bounds = shape.Kind == PictureCommandKind.Line
+                ? RectF64.FromPoints(shape.Line.From, shape.Line.To).Inflate(stroke.GetReach(hasCorners: false))
+                : shape.Rect.Rect.Inflate(stroke.Width * 0.5);
+        }
+        else
+        {
+            bounds = job.Path.Bounds.Inflate(stroke.GetReach(hasCorners: true));
+        }
+        job.DashView = Rect32.Intersect(visible, job.Matrix.TransformBounds(bounds).RoundOut());
+        if (job.DashView.IsEmpty)
+        {
+            job.View = default;
+        }
+    }
+
     // The caller writes the rest into the job in its place. A copy of so many small parts waits for all of them.
     private ref Job AddJob(in Matrix3x2F64 matrix, Rect32 view, int pointCount, bool hasStroke)
     {
@@ -289,6 +337,7 @@ internal sealed class TileBatch : SharedWork
         public Stroke? Stroke;
         public Matrix3x2F64 Matrix;
         public Rect32 View;
+        public Rect32 DashView;
 
         public int Worker;
         public int FirstTile;
@@ -398,18 +447,16 @@ internal sealed class TileBatch : SharedWork
         // Returns false if the shape has more lines than a TileBuilder takes.
         private bool MakeTiles(in Job job, out Point32 origin)
         {
-            if (job.Path.Object is { } path)
-            {
-                return job.Stroke.HasValue
-                    ? _tiler.TryAdd(path, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
-                    : _tiler.TryAdd(path, job.FillRule, job.Matrix, job.View, Tiles, out origin);
-            }
             if (!job.Path.IsNone)
             {
-                ref readonly var copy = ref job.Path;
-                return job.Stroke.HasValue
-                    ? _tiler.TryAdd(copy.Verbs, copy.Points, copy.Bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
-                    : _tiler.TryAdd(copy.Verbs, copy.Points, copy.Bounds, isConvex: false, job.FillRule, job.Matrix, job.View, Tiles, out origin);
+                ref readonly var path = ref job.Path;
+                if (job.Stroke.HasValue)
+                {
+                    return _tiler.TryAdd(path.Verbs, path.Points, path.Bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.DashView);
+                }
+                return path.Object is { } single
+                    ? _tiler.TryAdd(single, job.FillRule, job.Matrix, job.View, Tiles, out origin)
+                    : _tiler.TryAdd(path.Verbs, path.Points, path.Bounds, isConvex: false, job.FillRule, job.Matrix, job.View, Tiles, out origin);
             }
 
             _path.Clear();
@@ -443,7 +490,7 @@ internal sealed class TileBatch : SharedWork
                     break;
             }
             return job.Stroke.HasValue
-                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin)
+                ? _tiler.TryAdd(_path.Verbs, _path.Points, bounds, job.Stroke.GetValueOrDefault(), job.Matrix, job.View, Tiles, out origin, job.DashView)
                 : _tiler.TryAdd(_path.Verbs, _path.Points, bounds, isConvex: true, FillRule.NonZero, job.Matrix, job.View, Tiles, out origin);
         }
     }

@@ -59,6 +59,9 @@ internal sealed class StrokeLists
     /// <summary>What somebody sees of the stroke. This one and the next are here because a stroke of one line would be slower with them on the stack.</summary>
     public StrokeView View;
 
+    /// <summary>The whole view for counting dashes when only some of the outlines are needed.</summary>
+    public StrokeView DashView;
+
     /// <summary>What cuts the contours into dashes.</summary>
     public DashWalker Dashes;
 

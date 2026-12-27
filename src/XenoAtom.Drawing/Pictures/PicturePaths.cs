@@ -5,6 +5,7 @@
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using XenoAtom.Collections;
+using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
 
@@ -28,19 +29,22 @@ internal sealed class PicturePaths
     /// <param name="verbs">The verbs of at least one contour.</param>
     /// <param name="points">The points of all verbs, which are finite.</param>
     /// <param name="bounds">The smallest rectangle around the lines and the curves.</param>
+    /// <param name="controlBounds">A rectangle around all the points, as for a finished path.</param>
     /// <returns>Its index, for a <see cref="PictureCommandKind.PathCopy"/>.</returns>
-    public int Add(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds)
+    public int Add(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, RectF64 bounds, RectF64 controlBounds)
     {
         var last = _entries.Count - 1;
         if (last < 0 || !HasSameContent(GetVerbs(last), GetPoints(last), verbs, points))
         {
-            _entries.Add(new(bounds, _verbs.Count, verbs.Length, _points.Count, points.Length));
+            _entries.Add(new(bounds, PathData.GetMaxContourLength(controlBounds, points.Length), _verbs.Count, verbs.Length, _points.Count, points.Length));
             PictureLayers.Append(ref _verbs, verbs);
             PictureLayers.Append(ref _points, points);
             last++;
         }
         return last;
     }
+
+    public double GetMaxContourLength(int index) => _entries.UnsafeGetRefAt(index).MaxContourLength;
 
     public RectF64 GetBounds(int index) => _entries.UnsafeGetRefAt(index).Bounds;
 
@@ -81,7 +85,7 @@ internal sealed class PicturePaths
         => verbs.Length == otherVerbs.Length && points.Length == otherPoints.Length && MemoryMarshal.AsBytes(points).SequenceEqual(MemoryMarshal.AsBytes(otherPoints))
             && MemoryMarshal.AsBytes(verbs).SequenceEqual(MemoryMarshal.AsBytes(otherVerbs));
 
-    private readonly record struct Entry(RectF64 Bounds, int FirstVerb, int VerbCount, int FirstPoint, int PointCount);
+    private readonly record struct Entry(RectF64 Bounds, double MaxContourLength, int FirstVerb, int VerbCount, int FirstPoint, int PointCount);
 }
 
 /// <summary>The path of a command or of a clip: an object, or one of the <see cref="PicturePaths"/>. The default value is none.</summary>
@@ -104,6 +108,8 @@ internal readonly struct PicturePath
 
     /// <summary>Gets the object, or null for the path of a recorder.</summary>
     public GeometryPath? Object { get; }
+
+    public double MaxContourLength => Object?.MaxContourLength ?? _paths!.GetMaxContourLength(_index);
 
     public RectF64 Bounds => Object?.Bounds ?? _paths!.GetBounds(_index);
 

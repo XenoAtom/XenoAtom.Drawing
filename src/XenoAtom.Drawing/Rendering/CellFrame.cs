@@ -433,6 +433,8 @@ internal sealed partial class CellFrame
             AddLimit(RenderLimitKinds.Shapes);
             return;
         }
+        var previousMatrix = _clipMatrix;
+        _clipMatrix = matrix;
         var canHaveSlots = content.HasLiveImages;
         foreach (ref readonly var command in content.Commands)
         {
@@ -495,8 +497,12 @@ internal sealed partial class CellFrame
                 AddShadow(content, command, transform, clip);
             }
         }
+        _clipMatrix = previousMatrix;
         _clipIndices.UnsafeSetCount(firstClip);
     }
+
+    // The clips use the matrix of the picture, before the move of an individual shape.
+    private Matrix3x2F64 _clipMatrix;
 
     [SkipLocalsInit]
     private void AddShapeOrPath(in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip)
@@ -542,7 +548,8 @@ internal sealed partial class CellFrame
         }
         if (GetPixels(path.Bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(path, command.FillRule, stroke, transform, GetView(clip)), pixels, transform, clip);
+            var job = _batch.Add(path, command.FillRule, stroke, transform, GetView(clip));
+            AddTiles(content, command, job, stroke, pixels, transform, clip);
         }
     }
 
@@ -554,8 +561,19 @@ internal sealed partial class CellFrame
         Stroke? stroke = command.Stroke == 0 ? null : content.GetStroke(command.Stroke);
         if (GetPixels(bounds, stroke, transform, clip) is { IsEmpty: false } pixels)
         {
-            AddItem(content, command, CellItemKind.Tiles, _batch.Add(content, command, transform, GetView(clip)), pixels, transform, clip);
+            var job = _batch.Add(content, command, transform, GetView(clip));
+            AddTiles(content, command, job, stroke, pixels, transform, clip);
         }
+    }
+
+    private void AddTiles(in PictureContent content, in PictureCommand command, int job, in Stroke? stroke, Rect32 pixels, in Matrix3x2F64 transform, int clip)
+    {
+        if (stroke is { Dashes.IsEmpty: false })
+        {
+            // A blur may need only part of its first cell.
+            _batch.TrySetDashView(job, content.GetDashView(command, _clipMatrix, Rect32.Intersect(Clips[clip].Pixels, _cut)));
+        }
+        AddItem(content, command, CellItemKind.Tiles, job, pixels, transform, clip);
     }
 
     // The pixels that get tiles. A tile is the same one in each view, up to the last bit.

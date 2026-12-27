@@ -12,6 +12,9 @@ namespace XenoAtom.Drawing.Helpers;
 /// <summary>What the verbs and the points of a path say, for a path and for its builder.</summary>
 internal static class PathData
 {
+    // Each side of the control polygon, including the closing one, fits in this rectangle.
+    public static double GetMaxContourLength(RectF64 controlBounds, int count) => (controlBounds.Width + controlBounds.Height) * count;
+
     /// <summary>Gets the number of points that a verb takes.</summary>
     public static int GetPointCount(PathVerb verb)
     {

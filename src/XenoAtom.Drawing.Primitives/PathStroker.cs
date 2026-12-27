@@ -121,7 +121,8 @@ public static class PathStroker
 
     /// <summary>Gives the outline of a stroke to a sink, without most of what is outside of a view.</summary>
     /// <returns><c>false</c> if a contour is solid because it has too many dashes.</returns>
-    internal static bool Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 transform, double tolerance, RectF64 view, ref TSink sink) where TSink : ILineSink, allows ref struct
+    internal static bool Stroke<TSink>(ReadOnlySpan<PathVerb> verbs, ReadOnlySpan<PointF64> points, in Stroke stroke, in Matrix3x2F64 transform, double tolerance,
+        RectF64 view, ref TSink sink, SizeF64 dashView = default, SizeF64 offset = default) where TSink : ILineSink, allows ref struct
     {
         PathFlattener.CheckTolerance(tolerance);
         if (!StrokeSpace.TryCreate(points, stroke, transform, tolerance, out var space, out var bounds))
@@ -132,9 +133,33 @@ public static class PathStroker
         var lists = StrokeLists.Rent();
         try
         {
-            if (!lists.View.TrySet(view, bounds, space, stroke))
+            ref var whole = ref lists.View;
+            if (!dashView.IsEmpty)
+            {
+                // Count in the same place for every redraw. Only the finished outlines move to the tiles.
+                whole = ref lists.DashView;
+                if (!whole.TrySet(new(0, 0, dashView.Width, dashView.Height), bounds, space, stroke))
+                {
+                    return true;
+                }
+                lists.View.TrySet(view, bounds, space, stroke);
+            }
+            else if (!lists.View.TrySet(view, bounds, space, stroke))
             {
                 return true;
+            }
+            if (offset != default)
+            {
+                // A stretch must round at the same place before and after a redraw.
+                if (space.HasAfter)
+                {
+                    space.Offset = offset;
+                }
+                else
+                {
+                    space.After = Matrix3x2F64.CreateTranslation(offset);
+                    space.HasAfter = true;
+                }
             }
             lists.HasTooManyDashes = false;
             var outline = new StrokeOutline(space, stroke, lists);
@@ -154,8 +179,8 @@ public static class PathStroker
                 // A move alone draws nothing.
                 var contour = verbs[first..i];
                 var contourPoints = points[firstPoint..pointIndex];
-                if (contour.Length == 1 || (lists.View.IsLimited && lists.View.IsHidden(space.Before.TransformBounds(RectF64.FromPoints(contourPoints))))
-                    || (hasDashes && lists.Dashes.TryAddContour(contour, contourPoints, space, ref outline, ref sink)))
+                if (contour.Length == 1 || (whole.IsLimited && whole.IsHidden(space.Before.TransformBounds(RectF64.FromPoints(contourPoints))))
+                    || (hasDashes && lists.Dashes.TryAddContour(contour, contourPoints, space, whole, ref outline, ref sink)))
                 {
                     continue;
                 }
