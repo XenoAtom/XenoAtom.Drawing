@@ -81,6 +81,10 @@ public sealed partial class VulkanRenderer
                 _preparedPlanes.OmittedBy |= RenderLimitKinds.Shapes;
                 return;
             }
+            if (content.GetGraphWithPictures(command) is { } graph && (graph.EffectsOfPictures & PictureEffects.HasPlanes) != 0)
+            {
+                PreparePlanesInFilter(context, content, command, graph, matrix, visible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
+            }
             if (command.Kind is not (PictureCommandKind.Picture or PictureCommandKind.Layer or PictureCommandKind.Plane))
             {
                 continue;
@@ -106,17 +110,13 @@ public sealed partial class VulkanRenderer
                 ref readonly var layer = ref content.GetLayer(command);
                 if ((layer.Style.Effects & PictureEffects.HasPlanes) != 0)
                 {
-                    var layerVisible = RectF64.Intersect(innerVisible, content.GetBoundsInPixels(layer, transform).Inflate(1));
+                    var layerVisible = VisibleImageFinder.GetVisibleInLayer(content, layer, transform, innerVisible);
                     SizeF64 reach = content.GetReach(layer, transform);
                     var innerTarget = fullTarget;
                     var innerReach = reachAround;
                     if (reach != default)
                     {
-                        if (!layerVisible.IsEmpty)
-                        {
-                            layerVisible = new(layerVisible.Left - reach.Width, layerVisible.Top - reach.Height, layerVisible.Right + reach.Width, layerVisible.Bottom + reach.Height);
-                        }
-                        innerTarget = new(fullTarget.Left - reach.Width, fullTarget.Top - reach.Height, fullTarget.Right + reach.Width, fullTarget.Bottom + reach.Height);
+                        innerTarget = fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height));
                         innerReach = new(reachAround.Width + reach.Width, reachAround.Height + reach.Height);
                     }
                     // A seamless layer whose samples are interrupted by a plane is drawn as a whole when touched by the area.
@@ -140,6 +140,30 @@ public sealed partial class VulkanRenderer
             {
                 PrepareOnePlane(context, content, command, transform, innerVisible, fullTarget, reachAround, areaToDraw, depth, ref visitsLeft, ref pixelsLeft);
             }
+        }
+    }
+
+    // The pictures that the steps of a filter draw are in the space of its layer, and are read as far as its content.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void PreparePlanesInFilter(
+        in PlanePrepareContext context,
+        in PictureContent content,
+        in PictureCommand command,
+        FilterGraph graph,
+        in Matrix3x2F64 matrix,
+        RectF64 visible,
+        RectF64 fullTarget,
+        SizeF64 reachAround,
+        in PixelArea areaToDraw,
+        int depth,
+        ref int visitsLeft,
+        ref long pixelsLeft)
+    {
+        var (transform, seen) = (content.GetTransform(command.Transform) * matrix, VisibleImageFinder.GetVisibleInFilter(content, command, graph, matrix, visible, out var reach));
+        var (target, around) = (fullTarget.Inflate(new InsetsF64(reach.Width, reach.Height)), new SizeF64(reachAround.Width + reach.Width, reachAround.Height + reach.Height));
+        foreach (var picture in graph.Pictures)
+        {
+            PreparePlanesInContent(context, picture.Content, transform, seen, target, around, areaToDraw, depth + 1, ref visitsLeft, ref pixelsLeft);
         }
     }
 

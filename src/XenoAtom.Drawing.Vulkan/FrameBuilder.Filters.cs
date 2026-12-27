@@ -130,17 +130,13 @@ internal sealed partial class FrameBuilder
     {
         var matrix = transform * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)) * Matrix3x2F64.CreateTranslation(place.Way.Width, place.Way.Height);
         _below.Halvings = (step.HalvingsX, step.HalvingsY);
-        var (savedToTarget, savedHasToTarget) = (_planeToTarget, _hasPlaneToTarget);
-        if ((step.HalvingsX | step.HalvingsY) != 0 || !turn.IsIdentity)
+        var planeToTarget = _planeToTarget;
+        if ((layer.Style.Effects & PictureEffects.HasPlanes) != 0)
         {
-            var stepToTarget = (step.HalvingsX | step.HalvingsY) == 0
-                ? turn
-                : Matrix3x2F64.CreateScale(Math.ScaleB(1, step.HalvingsX), Math.ScaleB(1, step.HalvingsY)) * turn;
-            _planeToTarget = _hasPlaneToTarget ? stepToTarget * _planeToTarget : stepToTarget;
-            _hasPlaneToTarget = true;
+            _planeToTarget = GetPlaneToTarget(step.HalvingsX, step.HalvingsY, turn);
         }
         AddContent(content.GetContent(layer), layer.Style.IsSeamless ? layer.GetContentInPixels(matrix) : null, isSeamless: false, isWhole: true, matrix, place.Way, view, place.Clip);
-        (_planeToTarget, _hasPlaneToTarget) = (savedToTarget, savedHasToTarget);
+        _planeToTarget = planeToTarget;
     }
 
     private bool TryReserveSteps(int draws, int clips)

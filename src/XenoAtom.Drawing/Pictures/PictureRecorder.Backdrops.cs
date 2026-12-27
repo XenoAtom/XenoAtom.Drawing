@@ -61,7 +61,7 @@ public sealed partial class PictureRecorder
                 AddNumbers([0, filter.Matrix]);
                 Add(PictureCommandKind.BackdropOfLayer, index, 0, default(Color), Matrix3x2F64.Identity);
                 GetNumbersOfGraph(filter, out var graph);
-                _effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
+                _effects |= (graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None) | (graph.EffectsOfPictures & PictureEffects.HasPlanes);
             }
         }
     }

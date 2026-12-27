@@ -230,8 +230,9 @@ internal sealed class PreparedPlaneTable
 internal sealed partial class FrameBuilder
 {
     private PicturePaths? _planePaths;
+
+    // Moves the pixels of the page, without its way, to the ones of the target for which the planes were prepared. Only a filter has other pixels.
     private Matrix3x2F64 _planeToTarget = Matrix3x2F64.Identity;
-    private bool _hasPlaneToTarget;
 
     /// <summary>The plane pages prepared by the renderer before building this frame, or null when the picture has no planes.</summary>
     public PreparedPlaneTable? PreparedPlanes;
@@ -246,8 +247,11 @@ internal sealed partial class FrameBuilder
     {
         _planePaths?.RemoveFrom(0);
         _planeToTarget = Matrix3x2F64.Identity;
-        _hasPlaneToTarget = false;
     }
+
+    // For the content of a step, and for a picture that it draws.
+    private Matrix3x2F64 GetPlaneToTarget(int halvingsX, int halvingsY, in Matrix3x2F64 turn)
+        => Matrix3x2F64.CreateScale(Math.ScaleB(1, halvingsX), Math.ScaleB(1, halvingsY)) * turn * _planeToTarget;
 
     [SkipLocalsInit]
     [MethodImpl(MethodImplOptions.NoInlining)]
@@ -287,7 +291,7 @@ internal sealed partial class FrameBuilder
 
         // Lookup maps from the current pass back to the root target matrix used during preparation (cancelling any halving or FilterPlan turn).
         var passMatrix = GetMatrixInTarget(transform);
-        var lookupMatrix = _hasPlaneToTarget ? passMatrix * _planeToTarget : passMatrix;
+        var lookupMatrix = _planeToTarget.IsIdentity ? passMatrix : passMatrix * _planeToTarget;
 
         if (!PreparedPlanes.TryFind(PlaneTargetId, content.Layers, command.Shape, lookupMatrix, out var prepared))
         {

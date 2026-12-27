@@ -146,7 +146,7 @@ internal sealed partial class CellFrame
         var (isBlurred, hasPicture) = (filter.Deviation > 0, filter.Deviation > 0 || _openLayer > 0); // Without one, it changes the pixels of its layer
         var backdrop = GetBelow(transform);
         (backdrop.Pixels, backdrop.Ellipse) = (pixels, BlurEllipse.Create(filter.Deviation, transform));
-        if ((hasPicture && !TryGetNeededPixels(ref backdrop, content)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
+        if ((hasPicture && !TryGetNeededPixels(ref backdrop, content, default)) || !backdrop.Pixels.IntersectsWith(_view) || !HasPlace())
         {
             return;
         }
@@ -181,7 +181,7 @@ internal sealed partial class CellFrame
     private void AddBackdropWithGraph(in PictureContent content, in PictureCommand command, CellBackdrop backdrop, Rect32 pixels, int clip)
     {
         SetGraph(ref backdrop, content, command, pixels);
-        if (TryGetNeededPixels(ref backdrop, content) && HasPlace())
+        if (TryGetNeededPixels(ref backdrop, content, PlaneTarget) && HasPlace())
         {
             var filter = AddPicture(backdrop, content, default);
             AddBackdropItem(BlendMode.SourceOver, _plan!.HasBlur && HasPattern(BlendMode.SourceOver), backdrop.IsOfLayer, filter, pixels, backdrop.Pixels, clip);
@@ -291,8 +291,21 @@ internal sealed partial class CellFrame
         return owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out _);
     }
 
+    // The same as the one of a layer, for the pictures of the steps. The target is the one for the layer around the backdrop.
+    private static RectF64 GetPlaneTarget(in CellBackdrop backdrop, in PictureContent content, RectF64 target)
+    {
+        var owner = backdrop.Owner is null ? content : backdrop.Owner.Content;
+        var graph = owner.GetFilterGraph(owner.GetBackdrop(backdrop.Shape), out var numbers);
+        if ((graph.EffectsOfPictures & PictureEffects.HasPlanes) == 0)
+        {
+            return default;
+        }
+        var reach = FilterPlan.GetReachOfBackdrop(graph, numbers, backdrop.Matrix, backdrop.Matrix.TransformBounds(owner.GetRect(backdrop.Shape)));
+        return target.Inflate(new InsetsF64(reach.Width, reach.Height));
+    }
+
     // Finds the pixels of a backdrop that are needed, unless there is no room for what all of them read. Each walk comes here for the same backdrops.
-    private bool TryGetNeededPixels(ref CellBackdrop backdrop, in PictureContent content)
+    private bool TryGetNeededPixels(ref CellBackdrop backdrop, in PictureContent content, RectF64 planeTarget)
     {
         if (backdrop.HasGraph && !CanTakePixels())
         {
@@ -307,7 +320,7 @@ internal sealed partial class CellFrame
         {
             AddDepthOfBackdrop(backdrop.Pixels);
             backdrop.FirstPicture = _allPixelsOfPictures.Count;
-            if (!TryCountPictures(GetGraph(backdrop, content)))
+            if (!TryCountPictures(GetGraph(backdrop, content), GetPlaneTarget(backdrop, content, planeTarget)))
             {
                 return false;
             }

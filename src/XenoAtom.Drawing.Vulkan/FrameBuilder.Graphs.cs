@@ -105,7 +105,8 @@ internal sealed partial class FrameBuilder
         var (visible, (halvingsX, halvingsY), back) = (GetVisible(pixels).Offset(new(-_way.Width, -_way.Height)), below.Halvings, new Size32(-below.Way.Width, -below.Way.Height));
         visible = new(visible.Left << halvingsX, visible.Top << halvingsY, visible.Right << halvingsX, visible.Bottom << halvingsY);
         var area = FilterPlan.GetAreaOfBackdrop(below.Matrix.TransformBounds(content.GetRect(command.Shape)));
-        var (plan, firstPass, openPlanSize) = (BeginPlan(), _passes.Count, _openPlanSize);
+        var (plan, firstPass, openPlanSize, planeToTarget) = (BeginPlan(), _passes.Count, _openPlanSize, _planeToTarget);
+        _planeToTarget = below.PlaneToTarget;
         _allPixels.Clear();
         if (!graph.Pictures.IsEmpty && plan.TryBuildBackdrop(graph, numbers, area, below.Drawn.Offset(back), area, below.Halvings, below.Matrix, GetLimits(below.View), IsEncoded, _isClipped))
         {
@@ -132,6 +133,7 @@ internal sealed partial class FrameBuilder
             }
             RemovePlacesOfPasses(firstPass, openPlanSize);
         }
+        _planeToTarget = planeToTarget;
         _planCount--;
     }
 
@@ -182,7 +184,11 @@ internal sealed partial class FrameBuilder
     private bool TryDrawPictures(FilterPlan plan, FilterGraph graph, ReadOnlySpan<double> numbers, int firstPass, out bool isEmpty)
     {
         isEmpty = false;
-        var hasAll = true;
+        var (hasAll, planeToTarget) = (true, _planeToTarget);
+        if ((graph.EffectsOfPictures & PictureEffects.HasPlanes) != 0)
+        {
+            _planeToTarget = GetPlaneToTarget(plan.Halvings, plan.Halvings, plan.UnscaledTurn);
+        }
         for (var i = 1; i < plan.Passes.Length; i++)
         {
             ref readonly var pass = ref plan.Passes[i];
@@ -192,6 +198,7 @@ internal sealed partial class FrameBuilder
             }
             if (!TryBeginPass(plan, i, firstPass))
             {
+                _planeToTarget = planeToTarget;
                 return false;
             }
             var (place, picture) = (_passes[firstPass + i].Place, ((PictureFilter)graph.Nodes[pass.Node].Step).Picture);
@@ -203,6 +210,7 @@ internal sealed partial class FrameBuilder
             }
             _passes[firstPass + i].Result = Layers.EndResult(Draws.Count);
         }
+        _planeToTarget = planeToTarget;
         isEmpty = !hasAll && !plan.TryChangePixels(graph, numbers);
         return !isEmpty;
     }

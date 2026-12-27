@@ -24,8 +24,9 @@ internal sealed partial class CellFrame
     // What the pictures of its steps have drawn, until the passes read them.
     private UnsafeList<LightSurface?> _picturesOfPlan = new();
 
-    // The pixels that the pictures of steps have in the complete frame, for one filter after the other. A backdrop in such a picture can read all of them.
-    private UnsafeList<Rect32> _allPixelsOfPictures = new();
+    // The pixels that the pictures of steps have in the complete frame, for one filter after the other, and what decides the pages of the planes in them. A backdrop
+    // in such a picture can read all of them.
+    private UnsafeList<(Rect32 Pixels, RectF64 PlaneTarget)> _allPixelsOfPictures = new();
 
     // Draws what is in the layers with steps, one after the other.
     private CellRenderer? _inner;
@@ -90,13 +91,14 @@ internal sealed partial class CellFrame
 
         // Some graphs read nothing of the content. Then it is not drawn at all.
         var readsContent = !first.Pixels.IsEmpty;
-        var options = readsContent ? GetOptions(content, layer, matrix, transform, first) : default;
+        var planeTarget = GetPlaneTarget(content, layer, matrix);
+        var options = readsContent ? GetOptions(content, layer, matrix, transform, first, planeTarget) : default;
         if (!TryTakePixels(readsContent ? options.Cut : _plan!.LastStep.Pixels, layer.Steps.HasGraph ? _plan!.MorePixels : 0))
         {
             return false;
         }
         var firstPicture = _allPixelsOfPictures.Count;
-        if (layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _)))
+        if (layer.Steps.HasGraph && !TryCountPictures(content.GetFilterGraph(layer.Steps, out _), planeTarget))
         {
             return false;
         }
@@ -108,7 +110,7 @@ internal sealed partial class CellFrame
         {
             backdrop = below with { IsOfLayer = true, Halvings = (first.HalvingsX, first.HalvingsY), Reach = GetReachOfContent(content, layer, transform) };
             SetGraph(ref backdrop, content, command, pixels);
-            isWaiting = TryGetNeededPixels(ref backdrop, content);
+            isWaiting = TryGetNeededPixels(ref backdrop, content, planeTarget);
         }
         _below = null;
         options.MaxBlurredPixels = _blurredPixelsLeft;
@@ -181,7 +183,7 @@ internal sealed partial class CellFrame
 
     // Counts what the pictures of the steps have in them, for all pixels of the plan, and remembers these. Returns false if there is no room for something. Then
     // nothing of the filter is drawn, and what is drawn later needs no limits.
-    private bool TryCountPictures(FilterGraph graph)
+    private bool TryCountPictures(FilterGraph graph, RectF64 planeTarget)
     {
         if (graph.Pictures.IsEmpty)
         {
@@ -194,12 +196,12 @@ internal sealed partial class CellFrame
             {
                 continue;
             }
-            _allPixelsOfPictures.Add(step.Pixels);
+            _allPixelsOfPictures.Add((step.Pixels, planeTarget));
             if (step.Pixels.IsEmpty)
             {
                 continue;
             }
-            var options = GetOptions(_plan.Matrix, step, _plan.ContentView, default);
+            var options = GetOptions(_plan.Matrix, step, _plan.ContentView, planeTarget);
             if (!TryTakePixels(options.Cut, 0))
             {
                 return false;
@@ -235,7 +237,8 @@ internal sealed partial class CellFrame
             _picturesOfPlan.Add(picture);
             if (picture is not null)
             {
-                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptions(_plan.Matrix, step with { Pixels = _allPixelsOfPictures[index] }, _plan.ContentView, default), picture, default);
+                var (pixels, planeTarget) = _allPixelsOfPictures[index];
+                DrawContent(GetPicture(graph, _plan.Passes[i]), GetOptions(_plan.Matrix, step with { Pixels = pixels }, _plan.ContentView, planeTarget), picture, default);
             }
             index++;
             hasRoom &= picture is not null || step.Pixels.IsEmpty;
@@ -303,9 +306,8 @@ internal sealed partial class CellFrame
     }
 
     // How the content of a layer with steps is drawn: into the pixels of the first one, which can be larger than the ones of the target.
-    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step)
+    private CellFrameOptions GetOptions(in PictureContent content, in CellLayer layer, Matrix3x2F64 matrix, in Matrix3x2F64 transform, in FilterStep step, RectF64 planeTarget)
     {
-        var planeTarget = (content.Effects & PictureEffects.HasPlanes) != 0 ? GetPlaneTarget(content, layer, matrix) : default;
         var view = layer.Steps.HasGraph ? _plan!.ContentView : BlurPlan.GetContentView(_options.Blurs.View, layer.Steps.GetReach(transform), step);
         matrix = layer.Steps.HasGraph ? _plan!.ContentMatrix : matrix;
         var options = GetOptions(matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -step.HalvingsX), Math.ScaleB(1, -step.HalvingsY)), step, view, planeTarget);
@@ -317,15 +319,22 @@ internal sealed partial class CellFrame
         return options;
     }
 
-    // What decides the pages of the planes in a layer: all pixels of the target that can read them. The ones of a step do not, because regions and parts of a frame
-    // cut them. VulkanRenderer.PreparePlanes has the same.
+    // What decides the pages of the planes in a layer and in the pictures of its steps: all pixels of the target that can read them. The ones of a step do not,
+    // because regions and parts of a frame cut them. VulkanRenderer.PreparePlanes has the same. It is empty without a plane.
     private RectF64 GetPlaneTarget(in PictureContent content, in CellLayer layer, in Matrix3x2F64 matrix)
     {
-        var (all, way) = (_options.PlaneTarget.IsEmpty ? (RectF64)_options.Visible : _options.PlaneTarget, _options.Way);
+        var effects = layer.Steps.HasGraph ? content.Effects | content.GetFilterGraph(layer.Steps, out _).EffectsOfPictures : content.Effects;
+        if ((effects & PictureEffects.HasPlanes) == 0)
+        {
+            return default;
+        }
         var reach = content.GetReach(layer.Steps, layer.InnerBounds, layer.ClipReach, content.Effects, matrix);
-        all = all.Offset(new(-way.Width, -way.Height)).Inflate(new InsetsF64(reach.Width, reach.Height));
+        var all = PlaneTarget.Inflate(new InsetsF64(reach.Width, reach.Height));
         return layer.Steps.HasGraph && _plan!.UnscaledTurnBack is { IsIdentity: false } turnBack ? turnBack.TransformBounds(all).Inflate(FilterPlan.PixelsOfTurn) : all;
     }
+
+    // The same for a plane that is in no layer with steps, without the way of the frame.
+    private RectF64 PlaneTarget => (_options.PlaneTarget.IsEmpty ? _options.Visible : _options.PlaneTarget).Offset(new(-_options.Way.Width, -_options.Way.Height));
 
     // The matrix moves what is drawn to the pixels of the step. The target of planes has the pixels before its halvings.
     private CellFrameOptions GetOptions(in Matrix3x2F64 matrix, in FilterStep step, FilterView view, RectF64 planeTarget)

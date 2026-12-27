@@ -56,6 +56,176 @@ public sealed class PictureFilterTests
         }
     }
 
+    /// <summary>
+    /// The page of a plane is drawn before the frame, and needs the matrix with which the picture is drawn: also if a region turns the pixels of its filter, or if
+    /// a wide blur has larger ones.
+    /// </summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb)]
+    [DataRow(PainterKind.GpuWithDepth, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.Linear)]
+    [DataRow(PainterKind.Cpu, BlendSpace.EncodedSrgb)]
+    public void APlaneInThePicture_LooksLikeOneInTheLayer(PainterKind kind, BlendSpace space)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        Func<LayerFilter, LayerFilter>[] filters =
+        [
+            static input => new OffsetFilter(new(9, -5)) { Input = input },
+            static input => new OffsetFilter(new(3, 4)) { Input = input, Region = s_region },
+            static input => new BlurFilter(3) { Input = new CropFilter(s_region) { Input = input } },
+            static input => new BlurFilter(30) { Input = input },
+            static input => new MergeFilter(input, new OffsetFilter(new(20, 10)) { Input = input }),
+        ];
+        Matrix3x2F64[] transforms = [Matrix3x2F64.Identity, Matrix3x2F64.CreateScale(1.25), Matrix3x2F64.CreateRotation(0.15)];
+        for (var i = 0; i < 3 * filters.Length; i++)
+        {
+            var (picture, filter) = (CreatePlanes(i), filters[i % filters.Length]);
+            var options = new RenderOptions { Background = Colors.SeaGreen, BlendSpace = space, Transform = transforms[i / filters.Length] };
+            foreach (var place in Enum.GetValues<PlaceOfPicture>())
+            {
+                var message = $"Scene {i}, {place}, {filter(LayerFilter.Source)}";
+                var expected = painter.Draw(recorder => Record(recorder, place, isStep: false), options);
+                CheckPlanes(painter, message);
+                var actual = painter.Draw(recorder => Record(recorder, place, isStep: true), options);
+                CheckPlanes(painter, message);
+                if (place == PlaceOfPicture.Layer || i / filters.Length < 2) // The steps of a backdrop are not turned, so its regions are other ones
+                {
+                    Check(expected, actual, message, tolerance: 0.004f);
+                }
+
+                // The pages are the same ones for each part, but the numbers of a blur are added up from another pixel.
+                var recording = new PictureRecorder();
+                Record(recording, place, isStep: true);
+                foreach (var area in (Rect32[])[new(30, 20, 60, 44), new(64, 48, 65, 49)])
+                {
+                    Check(actual, painter.DrawOver(recording, options with { Area = area }), $"{message}, {area}", tolerance: 1f / 512);
+                    CheckPlanes(painter, message);
+                }
+            }
+
+            void Record(PictureRecorder recorder, PlaceOfPicture place, bool isStep)
+            {
+                LayerOptions? outer = place switch
+                {
+                    PlaceOfPicture.BackdropInABlur => new() { Filter = new BlurFilter(30) },
+                    PlaceOfPicture.BackdropOfALayerWithAFilter => new() { Filter = new OffsetFilter(new(-4, 3)) },
+                    _ => null,
+                };
+                if (place == PlaceOfPicture.Layer)
+                {
+                    using var layer = recorder.Layer(isStep ? new() { Filter = filter(new PictureFilter(picture)) } : new() { Filter = filter(LayerFilter.Source) });
+                    if (!isStep)
+                    {
+                        recorder.Draw(picture);
+                    }
+                }
+                else if (isStep)
+                {
+                    using var layer = recorder.Layer(outer.GetValueOrDefault() with { BackdropFilter = filter(new PictureFilter(picture)), BackdropArea = s_region });
+                }
+                else
+                {
+                    using var layer = outer is { } options ? recorder.Layer(options) : default;
+                    using var clip = recorder.Clip(s_region);
+                    using var inner = recorder.Layer(new LayerOptions { Filter = filter(new CropFilter(s_region)) });
+                    recorder.Draw(picture);
+                }
+            }
+        }
+
+        // Turned, scaled, in each other, in a layer with a filter, and below a backdrop that moves them
+        static Picture CreatePlanes(int seed)
+        {
+            var (random, recorder) = (new RandomNumbers(seed), new PictureRecorder());
+            for (var i = 0; i < 3; i++)
+            {
+                var matrix = Matrix4x4F64.CreateRotationX(random.Next(-0.7, 0.7)) * Matrix4x4F64.CreateRotationY(random.Next(-0.7, 0.7)) * Matrix4x4F64.CreatePerspective(200)
+                    * Matrix4x4F64.CreateTranslation(random.Next(20, 100), random.Next(20, 76), 0);
+                using var layer = recorder.Layer(new LayerOptions { Blur = (seed + i) % 4 == 0 ? 2 : 0, Opacity = 0.9 });
+                using var plane = recorder.Plane(matrix, new PlaneOptions { Scale = (seed + i) % 5 == 0 ? 1.5 : null });
+                recorder.FillRect(new(-30, -20, 30, 20), Colors.Crimson);
+                recorder.FillEllipse(new(-20, -15, 25, 10), Colors.Gold.WithAlpha(0.75f));
+                if (i == 1)
+                {
+                    using var inner = recorder.Plane(Matrix4x4F64.CreateRotationY(0.6) * Matrix4x4F64.CreatePerspective(150));
+                    recorder.FillRect(new(-12, -12, 12, 12), Colors.RoyalBlue);
+                }
+            }
+            if (seed % 3 == 1)
+            {
+                recorder.Layer(new LayerOptions { BackdropFilter = new OffsetFilter(new(30, 6)), BackdropArea = new RectF64(40, 20, 100, 80) }).Dispose();
+            }
+            return recorder.Finish();
+        }
+
+        static void CheckPlanes(TestPainter painter, string message)
+        {
+            Assert.AreEqual(0, painter.Renderer?.MissedPlanes ?? 0, message);
+            Assert.IsTrue(painter.Result.IsComplete, $"{message}: {painter.Result}");
+        }
+    }
+
+    private enum PlaceOfPicture
+    {
+        Layer,
+        Backdrop,
+        BackdropOfALayerWithAFilter,
+        BackdropInABlur,
+    }
+
+    /// <summary>A slot in the picture, and in a plane there, shows another picture image from time to time. Only its pixels are drawn again.</summary>
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void AnImageThatChanges_IsDrawnAgain(PainterKind kind)
+    {
+        using var painter = new TestPainter(kind, Width, Height);
+        using var window = new TestPainter(kind, Width, Height);
+        var slot = new ImageSlot(new(20, 20));
+        var recorder = new PictureRecorder();
+        recorder.DrawImage(slot, new(20, 16, 40, 36));
+        using (recorder.Plane(Matrix4x4F64.CreateRotationY(0.6) * Matrix4x4F64.CreatePerspective(150) * Matrix4x4F64.CreateTranslation(60, 50, 0)))
+        {
+            recorder.DrawImage(slot, new(-10, -10, 10, 10));
+        }
+        var picture = recorder.Finish();
+        LayerFilter[] filters = [new PictureFilter(picture), new BlurFilter(2) { Input = new PictureFilter(picture) }, new OffsetFilter(new(12, 5)) { Input = new PictureFilter(picture), Region = s_region }];
+        var options = new RenderOptions { Background = Colors.SeaGreen };
+        foreach (var filter in filters)
+        {
+            foreach (var isBackdrop in (bool[])[false, true])
+            {
+                var (history, before) = (new RedrawHistory(), default(Vector4[]));
+                for (var frame = 0; frame < 6; frame++)
+                {
+                    if (frame % 2 == 0)
+                    {
+                        recorder.Clear();
+                        recorder.FillRect(new(0, 0, 20, 20), frame % 4 == 0 ? Colors.Crimson : Colors.Gold);
+                        slot.SetContent(new PictureImage(recorder.Finish(), new(0, 0, 20, 20), new(20, 20)));
+                    }
+                    recorder.Clear();
+                    recorder.Layer(isBackdrop ? new LayerOptions { BackdropFilter = filter, BackdropArea = s_region } : new LayerOptions { Filter = filter }).Dispose();
+                    history.Update(recorder, options);
+                    var area = history.GetArea(s_size, 1);
+                    history.EndFrame();
+                    var message = $"{filter}, {isBackdrop}, frame {frame}, {area}";
+                    var expected = painter.Draw(recorder, options);
+                    Check(expected, window.DrawOver(recorder, options with { Area = area }), message);
+                    Assert.AreEqual(0, window.Renderer?.MissedPlanes ?? 0, message);
+                    if (before is not null)
+                    {
+                        Assert.AreEqual(frame % 2 != 0, area.IsEmpty, message);
+                        Assert.IsFalse(area.IsEverything, message);
+                        Assert.AreEqual(frame % 2 != 0, expected.AsSpan().SequenceEqual(before), message);
+                    }
+                    before = expected;
+                }
+            }
+        }
+    }
+
     /// <summary>Behind an element, it is the picture itself, which ends at the area. What is below stays.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu)]

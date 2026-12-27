@@ -82,7 +82,7 @@ internal sealed partial class FrameBuilder
     private LayerBelow GetBelow(in Matrix3x2F64 transform)
     {
         var count = _openLayers.Count;
-        var below = new LayerBelow { Level = Layers.Level, Way = _way, View = _view, Drawn = _cut, Matrix = GetMatrixInTarget(transform), FirstOpen = count, EndOpen = count };
+        var below = new LayerBelow { Level = Layers.Level, Way = _way, View = _view, Drawn = _cut, Matrix = GetMatrixInTarget(transform), PlaneToTarget = _planeToTarget, FirstOpen = count, EndOpen = count };
         while (below.FirstOpen > 0 && _openLayers.UnsafeGetRefAt(below.FirstOpen - 1) is var open && open.Level == below.Level)
         {
             (below.Level, below.Way, below.View, below.Drawn, below.FirstOpen) = (open.Level - 1, open.WayBelow, open.ViewBelow, open.DrawnBelow, below.FirstOpen - 1);
@@ -290,6 +290,9 @@ internal sealed partial class FrameBuilder
 
         /// <summary>Moves the layer to these pixels, without the way in the page.</summary>
         public Matrix3x2F64 Matrix;
+
+        /// <summary>Moves these pixels to the ones for which planes were prepared.</summary>
+        public Matrix3x2F64 PlaneToTarget;
 
         /// <summary>How often the columns and the rows of the layer are halved.</summary>
         public (int X, int Y) Halvings;
