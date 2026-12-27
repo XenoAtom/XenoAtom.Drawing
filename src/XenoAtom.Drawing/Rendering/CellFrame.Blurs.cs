@@ -300,7 +300,7 @@ internal sealed partial class CellFrame
             return isVisible;
         }
         _steps.Clear();
-        isVisible = BlurPlan.TryAddSteps(layer.ClipReach.GetPixels(layer.InnerBounds, matrix), content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
+        isVisible = BlurPlan.TryAddSteps(layer.InnerBounds, layer.ClipReach, matrix, content.Effects, visible, BlurEllipse.Create(layer.Steps.Deviation, matrix), _options.Blurs, ref _steps);
         (first, hasBlur) = (isVisible ? _steps[_steps.Count - 1] : default, _steps.Count > 1);
         return isVisible;
     }

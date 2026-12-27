@@ -70,14 +70,14 @@ internal sealed partial class FrameBuilder
     {
         isEmpty = true;
         var (firstStep, back) = (_steps.Count, new Size32(-_way.Width, -_way.Height));
-        var (inner, effects, ellipse) = (layer.ClipReach.GetPixels(layer.Bounds, matrix), layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
+        var (effects, ellipse) = (layer.Style.Effects, BlurEllipse.Create(layer.Style.Filter.Deviation, matrix));
         var allPixels = default(Rect32);
-        if (visible != use.Pixels && BlurPlan.TryAddSteps(inner, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
+        if (visible != use.Pixels && BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, use.Pixels.Offset(back), ellipse, limits, ref _steps))
         {
             allPixels = _steps[_steps.Count - 1].Pixels;
             _steps.UnsafeSetCount(firstStep);
         }
-        if (BlurPlan.TryAddSteps(inner, effects, visible.Offset(back), ellipse, limits, ref _steps))
+        if (BlurPlan.TryAddSteps(layer.Bounds, layer.ClipReach, matrix, effects, visible.Offset(back), ellipse, limits, ref _steps))
         {
             _steps.UnsafeGetRefAt(_steps.Count - 1).AllPixels = allPixels;
             AddPlaces();
