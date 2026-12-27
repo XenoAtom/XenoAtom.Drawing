@@ -91,8 +91,12 @@ internal static class BackdropArea
                     var outer = RectF64.Intersect(inner, content.GetBoundsInPixels(layer, transform).Inflate(1));
                     if (content.TryGetBackdropOfLayer(layer, out var backdrop))
                     {
-                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)), content.GetReachBelow(layer, backdrop, transform),
-                            GetReadable(content, backdrop, transform), ref area, ref hasMore);
+                        AddBackdrop(RectF64.Intersect(outer, content.GetPixelsWithBackdrop(layer, backdrop, transform)),
+                            HasBlurredBackdropInFilter(content, backdrop) ? outer.Size : content.GetReachBelow(layer, backdrop, transform), GetReadable(content, backdrop, transform), ref area, ref hasMore);
+                    }
+                    if (HasBlurredBackdropInFilter(content, command))
+                    {
+                        AddBackdrop(outer, outer.Size, outer, ref area, ref hasMore);
                     }
                     var pixels = Inflate(outer, blur);
 
@@ -105,7 +109,9 @@ internal static class BackdropArea
                     }
                     break;
                 default:
-                    AddBackdrop(RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner), content.GetReachOfBackdrop(command, transform), GetReadable(content, command, transform), ref area, ref hasMore);
+                    var changed = RectF64.Intersect(content.GetBoundsInPixels(command, matrix), inner);
+                    SizeF64 reachBelow = HasBlurredBackdropInFilter(content, command) ? changed.Size : content.GetReachOfBackdrop(command, transform);
+                    AddBackdrop(changed, reachBelow, GetReadable(content, command, transform), ref area, ref hasMore);
                     break;
             }
         }
@@ -142,6 +148,10 @@ internal static class BackdropArea
             (area, hasMore) = (area.Union(needed), true);
         }
     }
+
+    // A backdrop in a picture that a step draws reads this picture. Such a filter is rare, so it is drawn completely.
+    private static bool HasBlurredBackdropInFilter(in PictureContent content, in PictureCommand command)
+        => content.GetGraphWithPictures(command) is { } graph && (graph.EffectsOfPictures & PictureEffects.HasBlurredBackdrop) != 0;
 
     private static RectF64 Inflate(RectF64 rect, SizeF64 reach)
         => rect.IsEmpty ? default : new(rect.Left - reach.Width, rect.Top - reach.Height, rect.Right + reach.Width, rect.Bottom + reach.Height);

@@ -50,7 +50,8 @@ internal sealed partial class FrameBuilder
         var bounds = RectF64.Intersect(transform.TransformBounds(content.GetRect(command.Shape)), _clips[clip].Rect);
         if (!bounds.IsEmpty)
         {
-            AddBackdropWithGraph(content, command, _below, bounds.RoundOut(), clip);
+            var below = _below; // A picture that a step draws can have layers with backdrops
+            AddBackdropWithGraph(content, command, below, bounds.RoundOut(), clip);
         }
     }
 

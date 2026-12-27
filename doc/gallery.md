@@ -170,7 +170,7 @@ Layers whose finished picture is blurred, or gets other colors. [Source](../samp
 
 ### Filters
 
-![A city in purple and pink, a shore in moving water, balloons as a drawing, a fox with a white outline, golden letters, a stamp on rough paper, a pattern of flowers, and a beach that is blurred at its lower end](img/gallery/filters.png)
+![A city in purple and pink, a shore in moving water, balloons as a drawing, a fox with a white outline, golden letters, a stamp on rough paper, a word that is a meadow of flowers, and a beach that is blurred at its lower end](img/gallery/filters.png)
 
 Each step reads the picture of another one, as in the filters of CSS and SVG. [Source](../samples/Gallery/Pages/FiltersPage.cs) · [Several steps](effects.md#several-steps)
 

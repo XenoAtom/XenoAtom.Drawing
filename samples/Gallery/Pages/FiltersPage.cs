@@ -73,7 +73,11 @@ internal sealed class FiltersPage : Page
         },
     };
 
-    private static readonly LayerFilter s_tiles = new TileFilter { Input = new CropFilter(RectF64.FromSize(0, 0, 43, 38)), Region = s_cell };
+    // A small picture of a meadow is repeated, and only the letters of the layer show it
+    private static readonly LayerFilter s_meadow = new BlendFilter(BlendMode.SourceIn, below: LayerFilter.Source)
+    {
+        Input = new TileFilter { Input = new PictureFilter(CreateFlowers()) { Region = RectF64.FromSize(0, 0, 26, 24) }, Region = s_cell },
+    };
 
     private static readonly LayerFilter s_glass = new ColorMatrixFilter(ColorMatrix.CreateSaturation(1.6))
     {
@@ -84,7 +88,7 @@ internal sealed class FiltersPage : Page
     private readonly Picture[] _cells;
     private readonly Picture _captions = Captions.Create("Filters", "Each step reads the picture of another one, as in the filters of CSS and SVG",
         ("gray, then `ColorCurveFilter`", 118, 240), ("waves: `DisplacementFilter`", 306, 240), ("edges: `ConvolutionFilter`", 494, 240), ("an outline: `MorphologyFilter`", 682, 240),
-        ("a lamp: `SpecularLightFilter`", 118, 434), ("paper: noise and light", 306, 434), ("one flower: `TileFilter`", 494, 434), ("`BackdropFilter`, with a mask", 682, 434));
+        ("a lamp: `SpecularLightFilter`", 118, 434), ("paper: noise and light", 306, 434), ("a small `PictureFilter` in tiles", 494, 434), ("`BackdropFilter`, with a mask", 682, 434));
 
     public FiltersPage() => _cells =
     [
@@ -136,15 +140,11 @@ internal sealed class FiltersPage : Page
             pen.Write("paper", Fonts.GetDisplay(13, 500), Palette.Coral, CellWidth / 2, 94, 0.5);
         }),
 
-        // The layer has one flower, and a quarter of it at each corner
         CreateCell(static (recorder, pen) =>
         {
             recorder.FillRect(s_cell, Color.Parse("#fff3dc"));
-            using var layer = recorder.Layer(new LayerOptions { Filter = s_tiles });
-            foreach (var (x, y) in ((double, double)[])[(0, 0), (43, 0), (0, 38), (43, 38), (21.5, 19)])
-            {
-                pen.Write("🌻", new TextStyle(new Font(Fonts.Emoji, 20)), x, y - 12, 0.5);
-            }
+            using var layer = recorder.Layer(new LayerOptions { Filter = s_meadow });
+            pen.Write("SUN", Fonts.GetDisplay(68, 800), Colors.Black, CellWidth / 2, 33, 0.5);
         }),
 
         // The mask cuts the glass too, so the photo becomes more and more blurred
@@ -170,6 +170,16 @@ internal sealed class FiltersPage : Page
             }
         }
     }
+
+    // One flower, and a quarter of it at each corner
+    private static Picture CreateFlowers() => CreateCell(static (recorder, pen) =>
+    {
+        recorder.FillRect(new RectF64(0, 0, 26, 24), Color.Parse("#2c8a57"));
+        foreach (var (x, y) in ((double, double)[])[(0, 0), (26, 0), (0, 24), (26, 24), (13, 12)])
+        {
+            pen.Write("🌻", new TextStyle(new Font(Fonts.Emoji, 14)), x, y - 8.5, 0.5);
+        }
+    });
 
     private static Picture CreateCell(Action<PictureRecorder, TextPen> draw)
     {

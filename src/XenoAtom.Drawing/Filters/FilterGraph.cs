@@ -60,6 +60,9 @@ internal enum FilterNodeKind : byte
 
     /// <summary>A <see cref="DiffuseLightFilter"/> or a <see cref="SpecularLightFilter"/>: its <see cref="LightSource"/>.</summary>
     Light,
+
+    /// <summary>A <see cref="PictureFilter"/>. It has no numbers.</summary>
+    Picture,
 }
 
 /// <summary>Where two pictures give a color when they are mixed.</summary>
@@ -107,6 +110,7 @@ internal sealed class FilterGraph
     private readonly FilterNode[] _nodes;
     private readonly int[] _inputs;
     private readonly double[] _numbers;
+    private readonly Picture[] _pictures;
 
     // The index of each step. Many changes for one layer then need no walk over all steps for each of them.
     private UnsafeDictionary<StepKey, int> _indices = new();
@@ -117,6 +121,7 @@ internal sealed class FilterGraph
     {
         const int numbersOfRegion = 4;
         var steps = new List<LayerFilter>();
+        var pictures = new List<Picture>();
         last.TryGetSteps(steps, out var inputCount); // A step cannot be made if the graph would be too large
         (_nodes, _inputs) = (new FilterNode[steps.Count], new int[inputCount]);
         var (count, input) = (0, 0);
@@ -143,7 +148,19 @@ internal sealed class FilterGraph
             CanBeEndless |= step.Kind is FilterNodeKind.Convolution or FilterNodeKind.Tile;
             LeavesBounds |= HasRectangles || step.Kind is FilterNodeKind.DropShadow or FilterNodeKind.Offset or FilterNodeKind.Displacement;
             IsFinite &= step.IsFinite;
+            if (step is PictureFilter { Picture: var picture })
+            {
+                pictures.Add(picture);
+                Blurs |= (picture.Effects & PictureEffects.HasSlowChanges) != 0;
+                LeavesBounds = true;
+                ClipReach = ClipReach.Union(ClipReach, picture.ClipReach);
+                EffectsOfPictures |= picture.Effects;
+                DepthOfPictures = Math.Max(DepthOfPictures, picture.Depth);
+                HasImages |= picture.HasImages;
+                HasLiveImages |= picture.HasLiveImages;
+            }
         }
+        _pictures = [.. pictures];
         _numbers = new double[count];
         foreach (ref var node in _nodes.AsSpan())
         {
@@ -189,6 +206,24 @@ internal sealed class FilterGraph
 
     /// <summary>Gets whether it can show a few pixels beside the bounds of the result: where it moves a picture, or turns one with rectangles.</summary>
     public bool LeavesBounds { get; }
+
+    /// <summary>Gets the pictures that its steps draw.</summary>
+    public ReadOnlySpan<Picture> Pictures => _pictures;
+
+    /// <summary>Gets what is in these pictures. They are groups, so the layer has little of it.</summary>
+    public PictureEffects EffectsOfPictures { get; }
+
+    /// <summary>Gets how far outside of their bounds these pictures can change pixels.</summary>
+    public ClipReach ClipReach { get; }
+
+    /// <summary>Gets the largest depth of these pictures, or 0 without one.</summary>
+    public int DepthOfPictures { get; }
+
+    /// <summary>Gets whether one of these pictures has an image.</summary>
+    public bool HasImages { get; }
+
+    /// <summary>The same for an image whose pixels change.</summary>
+    public bool HasLiveImages { get; }
 
     /// <summary>Gets whether all numbers that cannot change are finite.</summary>
     public bool IsFinite { get; } = true;
@@ -349,6 +384,9 @@ internal sealed class FilterGraph
                     break;
                 case FilterNodeKind.Noise or FilterNodeKind.Light:
                     bounds = endless;
+                    break;
+                case FilterNodeKind.Picture:
+                    bounds = ((PictureFilter)node.Step).Picture.OuterBounds;
                     break;
                 case FilterNodeKind.Offset:
                     bounds = bounds.IsEmpty ? bounds : bounds.Offset(new(numbers[node.FirstNumber], numbers[node.FirstNumber + 1]));

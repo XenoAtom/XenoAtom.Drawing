@@ -373,7 +373,7 @@ internal sealed partial class CellFrame
         + (long)Unsafe.SizeOf<CellShape>() * ClipShapes.Count + (long)Unsafe.SizeOf<CellTileClip>() * TileClips.Count
         + (long)Unsafe.SizeOf<GpuPaint>() * _paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * _paints.Stops.Count
         + (long)Unsafe.SizeOf<CellBackdrop>() * (Backdrops.Count + _allBackdrops.Count) + (long)Unsafe.SizeOf<WaitingLayer>() * _waitingLayers.Count
-        + (_plan?.ListSize ?? 0);
+        + (long)Unsafe.SizeOf<Rect32>() * _allPixelsOfPictures.Count + (_plan?.ListSize ?? 0);
 
     private void ClearItems()
     {

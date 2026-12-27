@@ -46,6 +46,10 @@ internal static class VisibleImageFinder
             {
                 return false;
             }
+            if (content.GetGraphWithPictures(command) is { } graph && !TryFindInFilter(content, command, graph, matrix, visible, visitor, findsAll, depth, ref visitsLeft))
+            {
+                return false;
+            }
             if (command.Kind is PictureCommandKind.Picture or PictureCommandKind.Layer)
             {
                 var transform = content.GetTransform(command.Transform) * matrix;
@@ -67,13 +71,33 @@ internal static class VisibleImageFinder
         return true;
     }
 
+    // The pictures that the steps of a filter draw are in the space of its layer.
+    private static bool TryFindInFilter(
+        in PictureContent content, in PictureCommand command, FilterGraph graph, in Matrix3x2F64 matrix, RectF64 visible, IVisibleImageVisitor visitor, bool findsAll, int depth, ref int visitsLeft)
+    {
+        var (transform, seen) = (content.GetTransform(command.Transform) * matrix, content.GetVisible(command, matrix, visible));
+        seen = command.Kind == PictureCommandKind.Layer
+            ? GetVisibleInLayer(content, content.GetLayer(command), transform, seen)
+            : Inflate(RectF64.Intersect(seen, content.GetBoundsInPixels(command, matrix)), content.GetReachOfBackdrop(command, transform));
+        foreach (var picture in graph.Pictures)
+        {
+            if (!TryFind(picture.Content, transform, seen, visitor, findsAll, depth + 1, ref visitsLeft))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // The filter of a layer brings the colors of what is beside the visible pixels into them.
     private static RectF64 GetVisibleInLayer(in PictureContent content, in PictureLayer layer, in Matrix3x2F64 transform, RectF64 visible)
     {
         var pixels = RectF64.Intersect(visible, content.GetBoundsInPixels(layer, transform).Inflate(1));
-        SizeF64 reach = content.GetReach(layer, transform);
-        return pixels.IsEmpty ? default : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
+        return Inflate(pixels, content.GetReach(layer, transform));
     }
+
+    private static RectF64 Inflate(RectF64 pixels, SizeF64 reach)
+        => pixels.IsEmpty ? default : new(pixels.Left - reach.Width, pixels.Top - reach.Height, pixels.Right + reach.Width, pixels.Bottom + reach.Height);
 }
 
 /// <summary>Gets the images that <see cref="VisibleImageFinder"/> finds.</summary>

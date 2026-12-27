@@ -15,14 +15,15 @@ internal sealed partial class SvgPainter
     /// <summary>Draws a node with the property <c>filter</c>.</summary>
     private void DrawFiltered(SvgNode node, SvgStyle style, in Matrix3x2F64 matrix)
     {
-        var steps = style.Get<List<Func<LayerFilter, LayerFilter>>>("filter", [], (string text, SvgStyle own, out List<Func<LayerFilter, LayerFilter>> value) => TryParseFilter(text, own, node, out value));
+        var inner = new SvgPainter(reader, recorder, frameSpace) { _open = _open, _toPixels = matrix * _toPixels };
+        var steps = style.Get<List<Func<LayerFilter, LayerFilter>>>("filter", [], (string text, SvgStyle own, out List<Func<LayerFilter, LayerFilter>> value) => inner.TryParseFilter(text, own, node, out value));
         if (steps.Count == 0)
         {
             DrawContent(node, style, matrix);
             return;
         }
         using var layer = recorder.Layer(new LayerOptions { Filter = steps.Aggregate(LayerFilter.Source, (input, step) => step(input)) }, matrix);
-        new SvgPainter(reader, recorder, frameSpace) { _open = _open, _toPixels = matrix * _toPixels }.DrawContent(node, style, Matrix3x2F64.Identity);
+        inner.DrawContent(node, style, Matrix3x2F64.Identity);
     }
 
     /// <summary>Reads links to filters and functions of CSS. If one of them is wrong, there is no filter at all.</summary>
@@ -192,6 +193,7 @@ internal sealed partial class SvgPainter
                     Input = inputs[0], Region = area, Space = space, ChannelX = ReadChannel((string?)step.Attribute("xChannelSelector")), ChannelY = ReadChannel((string?)step.Attribute("yChannelSelector")),
                 },
                 "feTurbulence" => ReadNoise(step, own, area, space),
+                "feImage" => new PictureFilter(ReadImage(step, node, area)) { Region = area },
                 "feDiffuseLighting" => ReadLight(step, units) is { } light ? new DiffuseLightFilter(light)
                 {
                     Input = inputs[0], Region = area, Space = space, Color = GetColor("lighting-color", Colors.White), SurfaceScale = GetNumber("surfaceScale", 1), Strength = Math.Max(GetNumber("diffuseConstant", 1), 0),
@@ -212,6 +214,17 @@ internal sealed partial class SvgPainter
             ColorCurve ReadCurve(string function) => step.Elements(SvgReader.Namespace + function).LastOrDefault() is { } curve ? SvgPainter.ReadCurve(curve, reader.GetStyle(curve)) : default;
         }
         return last;
+    }
+
+    // An element that has the same filter shows nothing in it
+    private Picture ReadImage(XElement step, SvgNode node, RectF64 area)
+    {
+        var picture = new PictureRecorder();
+        if (!_open.Contains(step) && reader.ReadStepImage(step, node.Viewport, area) is { } content)
+        {
+            new SvgPainter(reader, picture, frameSpace) { _open = _open.Add(step), _toPixels = _toPixels }.Draw(content, Matrix3x2F64.Identity);
+        }
+        return picture.Finish();
     }
 
     private static double GetNumberOf(XElement element, SvgStyle style, string attribute, double initial) => SvgText.TryParseNumber((string?)element.Attribute(attribute) ?? "", style, out var value) ? value : initial;

@@ -37,6 +37,26 @@ filters/feDiffuseLighting/tiny-element-with-spot-light: 0.99 0.326 0.106: the re
 filters/feDropShadow/with-offset-clipped: 1.00 0.021 0.001: resvg's shadow ends too early: it has nothing where an exact blur still has 3 of 255. Filter Effects 1 supports us: we have the 3.
 filters/feFlood/complex-transform: 0.99 0.305 0.054: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
 filters/feGaussianBlur/stdDeviation-with-two-different-values: 0.43 0.060 0.030: resvg is up to 4.3 of 255 away from an exact blur, we are up to 1.7. Filter Effects 1 supports us.
+filters/feImage/chained-feImage: 1.00 0.944 0.006: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-on-an-element-with-complex-transform: 1.00 0.898 0.785: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-on-an-element-with-transform: 1.00 0.817 0.619: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element: 1.00 0.792 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-outside-defs-1: 1.00 0.927 0.839: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-outside-defs-2: 1.00 0.768 0.529: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-with-opacity: 1.00 0.590 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-an-element-with-transform: 1.00 0.859 0.541: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-g: 1.00 0.792 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/link-to-use: 1.00 0.792 0.002: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
+filters/feImage/preserveAspectRatio=none: 1.00 0.375 0.228: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/recursive-links-1: 1.00 0.973 0.946: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/recursive-links-2: 1.00 0.973 0.946: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/recursive-links-3: 1.00 0.960 0.916: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/self-recursive: 1.00 0.992 0.984: resvg leaves out the filter of an element that shows itself. Filter Effects 1 supports us: what cannot be displayed is transparent.
+filters/feImage/with-subregion-1: 1.00 0.202 0.090: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-2: 1.00 0.202 0.090: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-3: 1.00 0.297 0.167: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-4: 1.00 0.297 0.162: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
+filters/feImage/with-subregion-5: 1.00 0.233 0.109: resvg mixes the encoded numbers of the pixels, we mix them in linear light. Filter Effects 1 does not say.
 filters/feMorphology/radius=0.5: 0.99 0.575 0.270: the rectangle of resvg has twice the rounded up radius as its width. Ours has a pixel in its middle, and as many whole ones beside it as the radius has. Filter Effects 1 asks for twice the radius, which is not a number of whole pixels here.
 filters/feMorphology/radius=1-10: 0.99 0.434 0.134: the rectangle of resvg has twice the rounded up radius as its width. Ours has a pixel in its middle, and as many whole ones beside it as the radius has. Filter Effects 1 asks for twice the radius, which is not a number of whole pixels here.
 filters/feMorphology/radius=10-0: 1.00 0.889 0.780: resvg changes nothing if one radius is 0. Ours only changes nothing in this direction, as browsers do. Filter Effects 1 does not say it.
@@ -71,6 +91,7 @@ filters/filter/default-color-interpolation-filters: 1.00 0.057 0.005: resvg roun
 filters/filter/everything-via-xlink-href: 1.00 0.989 0.979: resvg takes the steps of the filter in the link. Filter Effects 1 supports us: a filter has no link, and without a step it draws nothing.
 filters/filter/invalid-FuncIRI: 1.00 0.992 0.984: resvg does not draw the element. Filter Effects 1 supports us: with a link to nothing, there is no filter.
 filters/filter/on-a-thin-rect: 0.90 0.423 0.184: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
+filters/filter/on-group-with-child-outside-of-canvas: 1.00 0.981 0.140: resvg moves the element to the corner of the region. Filter Effects 1 supports us: the element is where `use` puts it.
 filters/filter/path-bbox: 0.99 0.124 0.012: the region ends inside of a pixel. resvg rounds it, and we take all pixels that it touches. Filter Effects 1 only suggests that authors choose other regions.
 filters/filter/some-attributes-via-xlink-href: 1.00 0.961 0.264: resvg takes the place of the filter in the link. Filter Effects 1 supports us: a filter has no link.
 filters/filter/transform-on-shape-with-filter-region: 0.45 0.183 0.053: at the slanted edges of the region, resvg is up to 72 of 255 away from an exact blur, we are up to 4. Filter Effects 1 supports us.

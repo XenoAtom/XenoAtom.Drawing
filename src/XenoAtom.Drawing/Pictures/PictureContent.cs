@@ -406,6 +406,23 @@ internal readonly ref struct PictureContent
         return graph;
     }
 
+    /// <summary>Gets the graph of a command that draws something with one: the filter of a layer, or a backdrop.</summary>
+    /// <param name="command">The command.</param>
+    /// <returns>The graph, or null without one that has a <see cref="PictureFilter"/>.</returns>
+    public FilterGraph? GetGraphWithPictures(in PictureCommand command) => command.Kind < PictureCommandKind.Layer ? null : FindGraphWithPictures(command);
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private FilterGraph? FindGraphWithPictures(in PictureCommand command)
+    {
+        var filter = command.Kind switch
+        {
+            PictureCommandKind.Layer => GetLayer(command).Style.Filter,
+            PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => GetBackdrop(command.Shape),
+            _ => default,
+        };
+        return filter.HasGraph && GetFilterGraph(filter, out _) is { Pictures.IsEmpty: false } graph ? graph : null;
+    }
+
     /// <summary>Gets all that a finished layer can be seen in, with its filter.</summary>
     public RectF64 GetOuterBounds(in PictureLayer layer)
     {

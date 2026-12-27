@@ -27,6 +27,9 @@ internal enum FilterStepKind
 
     /// <summary>Only in a <see cref="FilterPlan"/>: a program changes each pixel for itself, or mixes the ones of two pictures.</summary>
     Points,
+
+    /// <summary>Only in a <see cref="FilterPlan"/>: what a <see cref="PictureFilter"/> draws. The renderer draws it before all passes that read others.</summary>
+    Picture,
 }
 
 /// <summary>A picture on the way to a finished filter.</summary>

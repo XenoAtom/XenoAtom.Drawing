@@ -115,10 +115,12 @@ public sealed partial class PictureRecorder
         var effects = options.IsCutOnce || options.Filter == LayerFilter.Source || options.BackdropFilter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
         effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null } ? PictureEffects.IsOpen : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
+        var clipReach = default(ClipReach);
         var canBeEndless = fillsEmpty;
         if (filter.HasGraph)
         {
             GetNumbersOfGraph(filter, out var graph);
+            clipReach = graph.ClipReach;
             effects |= graph.Blurs ? PictureEffects.HasSlowChanges : PictureEffects.None;
             fillsEmpty = !GetFilledBounds(filter, s_farthest).IsEmpty;
             canBeEndless = fillsEmpty || graph.CanBeEndless;
@@ -130,7 +132,7 @@ public sealed partial class PictureRecorder
             Bounds = _bounds, GlyphBounds = _glyphBounds, ClipReach = _clipReach, Everything = area, Data = data,
         });
         _commands.Add(default);
-        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, default, effects);
+        (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (++_lastLayer, _clips.Count, 0, default, default, clipReach, effects);
         if (filterBelow.HasGraph)
         {
             AddBackdropOfLayer(areaBelow, filterBelow);
@@ -274,7 +276,7 @@ public sealed partial class PictureRecorder
             if (style.Filter.HasGraph)
             {
                 GetNumbersOfGraph(style.Filter, out var graph);
-                _effects |= graph.LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None;
+                _effects |= (graph.LeavesBounds ? PictureEffects.LeavesBounds : PictureEffects.None) | (graph.EffectsOfPictures & PictureEffects.HasBlurredBackdrop);
                 SetOuterBounds(style.Filter, outerBounds);
             }
             if (isAlone)

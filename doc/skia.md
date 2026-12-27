@@ -26,6 +26,7 @@ Where to find the features of Skia in this library, and which ones it leaves out
 | `SkImageFilters::Compose`, and the `input` of an image filter | The [`Input`](effects.md#several-steps) of a step |
 | `SkImageFilters::Blend`, `Arithmetic`, `Merge`, `Offset` and `Crop` | Steps that [read others](effects.md#more-than-one-picture): `BlendFilter`, `ArithmeticFilter`, `MergeFilter`, `OffsetFilter` and `CropFilter` |
 | `SkImageFilters::Dilate`, `Erode`, `DisplacementMap`, `Tile` and the lights, `SkShaders::MakeFractalNoise` and `MakeTurbulence` | [Steps](effects.md#surfaces-waves-and-outlines) too: `MorphologyFilter`, `DisplacementFilter`, `TileFilter`, `DiffuseLightFilter`, `SpecularLightFilter` and `NoiseFilter` |
+| `SkImageFilters::Picture` and `Image` | A [`PictureFilter`](effects.md#surfaces-waves-and-outlines), whose picture can draw an image |
 | `SkImageFilters::MatrixConvolution` | A `ConvolutionFilter`, whose factors come in the opposite order, as in SVG |
 | `SkTableColorFilter`, and a crop rectangle | A `ColorCurveFilter`, and the `Region` of a step |
 | `SkPath`, `SkPathBuilder`, `SkParsePath` | `GeometryPath`, `PathBuilder`, `GeometryPath.Parse` and `ToSvgString`, see [Paths](paths.md) |

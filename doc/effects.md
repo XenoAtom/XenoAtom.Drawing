@@ -182,6 +182,7 @@ var glow = new MergeFilter(gold, LayerFilter.Source); // The lowest picture come
 | `feMorphology` | `MorphologyFilter`, with `IsDilation` for `dilate` |
 | `feConvolveMatrix` | `ConvolutionFilter`, with the same order of the factors |
 | `feTile` | `TileFilter`, which repeats the `Region` of its input |
+| `feImage` | `PictureFilter`, whose `Picture` has the image or the element where it belongs |
 | `feDisplacementMap` | `DisplacementFilter`, where `in2` is the map |
 | `feTurbulence` | `NoiseFilter`, with the same numbers for the same seed |
 | `feDiffuseLighting` and `feSpecularLighting` | `DiffuseLightFilter` and `SpecularLightFilter`, with a `LightSource` |
@@ -205,6 +206,7 @@ var print = new BlendFilter(BlendMode.Multiply, below: LayerFilter.Source) { Inp
 var card = new BlendFilter(BlendMode.DestinationIn, below: print); // Only where the layer has drawn
 ```
 
+- **A `PictureFilter` draws a `Picture`**: a mask, a pattern for a `TileFilter`, or the map of a `DisplacementFilter`. It is in the space of the layer, and sharp at each scale. A blend mode in it does not see the layer.
 - **A `MorphologyFilter` makes a picture thinner or thicker**, for an outline around a text or a picture. Its radius has whole pixels.
 - **A `ConvolutionFilter` mixes pixels with a table of factors**, to sharpen a picture or to find its edges. The table counts pixels, so the result depends on the scale. All other steps count in units of the layer.
 - **A `DisplacementFilter` moves pixels** as far as the colors of another picture say. With a noise as this picture, it makes waves or rough edges.

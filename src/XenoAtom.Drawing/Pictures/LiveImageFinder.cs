@@ -56,14 +56,16 @@ internal sealed class LiveImageFinder
     {
         foreach (ref readonly var command in commands)
         {
+            if (content.GetGraphWithPictures(command) is { } graph)
+            {
+                foreach (var picture in graph.Pictures)
+                {
+                    Add(picture);
+                }
+            }
             if (command.Kind == PictureCommandKind.Picture)
             {
-                // A picture can draw another one very often, so each is visited once.
-                var picture = (Picture)content.Objects[command.Shape];
-                if (picture.HasLiveImages && _pictures.Add(new(picture)))
-                {
-                    _nextPictures.Add(picture);
-                }
+                Add((Picture)content.Objects[command.Shape]);
             }
             else if (command.Kind == PictureCommandKind.Layer)
             {
@@ -73,6 +75,15 @@ internal sealed class LiveImageFinder
             {
                 visitor.Visit(image, needsAllPixels: command.Kind != PictureCommandKind.Image);
             }
+        }
+    }
+
+    // A picture can draw another one very often, so each is visited once.
+    private void Add(Picture picture)
+    {
+        if (picture.HasLiveImages && _pictures.Add(new(picture)))
+        {
+            _nextPictures.Add(picture);
         }
     }
 

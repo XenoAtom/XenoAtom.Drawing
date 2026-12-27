@@ -57,6 +57,9 @@ internal sealed class PictureComparer : ILiveImageVisitor
     // Whether there is a picture or a layer with such images in it that was not compared.
     private bool _hasUnreadImages;
 
+    // Whether the finder has seen an image with other pixels than before.
+    private bool _hasChangedImage;
+
     private readonly FrameSlots _ownSlots = new();
 
     public PictureComparer() => Slots = _ownSlots;
@@ -118,7 +121,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
     }
 
-    void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => GetChanges(image, needsAllPixels);
+    void ILiveImageVisitor.Visit(ImageSource image, bool needsAllPixels) => _hasChangedImage |= !GetChanges(image, needsAllPixels).IsEmpty;
 
     private void Begin(FrameSlots? slots)
     {
@@ -273,6 +276,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
         {
             return !((Picture)pair.After.Objects[after.Shape]).HasLiveImages || TryCompareContent(ref pair, before, after);
         }
+        if (pair.After.GetGraphWithPictures(after) is { } graph && HasChangedImage(graph))
+        {
+            AddBounds(pair, pair.After, after);
+        }
         if (LiveImageFinder.GetImage(pair.After, after) is { } image)
         {
             var changes = GetChanges(image, needsAllPixels: after.Kind != PictureCommandKind.Image);
@@ -318,7 +325,7 @@ internal sealed class PictureComparer : ILiveImageVisitor
     private static bool HasLiveImagesInside(in PictureContent content, in PictureCommand command) => command.Kind switch
     {
         PictureCommandKind.Picture => ((Picture)content.Objects[command.Shape]).HasLiveImages,
-        PictureCommandKind.Layer => content.HasLiveImages,
+        PictureCommandKind.Layer or PictureCommandKind.Backdrop or PictureCommandKind.BackdropOfLayer => content.HasLiveImages,
         _ => false,
     };
 
@@ -345,6 +352,10 @@ internal sealed class PictureComparer : ILiveImageVisitor
                 return false; // The size of a layer decides how it is blurred
             }
             visible = RectF64.Intersect(visible, pair.After.GetBoundsInPixels(after, transform).Inflate(1));
+            if (filter.HasGraph && HasChangedImage(pair.After.GetFilterGraph(filter, out _)))
+            {
+                return false;
+            }
         }
 
         var (area, way, move, reach) = (_area, _way, Way - _way, ToInsets(pair.After.GetReach(after, transform)));
@@ -365,6 +376,24 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
         _area = Add(_area, changes, reach, -move, visible);
         return true;
+    }
+
+    // Whether an image has other pixels in a picture that a step of a filter draws. The filter can show it anywhere, so all of it changes then.
+    private bool HasChangedImage(FilterGraph graph)
+    {
+        if (!graph.HasLiveImages)
+        {
+            return false;
+        }
+        _hasChangedImage = false;
+        foreach (var picture in graph.Pictures)
+        {
+            if (picture.HasLiveImages)
+            {
+                _finder.Find(picture.Content, this);
+            }
+        }
+        return _hasChangedImage;
     }
 
     // Adds the changes that can be seen farther away, in pixels that can be at another place.

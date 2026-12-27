@@ -66,10 +66,11 @@ public sealed partial class PictureRecorder
         }
     }
 
-    // What a layer does with the pixels below it because of its backdrop. If its own filter reads what is beside a pixel, it reads the backdrop there too.
+    // What a layer does with the pixels below it because of its backdrop. If its own filter reads what is beside a pixel, it reads the backdrop there too. And a
+    // picture that a step draws can have such a backdrop in it.
     private PictureEffects GetEffectsOfBackdrop(in PictureCommand backdrop, in PictureLayerFilter filter)
     {
         GetNumbersOfGraph(new(0, (int)_numbers[backdrop.Shape + 5], null), out var graph);
-        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.ReadsNeighbors || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
+        return PictureEffects.Blends | PictureEffects.HasBackdrop | (graph.EffectsOfPictures & PictureEffects.HasBlurredBackdrop) | (graph.ReadsNeighbors || filter.Deviation > 0 || filter.HasGraph ? PictureEffects.HasBlurredBackdrop : PictureEffects.None);
     }
 }
