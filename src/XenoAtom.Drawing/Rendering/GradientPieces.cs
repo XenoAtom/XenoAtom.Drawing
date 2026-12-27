@@ -344,7 +344,8 @@ internal sealed class GradientPieces
             ColorComponents.Match(ref from, ref to, gradient.HueDirection, isFromRounded || _isLastRounded);
             Way = new(gradient, blendSpace, from, to, start.Offset, end.Offset, start.MiddleOffset, MaxPlace);
             _hasFittedColor = false;
-            _isSimple = Way.IsLine && _space is ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.DisplayP3 or ColorSpace.Oklab;
+            _isSimple = Way.IsLine && (_space is ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.Oklab
+                || (_space == ColorSpace.DisplayP3 && blendSpace == BlendSpace.EncodedDisplayP3));
             (_from, _to) = (GetValue(from), GetValue(to));
 
             static Vector4 GetValue(in ColorComponents color)
@@ -367,13 +368,8 @@ internal sealed class GradientPieces
                 {
                     return new(0, 0, 0, alpha);
                 }
-                if (blendSpace.IsDisplayP3())
-                {
-                    var (pr, pg, pb) = ColorSpaces.FromLinear(ColorSpace.DisplayP3, own.R, own.G, own.B);
-                    return new((float)pr * alpha, (float)pg * alpha, (float)pb * alpha, alpha);
-                }
-                var (r, g, b) = blendSpace.IsEncoded() ? own.ToSrgbF32() : (own.R, own.G, own.B);
-                return new(r * alpha, g * alpha, b * alpha, alpha);
+                var (r, g, b) = ColorSpaces.FromLinear(blendSpace.ToColorSpace(), own.R, own.G, own.B);
+                return new((float)r * alpha, (float)g * alpha, (float)b * alpha, alpha);
             }
             var color = ColorComponents.From(gradient.Stops[index].Color, _space);
             return new GradientWay(gradient, blendSpace, color, color, 0, 0, null, MaxPlace).GetColorOfStop(0);
@@ -560,17 +556,17 @@ internal sealed class GradientPieces
                 green = mediumCone * 2.6097574f - longCone * 1.2684380f - shortCone * 0.34131938f;
                 blue = shortCone * 1.7076147f - longCone * 0.0041960761f - mediumCone * 0.70341861f;
             }
-            else if (_space is ColorSpace.EncodedSrgb or ColorSpace.DisplayP3)
+            else if (_space == ColorSpace.EncodedSrgb)
             {
                 (red, green, blue) = (VectorMath.DecodeSrgb(red), VectorMath.DecodeSrgb(green), VectorMath.DecodeSrgb(blue));
-                if (_space == ColorSpace.DisplayP3)
-                {
-                    ApplyMatrix(ColorSpaceMatrix.DisplayP3ToSrgb, ref red, ref green, ref blue);
-                }
             }
             if (blendSpace.IsDisplayP3())
             {
-                ApplyMatrix(ColorSpaceMatrix.SrgbToDisplayP3, ref red, ref green, ref blue);
+                var m = ColorSpaceMatrix.SrgbToDisplayP3;
+                (red, green, blue) = (
+                    red * (float)m.Column0.X + green * (float)m.Column1.X + blue * (float)m.Column2.X,
+                    red * (float)m.Column0.Y + green * (float)m.Column1.Y + blue * (float)m.Column2.Y,
+                    red * (float)m.Column0.Z + green * (float)m.Column1.Z + blue * (float)m.Column2.Z);
             }
             if (blendSpace.IsEncoded())
             {
@@ -580,14 +576,6 @@ internal sealed class GradientPieces
             return new(red * factor, green * factor, blue * factor);
 
             Vector128<float> Mix(float first, float last) => (Vector128<float>.One - shares) * first + shares * last;
-
-            static void ApplyMatrix(in ColorSpaceMatrix m, ref Vector128<float> r, ref Vector128<float> g, ref Vector128<float> b)
-            {
-                (r, g, b) = (
-                    r * (float)m.Column0.X + g * (float)m.Column1.X + b * (float)m.Column2.X,
-                    r * (float)m.Column0.Y + g * (float)m.Column1.Y + b * (float)m.Column2.Y,
-                    r * (float)m.Column0.Z + g * (float)m.Column1.Z + b * (float)m.Column2.Z);
-            }
         }
     }
 }

@@ -150,7 +150,7 @@ internal sealed partial class FilterKernels
                     EncodeDisplayP3(pixels);
                     break;
                 case FilterOperation.DecodeDisplayP3:
-                    DecodeDisplayP3(pixels);
+                    DecodeDisplayP3(pixels, item.Color.X != 0);
                     break;
                 case FilterOperation.Tint:
                     foreach (ref var pixel in pixels)
@@ -410,10 +410,17 @@ internal sealed partial class FilterKernels
         Encode(pixels);
     }
 
-    private static void DecodeDisplayP3(Span<Vector4> pixels)
+    private static void DecodeDisplayP3(Span<Vector4> pixels, bool isClipped)
     {
         Decode(pixels);
         ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));
+        if (isClipped)
+        {
+            foreach (ref var pixel in pixels)
+            {
+                pixel = CutColor(pixel);
+            }
+        }
     }
 
     /// <summary>Decodes a row of premultiplied encoded pixels into premultiplied linear sRGB light in place.</summary>

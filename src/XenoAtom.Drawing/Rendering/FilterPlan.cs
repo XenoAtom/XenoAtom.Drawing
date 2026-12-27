@@ -69,7 +69,7 @@ internal enum FilterOperation
     /// <summary>Turns linear sRGB light into the encoded numbers of Display P3.</summary>
     EncodeDisplayP3,
 
-    /// <summary>Turns the encoded numbers of Display P3 into linear sRGB light.</summary>
+    /// <summary>Turns the encoded numbers of Display P3 into linear sRGB light, and cuts them to 0 to alpha if the first number is not 0.</summary>
     DecodeDisplayP3,
 
     /// <summary>
@@ -1049,7 +1049,7 @@ internal sealed class FilterPlan
             }
             _values.Add(value);
         }
-        var last = Convert(_values[_values.Count - 1], blendSpace);
+        var last = Convert(_values[_values.Count - 1], blendSpace, isClipped: _isClipped);
         ref readonly var operation = ref _operations.UnsafeGetRefAt(last.Operation);
 
         if (_isTurned)
@@ -1536,7 +1536,7 @@ internal sealed class FilterPlan
         return _operations.Count - 1;
     }
 
-    private Value Convert(Value value, BlendSpace blendSpace)
+    private Value Convert(Value value, BlendSpace blendSpace, bool isClipped = false)
     {
         if (value.Space == blendSpace)
         {
@@ -1544,7 +1544,12 @@ internal sealed class FilterPlan
         }
         if (value.Space.IsEncoded())
         {
-            value = Add(value, new() { Kind = value.Space.IsDisplayP3() ? FilterOperation.DecodeDisplayP3 : FilterOperation.Decode }) with { Space = BlendSpace.Linear };
+            var isDisplayP3 = value.Space.IsDisplayP3();
+            value = Add(value, new()
+            {
+                Kind = isDisplayP3 ? FilterOperation.DecodeDisplayP3 : FilterOperation.Decode,
+                Color = isDisplayP3 && isClipped ? new(1, 0, 0, 0) : default,
+            }) with { Space = BlendSpace.Linear };
         }
         if (blendSpace.IsEncoded())
         {

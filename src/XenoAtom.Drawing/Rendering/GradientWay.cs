@@ -43,7 +43,7 @@ internal readonly struct GradientWay
     {
         (_space, _blendSpace) = (gradient.Interpolation, blendSpace);
         var (first, last) = (from.Values, to.Values);
-        if (gradient.BoundedGamut is { } gamut && !FitsSrgb(_space, first, last))
+        if (gradient.BoundedGamut is { } gamut && !FitsGamut(gamut, _space, first, last))
         {
             _gamut = gamut;
         }
@@ -78,11 +78,12 @@ internal readonly struct GradientWay
         }
     }
 
-    // Every supported RGB gamut contains sRGB. Alpha and hints can change the speed along the segment, but never take it beyond its ends.
-    private static bool FitsSrgb(ColorSpace space, (double First, double Second, double Third, double Alpha) from,
+    // Every supported RGB gamut contains sRGB, and Rec. 2020 contains Display P3. Alpha and hints never take a segment beyond its ends.
+    private static bool FitsGamut(ColorSpace gamut, ColorSpace space, (double First, double Second, double Third, double Alpha) from,
         (double First, double Second, double Third, double Alpha) to)
     {
-        if (space is ColorSpace.Linear or ColorSpace.EncodedSrgb)
+        if (space is ColorSpace.Linear or ColorSpace.EncodedSrgb
+            || (space == ColorSpace.DisplayP3 && gamut is ColorSpace.DisplayP3 or ColorSpace.Rec2020))
         {
             return Inside(from.First, from.Second, from.Third) && Inside(to.First, to.Second, to.Third);
         }

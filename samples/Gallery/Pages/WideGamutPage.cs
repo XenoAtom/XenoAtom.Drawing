@@ -30,7 +30,7 @@ internal sealed class WideGamutPage : Page
         DrawCard(recorder, new RectF64(408, 268, 768, 472));
         recorder.Draw(Captions.Create("Wide gamut and HDR", "Display P3 colors beyond sRGB, and light brighter than normal white",
             ("Top: `FromDisplayP3`, bottom: `FromSrgb`", 234, 224),
-            ("Gradients between Display P3 colors", 598, 224),
+            ("Display P3 gradients and `EncodedDisplayP3` surface", 598, 224),
             ("Linear light above 1, and `GainMapImage`", 212, 446),
             ("`ColorPrimaries` and `OutputCurve`", 588, 446)));
 
@@ -67,18 +67,41 @@ internal sealed class WideGamutPage : Page
             pen.Write(name, labelFont, Palette.Muted, x + 4, 194);
         }
 
-        // Wide-gamut gradients between Display P3 primaries and a subtle dark P3 ramp.
-        var bar1 = RectF64.FromSize(444, 98, 308, 40);
-        recorder.FillRoundedRect(new RoundedRectF64(bar1, 8),
+        // Wide-gamut gradients between Display P3 primaries and a Display P3 DrawingSurface row.
+        var bar1 = RectF64.FromSize(444, 96, 308, 34);
+        recorder.FillRoundedRect(new RoundedRectF64(bar1, 7),
             new LinearGradient(bar1.TopLeft, bar1.TopRight, Color.FromDisplayP3(1, 0, 0), Color.FromDisplayP3(0, 1, 0)) { Interpolation = ColorSpace.Oklab });
 
-        var bar2 = RectF64.FromSize(444, 146, 308, 28);
+        var bar2 = RectF64.FromSize(444, 136, 308, 26);
         recorder.FillRoundedRect(new RoundedRectF64(bar2, 6),
             new LinearGradient(bar2.TopLeft, bar2.TopRight, Color.FromDisplayP3(0, 0.95, 1), Color.FromDisplayP3(1, 0, 0.85)) { Interpolation = ColorSpace.Linear });
 
-        var bar3 = RectF64.FromSize(444, 182, 308, 22);
-        recorder.FillRoundedRect(new RoundedRectF64(bar3, 6),
-            new LinearGradient(bar3.TopLeft, bar3.TopRight, Color.FromDisplayP3(0.03, 0.05, 0.11), Color.FromDisplayP3(0.24, 0.05, 0.16)) { Interpolation = ColorSpace.Linear });
+        var bar3 = RectF64.FromSize(444, 168, 308, 36);
+        var p3Canvas = CreateDisplayP3SurfaceBitmap(308, 36);
+        using (recorder.Clip(new RoundedRectF64(bar3, 6)))
+        {
+            recorder.DrawImage(p3Canvas, bar3);
+            pen.Write("P3 surface", tagFont, Colors.White.WithAlpha(0.92), bar3.Left + 8, bar3.Top + 12);
+        }
+        recorder.StrokeRoundedRect(new RoundedRectF64(bar3, 6), new Stroke(1), Palette.Line);
+    }
+
+    private static Bitmap CreateDisplayP3SurfaceBitmap(int width, int height)
+    {
+        var painter = new BitmapRenderer();
+        var options = new SurfaceOptions { BlendSpace = BlendSpace.EncodedDisplayP3, IsOpaque = true };
+        using var surface = painter.CreateSurface(new Size32(width, height), options);
+        var stroke = new PictureRecorder();
+        var area = new RectF64(0, 0, width, height);
+        stroke.FillRect(area, new LinearGradient(new(0, 0), new(width, 0), Color.FromDisplayP3(0.06, 0.08, 0.14), Color.FromDisplayP3(0.18, 0.05, 0.14)) { Interpolation = ColorSpace.DisplayP3 });
+        stroke.FillRect(area, new LinearGradient(new(76, 0), new(width - 12, 0), Color.FromDisplayP3(1, 0, 0, 0.9), Color.FromDisplayP3(0, 1, 0.35, 0.85)) { Interpolation = ColorSpace.DisplayP3 });
+        surface.Render(stroke);
+
+        var rect = new Rect32(0, 0, width, height);
+        using var read = surface.BeginRead(rect, BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque);
+        var pixels = new byte[width * height * 4];
+        read.CopyTo(pixels);
+        return new Bitmap(new Size32(width, height), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.Opaque, pixels);
     }
 
     private static void DrawHdrPanel(PictureRecorder recorder)

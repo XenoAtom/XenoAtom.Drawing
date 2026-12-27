@@ -216,6 +216,10 @@ void main()
                 break;
             case OperationDecodeDisplayP3:
                 color = ConvertDisplayP3(color, false);
+                if (numbers.x != 0)
+                {
+                    color = CutColor(color);
+                }
                 break;
             case OperationTint:
                 color = numbers * color.a;
