@@ -2175,4 +2175,193 @@ public sealed class PlaneRenderingTests
             Assert.AreEqual(0L, bytes, $"CPU allocated {bytes} B across a steady-state round spanning {distinctSteps.Count} scale steps.");
         }
     }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void PlaneInHalvedFilterGraph_MatchesUnreducedReferenceBlockAverages(PainterKind kind)
+    {
+        const int width = 256, height = 192;
+        using var painter = new TestPainter(kind, width, height);
+        using var refCpu = new TestPainter(PainterKind.Cpu, width, height);
+
+        foreach (var scale in (double?[])[null, 1.0])
+        {
+            foreach (var inSpace in (bool[])[false, true])
+            {
+                var reference = AverageBlocks(refCpu.Draw(Record(512, scale, inSpace)), width, height, 16);
+                foreach (var far in (double[])[2048, 4096, 8192])
+                {
+                    var pixels = painter.Draw(Record(far, scale, inSpace));
+                    var blocks = AverageBlocks(pixels, width, height, 16);
+                    var (worst, mean) = (0.0, 0.0);
+                    for (var y = 3; y < 9; y++)
+                    {
+                        for (var x = 4; x < 12; x++)
+                        {
+                            var error = Math.Abs(blocks[y * 16 + x] - reference[y * 16 + x]);
+                            worst = Math.Max(worst, error);
+                            mean += error / 48.0;
+                        }
+                    }
+
+                    // Halving a 1.5-px grating by 1..3 levels introduces ~0.015..0.030 block rounding error even on flat planes,
+                    // whereas missing plane mip levels aliases to 0.056..0.200 mean and 0.34..0.56 worst.
+                    Assert.IsLessThanOrEqualTo(0.045, mean, $"Halved filter mean block error ({kind}, scale={scale}, inSpace={inSpace}, far={far}): {mean:0.0000}");
+                    Assert.IsLessThanOrEqualTo(0.085, worst, $"Halved filter worst block error ({kind}, scale={scale}, inSpace={inSpace}, far={far}): {worst:0.0000}");
+                }
+            }
+        }
+
+        static Action<PictureRecorder> Record(double far, double? scale, bool inSpace) => r =>
+        {
+            using (r.Layer(new LayerOptions { Filter = new MergeFilter(new OffsetFilter(new(far, far)), LayerFilter.Source) }))
+            {
+                r.FillRect(new(-far, -far, width, height), Colors.White);
+                if (inSpace)
+                {
+                    using (r.Space())
+                    {
+                        DrawBarsPlane(r, scale);
+                        // Second non-overlapping flat plane so Space exercises its full multi-child path.
+                        r.FillRect(new(0, 0, 8, 8), Colors.White);
+                    }
+                }
+                else
+                {
+                    DrawBarsPlane(r, scale);
+                }
+            }
+        };
+
+        static void DrawBarsPlane(PictureRecorder r, double? scale)
+        {
+            var m = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(600) * Matrix4x4F64.CreateTranslation(128, 96, 0);
+            using (r.Plane(m, new PlaneOptions { Scale = scale }))
+            {
+                for (var i = 0; i < 40; i++)
+                {
+                    r.FillRect(new(-100 + i * 5, -80, -100 + i * 5 + 1.5, 80), Colors.Black);
+                }
+            }
+        }
+
+        static double[] AverageBlocks(Vector4[] pixels, int w, int h, int size)
+        {
+            var cols = w / size;
+            var result = new double[cols * (h / size)];
+            for (var i = 0; i < pixels.Length; i++)
+            {
+                result[i / w / size * cols + i % w / size] += pixels[i].X / (size * size);
+            }
+            return result;
+        }
+    }
+
+    [TestMethod]
+    public void PlaneAndSpaceInHalvingBlurFilter_GpuMatchesCpu()
+    {
+        const int width = 256, height = 192;
+        using var gpu = new TestPainter(PainterKind.Gpu, width, height);
+        using var cpu = new TestPainter(PainterKind.Cpu, width, height);
+
+        foreach (var inSpace in (bool[])[false, true])
+        {
+            Action<PictureRecorder> draw = r =>
+            {
+                // Blur = 60 causes the blur pass to halve its content pass several times.
+                using (r.Layer(new LayerOptions { Blur = 60 }))
+                {
+                    r.FillRect(new(0, 0, width, height), Colors.White);
+                    var m = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(600) * Matrix4x4F64.CreateTranslation(128, 96, 0);
+                    if (inSpace)
+                    {
+                        using (r.Space())
+                        {
+                            using (r.Plane(m))
+                            {
+                                for (var i = 0; i < 40; i++)
+                                {
+                                    r.FillRect(new(-100 + i * 5, -80, -100 + i * 5 + 1.5, 80), Colors.Black);
+                                }
+                            }
+                            r.FillRect(new(0, 0, 8, 8), Colors.White);
+                        }
+                    }
+                    else
+                    {
+                        using (r.Plane(m))
+                        {
+                            for (var i = 0; i < 40; i++)
+                            {
+                                r.FillRect(new(-100 + i * 5, -80, -100 + i * 5 + 1.5, 80), Colors.Black);
+                            }
+                        }
+                    }
+                }
+            };
+
+            var gpuPixels = gpu.Draw(draw);
+            var cpuPixels = cpu.Draw(draw);
+            var maxDiff = 0f;
+            var meanDiff = 0.0;
+            for (var y = 48; y < 144; y++)
+            {
+                for (var x = 64; x < 192; x++)
+                {
+                    var d = MathF.Abs(gpuPixels[y * width + x].X - cpuPixels[y * width + x].X);
+                    maxDiff = MathF.Max(maxDiff, d);
+                    meanDiff += d / (96.0 * 128.0);
+                }
+            }
+            Assert.IsLessThanOrEqualTo(0.035f, maxDiff, $"Halving blur GPU vs CPU max diff (inSpace={inSpace}): {maxDiff:0.0000}");
+            Assert.IsLessThanOrEqualTo(0.015, meanDiff, $"Halving blur GPU vs CPU mean diff (inSpace={inSpace}): {meanDiff:0.0000}");
+        }
+    }
+
+    [TestMethod]
+    public void SamePlaneDrawnDirectlyAndInHalvedFilter_GeneratesAllLevels()
+    {
+        const int width = 256, height = 192;
+        var barsPic = new PictureRecorder();
+        var m = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(600) * Matrix4x4F64.CreateTranslation(128, 96, 0);
+        using (barsPic.Plane(m))
+        {
+            for (var i = 0; i < 40; i++)
+            {
+                barsPic.FillRect(new(-100 + i * 5, -80, -100 + i * 5 + 1.5, 80), Colors.Black);
+            }
+        }
+        var pic = barsPic.Finish();
+
+        // Draw pic directly first (needsAllLevels=false), then draw the exact same pic at the exact same transform
+        // inside a halved MergeFilter (needsAllLevels=true) in the same frame, verifying GPU upgrades to all levels.
+        Action<PictureRecorder> drawDirectThenHalved = r =>
+        {
+            r.FillRect(new(0, 0, width, height), Colors.White);
+            r.Draw(pic);
+            using (r.Layer(new LayerOptions { Filter = new MergeFilter(new OffsetFilter(new(4096, 4096)), LayerFilter.Source) }))
+            {
+                r.FillRect(new(-4096, -4096, width, height), Colors.White);
+                r.Draw(pic);
+            }
+        };
+
+        Action<PictureRecorder> drawHalvedAlone = r =>
+        {
+            r.FillRect(new(0, 0, width, height), Colors.White);
+            using (r.Layer(new LayerOptions { Filter = new MergeFilter(new OffsetFilter(new(4096, 4096)), LayerFilter.Source) }))
+            {
+                r.FillRect(new(-4096, -4096, width, height), Colors.White);
+                r.Draw(pic);
+            }
+        };
+
+        using var gpu = new TestPainter(PainterKind.Gpu, width, height);
+        var combinedPixels = gpu.Draw(drawDirectThenHalved);
+        var halvedAlonePixels = gpu.Draw(drawHalvedAlone);
+        // The halved MergeFilter covers the target with opaque White + pic, so drawing pic directly first
+        // must upgrade the prepared plane to all mip levels and produce identical pixels to halved-alone.
+        AssertPixelsNear(halvedAlonePixels, combinedPixels, 1e-5f, "Direct + halved filter same-picture must match halved-alone");
+    }
 }

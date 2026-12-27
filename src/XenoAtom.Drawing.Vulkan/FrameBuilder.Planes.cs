@@ -15,7 +15,8 @@ internal readonly record struct PreparedPlane(
     RenderResult Result,
     RectF64 FullTarget,
     long ChargedPixels,
-    bool IsSkippedByArea);
+    bool IsSkippedByArea,
+    bool HasAllLevels);
 
 internal readonly struct PreparedPlaneKey(int targetId, PictureLayers? ownerLayers, int index, in Matrix3x2F64 matrix) : IEquatable<PreparedPlaneKey>
 {
@@ -218,6 +219,7 @@ internal struct PreparedSpaceChildData
     public PlaneTexturePage? Page;
     public RenderResult Result;
     public long ChargedPixels;
+    public int MaxLevel;
     public bool WasNeeded;
 }
 
@@ -227,7 +229,8 @@ internal readonly record struct PreparedSpace(
     RectF64 FullTarget,
     RectF64 Visible,
     long ChargedPixels,
-    bool IsSkippedByArea);
+    bool IsSkippedByArea,
+    bool HasAllLevels);
 
 /// <summary>
 /// Per-frame prepared plane pages and 3D spaces shared between <see cref="VulkanRenderer"/> and <see cref="FrameBuilder"/>.

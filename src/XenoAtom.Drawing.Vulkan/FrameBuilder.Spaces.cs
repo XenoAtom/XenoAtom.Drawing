@@ -190,8 +190,8 @@ internal sealed partial class FrameBuilder
             }
             else
             {
-                var page = PreparedPlanes.SpaceChildData[childIndex].Page;
-                if (page is null)
+                ref readonly var childData = ref PreparedPlanes.SpaceChildData.UnsafeGetRefAt(childIndex);
+                if (childData.Page is null)
                 {
                     continue;
                 }
@@ -200,7 +200,7 @@ internal sealed partial class FrameBuilder
                 {
                     continue;
                 }
-                EmitSpacePlanePiece(spaceContent, children, piece, childState, page, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: false);
+                EmitSpacePlanePiece(spaceContent, children, piece, childState, childData.Page, childData.MaxLevel, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: false);
             }
         }
     }
@@ -280,8 +280,8 @@ internal sealed partial class FrameBuilder
         {
             var piece = plans.Pieces[group.FirstPiece + p];
             var childIndex = plan.FirstChild + piece.PlaneId;
-            var childPage = PreparedPlanes.SpaceChildData[childIndex].Page;
-            if (childPage is null)
+            ref readonly var childData = ref PreparedPlanes.SpaceChildData.UnsafeGetRefAt(childIndex);
+            if (childData.Page is null)
             {
                 continue;
             }
@@ -291,7 +291,7 @@ internal sealed partial class FrameBuilder
             {
                 continue;
             }
-            EmitSpacePlanePiece(spaceContent, children, piece, childState, childPage, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: true);
+            EmitSpacePlanePiece(spaceContent, children, piece, childState, childData.Page, childData.MaxLevel, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: true);
         }
 
         if (groupFirstClip >= 0)
@@ -330,6 +330,7 @@ internal sealed partial class FrameBuilder
         in PlanePiece piece,
         in SpaceChildPlan childState,
         PlaneTexturePage page,
+        int maxLevel,
         in Matrix3x2F64 passMatrix,
         bool hasInvPlaneToTarget,
         in Matrix3x2F64 invPlaneToTarget,
@@ -396,7 +397,7 @@ internal sealed partial class FrameBuilder
             }
         }
 
-        EmitPlanePolygon(_spacePieceVerts.AsSpan(), polyBounds, polyPixels, homography, page, new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight), childState.Plan.MaxLevel, pieceClip, isInPlaneSeamless);
+        EmitPlanePolygon(_spacePieceVerts.AsSpan(), polyBounds, polyPixels, homography, page, new Size32(childState.Plan.PageWidth, childState.Plan.PageHeight), maxLevel, pieceClip, isInPlaneSeamless);
     }
 
     // Builds the exact homography for a constant-w plane's target-pixel page (1:1 identity in normal passes,
