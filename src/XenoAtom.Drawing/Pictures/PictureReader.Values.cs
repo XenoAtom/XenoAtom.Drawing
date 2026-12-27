@@ -149,6 +149,7 @@ public ref partial struct PictureReader
                 Opacity = Command.Opacity,
                 TintColor = Command.HasTint ? _content.GetTint(Command) : null,
                 ReadsBesideSource = Command.ReadsBesideSource,
+                MaxHeadroom = _content.GetMaxHeadroom(Command),
                 NineSliceCenter = parts ? _content.GetRect(Command.Shape + 8) : null,
                 NineSlicePixelsPerUnit = parts ? _content.Numbers[Command.Shape + 12] : 1,
             };
