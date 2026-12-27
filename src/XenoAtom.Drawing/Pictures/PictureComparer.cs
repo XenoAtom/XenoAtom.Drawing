@@ -106,6 +106,18 @@ internal sealed class PictureComparer : ILiveImageVisitor
         }
     }
 
+    /// <summary>
+    /// Gets whether two pictures have the same commands, so that a limit for the work cuts both at the same place. Also what nobody can see has a price. An image only
+    /// has one where it can be seen, and <see cref="Compare"/> finds its changes there.
+    /// </summary>
+    /// <param name="before">What was drawn.</param>
+    /// <param name="after">What will be drawn.</param>
+    public bool HasSameWork(in PictureContent before, in PictureContent after)
+    {
+        (_visitsLeft, _pointsLeft) = (MaxVisits, MaxPoints);
+        return HasSameCommands(before, after, 0, checkImages: false);
+    }
+
     /// <summary>Reads the live images of a picture without a comparison. The next one then finds what has changed since now.</summary>
     /// <param name="content">What will be drawn.</param>
     public void Read(in PictureContent content)

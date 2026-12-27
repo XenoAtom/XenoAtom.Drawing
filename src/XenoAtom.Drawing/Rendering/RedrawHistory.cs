@@ -60,6 +60,7 @@ public sealed class RedrawHistory
     private PictureRecorder? _recorder;
     private RenderOptions _options;
     private bool _hasContent;
+    private bool _isCut; // Whether the last frame lacks something because of a limit for the work
 
     /// <summary>Adds pixels that have changed.</summary>
     /// <remarks>
@@ -197,7 +198,7 @@ public sealed class RedrawHistory
     /// </remarks>
     public void EndFrame()
     {
-        _lacksSomething &= !_changes.IsEverything;
+        (_lacksSomething, _isCut) = (_lacksSomething && !_changes.IsEverything, _isCut && !_changes.IsEverything);
         _frames[_nextFrame] = _changes.Union(_laterChanges);
         _nextFrame = (_nextFrame + 1) % _frames.Length;
         _frameCount = Math.Min(_frameCount + 1, _frames.Length);
@@ -211,13 +212,16 @@ public sealed class RedrawHistory
     /// everything again: something else can have left room for it. If <see cref="RenderResult.OmittedBy"/> has <see cref="RenderLimitKinds.Memory"/>, the next
     /// frame draws everything also without a change, as after <see cref="Invalidate"/>. If only <see cref="RenderResult.ReducedBy"/> has it, the next change
     /// draws everything, because a part of an image could look different from the rest. With <see cref="RenderLimitKinds.Work"/>, what is left out can be anywhere
-    /// in the window. So if the frame has only drawn an area, the next one draws everything once, also without a change.
+    /// in the window. So if the frame has only drawn an area, the next one draws everything once, also without a change. After such a frame, also a change that
+    /// nobody sees draws everything: with another price, something else can fit.
     /// </remarks>
     /// <param name="result">What the renderer returned for the frame.</param>
     public void EndFrame(RenderResult result)
     {
-        var isOldAround = (result.OmittedBy & RenderLimitKinds.Work) != 0 && !_changes.IsEverything;
+        var isCut = (result.OmittedBy & RenderLimitKinds.Work) != 0;
+        var isOldAround = isCut && !_changes.IsEverything;
         EndFrame();
+        _isCut = isCut;
         _lacksSomething |= !result.IsComplete || (result.ReducedBy & RenderLimitKinds.Memory) != 0;
         if (isOldAround || (result.OmittedBy & RenderLimitKinds.Memory) != 0)
         {
@@ -251,7 +255,11 @@ public sealed class RedrawHistory
         (var last, _picture, _recorder) = (_picture, null, null); // Nor what the slots show
         if (_hasContent && options.HasSameLook(_options))
         {
-            _laterChanges = laterChanges.Union(_comparer.Compare(last is null ? _copy.Content : last.Content, content, options.Transform));
+            var before = last is null ? _copy.Content : last.Content;
+            var changes = _comparer.Compare(before, content, options.Transform);
+
+            // What nobody sees has a price too. With another one, something else fits.
+            _laterChanges = !_isCut || _comparer.HasSameWork(before, content) ? laterChanges.Union(changes) : PixelArea.Everything;
         }
         else
         {

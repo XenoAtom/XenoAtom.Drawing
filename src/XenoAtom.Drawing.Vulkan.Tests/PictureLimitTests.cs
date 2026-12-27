@@ -521,6 +521,71 @@ public sealed class PictureLimitTests
     [TestMethod]
     [DataRow(PainterKind.Gpu)]
     [DataRow(PainterKind.Cpu)]
+    public void AHistory_SeesAHiddenChangeOfACutPicture(PainterKind kind)
+    {
+        // Hidden squares have a price, so without them more of the picture fits. They are above the window, or beside a clip around the picture.
+        using var painter = new TestPainter(kind, Width, Height);
+        foreach (var isInClip in (bool[])[false, true])
+        {
+            var (history, options, shown) = (new RedrawHistory(), new RenderOptions { Background = Colors.Black }, new Vector4[Width * Height]);
+            var limit = (long)(PictureWork.Get(CreateColumn()).Total.Total * 1.0001);
+            Assert.AreEqual(s_cut, Show(20, out _), $"in a clip: {isInClip}");
+            Assert.IsFalse(HasChanges(20)); // Not in each frame
+            Assert.IsTrue(HasChanges(0));
+            Assert.AreEqual(default, Show(0, out var area));
+            Assert.IsTrue(area.IsEverything);
+            CollectionAssert.AreEqual(painter.Draw(CreatePage(0), options), shown);
+
+            // The other way round, the window keeps what it has: a frame without cuts. As soon as a frame draws a part of it, the next one draws the rest.
+            Assert.IsFalse(HasChanges(20));
+            history.Add(new Rect32(0, 0, 10, 10));
+            Assert.AreEqual(s_cut, Show(20, out area));
+            Assert.AreEqual(new PixelArea(new Rect32(0, 0, 10, 10)), area);
+            Assert.AreEqual(s_cut, Show(20, out area));
+            Assert.IsTrue(area.IsEverything);
+            CollectionAssert.AreEqual(painter.Draw(CreatePage(20), options), shown);
+            Assert.IsFalse(HasChanges(20));
+
+            RenderResult Show(int hidden, out PixelArea area)
+            {
+                var recorder = CreatePage(hidden);
+                history.Update(recorder, options);
+                area = history.GetArea(s_size, 1);
+                var pixels = painter.Draw(recorder, options with { Area = area });
+                for (var i = 0; i < pixels.Length; i++)
+                {
+                    shown[i] = RedrawRenderingTests.Contains(area, i % Width, i / Width) ? pixels[i] : shown[i];
+                }
+                history.EndFrame(painter.Result);
+                return painter.Result;
+            }
+
+            bool HasChanges(int hidden)
+            {
+                history.Update(CreatePage(hidden), options);
+                return history.HasChanges(s_size);
+            }
+
+            PictureRecorder CreatePage(int hidden)
+            {
+                var (inner, recorder) = (new PictureRecorder(), new PictureRecorder());
+                for (var i = 0; i < hidden; i++)
+                {
+                    inner.FillRect(RectF64.FromSize(isInClip ? 50 : i, isInClip ? i : -500, 40, 5), Colors.White);
+                }
+                DrawSquares(inner, 20);
+                using (recorder.Clip(new RectF64(0, 0, isInClip ? 45 : Width, Height)))
+                {
+                    recorder.Draw(inner.Finish(), Matrix3x2F64.Identity, limit);
+                }
+                return recorder;
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
     public void AnotherLimit_IsAChangeOfThePicture(PainterKind kind)
     {
         using var painter = new TestPainter(kind, Width, Height);
