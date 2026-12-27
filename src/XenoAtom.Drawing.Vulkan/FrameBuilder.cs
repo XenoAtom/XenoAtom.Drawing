@@ -43,6 +43,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     private int _commandsLeft;
     private bool _hasDepth;
     private bool _isClipped;
+    private ColorWay _colorWay;
     private Color _lastColor;
     private Vector4 _lastValues;
 
@@ -62,8 +63,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         + (long)Unsafe.SizeOf<GpuPaint>() * Paints.Paints.Length + (long)Unsafe.SizeOf<GpuGradientStop>() * Paints.Stops.Count + (long)Unsafe.SizeOf<GpuCellEntry>() * Lists.Entries.Count
         + _graphListSize;
 
-    /// <summary>Gets whether the target gets the numbers of sRGB, and not linear light.</summary>
-    public bool IsEncoded { get; private set; }
+    /// <summary>Gets what the target mixes.</summary>
+    public BlendSpace BlendSpace { get; private set; }
 
     /// <summary>Gets whether colors are clipped to sRGB before blending.</summary>
     public bool IsClipped => _isClipped;
@@ -76,7 +77,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="matrix">Moves the picture to pixels.</param>
     /// <param name="view">The pixels of the target.</param>
     /// <param name="hasDepth">Whether the target has a depth.</param>
-    /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How glyphs are drawn.</param>
@@ -86,7 +87,7 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
     /// <param name="headroom">The effective display headroom for gain maps and HDR roll-off, or null if none is set.</param>
     /// <param name="hasSharpEdges">Whether the frame is the page of a plane in a sharp scope.</param>
     public void Build(
-        in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, bool isEncoded = false, bool isClipped = false, int bits = 0, TextOptions text = default,
+        in PictureContent content, in Matrix3x2F64 matrix, Rect32 view, bool hasDepth, BlendSpace blendSpace = BlendSpace.Linear, bool isClipped = false, int bits = 0, TextOptions text = default,
         PixelArea area = default, Vector4? background = null, bool skipsFirst = false, double? headroom = null, bool hasSharpEdges = false)
     {
         KeepLastFrame();
@@ -108,10 +109,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         _laterInstances = 0;
         _commandsLeft = _maxDraws;
         (_omittedBy, _reducedBy) = (RenderLimitKinds.None, RenderLimitKinds.None);
-        (_hasDepth, IsEncoded, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom) = (hasDepth, isEncoded, isClipped, false, hasSharpEdges, false, headroom);
-        (_textWeight, _textLook) = (isEncoded ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
+        (_hasDepth, BlendSpace, _isClipped, _isSeamless, _isSharp, _isBlended, _headroom)
+            = (hasDepth, blendSpace, isClipped, false, hasSharpEdges, false, headroom);
+        _colorWay = blendSpace == BlendSpace.EncodedDisplayP3 ? ColorWay.DisplayP3
+            : blendSpace == BlendSpace.EncodedSrgb || isClipped ? ColorWay.Converted : ColorWay.Linear;
+        (_textWeight, _textLook) = (blendSpace.IsEncoded() ? 0 : (uint)Math.Round(text.Weight * byte.MaxValue), text.Look);
         (_lastColor, _lastValues, _way, _wayOfPaints, _view) = (default, default, default, default, view.Size);
-        Paints.Begin(isEncoded, isClipped, bits);
+        Paints.Begin(blendSpace, isClipped, bits);
         Images.Begin();
         HasVideos = false;
         Layers.Begin(new(view.Width, view.Height));
@@ -732,7 +736,8 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
 
     // What the target gets, multiplied by the alpha.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private Vector4 GetValues(Color color) => IsEncoded || _isClipped ? GetConvertedValues(color) : color.ToPremultiplied();
+    private Vector4 GetValues(Color color)
+        => _colorWay == ColorWay.Converted ? GetConvertedValues(color) : _colorWay == ColorWay.Linear ? color.ToPremultiplied() : GetDisplayP3Values(color);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private Vector4 GetConvertedValues(Color color)
@@ -740,31 +745,40 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
         if (color != _lastColor)
         {
             _lastColor = color;
-            _lastValues = GetValues(color, IsEncoded, _isClipped);
+            _lastValues = CellFrame.GetValues(color, BlendSpace != BlendSpace.Linear, _isClipped);
         }
         return _lastValues;
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private Vector4 GetDisplayP3Values(Color color)
+    {
+        if (color != _lastColor)
+        {
+            _lastColor = color;
+            _lastValues = CellFrame.GetDisplayP3Values(color, _isClipped);
+        }
+        return _lastValues;
+    }
+
+    private enum ColorWay : byte
+    {
+        /// <summary>Colors stay in linear light and are only multiplied by their alpha.</summary>
+        Linear,
+
+        /// <summary>Colors are clipped to sRGB or encoded as sRGB.</summary>
+        Converted,
+
+        /// <summary>Colors are converted to encoded Display P3.</summary>
+        DisplayP3,
+    }
+
     /// <summary>Gets the numbers of a color in a target, multiplied by its alpha.</summary>
     /// <param name="color">The color.</param>
-    /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="isClipped">Whether it only has numbers from 0 to 1.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)] // Each new color comes here. A call took 2 % more instructions for a frame of small shapes.
-    public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
-    {
-        var values = color.ToLinear();
-        if (isClipped)
-        {
-            // The GPU would do it too late, after the color is multiplied by the share of a pixel.
-            values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
-        }
-        if (isEncoded)
-        {
-            var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
-            values = new(red, green, blue, values.W);
-        }
-        return new(values.AsVector3() * values.W, values.W);
-    }
+    public static Vector4 GetValues(Color color, BlendSpace blendSpace, bool isClipped) => CellFrame.GetValues(color, blendSpace, isClipped);
 
     // Whole pixels, from the origin of their draw.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

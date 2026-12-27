@@ -13,10 +13,11 @@ namespace XenoAtom.Drawing;
 /// <summary>Brings finished cells into the pixels of a target, over what is there or instead of it.</summary>
 /// <param name="target">The pixels.</param>
 /// <param name="area">The ones that can be read and written, in the target.</param>
-/// <param name="isEncoded">Whether the colors of the cells have the numbers of sRGB, and not linear light. Then these numbers are mixed here too.</param>
+/// <param name="blendSpace">What the cells mix.</param>
 /// <param name="background">The color that replaces what is there, as the cells have it, or null to draw over it.</param>
 /// <param name="output">The resolved non-default output conversion, or null for the target format's own colors.</param>
-internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, bool isEncoded, Vector4? background, OutputPlan? output = null)
+/// <param name="isEncodedFloat">Whether half-float pixels store encoded products of an encoded float surface.</param>
+internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, BlendSpace blendSpace, Vector4? background, OutputPlan? output = null, bool isEncodedFloat = false)
 {
     private const int TileSize = TileBuilder.TileSize;
     private const int BlockSize = 4;
@@ -34,15 +35,17 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     private readonly BitmapFormat _format = target.Format;
     private readonly BitmapAlpha _alpha = target.Alpha;
     private readonly int _bytesPerPixel = target.Format.BytesPerPixel;
-    private readonly bool _isEncoded = isEncoded;
+    private readonly BlendSpace _blendSpace = blendSpace;
     private readonly OutputPlan? _output = output;
+    private readonly bool _isEncodedFloat = isEncodedFloat;
 
     // Whether the target has the numbers of a cell. Then a color without an alpha, which only adds light, stays too.
     // A matrix of primaries can act on products of linear light. For encoded products the color must first go through the matrix and the curve.
     private readonly bool _isPremultiplied = target.Alpha switch
     {
-        BitmapAlpha.PremultipliedLinear => !isEncoded && (output is null || output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear),
-        BitmapAlpha.PremultipliedEncoded => output is null && (isEncoded ? target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb : target.Format.IsLinear),
+        BitmapAlpha.PremultipliedLinear => !blendSpace.IsEncoded() && (output is null || output.Curve == OutputCurve.Srgb && target.Format != BitmapFormat.RgbaF16Linear),
+        BitmapAlpha.PremultipliedEncoded => output is null && (isEncodedFloat || (blendSpace == BlendSpace.EncodedDisplayP3 ? target.Format == BitmapFormat.Rgba8DisplayP3
+            : blendSpace.IsEncoded() ? target.Format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb : target.Format.IsLinear)),
         _ => false,
     };
 
@@ -65,8 +68,8 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// <summary>Gets the format of the pixels.</summary>
     public BitmapFormat Format => _format;
 
-    /// <summary>Gets whether the colors of the cells have the numbers of sRGB.</summary>
-    public bool IsEncoded => _isEncoded;
+    /// <summary>Gets what the cells mix.</summary>
+    public BlendSpace BlendSpace => _blendSpace;
 
     /// <summary>Gets whether <see cref="TryDrawGlyph"/> can be used.</summary>
     public bool HasPixelsOfFourBytes => _bytesPerPixel == 4 && _surface is null && _output is null;
@@ -75,13 +78,14 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     /// Gets whether <see cref="TryDrawGlyph"/> can also be used for glyphs that have a coverage for each color. This one is for the primaries of sRGB, so it
     /// cannot choose between the bits of others.
     /// </summary>
-    public bool HasSubpixelsOfFourBytes => HasPixelsOfFourBytes && _format != BitmapFormat.Rgba8DisplayP3;
+    public bool HasSubpixelsOfFourBytes => HasPixelsOfFourBytes && _format != BitmapFormat.Rgba8DisplayP3 && !_blendSpace.IsDisplayP3();
 
     /// <summary>Gets whether the pixels are the ones of a bitmap, and not of a <see cref="LightSurface"/>.</summary>
     public bool IsBitmap => _surface is null;
 
     /// <summary>Gets whether <see cref="WriteLight"/> can be used.</summary>
-    public bool CanWriteLight => IsBitmap && _output is null && (!_isEncoded || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+    public bool CanWriteLight => IsBitmap && _output is null && !_isEncodedFloat && !_blendSpace.IsDisplayP3()
+        && (!_blendSpace.IsEncoded() || _format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
 
     /// <summary>Replaces cells beside each other with one color.</summary>
     /// <param name="column">The first cell.</param>
@@ -240,7 +244,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     {
         Span<byte> pixels = stackalloc byte[TileSize * TileSize * MaxBytesPerPixel];
         pixels = pixels[..(colors.Length * _bytesPerPixel)];
-        if (_isEncoded)
+        if (_blendSpace.IsEncoded())
         {
             ColorKernels.WriteLightAsEncoded(colors, _format, pixels);
         }
@@ -305,7 +309,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     public bool TryCopyFaded(int column, int row, in ImagePixels image, Rect32 part, Point32 way, FadedImage faded, GpuPaintTarget paintTarget, float opacity, Vector4 color)
     {
         var area = GetArea(column, row);
-        if (!IsBitmap || _output is not null || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
+        if (!IsBitmap || _output is not null || _blendSpace.IsDisplayP3() || image.Alpha != BitmapAlpha.Opaque || !Has8BitColors(image.Format) || !Has8BitColors(_format) || !HasAllPixels(area, part, way))
         {
             return false;
         }
@@ -606,11 +610,11 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         var kind = _isPremultiplied ? BitmapAlpha.Straight : _alpha; // This leaves the numbers as they are
         if (_output is not null)
         {
-            OutputEncoder.Read(pixels, _format, kind, numbers, _output, _isEncoded);
+            OutputEncoder.Read(pixels, _format, kind, numbers, _output, _blendSpace);
         }
-        else if (_isEncoded)
+        else if (_blendSpace.IsEncoded())
         {
-            ColorKernels.ReadEncoded(pixels, _format, kind, numbers);
+            ColorKernels.ReadEncoded(pixels, _format, kind, numbers, _blendSpace, _isEncodedFloat);
         }
         else
         {
@@ -618,7 +622,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
         }
         if (_isPremultiplied)
         {
-            if (_isEncoded)
+            if (_blendSpace.IsEncoded() && !_isEncodedFloat)
             {
                 ClipToAlpha(colors);
             }
@@ -646,7 +650,7 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     {
         if (_isPremultiplied)
         {
-            if (_isEncoded)
+            if (_blendSpace.IsEncoded() && !_isEncodedFloat)
             {
                 ClipToAlpha(colors);
             }
@@ -672,12 +676,12 @@ internal readonly ref partial struct CellTarget(BitmapSpan target, Rect32 area, 
     {
         if (_output is not null)
         {
-            OutputEncoder.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes, _output, _isEncoded);
+            OutputEncoder.Write(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes, _output, _blendSpace);
             return;
         }
-        if (_isEncoded)
+        if (_blendSpace.IsEncoded())
         {
-            ColorKernels.WriteEncoded(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes);
+            ColorKernels.WriteEncoded(MemoryMarshal.Cast<Vector4, Color>(colors), _format, alpha, bytes, _blendSpace, _isEncodedFloat);
         }
         else
         {

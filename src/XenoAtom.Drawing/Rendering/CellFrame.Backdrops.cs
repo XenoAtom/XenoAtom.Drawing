@@ -284,7 +284,7 @@ internal sealed partial class CellFrame
         visible = Rect32.Intersect(new(visible.Left - reach.Width, visible.Top - reach.Height, visible.Right + reach.Width, visible.Bottom + reach.Height), backdrop.View.Pixels);
         _plan ??= new();
         var limits = _options.Blurs with { View = backdrop.View };
-        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, limits, _options.IsEncoded, _options.IsClipped);
+        var isVisible = _plan.TryBuildBackdrop(graph, numbers, backdrop.Area, backdrop.Cut.Offset(back), visible, backdrop.Halvings, backdrop.Matrix, limits, _options.BlendSpace, _options.IsClipped);
         source = isVisible && _plan.ReadsContent ? _plan.Passes[0].Step.Pixels.Offset(way) : default;
         return isVisible;
     }

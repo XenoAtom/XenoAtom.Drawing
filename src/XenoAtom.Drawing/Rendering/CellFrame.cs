@@ -173,6 +173,7 @@ internal sealed partial class CellFrame
     private int _commandsLeft;
     private long _blurredPixelsLeft;
     private bool _isLimited;
+    private bool _convertsColors;
 
     // The limits because of which items are missing. An opaque rectangle over the whole view removes them with the items below it, but not the ones of the
     // clips: later items can have the same clip.
@@ -278,10 +279,10 @@ internal sealed partial class CellFrame
     /// <returns>Whether the frame can be drawn. Before that, the <see cref="Backdrops"/> need their pictures.</returns>
     public bool TryBuild(in PictureContent content, in CellFrameOptions options, Rect32 view, bool isLimited)
     {
-        (_options, _isLimited, _lastColor, _lastValues) = (options, isLimited, default, default);
+        (_options, _isLimited, _convertsColors, _lastColor, _lastValues) = (options, isLimited, options.BlendSpace.IsEncoded() || options.IsClipped, default, default);
 
         // The shaders get the weight as a byte.
-        (TextWeight, _textLook) = (options.IsEncoded ? 0 : (float)Math.Round(options.Text.Weight * byte.MaxValue) / byte.MaxValue, options.Text.Look);
+        (TextWeight, _textLook) = (options.BlendSpace.IsEncoded() ? 0 : (float)Math.Round(options.Text.Weight * byte.MaxValue) / byte.MaxValue, options.Text.Look);
         if ((content.Effects & PictureEffects.Blends) != 0)
         {
             _textLook = _textLook with { Order = SubpixelOrder.None }; // What a mode sees has one alpha
@@ -393,7 +394,7 @@ internal sealed partial class CellFrame
         {
             Glyphs.Clear();
         }
-        _paints.Begin(_options.IsEncoded, _options.IsClipped, _options.DitheredBits);
+        _paints.Begin(_options.BlendSpace, _options.IsClipped, _options.DitheredBits);
     }
 
     // Whether there is a place for something that can be seen. A part of a frame that is not limited is divided when it is full, and not drawn.
@@ -733,22 +734,31 @@ internal sealed partial class CellFrame
     // What the cells get, multiplied by the alpha.
     private Vector4 GetValues(Color color)
     {
-        if (!_options.IsEncoded && !_options.IsClipped)
+        if (!_convertsColors)
         {
             return color.ToPremultiplied();
         }
         if (color != _lastColor)
         {
             _lastColor = color;
-            _lastValues = GetValues(color, _options.IsEncoded, _options.IsClipped);
+            _lastValues = GetValues(color, _options.BlendSpace, _options.IsClipped);
         }
         return _lastValues;
     }
 
     /// <summary>Gets the numbers that a cell has for a color, multiplied by its alpha.</summary>
     /// <param name="color">The color.</param>
-    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the cells mix.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Vector4 GetValues(Color color, BlendSpace blendSpace, bool isClipped)
+        => blendSpace == BlendSpace.EncodedDisplayP3 ? GetDisplayP3Values(color, isClipped) : GetValues(color, blendSpace != BlendSpace.Linear, isClipped);
+
+    /// <summary>Gets the numbers of a color in linear light or encoded sRGB, multiplied by its alpha.</summary>
+    /// <param name="color">The color.</param>
+    /// <param name="isEncoded">Whether the target mixes the encoded numbers of sRGB.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector4 GetValues(Color color, bool isEncoded, bool isClipped)
     {
         var values = color.ToLinear();
@@ -760,6 +770,22 @@ internal sealed partial class CellFrame
         {
             var (red, green, blue) = Color.FromLinear(values.X, values.Y, values.Z).ToSrgbF32();
             values = new(red, green, blue, values.W);
+        }
+        return new(values.AsVector3() * values.W, values.W);
+    }
+
+    /// <summary>Gets the numbers of a color in encoded Display P3, multiplied by its alpha.</summary>
+    /// <param name="color">The color.</param>
+    /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static Vector4 GetDisplayP3Values(Color color, bool isClipped)
+    {
+        var values = color.ToLinear();
+        var (red, green, blue) = ColorSpaces.FromLinear(ColorSpace.DisplayP3, values.X, values.Y, values.Z);
+        values = new((float)red, (float)green, (float)blue, values.W);
+        if (isClipped)
+        {
+            values = Vector4.Clamp(values, Vector4.Zero, Vector4.One);
         }
         return new(values.AsVector3() * values.W, values.W);
     }

@@ -34,7 +34,16 @@ public sealed partial class BitmapRenderer
             Current = CreatePixels();
         }
 
-        protected override SurfacePixels CreatePixels() => new Pixels(new(Size, BitmapFormat.Rgba8Srgb, Storage));
+        protected override SurfacePixels CreatePixels()
+        {
+            var format = Options.IsFloat16 ? BitmapFormat.RgbaF16Linear
+                : Options.BlendSpace.IsDisplayP3() ? BitmapFormat.Rgba8DisplayP3 : BitmapFormat.Rgba8Srgb;
+            return new Pixels(new(Size, format, Storage)
+            {
+                IsEncodedFloat = Options.IsFloat16 && Options.BlendSpace.IsEncoded(),
+                SurfaceColors = GetImageColors(Options),
+            });
+        }
 
         protected override RenderResult Render(SurfacePixels previous, SurfacePixels target, in PictureContent content)
         {
@@ -61,7 +70,7 @@ public sealed partial class BitmapRenderer
             _shared.Begin(content, all, all, options, extent);
             DrawPictureImages(options);
             var frame = GetFrameOptions(all, bitmap.Format, options);
-            if (frame.IsEncoded)
+            if (frame.BlendSpace.IsEncoded())
             {
                 // The next recording reads these products. A pattern could leave color where alpha rounds to zero.
                 frame.DitheredBits = 0;
@@ -71,7 +80,7 @@ public sealed partial class BitmapRenderer
             try
             {
                 var target = writer.Target;
-                var cells = GetCells(target, all, options);
+                var cells = GetCells(target, all, options, isEncodedFloat: bitmap.IsEncodedFloat);
                 if (_renderer.TryBuild(content, frame, all, cells))
                 {
                     var result = _renderer.Result.Add(content.Effects);
@@ -85,7 +94,7 @@ public sealed partial class BitmapRenderer
                 using var copy = new PooledBuffer<byte>(target.Pixels.Length);
                 target.Pixels.CopyTo(copy.Span);
                 var scratch = new BitmapSpan(copy.Span, target.Size, target.Stride, target.Format, target.Alpha);
-                _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options), cells);
+                _renderer.DrawHalves(content, frame, all, GetCells(scratch, all, options, isEncodedFloat: bitmap.IsEncodedFloat), cells);
                 var split = _renderer.Result.Add(content.Effects);
                 if (split.IsComplete)
                 {

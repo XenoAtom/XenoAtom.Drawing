@@ -14,8 +14,8 @@ public sealed partial class VulkanRenderer
     {
         protected override void Write(SurfacePixels previous, SurfacePixels target, Rect32 area, ReadOnlySpan<byte> pixels, int stride, in SurfaceTransfer transfer)
         {
-            using var bytes = new PooledBuffer<byte>(transfer.RowLength * area.Height);
-            transfer.Write(pixels, stride, bytes.Span, transfer.RowLength);
+            using var bytes = new PooledBuffer<byte>(transfer.StorageRowLength * area.Height);
+            transfer.Write(pixels, stride, bytes.Span, transfer.StorageRowLength);
             var next = ((SurfaceTexture)target).Target.Texture;
             if (previous != target && !target.Missing.IsEmpty && !area.Contains(target.Missing))
             {

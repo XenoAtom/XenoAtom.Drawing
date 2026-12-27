@@ -1,11 +1,11 @@
 // The operations of a FilterProgram that read the neighbors of a pixel, or compute a noise. The formulas are the ones of FilterKernels.Neighbors.cs. The files
 // with HAS_NEIGHBORS have a pipeline of their own, so all other programs stay as fast as they are.
-const uint OperationLargest = 15;
-const uint OperationSmallest = 16;
-const uint OperationKernel = 17;
-const uint OperationLight = 18;
-const uint OperationDisplace = 19;
-const uint OperationNoise = 20;
+const uint OperationLargest = 18;
+const uint OperationSmallest = 19;
+const uint OperationKernel = 20;
+const uint OperationLight = 21;
+const uint OperationDisplace = 22;
+const uint OperationNoise = 23;
 
 // The kinds of LightSourceKind.
 const uint LightDistant = 0;

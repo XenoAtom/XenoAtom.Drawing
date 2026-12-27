@@ -5,12 +5,12 @@ internal static class CellFrameExtensions
 {
     /// <summary>Builds a part of a frame, as <see cref="CellFrame.TryBuild"/> says. Its blurred backdrops have no picture.</summary>
     public static bool TryBuildCells(this CellFrame frame, in PictureContent content, in Matrix3x2F64 transform, Rect32 view, Rect32 visible, bool isEncoded, bool isClipped, int ditheredBits, TextOptions text, bool isLimited)
-        => frame.TryBuild(content, CellFrameOptions.Create(transform, visible, isEncoded, isClipped, ditheredBits, text), view, isLimited);
+        => frame.TryBuild(content, CellFrameOptions.Create(transform, visible, isEncoded ? BlendSpace.EncodedSrgb : BlendSpace.Linear, isClipped, ditheredBits, text), view, isLimited);
 
     /// <summary>Gets whether a picture needs more than the limits, so that a renderer must divide it. Otherwise, a test with these limits shows nothing.</summary>
     public static bool AreReached(this CellLimits limits, in PictureContent content, in Matrix3x2F64 transform, Size32 size)
     {
-        var options = CellFrameOptions.Create(transform, new(Point32.Zero, size), isEncoded: false, isClipped: true, ditheredBits: 8, default);
+        var options = CellFrameOptions.Create(transform, new(Point32.Zero, size), BlendSpace.Linear, isClipped: true, ditheredBits: 8, default);
 
         // Nothing is left out if there are too many entries in a row of cells. The row has two parts then, and each of them needs shorter lists.
         return !TryDraw(limits, content, options, out var rowSize) || (TryDraw(CellLimits.Default, content, options, out var neededSize) && rowSize < neededSize);
@@ -26,7 +26,7 @@ internal static class CellFrameExtensions
         var isBuilt = renderer.TryBuild(content, options, all);
         if (isBuilt)
         {
-            renderer.DrawRows(new(new BitmapSpan(new byte[all.Width * all.Height * 4], all.Size, all.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), all, isEncoded: false, null));
+            renderer.DrawRows(new(new BitmapSpan(new byte[all.Width * all.Height * 4], all.Size, all.Width * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Straight), all, BlendSpace.Linear, null));
         }
         rowSize = shared.Rows.TakeListSize();
         return isBuilt;

@@ -383,7 +383,7 @@ public sealed class SlantedShapeTests
     public void AngleAndCorners_DecideInBothRenderersWhetherAShapeIsAPath()
     {
         var view = new Rect32(0, 0, 96, 96);
-        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, false, false, 0, default);
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, false, 0, default);
         var (cpu, gpu, recorder) = (new CellFrame(CellLimits.Default), new FrameBuilder(new TileCache(new())), new PictureRecorder());
         var rect = new RectF64(-10, -8, 10, 8);
         foreach (var sign in (ReadOnlySpan<int>)[-1, 1])

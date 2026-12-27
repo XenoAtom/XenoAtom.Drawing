@@ -27,10 +27,10 @@ public class GradientPiecesBenchmarks
     public object Gradient() => Create();
 
     [Benchmark]
-    public object Gradient_AndPiecesForLight() => new GradientPieces(Create(), isEncoded: false);
+    public object Gradient_AndPiecesForLight() => new GradientPieces(Create(), BlendSpace.Linear);
 
     [Benchmark]
-    public object Gradient_AndPiecesForSrgb() => new GradientPieces(Create(), isEncoded: true);
+    public object Gradient_AndPiecesForSrgb() => new GradientPieces(Create(), BlendSpace.EncodedSrgb);
 
     private LinearGradient Create() => new(new(0, 0), new(100, 0), _stops) { Interpolation = Interpolation };
 }
@@ -44,8 +44,8 @@ public class GradientGamutBenchmarks
     [Params(ColorSpace.EncodedSrgb, ColorSpace.Oklab, ColorSpace.Oklch)]
     public ColorSpace Interpolation { get; set; }
 
-    [Params(false, true)]
-    public bool IsEncoded { get; set; }
+    [Params(BlendSpace.Linear, BlendSpace.EncodedSrgb)]
+    public BlendSpace BlendSpace { get; set; }
 
     [GlobalSetup]
     public void Setup() => _stops = Interpolation == ColorSpace.Oklch
@@ -53,14 +53,14 @@ public class GradientGamutBenchmarks
         : [new(0, Colors.SteelBlue), new(1, Colors.Gold)];
 
     [Benchmark(Baseline = true)]
-    public object WithoutGamut() => new GradientPieces(new LinearGradient(default, new(100, 0), _stops) { Interpolation = Interpolation }, IsEncoded);
+    public object WithoutGamut() => new GradientPieces(new LinearGradient(default, new(100, 0), _stops) { Interpolation = Interpolation }, BlendSpace);
 
     [Benchmark]
     public object WithGamut() => new GradientPieces(new LinearGradient(default, new(100, 0), _stops)
     {
         Interpolation = Interpolation,
         Gamut = ColorSpace.EncodedSrgb,
-    }, IsEncoded);
+    }, BlendSpace);
 }
 
 /// <summary>
@@ -117,7 +117,7 @@ public class NewGradientsBenchmarks
             }
             if (Pieces != PiecesFor.Nothing)
             {
-                _cache.GetPieces(gradients[i], Pieces == PiecesFor.Srgb);
+                _cache.GetPieces(gradients[i], Pieces == PiecesFor.Srgb ? BlendSpace.EncodedSrgb : BlendSpace.Linear);
             }
             _recorder.FillRect(new(0, i, 100, i + 1), gradients[i]);
         }

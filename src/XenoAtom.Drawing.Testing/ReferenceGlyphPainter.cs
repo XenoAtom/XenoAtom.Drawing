@@ -10,8 +10,9 @@ namespace XenoAtom.Drawing.Testing;
 /// <param name="pixels">The pixels to draw.</param>
 /// <param name="matrix">Goes from the space of the glyph to the pixels.</param>
 /// <param name="textColor">The color of the text.</param>
-/// <param name="isEncoded">Whether the frame blends the numbers of sRGB.</param>
-public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Color textColor, bool isEncoded = false) : IGlyphPainter
+/// <param name="isEncoded">Whether the frame blends encoded numbers.</param>
+/// <param name="isDisplayP3">Whether the encoded numbers use Display P3 primaries instead of sRGB.</param>
+public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Color textColor, bool isEncoded = false, bool isDisplayP3 = false) : IGlyphPainter
 {
     private readonly Stack<Matrix3x2F64> _transforms = new([matrix]);
     private readonly Stack<Layer> _layers = new([new Layer(pixels)]);
@@ -23,27 +24,45 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
         get
         {
             Check(_open.Count == 0, "Something was pushed that has no pop.");
-            return Color.FromPremultiplied(ToLight(_layers.Peek().Colors[(y - pixels.Top) * pixels.Width + x - pixels.Left], isEncoded));
+            return Color.FromPremultiplied(ToLight(_layers.Peek().Colors[(y - pixels.Top) * pixels.Width + x - pixels.Left], isEncoded, isDisplayP3));
         }
     }
 
     /// <summary>Gets the numbers that a frame blends.</summary>
     /// <param name="light">Linear light, multiplied by the alpha.</param>
-    /// <param name="isEncoded">Whether the frame blends the numbers of sRGB.</param>
+    /// <param name="isEncoded">Whether the frame blends encoded numbers.</param>
+    /// <param name="isDisplayP3">Whether the encoded numbers use Display P3 primaries instead of sRGB.</param>
     /// <returns>The numbers, multiplied by the alpha.</returns>
-    public static Vector4 ToNumbers(Vector4 light, bool isEncoded)
+    public static Vector4 ToNumbers(Vector4 light, bool isEncoded, bool isDisplayP3 = false)
     {
         if (!isEncoded || light.W == 0)
         {
             return light;
         }
-        var (red, green, blue) = Color.FromPremultiplied(light).ToSrgbF32();
-        return new Vector4(new Vector3(red, green, blue) * light.W, light.W);
+        if (isDisplayP3)
+        {
+            double lr = light.X / light.W, lg = light.Y / light.W, lb = light.Z / light.W;
+            double pr = 0.8224619687 * lr + 0.1775380313 * lg;
+            double pg = 0.0331941988 * lr + 0.9668058012 * lg;
+            double pb = 0.0170826307 * lr + 0.0723974407 * lg + 0.9105199286 * lb;
+            return new Vector4(new Vector3(Encode(pr), Encode(pg), Encode(pb)) * light.W, light.W);
+        }
+        var (r, g, b) = Color.FromPremultiplied(light).ToSrgbF32();
+        return new Vector4(new Vector3(r, g, b) * light.W, light.W);
+
+        static float Encode(double value)
+        {
+            var abs = Math.Abs(value);
+            var encoded = abs <= 0.0031308 ? abs * 12.92 : 1.055 * Math.Pow(abs, 1.0 / 2.4) - 0.055;
+            return (float)Math.CopySign(encoded, value);
+        }
     }
 
     /// <summary>Gets the light of the numbers that a frame blends: the inverse of <see cref="ToNumbers"/>.</summary>
-    public static Vector4 ToLight(Vector4 numbers, bool isEncoded)
-        => isEncoded && numbers.W != 0 ? Color.FromSrgbF32(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied() : numbers;
+    public static Vector4 ToLight(Vector4 numbers, bool isEncoded, bool isDisplayP3 = false)
+        => !isEncoded || numbers.W == 0 ? numbers
+            : isDisplayP3 ? Color.FromDisplayP3(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied()
+            : Color.FromSrgbF32(numbers.X / numbers.W, numbers.Y / numbers.W, numbers.Z / numbers.W, numbers.W).ToPremultiplied();
 
     /// <summary>Gets the number of fills and bitmaps.</summary>
     public int DrawCount { get; private set; }
@@ -239,7 +258,7 @@ public sealed class ReferenceGlyphPainter(Rect32 pixels, Matrix3x2F64 matrix, Co
     }
 
     // Draws linear light over what is there.
-    private void Draw(Func<int, Vector4> getLight) => BlendNumbers(i => ToNumbers(getLight(i), isEncoded), BlendMode.SourceOver);
+    private void Draw(Func<int, Vector4> getLight) => BlendNumbers(i => ToNumbers(getLight(i), isEncoded, isDisplayP3), BlendMode.SourceOver);
 
     // Coverage and blending are two things: a clip that covers a part of the pixel leaves the rest as it was.
     private void BlendNumbers(Func<int, Vector4> getSource, BlendMode mode)

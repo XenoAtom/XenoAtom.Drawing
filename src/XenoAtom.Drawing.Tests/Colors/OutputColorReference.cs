@@ -23,8 +23,48 @@ internal static class OutputColorReference
     private static readonly double[,] s_rec2020ToXyz = FromPrimaries((0.3127, 0.3290), (0.708, 0.292), (0.170, 0.797), (0.131, 0.046));
 
     public static readonly double[,] SrgbToDisplayP3 = Multiply3x3(Invert3x3(s_p3ToXyz), s_srgbToXyz);
+    public static readonly double[,] DisplayP3ToSrgb = Multiply3x3(s_xyzToSrgb, s_p3ToXyz);
     public static readonly double[,] SrgbToRec2020 = Multiply3x3(Invert3x3(s_rec2020ToXyz), s_srgbToXyz);
     public static readonly double[,] Rec2020ToSrgb = Multiply3x3(s_xyzToSrgb, s_rec2020ToXyz);
+
+    public static double EncodeMirrored(double value)
+    {
+        var abs = Math.Abs(value);
+        var encoded = abs <= 0.0031308 ? abs * 12.92 : 1.055 * Math.Pow(abs, 1.0 / 2.4) - 0.055;
+        return Math.CopySign(encoded, value);
+    }
+
+    public static double DecodeMirrored(double value)
+    {
+        var abs = Math.Abs(value);
+        var linear = abs <= 0.04045 ? abs / 12.92 : Math.Pow((abs + 0.055) / 1.055, 2.4);
+        return Math.CopySign(linear, value);
+    }
+
+    public static (double R, double G, double B) CompositeOverBlack(Color c, BlendSpace blendSpace, bool isClipped)
+    {
+        if (blendSpace == BlendSpace.EncodedDisplayP3)
+        {
+            var (pr, pg, pb) = ApplyMatrix(SrgbToDisplayP3, c.R, c.G, c.B);
+            double er = EncodeMirrored(pr), eg = EncodeMirrored(pg), eb = EncodeMirrored(pb);
+            if (isClipped)
+            {
+                (er, eg, eb) = (Math.Clamp(er, 0, 1), Math.Clamp(eg, 0, 1), Math.Clamp(eb, 0, 1));
+            }
+            return ApplyMatrix(DisplayP3ToSrgb, DecodeMirrored(er * c.A), DecodeMirrored(eg * c.A), DecodeMirrored(eb * c.A));
+        }
+        if (blendSpace == BlendSpace.EncodedSrgb)
+        {
+            double r = isClipped ? Math.Clamp(c.R, 0, 1) : c.R;
+            double g = isClipped ? Math.Clamp(c.G, 0, 1) : c.G;
+            double b = isClipped ? Math.Clamp(c.B, 0, 1) : c.B;
+            return (DecodeMirrored(EncodeMirrored(r) * c.A), DecodeMirrored(EncodeMirrored(g) * c.A), DecodeMirrored(EncodeMirrored(b) * c.A));
+        }
+        return (
+            (isClipped ? Math.Clamp(c.R, 0, 1) : c.R) * c.A,
+            (isClipped ? Math.Clamp(c.G, 0, 1) : c.G) * c.A,
+            (isClipped ? Math.Clamp(c.B, 0, 1) : c.B) * c.A);
+    }
 
     public static (double R, double G, double B) ApplyMatrix(double[,] m, double r, double g, double b) => (
         m[0, 0] * r + m[0, 1] * g + m[0, 2] * b,

@@ -15,6 +15,7 @@ layout(push_constant) uniform Constants
 
 const int ToSrgb = 1;
 const int ToLinear = 2;
+const int ToLinearFromP3 = 3;
 
 layout(location = 0) out vec4 OutColor;
 
@@ -34,7 +35,12 @@ void main()
     if (Conversion != 0 && color.a > 0)
     {
         vec3 light = color.rgb / color.a;
-        color.rgb = (Conversion == ToSrgb ? Encode(light) : Decode(light)) * color.a;
+        light = Conversion == ToSrgb ? Encode(light) : Decode(light);
+        if (Conversion == ToLinearFromP3)
+        {
+            light = DisplayP3ToSrgb * light;
+        }
+        color.rgb = light * color.a;
     }
     OutColor = color;
 }

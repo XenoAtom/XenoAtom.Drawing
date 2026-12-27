@@ -378,20 +378,20 @@ public sealed partial class BitmapRenderer
 
     private static CellFrameOptions GetFrameOptions(Rect32 visible, BitmapFormat format, in RenderOptions options, OutputPlan? output = null, double? headroom = null)
     {
+        var blendSpace = options.BlendSpace.Normalize();
         var text = new TextOptions(options.TextWeightCorrection, new(options.TextOrder, options.IsSmallTextFitted));
-        var isClipped = output?.IsClipped ?? OutputPlan.IsDefaultClipped(format);
+        var isClipped = output?.IsClipped(blendSpace) ?? OutputPlan.IsDefaultClipped(format, blendSpace);
         var ditheredBits = output?.GetDitheredBits(format) ?? OutputPlan.GetDefaultDitheredBits(format);
-        return CellFrameOptions.Create(options.Transform, visible, IsEncoded(options), isClipped, ditheredBits, text, headroom);
+        return CellFrameOptions.Create(options.Transform, visible, blendSpace, isClipped, ditheredBits, text, headroom);
     }
 
-    private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options, OutputPlan? output = null)
+    private static CellTarget GetCells(BitmapSpan target, Rect32 pixels, in RenderOptions options, OutputPlan? output = null, bool isEncodedFloat = false)
     {
-        var isClipped = output?.IsClipped ?? OutputPlan.IsDefaultClipped(target.Format);
-        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, IsEncoded(options), isClipped) : null;
-        return new(target, pixels, IsEncoded(options), background, output) { ContinuesTarget = options.ContinuesTarget };
+        var blendSpace = options.BlendSpace.Normalize();
+        var isClipped = output?.IsClipped(blendSpace) ?? OutputPlan.IsDefaultClipped(target.Format, blendSpace);
+        Vector4? background = options.Background is { } color ? CellFrame.GetValues(color, blendSpace, isClipped) : null;
+        return new(target, pixels, blendSpace, background, output, isEncodedFloat) { ContinuesTarget = options.ContinuesTarget };
     }
-
-    private static bool IsEncoded(in RenderOptions options) => options.BlendSpace == BlendSpace.EncodedSrgb;
 
     /// <summary>Draws a picture into a new bitmap.</summary>
     internal static Bitmap Draw(in PictureContent content, int width, int height, in RenderOptions options, FrameSlots? slots, out RenderResult result)

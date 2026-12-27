@@ -15,31 +15,31 @@ public sealed class GradientPiecesCacheTests
     {
         var cache = new GradientPiecesCache();
         cache.BeginFrame();
-        var first = cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: false);
-        Assert.AreSame(first, cache.GetPieces(Create(7, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: false)); // Another place
-        Assert.AreSame(first, cache.GetPieces(new RadialGradient(new(5, 5), 10, Create(0, ColorSpace.Oklab, 0.5, Colors.Gold).Stops), isEncoded: false)); // Another kind
+        var first = cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.Linear);
+        Assert.AreSame(first, cache.GetPieces(Create(7, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.Linear)); // Another place
+        Assert.AreSame(first, cache.GetPieces(new RadialGradient(new(5, 5), 10, Create(0, ColorSpace.Oklab, 0.5, Colors.Gold).Stops), BlendSpace.Linear)); // Another kind
         Assert.AreEqual(1, cache.Count);
 
         // Everything that the colors depend on
         GradientPieces[] others =
         [
-            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: true),
-            cache.GetPieces(Create(0, ColorSpace.EncodedSrgb, 0.5, Colors.Gold), isEncoded: false),
-            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.6, Colors.Gold), isEncoded: false),
-            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold.WithAlpha(0.5f)), isEncoded: false),
-            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Teal), isEncoded: false),
-            cache.GetPieces(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Colors.Blue), isEncoded: false),
-            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, default), isEncoded: false),
-            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Longer, false, default), isEncoded: false),
-            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, true, default), isEncoded: false),
-            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, new(0, Colors.Red) { MiddleOffset = 0.2 }), isEncoded: false),
-            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, new(0, ColorComponents.From(Colors.Red, ColorSpace.Oklch))), isEncoded: false),
+            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.EncodedSrgb),
+            cache.GetPieces(Create(0, ColorSpace.EncodedSrgb, 0.5, Colors.Gold), BlendSpace.Linear),
+            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.6, Colors.Gold), BlendSpace.Linear),
+            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold.WithAlpha(0.5f)), BlendSpace.Linear),
+            cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Teal), BlendSpace.Linear),
+            cache.GetPieces(new LinearGradient(new(0, 0), new(1, 0), Colors.Red, Colors.Blue), BlendSpace.Linear),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, default), BlendSpace.Linear),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Longer, false, default), BlendSpace.Linear),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, true, default), BlendSpace.Linear),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, new(0, Colors.Red) { MiddleOffset = 0.2 }), BlendSpace.Linear),
+            cache.GetPieces(CreateWith(ColorSpace.Oklch, HueDirection.Shorter, false, new(0, ColorComponents.From(Colors.Red, ColorSpace.Oklch))), BlendSpace.Linear),
         ];
         Assert.AreEqual(others.Length + 1, others.Append(first).Distinct().Count());
         Assert.AreEqual(others.Length + 1, cache.Count);
 
         // The pieces are the ones that a gradient would compute alone.
-        var alone = new GradientPieces(Create(0, ColorSpace.EncodedSrgb, 0.5, Colors.Gold), isEncoded: false);
+        var alone = new GradientPieces(Create(0, ColorSpace.EncodedSrgb, 0.5, Colors.Gold), BlendSpace.Linear);
         Assert.IsTrue(alone.Pieces.SequenceEqual(others[1].Pieces, EqualityComparer<GradientPiece>.Create(static (left, right)
             => left.Color0 == right.Color0 && left.Color1 == right.Color1 && left.Color2 == right.Color2 && left.Color3 == right.Color3)));
 
@@ -55,11 +55,11 @@ public sealed class GradientPiecesCacheTests
         var all = new HashSet<GradientPieces>();
         foreach (var gamut in Enum.GetValues<ColorSpace>().Cast<ColorSpace?>().Prepend(null))
         {
-            foreach (var encoded in new[] { false, true })
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
-                var pieces = cache.GetPieces(CreateGradient(), encoded);
+                var pieces = cache.GetPieces(CreateGradient(), blendSpace);
                 Assert.IsTrue(all.Add(pieces));
-                Assert.AreSame(pieces, cache.GetPieces(CreateGradient(), encoded));
+                Assert.AreSame(pieces, cache.GetPieces(CreateGradient(), blendSpace));
             }
 
             LinearGradient CreateGradient() => new(default, new(1, 0), Colors.Red, Colors.Blue) { Gamut = gamut };
@@ -71,7 +71,7 @@ public sealed class GradientPiecesCacheTests
     {
         var cache = new GradientPiecesCache();
         cache.BeginFrame();
-        var pieces = cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: false);
+        var pieces = cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.Linear);
         var other = Create(0, ColorSpace.Oklab, 0.5, Colors.Gold);
         foreach (ref var stop in other.StopArray.AsSpan())
         {
@@ -84,7 +84,7 @@ public sealed class GradientPiecesCacheTests
             GetMiddleOffset(ref stop) = null;
         }
         Assert.IsTrue(other.Stops.SequenceEqual(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold).Stops));
-        Assert.AreSame(pieces, cache.GetPieces(other, isEncoded: false));
+        Assert.AreSame(pieces, cache.GetPieces(other, BlendSpace.Linear));
 
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "<Offset>k__BackingField")]
         static extern ref double GetOffset(ref GradientStop stop);
@@ -111,8 +111,8 @@ public sealed class GradientPiecesCacheTests
             Assert.AreNotEqual(BitConverter.SingleToInt32Bits(number), BitConverter.SingleToInt32Bits(other));
             foreach (var isOffset in (ReadOnlySpan<bool>)[false, true])
             {
-                var pieces = cache.GetPieces(CreateWith(number, isOffset), isEncoded: false);
-                Assert.AreSame(pieces, cache.GetPieces(CreateWith(other, isOffset), isEncoded: false), $"{number}, offset: {isOffset}");
+                var pieces = cache.GetPieces(CreateWith(number, isOffset), BlendSpace.Linear);
+                Assert.AreSame(pieces, cache.GetPieces(CreateWith(other, isOffset), BlendSpace.Linear), $"{number}, offset: {isOffset}");
             }
         }
 
@@ -125,14 +125,14 @@ public sealed class GradientPiecesCacheTests
     {
         var (cache, other) = (new GradientPiecesCache(), new GradientPiecesCache());
         var gradient = Create(0, ColorSpace.Oklab, 0.5, Colors.Gold);
-        var pieces = cache.GetPieces(gradient, isEncoded: false);
-        Assert.AreSame(pieces, other.GetPieces(gradient, isEncoded: false)); // Another renderer
+        var pieces = cache.GetPieces(gradient, BlendSpace.Linear);
+        Assert.AreSame(pieces, other.GetPieces(gradient, BlendSpace.Linear)); // Another renderer
         Assert.AreEqual((1, 0), (cache.Count, other.Count));
 
         // It keeps them when the entry is freed.
         BeginFrames(cache, 3 * GradientPiecesCache.MaxAge);
         Assert.AreEqual(0, cache.Count);
-        Assert.AreSame(pieces, cache.GetPieces(gradient, isEncoded: false));
+        Assert.AreSame(pieces, cache.GetPieces(gradient, BlendSpace.Linear));
         Assert.AreEqual(0, cache.Count);
     }
 
@@ -140,12 +140,12 @@ public sealed class GradientPiecesCacheTests
     public void WhatEachFrameUses_Stays()
     {
         var cache = new GradientPiecesCache();
-        var used = cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: false);
-        cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Teal), isEncoded: false);
+        var used = cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.Linear);
+        cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Teal), BlendSpace.Linear);
         for (var i = 0; i < 3 * GradientPiecesCache.MaxAge; i++)
         {
             cache.BeginFrame();
-            Assert.AreSame(used, cache.GetPieces(Create(i, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: false));
+            Assert.AreSame(used, cache.GetPieces(Create(i, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.Linear));
         }
         Assert.AreEqual(1, cache.Count);
     }
@@ -159,21 +159,21 @@ public sealed class GradientPiecesCacheTests
         {
             cache.BeginFrame();
             var first = CreateRandom(2);
-            var pieces = cache.GetPieces(first, isEncoded: true);
+            var pieces = cache.GetPieces(first, BlendSpace.EncodedSrgb);
             for (var i = 0; i < 1500; i++)
             {
                 var gradient = CreateRandom(2);
-                Assert.AreSame(cache.GetPieces(gradient, isEncoded: true), gradient.GetPieces(isEncoded: true)); // Also without a place
+                Assert.AreSame(cache.GetPieces(gradient, BlendSpace.EncodedSrgb), gradient.GetPieces(BlendSpace.EncodedSrgb)); // Also without a place
                 Assert.IsLessThanOrEqualTo(GradientPiecesCache.MaxCount, cache.Count);
             }
-            Assert.AreSame(pieces, cache.GetPieces(new LinearGradient(default, new(1, 1), first.Stops), isEncoded: true)); // The colors of this frame stay
+            Assert.AreSame(pieces, cache.GetPieces(new LinearGradient(default, new(1, 1), first.Stops), BlendSpace.EncodedSrgb)); // The colors of this frame stay
         }
 
         // Large ones reach the limit of the pieces before.
         cache.BeginFrame();
         for (var i = 0; i < 40; i++)
         {
-            cache.GetPieces(CreateRandom(6000), isEncoded: false);
+            cache.GetPieces(CreateRandom(6000), BlendSpace.Linear);
         }
         Assert.IsLessThanOrEqualTo(GradientPiecesCache.MaxPieces / 5000, cache.Count);
 
@@ -194,7 +194,7 @@ public sealed class GradientPiecesCacheTests
         GC.KeepAlive(cache);
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        static WeakReference Add(GradientPiecesCache cache) => new(cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), isEncoded: false));
+        static WeakReference Add(GradientPiecesCache cache) => new(cache.GetPieces(Create(0, ColorSpace.Oklab, 0.5, Colors.Gold), BlendSpace.Linear));
     }
 
     [TestMethod]
@@ -212,7 +212,7 @@ public sealed class GradientPiecesCacheTests
             cache.BeginFrame();
             foreach (var gradient in gradients)
             {
-                cache.GetPieces(gradient, isEncoded: true);
+                cache.GetPieces(gradient, BlendSpace.EncodedSrgb);
             }
             allocated += frame < 250 ? 0 : GC.GetAllocatedBytesForCurrentThread() - before; // Both dictionaries have their size by then
         }

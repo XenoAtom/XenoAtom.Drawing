@@ -202,25 +202,25 @@ internal static class ColorKernels
         }
     }
 
-    /// <summary>Reads pixels as the numbers of sRGB from 0 to 1, and not as linear light. The colors do not depend on the alpha afterwards.</summary>
+    /// <summary>Reads pixels as encoded numbers of <paramref name="blendSpace"/>, and not as linear light. The colors do not depend on the alpha afterwards.</summary>
     /// <param name="row">The pixels.</param>
     /// <param name="format">Their format.</param>
     /// <param name="alpha">What their alpha means.</param>
     /// <param name="colors">The result, as many as there are pixels.</param>
-    public static void ReadEncoded(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors)
+    /// <param name="blendSpace">The encoded blend space.</param>
+    /// <param name="isEncodedFloat">Whether <see cref="BitmapFormat.RgbaF16Linear"/> holds encoded half floats instead of linear light.</param>
+    public static void ReadEncoded(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, BlendSpace blendSpace = BlendSpace.EncodedSrgb, bool isEncodedFloat = false)
     {
-        var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb) || alpha == BitmapAlpha.PremultipliedLinear)
+        var isDirectByte = !isEncodedFloat && (blendSpace == BlendSpace.EncodedDisplayP3
+            ? format == BitmapFormat.Rgba8DisplayP3
+            : format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+        if (!isDirectByte || alpha == BitmapAlpha.PremultipliedLinear)
         {
-            Read(row, format, alpha, colors);
-            ref var lines = ref SrgbLines.Reference;
-            foreach (ref var color in result)
-            {
-                color = Encode(color, ref lines).WithElement(3, color[3]);
-            }
+            ReadEncodedSlow(row, format, alpha, colors, blendSpace, isEncodedFloat);
             return;
         }
 
+        var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         var pixels = MemoryMarshal.Cast<byte, uint>(row);
         for (var i = 0; i < pixels.Length; i++)
         {
@@ -236,23 +236,61 @@ internal static class ColorKernels
         }
     }
 
-    /// <summary>Writes pixels whose colors are the numbers of sRGB, and not linear light. What is outside of 0 to 1 is clipped, and NaN is 0.</summary>
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ReadEncodedSlow(ReadOnlySpan<byte> row, BitmapFormat format, BitmapAlpha alpha, Span<Color> colors, BlendSpace blendSpace, bool isEncodedFloat)
+    {
+        var result = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        if (isEncodedFloat && format == BitmapFormat.RgbaF16Linear)
+        {
+            Read(row, format, BitmapAlpha.Straight, colors);
+            if (alpha == BitmapAlpha.PremultipliedEncoded)
+            {
+                foreach (ref var color in result)
+                {
+                    var a = color[3];
+                    color = a > 0 ? (color / a).WithElement(3, Math.Clamp(a, 0f, 1f)) : Vector128<float>.Zero;
+                }
+            }
+            else if (alpha == BitmapAlpha.Opaque)
+            {
+                foreach (ref var color in result)
+                {
+                    color = color.WithElement(3, 1f);
+                }
+            }
+            return;
+        }
+
+        Read(row, format, alpha, colors);
+        if (blendSpace.IsDisplayP3())
+        {
+            ToDisplayP3(result);
+        }
+        ref var lines = ref SrgbLines.Reference;
+        foreach (ref var color in result)
+        {
+            color = Encode(color, ref lines).WithElement(3, color[3]);
+        }
+    }
+
+    /// <summary>Writes pixels whose colors are encoded numbers of <paramref name="blendSpace"/>, and not linear light. What is outside of 0 to 1 is clipped for 8-bit formats, and NaN is 0.</summary>
     /// <param name="colors">The colors, not multiplied by their alpha. They are used for intermediate results, and contain anything afterwards.</param>
     /// <param name="format">The format of the pixels.</param>
     /// <param name="alpha">What to do with the alpha. With <see cref="BitmapAlpha.Opaque"/>, it is lost.</param>
     /// <param name="row">The pixels.</param>
-    public static void WriteEncoded(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row)
+    /// <param name="blendSpace">The encoded blend space.</param>
+    /// <param name="isEncodedFloat">Whether <see cref="BitmapFormat.RgbaF16Linear"/> holds encoded half floats instead of linear light.</param>
+    public static void WriteEncoded(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, BlendSpace blendSpace = BlendSpace.EncodedSrgb, bool isEncodedFloat = false)
     {
-        var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
-        if (format is not (BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb))
+        var isDirectByte = !isEncodedFloat && (blendSpace == BlendSpace.EncodedDisplayP3
+            ? format == BitmapFormat.Rgba8DisplayP3
+            : format is BitmapFormat.Rgba8Srgb or BitmapFormat.Bgra8Srgb);
+        if (!isDirectByte)
         {
-            foreach (ref var color in source)
-            {
-                color = Decode(color).WithElement(3, color[3]);
-            }
-            Write(colors, format, alpha, row);
+            WriteEncodedSlow(colors, format, alpha, row, blendSpace, isEncodedFloat);
             return;
         }
+        var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
         if (alpha == BitmapAlpha.PremultipliedLinear)
         {
             // The alpha multiplies light, and not the numbers of sRGB. An opaque pixel keeps them.
@@ -299,6 +337,34 @@ internal static class ColorKernels
         {
             PixelKernels.FillAlpha(row, format);
         }
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void WriteEncodedSlow(Span<Color> colors, BitmapFormat format, BitmapAlpha alpha, Span<byte> row, BlendSpace blendSpace, bool isEncodedFloat)
+    {
+        var source = MemoryMarshal.Cast<Color, Vector128<float>>(colors);
+        if (isEncodedFloat && format == BitmapFormat.RgbaF16Linear)
+        {
+            if (alpha == BitmapAlpha.PremultipliedEncoded)
+            {
+                foreach (ref var color in source)
+                {
+                    var a = Math.Clamp(color[3], 0f, 1f);
+                    color = a > 0 ? (color * a).WithElement(3, a) : Vector128<float>.Zero;
+                }
+            }
+            Write(colors, format, alpha == BitmapAlpha.Opaque ? BitmapAlpha.Opaque : BitmapAlpha.Straight, row);
+            return;
+        }
+        foreach (ref var color in source)
+        {
+            color = Decode(color).WithElement(3, color[3]);
+        }
+        if (blendSpace.IsDisplayP3())
+        {
+            FromDisplayP3(source);
+        }
+        Write(colors, format, alpha, row);
     }
 
     /// <summary>Writes opaque colors in linear light with the bytes that <see cref="WriteEncoded"/> gives for their numbers of sRGB.</summary>

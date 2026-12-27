@@ -39,8 +39,8 @@ internal struct CellFrameOptions
     /// </summary>
     public Size32 Way;
 
-    /// <summary>Whether the cells get the numbers of sRGB, and not linear light.</summary>
-    public bool IsEncoded;
+    /// <summary>What the cells mix.</summary>
+    public BlendSpace BlendSpace;
 
     /// <summary>Whether the target only has numbers from 0 to 1.</summary>
     public bool IsClipped;
@@ -81,17 +81,17 @@ internal struct CellFrameOptions
     /// <summary>Creates the options for a target.</summary>
     /// <param name="matrix">Moves the picture to pixels.</param>
     /// <param name="visible">The pixels of the target.</param>
-    /// <param name="isEncoded">Whether the cells get the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the cells mix.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="ditheredBits">How many bits the target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
     /// <param name="text">How to draw glyphs.</param>
     /// <param name="headroom">The display headroom of the target, or null when unset.</param>
-    public static CellFrameOptions Create(in Matrix3x2F64 matrix, Rect32 visible, bool isEncoded, bool isClipped, int ditheredBits, TextOptions text, double? headroom = null)
+    public static CellFrameOptions Create(in Matrix3x2F64 matrix, Rect32 visible, BlendSpace blendSpace, bool isClipped, int ditheredBits, TextOptions text, double? headroom = null)
     {
         var maxPixels = Math.Max(2L * visible.Width * visible.Height, MinPixelsOfBlur);
         return new()
         {
-            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, IsEncoded = isEncoded, IsClipped = isClipped, DitheredBits = ditheredBits, Headroom = headroom, Text = text,
+            Matrix = matrix, Visible = visible, PlaneTarget = visible, Cut = visible, BlendSpace = blendSpace, IsClipped = isClipped, DitheredBits = ditheredBits, Headroom = headroom, Text = text,
             // A large target is drawn in parts, so a blur only has to fit into these. There is no limit for a length, because nothing is a texture.
             Blurs = maxPixels <= MaxPixelsOfBlur
                 ? new(new(visible.Size, visible), maxPixels, int.MaxValue / 2)

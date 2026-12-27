@@ -152,8 +152,11 @@ internal struct GpuImage
     /// <summary>What the matrix adds.</summary>
     public Vector2 Offset;
 
+    // Bit 12 marks Display P3 target primaries (bits 16–19 hold the lower 4 bits of GpuPaintTarget).
+    private const uint TargetDisplayP3Flag = 0x00001000u;
+
     /// <summary>
-    /// Bits 0–7 hold the paint kind, 8–11 the tile mode of the columns. Bits 12–13 are free, 14 marks a tint and 15 marks a window.
+    /// Bits 0–7 hold the paint kind, 8–11 the tile mode of the columns. Bit 12 marks Display P3 target primaries, 13 is free, 14 marks a tint and 15 marks a window.
     /// Bits 16–19 hold the target, 20–23 the filter, 24–27 the tile mode of the rows and 28–31 the <see cref="ImageColors"/>.
     /// </summary>
     public uint Flags;
@@ -202,7 +205,7 @@ internal struct GpuImage
     public static Rect32 UnpackRect(uint first, uint end) => new((int)(first & 0xFFFF), (int)(first >> 16), (int)(end & 0xFFFF), (int)(end >> 16));
 
     /// <summary>Gets what the target needs instead of colors in linear light.</summary>
-    public readonly GpuPaintTarget Target => (GpuPaintTarget)(Flags >> 16 & 0xF);
+    public readonly GpuPaintTarget Target => (GpuPaintTarget)(Flags >> 16 & 0xF) | ((Flags & TargetDisplayP3Flag) != 0 ? GpuPaintTarget.DisplayP3 : 0);
 
     /// <summary>Gets the larger of the two levels.</summary>
     public readonly int FirstLevel => (int)(Level & ((1 << BitsOfLevel) - 1));
@@ -493,7 +496,8 @@ internal struct GpuImage
         {
             target &= ~GpuPaintTarget.Clipped; // It is already
         }
-        return (uint)GpuPaintKind.Image | (uint)columns << 8 | (uint)target << 16 | (uint)filter << 20 | (uint)rows << 24 | (uint)colors << ColorsShift;
+        var targetP3 = (target & GpuPaintTarget.DisplayP3) != 0 ? TargetDisplayP3Flag : 0u;
+        return (uint)GpuPaintKind.Image | (uint)columns << 8 | targetP3 | ((uint)target & 0xFu) << 16 | (uint)filter << 20 | (uint)rows << 24 | (uint)colors << ColorsShift;
     }
 
     /// <summary>Gets how the shader reads an image.</summary>

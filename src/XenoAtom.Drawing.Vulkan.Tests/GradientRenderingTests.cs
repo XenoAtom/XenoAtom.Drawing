@@ -385,7 +385,7 @@ public sealed class GradientRenderingTests
             PixelFormat.R8_G8_B8_A8_UNorm_SRgb => (1.5f, 0.4f, 255),
             _ => (1.5f, 0.4f, 1023),
         };
-        CheckPattern(pixelLimit, blockLimit, max, (recorder, blendSpace) =>
+        CheckPattern(pixelLimit, blockLimit, max, Enum.GetValues<BlendSpace>(), isDisplayP3Target: false, (recorder, blendSpace) =>
         {
             var pixels = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace }));
             if (format == PixelFormat.B10_G10_R10_A2_UNorm)
@@ -398,15 +398,27 @@ public sealed class GradientRenderingTests
             }
             return pixels;
         });
+        if (format == PixelFormat.R8_G8_B8_A8_UNorm)
+        {
+            var p3Output = new OutputColor { Primaries = ColorPrimaries.DisplayP3, Curve = OutputCurve.Srgb };
+            CheckPattern(pixelLimit, blockLimit, max, [BlendSpace.EncodedDisplayP3], isDisplayP3Target: true,
+                (recorder, blendSpace) => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, new() { BlendSpace = blendSpace, Output = p3Output })));
+        }
     }
 
     [TestMethod]
     [DataRow(BitmapFormat.Rgba8Srgb)]
+    [DataRow(BitmapFormat.Rgba8DisplayP3)]
     [DataRow(BitmapFormat.Rgb10Srgb)]
     public void BitmapsWithFewBits_HaveAPatternAgainstBands(BitmapFormat format)
-        => CheckPattern(1.5f, 0.4f, format == BitmapFormat.Rgb10Srgb ? 1023 : 255, (recorder, blendSpace) => DrawBitmap(recorder, format, blendSpace));
+    {
+        var isP3 = format == BitmapFormat.Rgba8DisplayP3;
+        CheckPattern(1.5f, 0.4f, format == BitmapFormat.Rgb10Srgb ? 1023 : 255,
+            isP3 ? [BlendSpace.EncodedDisplayP3] : Enum.GetValues<BlendSpace>(), isP3,
+            (recorder, blendSpace) => DrawBitmap(recorder, format, blendSpace));
+    }
 
-    private static void CheckPattern(float pixelLimit, float blockLimit, int max, Func<PictureRecorder, BlendSpace, uint[]> draw)
+    private static void CheckPattern(float pixelLimit, float blockLimit, int max, BlendSpace[] spaces, bool isDisplayP3Target, Func<PictureRecorder, BlendSpace, uint[]> draw)
     {
         // A gray that the target has: 128 of 255 is 513.5 of 1023, and 170 is 682.
         var gray = max == 255 ? Color.FromSrgb(128, 128, 128) : Color.FromSrgb(170, 170, 170);
@@ -433,7 +445,7 @@ public sealed class GradientRenderingTests
         {
             // A step of 10 bits is a quarter of one of 8 bits. So a gradient is as slow there if it changes a quarter as much.
             var end = isSlow && max == 1023 ? Color.Lerp(from, to, 0.25, ColorSpace.EncodedSrgb) : to;
-            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            foreach (var blendSpace in spaces)
             {
                 var (worst, worstPlain) = ((Pixel: 0f, Block: 0f), (Pixel: 0f, Block: 0f));
                 foreach (var interpolation in s_spaces)
@@ -489,22 +501,48 @@ public sealed class GradientRenderingTests
         var lines = results.Select(result =>
         {
             // In a slow gradient, the pattern must be better than plain colors on every GPU.
+            // On an sRGB target, EncodedDisplayP3 dithers in P3 (±0.5 step); DisplayP3ToSrgb plus the 12.92 linear sRGB slope
+            // near 0 amplifies a single pixel by up to 12.92 * 1.05 * 0.5 = 6.78 steps (and clamping negative halves at 0 shifts the clipped block mean by ~6.78 / 8).
             var ownError = ownErrors[result.BlendSpace];
-            var isRight = result.Pixel < pixelLimit + ownError && result.Block < blockLimit + ownError && (!result.IsSlow || result.Block < result.PlainBlock - 0.25f);
+            var isP3OnSrgb = !isDisplayP3Target && result.BlendSpace == BlendSpace.EncodedDisplayP3;
+            var maxPixel = isP3OnSrgb ? 7.3f : pixelLimit;
+            var maxBlock = isP3OnSrgb && result.Name == "clipped" ? 0.85f : blockLimit;
+            var isRight = result.Pixel < maxPixel + ownError && result.Block < maxBlock + ownError && (!result.IsSlow || result.Block < result.PlainBlock - 0.25f);
             wrong += isRight ? 0 : 1;
             return string.Create(CultureInfo.InvariantCulture, $"{(isRight ? "     " : "WRONG")} {result.Name}, {result.BlendSpace}: pixel {result.Pixel:0.000}, block {result.Block:0.000}; plain colors: pixel {result.PlainPixel:0.000}, block {result.PlainBlock:0.000}");
         }).ToArray();
-        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The error of the target itself, in steps of {max}: {ownErrors[BlendSpace.Linear]:0.000}, and {ownErrors[BlendSpace.EncodedSrgb]:0.000} with the numbers of sRGB. The blocks of slow gradients are at least {results.Where(result => result.IsSlow).Min(result => result.PlainBlock - result.Block):0.000} better than plain colors, and must be 0.25"));
+        Console.WriteLine(string.Create(CultureInfo.InvariantCulture, $"The error of the target itself, in steps of {max}: {string.Join(", ", ownErrors.Select(pair => $"{pair.Key} {pair.Value:0.000}"))}. The blocks of slow gradients are at least {results.Where(result => result.IsSlow).Min(result => result.PlainBlock - result.Block):0.000} better than plain colors, and must be 0.25"));
         Assert.AreEqual(0, wrong, string.Create(CultureInfo.InvariantCulture, $"Limits: pixel {pixelLimit}, block {blockLimit}, and the error of the target itself. Steps of {max}:\n{string.Join('\n', lines)}"));
 
         static float GetLargest(Vector3 value) => Math.Max(Math.Abs(value.X), Math.Max(Math.Abs(value.Y), Math.Abs(value.Z)));
 
-        // The numbers of sRGB that the target should have for a color over the background
-        static Vector3 GetNumbers(Vector4 premultiplied, Color background, BlendSpace blendSpace)
+        // The encoded numbers that the target should have for a color over the background
+        Vector3 GetNumbers(Vector4 premultiplied, Color background, BlendSpace blendSpace)
         {
             var alpha = premultiplied.W;
-            var light = Vector3.Clamp(premultiplied.AsVector3() / alpha, Vector3.Zero, Vector3.One);
             var below = background.ToPremultiplied().AsVector3();
+            if (isDisplayP3Target)
+            {
+                var p3Below = Vector3.Clamp(ReferenceGlyphPainter.ToNumbers(new(below, 1), isEncoded: true, isDisplayP3: true).AsVector3(), Vector3.Zero, Vector3.One);
+                if (alpha == 0)
+                {
+                    return p3Below;
+                }
+                var p3Top = Vector3.Clamp(ReferenceGlyphPainter.ToNumbers(new(premultiplied.AsVector3() / alpha, 1), isEncoded: true, isDisplayP3: true).AsVector3(), Vector3.Zero, Vector3.One);
+                return p3Top * alpha + p3Below * (1 - alpha);
+            }
+            if (blendSpace == BlendSpace.EncodedDisplayP3)
+            {
+                if (alpha == 0)
+                {
+                    return Encode(below);
+                }
+                var p3Top = Vector3.Clamp(ReferenceGlyphPainter.ToNumbers(new(premultiplied.AsVector3() / alpha, 1), isEncoded: true, isDisplayP3: true).AsVector3(), Vector3.Zero, Vector3.One);
+                var p3Below = Vector3.Clamp(ReferenceGlyphPainter.ToNumbers(new(below, 1), isEncoded: true, isDisplayP3: true).AsVector3(), Vector3.Zero, Vector3.One);
+                var mixed = p3Top * alpha + p3Below * (1 - alpha);
+                return Encode(Vector3.Clamp(Color.FromDisplayP3(mixed.X, mixed.Y, mixed.Z).ToLinear().AsVector3(), Vector3.Zero, Vector3.One));
+            }
+            var light = Vector3.Clamp(premultiplied.AsVector3() / alpha, Vector3.Zero, Vector3.One);
             return alpha == 0 ? Encode(below) : blendSpace == BlendSpace.EncodedSrgb ? Encode(light) * alpha + Encode(below) * (1 - alpha) : Encode(light * alpha + below * (1 - alpha));
         }
 
@@ -572,14 +610,22 @@ public sealed class GradientRenderingTests
         for (var i = 0; i < 256; i += 3)
         {
             var color = new ColorRgba8((byte)i, (byte)(255 - i), (byte)(i * 7), 255);
-            foreach (var interpolation in s_spaces)
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
             {
-                foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+                var expected = color;
+                if (blendSpace == BlendSpace.EncodedDisplayP3)
+                {
+                    // An sRGB target with EncodedDisplayP3 converts through a half-float P3 buffer, so compare against the plain color itself.
+                    var plain = new PictureRecorder();
+                    plain.FillRect(s_all, color);
+                    expected = MemoryMarshal.Cast<uint, ColorRgba8>(draw(plain, blendSpace))[0];
+                }
+                foreach (var interpolation in s_spaces)
                 {
                     var recorder = new PictureRecorder();
                     recorder.FillRect(s_all, new LinearGradient(new(-20, 0), new(-10, 0), Colors.Gray, color) { Interpolation = interpolation });
                     var pixels = MemoryMarshal.Cast<uint, ColorRgba8>(draw(recorder, blendSpace));
-                    var others = pixels.Length - pixels.Count(color);
+                    var others = pixels.Length - pixels.Count(expected);
                     if (others > 0)
                     {
                         wrong.Add($"{color}, {interpolation}, {blendSpace}: {others} pixels");

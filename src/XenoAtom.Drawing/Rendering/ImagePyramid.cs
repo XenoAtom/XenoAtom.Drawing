@@ -173,7 +173,7 @@ internal sealed class ImagePyramid
                 if (!Ready(i))
                 {
                     ref readonly var source = ref _levels[i - 1];
-                    _levels[i] = ImageShrinker.Halve(source.Bytes, source.Size, source.Format, source.Alpha, _levels[i].Bytes);
+                    _levels[i] = ImageShrinker.Halve(source.Bytes, source.Size, source.Format, source.Alpha, _levels[i].Bytes, isEncodedFloat: source.IsEncodedFloat);
                     _ready |= 1u << i;
                 }
             }
@@ -190,7 +190,7 @@ internal sealed class ImagePyramid
         var keepGray = source.Format == BitmapFormat.Gray8Srgb && ImageReducer.GetLength(source.Format, area, 1, 1) > Array.MaxLength;
         var first = GetPixels(level);
         var next = withNext ? GetPixels(level + 1) : default;
-        reducer.Reduce(source.Bytes, source.Size, source.Format, source.Alpha, area, level, withNext ? 2 : 1, _smallLevel + 1, first, next: next, keepGray: keepGray);
+        reducer.Reduce(source.Bytes, source.Size, source.Format, source.Alpha, area, level, withNext ? 2 : 1, _smallLevel + 1, first, next: next, keepGray: keepGray, isEncodedFloat: source.IsEncodedFloat);
         _ready |= (withNext ? 3u : 1u) << level;
 
         byte[] GetPixels(int i)

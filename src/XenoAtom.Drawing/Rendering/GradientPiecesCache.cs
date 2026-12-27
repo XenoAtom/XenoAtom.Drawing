@@ -48,22 +48,22 @@ internal sealed class GradientPiecesCache
 
     /// <summary>Gets the pieces of a gradient.</summary>
     /// <param name="gradient">The gradient. It keeps them.</param>
-    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public GradientPieces GetPieces(Gradient gradient, bool isEncoded) => gradient.GetPieces(isEncoded) ?? AddPieces(gradient, isEncoded);
+    public GradientPieces GetPieces(Gradient gradient, BlendSpace blendSpace) => gradient.GetPieces(blendSpace) ?? AddPieces(gradient, blendSpace);
 
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private GradientPieces AddPieces(Gradient gradient, bool isEncoded)
+    private GradientPieces AddPieces(Gradient gradient, BlendSpace blendSpace)
     {
-        var key = new Key(gradient, isEncoded);
+        var key = new Key(gradient, blendSpace);
         ref var entry = ref _entries.GetValueRefOrNullRef(key, out var exists);
         if (exists)
         {
             entry.LastUse = _clock.Use(entry.LastUse);
-            return gradient.KeepPieces(isEncoded, entry.Pieces);
+            return gradient.KeepPieces(blendSpace, entry.Pieces);
         }
 
-        var pieces = gradient.KeepPieces(isEncoded, new(gradient, isEncoded));
+        var pieces = gradient.KeepPieces(blendSpace, new(gradient, blendSpace));
         var count = pieces.Pieces.Length;
         if (!HasPlace(count) && _lastSweep != _clock.Frame)
         {
@@ -110,10 +110,10 @@ internal sealed class GradientPiecesCache
         private readonly int _kind;
         private readonly int _hash;
 
-        public Key(Gradient gradient, bool isEncoded)
+        public Key(Gradient gradient, BlendSpace blendSpace)
         {
             _stops = gradient.StopArray;
-            _kind = gradient.WayKey << 1 | (isEncoded ? 1 : 0);
+            _kind = gradient.WayKey << 2 | (int)blendSpace;
             var hash = (ulong)(uint)_kind << 32 | (uint)_stops.Length;
             foreach (ref readonly var stop in _stops.AsSpan())
             {

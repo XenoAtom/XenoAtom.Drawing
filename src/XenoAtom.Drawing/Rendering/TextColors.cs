@@ -35,14 +35,14 @@ internal sealed class TextColors
 
     // The table that was found last, or -1. Most glyphs have the same colors as the one before.
     private int _lastTable = -1;
-    private (BitmapFormat Format, bool IsEncoded, float Weight) _look;
+    private (BitmapFormat Format, BlendSpace BlendSpace, float Weight) _look;
 
     /// <summary>Begins to draw into a target. If its pixels are other ones than those of the last target, all tables are forgotten.</summary>
     /// <param name="target">The target.</param>
     /// <param name="weight">How much the weight of a text is corrected, from 0 to 1.</param>
     public void Begin(in CellTarget target, float weight)
     {
-        var look = (target.Format, target.IsEncoded, weight);
+        var look = (target.Format, target.BlendSpace, weight);
         if (_look != look)
         {
             _look = look;

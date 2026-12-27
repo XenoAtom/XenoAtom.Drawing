@@ -413,12 +413,12 @@ public sealed class BlurDrawingTests
         }
 
         // The mode would remove everything below a transparent layer. One that is left out changes nothing.
-        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, false, true, 8, default);
+        var options = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, true, 8, default);
         options.MaxBlurredPixels = blurredPixels;
         var renderer = new CellRenderer(CellLimits.Default with { SurfacePixels = surfacePixels });
         var pixels = new byte[16 * 16 * 4];
         var target = new BitmapSpan(pixels, view.Size, 16 * 4, Rgba, BitmapAlpha.Straight);
-        renderer.Draw(_recorder.Content, options, view, new(target, view, false, null));
+        renderer.Draw(_recorder.Content, options, view, new(target, view, BlendSpace.Linear, null));
         Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(byte.MaxValue));
         Assert.AreEqual(new RenderResult { OmittedBy = RenderLimitKinds.LayerPixels }, renderer.Result);
     }

@@ -7,6 +7,8 @@ const uint TargetClipped = 2;
 const float MinAlpha = 1.17549435e-38;
 const float LevelBias = 0.5; // Matches ImageLevels.Bias
 
+layout(constant_id = 0) const bool IsDisplayP3 = false;
+
 struct PlanePaint
 {
     vec4 Col0And1Lo; // H00, H01, H02, H10
@@ -62,6 +64,10 @@ vec4 ToTarget(vec4 color, uint flags)
         return vec4(0);
     }
     vec3 light = color.rgb / color.a;
+    if (IsDisplayP3)
+    {
+        light = SrgbToDisplayP3 * light;
+    }
     if (isEncoded)
     {
         light = Encode(light);

@@ -54,13 +54,14 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
         };
 
         var isExtended = outputCurve is OutputCurve.Linear or OutputCurve.ScRgb && primaries == ColorPrimaries.Srgb && !isUnsignedFloat;
+        var isDisplayP3 = plan.BlendSpace.IsDisplayP3();
         var headroom = options.Output.Headroom;
         uint flags = 0;
-        if (primaries != ColorPrimaries.Srgb)
+        if (isDisplayP3 ? primaries != ColorPrimaries.DisplayP3 : primaries != ColorPrimaries.Srgb)
         {
             flags |= FlagHasMatrix;
         }
-        if (plan.IsEncoded)
+        if (plan.BlendSpace.IsEncoded())
         {
             flags |= FlagDecodeSrgb;
         }
@@ -126,12 +127,19 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
             ? (float)Math.Min(headroom ?? ToneCurve.HlgPeak, ToneCurve.HlgPeak)
             : (float)Math.Min(headroom ?? 1.0, float.MaxValue);
 
-        var matrix = plan.OutputPrimaries switch
-        {
-            ColorPrimaries.DisplayP3 => ColorSpaceMatrix.SrgbToDisplayP3,
-            ColorPrimaries.Rec2020 => ColorSpaceMatrix.SrgbToRec2020,
-            _ => new ColorSpaceMatrix(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)),
-        };
+        var matrix = plan.BlendSpace.IsDisplayP3()
+            ? plan.OutputPrimaries switch
+            {
+                ColorPrimaries.Srgb => ColorSpaceMatrix.DisplayP3ToSrgb,
+                ColorPrimaries.Rec2020 => ColorSpaceMatrix.SrgbToRec2020 * ColorSpaceMatrix.DisplayP3ToSrgb,
+                _ => new ColorSpaceMatrix(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)),
+            }
+            : plan.OutputPrimaries switch
+            {
+                ColorPrimaries.DisplayP3 => ColorSpaceMatrix.SrgbToDisplayP3,
+                ColorPrimaries.Rec2020 => ColorSpaceMatrix.SrgbToRec2020,
+                _ => new ColorSpaceMatrix(new(1, 0, 0), new(0, 1, 0), new(0, 0, 1)),
+            };
 
         constants = new GpuOutputConstants(
             background ?? default,

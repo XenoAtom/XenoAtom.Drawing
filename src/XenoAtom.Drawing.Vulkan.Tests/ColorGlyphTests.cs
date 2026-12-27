@@ -484,7 +484,8 @@ public sealed class ColorGlyphTests
     // One glyph over the other, each as the reference paints it for an opaque text, and then with the opacity of the text as a whole.
     private static Vector4[] DrawReference(GlyphRun run, Color color, in Matrix3x2F64 matrix, SizeF64 offset = default, BlendSpace blendSpace = BlendSpace.Linear)
     {
-        var isEncoded = blendSpace == BlendSpace.EncodedSrgb;
+        var isEncoded = blendSpace != BlendSpace.Linear;
+        var isDisplayP3 = blendSpace == BlendSpace.EncodedDisplayP3;
         var pixels = new Vector4[Width * Height];
         for (var i = 0; i < run.Count; i++)
         {
@@ -500,7 +501,7 @@ public sealed class ColorGlyphTests
             }
             position += offset;
             var toPixels = Matrix3x2F64.CreateScale(run.Size) * turn * new Matrix3x2F64(matrix.M11, matrix.M12, matrix.M21, matrix.M22, position.X, position.Y);
-            var painter = new ReferenceGlyphPainter(s_view, toPixels, color.WithAlpha(1), isEncoded);
+            var painter = new ReferenceGlyphPainter(s_view, toPixels, color.WithAlpha(1), isEncoded, isDisplayP3);
             if (!run.Source.TryPaint(run.Glyphs[i], painter))
             {
                 var builder = new PathBuilder();
@@ -511,11 +512,11 @@ public sealed class ColorGlyphTests
             }
             for (var j = 0; j < pixels.Length; j++)
             {
-                var source = ReferenceGlyphPainter.ToNumbers(painter[j % Width, j / Width].ToPremultiplied(), isEncoded) * color.A;
+                var source = ReferenceGlyphPainter.ToNumbers(painter[j % Width, j / Width].ToPremultiplied(), isEncoded, isDisplayP3) * color.A;
                 pixels[j] = source + pixels[j] * (1 - source.W);
             }
         }
-        return Array.ConvertAll(pixels, pixel => ReferenceGlyphPainter.ToLight(pixel, isEncoded));
+        return Array.ConvertAll(pixels, pixel => ReferenceGlyphPainter.ToLight(pixel, isEncoded, isDisplayP3));
     }
 
     private static void CheckPixels(Vector4[] expected, Vector4[] actual, double error, string message)

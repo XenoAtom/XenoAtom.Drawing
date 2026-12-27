@@ -180,7 +180,7 @@ public sealed partial class PictureLoader
             case Record.PictureImage:
                 return new PictureImage(Read<Picture>(ref input), input.Rect(), size)
                 {
-                    BlendSpace = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedSrgb) : null,
+                    BlendSpace = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedDisplayP3) : null,
                 };
             case Record.GainMap:
                 var original = Read<Bitmap>(ref input);

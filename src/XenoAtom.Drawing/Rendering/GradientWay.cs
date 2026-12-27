@@ -18,7 +18,7 @@ internal readonly struct GradientWay
 
     private readonly ColorSpace _space;
     private readonly ColorSpace? _gamut;
-    private readonly bool _isEncoded;
+    private readonly BlendSpace _blendSpace;
     private readonly bool _isMultiplied;
     private readonly double _exponent;
 
@@ -32,18 +32,18 @@ internal readonly struct GradientWay
 
     /// <summary>Creates the way from one stop to the next one.</summary>
     /// <param name="gradient">The gradient.</param>
-    /// <param name="isEncoded">Whether the target has the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="from">The first color. <see cref="ColorComponents.Match"/> has prepared both.</param>
     /// <param name="to">The second one.</param>
     /// <param name="start">The place of the first color.</param>
     /// <param name="end">The place of the second one.</param>
     /// <param name="middle">Where the way is half done, or null.</param>
     /// <param name="maxPlace">The largest place. What is beyond it, and before the negative one, is cut off.</param>
-    public GradientWay(Gradient gradient, bool isEncoded, in ColorComponents from, in ColorComponents to, double start, double end, double? middle, double maxPlace)
+    public GradientWay(Gradient gradient, BlendSpace blendSpace, in ColorComponents from, in ColorComponents to, double start, double end, double? middle, double maxPlace)
     {
-        (_space, _isEncoded) = (gradient.Interpolation, isEncoded);
+        (_space, _blendSpace) = (gradient.Interpolation, blendSpace);
         var (first, last) = (from.Values, to.Values);
-        if (gradient.BoundedGamut is { } gamut && !FitsSrgb(_space, first, last))
+        if (gradient.BoundedGamut is { } gamut && !FitsGamut(gamut, _space, first, last))
         {
             _gamut = gamut;
         }
@@ -78,11 +78,12 @@ internal readonly struct GradientWay
         }
     }
 
-    // Every supported RGB gamut contains sRGB. Alpha and hints can change the speed along the segment, but never take it beyond its ends.
-    private static bool FitsSrgb(ColorSpace space, (double First, double Second, double Third, double Alpha) from,
+    // Every supported RGB gamut contains sRGB, and Display P3 contains itself (Rec. 2020's blue is slightly negative for pure P3 red). Alpha and hints never take a segment beyond its ends.
+    private static bool FitsGamut(ColorSpace gamut, ColorSpace space, (double First, double Second, double Third, double Alpha) from,
         (double First, double Second, double Third, double Alpha) to)
     {
-        if (space is ColorSpace.Linear or ColorSpace.EncodedSrgb)
+        if (space is ColorSpace.Linear or ColorSpace.EncodedSrgb
+            || (space == ColorSpace.DisplayP3 && gamut == ColorSpace.DisplayP3))
         {
             return Inside(from.First, from.Second, from.Third) && Inside(to.First, to.Second, to.Third);
         }
@@ -262,7 +263,8 @@ internal readonly struct GradientWay
         }
         var (divisor, hueIndex) = (_isMultiplied ? alpha : 1, ColorSpaces.GetHueIndex(_space));
         var (first, second, third) = (value[0] / (hueIndex == 0 ? 1 : divisor), value[1] / divisor, value[2] / (hueIndex == 2 ? 1 : divisor));
-        if (_space != ColorSpace.EncodedSrgb || !_isEncoded || _gamut.HasValue)
+        var targetSpace = _blendSpace.ToColorSpace();
+        if (_space != targetSpace || _gamut.HasValue)
         {
             (first, second, third) = ColorSpaces.ToLinear(_space, first, second, third);
             if (_gamut is { } gamut)
@@ -275,9 +277,9 @@ internal readonly struct GradientWay
                     (first, second, third) = (fitted.R, fitted.G, fitted.B);
                 }
             }
-            if (_isEncoded)
+            if (_blendSpace.IsEncoded())
             {
-                (first, second, third) = ColorSpaces.ToSrgb(first, second, third);
+                (first, second, third) = ColorSpaces.FromLinear(targetSpace, first, second, third);
             }
         }
         return new(Limit(first * alpha), Limit(second * alpha), Limit(third * alpha), (float)alpha);

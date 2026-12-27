@@ -284,7 +284,7 @@ public sealed partial class PictureLoader
     private LayerFilter ReadFilter(ref Input input)
     {
         var area = input.OptionalRect();
-        BlendSpace? space = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedSrgb) : null;
+        BlendSpace? space = input.Flag() ? (BlendSpace)input.Tag((int)BlendSpace.EncodedDisplayP3) : null;
         return (Step)input.Byte() switch
         {
             Step.Source when area is null && space is null => LayerFilter.Source,

@@ -32,6 +32,7 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     private readonly int _maxCount = Math.Min((int)(maxBufferSize / (uint)Unsafe.SizeOf<GpuPaint>()), 1 << 24);
     private readonly int _maxStops = (int)Math.Min(maxBufferSize / (uint)Unsafe.SizeOf<GpuGradientStop>(), MaxStops);
     private bool _hasNoPlace;
+    private BlendSpace _blendSpace;
     private UnsafeList<GpuPaint> _paints = new();
     private UnsafeDictionary<GradientKey, int> _firstStops = new();
 
@@ -63,10 +64,10 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
     public bool HasPlaceForTint => Stops.Count < _maxStops;
 
     /// <summary>Starts with an empty table.</summary>
-    /// <param name="isEncoded">Whether the target gets the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the target mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <param name="bits">How many bits the final target has for a number, if gradients need a pattern against bands: 8, 10 or 0.</param>
-    public void Begin(bool isEncoded, bool isClipped, int bits)
+    public void Begin(BlendSpace blendSpace, bool isClipped, int bits)
     {
         _paints.Clear();
         Stops.Clear();
@@ -74,12 +75,13 @@ internal sealed partial class PaintTable(uint maxBufferSize, GradientPiecesCache
         _hasNoPlace = false;
         (HasGradients, HasRarePaints) = (false, false);
         _firstTaps.Clear();
-        Target = (isEncoded ? GpuPaintTarget.Encoded : 0) | (isClipped ? GpuPaintTarget.Clipped : 0)
+        _blendSpace = blendSpace;
+        Target = blendSpace.ToTargetFlag() | (isClipped ? GpuPaintTarget.Clipped : 0)
             | bits switch { 8 => GpuPaintTarget.Dithered8, 10 => GpuPaintTarget.Dithered10, _ => 0 };
     }
 
     /// <summary>Gets the colors of a gradient as the numbers of the <see cref="Target"/>.</summary>
-    public GradientPieces GetPieces(Gradient gradient) => Pieces.GetPieces(gradient, (Target & GpuPaintTarget.Encoded) != 0);
+    public GradientPieces GetPieces(Gradient gradient) => Pieces.GetPieces(gradient, _blendSpace);
 
     /// <summary>Adds a paint.</summary>
     /// <param name="source">What has the colors. It is visible.</param>

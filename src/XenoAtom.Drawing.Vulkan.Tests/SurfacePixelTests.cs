@@ -416,7 +416,7 @@ public sealed class SurfacePixelTests
         // Check the argument without having to make a texture of four gigabytes.
         var size = new Size32(32768, 32768);
         var exception = Assert.ThrowsExactly<ArgumentOutOfRangeException>(() =>
-            SurfaceTransfer.Create(size, new(Point32.Zero, size), Rgba, Straight, BitmapAlpha.PremultipliedLinear));
+            SurfaceTransfer.Create(size, new(Point32.Zero, size), Rgba, Straight, default, BitmapAlpha.PremultipliedLinear));
         Assert.AreEqual("area", exception.ParamName);
     }
 
@@ -447,38 +447,48 @@ public sealed class SurfacePixelTests
     }
 
     [TestMethod]
-    [DataRow(false, BlendSpace.Linear)]
-    [DataRow(true, BlendSpace.Linear)]
-    [DataRow(false, BlendSpace.EncodedSrgb)]
-    [DataRow(true, BlendSpace.EncodedSrgb)]
-    public void AFrameWithAWriteADrawAndARead_AllocatesNothingAfterWarmup(bool gpu, BlendSpace space)
+    [DataRow(false, BlendSpace.Linear, false)]
+    [DataRow(true, BlendSpace.Linear, false)]
+    [DataRow(false, BlendSpace.EncodedSrgb, false)]
+    [DataRow(true, BlendSpace.EncodedSrgb, false)]
+    [DataRow(false, BlendSpace.EncodedDisplayP3, false)]
+    [DataRow(true, BlendSpace.EncodedDisplayP3, false)]
+    [DataRow(false, BlendSpace.Linear, true)]
+    [DataRow(true, BlendSpace.Linear, true)]
+    [DataRow(false, BlendSpace.EncodedSrgb, true)]
+    [DataRow(true, BlendSpace.EncodedSrgb, true)]
+    [DataRow(false, BlendSpace.EncodedDisplayP3, true)]
+    [DataRow(true, BlendSpace.EncodedDisplayP3, true)]
+    public void AFrameWithAWriteADrawAndARead_AllocatesNothingAfterWarmup(bool gpu, BlendSpace space, bool isFloat16)
     {
         using var renderer = gpu ? new VulkanRenderer(GpuTarget.Device) : null;
-        using var surface = Make(renderer, space: space);
-        var bytes = new byte[s_area.Width * s_area.Height * 4];
+        using var surface = Make(renderer, space: space, isFloat16: isFloat16);
+        var transferFormat = isFloat16 ? BitmapFormat.RgbaF16Linear : space == BlendSpace.EncodedDisplayP3 ? BitmapFormat.Rgba8DisplayP3 : Rgba;
+        var writeFormat = isFloat16 ? BitmapFormat.RgbaF16Linear : space == BlendSpace.EncodedDisplayP3 ? BitmapFormat.Rgba8DisplayP3 : Bgra;
+        var bytes = new byte[s_area.Width * s_area.Height * transferFormat.BytesPerPixel];
         var part = new PictureRecorder();
         part.FillRect(s_area, Colors.Blue.WithAlpha(0.5));
         var page = new PictureRecorder();
         page.DrawImage(surface.View, s_all);
-        using var window = Make(renderer, space: space);
-        for (var i = 0; i < 16; i++) Draw();
-        var before = GC.GetAllocatedBytesForCurrentThread();
-        for (var i = 0; i < 32; i++) Draw();
-        Assert.AreEqual(0L, GC.GetAllocatedBytesForCurrentThread() - before);
+        using var window = Make(renderer, space: space, isFloat16: isFloat16);
+        var allocated = XenoAtom.Drawing.Testing.AllocatedBytes.Count(
+            () => { for (var i = 0; i < 16; i++) Draw(); },
+            () => { for (var i = 0; i < 32; i++) Draw(); });
+        Assert.AreEqual(0L, allocated);
 
         void Draw()
         {
-            surface.Write(s_area, bytes, Bgra, Straight);
+            surface.Write(s_area, bytes, writeFormat, Straight);
             surface.Render(part);
             window.Render(page);
-            using var read = window.BeginRead(s_area, Rgba, Straight);
+            using var read = window.BeginRead(s_area, transferFormat, Straight);
             read.CopyTo(bytes);
         }
     }
 
-    private static DrawingSurface Make(VulkanRenderer? renderer, bool opaque = false, BlendSpace space = BlendSpace.Linear)
+    private static DrawingSurface Make(VulkanRenderer? renderer, bool opaque = false, BlendSpace space = BlendSpace.Linear, bool isFloat16 = false)
     {
-        var options = new SurfaceOptions { IsOpaque = opaque, BlendSpace = space };
+        var options = new SurfaceOptions { IsOpaque = opaque, BlendSpace = space, IsFloat16 = isFloat16 };
         return renderer is null ? new BitmapRenderer().CreateSurface(s_size, options) : renderer.CreateSurface(s_size, options);
     }
 }

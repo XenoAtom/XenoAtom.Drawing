@@ -5,13 +5,24 @@
 namespace XenoAtom.Drawing;
 
 /// <summary>How a <see cref="DrawingSurface"/> mixes its colors and stores its pixels.</summary>
+/// <remarks>
+/// By default a surface uses 8 bits per channel in linear sRGB, which cuts colors outside of sRGB.
+/// Set <see cref="IsFloat16"/> to keep colors outside of sRGB in any <see cref="BlendSpace"/>, or choose
+/// <see cref="BlendSpace.EncodedDisplayP3"/> for an 8-bit Display P3 canvas.
+/// </remarks>
 public readonly record struct SurfaceOptions
 {
-    /// <summary>Gets what the surface mixes. By default it is linear light. A canvas of HTML mixes the numbers of sRGB.</summary>
+    /// <summary>Gets what the surface mixes. By default it is linear light. An HTML canvas uses <see cref="BlendSpace.EncodedSrgb"/> or <see cref="BlendSpace.EncodedDisplayP3"/>.</summary>
     public BlendSpace BlendSpace { get; init; }
 
     /// <summary>Gets whether alpha stays one after each draw. By default, the surface has transparency.</summary>
     public bool IsOpaque { get; init; }
+
+    /// <summary>
+    /// Gets whether each channel is stored as a 16-bit float instead of 8 bits. Works with every <see cref="BlendSpace"/>:
+    /// <see cref="BlendSpace.Linear"/> keeps wide-gamut and HDR light; encoded spaces keep numbers below 0 and above 1 with the mirrored sRGB curve.
+    /// </summary>
+    public bool IsFloat16 { get; init; }
 }
 
 /// <summary>Pixels that stay from one recording to the next. Create one with a renderer and use both on one thread at a time.</summary>
@@ -82,13 +93,13 @@ public sealed class SurfaceSnapshot : ImageSource, IDisposable
 {
     private SurfacePixels? _pixels;
 
-    internal SurfaceSnapshot(SurfacePixels pixels) => (_pixels, Size, IsOpaque) = (pixels, pixels.Size, pixels.IsOpaque);
+    internal SurfaceSnapshot(SurfacePixels pixels) => (_pixels, Size, IsOpaque, Colors) = (pixels, pixels.Size, pixels.IsOpaque, pixels.Colors);
 
     /// <summary>Gets the size in pixels.</summary>
     public override Size32 Size { get; }
 
     internal override bool IsOpaque { get; }
-    internal override ImageColors Colors => ImageColors.Srgb;
+    internal override ImageColors Colors { get; }
     internal override bool IsSlot => true;
 
     internal override SlotState ReadSlot()

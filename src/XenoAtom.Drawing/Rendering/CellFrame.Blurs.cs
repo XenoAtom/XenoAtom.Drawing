@@ -302,7 +302,7 @@ internal sealed partial class CellFrame
             _plan ??= new();
             var graph = content.GetFilterGraph(layer.Steps, out var numbers);
             var canTurn = content.Commands is not [{ Kind: PictureCommandKind.BackdropOfLayer }, ..];
-            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, _options.IsEncoded, _options.IsClipped);
+            isVisible = _plan.TryBuild(graph, numbers, layer.InnerBounds, layer.ClipReach, content.Effects, visible, seen, matrix, canTurn, _options.Blurs, _options.BlendSpace, _options.IsClipped);
             _shared.AddListSize(_plan.ListSize);
             (first, hasBlur) = (_plan.FirstStep, _plan.HasBlur);
             return isVisible;

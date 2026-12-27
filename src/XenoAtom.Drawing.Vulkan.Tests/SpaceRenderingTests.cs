@@ -2230,7 +2230,7 @@ public sealed class SpaceRenderingTests
 
         var rightArea = new Rect32(128, 0, w, h);
         var fullRect = new Rect32(0, 0, w, h);
-        var baseOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, fullRect, isEncoded: false, isClipped: true, ditheredBits: 8, default);
+        var baseOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, fullRect, BlendSpace.Linear, isClipped: true, ditheredBits: 8, default);
         baseOpts.MaxBlurredPixels = 31_000;
 
         var fullBytes = new byte[w * h * 4];
@@ -2239,9 +2239,9 @@ public sealed class SpaceRenderingTests
         var partialTarget = new BitmapSpan(partialBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
 
         var fullRenderer = new CellRenderer(CellLimits.Default);
-        fullRenderer.Draw(pic.Content, baseOpts, fullRect, new(fullTarget, fullRect, false, null));
+        fullRenderer.Draw(pic.Content, baseOpts, fullRect, new(fullTarget, fullRect, BlendSpace.Linear, null));
         var partialRenderer = new CellRenderer(CellLimits.Default);
-        partialRenderer.Draw(pic.Content, baseOpts, rightArea, new(partialTarget, rightArea, false, null));
+        partialRenderer.Draw(pic.Content, baseOpts, rightArea, new(partialTarget, rightArea, BlendSpace.Linear, null));
 
         Assert.IsTrue((fullRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU full frame should hit LayerPixels, got {fullRenderer.Result}");
         Assert.IsTrue((partialRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU partial frame should also hit LayerPixels, got {partialRenderer.Result}");

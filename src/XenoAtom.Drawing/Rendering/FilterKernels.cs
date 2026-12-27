@@ -146,6 +146,18 @@ internal sealed partial class FilterKernels
                 case FilterOperation.Decode:
                     Decode(pixels);
                     break;
+                case FilterOperation.EncodeDisplayP3:
+                    EncodeDisplayP3(pixels);
+                    break;
+                case FilterOperation.DecodeDisplayP3:
+                    DecodeDisplayP3(pixels);
+                    break;
+                case FilterOperation.CutColor:
+                    foreach (ref var pixel in pixels)
+                    {
+                        pixel = CutColor(pixel);
+                    }
+                    break;
                 case FilterOperation.Tint:
                     foreach (ref var pixel in pixels)
                     {
@@ -398,8 +410,20 @@ internal sealed partial class FilterKernels
         }
     }
 
-    /// <summary>Decodes a row of premultiplied encoded sRGB pixels into premultiplied linear light in place.</summary>
-    internal static void DecodeRow(Span<Vector4> pixels)
+    private static void EncodeDisplayP3(Span<Vector4> pixels)
+    {
+        ColorKernels.ToDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));
+        Encode(pixels);
+    }
+
+    private static void DecodeDisplayP3(Span<Vector4> pixels)
+    {
+        Decode(pixels);
+        ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));
+    }
+
+    /// <summary>Decodes a row of premultiplied encoded pixels into premultiplied linear sRGB light in place.</summary>
+    internal static void DecodeRow(Span<Vector4> pixels, BlendSpace blendSpace = BlendSpace.EncodedSrgb)
     {
         ref var first = ref MemoryMarshal.GetReference(pixels);
         nint i = 0;
@@ -423,6 +447,10 @@ internal sealed partial class FilterKernels
             {
                 pixel = default;
             }
+        }
+        if (blendSpace.IsDisplayP3())
+        {
+            ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(pixels));
         }
     }
 

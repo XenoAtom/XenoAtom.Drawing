@@ -78,6 +78,9 @@ internal enum GpuPaintTarget : uint
 
     /// <summary>One of the two patterns.</summary>
     Dithered = Dithered8 | Dithered10,
+
+    /// <summary>The primaries of Display P3 instead of sRGB.</summary>
+    DisplayP3 = 16,
 }
 
 /// <summary>A paint that is not one color, for one draw.</summary>

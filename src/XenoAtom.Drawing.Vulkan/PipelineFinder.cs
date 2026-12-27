@@ -13,7 +13,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     // stack. The commands of the picture itself have the layer -1.
     private readonly HashSet<(Picture Picture, int Layer, ColorMixing Mixing)> _found = [];
     private readonly Stack<(Picture Picture, int Layer, ColorMixing Mixing)> _next = new();
-    private bool _isFrameEncoded;
+    private BlendSpace _frameSpace;
 
     /// <summary>Gets the ways to mix colors in textures like the pages of layers.</summary>
     public HashSet<ColorMixing> Pages { get; } = [];
@@ -21,8 +21,8 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets the same for the shapes of seamless layers.</summary>
     public HashSet<ColorMixing> SeamlessLayers { get; } = [];
 
-    /// <summary>Gets the modes other than <see cref="BlendMode.SourceOver"/>.</summary>
-    public HashSet<BlendMode> Modes { get; } = [];
+    /// <summary>Gets the modes other than <see cref="BlendMode.SourceOver"/>, with whether they run in Display P3.</summary>
+    public HashSet<(BlendMode Mode, bool IsDisplayP3)> Modes { get; } = [];
 
     /// <summary>Gets the ways from <see cref="BlendWay.Filter"/> on that the steps of filters need.</summary>
     public HashSet<BlendWay> FilterWays { get; } = [];
@@ -32,11 +32,17 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// </summary>
     public bool HasConvertedPage { get; private set; }
 
-    /// <summary>Gets whether there is a plane with a page of its own.</summary>
+    /// <summary>Gets whether there is a plane with a page of its own, drawn into a linear or sRGB target.</summary>
     public bool HasPlanes { get; private set; }
 
-    /// <summary>Gets whether there is a 3D space that can draw split plane components.</summary>
+    /// <summary>Gets whether there is a plane with a page of its own, drawn into a Display P3 target.</summary>
+    public bool HasDisplayP3Planes { get; private set; }
+
+    /// <summary>Gets whether there is a 3D space that can draw split plane components into a linear or sRGB target.</summary>
     public bool HasSpaces { get; private set; }
+
+    /// <summary>Gets whether there is a 3D space that can draw split plane components into a Display P3 target.</summary>
+    public bool HasDisplayP3Spaces { get; private set; }
 
     /// <summary>Gets whether there is a video.</summary>
     public bool HasVideos { get; private set; }
@@ -55,7 +61,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <param name="mixing">How the frame mixes colors.</param>
     public void Find(Picture picture, ColorMixing mixing)
     {
-        _isFrameEncoded = mixing.IsEncoded;
+        _frameSpace = mixing.BlendSpace;
         if ((picture.Effects & PictureEffects.Blends) != 0)
         {
             Pages.Add(mixing);
@@ -100,7 +106,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     AddSpace(picture, content, content.GetSpace(command), mixing);
                     break;
                 case PictureCommandKind.Backdrop:
-                    Modes.Add(BlendMode.Source); // It replaces what is below it
+                    Modes.Add((BlendMode.Source, mixing.BlendSpace.IsDisplayP3())); // It replaces what is below it
                     goto case PictureCommandKind.BackdropOfLayer;
                 case PictureCommandKind.BackdropOfLayer:
                     FilterWays.Add(BlendWay.Filter); // It reads a copy, and never the pixels that it changes
@@ -125,7 +131,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         }
         if (style.BlendMode != BlendMode.SourceOver)
         {
-            Modes.Add(style.BlendMode);
+            Modes.Add((style.BlendMode, mixing.BlendSpace.IsDisplayP3()));
         }
         AddFilter(content, style.Filter, mixing);
     }
@@ -136,8 +142,15 @@ internal sealed class PipelineFinder(FrameSlots slots)
         var effects = content.GetPlaneLayer(plane).Style.Effects;
         if (plane.Options.Scale is not null || !PlaneMath.TryGetFlatMatrix(plane.Transform, out _))
         {
-            HasPlanes = true;
-            mixing = AddPage(mixing.IsEncoded, effects);
+            if (mixing.BlendSpace.IsDisplayP3())
+            {
+                HasDisplayP3Planes = true;
+            }
+            else
+            {
+                HasPlanes = true;
+            }
+            mixing = AddPage(mixing.BlendSpace, effects);
         }
         else if ((effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
         {
@@ -155,8 +168,16 @@ internal sealed class PipelineFinder(FrameSlots slots)
         var canSplit = children.Length > 1;
         if (canSplit)
         {
-            HasSpaces = true;
-            HasPlanes = true;
+            if (mixing.BlendSpace.IsDisplayP3())
+            {
+                HasDisplayP3Spaces = true;
+                HasDisplayP3Planes = true;
+            }
+            else
+            {
+                HasSpaces = true;
+                HasPlanes = true;
+            }
             Pages.Add(mixing);
         }
         for (var i = 0; i < children.Length; i++)
@@ -170,7 +191,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
                 {
                     var effects = spaceContent.GetPlaneLayer(plane).Style.Effects;
                     Pages.Add(mixing);
-                    HasConvertedPage |= mixing.IsEncoded || (effects & PictureEffects.Blends) != 0;
+                    HasConvertedPage |= mixing.BlendSpace.IsEncoded() || (effects & PictureEffects.Blends) != 0;
                 }
             }
             else
@@ -179,7 +200,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
                 if (canSplit || (child.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
                 {
                     Pages.Add(mixing);
-                    HasConvertedPage |= canSplit && (mixing.IsEncoded || (child.Effects & PictureEffects.Blends) != 0);
+                    HasConvertedPage |= canSplit && (mixing.BlendSpace.IsEncoded() || (child.Effects & PictureEffects.Blends) != 0);
                 }
                 Read(picture, childContent, mixing);
             }
@@ -187,11 +208,11 @@ internal sealed class PipelineFinder(FrameSlots slots)
     }
 
     // Its target has the numbers above 1, whatever the one of the frame has.
-    private ColorMixing AddPage(bool isEncoded, PictureEffects effects)
+    private ColorMixing AddPage(BlendSpace blendSpace, PictureEffects effects)
     {
-        var mixing = new ColorMixing(isEncoded, IsClipped: false);
+        var mixing = new ColorMixing(blendSpace, IsClipped: false);
         Pages.Add(mixing);
-        HasConvertedPage |= isEncoded || (effects & PictureEffects.Blends) != 0;
+        HasConvertedPage |= blendSpace.IsEncoded() || (effects & PictureEffects.Blends) != 0;
         return mixing;
     }
 
@@ -204,7 +225,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
         if (source is PictureImage image)
         {
             // Without a space of its own, it has the one of the frame, also in another image.
-            Add(image.Picture, AddPage(image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded, image.Picture.Effects));
+            Add(image.Picture, AddPage(image.BlendSpace?.Normalize() ?? _frameSpace, image.Picture.Effects));
         }
     }
 
@@ -239,6 +260,6 @@ internal sealed class PipelineFinder(FrameSlots slots)
 }
 
 /// <summary>What the shaders of shapes must know about the target of a frame, and about the pages of its layers.</summary>
-/// <param name="IsEncoded">Whether they mix the numbers of sRGB, and not linear light.</param>
+/// <param name="BlendSpace">What they mix.</param>
 /// <param name="IsClipped">Whether the target of the frame only has numbers from 0 to 1.</param>
-internal readonly record struct ColorMixing(bool IsEncoded, bool IsClipped);
+internal readonly record struct ColorMixing(BlendSpace BlendSpace, bool IsClipped);

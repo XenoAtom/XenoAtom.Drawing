@@ -144,10 +144,18 @@ internal sealed class ImageSampler
             }
         }
 
+        var target = (GpuPaintTarget)(plane.Flags >> 16);
+        if ((target & GpuPaintTarget.DisplayP3) != 0)
+        {
+            for (var row = box.Top; row <= box.LastRow; row++)
+            {
+                ColorKernels.ToDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(GetRow(_colors, row, box)));
+            }
+        }
         _colors.AsSpan(((box.Top & ~3) * TileSize)..(box.Top * TileSize)).Clear();
         _colors.AsSpan(((box.LastRow + 1) * TileSize)..(((box.LastRow | 3) + 1) * TileSize)).Clear();
         TileBlendKernels.WriteRows(_colors, box, cell);
-        GradientKernels.ToTarget(cell, box, (GpuPaintTarget)(plane.Flags >> 16));
+        GradientKernels.ToTarget(cell, box, target);
         if (opacity != 1)
         {
             GradientKernels.Multiply(cell, box, opacity);
@@ -266,11 +274,21 @@ internal sealed class ImageSampler
                 MixRows(GetRow(colors, row, box), GetRow(_nextColors, row, box), image.NextShare, GetRow(colors, row, box));
             }
         }
-        if (GpuImage.GetColors(image.Flags) == ImageColors.DisplayP3)
+        var sourceIsP3 = (GpuImage.GetColors(image.Flags) & ImageColors.DisplayP3) != 0;
+        var targetIsP3 = (image.Target & GpuPaintTarget.DisplayP3) != 0;
+        if (sourceIsP3 != targetIsP3)
         {
             for (var row = box.Top; row <= box.LastRow; row++)
             {
-                ColorKernels.FromDisplayP3(MemoryMarshal.Cast<Vector4, Vector128<float>>(GetRow(colors, row, box)));
+                var span = MemoryMarshal.Cast<Vector4, Vector128<float>>(GetRow(colors, row, box));
+                if (sourceIsP3)
+                {
+                    ColorKernels.FromDisplayP3(span);
+                }
+                else
+                {
+                    ColorKernels.ToDisplayP3(span);
+                }
             }
         }
     }
@@ -374,7 +392,7 @@ internal sealed class ImageSampler
                 end++;
             }
             var run = colors[start..end];
-            ImageShrinker.ReadRow(bytes.Slice((isBackward ? column - run.Length + 1 : column) * size, run.Length * size), pixels.Format, pixels.Alpha, run);
+            ImageShrinker.ReadRow(bytes.Slice((isBackward ? column - run.Length + 1 : column) * size, run.Length * size), pixels.Format, pixels.Alpha, run, pixels.IsEncodedFloat);
             if (isBackward)
             {
                 run.Reverse();
@@ -651,7 +669,7 @@ internal sealed class ImageSampler
             Part = GpuImage.UnpackRect(first, end);
             Filter = (GpuImageFilter)(image.Flags >> 20 & 0xF);
             (TileX, TileY) = ((ImageTile)(image.Flags >> 8 & 0xF), (ImageTile)(image.Flags >> 24 & 0xF));
-            HasExtendedRange = GpuImage.GetColors(image.Flags) == ImageColors.Extended;
+            HasExtendedRange = (GpuImage.GetColors(image.Flags) & ImageColors.Extended) != 0;
             HasTiles = GpuImage.HasTiles(image.Flags);
 
             (_left, _top) = (left, top);

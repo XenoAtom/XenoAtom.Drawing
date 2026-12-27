@@ -2092,21 +2092,21 @@ public sealed class PlaneRenderingTests
         else
         {
             var view = new Rect32(0, 0, w, h);
-            var frameOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, view, isEncoded: false, isClipped: true, ditheredBits: 8, default);
+            var frameOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, view, BlendSpace.Linear, isClipped: true, ditheredBits: 8, default);
             var buf = new byte[w * h * 4];
             var targetSpan = new BitmapSpan(buf, view.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
             var shared = new CellShared(CellLimits.Default);
             var renderer = new CellRenderer(CellLimits.Default, shared);
 
             shared.BeginPicture();
-            renderer.Draw(MakeFrame(angles[0]).Content, frameOpts, view, new(targetSpan, view, false, null));
+            renderer.Draw(MakeFrame(angles[0]).Content, frameOpts, view, new(targetSpan, view, BlendSpace.Linear, null));
             var glyphBytesAfterFirst = renderer.Frame.Inner!.Frame.Glyphs.Size;
             Assert.IsGreaterThan(0L, glyphBytesAfterFirst, "First frame must populate CPU glyph cache.");
 
             for (var i = 1; i < angles.Length; i++)
             {
                 shared.BeginPicture();
-                renderer.Draw(MakeFrame(angles[i]).Content, frameOpts, view, new(targetSpan, view, false, null));
+                renderer.Draw(MakeFrame(angles[i]).Content, frameOpts, view, new(targetSpan, view, BlendSpace.Linear, null));
                 Assert.AreEqual(glyphBytesAfterFirst, renderer.Frame.Inner!.Frame.Glyphs.Size,
                     $"CPU created new glyph tiles at angle {angles[i]} inside the same scale step.");
             }

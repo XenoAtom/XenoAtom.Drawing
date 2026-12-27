@@ -66,6 +66,15 @@ internal enum FilterOperation
     /// </summary>
     Turn,
 
+    /// <summary>Turns linear sRGB light into the encoded numbers of Display P3.</summary>
+    EncodeDisplayP3,
+
+    /// <summary>Turns the encoded numbers of Display P3 into linear sRGB light.</summary>
+    DecodeDisplayP3,
+
+    /// <summary>Cuts a premultiplied color to 0 to alpha, with alpha in 0 to 1.</summary>
+    CutColor,
+
     /// <summary>
     /// Puts the largest numbers of some pixels of a picture on the stack, all in the same row or column. The item has how far away the first and the last one are, how
     /// many pixels are from one to the next, and twice the picture, as <see cref="Read"/>, with 1 more if they are in a column. If the last step is shorter, nothing is
@@ -266,6 +275,7 @@ internal sealed class FilterPlan
 
     // The results of the steps.
     private UnsafeList<Value> _values = new();
+    private bool _isDisplayP3;
     private bool _isClipped;
 
     // For each step, a pixel near all that can be seen of it in a complete frame.
@@ -380,11 +390,11 @@ internal sealed class FilterPlan
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
     /// <param name="canTurn">Whether the content can be drawn with another matrix. One that shows what is below the layer must have the pixels of that.</param>
     /// <param name="limits">How large the pictures can be.</param>
-    /// <param name="isEncoded">Whether the frame mixes the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the frame mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <returns>Whether something can be seen.</returns>
     public bool TryBuild(
-        FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, ClipReach clipReach, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, bool isEncoded, bool isClipped)
+        FilterGraph graph, ReadOnlySpan<double> numbers, RectF64 bounds, ClipReach clipReach, PictureEffects effects, Rect32 visible, Rect32 seen, in Matrix3x2F64 matrix, bool canTurn, FilterLimits limits, BlendSpace blendSpace, bool isClipped)
     {
         (_isClipped, _isBackdrop, _lastBelow, _isTurned, ContentMatrix) = (isClipped, false, -1, false, matrix);
         if (canTurn && TryMakeUpright(graph, matrix, out var upright, out _turn, out _turnBack))
@@ -402,7 +412,7 @@ internal sealed class FilterPlan
         AddPass(new() { Step = new() { Kind = FilterStepKind.Content } }, hasMargin ? Inflate(pixels, new(1, 1)) : pixels);
 
         // A backdrop in the content can see all of it, so no step cuts it.
-        AddPasses(graph, numbers, AddRead(new(0, 0, 0), isEncoded) with { IsOwn = !hasMargin }, ContentMatrix, isEncoded);
+        AddPasses(graph, numbers, AddRead(new(0, 0, 0), blendSpace) with { IsOwn = !hasMargin }, ContentMatrix, blendSpace);
         SetNeeded(visible);
         SetNeededOfContents(graph, effects, seen, reach);
         (_content, _hasMargin, _maxLength) = (content, hasMargin, limits.MaxLength);
@@ -466,10 +476,10 @@ internal sealed class FilterPlan
     /// <param name="halvings">How often the columns and the rows of what shows the result are halved. The result then has no smaller pixels.</param>
     /// <param name="matrix">Moves the layer to pixels of the target.</param>
     /// <param name="limits">How large the pictures can be. The view is the one of what shows the result, in pixels of the target: all that is ever visible is in it.</param>
-    /// <param name="isEncoded">Whether the frame mixes the numbers of sRGB, and not linear light.</param>
+    /// <param name="blendSpace">What the frame mixes.</param>
     /// <param name="isClipped">Whether the target only has numbers from 0 to 1.</param>
     /// <returns>Whether something can be seen.</returns>
-    public bool TryBuildBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, Rect32 area, Rect32 drawn, Rect32 visible, (int X, int Y) halvings, in Matrix3x2F64 matrix, in FilterLimits limits, bool isEncoded, bool isClipped)
+    public bool TryBuildBackdrop(FilterGraph graph, ReadOnlySpan<double> numbers, Rect32 area, Rect32 drawn, Rect32 visible, (int X, int Y) halvings, in Matrix3x2F64 matrix, in FilterLimits limits, BlendSpace blendSpace, bool isClipped)
     {
         // Without a result there are no passes either: the ones of the last graph have other pictures.
         Clear();
@@ -493,7 +503,7 @@ internal sealed class FilterPlan
             pass = AddPass(new() { Step = new() { Kind = FilterStepKind.Halve, HalvingsX = i, HalvingsY = i }, First = new(pass, 0, 0) }, GetArea(area, Halvings + i, Halvings + i));
         }
         _lastBelow = pass;
-        AddPasses(graph, numbers, AddRead(new(pass, 0, 0), isEncoded) with { IsOwn = false }, matrix, isEncoded);
+        AddPasses(graph, numbers, AddRead(new(pass, 0, 0), blendSpace) with { IsOwn = false }, matrix, blendSpace);
         while (_passes[Result].Step is var step && (step.HalvingsX + Halvings < halvings.X || step.HalvingsY + Halvings < halvings.Y))
         {
             step = new() { Kind = FilterStepKind.Halve, HalvingsX = step.HalvingsX + (step.HalvingsX + Halvings < halvings.X ? 1 : 0), HalvingsY = step.HalvingsY + (step.HalvingsY + Halvings < halvings.Y ? 1 : 0) };
@@ -1022,12 +1032,17 @@ internal sealed class FilterPlan
         }
     }
 
-    private void AddPasses(FilterGraph graph, ReadOnlySpan<double> numbers, Value source, in Matrix3x2F64 matrix, bool isEncoded)
+    private bool CutsColors(BlendSpace space) => _isClipped && space.IsDisplayP3() == _isDisplayP3;
+
+    private void AddPasses(FilterGraph graph, ReadOnlySpan<double> numbers, Value source, in Matrix3x2F64 matrix, BlendSpace blendSpace)
     {
+        _isDisplayP3 = blendSpace.IsDisplayP3();
+        var hasOtherGamut = false;
         _matrix = matrix * Matrix3x2F64.CreateScale(Math.ScaleB(1, -Halvings));
         foreach (ref readonly var node in graph.Nodes)
         {
-            var value = AddStep(graph, node, numbers, source, matrix, isEncoded);
+            hasOtherGamut |= node.Space is { } space && space.IsDisplayP3() != _isDisplayP3;
+            var value = AddStep(graph, node, numbers, source, matrix, blendSpace);
             if (node.HasRegion)
             {
                 value = Cut(value, GetRegion(node, numbers, matrix, Halvings));
@@ -1040,7 +1055,11 @@ internal sealed class FilterPlan
             }
             _values.Add(value);
         }
-        var last = Convert(_values[_values.Count - 1], isEncoded);
+        var last = Convert(_values[_values.Count - 1], blendSpace);
+        if (_isClipped && hasOtherGamut && !last.Bounds.IsEmpty)
+        {
+            last = Add(last, new() { Kind = FilterOperation.CutColor });
+        }
         ref readonly var operation = ref _operations.UnsafeGetRefAt(last.Operation);
 
         if (_isTurned)
@@ -1054,9 +1073,9 @@ internal sealed class FilterPlan
         Result = GetRead(last).Pass;
     }
 
-    private Value AddStep(FilterGraph graph, in FilterNode node, ReadOnlySpan<double> numbers, Value source, in Matrix3x2F64 matrix, bool isEncoded)
+    private Value AddStep(FilterGraph graph, in FilterNode node, ReadOnlySpan<double> numbers, Value source, in Matrix3x2F64 matrix, BlendSpace blendSpace)
     {
-        isEncoded = node.Space is { } space ? space == BlendSpace.EncodedSrgb : isEncoded;
+        blendSpace = node.Space ?? blendSpace;
         Rect32 area;
         var inputs = graph.GetInputs(node);
         var value = inputs.IsEmpty ? default : _values[inputs[0]];
@@ -1066,32 +1085,32 @@ internal sealed class FilterPlan
                 return source;
             case FilterNodeKind.ColorMatrix:
                 var matrixOfColors = new ColorMatrix(FilterGraph.GetNumbers(node, numbers)[..ColorMatrix.Length]);
-                return Add(Convert(value, isEncoded), new() { Kind = FilterOperation.Matrix, Matrix = matrixOfColors }, matrixOfColors.FillsEmpty);
+                return Add(Convert(value, blendSpace), new() { Kind = FilterOperation.Matrix, Matrix = matrixOfColors }, matrixOfColors.FillsEmpty);
             case FilterNodeKind.Curves:
-                return Add(Convert(value, isEncoded), new() { Kind = FilterOperation.Curves, Node = _values.Count }, FilterGraph.FillsEmpty(node), OperationsOfCurves);
+                return Add(Convert(value, blendSpace), new() { Kind = FilterOperation.Curves, Node = _values.Count }, FilterGraph.FillsEmpty(node), OperationsOfCurves);
             case FilterNodeKind.Blur:
-                return AddBlur(value, node.Edges, GetEllipse(node, numbers, matrix, Halvings), isEncoded, node.HasRegion);
+                return AddBlur(value, node.Edges, GetEllipse(node, numbers, matrix, Halvings), blendSpace, node.HasRegion);
             case FilterNodeKind.DropShadow:
-                return AddShadow(value, node, numbers, matrix, isEncoded);
+                return AddShadow(value, node, numbers, matrix, blendSpace);
             case FilterNodeKind.Offset:
                 var (x, y) = GetShift(node, numbers, matrix, Halvings);
                 return Move(value, x, y);
             case FilterNodeKind.Flood:
                 var color = FilterGraph.GetNumbers(node, numbers);
-                return AddFlood(GetValues(color, isEncoded), isEncoded);
+                return AddFlood(GetValues(color, blendSpace), blendSpace);
             case FilterNodeKind.Merge:
-                value = inputs.IsEmpty ? AddFlood(default, isEncoded) : Convert(value, isEncoded);
+                value = inputs.IsEmpty ? AddFlood(default, blendSpace) : Convert(value, blendSpace);
                 for (var i = 1; i < inputs.Length; i++)
                 {
-                    value = Mix(value, Convert(_values[inputs[i]], isEncoded), new() { Kind = FilterOperation.Over }, FilterExtent.Any);
+                    value = Mix(value, Convert(_values[inputs[i]], blendSpace), new() { Kind = FilterOperation.Over }, FilterExtent.Any);
                 }
                 return inputs.Length == 1 ? value : WithoutArea(value);
             case FilterNodeKind.Blend:
                 var mode = ((BlendFilter)node.Step).Mode;
-                var (below, above) = (Convert(value, isEncoded), Convert(_values[inputs[1]], isEncoded));
+                var (below, above) = (Convert(value, blendSpace), Convert(_values[inputs[1]], blendSpace));
                 return WithoutArea(mode switch
                 {
-                    BlendMode.Clear => AddFlood(default, isEncoded),
+                    BlendMode.Clear => AddFlood(default, blendSpace),
                     BlendMode.Source => above,
                     BlendMode.Destination => below,
                     BlendMode.DestinationOver => Mix(above, below, new() { Kind = FilterOperation.Over }, FilterExtent.Any),
@@ -1101,22 +1120,22 @@ internal sealed class FilterPlan
             case FilterNodeKind.Arithmetic:
                 var factors = FilterGraph.GetNumbers(node, numbers);
                 var limited = Vector4.Clamp(new((float)factors[0], (float)factors[1], (float)factors[2], (float)factors[3]), new(-MaxFactor), new(MaxFactor));
-                return WithoutArea(Mix(Convert(value, isEncoded), Convert(_values[inputs[1]], isEncoded), new() { Kind = FilterOperation.Arithmetic, Color = limited }, FilterGraph.GetExtent(node, numbers)));
+                return WithoutArea(Mix(Convert(value, blendSpace), Convert(_values[inputs[1]], blendSpace), new() { Kind = FilterOperation.Arithmetic, Color = limited }, FilterGraph.GetExtent(node, numbers)));
             case FilterNodeKind.Morphology:
                 var (radiusX, radiusY) = GetRadius(node, numbers, matrix, Halvings, _isBackdrop ? _area.Size : new(MaxPlace, MaxPlace));
                 var kind = ((MorphologyFilter)node.Step).IsDilation ? FilterOperation.Largest : FilterOperation.Smallest;
-                value = radiusX == 0 && radiusY == 0 ? value : Convert(value, isEncoded);
+                value = radiusX == 0 && radiusY == 0 ? value : Convert(value, blendSpace);
                 return WithoutArea(AddWindow(AddWindow(value, kind, radiusX, isColumn: false), kind, radiusY, isColumn: true));
             case FilterNodeKind.Convolution:
-                return AddKernel(value, node, isEncoded);
+                return AddKernel(value, node, blendSpace);
             case FilterNodeKind.Tile:
                 return !value.HasArea || value.Bounds.IsEmpty ? WithoutArea(value) : WithoutArea(DrawInPass(value, ImageTile.Repeat, value.TileArea));
             case FilterNodeKind.Displacement:
-                return AddDisplacement(_values[inputs[1]], value, node, numbers, isEncoded);
+                return AddDisplacement(_values[inputs[1]], value, node, numbers, blendSpace);
             case FilterNodeKind.Noise:
-                return AddNeighbors(new() { Kind = FilterOperation.Noise, Node = _values.Count, Read = FilterRead.None, Extent = FilterExtent.Everywhere }, FilterRead.None, isEncoded);
+                return AddNeighbors(new() { Kind = FilterOperation.Noise, Node = _values.Count, Read = FilterRead.None, Extent = FilterExtent.Everywhere }, FilterRead.None, blendSpace);
             case FilterNodeKind.Picture:
-                return AddPicture(((PictureFilter)node.Step).Picture, source.IsEncoded);
+                return AddPicture(((PictureFilter)node.Step).Picture, source.Space);
             case FilterNodeKind.Light:
                 // Only the alpha counts, and it is the same number for linear light and for sRGB.
                 area = value.HasArea ? value.TileArea : s_everywhere;
@@ -1126,8 +1145,8 @@ internal sealed class FilterPlan
                     new()
                     {
                         Kind = FilterOperation.Light, Node = _values.Count, Read = GetRead(value), Reach = new(-1, -1, 1, 1), Area = area, Extent = FilterExtent.Everywhere,
-                        Color = CellFrame.GetValues(light.WithAlpha(1), isEncoded, _isClipped),
-                    }, FilterRead.None, isEncoded);
+                        Color = CellFrame.GetValues(light.WithAlpha(1), blendSpace, CutsColors(blendSpace)),
+                    }, FilterRead.None, blendSpace);
             default:
                 return value; // Its region cuts it
         }
@@ -1141,25 +1160,25 @@ internal sealed class FilterPlan
     private Value WithoutArea(Value value) => value with { HasArea = _isBackdrop, TileArea = _isBackdrop ? _area : default };
 
     // The color of a shadow or of a flood, multiplied by its alpha.
-    private Vector4 GetValues(ReadOnlySpan<double> color, bool isEncoded)
+    private Vector4 GetValues(ReadOnlySpan<double> color, BlendSpace blendSpace)
     {
         var values = new Vector4((float)color[0], (float)color[1], (float)color[2], (float)Math.Min(color[3], 1));
-        return values.W >= Paint.MinAlpha ? CellFrame.GetValues(Color.FromLinear(values), isEncoded, _isClipped) : default;
+        return values.W >= Paint.MinAlpha ? CellFrame.GetValues(Color.FromLinear(values), blendSpace, CutsColors(blendSpace)) : default;
     }
 
     // The alpha is the same number for linear light and for sRGB. So the picture is blurred as it is, and what is above the shadow needs no pass of its own.
-    private Value AddShadow(Value value, in FilterNode node, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, bool isEncoded)
+    private Value AddShadow(Value value, in FilterNode node, ReadOnlySpan<double> numbers, in Matrix3x2F64 matrix, BlendSpace blendSpace)
     {
-        var color = GetValues(FilterGraph.GetNumbers(node, numbers)[4..], isEncoded);
+        var color = GetValues(FilterGraph.GetNumbers(node, numbers)[4..], blendSpace);
         if (color.W == 0)
         {
-            return WithoutArea(Convert(value, isEncoded));
+            return WithoutArea(Convert(value, blendSpace));
         }
         value = DrawMoved(value);
         var (read, (x, y)) = (GetRead(value), GetShift(node, numbers, matrix, Halvings));
         var blurred = AddBlur(read.Pass, GetEllipse(node, numbers, matrix, Halvings));
-        var shadow = AddRead(CreateRead(blurred, x + read.ShiftX, y + read.ShiftY), isEncoded);
-        return WithoutArea(Mix(Add(shadow, new() { Kind = FilterOperation.Tint, Color = color }), Convert(value, isEncoded), new() { Kind = FilterOperation.Over }, FilterExtent.Any));
+        var shadow = AddRead(CreateRead(blurred, x + read.ShiftX, y + read.ShiftY), blendSpace);
+        return WithoutArea(Mix(Add(shadow, new() { Kind = FilterOperation.Tint, Color = color }), Convert(value, blendSpace), new() { Kind = FilterOperation.Over }, FilterExtent.Any));
     }
 
     // The largest or the smallest numbers of all pixels in a window. The first pass has them for a few pixels beside each other, the next one for as many of these
@@ -1183,11 +1202,11 @@ internal sealed class FilterPlan
         Value Add(long first, long last)
         {
             var reach = isColumn ? new Rect32(0, (int)first, 0, (int)last) : new Rect32((int)first, 0, (int)last, 0);
-            return AddNeighbors(new() { Kind = kind, Read = GetRead(value), Reach = reach, Color = new(first, last, size, isColumn ? 1 : 0) }, FilterRead.None, value.IsEncoded);
+            return AddNeighbors(new() { Kind = kind, Read = GetRead(value), Reach = reach, Color = new(first, last, size, isColumn ? 1 : 0) }, FilterRead.None, value.Space);
         }
     }
 
-    private Value AddKernel(Value value, in FilterNode node, bool isEncoded)
+    private Value AddKernel(Value value, in FilterNode node, BlendSpace blendSpace)
     {
         var step = (ConvolutionFilter)node.Step;
         var (hasEdges, area, fillsEmpty) = (node.Edges != ImageTile.None && value.HasArea, value.TileArea, FilterGraph.FillsEmpty(step));
@@ -1195,7 +1214,7 @@ internal sealed class FilterPlan
         {
             return hasEdges ? Cut(value, area) : WithoutArea(value);
         }
-        value = Convert(value, isEncoded);
+        value = Convert(value, blendSpace);
         value = hasEdges && !value.Bounds.IsEmpty ? DrawInPass(value, node.Edges, area) : Draw(value);
         var center = step.Center;
         var result = AddNeighbors(
@@ -1203,7 +1222,7 @@ internal sealed class FilterPlan
             {
                 Kind = FilterOperation.Kernel, Node = _values.Count, Read = GetRead(value), Extent = fillsEmpty ? FilterExtent.Everywhere : FilterExtent.None,
                 Reach = new(-center.X, -center.Y, step.Columns - 1 - center.X, step.Rows - 1 - center.Y),
-            }, FilterRead.None, isEncoded) with { Reads = step.Columns * step.Rows };
+            }, FilterRead.None, blendSpace) with { Reads = step.Columns * step.Rows };
         if (!hasEdges)
         {
             return result;
@@ -1212,7 +1231,7 @@ internal sealed class FilterPlan
         return result with { TileArea = area, HasArea = true };
     }
 
-    private Value AddDisplacement(Value value, Value map, in FilterNode node, ReadOnlySpan<double> numbers, bool isEncoded)
+    private Value AddDisplacement(Value value, Value map, in FilterNode node, ReadOnlySpan<double> numbers, BlendSpace blendSpace)
     {
         var scale = numbers[node.FirstNumber];
         if (scale == 0 || value.Bounds.IsEmpty)
@@ -1220,7 +1239,7 @@ internal sealed class FilterPlan
             return WithoutArea(value);
         }
         value = Draw(value);
-        map = Draw(Convert(map, isEncoded));
+        map = Draw(Convert(map, blendSpace));
         var (x, y) = GetReachOfMap(scale, _matrix, halvings: 0);
 
         // The map is an operation too, so that its pixels are there.
@@ -1229,18 +1248,18 @@ internal sealed class FilterPlan
             {
                 Kind = FilterOperation.Displace, Node = _values.Count, Read = GetRead(value), Reach = new(-x, -y, x, y), First = map.Operation,
                 Color = new(GetFactor(_matrix.M11 * scale), GetFactor(_matrix.M12 * scale), GetFactor(_matrix.M21 * scale), GetFactor(_matrix.M22 * scale)),
-            }, GetRead(map), value.IsEncoded);
+            }, GetRead(map), value.Space);
     }
 
     // Adds an operation that reads neighbors, or needs the shader of these.
-    private Value AddNeighbors(Operation operation, FilterRead second, bool isEncoded)
+    private Value AddNeighbors(Operation operation, FilterRead second, BlendSpace blendSpace)
     {
         (operation.First, operation.Second) = (operation.Kind == FilterOperation.Displace ? operation.First : -1, -1);
         _operations.Add(operation);
         var bounds = operation.Extent == FilterExtent.Everywhere ? s_everywhere : GetReached(_passes[operation.Read.Pass].Area, operation);
         return new()
         {
-            Operation = _operations.Count - 1, Count = OperationsOfNeighbors, IsEncoded = isEncoded, HasNeighbors = true, First = operation.Read, Second = second == operation.Read ? FilterRead.None : second,
+            Operation = _operations.Count - 1, Count = OperationsOfNeighbors, Space = blendSpace, HasNeighbors = true, First = operation.Read, Second = second == operation.Read ? FilterRead.None : second,
             Bounds = _isBackdrop ? Rect32.Intersect(bounds, _area) : bounds, HasArea = _isBackdrop, TileArea = _isBackdrop ? _area : default,
         };
     }
@@ -1254,14 +1273,14 @@ internal sealed class FilterPlan
             : Limit((long)pixels.Left - reach.Right, (long)pixels.Top - reach.Bottom, (long)pixels.Right - reach.Left, (long)pixels.Bottom - reach.Top);
     }
 
-    private Value AddBlur(Value value, ImageTile edges, in BlurEllipse ellipse, bool isEncoded, bool hasRegion)
+    private Value AddBlur(Value value, ImageTile edges, in BlurEllipse ellipse, BlendSpace blendSpace, bool hasRegion)
     {
         var (hasEdges, area) = (edges != ImageTile.None && value.HasArea, value.TileArea);
         if (value.Bounds.IsEmpty || (BlurFormula.GetReach(ellipse) == Size32.Zero && !(hasEdges && hasRegion)))
         {
             return hasEdges ? Cut(value, area) : WithoutArea(value);
         }
-        value = Convert(value, isEncoded);
+        value = Convert(value, blendSpace);
         value = hasEdges ? DrawInPass(value, edges, area) : DrawMoved(value);
         var read = GetRead(value);
         var blurred = AddBlur(read.Pass, ellipse);
@@ -1270,7 +1289,7 @@ internal sealed class FilterPlan
             ref var pass = ref _passes.UnsafeGetRefAt(blurred);
             pass.Area = Rect32.Intersect(pass.Area, GetAreaOfPass(pass.Step.HalvingsX, pass.Step.HalvingsY));
         }
-        var result = AddRead(CreateRead(blurred, read.ShiftX, read.ShiftY), isEncoded);
+        var result = AddRead(CreateRead(blurred, read.ShiftX, read.ShiftY), blendSpace);
         result.IsOwn = blurred != read.Pass || value.IsOwn;
         if (!hasEdges)
         {
@@ -1358,7 +1377,7 @@ internal sealed class FilterPlan
             Area = tile == ImageTile.None || value.Bounds.IsEmpty ? value.Bounds : s_everywhere,
         };
         _passes.AddByRef(pass);
-        return AddRead(new(_passes.Count - 1, 0, 0), value.IsEncoded) with { HasArea = value.HasArea, TileArea = value.TileArea };
+        return AddRead(new(_passes.Count - 1, 0, 0), value.Space) with { HasArea = value.HasArea, TileArea = value.TileArea };
     }
 
     // The last pass, for steps that were upright. The value has a picture.
@@ -1378,43 +1397,43 @@ internal sealed class FilterPlan
     // The picture of a value that Draw or DrawMoved has returned.
     private FilterRead GetRead(Value value) => _operations[value.Operation].Read;
 
-    private Value AddRead(FilterRead read, bool isEncoded)
+    private Value AddRead(FilterRead read, BlendSpace blendSpace)
     {
         ref readonly var pass = ref _passes.UnsafeGetRefAt(read.Pass);
         _operations.Add(new() { Kind = FilterOperation.Read, Read = read, First = -1, Second = -1 });
         var bounds = GetReached(pass.Area, read, pass.Step.HalvingsX, pass.Step.HalvingsY);
         return new()
         {
-            Operation = _operations.Count - 1, Count = 1, IsEncoded = isEncoded, IsOwn = true, First = read, Second = FilterRead.None,
+            Operation = _operations.Count - 1, Count = 1, Space = blendSpace, IsOwn = true, First = read, Second = FilterRead.None,
             Bounds = _isBackdrop ? Rect32.Intersect(bounds, _area) : bounds, HasArea = _isBackdrop, TileArea = _isBackdrop ? _area : default,
         };
     }
 
     // A picture has the numbers of the frame, as the content. A backdrop in it can see all of it, so no step cuts it, and one more pixel says that nothing is there.
     // In a backdrop, it ends at the area before a step reads its neighbors.
-    private Value AddPicture(Picture picture, bool isEncoded)
+    private Value AddPicture(Picture picture, BlendSpace blendSpace)
     {
         var (area, hasBackdrop) = (RoundOut(picture.GetBoundsInPixels(_matrix)), (picture.Effects & PictureEffects.HasBackdrop) != 0);
         if (picture.Depth == 0 || area.IsEmpty)
         {
-            return AddFlood(default, isEncoded);
+            return AddFlood(default, blendSpace);
         }
         area = hasBackdrop ? Inflate(area, new(1, 1)) : area;
         _passes.Add(new()
         {
             Step = new() { Kind = FilterStepKind.Picture }, Node = _values.Count, First = FilterRead.None, Second = FilterRead.None, Operation = -1, Tile = ImageTile.None, Area = area,
         });
-        var value = AddRead(new(_passes.Count - 1, 0, 0), isEncoded) with { IsOwn = !hasBackdrop, Bounds = area };
+        var value = AddRead(new(_passes.Count - 1, 0, 0), blendSpace) with { IsOwn = !hasBackdrop, Bounds = area };
         return _isBackdrop ? Cut(value, _area) : value;
     }
 
     // One color everywhere, or nothing with an alpha of 0.
-    private Value AddFlood(Vector4 color, bool isEncoded)
+    private Value AddFlood(Vector4 color, BlendSpace blendSpace)
     {
         _operations.Add(new() { Kind = FilterOperation.Flood, Color = color, First = -1, Second = -1 });
         return new()
         {
-            Operation = _operations.Count - 1, Count = 1, IsEncoded = isEncoded, First = FilterRead.None, Second = FilterRead.None,
+            Operation = _operations.Count - 1, Count = 1, Space = blendSpace, First = FilterRead.None, Second = FilterRead.None,
             Bounds = color.W == 0 ? default : _isBackdrop ? _area : s_everywhere, HasArea = _isBackdrop, TileArea = _isBackdrop ? _area : default,
         };
     }
@@ -1443,7 +1462,7 @@ internal sealed class FilterPlan
         _operations.Add(operation);
         return new()
         {
-            Operation = _operations.Count - 1, Count = below.Count + above.Count + 1, IsEncoded = below.IsEncoded, IsMixed = true, HasNeighbors = below.HasNeighbors || above.HasNeighbors, Reads = below.Reads + above.Reads,
+            Operation = _operations.Count - 1, Count = below.Count + above.Count + 1, Space = below.Space, IsMixed = true, HasNeighbors = below.HasNeighbors || above.HasNeighbors, Reads = below.Reads + above.Reads,
             First = first, Second = second,
             Bounds = GetExtent(extent, below.Bounds, above.Bounds, _isBackdrop ? _area : s_everywhere), HasArea = _isBackdrop, TileArea = _isBackdrop ? _area : default,
         };
@@ -1475,7 +1494,7 @@ internal sealed class FilterPlan
         }
         if (bounds.IsEmpty)
         {
-            return AddFlood(default, value.IsEncoded) with { TileArea = value.TileArea, HasArea = value.HasArea };
+            return AddFlood(default, value.Space) with { TileArea = value.TileArea, HasArea = value.HasArea };
         }
         ref readonly var operation = ref _operations.UnsafeGetRefAt(value.Operation);
         if (value.IsOwn && operation is { Kind: FilterOperation.Read, Read: { ShiftX: 0, ShiftY: 0 } } && IsPicture(operation.Read.Pass))
@@ -1509,7 +1528,7 @@ internal sealed class FilterPlan
 
         // What moves in a backdrop has ended at its area before.
         value = _isBackdrop || last.Kind != FilterOperation.Read ? Draw(value) : value;
-        return AddRead(MoveRead(GetRead(value), x, y), value.IsEncoded) with { IsOwn = value.IsOwn };
+        return AddRead(MoveRead(GetRead(value), x, y), value.Space) with { IsOwn = value.IsOwn };
     }
 
     private FilterRead MoveRead(FilterRead read, double x, double y) => read.Pass < 0 ? read : CreateRead(read.Pass, read.ShiftX + x, read.ShiftY + y);
@@ -1527,8 +1546,22 @@ internal sealed class FilterPlan
         return _operations.Count - 1;
     }
 
-    private Value Convert(Value value, bool isEncoded)
-        => value.IsEncoded == isEncoded ? value : Add(value, new() { Kind = isEncoded ? FilterOperation.Encode : FilterOperation.Decode }) with { IsEncoded = isEncoded };
+    private Value Convert(Value value, BlendSpace blendSpace)
+    {
+        if (value.Space == blendSpace)
+        {
+            return value;
+        }
+        if (value.Space.IsEncoded())
+        {
+            value = Add(value, new() { Kind = value.Space.IsDisplayP3() ? FilterOperation.DecodeDisplayP3 : FilterOperation.Decode }) with { Space = BlendSpace.Linear };
+        }
+        if (blendSpace.IsEncoded())
+        {
+            value = Add(value, new() { Kind = blendSpace.IsDisplayP3() ? FilterOperation.EncodeDisplayP3 : FilterOperation.Encode }) with { Space = blendSpace };
+        }
+        return value;
+    }
 
     private static Rect32 GetExtent(FilterExtent extent, Rect32 below, Rect32 above, Rect32 everywhere) => extent switch
     {
@@ -1991,8 +2024,8 @@ internal sealed class FilterPlan
         /// <summary>How many operations there are up to it. Slow ones count more.</summary>
         public int Count;
 
-        /// <summary>Whether its colors have the numbers of sRGB.</summary>
-        public bool IsEncoded;
+        /// <summary>What space its colors are in.</summary>
+        public BlendSpace Space;
 
         /// <summary>Whether two colors are mixed for it, so that its program needs room for both.</summary>
         public bool IsMixed;

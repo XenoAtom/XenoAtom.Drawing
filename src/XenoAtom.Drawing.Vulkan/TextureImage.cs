@@ -205,14 +205,14 @@ public sealed class TextureImage : ImageSource
     internal override bool IsOpaque => Alpha == BitmapAlpha.Opaque && Fallback is not { IsOpaque: false };
 
     /// <inheritdoc />
-    internal override ImageColors Colors => _format switch
+    internal override ImageColors Colors => SurfaceColors ?? (_format switch
     {
         PixelFormat.R16_G16_B16_A16_Float or PixelFormat.R11_G11_B10_Float => ImageColors.Extended,
         _ when Alpha != BitmapAlpha.PremultipliedEncoded => ImageColors.Srgb,
         PixelFormat.R8_G8_B8_A8_UNorm_SRgb or PixelFormat.B8_G8_R8_A8_UNorm_SRgb or PixelFormat.BC1_Rgb_UNorm_SRgb or PixelFormat.BC1_Rgba_UNorm_SRgb
             or PixelFormat.BC2_UNorm_SRgb or PixelFormat.BC3_UNorm_SRgb or PixelFormat.BC7_UNorm_SRgb => ImageColors.DecodedAlpha,
         _ => ImageColors.EncodedAlpha,
-    };
+    });
 
     /// <summary>Gets the view of the application, or null if the image has the whole texture.</summary>
     internal TextureView? View => _view;
@@ -250,6 +250,9 @@ public sealed class TextureImage : ImageSource
 
     /// <summary>Gets the recordings that need this version of a surface. Only the renderer creates these images.</summary>
     internal SurfaceReaders? SurfaceReaders { get; init; }
+
+    /// <summary>Gets the colors of a surface texture, overriding what the format alone says. Only the renderer sets this.</summary>
+    internal ImageColors? SurfaceColors { get; init; }
 
     /// <summary>Gets the number of levels.</summary>
     internal int Levels { get; }

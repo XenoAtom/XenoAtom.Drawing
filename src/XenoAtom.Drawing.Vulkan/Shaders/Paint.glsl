@@ -55,17 +55,23 @@ const uint VectorsOfTable = 66;
 layout(constant_id = 4) const bool HasRarePaints = true;
 
 // What the numbers of the target are, if the pipeline knows it:
-// 0 for linear clipped, 1 for encoded sRGB clipped, 2 for per-paint, 3 for linear unclipped, 4 for encoded sRGB unclipped.
+// 0: linear clipped, 1: encoded sRGB clipped, 2: per-paint linear/sRGB, 3: linear unclipped, 4: encoded sRGB unclipped,
+// 5: encoded Display P3 clipped, 6: encoded Display P3 unclipped, 7: per-paint encoded Display P3.
 layout(constant_id = 5) const uint KnownTarget = 2;
 
 bool IsEncoded(uint target)
 {
-    return KnownTarget == 2 ? (target & TargetEncoded) != 0 : (KnownTarget == 1 || KnownTarget == 4);
+    return KnownTarget == 2 ? (target & TargetEncoded) != 0 : (KnownTarget != 0 && KnownTarget != 3);
 }
 
 bool IsClipped(uint target)
 {
-    return KnownTarget == 2 ? (target & TargetClipped) != 0 : KnownTarget < 2;
+    return (KnownTarget == 2 || KnownTarget == 7) ? (target & TargetClipped) != 0 : (KnownTarget < 2 || KnownTarget == 5);
+}
+
+bool IsDisplayP3()
+{
+    return KnownTarget >= 5;
 }
 
 // What the target gets for the color of an image in linear light. Both are multiplied by the alpha.
