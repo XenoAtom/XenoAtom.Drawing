@@ -151,6 +151,9 @@ internal struct FilterPass
     /// <summary>Whether its program has an operation from <see cref="FilterOperation.Largest"/> on, for which the GPU has a shader of its own.</summary>
     public bool HasNeighbors;
 
+    /// <summary>How many pixels the table of a <see cref="ConvolutionFilter"/> reads for each one, or 0 without a table.</summary>
+    public int Reads;
+
     /// <summary>All that it can have a color in, whoever reads it.</summary>
     internal Rect32 Area;
 
@@ -189,6 +192,9 @@ internal sealed class FilterPlan
 
     /// <summary>The length that a texture can have on all devices.</summary>
     public const int MinMaxLength = 4096;
+
+    // A pixel with a larger table counts more than once for the limit of all pixels: once for so many reads. All other passes read fewer.
+    private const int ReadsOfPixel = 64;
 
     // What is drawn sharp is in the content too, so it is halved later than the one of a layer that is only blurred.
     private const int TimesMaxPixels = 2;
@@ -331,6 +337,26 @@ internal sealed class FilterPlan
 
     /// <summary>Gets the step whose picture the target reads.</summary>
     public FilterStep LastStep => GetStep(Result);
+
+    /// <summary>Gets how many pixels the passes count beyond the ones that they have, because of their tables.</summary>
+    public long MorePixels
+    {
+        get
+        {
+            var count = 0L;
+            foreach (ref readonly var pass in _passes.AsSpan())
+            {
+                var pixels = (long)pass.Step.Pixels.Width * pass.Step.Pixels.Height;
+                count += CountPixels(pixels, pass.Reads) - pixels;
+            }
+            return count;
+        }
+    }
+
+    /// <summary>Gets how much some pixels count for <see cref="RenderLimitKinds.LayerPixels"/>.</summary>
+    /// <param name="pixels">Their number.</param>
+    /// <param name="reads">The <see cref="FilterPass.Reads"/> for each of them.</param>
+    public static long CountPixels(long pixels, int reads) => reads <= ReadsOfPixel ? pixels : (pixels * reads + ReadsOfPixel - 1) / ReadsOfPixel;
 
     /// <summary>Finds the passes.</summary>
     /// <param name="graph">The steps.</param>
@@ -1093,7 +1119,7 @@ internal sealed class FilterPlan
             {
                 Kind = FilterOperation.Kernel, Node = _values.Count, Read = GetRead(value), Extent = fillsEmpty ? FilterExtent.Everywhere : FilterExtent.None,
                 Reach = new(-center.X, -center.Y, step.Columns - 1 - center.X, step.Rows - 1 - center.Y),
-            }, FilterRead.None, isEncoded);
+            }, FilterRead.None, isEncoded) with { Reads = step.Columns * step.Rows };
         if (!hasEdges)
         {
             return result;
@@ -1244,7 +1270,7 @@ internal sealed class FilterPlan
     {
         var pass = new FilterPass
         {
-            Step = new() { Kind = FilterStepKind.Points }, First = value.First, Second = value.Second, Operation = value.Operation, HasNeighbors = value.HasNeighbors, Tile = tile, TileArea = area,
+            Step = new() { Kind = FilterStepKind.Points }, First = value.First, Second = value.Second, Operation = value.Operation, HasNeighbors = value.HasNeighbors, Reads = value.Reads, Tile = tile, TileArea = area,
             Area = tile == ImageTile.None || value.Bounds.IsEmpty ? value.Bounds : s_everywhere,
         };
         _passes.AddByRef(pass);
@@ -1315,7 +1341,8 @@ internal sealed class FilterPlan
         _operations.Add(operation);
         return new()
         {
-            Operation = _operations.Count - 1, Count = below.Count + above.Count + 1, IsEncoded = below.IsEncoded, IsMixed = true, HasNeighbors = below.HasNeighbors || above.HasNeighbors, First = first, Second = second,
+            Operation = _operations.Count - 1, Count = below.Count + above.Count + 1, IsEncoded = below.IsEncoded, IsMixed = true, HasNeighbors = below.HasNeighbors || above.HasNeighbors, Reads = below.Reads + above.Reads,
+            First = first, Second = second,
             Bounds = GetExtent(extent, below.Bounds, above.Bounds, _isBackdrop ? _area : s_everywhere), HasArea = _isBackdrop, TileArea = _isBackdrop ? _area : default,
         };
 
@@ -1865,6 +1892,9 @@ internal sealed class FilterPlan
 
         /// <summary>Whether an operation in it is one from <see cref="FilterOperation.Largest"/> on. It cannot be moved.</summary>
         public bool HasNeighbors;
+
+        /// <summary>The <see cref="FilterPass.Reads"/> of a pass that draws it.</summary>
+        public int Reads;
 
         /// <summary>Whether it is a picture that nobody else reads. Then a step can cut the picture itself.</summary>
         public bool IsOwn;

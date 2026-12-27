@@ -223,7 +223,7 @@ internal sealed class LayerPlan
     /// <param name="place">The upper left corner of its place there.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
     public bool TryBeginLayer(Size32 size, int draw, bool isSeamless, out LayerPage page, out Point32 place)
-        => TryBegin(size, draw, isSeamless, number: 0, out page, out place);
+        => TryBegin(size, reads: 0, draw, isSeamless, number: 0, out page, out place);
 
     /// <summary>Starts a layer that several draws can read. What is drawn next goes into it, until <see cref="EndResult"/>.</summary>
     /// <param name="size">Its size.</param>
@@ -235,8 +235,9 @@ internal sealed class LayerPlan
     /// </param>
     /// <param name="page">Where it goes.</param>
     /// <param name="place">The upper left corner of its place there.</param>
+    /// <param name="reads">The <see cref="FilterPass.Reads"/> of a pass, so that slow pixels count more.</param>
     /// <returns>Whether there is a place for it. Otherwise it is not drawn.</returns>
-    public bool TryBeginResult(Size32 size, int draw, bool isSeamless, ReadOnlySpan<int> sources, out LayerPage page, out Point32 place)
+    public bool TryBeginResult(Size32 size, int draw, bool isSeamless, ReadOnlySpan<int> sources, out LayerPage page, out Point32 place, int reads = 0)
     {
         var number = 1;
         foreach (var source in sources)
@@ -247,7 +248,7 @@ internal sealed class LayerPlan
         {
             number++;
         }
-        if (!TryBegin(size, draw, isSeamless, number, out page, out place))
+        if (!TryBegin(size, reads, draw, isSeamless, number, out page, out place))
         {
             return false;
         }
@@ -459,9 +460,9 @@ internal sealed class LayerPlan
         AddUses();
     }
 
-    private bool TryBegin(Size32 size, int draw, bool isSeamless, int number, out LayerPage page, out Point32 place)
+    private bool TryBegin(Size32 size, int reads, int draw, bool isSeamless, int number, out LayerPage page, out Point32 place)
     {
-        var (level, pixels) = (_open.Count, (long)size.Width * size.Height);
+        var (level, pixels) = (_open.Count, FilterPlan.CountPixels((long)size.Width * size.Height, reads));
         if (level > MaxDepth || pixels > _pixelsLeft)
         {
             OmittedBy |= level > MaxDepth ? RenderLimitKinds.Nesting : RenderLimitKinds.LayerPixels;

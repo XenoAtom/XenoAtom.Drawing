@@ -194,7 +194,7 @@ internal sealed partial class FrameBuilder
         var count = 0;
         AddSource(pass.First, sources);
         AddSource(pass.Second, sources);
-        if (!Layers.TryBeginResult(GetSize(pass.Step), Draws.Count, isSeamless: false, sources[..count], out place.Page, out var topLeft))
+        if (!Layers.TryBeginResult(GetSize(pass.Step), Draws.Count, isSeamless: false, sources[..count], out place.Page, out var topLeft, pass.Reads))
         {
             return false;
         }

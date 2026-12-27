@@ -57,7 +57,9 @@ public enum RenderLimitKinds
     /// </summary>
     Nesting = 2,
 
-    /// <summary>Layers and blurs with too many pixels together. The last ones are omitted.</summary>
+    /// <summary>
+    /// Layers and filters with too many pixels together. The last ones are omitted. A pixel of a large <see cref="ConvolutionFilter"/> counts more than once.
+    /// </summary>
     LayerPixels = 4,
 
     /// <summary>
