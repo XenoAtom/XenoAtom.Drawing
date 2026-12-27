@@ -391,14 +391,11 @@ internal readonly ref struct PictureContent
     /// </summary>
     /// <param name="layer">The layer.</param>
     /// <param name="matrix">Moves the layer to pixels.</param>
-    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix) => GetReach(layer.Style.Filter, layer.Bounds, matrix);
-
-    /// <summary>Gets how many pixels beside a pixel a renderer can read for a filter.</summary>
-    /// <param name="filter">The filter.</param>
-    /// <param name="bounds">The bounds of what it changes.</param>
-    /// <param name="matrix">Moves both to pixels.</param>
-    public Size32 GetReach(in PictureLayerFilter filter, RectF64 bounds, in Matrix3x2F64 matrix)
-        => filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, matrix.TransformBounds(bounds).Size) : filter.GetReach(matrix);
+    public Size32 GetReach(in PictureLayer layer, in Matrix3x2F64 matrix)
+    {
+        var filter = layer.Style.Filter;
+        return filter.HasGraph ? FilterPlan.GetReach(GetFilterGraph(filter, out var numbers), numbers, matrix, layer.GetContentInPixels(matrix).Size) : filter.GetReach(matrix);
+    }
 
     /// <summary>Gets a rectangle, a rounded one or an ellipse, which are all rounded rectangles.</summary>
     public RoundedRectF64 GetRoundedRect(PictureCommandKind kind, int shape)
