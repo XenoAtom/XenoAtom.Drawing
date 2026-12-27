@@ -489,6 +489,7 @@ public sealed partial class PictureRecorder
         PictureLayers.Append(ref _openPlanes, other._openPlanes.AsSpan());
         PictureLayers.Append(ref _openSpaces, other._openSpaces.AsSpan());
         PictureLayers.Append(ref _openSpaceChildren, other._openSpaceChildren.AsSpan());
+        PictureLayers.Append(ref _openSpaceRunClips, other._openSpaceRunClips.AsSpan());
         _layers.Append(other._layers);
         (_bounds, _glyphBounds, _clipReach, _effects, _depth) = (other._bounds, other._glyphBounds, other._clipReach, other._effects, other._depth);
         (_hasImages, _hasLiveImages) = (other._hasImages, other._hasLiveImages);

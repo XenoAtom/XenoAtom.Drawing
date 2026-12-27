@@ -327,7 +327,7 @@ public sealed class PlaneRecordingTests
         Assert.IsFalse(children[2].IsExplicitPlane);
         Assert.AreEqual(1, children[2].CommandCount);
 
-        // Nested Space() and Layer() directly inside Space() flatten into the implicit z = 0 run (Point 1).
+        // Nested Space() and Layer() directly inside Space() flatten into the implicit z = 0 run.
         using (recorder.Space())
         {
             using (recorder.Space())
@@ -418,6 +418,45 @@ public sealed class PlaneRecordingTests
             }
             return false;
         }
+    }
+
+    [TestMethod]
+    public void RecordingSpaceWith400ClipsAnd400Runs_AllocatesNothingInSteadyState()
+    {
+        var recorder = new PictureRecorder();
+        var planeTransform = Matrix4x4F64.CreateTranslation(2, 2, 0);
+
+        void RecordSpace()
+        {
+            recorder.Clear();
+            using (recorder.Space())
+            {
+                // Enclosing clip + per-run nested clips ensure each run compacts multiple clips (including parent outside run range).
+                using (recorder.Clip(new RectF64(0, 0, 200, 200)))
+                {
+                    for (var i = 0; i < 400; i++)
+                    {
+                        var x = (i % 20) * 10;
+                        var y = (i / 20) * 10;
+                        using (recorder.Clip(new RectF64(x + 1, y + 1, x + 7, y + 7)))
+                        {
+                            recorder.FillRect(new RectF64(x, y, x + 10, y + 10), Drawing.Colors.SteelBlue);
+                        }
+                        using (recorder.Plane(planeTransform))
+                        {
+                            recorder.FillRect(new RectF64(0, 0, 1, 1), Drawing.Colors.Coral);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Warm up the recorder's internal lists.
+        RecordSpace();
+        RecordSpace();
+
+        var bytes = Testing.AllocatedBytes.Count(fillPools: RecordSpace, action: RecordSpace);
+        Assert.AreEqual(0L, bytes, $"Re-recording a 400-clip / 400-run space allocated {bytes} B.");
     }
 
     private sealed class CountingVisitor(Action onVisit) : ILiveImageVisitor

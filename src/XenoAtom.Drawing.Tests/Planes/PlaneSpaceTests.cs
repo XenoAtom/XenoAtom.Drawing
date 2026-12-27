@@ -580,7 +580,7 @@ public sealed class PlaneSpaceTests
     }
 
     [TestMethod]
-    public void ExactEdgeMask_AstraCounterexample_MatchesIntegerCrossProduct()
+    public void ExactEdgeMask_QuantizedEdgeBoundary_MatchesIntegerCrossProduct()
     {
         // Edge (24639, 784) -> (24641, 28783) in 1/2048-pixel tile-edge units.
         // At pixel (12, 7), sample index 3 is at (24640, 14784):

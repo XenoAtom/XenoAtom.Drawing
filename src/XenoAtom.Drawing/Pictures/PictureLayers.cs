@@ -144,6 +144,9 @@ internal sealed class PictureLayers
         return Layers.Count - 1;
     }
 
+    /// <summary>Appends extra clips belonging to the most recently added layer (such as compacted per-run clips of a space).</summary>
+    public void AppendClips(ReadOnlySpan<PictureClip> clips) => Append(ref Clips, clips);
+
     /// <summary>Adds a plane referencing an inner layer.</summary>
     /// <returns>Its index in <see cref="Planes"/>.</returns>
     public int AddPlane(int layerIndex, in Matrix4x4F64 transform, in PlaneOptions options)

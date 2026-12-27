@@ -172,7 +172,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void TJunctionComponents_3To8OpaquePlanes_MeasureBackgroundLeakAndMaxError(PainterKind kind)
     {
-        // Point 10: measure random components of 3 to 8 opaque planes over high-contrast background against 256-ray PlaneReference.
+        // Measure random components of 3 to 8 opaque planes over high-contrast background against 256-ray PlaneReference.
         // Count pixels that all 256 rays find covered, yet background leaks through, and largest single-pixel error (must be <= 1/16).
         const int width = 96, height = 96;
         using var painter = new TestPainter(kind, width, height);
@@ -318,7 +318,7 @@ public sealed class SpaceRenderingTests
 
         Assert.IsGreaterThan(5000, totalCoveredPixels);
         Assert.IsGreaterThan(5000, tjCovered);
-        // Point 10: allow up to 1/16 (0.0625 + tiny float/rounding slack) in single pixels.
+        // Allow up to 1/16 (0.0625 + tiny float/rounding slack) in single pixels.
         Assert.IsLessThanOrEqualTo(1f / 16f + 0.005f, MathF.Max(maxLeakGreen, tjMaxLeak),
             $"{kind}: T-junction background leak {MathF.Max(maxLeakGreen, tjMaxLeak):F5} exceeded 1/16");
     }
@@ -328,7 +328,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void FlatPlaneInSplitComponent_MatchesPlaneAloneBitForBitAwayFromCut(PainterKind kind)
     {
-        // Point 7: a flat (constant-w) plane in a split component gets a 1:1 target-pixel layer page;
+        // A flat (constant-w) plane in a split component gets a 1:1 target-pixel layer page;
         // all pixels > 1 px away from the cut must match drawing the flat plane alone BIT-FOR-BIT.
         const int width = 128, height = 96;
         using var painter = new TestPainter(kind, width, height);
@@ -336,7 +336,7 @@ public sealed class SpaceRenderingTests
         var textTransform = Matrix3x2F64.CreateRotation(0.25) * Matrix3x2F64.CreateTranslation(16, 46);
         var options = new RenderOptions { Background = Colors.White, SubpixelOrder = SubpixelOrder.None };
 
-        // 1. Flat plane drawn as an ordinary layer (matching the 1:1 layer page used by Point 7), alone on transparent background.
+        // 1. Flat plane drawn as an ordinary layer (matching the 1:1 layer page used in split components), alone on transparent background.
         // Using transparent background isolates pixel equality from float32 (1 - alpha) * White when alpha is 1 ULP below 1.
         var transparentOptions = new RenderOptions { SubpixelOrder = SubpixelOrder.None };
         var aloneLayer = painter.Draw(r =>
@@ -508,7 +508,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void TextInSpace_IsAlwaysGray_EvenWithoutCuts(PainterKind kind)
     {
-        // Point 8: text inside Space() is always gray even in unsplit components so it doesn't jump while cards turn.
+        // Text inside Space() is always gray even in unsplit components so it doesn't jump while cards turn.
         const int width = 128, height = 64;
         using var painter = new TestPainter(kind, width, height);
         var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "GrayText", 18);
@@ -542,7 +542,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void ClipAroundShapesAndPlane_InSpace_PreservesNestedClipsAndSplits(PainterKind kind)
     {
-        // Point 9: Clip { shape, Plane, shape } with nested clips in both unsplit and split components.
+        // Clip { shape, Plane, shape } with nested clips in both unsplit and split components.
         const int width = 112, height = 96;
         using var painter = new TestPainter(kind, width, height);
 
@@ -614,7 +614,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void NestedSpaceAndLayerDirectlyInSpace_FlattenAtZZero(PainterKind kind)
     {
-        // Point 1: Space() and Layer() directly inside Space() flatten at z = 0; Space() inside Plane() flattens into that plane's page.
+        // Space() and Layer() directly inside Space() flatten at z = 0; Space() inside Plane() flattens into that plane's page.
         const int width = 96, height = 96;
         using var painter = new TestPainter(kind, width, height);
 
@@ -665,7 +665,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void RedrawHistory_200RandomSpacePairs_MatchCompleteFrame(PainterKind kind)
     {
-        // Point 5 + Review §4.2: 200 random pairs of spaces on an 8-bit sRGB target (perspective cards, constant-w cards,
+        // 200 random pairs of spaces on an 8-bit sRGB target (perspective cards, constant-w cards,
         // half-transparent cards, flat runs between planes with shapes changing and blend modes appearing/disappearing,
         // transitive A-B-C chains, moves/resizes/reorders/clips) redrawn with RedrawHistory must match complete frames bit-for-bit.
         const int width = 96, height = 96;
@@ -996,7 +996,7 @@ public sealed class SpaceRenderingTests
     [TestMethod]
     public void Space_WithContinuesTarget_AndEncodedSrgb_MatchesReferenceAndBetweenRenderers()
     {
-        // Review §4.1: compare EncodedSrgb crossing planes (and with a flat run below) against PlaneReference
+        // Compare EncodedSrgb crossing planes (and with a flat run below) against PlaneReference
         // blended in encoded sRGB, and verify GPU and CPU agree on both EncodedSrgb and ContinuesTarget.
         const int width = 96, height = 96;
         var rect = new RectF64(-28, -22, 28, 22);
@@ -1159,7 +1159,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void Space_InTurnedFilteredLayerWithRegion_MatchesTurnedLayerWithoutFilter(PainterKind kind)
     {
-        // Review §4.3: OffsetFilter(default) is identity inside region, so pixels >= 2 px inside the turned region
+        // OffsetFilter(default) is identity inside region, so pixels >= 2 px inside the turned region
         // must match the exact same Space rendered in a turned Layer without a filter.
         const int width = 112, height = 112;
         using var painter = new TestPainter(kind, width, height);
@@ -1247,7 +1247,7 @@ public sealed class SpaceRenderingTests
     [TestMethod]
     public void SplitComponent_WithMaxTextures2_RendersAllFourCrossingPlanes()
     {
-        // Point 3: few textures (maxTextures = 2) splits a seamless plane pass into multiple batches cleanly.
+        // Few textures (maxTextures = 2) splits a seamless plane pass into multiple batches cleanly.
         const int width = 96, height = 96;
         var rect = new RectF64(-26, -26, 26, 26);
         Color[] colors = [Colors.Crimson, Colors.RoyalBlue, Colors.SeaGreen, Colors.Gold];
@@ -1294,7 +1294,7 @@ public sealed class SpaceRenderingTests
     [TestMethod]
     public void SplitComponent_SmallMaxBufferSize_FallsBackWithSeamlessLayersLimit()
     {
-        // Point 11: when seamless cell lists do not fit in maxBufferSize, ReducedBy reports SeamlessLayers and
+        // When seamless cell lists do not fit in maxBufferSize, ReducedBy reports SeamlessLayers and
         // pieces still render back-to-front with ordinary edges.
         // Small maxBufferSize (4096 bytes: enough for edges/instances, too small for seamless cell lists of 4 crossing cards) forces fallback to ordinary edges.
         const int width = 256, height = 256;
@@ -1452,6 +1452,94 @@ public sealed class SpaceRenderingTests
                     for (var i = 0; i < 10; i++) DrawCpu(0.06 + i * 0.03);
                 });
             Assert.AreEqual(0L, bytes, $"CPU steady-state crossing space allocated {bytes} B.");
+
+            void DrawCpu(double angle)
+            {
+                RecordTurning(angle);
+                renderer.Render(bitmap, recorder, options);
+            }
+        }
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void CrossingSpace10Planes_AutomaticScale_AllocatesNothingInSteadyState(PainterKind kind)
+    {
+        const int width = 256, height = 192;
+        var recorder = new PictureRecorder();
+        var options = new RenderOptions { Background = Colors.White };
+
+        void RecordTurning(double angle)
+        {
+            recorder.Clear();
+            using (recorder.Space())
+            {
+                for (var i = 0; i < 10; i++)
+                {
+                    var a = angle + i * 0.314;
+                    var m = Matrix4x4F64.CreateRotationY(a)
+                        * Matrix4x4F64.CreateRotationX(0.25 * Math.Sin(a))
+                        * Matrix4x4F64.CreatePerspective(360)
+                        * Matrix4x4F64.CreateTranslation(128 + (i - 4.5) * 14, 96, 0);
+                    using (recorder.Plane(m))
+                    {
+                        recorder.FillRect(new RectF64(-36, -28, 36, 28), Color.FromSrgb((byte)(40 + i * 20), (byte)(80 + i * 12), (byte)(200 - i * 15)));
+                    }
+                }
+            }
+        }
+
+        if (kind == PainterKind.Gpu)
+        {
+            using var target = new GpuTarget(width, height, hasDepth: true);
+            using var rented = RendererPool.Rent(out var renderer);
+            using var commands = GpuTarget.Device.CreateCommandBuffer();
+
+            // Warm up before AllocatedBytes.Count so EdgeStore's 2-page pool, PlaneTargets, and LayerTargets settle across all scale steps.
+            for (var round = 0; round < 6; round++)
+            {
+                for (var i = 0; i < 20; i++) DrawGpu(0.05 + i * 0.06);
+            }
+
+            var bytes = AllocatedBytes.Count(
+                () =>
+                {
+                    for (var i = 0; i < 20; i++) DrawGpu(0.05 + i * 0.06);
+                },
+                () =>
+                {
+                    for (var i = 0; i < 20; i++) DrawGpu(0.05 + i * 0.06);
+                });
+            Assert.AreEqual(0L, bytes, $"GPU steady-state automatic-scale crossing space allocated {bytes} B.");
+
+            void DrawGpu(double angle)
+            {
+                RecordTurning(angle);
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                renderer.Render(commands, target.Framebuffer, recorder, options);
+                commands.End();
+                GpuTarget.Device.Submit(commands);
+                GpuTarget.Device.WaitForIdle();
+                commands.Reset();
+            }
+        }
+        else
+        {
+            var bitmap = new WritableBitmap(new Size32(width, height), BitmapFormat.Rgba8Srgb, BitmapAlpha.PremultipliedLinear);
+            var renderer = new BitmapRenderer { MaxThreads = 1 };
+            // A 20-frame turning round revisits every LightSurface capacity bucket within LightSurfaces.MaxIdleFrames (60), so no bucket is evicted by age.
+            var bytes = AllocatedBytes.Count(
+                () =>
+                {
+                    for (var round = 0; round < 2; round++)
+                        for (var i = 0; i < 20; i++) DrawCpu(0.05 + i * 0.06);
+                },
+                () =>
+                {
+                    for (var i = 0; i < 20; i++) DrawCpu(0.05 + i * 0.06);
+                });
+            Assert.AreEqual(0L, bytes, $"CPU steady-state automatic-scale crossing space allocated {bytes} B.");
 
             void DrawCpu(double angle)
             {
@@ -1664,8 +1752,9 @@ public sealed class SpaceRenderingTests
             for (var i = 0; i < 199; i++)
             {
                 using (rec.Clip(new RectF64(0, 0, w - (i & 1), h)))
+                using (rec.Plane(Matrix4x4F64.CreateTranslation(0, 0, 0)))
                 {
-                    rec.FillRect(new RectF64(0, 0, 2, 2), Colors.Transparent);
+                    rec.FillRect(new RectF64(0, 0, 2, 2), Colors.Gray);
                 }
             }
             using (rec.Clip(new RectF64(4, 4, w - 4, h - 4)))
@@ -2073,9 +2162,9 @@ public sealed class SpaceRenderingTests
     }
 
     [TestMethod]
-    public void ExactEdgeCut_AstraCounterexample_MatchesBetweenGpuAndCpuBitForBit()
+    public void ExactEdgeCut_QuantizedEdgeBoundary_MatchesBetweenGpuAndCpuBitForBit()
     {
-        // Construct two intersecting planes whose cut line runs along Astra's quantized edge
+        // Construct two intersecting planes whose cut line runs along the quantized edge
         // (24639/2048, 784/2048) -> (24641/2048, 28783/2048) through pixel (12, 7).
         const int w = 32;
         const int h = 32;
@@ -2113,7 +2202,7 @@ public sealed class SpaceRenderingTests
         AssertNoMissedPlanes(gpu);
 
         // Both renderers use exact integer cross-product sample classification, so pixel (12, 7) and all cut pixels agree within Half rounding.
-        AssertPixelsNear(gpuPixels, cpuPixels, 1e-3f, "ExactEdgeCut Astra counterexample GPU vs CPU");
+        AssertPixelsNear(gpuPixels, cpuPixels, 1e-3f, "ExactEdgeCut quantized edge boundary GPU vs CPU");
     }
 
     [TestMethod]
@@ -2174,7 +2263,7 @@ public sealed class SpaceRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void FlatPlaneOverAllFourEdgesInSplitComponent_MatchesOrdinaryLayerBitForBit(PainterKind kind)
     {
-        // Review §3.2: a flat child whose bounds extend past all four target edges (Left < 0, Top < 0, Right > w, Bottom > h)
+        // A flat child whose bounds extend past all four target edges (Left < 0, Top < 0, Right > w, Bottom > h)
         // must align its constant-w page origin to a multiple of 16 (-16, not -1) so every cell matches an ordinary layer bit-for-bit.
         const int width = 96, height = 96;
         var run = GlyphRenderingTests.CreateRun(TestFonts.NotoSans, "Overflow Card", 14);
@@ -2474,5 +2563,132 @@ public sealed class SpaceRenderingTests
         var center = filteredPixels[48 * width + 48];
         Assert.IsGreaterThan(0.5f, center.Z, $"Mirrored Space in PictureFilter must show the blue back-turned plane ({kind}): {center}");
         Assert.IsLessThan(0.15f, center.X, $"Mirrored Space in PictureFilter must hide the red front-turned plane ({kind}): {center}");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SpaceWith400ClipsAnd400Runs_OmitsNothingAndMatchesWithoutSpace(PainterKind kind)
+    {
+        const int width = 200, height = 200;
+        const int count = 400;
+
+        void DrawContent(PictureRecorder r, bool useSpace)
+        {
+            void EmitItems()
+            {
+                for (var i = 0; i < count; i++)
+                {
+                    var x = (i % 20) * 10;
+                    var y = (i / 20) * 10;
+                    var color = Color.FromSrgb((byte)(40 + (i * 37) % 180), (byte)(50 + (i * 53) % 180), (byte)(60 + (i * 71) % 180));
+                    using (r.Clip(new RoundedRectF64(new RectF64(x + 1, y + 1, x + 7, y + 7), 2)))
+                    {
+                        r.FillRect(new RectF64(x, y, x + 10, y + 10), color);
+                    }
+                    // Small non-touching flat plane between runs so each clipped shape becomes its own flat run.
+                    using (r.Plane(Matrix4x4F64.CreateTranslation(x + 8, y + 8, 0)))
+                    {
+                        r.FillRect(new RectF64(0, 0, 1, 1), Colors.DarkSlateGray);
+                    }
+                }
+            }
+
+            if (useSpace)
+            {
+                using (r.Space())
+                {
+                    EmitItems();
+                }
+            }
+            else
+            {
+                EmitItems();
+            }
+        }
+
+        var withSpace = CreateRecorder(r => DrawContent(r, useSpace: true)).Finish();
+        var withoutSpace = CreateRecorder(r => DrawContent(r, useSpace: false)).Finish();
+
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White };
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var spacePixels = DrawPicture(painter, withSpace, options);
+        sw.Stop();
+        var spaceResult = painter.Result;
+        Console.WriteLine($"SpaceWith400ClipsAnd400Runs ({kind}): {sw.Elapsed.TotalMilliseconds:F2} ms, OmittedBy={spaceResult.OmittedBy}");
+        Assert.AreEqual(RenderLimitKinds.None, spaceResult.OmittedBy, $"400-clip space omitted content ({kind}): {spaceResult.OmittedBy}");
+        AssertNoMissedPlanes(painter);
+
+        var directPixels = DrawPicture(painter, withoutSpace, options);
+        Assert.AreEqual(RenderLimitKinds.None, painter.Result.OmittedBy, $"400-clip direct picture omitted content ({kind}): {painter.Result.OmittedBy}");
+
+        AssertPixelsExact(directPixels, spacePixels, $"400 clips x 400 runs Space vs without Space ({kind})");
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.Cpu)]
+    public void SpaceWithOuterClipAcrossPlanes_And400NestedClipRuns_MatchesWithoutSpace(PainterKind kind)
+    {
+        const int width = 200, height = 200;
+        const int count = 400;
+
+        // One outer clip encloses all 400 runs and planes, so every run's inner clip has a parent opened before earlier planes.
+        void DrawContent(PictureRecorder r, bool useSpace)
+        {
+            void EmitItems()
+            {
+                using (r.Clip(new RectF64(15, 15, 185, 185)))
+                {
+                    for (var i = 0; i < count; i++)
+                    {
+                        var x = (i % 20) * 10;
+                        var y = (i / 20) * 10;
+                        var color = Color.FromSrgb((byte)(30 + (i * 41) % 190), (byte)(40 + (i * 67) % 190), (byte)(50 + (i * 83) % 190));
+                        using (r.Clip(new RectF64(x + 1, y + 1, x + 7, y + 7)))
+                        {
+                            r.FillRect(new RectF64(x, y, x + 10, y + 10), color);
+                        }
+                        using (r.Plane(Matrix4x4F64.CreateTranslation(x + 8, y + 8, 0)))
+                        {
+                            r.FillRect(new RectF64(0, 0, 1, 1), Colors.DarkBlue);
+                        }
+                    }
+                }
+            }
+
+            if (useSpace)
+            {
+                using (r.Space())
+                {
+                    EmitItems();
+                }
+            }
+            else
+            {
+                EmitItems();
+            }
+        }
+
+        var withSpace = CreateRecorder(r => DrawContent(r, useSpace: true)).Finish();
+        var withoutSpace = CreateRecorder(r => DrawContent(r, useSpace: false)).Finish();
+
+        using var painter = new TestPainter(kind, width, height);
+        var options = new RenderOptions { Background = Colors.White };
+
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var spacePixels = DrawPicture(painter, withSpace, options);
+        sw.Stop();
+        var spaceResult = painter.Result;
+        Console.WriteLine($"SpaceWithOuterClipAcrossPlanes_And400NestedClipRuns ({kind}): {sw.Elapsed.TotalMilliseconds:F2} ms, OmittedBy={spaceResult.OmittedBy}");
+        Assert.AreEqual(RenderLimitKinds.None, spaceResult.OmittedBy, $"Outer+400 nested clips space omitted content ({kind}): {spaceResult.OmittedBy}");
+        AssertNoMissedPlanes(painter);
+
+        var directPixels = DrawPicture(painter, withoutSpace, options);
+        Assert.AreEqual(RenderLimitKinds.None, painter.Result.OmittedBy);
+
+        AssertPixelsExact(directPixels, spacePixels, $"Outer clip + 400 nested clip runs Space vs without Space ({kind})");
     }
 }

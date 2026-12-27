@@ -355,14 +355,14 @@ internal readonly ref struct PictureContent
     public ReadOnlySpan<PictureSpaceChild> GetSpaceChildren(scoped in PictureSpace space)
         => Layers!.Planes!.SpaceChildren.AsSpan().Slice(space.FirstChild, space.ChildCount);
 
-    /// <summary>Gets the content slice of an implicit flat child of a space, sharing the space's clips with zero copies.</summary>
+    /// <summary>Gets the content slice of an implicit flat child of a space, with only the clips used by that run.</summary>
     public PictureContent GetSpaceChildContent(scoped in PictureSpace space, scoped in PictureSpaceChild child)
     {
         ref readonly var layer = ref GetSpaceLayer(space);
         return this with
         {
             Commands = Layers!.Commands.AsSpan().Slice(layer.FirstCommand + child.FirstCommand, child.CommandCount),
-            Clips = Layers.Clips.AsSpan().Slice(layer.FirstClip, layer.ClipCount),
+            Clips = child.ClipCount == 0 ? default : Layers.Clips.AsSpan().Slice(layer.FirstClip + layer.ClipCount + child.FirstClip, child.ClipCount),
             Effects = child.Effects,
             ClipReach = child.ClipReach,
         };

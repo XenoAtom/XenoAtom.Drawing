@@ -148,7 +148,7 @@ internal sealed partial class CellFrame
                     {
                         if (!RectF64.Intersect(runBounds, Clips[outerClip].Rect).IsEmpty)
                         {
-                            AddCommands(runContent, transform, firstSpaceClip, outerClip);
+                            Add(runContent, transform, outerClip);
                         }
                     }
                     else

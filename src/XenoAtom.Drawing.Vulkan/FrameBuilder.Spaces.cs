@@ -9,7 +9,7 @@ using XenoAtom.Collections;
 namespace XenoAtom.Drawing.Vulkan;
 
 // 3D spaces with depth sorting and cuts. SpacePlans built each space once during VulkanRenderer.PreparePlanes;
-// FrameBuilder consumes the cached groups/pieces/vertices, drawing unsplit components identically to Step (1)
+// FrameBuilder consumes the cached groups/pieces/vertices, drawing unsplit components directly
 // and wrapping split components in a seamless plane LayerPage with exact canonical edges.
 internal sealed partial class FrameBuilder
 {
@@ -76,9 +76,8 @@ internal sealed partial class FrameBuilder
             return;
         }
 
-        var hasInvPlaneToTarget = !_planeToTarget.IsIdentity;
         var invPlaneToTarget = Matrix3x2F64.Identity;
-        if (hasInvPlaneToTarget && !_planeToTarget.TryInvert(out invPlaneToTarget))
+        if (!_planeToTarget.IsIdentity && !_planeToTarget.TryInvert(out invPlaneToTarget))
         {
             return;
         }
@@ -108,11 +107,11 @@ internal sealed partial class FrameBuilder
             var group = PreparedPlanes.SpacePlans.Groups[groupIndex];
             if (!group.IsSplitGroup)
             {
-                AddUnsplitSpaceGroup(content, space, spaceContent, children, plan, group, transform, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, firstSpaceClip, clip);
+                AddUnsplitSpaceGroup(content, space, spaceContent, children, plan, group, transform, passMatrix, invPlaneToTarget, firstSpaceClip, clip);
             }
             else
             {
-                AddSplitSpaceGroup(spaceContent, children, plan, group, PreparedPlanes.SpaceGroupOmittedByBudget[groupIndex], transform, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, clip);
+                AddSplitSpaceGroup(spaceContent, children, plan, group, PreparedPlanes.SpaceGroupOmittedByBudget[groupIndex], transform, passMatrix, invPlaneToTarget, clip);
             }
         }
 
@@ -134,7 +133,6 @@ internal sealed partial class FrameBuilder
         in SpaceGroupPlan group,
         in Matrix3x2F64 transform,
         in Matrix3x2F64 passMatrix,
-        bool hasInvPlaneToTarget,
         in Matrix3x2F64 invPlaneToTarget,
         int firstSpaceClip,
         int outerClip)
@@ -179,7 +177,7 @@ internal sealed partial class FrameBuilder
                     var runContent = content.GetSpaceChildContent(space, childDesc);
                     if ((childDesc.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) == 0)
                     {
-                        AddCommands(runContent, transform, firstSpaceClip, outerClip);
+                        Add(runContent, transform, outerClip);
                     }
                     else
                     {
@@ -200,7 +198,7 @@ internal sealed partial class FrameBuilder
                 {
                     continue;
                 }
-                EmitSpacePlanePiece(spaceContent, children, piece, childState, childData.Page, childData.MaxLevel, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: false);
+                EmitSpacePlanePiece(spaceContent, children, piece, childState, childData.Page, childData.MaxLevel, passMatrix, invPlaneToTarget, pieceClip, isInPlaneSeamless: false);
             }
         }
     }
@@ -213,7 +211,6 @@ internal sealed partial class FrameBuilder
         bool isOmittedByBudget,
         in Matrix3x2F64 transform,
         in Matrix3x2F64 passMatrix,
-        bool hasInvPlaneToTarget,
         in Matrix3x2F64 invPlaneToTarget,
         int outerClip)
     {
@@ -222,9 +219,7 @@ internal sealed partial class FrameBuilder
             AddLimit(RenderLimitKinds.LayerPixels);
             return;
         }
-        var groupRectPass = hasInvPlaneToTarget
-            ? invPlaneToTarget.TransformBounds((RectF64)group.ComponentPixels).Offset(new(_way.Width, _way.Height))
-            : ((RectF64)group.ComponentPixels).Offset(new(_way.Width, _way.Height));
+        var groupRectPass = invPlaneToTarget.TransformBounds((RectF64)group.ComponentPixels).Offset(new(_way.Width, _way.Height));
         var pixels = Rect32.Intersect(groupRectPass.RoundOut(), _clips[outerClip].Pixels);
         var visible = GetVisible(pixels);
         if (visible.IsEmpty)
@@ -291,7 +286,7 @@ internal sealed partial class FrameBuilder
             {
                 continue;
             }
-            EmitSpacePlanePiece(spaceContent, children, piece, childState, childData.Page, childData.MaxLevel, passMatrix, hasInvPlaneToTarget, invPlaneToTarget, pieceClip, isInPlaneSeamless: true);
+            EmitSpacePlanePiece(spaceContent, children, piece, childState, childData.Page, childData.MaxLevel, passMatrix, invPlaneToTarget, pieceClip, isInPlaneSeamless: true);
         }
 
         if (groupFirstClip >= 0)
@@ -332,7 +327,6 @@ internal sealed partial class FrameBuilder
         PlaneTexturePage page,
         int maxLevel,
         in Matrix3x2F64 passMatrix,
-        bool hasInvPlaneToTarget,
         in Matrix3x2F64 invPlaneToTarget,
         int pieceClip,
         bool isInPlaneSeamless)
@@ -351,11 +345,7 @@ internal sealed partial class FrameBuilder
         var maxY = double.NegativeInfinity;
         for (var i = 0; i < srcVerts.Length; i++)
         {
-            var v = new PointF64(srcVerts[i].X, srcVerts[i].Y);
-            if (hasInvPlaneToTarget)
-            {
-                v = invPlaneToTarget.Transform(v);
-            }
+            var v = invPlaneToTarget.Transform(new PointF64(srcVerts[i].X, srcVerts[i].Y));
             var px = v.X + _way.Width;
             var py = v.Y + _way.Height;
             _spacePieceVerts.Add(new PointF64(px, py));
@@ -379,7 +369,7 @@ internal sealed partial class FrameBuilder
         PlaneHomography homography;
         if (childState.IsConstantW)
         {
-            homography = CreateConstantWHomography(childState.PageBox, childState.Plan, hasInvPlaneToTarget);
+            homography = CreateConstantWHomography(childState.PageBox, childState.Plan);
         }
         else
         {
@@ -402,11 +392,11 @@ internal sealed partial class FrameBuilder
 
     // Builds the exact homography for a constant-w plane's target-pixel page (1:1 identity in normal passes,
     // or affine through _planeToTarget in halved/turned filter passes, with optional uniform scale if clamped to MaxSide).
-    private PlaneHomography CreateConstantWHomography(Rect32 pageBox, in PlanePagePlan plan, bool hasPlaneToTarget)
+    private PlaneHomography CreateConstantWHomography(Rect32 pageBox, in PlanePagePlan plan)
     {
         var scaleX = (double)plan.ContentWidth / pageBox.Width;
         var scaleY = (double)plan.ContentHeight / pageBox.Height;
-        if (!hasPlaneToTarget)
+        if (_planeToTarget.IsIdentity)
         {
             return new PlaneHomography(
                 H00: (float)scaleX, H01: 0f, H02: 0f,

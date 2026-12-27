@@ -14,6 +14,9 @@ public sealed partial class PictureRecorder
     private UnsafeList<OpenPlane> _openPlanes = new();
     private UnsafeList<OpenSpace> _openSpaces = new();
     private UnsafeList<PictureSpaceChild> _openSpaceChildren = new();
+    private UnsafeList<PictureClip> _openSpaceRunClips = new();
+    private UnsafeList<int> _spaceClipIds = new();
+    private UnsafeDictionary<int, int> _spaceClipMap = new();
 
     /// <summary>Starts a 3D space: its child planes are sorted by depth and cut where they cross each other.</summary>
     /// <remarks>
@@ -44,6 +47,7 @@ public sealed partial class PictureRecorder
             FirstCommand = firstCommand,
             RunFirstCommand = firstCommand,
             FirstChild = _openSpaceChildren.Count,
+            FirstRunClip = _openSpaceRunClips.Count,
         });
         _openLayers.Add(new()
         {
@@ -163,7 +167,7 @@ public sealed partial class PictureRecorder
             {
                 ref var openSpace = ref _openSpaces.UnsafeGetRefAt(-_openLayers[_openLayers.Count - 1].Plane - 1);
                 var planeOuter = OuterBounds;
-                _openSpaceChildren.Add(new(open.Command - openSpace.FirstCommand, 1, planeOuter, clipReach, planeOuterEffects, IsExplicitPlane: true));
+                _openSpaceChildren.Add(new(open.Command - openSpace.FirstCommand, 1, 0, 0, planeOuter, clipReach, planeOuterEffects, IsExplicitPlane: true));
                 openSpace.SpaceBounds = openSpace.SpaceBounds.IsEmpty ? _bounds : RectF64.Union(openSpace.SpaceBounds, _bounds);
                 openSpace.SpaceGlyphBounds = openSpace.SpaceGlyphBounds.IsEmpty ? planeOuter : RectF64.Union(openSpace.SpaceGlyphBounds, planeOuter);
                 openSpace.SpaceClipReach = ClipReach.Union(openSpace.SpaceClipReach, _clipReach);
@@ -211,12 +215,52 @@ public sealed partial class PictureRecorder
             && TryAddGlyphBounds(open.Transform.TransformBounds(spaceBounds), open.Transform.TransformBounds(spaceOuter));
         if (hasContent)
         {
+            // Keep only the clips actually used by explicit Plane commands on the space layer;
+            // flat runs already carry their own compacted clip slices in _openSpaceRunClips.
+            _spaceClipIds.Clear();
+            _spaceClipMap.Clear();
+            for (var i = 0; i < children.Length; i++)
+            {
+                if (children[i].IsExplicitPlane)
+                {
+                    var clip = commands[children[i].FirstCommand].Clip;
+                    if (clip != 0)
+                    {
+                        AddSpaceClipWithAncestors(clip, clips);
+                    }
+                }
+            }
+
+            var runClipEnd = _openSpaceRunClips.Count;
+            ReadOnlySpan<PictureClip> planeClips = default;
+            if (_spaceClipIds.Count > 0)
+            {
+                EmitCompactedSpaceClips(clips, out var planeClipStart, out var planeClipCount);
+                for (var i = 0; i < children.Length; i++)
+                {
+                    if (children[i].IsExplicitPlane)
+                    {
+                        ref var cmd = ref commands[children[i].FirstCommand];
+                        if (cmd.Clip != 0)
+                        {
+                            cmd = cmd.WithClip(_spaceClipMap[cmd.Clip]);
+                        }
+                    }
+                }
+                planeClips = _openSpaceRunClips.AsSpan().Slice(planeClipStart, planeClipCount);
+            }
+
             // A space isolates its children's blend modes and backdrops (each child plane is its own stacking context).
             var outerEffects = PictureEffects.HasPlanes | (spaceEffects & (PictureEffects.HasSlowChanges | PictureEffects.HasBlurredBackdrop | PictureEffects.LacksPicture | PictureEffects.LeavesBounds));
             _effects |= outerEffects;
             _clipReach = ClipReach.Union(_clipReach, clipReach.Transform(open.Transform));
             var layerStyle = new PictureLayerStyle(IsSeamless: false, BlendMode.SourceOver, outerEffects, default);
-            var layerIndex = _layers.Add(spaceOuter, commands, clips, clipReach, layerStyle);
+            var layerIndex = _layers.Add(spaceOuter, commands, planeClips, clipReach, layerStyle);
+            var runClips = _openSpaceRunClips.AsSpan().Slice(openSpace.FirstRunClip, runClipEnd - openSpace.FirstRunClip);
+            if (!runClips.IsEmpty)
+            {
+                _layers.AppendClips(runClips);
+            }
             var recordedSpaceIndex = _layers.AddSpace(layerIndex, children);
             _commands.UnsafeSetCount(open.Command);
             _commands.Add(new(PictureCommandKind.Space, FillRule.NonZero, recordedSpaceIndex, 0, AddTransform(open.Transform), _clip, default(Color)));
@@ -228,6 +272,7 @@ public sealed partial class PictureRecorder
             RemoveData(open.Data);
             _commands.UnsafeSetCount(open.Command);
         }
+        _openSpaceRunClips.UnsafeSetCount(openSpace.FirstRunClip);
         _openSpaceChildren.UnsafeSetCount(openSpace.FirstChild);
         _clips.UnsafeSetCount(firstClip);
     }
@@ -240,20 +285,40 @@ public sealed partial class PictureRecorder
         if (runCount > 0)
         {
             var runOuter = OuterBounds;
-            var runHasClip = false;
-            var runCommands = _commands.AsSpan().Slice(runStart, runCount);
-            for (var i = 0; i < runCommands.Length; i++)
-            {
-                if (runCommands[i].Clip != 0)
-                {
-                    runHasClip = true;
-                    break;
-                }
-            }
-            var runClipReach = runHasClip ? ClipReach.Union(_clipReach, ClipReach.OfClip) : _clipReach;
             if (!runOuter.IsEmpty)
             {
-                _openSpaceChildren.Add(new(runStart - openSpace.FirstCommand, runCount, runOuter, runClipReach, _effects, IsExplicitPlane: false));
+                var runCommands = _commands.AsSpan().Slice(runStart, runCount);
+                var spaceClips = _clips.AsSpan()[_firstClip..];
+                _spaceClipIds.Clear();
+                _spaceClipMap.Clear();
+                for (var i = 0; i < runCommands.Length; i++)
+                {
+                    var clip = runCommands[i].Clip;
+                    if (clip != 0)
+                    {
+                        AddSpaceClipWithAncestors(clip, spaceClips);
+                    }
+                }
+
+                var firstRunClip = 0;
+                var runClipCount = 0;
+                var runHasClip = _spaceClipIds.Count > 0;
+                if (runHasClip)
+                {
+                    EmitCompactedSpaceClips(spaceClips, out var absFirst, out runClipCount);
+                    firstRunClip = absFirst - openSpace.FirstRunClip;
+                    for (var i = 0; i < runCommands.Length; i++)
+                    {
+                        var clip = runCommands[i].Clip;
+                        if (clip != 0)
+                        {
+                            runCommands[i] = runCommands[i].WithClip(_spaceClipMap[clip]);
+                        }
+                    }
+                }
+
+                var runClipReach = runHasClip ? ClipReach.Union(_clipReach, ClipReach.OfClip) : _clipReach;
+                _openSpaceChildren.Add(new(runStart - openSpace.FirstCommand, runCount, firstRunClip, runClipCount, runOuter, runClipReach, _effects, IsExplicitPlane: false));
                 openSpace.SpaceBounds = openSpace.SpaceBounds.IsEmpty ? _bounds : RectF64.Union(openSpace.SpaceBounds, _bounds);
                 openSpace.SpaceGlyphBounds = openSpace.SpaceGlyphBounds.IsEmpty ? runOuter : RectF64.Union(openSpace.SpaceGlyphBounds, runOuter);
                 openSpace.SpaceClipReach = ClipReach.Union(openSpace.SpaceClipReach, runClipReach);
@@ -268,6 +333,51 @@ public sealed partial class PictureRecorder
         }
     }
 
+    private void AddSpaceClipWithAncestors(int clip, ReadOnlySpan<PictureClip> sourceClips)
+    {
+        while (clip != 0 && _spaceClipMap.TryAdd(clip, 0))
+        {
+            _spaceClipIds.Add(clip);
+            clip = sourceClips[clip - 1].Parent;
+        }
+    }
+
+    private void EmitCompactedSpaceClips(ReadOnlySpan<PictureClip> sourceClips, out int firstClip, out int clipCount)
+    {
+        var ids = _spaceClipIds.AsSpan();
+        var needsSort = false;
+        for (var i = 1; i < ids.Length; i++)
+        {
+            if (ids[i] < ids[i - 1])
+            {
+                needsSort = true;
+                break;
+            }
+        }
+        if (needsSort)
+        {
+            var comparer = new IntComparer();
+            ids.SortByRef(in comparer);
+        }
+        firstClip = _openSpaceRunClips.Count;
+        clipCount = ids.Length;
+        for (var i = 0; i < ids.Length; i++)
+        {
+            _spaceClipMap[ids[i]] = i + 1;
+        }
+        for (var i = 0; i < ids.Length; i++)
+        {
+            var src = sourceClips[ids[i] - 1];
+            var newParent = src.Parent == 0 ? 0 : _spaceClipMap[src.Parent];
+            _openSpaceRunClips.Add(src.WithParent(newParent, src.Bounds));
+        }
+    }
+
+    private readonly struct IntComparer : IComparerByRef<int>
+    {
+        public bool LessThan(in int left, in int right) => left < right;
+    }
+
     private readonly record struct OpenPlane(Matrix4x4F64 Transform, PlaneOptions Options);
 
     private struct OpenSpace
@@ -275,6 +385,7 @@ public sealed partial class PictureRecorder
         public int FirstCommand;
         public int RunFirstCommand;
         public int FirstChild;
+        public int FirstRunClip;
         public RectF64 SpaceBounds;
         public RectF64 SpaceGlyphBounds;
         public ClipReach SpaceClipReach;

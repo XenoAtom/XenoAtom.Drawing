@@ -172,24 +172,13 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             previousMatrix = _clipMatrix;
             _clipMatrix = matrix;
         }
+        var checksImages = content.HasLiveImages || _images.HasFailedImages;
         var commands = content.Commands;
         if (skipsFirst)
         {
             SkipFirst(content, commands[0], matrix, GetClip(commands[0].Clip, firstClip, outerClip));
             commands = commands[1..];
         }
-        AddCommands<TFrame>(content, commands, matrix, firstClip, outerClip);
-        if (!content.Clips.IsEmpty)
-        {
-            _clipMatrix = previousMatrix;
-            _clipIndices.UnsafeSetCount(firstClip);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void AddCommands<TFrame>(in PictureContent content, ReadOnlySpan<PictureCommand> commands, in Matrix3x2F64 matrix, int firstClip, int outerClip) where TFrame : struct
-    {
-        var checksImages = content.HasLiveImages || _images.HasFailedImages;
         foreach (ref readonly var command in commands)
         {
             // A picture can draw two copies of another, down to 64 levels. Even invisible commands count.
@@ -240,6 +229,11 @@ internal sealed partial class FrameBuilder(TileCache cache, uint maxBufferSize =
             {
                 AddObject(content, command, transform, clip);
             }
+        }
+        if (!content.Clips.IsEmpty)
+        {
+            _clipMatrix = previousMatrix;
+            _clipIndices.UnsafeSetCount(firstClip);
         }
     }
 

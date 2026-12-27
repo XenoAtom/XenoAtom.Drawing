@@ -60,23 +60,6 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private void AddCommands(in PictureContent content, in Matrix3x2F64 matrix, int firstClip, int outerClip)
-    {
-        if (_isSharp)
-        {
-            AddCommands<SharpFrame>(content, content.Commands, matrix, firstClip, outerClip);
-        }
-        else if (_isPartial)
-        {
-            AddCommands<PartialFrame>(content, content.Commands, matrix, firstClip, outerClip);
-        }
-        else
-        {
-            AddCommands<CompleteFrame>(content, content.Commands, matrix, firstClip, outerClip);
-        }
-    }
-
     // Whether a command can change a pixel of the area.
     [MethodImpl(MethodImplOptions.NoInlining)]
     private bool TouchesArea(in PictureContent content, in PictureCommand command, in Matrix3x2F64 matrix, int clip)

@@ -20,6 +20,8 @@ internal readonly record struct PicturePlane(int LayerIndex, Matrix4x4F64 Transf
 internal readonly record struct PictureSpaceChild(
     int FirstCommand,
     int CommandCount,
+    int FirstClip,
+    int ClipCount,
     RectF64 Bounds,
     ClipReach ClipReach,
     PictureEffects Effects,

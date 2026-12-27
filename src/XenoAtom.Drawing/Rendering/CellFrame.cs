@@ -454,17 +454,6 @@ internal sealed partial class CellFrame
             previousMatrix = _clipMatrix;
             _clipMatrix = matrix;
         }
-        AddCommands(content, matrix, firstClip, outerClip);
-        if (!content.Clips.IsEmpty)
-        {
-            _clipMatrix = previousMatrix;
-            _clipIndices.UnsafeSetCount(firstClip);
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private void AddCommands(in PictureContent content, in Matrix3x2F64 matrix, int firstClip, int outerClip)
-    {
         var (canHaveSlots, isSharp) = (content.HasLiveImages, _isSharp);
         foreach (ref readonly var command in content.Commands)
         {
@@ -509,6 +498,11 @@ internal sealed partial class CellFrame
             {
                 AddObject(content, command, transform, clip);
             }
+        }
+        if (!content.Clips.IsEmpty)
+        {
+            _clipMatrix = previousMatrix;
+            _clipIndices.UnsafeSetCount(firstClip);
         }
     }
 

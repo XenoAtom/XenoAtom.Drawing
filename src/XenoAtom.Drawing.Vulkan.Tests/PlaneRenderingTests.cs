@@ -593,7 +593,7 @@ public sealed class PlaneRenderingTests
         });
         AssertPixelsNear(combined, nested, 0.03f, $"Nested plane vs single plane with product matrix ({kind})");
 
-        // 4. EncodedSrgb frame: opaque mid-gray + translucent Coral over Navy must match encoded sRGB mixing (also tests Astra #1!).
+        // 4. EncodedSrgb frame: opaque mid-gray + translucent Coral over Navy must match encoded sRGB mixing.
         var navy = Colors.Navy;
         var midGray = Color.FromSrgb(128, 128, 128);
         var translucentCoral = Colors.Coral.WithAlpha(0.5);
@@ -2130,7 +2130,7 @@ public sealed class PlaneRenderingTests
         if (kind == PainterKind.Gpu)
         {
             using var target = new GpuTarget(w, h, hasDepth: true);
-            using var rented = RendererPool.Rent(out var renderer);
+            using var renderer = new VulkanRenderer(GpuTarget.Device);
             using var cmd = GpuTarget.Device.CreateCommandBuffer();
 
             void RunRound()
@@ -2146,10 +2146,11 @@ public sealed class PlaneRenderingTests
                 }
             }
 
-            // Warm up three full rounds so all step page sizes and glyph strikes are cached.
-            RunRound();
-            RunRound();
-            RunRound();
+            // Warm up past TileCache.MaxAge (120 frames) so temporary plane-polygon tile lists reach their steady-state high-water mark and compact once.
+            for (var r = 0; r < 9; r++)
+            {
+                RunRound();
+            }
 
             var bytes = AllocatedBytes.Count(fillPools: RunRound, action: RunRound);
             Assert.AreEqual(0L, bytes, $"GPU allocated {bytes} B across a steady-state round spanning {distinctSteps.Count} scale steps.");

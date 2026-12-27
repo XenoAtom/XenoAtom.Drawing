@@ -109,6 +109,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly int _maxEdges;
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
+    private long _maxFrameListSize;
     private FrameExtent _lastExtent = FrameExtent.Complete;
     private bool _hasFailed;
     private volatile bool _isDisposed;
@@ -505,7 +506,7 @@ public sealed partial class VulkanRenderer : IDisposable
         return result;
     }
 
-    // Draws a frame, or a picture that it shows as an image.
+    // Draws a frame, or a part drawn for it (a picture image or a plane page).
     private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
         try
@@ -514,6 +515,9 @@ public sealed partial class VulkanRenderer : IDisposable
         }
         finally
         {
+            // All passes that read targets from _layerTargets have been recorded onto commands inside DrawFrameCore.
+            _layerTargets.ReleaseTaken();
+            _maxFrameListSize = Math.Max(_maxFrameListSize, _frame.ListSize);
             _frame.PreparedPlanes = null;
             _frame.PlaneTargetId = 0;
             _frame.MaxLayerPixels = -1;
@@ -522,21 +526,28 @@ public sealed partial class VulkanRenderer : IDisposable
 
     private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
-        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges) = frameTarget;
+        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges, isPartOfFrame) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
-        _layerTargets.BeginFrame(extent);
-        _edges.BeginFrame();
-        _atlas?.BeginFrame();
-        if (_listUse.EndFrame(_frame.ListSize, _lastExtent))
+        if (!isPartOfFrame)
         {
-            _frame = CreateFrame();
+            _layerTargets.BeginFrame(extent);
+            _edges.BeginFrame();
+            _atlas?.BeginFrame();
+            if (_listUse.EndFrame(_maxFrameListSize, _lastExtent))
+            {
+                _frame = CreateFrame();
+            }
+            _maxFrameListSize = 0;
         }
         _frame.Slots = _frameSlots;
         _frame.PreparedPlanes = planeTargetId != 0 && (_preparedPlanes.Count > 0 || _preparedPlanes.OmittedBy != RenderLimitKinds.None) ? _preparedPlanes : null;
         _frame.PlaneTargetId = planeTargetId;
         _frame.MaxLayerPixels = maxLayerPixels;
-        _frame.BeginFrame(extent);
+        if (!isPartOfFrame)
+        {
+            _frame.BeginFrame(extent);
+        }
 
         var output = workingTarget?.Framebuffer.OutputDescription ?? target;
         var (depthScale, maxDraws) = output.DepthAttachment switch
@@ -569,9 +580,12 @@ public sealed partial class VulkanRenderer : IDisposable
         _images.BeginFrame(isPart: true);
         // Release views of application textures even if the build fails. Photos can still give their textures to this frame.
         ImageStore.DisposeOldPages(_images, keepPhotos: true);
-        MakeRoomForEdges(extent);
+        MakeRoomForEdges(extent, isPartOfFrame);
         MakeRoomInAtlas();
-        _lastExtent = extent;
+        if (!isPartOfFrame)
+        {
+            _lastExtent = extent;
+        }
         _frame.Layers.ContinuesTarget = options.ContinuesTarget && (content.Effects & PictureEffects.Blends) != 0;
         _frame.Layers.FramePage.Target = workingTarget;
         Build(content, options.Transform, hasDepth: maxDraws > 0);
@@ -696,9 +710,9 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // Before a frame, while no instance of it has the place of an edge.
-    private void MakeRoomForEdges(FrameExtent extent)
+    private void MakeRoomForEdges(FrameExtent extent, bool isPartOfFrame)
     {
-        if (_cache.BeginFrame(extent) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
+        if ((!isPartOfFrame && _cache.BeginFrame(extent)) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
         {
             var copies = _cache.Compact(MaxKeptEdges);
             var count = (long)_cache.EdgeCount + _lastNewEdges;
@@ -1366,7 +1380,8 @@ public sealed partial class VulkanRenderer : IDisposable
         Framebuffer TargetOfCaller,
         int PlaneTargetId = 0,
         long MaxLayerPixels = -1,
-        bool HasSharpEdges = false);
+        bool HasSharpEdges = false,
+        bool IsPartOfFrame = false);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable
