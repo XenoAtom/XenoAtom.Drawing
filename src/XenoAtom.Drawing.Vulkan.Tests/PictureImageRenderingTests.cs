@@ -1,6 +1,7 @@
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
 using XenoAtom.Graphics;
 
@@ -664,6 +665,110 @@ public sealed class PictureImageRenderingTests
             commands.Reset();
             commands.Dispose();
         }
+    }
+
+    [TestMethod]
+    public void TwelveChangingPictureImages_150Frames_AllocatesNothingAndKeepsLayerTargets()
+    {
+        // Only the caller's frame may advance internal clocks (LayerTargets, TileCache, EdgeStore, AtlasStore, FrameBuilder).
+        // With 12 changing PictureImages per frame, each using a layer, 150 warm frames must allocate 0 bytes and never evict/recreate layer targets.
+        const int imageCount = 12;
+        const int imageSize = 280; // > MaxPackedLength (256) so each PictureImage runs its own sub-frame
+        using var target = new GpuTarget(320, 320, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var commands = GpuTarget.Device.CreateCommandBuffer();
+
+        var bmpA = Bitmap.Create(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0xFF3050C0u, static (span, c) => MemoryMarshal.Cast<byte, uint>(span).Fill(c));
+        var bmpB = Bitmap.Create(new Size32(16, 16), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0xFFC05030u, static (span, c) => MemoryMarshal.Cast<byte, uint>(span).Fill(c));
+        var slots = new ImageSlot[imageCount];
+        var images = new PictureImage[imageCount];
+        var area = new RectF64(0, 0, imageSize, imageSize);
+        for (var i = 0; i < imageCount; i++)
+        {
+            var slot = new ImageSlot(new Size32(16, 16));
+            slot.SetContent(bmpA);
+            slots[i] = slot;
+            images[i] = new PictureImage(Record(r =>
+            {
+                r.DrawImage(slot, new RectF64(0, 0, 64, 64));
+                // Two overlapping shapes prevent opacity folding so this layer allocates a real LayerTarget.
+                using (r.Layer(0.8f))
+                {
+                    r.FillRect(new RectF64(10, 10, 74, 74), Colors.Gold);
+                    r.FillRect(new RectF64(30, 30, 90, 90), Colors.Crimson);
+                }
+            }), area, new Size32(imageSize, imageSize));
+        }
+
+        var picture = Record(r =>
+        {
+            for (var i = 0; i < imageCount; i++)
+            {
+                var x = (i % 4) * 76;
+                var y = (i / 4) * 76;
+                r.DrawImage(images[i], new RectF64(x, y, x + 70, y + 70));
+            }
+            // Main frame uses a layer of a distinct size (200x200) whose WorkingTarget must stay alive across 150 frames.
+            using (r.Layer(0.9f))
+            {
+                r.FillRect(new RectF64(20, 20, 220, 220), Colors.SteelBlue);
+                r.FillRect(new RectF64(60, 60, 200, 200), Colors.Coral);
+            }
+        });
+
+        var frame = 0;
+        var options = new RenderOptions { Background = Colors.White };
+
+        void DrawOneFrame()
+        {
+            var bmp = (frame++ & 1) == 0 ? bmpA : bmpB;
+            for (var i = 0; i < imageCount; i++)
+            {
+                slots[i].SetContent(bmp);
+            }
+            commands.Begin(CommandBufferBeginFlags.OneTime);
+            var result = renderer.Render(commands, target.Framebuffer, picture, options);
+            commands.End();
+            GpuTarget.Device.Submit(commands);
+            GpuTarget.Device.WaitForIdle();
+            commands.Reset();
+            if (!result.IsComplete)
+            {
+                Assert.Fail($"Frame {frame}: {result}");
+            }
+            if (renderer.PictureDraws != imageCount)
+            {
+                Assert.Fail($"Frame {frame}: expected all {imageCount} PictureImages to redraw, got {renderer.PictureDraws}");
+            }
+        }
+
+        // Warm up both bitmap states and all pooled targets.
+        for (var i = 0; i < 6; i++)
+        {
+            DrawOneFrame();
+        }
+
+        var layerTargetsBefore = renderer.LayerTargetCount;
+        Assert.IsGreaterThan(0, layerTargetsBefore);
+
+        var bytes = AllocatedBytes.Count(
+            fillPools: () =>
+            {
+                for (var i = 0; i < 4; i++)
+                {
+                    DrawOneFrame();
+                }
+            },
+            action: () =>
+            {
+                for (var i = 0; i < 150; i++)
+                {
+                    DrawOneFrame();
+                }
+            });
+
+        Assert.AreEqual(0L, bytes, $"12 changing PictureImages over 150 warm frames allocated {bytes} B.");
+        Assert.AreEqual(layerTargetsBefore, renderer.LayerTargetCount, "LayerTargetCount changed during 150 warm frames.");
     }
 
     // What an image has to show: its picture, drawn alone on nothing, with 16 bits for each number. If its pixels can change, it has more of the smaller

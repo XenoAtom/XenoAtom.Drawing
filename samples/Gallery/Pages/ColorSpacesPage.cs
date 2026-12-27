@@ -18,9 +18,9 @@ internal sealed class ColorSpacesPage : Page
         {
             DrawCard(recorder, RectF64.FromSize(32 + i * 188, 284, 172, 186));
         }
-        recorder.Draw(Captions.Create("Color spaces", "`Interpolation` takes all spaces of CSS, and `HueDirection` says on which side the way goes around the hues",
+        recorder.Draw(Captions.Create("Color spaces", "`Interpolation` chooses the space of the mix, `Gamut` the colors that a screen can show",
             ("Between the same red and the same blue, in each `ColorSpace`", 285, 246), ("`HueDirection`, from the dot", 661, 246),
-            ("`MiddleOffset` 0.2, 0.5, 0.8", 118, 446), ("`IsAlphaSeparate` or not", 306, 446), ("a sweep from any angle", 494, 446), ("`FitTo` keeps the hue", 682, 446)));
+            ("`MiddleOffset` 0.2, 0.5, 0.8", 118, 446), ("`IsAlphaSeparate` or not", 306, 446), ("a sweep from any angle", 494, 446), ("`FitTo` and `Gamut`", 682, 446)));
 
         using (var pen = new TextPen(recorder))
         {
@@ -123,10 +123,10 @@ internal sealed class ColorSpacesPage : Page
         }
     }
 
-    // Three hues that get stronger to the right, until no screen has them. Above, each channel is cut, and below, the color is fitted
+    // In each pair the upper row clips the channels and the lower one fits the color.
     private static void DrawStrongColors(PictureRecorder recorder)
     {
-        (double Lightness, double Hue)[] rows = [(0.7, 45), (0.75, 150), (0.6, 262)];
+        (double Lightness, double Hue)[] rows = [(0.7, 45), (0.75, 150)];
         for (var i = 0; i < rows.Length; i++)
         {
             for (var j = 0; j < 9; j++)
@@ -135,6 +135,17 @@ internal sealed class ColorSpacesPage : Page
                 recorder.FillRect(RectF64.FromSize(610 + j * 16, 299 + i * 46, 15, 18), color);
                 recorder.FillRect(RectF64.FromSize(610 + j * 16, 318 + i * 46, 15, 18), color.FitTo(ColorSpace.EncodedSrgb));
             }
+        }
+
+        // Both stops fit in sRGB. Some of the colors between them do not.
+        for (var i = 0; i < 2; i++)
+        {
+            var bar = RectF64.FromSize(610, 391 + i * 19, 143, 18);
+            recorder.FillRect(bar, new LinearGradient(bar.TopLeft, bar.TopRight, Color.Parse("#1a1"), Color.Parse("#23f"))
+            {
+                Interpolation = ColorSpace.Oklch,
+                Gamut = i == 0 ? null : ColorSpace.EncodedSrgb,
+            });
         }
     }
 }

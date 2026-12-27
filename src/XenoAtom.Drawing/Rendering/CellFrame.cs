@@ -94,6 +94,9 @@ internal struct CellItem
     /// was one color for each pixel, so the pixels of a seamless layer around it have no samples any more.
     /// </summary>
     public bool HasBackdrop;
+
+    /// <summary>Whether tiled edges in a seamless layer use exact canonical evaluation with zero widening margin (for cut plane pieces).</summary>
+    public bool HasNoWidening;
 }
 
 /// <summary>What an item has in a row of cells.</summary>
@@ -326,7 +329,7 @@ internal sealed partial class CellFrame
         Clear();
         (_view, _viewRect, _cut, _below, _openLayer, _backdropCount, _isInPainting) = (view, view, _options.Cut, null, 0, 0, false);
         (_commandsLeft, _blurredPixelsLeft) = (_options.MaxCommands, _options.MaxBlurredPixels);
-        (_layerCount, _isLeftOut, _isSeamless, _isSharp, LayerDepth, SeamlessLevels, HasBackdrops) = (0, isLeftOut, false, _options.HasSharpEdges, 0, 0, false);
+        (_layerCount, _spaceDepth, _isLeftOut, _isSeamless, _isSharp, LayerDepth, SeamlessLevels, HasBackdrops) = (0, 0, isLeftOut, false, _options.HasSharpEdges, 0, 0, false);
         _firstRow = view.Top >> TileShift;
         _rows.UnsafeSetCount(GetCellCount(view.Top, view.Bottom));
         _rows.AsSpan().Fill(-1);
@@ -528,6 +531,9 @@ internal sealed partial class CellFrame
                 break;
             case PictureCommandKind.Plane:
                 AddPlane(content, command, transform, clip);
+                break;
+            case PictureCommandKind.Space:
+                AddSpace(content, command, transform, clip);
                 break;
             case PictureCommandKind.Backdrop:
                 AddBackdrop(content, command, transform, clip);

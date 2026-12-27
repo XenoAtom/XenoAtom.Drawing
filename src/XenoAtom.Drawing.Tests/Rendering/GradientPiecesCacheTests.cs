@@ -48,6 +48,25 @@ public sealed class GradientPiecesCacheTests
     }
 
     [TestMethod]
+    public void OnlyGradientsWithTheSameGamut_SharePieces()
+    {
+        var cache = new GradientPiecesCache();
+        cache.BeginFrame();
+        var all = new HashSet<GradientPieces>();
+        foreach (var gamut in Enum.GetValues<ColorSpace>().Cast<ColorSpace?>().Prepend(null))
+        {
+            foreach (var blendSpace in Enum.GetValues<BlendSpace>())
+            {
+                var pieces = cache.GetPieces(CreateGradient(), blendSpace);
+                Assert.IsTrue(all.Add(pieces));
+                Assert.AreSame(pieces, cache.GetPieces(CreateGradient(), blendSpace));
+            }
+
+            LinearGradient CreateGradient() => new(default, new(1, 0), Colors.Red, Colors.Blue) { Gamut = gamut };
+        }
+    }
+
+    [TestMethod]
     public void TheUnusedBytesOfAStop_DoNotCount()
     {
         var cache = new GradientPiecesCache();

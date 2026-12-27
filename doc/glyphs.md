@@ -41,7 +41,7 @@ recorder.DrawGlyphs(run, Colors.Black);
 
 **Size.** The run scales a glyph by its `Size` and then moves it to its position, which has the unit of the text. A source can have a square of its own, such as the icons above. Then the size is simply a scale. With the size 0, nothing is drawn, also not by a stroke around the outlines.
 
-**Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `Rotations` is empty if nothing is turned, also for a slice without a turned glyph. The paint of the run does not turn with a glyph.
+**Rotations.** A run can have a `GlyphRotation` for each glyph, which turns it around its origin, as in a [text along a path](text.md#a-text-along-a-path). `GlyphRotation.FromDirection(new SizeF64(rotation.Cos, rotation.Sin))` gives the same rotation, down to the last bit. `Rotations` is empty if nothing is turned, also for a slice without a turned glyph. The paint of the run does not turn with a glyph.
 
 **Vertical lines.** `IsVertical` says that the line of the run goes down. The positions say so already, and this only matters for small glyphs: a renderer moves them to whole pixels across the line, and to quarters of a pixel along it.
 

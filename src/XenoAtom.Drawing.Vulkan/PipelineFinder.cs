@@ -38,6 +38,12 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets whether there is a plane with a page of its own, drawn into a Display P3 target.</summary>
     public bool HasDisplayP3Planes { get; private set; }
 
+    /// <summary>Gets whether there is a 3D space that can draw split plane components into a linear or sRGB target.</summary>
+    public bool HasSpaces { get; private set; }
+
+    /// <summary>Gets whether there is a 3D space that can draw split plane components into a Display P3 target.</summary>
+    public bool HasDisplayP3Spaces { get; private set; }
+
     /// <summary>Gets whether there is a video.</summary>
     public bool HasVideos { get; private set; }
 
@@ -96,6 +102,9 @@ internal sealed class PipelineFinder(FrameSlots slots)
                 case PictureCommandKind.Plane:
                     AddPlane(picture, content, content.GetPlane(command), mixing);
                     break;
+                case PictureCommandKind.Space:
+                    AddSpace(picture, content, content.GetSpace(command), mixing);
+                    break;
                 case PictureCommandKind.Backdrop:
                     Modes.Add((BlendMode.Source, mixing.BlendSpace.IsDisplayP3())); // It replaces what is below it
                     goto case PictureCommandKind.BackdropOfLayer;
@@ -148,6 +157,54 @@ internal sealed class PipelineFinder(FrameSlots slots)
             Pages.Add(mixing);
         }
         Add(picture, mixing, plane.LayerIndex);
+    }
+
+    // A space with several children can split any child into a seamless plane component, rasterizing flat children into clipped pages.
+    private void AddSpace(Picture picture, in PictureContent content, in PictureSpace space, ColorMixing mixing)
+    {
+        ref readonly var spaceLayer = ref content.GetSpaceLayer(space);
+        var spaceContent = content.GetContent(spaceLayer);
+        var children = content.GetSpaceChildren(space);
+        var canSplit = children.Length > 1;
+        if (canSplit)
+        {
+            if (mixing.BlendSpace.IsDisplayP3())
+            {
+                HasDisplayP3Spaces = true;
+                HasDisplayP3Planes = true;
+            }
+            else
+            {
+                HasSpaces = true;
+                HasPlanes = true;
+            }
+            Pages.Add(mixing);
+        }
+        for (var i = 0; i < children.Length; i++)
+        {
+            ref readonly var child = ref children[i];
+            if (child.IsExplicitPlane)
+            {
+                ref readonly var plane = ref spaceContent.GetPlane(spaceContent.Commands[child.FirstCommand]);
+                AddPlane(picture, spaceContent, plane, mixing);
+                if (canSplit && plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(plane.Transform, out _, out _))
+                {
+                    var effects = spaceContent.GetPlaneLayer(plane).Style.Effects;
+                    Pages.Add(mixing);
+                    HasConvertedPage |= mixing.BlendSpace.IsEncoded() || (effects & PictureEffects.Blends) != 0;
+                }
+            }
+            else
+            {
+                var childContent = content.GetSpaceChildContent(space, child);
+                if (canSplit || (child.Effects & (PictureEffects.Blends | PictureEffects.HasBackdrop)) != 0)
+                {
+                    Pages.Add(mixing);
+                    HasConvertedPage |= canSplit && (mixing.BlendSpace.IsEncoded() || (child.Effects & PictureEffects.Blends) != 0);
+                }
+                Read(picture, childContent, mixing);
+            }
+        }
     }
 
     // Its target has the numbers above 1, whatever the one of the frame has.

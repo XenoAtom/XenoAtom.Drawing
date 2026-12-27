@@ -91,4 +91,10 @@ public enum PictureItemKind
 
     /// <summary>End a mark with the same identifier.</summary>
     EndMark,
+
+    /// <summary>Start a space in which planes can cross.</summary>
+    Space,
+
+    /// <summary>End a space.</summary>
+    EndSpace,
 }

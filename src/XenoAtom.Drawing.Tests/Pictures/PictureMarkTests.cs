@@ -351,6 +351,158 @@ public sealed class PictureMarkTests
         }
     }
 
+    [TestMethod]
+    public void MarksAroundInAndInsidePlanesOfSpace_AndDiscardedEmptySpace()
+    {
+        var recorder = new PictureRecorder();
+        var planeTransform = Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(300) * Matrix4x4F64.CreateTranslation(20, 20, 0);
+
+        // 1. Empty / non-finite spaces discard their internal marks and any enclosing mark with no other content.
+        using (recorder.Mark(1))
+        {
+            recorder.FillRect(s_box, Colors.Blue);
+            using (recorder.Mark(2))
+            using (recorder.Space())
+            using (recorder.Mark(3))
+            {
+                recorder.FillRect(s_box, Colors.Transparent);
+            }
+            using (recorder.Mark(4))
+            using (recorder.Space(new Matrix3x2F64(double.NaN, 0, 0, 1, 0, 0)))
+            using (recorder.Mark(5))
+            {
+                recorder.FillRect(s_box, Colors.Red);
+            }
+            recorder.FillEllipse(s_box, Colors.Gold);
+        }
+        Check(recorder.Finish(), "Mark(1) FillRect FillEllipse EndMark(1)");
+
+        // 2. Non-empty space keeps marks around the space (layer 0), inside the space (space layer), and inside its planes (plane layer).
+        using (recorder.Mark(10))
+        using (recorder.Space())
+        {
+            using (recorder.Mark(20))
+            {
+                recorder.FillRect(s_box, Colors.SteelBlue);
+            }
+            using (recorder.Mark(30))
+            using (recorder.Plane(planeTransform))
+            using (recorder.Mark(40))
+            {
+                recorder.FillRect(new RectF64(-10, -10, 10, 10), Colors.Crimson);
+            }
+        }
+        var spacePic = recorder.Finish();
+        ref readonly var space = ref spacePic.Content.GetSpace(spacePic.Content.Commands[0]);
+        var spaceLayerNum = space.LayerIndex + 1;
+        var spaceContent = spacePic.Content.GetContent(spacePic.Content.GetSpaceLayer(space));
+        var planeLayerNum = spaceContent.GetPlane(spaceContent.Commands[1]).LayerIndex + 1;
+
+        var marks = spacePic.Marks;
+        Assert.AreEqual(8, marks.Length);
+        Assert.AreEqual(new PictureMark(10, 0, 0, 0, false), marks[0]);
+        Assert.AreEqual(new PictureMark(20, spaceLayerNum, 0, 0, false), marks[1]);
+        Assert.AreEqual(new PictureMark(20, spaceLayerNum, 1, 0, true), marks[2]);
+        Assert.AreEqual(new PictureMark(30, spaceLayerNum, 1, 0, false), marks[3]);
+        Assert.AreEqual(new PictureMark(40, planeLayerNum, 0, 0, false), marks[4]);
+        Assert.AreEqual(new PictureMark(40, planeLayerNum, 1, 0, true), marks[5]);
+        Assert.AreEqual(new PictureMark(30, spaceLayerNum, 2, 0, true), marks[6]);
+        Assert.AreEqual(new PictureMark(10, 0, 1, 0, true), marks[7]);
+
+        Check(spacePic, "Mark(10) Space Mark(20) FillRect EndMark(20) Mark(30) Plane Mark(40) FillRect EndMark(40) "
+            + "EndPlane EndMark(30) EndSpace EndMark(10)");
+    }
+
+    [TestMethod]
+    public void MarksDirectlyInSpaceClipsAndFoldedLayers_StandOutsideSpaceClips()
+    {
+        var recorder = new PictureRecorder();
+        var planeTransform = Matrix4x4F64.CreateRotationY(0.4) * Matrix4x4F64.CreatePerspective(300) * Matrix4x4F64.CreateTranslation(20, 20, 0);
+
+        using (recorder.Clip(s_box))
+        using (recorder.Mark(1))
+        using (recorder.Space())
+        {
+            // Mark inside a clip of the space wrapping a flat run and a plane together:
+            // must stand outside the space's clips (Clip == 0) while marks inside the plane keep plane-local clips.
+            using (recorder.Clip(new RectF64(2, 2, 28, 28)))
+            using (recorder.Mark(2))
+            {
+                recorder.FillRect(s_box, Colors.SteelBlue);
+                using (recorder.Plane(planeTransform))
+                using (recorder.Clip(new RectF64(-8, -8, 8, 8)))
+                using (recorder.Mark(3))
+                {
+                    recorder.FillRect(new RectF64(-10, -10, 10, 10), Colors.Crimson);
+                }
+            }
+
+            // Folded layer with a clip of its own inside the space: its mark also moves into the space with Clip == 0.
+            using (recorder.Clip(new RectF64(4, 4, 26, 26)))
+            using (recorder.Layer(0.5))
+            using (recorder.Clip(new RoundedRectF64(s_box, 3)))
+            using (recorder.Mark(4))
+            {
+                recorder.FillEllipse(s_box, Colors.Gold);
+            }
+        }
+
+        var pic = recorder.Finish();
+        ref readonly var space = ref pic.Content.GetSpace(pic.Content.Commands[0]);
+        var spaceLayerNum = space.LayerIndex + 1;
+        var spaceContent = pic.Content.GetContent(pic.Content.GetSpaceLayer(space));
+        var planeLayerNum = spaceContent.GetPlane(spaceContent.Commands[1]).LayerIndex + 1;
+
+        var marks = pic.Marks;
+        Assert.AreEqual(8, marks.Length);
+        // Mark(1) outside the space keeps the picture's outer clip (1).
+        Assert.AreEqual(new PictureMark(1, 0, 0, 1, false), marks[0]);
+        // Mark(2) inside a clip of the space spans run command 0 and plane command 1, with Clip == 0.
+        Assert.AreEqual(new PictureMark(2, spaceLayerNum, 0, 0, false), marks[1]);
+        // Mark(3) inside a clip inside the plane keeps the plane's own clip (1).
+        Assert.AreEqual(new PictureMark(3, planeLayerNum, 0, 1, false), marks[2]);
+        Assert.AreEqual(new PictureMark(3, planeLayerNum, 1, 1, true), marks[3]);
+        Assert.AreEqual(new PictureMark(2, spaceLayerNum, 2, 0, true), marks[4]);
+        // Mark(4) inside a folded layer with clips inside the space stands at spaceLayerNum with Clip == 0.
+        Assert.AreEqual(new PictureMark(4, spaceLayerNum, 2, 0, false), marks[5]);
+        Assert.AreEqual(new PictureMark(4, spaceLayerNum, 3, 0, true), marks[6]);
+        Assert.AreEqual(new PictureMark(1, 0, 1, 1, true), marks[7]);
+        Check(pic, "ClipRect Mark(1) Space Mark(2) ClipRect FillRect EndClip ClipRect Plane ClipRect Mark(3) FillRect EndMark(3) "
+            + "EndClip EndPlane EndClip EndMark(2) Mark(4) ClipRect ClipRoundedRect FillEllipse EndClip EndClip EndMark(4) EndSpace EndMark(1) EndClip");
+    }
+
+    [TestMethod]
+    public void ARunWithoutBoundsDoesNotHideTheFollowingMarks()
+    {
+        var recorder = new PictureRecorder();
+        using (recorder.Mark(1))
+        using (recorder.Space())
+        using (recorder.Mark(7)) // Starts in the discarded run but still covers the plane.
+        {
+            using (recorder.Mark(6))
+            {
+                recorder.ClearRect(s_box);
+            }
+            using (recorder.SharpEdges())
+            using (recorder.Mark(2))
+            {
+                recorder.ClearRect(s_box);
+            }
+            using (recorder.Mark(3))
+            using (recorder.Plane(Matrix4x4F64.Identity))
+            using (recorder.Mark(4))
+            {
+                recorder.FillRect(s_box, Colors.Red);
+            }
+        }
+        using (recorder.Mark(5))
+        {
+            recorder.FillRect(s_box, Colors.Blue);
+        }
+        Check(recorder.Finish(), "Mark(1) Space Mark(7) Mark(3) Plane Mark(4) FillRect EndMark(4) EndPlane EndMark(3) EndMark(7) EndSpace EndMark(1) "
+            + "Mark(5) FillRect EndMark(5)");
+    }
+
     private static void Check(Picture picture, string expected)
     {
         var r = picture.Read();

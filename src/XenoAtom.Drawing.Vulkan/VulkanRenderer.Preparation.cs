@@ -121,6 +121,14 @@ public sealed partial class VulkanRenderer
                 Add(GetBlendPipelines(BlendWay.Plane, BlendMode.SourceOver, output, keepsAlpha: false, isDisplayP3: true), 0);
             }
         }
+        if (finder.HasSpaces)
+        {
+            Add(_seamlessPlanePipelines, 0);
+        }
+        if (finder.HasDisplayP3Spaces)
+        {
+            Add(_seamlessPlanePipelines, 1);
+        }
         foreach (var way in finder.FilterWays)
         {
             Add(_filterPipelines, way - BlendWay.Filter);

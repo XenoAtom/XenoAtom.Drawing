@@ -42,7 +42,7 @@ public static class GradientReference
         {
             var alone = GetComponents(stops[next == 0 ? 0 : ^1]);
             var own = ColorSpaceReference.ToLight(alone.Space, alone.First ?? 0, alone.Second ?? 0, alone.Third ?? 0);
-            return new(own[0], own[1], own[2], alone.Alpha ?? 0);
+            return Fit(own[0], own[1], own[2], alone.Alpha ?? 0);
         }
 
         var (from, to) = (stops[next - 1], stops[next]);
@@ -55,7 +55,17 @@ public static class GradientReference
         }
         var color = ColorSpaceReference.Mix(GetComponents(from), GetComponents(to), share, gradient.Interpolation, gradient.HueDirection, gradient.IsAlphaSeparate);
         var light = ColorSpaceReference.ToLight(gradient.Interpolation, color[0] ?? 0, color[1] ?? 0, color[2] ?? 0);
-        return new(light[0], light[1], light[2], color[3] ?? 0);
+        return Fit(light[0], light[1], light[2], color[3] ?? 0);
+
+        Vector4D Fit(double r, double g, double b, double alpha)
+        {
+            if (gradient.Gamut is not { } gamut)
+            {
+                return new(r, g, b, alpha);
+            }
+            var fitted = Color.FromLinear(r, g, b).FitTo(gamut);
+            return new(fitted.R, fitted.G, fitted.B, alpha);
+        }
 
         static ColorComponents GetComponents(in GradientStop stop)
             => stop.Components ?? new ColorComponents(ColorSpace.Linear, stop.Color.R, stop.Color.G, stop.Color.B, stop.Color.A);

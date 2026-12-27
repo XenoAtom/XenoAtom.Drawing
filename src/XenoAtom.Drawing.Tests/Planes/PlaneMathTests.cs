@@ -367,4 +367,73 @@ public sealed class PlaneMathTests
         Assert.IsLessThanOrEqualTo(0.01, bounds.Left);
         Assert.IsGreaterThanOrEqualTo(25.5, bounds.Right);
     }
+
+    [TestMethod]
+    public void RoundUpToStep_RandomScalesAcrossFullDoubleRange_SatisfiesAllInvariants()
+    {
+        const double step1 = 1.1892071150027210667; // 2^(1/4)
+        const double step2 = 1.4142135623730950488; // 2^(2/4)
+        const double step3 = 1.6817928305074290861; // 2^(3/4)
+        var maxStep = Math.ScaleB(step3, 1023);
+
+        // Exact 1% room downwards near step 1.0: tiny tilts keep scale 1.0.
+        Assert.AreEqual(1.0, PlaneMath.RoundUpToStep(1.0));
+        Assert.AreEqual(1.0, PlaneMath.RoundUpToStep(1.009));
+        Assert.AreEqual(1.0, PlaneMath.RoundUpToStep(1.01));
+        Assert.AreEqual(step1, PlaneMath.RoundUpToStep(1.011));
+        Assert.AreEqual(step1, PlaneMath.RoundUpToStep(step1 * 1.009));
+        Assert.AreEqual(step2, PlaneMath.RoundUpToStep(step1 * 1.011));
+        Assert.AreEqual(2.0, PlaneMath.RoundUpToStep(1.99));
+        Assert.AreEqual(2.0, PlaneMath.RoundUpToStep(2.015));
+
+        // Explicit PlaneOptions.Scale is never rounded by TryPlanPage.
+        Span<PointF64> verts = stackalloc PointF64[PlaneMath.MaxClippedVertices];
+        Assert.IsTrue(PlaneMath.TryPlanPage(
+            new RectF64(0, 0, 100, 100), default, Matrix4x4F64.Identity, new PlaneOptions { Scale = 1.3 },
+            new RectF64(0, 0, 200, 200), PlaneMath.DefaultMaxSide, PlaneMath.MaxPagePixels, verts, out _, out var explicitPlan));
+        Assert.AreEqual(1.3, explicitPlan.ScaleX, 1e-12);
+        Assert.AreEqual(1.3, explicitPlan.ScaleY, 1e-12);
+
+        // Subnormals and huge values stay finite, positive, monotonic, and idempotent.
+        double[] extremes = [double.Epsilon, double.Epsilon * 3, Math.ScaleB(1.0, -1023), Math.ScaleB(1.0, -1022), maxStep, double.MaxValue];
+        var prevExtreme = 0.0;
+        foreach (var v in extremes)
+        {
+            var r = PlaneMath.RoundUpToStep(v);
+            Assert.IsTrue(r > 0 && double.IsFinite(r), $"Non-finite/non-positive for {v}: {r}");
+            Assert.IsGreaterThanOrEqualTo(prevExtreme, r, $"Non-monotonic at {v}: {prevExtreme} -> {r}");
+            Assert.AreEqual(r, PlaneMath.RoundUpToStep(r), $"Not idempotent at {v}: {r}");
+            prevExtreme = r;
+        }
+
+        // 10,000 random normal scales spanning the full double exponent range [-1022, 1022].
+        var rng = new Random(18020042);
+        var samples = new double[10_000];
+        for (var i = 0; i < samples.Length; i++)
+        {
+            var exp = rng.Next(-1022, 1023);
+            var mantissa = 1.0 + rng.NextDouble();
+            samples[i] = Math.ScaleB(mantissa, exp);
+        }
+        Array.Sort(samples);
+
+        var prev = 0.0;
+        foreach (var s in samples)
+        {
+            var r = PlaneMath.RoundUpToStep(s);
+            Assert.IsTrue(r > 0 && double.IsFinite(r), $"Invalid result for {s}: {r}");
+            Assert.IsTrue(IsExactStep(r), $"Result {r} for {s} is not a 2^(k/4) step");
+            Assert.IsGreaterThanOrEqualTo(s / 1.01, r, $"Result {r} below scale/1.01 for {s}");
+            Assert.IsLessThan(s * step1 * 1.0001, r, $"Result {r} above scale*2^(1/4)*1.0001 for {s}");
+            Assert.IsGreaterThanOrEqualTo(prev, r, $"Monotonicity violated at {s}: {prev} -> {r}");
+            Assert.AreEqual(r, PlaneMath.RoundUpToStep(r), $"Idempotence violated at {s}: {r}");
+            prev = r;
+        }
+
+        static bool IsExactStep(double value)
+        {
+            var m = Math.ScaleB(value, -Math.ILogB(value));
+            return m == 1.0 || m == step1 || m == step2 || m == step3;
+        }
+    }
 }

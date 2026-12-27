@@ -31,6 +31,7 @@ public abstract class Gradient : PaintSource
     private readonly GradientStop[] _stops;
     private readonly bool _isVisible;
     private readonly bool _isOpaque;
+    private readonly byte _gamut;
     private GradientPieces? _lightPieces;
     private GradientPieces? _encodedPieces;
     private GradientPieces? _displayP3Pieces;
@@ -65,6 +66,9 @@ public abstract class Gradient : PaintSource
     /// </summary>
     public ReadOnlySpan<GradientStop> Stops => _stops;
 
+    /// <summary>The foreground for a color glyph that takes one color from its paint.</summary>
+    internal Color FirstColor => BoundedGamut is { } gamut ? _stops[0].Color.FitTo(gamut) : _stops[0].Color;
+
     /// <summary>
     /// Gets the numbers that are mixed between two colors. By default, it is <see cref="ColorSpace.Oklab"/>, whose steps look equal.
     /// </summary>
@@ -86,6 +90,33 @@ public abstract class Gradient : PaintSource
             field = value;
         }
     } = ColorSpace.Oklab;
+
+    /// <summary>
+    /// Gets the space whose colors the gradient can use. By default it is <see langword="null"/> and the gradient keeps every color.
+    /// </summary>
+    /// <remarks>
+    /// The colors are fitted with <see cref="Color.FitTo"/> after interpolation. Even when both stops fit, the colors between them can be outside
+    /// the gamut. A space without limits, such as <see cref="ColorSpace.Oklab"/>, leaves them unchanged. This option does not change the stops.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">The space is not a value of the enumeration.</exception>
+    public ColorSpace? Gamut
+    {
+        get => _gamut == 0 ? null : (ColorSpace)(_gamut - 1);
+        init
+        {
+            if (value is { } space)
+            {
+                if (!ColorSpaces.IsDefined(space))
+                {
+                    throw new ArgumentOutOfRangeException(nameof(value), value, "The gamut is not a value of the enumeration.");
+                }
+                _gamut = (byte)((int)space + 1);
+            }
+        }
+    }
+
+    /// <summary>The gamut to fit to, or null for a space without limits.</summary>
+    internal ColorSpace? BoundedGamut => Gamut is ColorSpace.Oklab or ColorSpace.Oklch or ColorSpace.Lab or ColorSpace.Lch ? null : Gamut;
 
     /// <summary>Gets the way of the hue from one color to the next. By default, it is the shorter one. In a space without a hue, it changes nothing.</summary>
     /// <remarks>
@@ -146,7 +177,7 @@ public abstract class Gradient : PaintSource
     }
 
     /// <summary>Gets what the way between two colors depends on, beside the <see cref="Stops"/>.</summary>
-    internal int WayKey => (int)Interpolation | (int)HueDirection << 8 | (IsAlphaSeparate ? 1 << 16 : 0);
+    internal int WayKey => (int)Interpolation | (int)HueDirection << 8 | (IsAlphaSeparate ? 1 << 16 : 0) | _gamut << 17;
 
     /// <summary>The <see cref="Stops"/>. Nobody may change them.</summary>
     internal GradientStop[] StopArray => _stops;

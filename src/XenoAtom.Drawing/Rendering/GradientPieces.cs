@@ -67,6 +67,11 @@ internal struct GradientPiece
 /// stops, so a hard change stays one.
 /// </para>
 /// <para>
+/// Where <see cref="Gradient.Gamut"/> changes colors, the search in <see cref="Color.FitTo"/> can give small steps. There the builder aims for
+/// half a step of 10 bits at its sample points. It stops splitting at 1/16384 of the way. Near a jump in the search the difference
+/// can be as large as the jump itself.
+/// </para>
+/// <para>
 /// There are at most 64 pieces between two stops if the numbers grow evenly in a common space, and 256 for all else. A gradient has at most 65,536 pieces of 64
 /// bytes, or as many as it has stops. So with very many stops, there can be fewer pieces between two of them than this accuracy needs. More than
 /// <see cref="MaxCompared"/> pieces have a <see cref="Table"/> of 1 KB.
@@ -106,6 +111,9 @@ internal sealed class GradientPieces
 
     // An eighth of a step of 10 bits, the finest numbers that anybody sees. The check has only some places, and between them the error can be a little larger.
     private const float MaxError = 0.7f / (8 * 1023);
+
+    // Do not subdivide a smooth curve to follow the small steps of the chroma search in Color.FitTo.
+    private const float FittedError = 0.5f / 1023;
 
     // If the pieces are not enough for this one, there is no other try.
     private const float LargestError = 0.01f;
@@ -303,6 +311,7 @@ internal sealed class GradientPieces
         private int _splits;
         private bool _canSplit;
         private bool _needsMoreSplits;
+        private bool _hasFittedColor;
         private float _maxError;
 
         // The second color of the last way, which is the first one of the next.
@@ -334,6 +343,7 @@ internal sealed class GradientPieces
             var (start, end) = (gradient.Stops[index], gradient.Stops[index + 1]);
             ColorComponents.Match(ref from, ref to, gradient.HueDirection, isFromRounded || _isLastRounded);
             Way = new(gradient, blendSpace, from, to, start.Offset, end.Offset, start.MiddleOffset, MaxPlace);
+            _hasFittedColor = false;
             _isSimple = Way.IsLine && _space is ColorSpace.Linear or ColorSpace.EncodedSrgb or ColorSpace.DisplayP3 or ColorSpace.Oklab;
             (_from, _to) = (GetValue(from), GetValue(to));
 
@@ -348,6 +358,23 @@ internal sealed class GradientPieces
         /// <summary>Gets the color of a stop alone, for the target, and multiplied by its alpha. A number that is missing is 0.</summary>
         public readonly Vector4 GetOwnColor(int index)
         {
+            if (gradient.BoundedGamut is { } gamut)
+            {
+                // There is no mix here. A conversion to the interpolation space can lose a component, as in HSL at lightness zero.
+                var own = gradient.Stops[index].Color.FitTo(gamut);
+                var alpha = Math.Clamp(own.A, 0, 1);
+                if (alpha < Paint.MinAlpha)
+                {
+                    return new(0, 0, 0, alpha);
+                }
+                if (blendSpace.IsDisplayP3())
+                {
+                    var (pr, pg, pb) = ColorSpaces.FromLinear(ColorSpace.DisplayP3, own.R, own.G, own.B);
+                    return new((float)pr * alpha, (float)pg * alpha, (float)pb * alpha, alpha);
+                }
+                var (r, g, b) = blendSpace.IsEncoded() ? own.ToSrgbF32() : (own.R, own.G, own.B);
+                return new(r * alpha, g * alpha, b * alpha, alpha);
+            }
             var color = ColorComponents.From(gradient.Stops[index].Color, _space);
             return new GradientWay(gradient, blendSpace, color, color, 0, 0, null, MaxPlace).GetColorOfStop(0);
         }
@@ -395,7 +422,13 @@ internal sealed class GradientPieces
             // The numbers of the target grow evenly, also if a color only fades. And in Oklab with the same alpha, light is a polynomial of degree 3.
             var isExact = _isSimple && (_space == blendSpace.ToColorSpace() || Math.Min(_from.W, _to.W) < Paint.MinAlpha
                 || (_space == ColorSpace.Oklab && !blendSpace.IsEncoded() && _from.W == _to.W));
-            _splits = isExact ? 0 : Math.Clamp(MaxCount / gradient.Stops.Length, 1, _isSimple ? MaxPiecesOfStops : MaxPiecesOfRareWays) - 1;
+            if (isExact)
+            {
+                _canSplit = false;
+                AddPart(start, end, 0, 1);
+                return;
+            }
+            _splits = Math.Clamp(MaxCount / gradient.Stops.Length, 1, _isSimple ? MaxPiecesOfStops : MaxPiecesOfRareWays) - 1;
 
             // A polynomial cannot bend at once, so the parts end where the way does it.
             Span<float> bends = stackalloc float[GradientWay.MaxBends];
@@ -437,9 +470,12 @@ internal sealed class GradientPieces
             // The polynomials through the colors at 0, 1/4, 3/4 and 1
             var colors = GetColors(Vector128.Create(0, 0.25f, 0.75f, 1) * length + Vector128.Create(first), out var alpha);
             Vector4 red = GetPolynomial(colors.Red), green = GetPolynomial(colors.Green), blue = GetPolynomial(colors.Blue);
-            var minLength = last <= SteepEnd || first >= 1 - SteepEnd ? MinLengthAtSteepEnd : MinLength;
+            // The search for chroma can change by several steps of 8 bits on the long way from yellow to cyan in Oklch.
+            // Subdividing to follow its last digit uses up the pieces that the rest of the curve needs.
+            var minLength = _hasFittedColor || last <= SteepEnd || first >= 1 - SteepEnd ? MinLengthAtSteepEnd : MinLength;
             if (_canSplit && length > minLength && partStart < partMiddle && partMiddle < partEnd
-                && !(IsExactAt(FirstPlaces, first, length, red, green, blue, alpha) && IsExactAt(LastPlaces, first, length, red, green, blue, alpha)))
+                && !(IsExactAt(_hasFittedColor ? FirstPlaces.WithElement(3, 0.5f) : FirstPlaces, first, length, red, green, blue, alpha)
+                    && IsExactAt(LastPlaces, first, length, red, green, blue, alpha)))
             {
                 if (_splits > 0)
                 {
@@ -468,18 +504,19 @@ internal sealed class GradientPieces
         }
 
         // The alphas are the ones at the places of the polynomials.
-        private readonly bool IsExactAt(Vector128<float> places, float first, float length, Vector4 red, Vector4 green, Vector4 blue, Vector128<float> alphas)
+        private bool IsExactAt(Vector128<float> places, float first, float length, Vector4 red, Vector4 green, Vector4 blue, Vector128<float> alphas)
         {
             var colors = GetColors(places * length + Vector128.Create(first), out var alpha);
-            return IsExact(colors.Red, red, places) && IsExact(colors.Green, green, places) && IsExact(colors.Blue, blue, places)
-                && (!Way.HasCurvedAlpha || IsExact(alpha, new(alphas[0], alphas[3] - alphas[0], 0, 0), places)); // A color is cut off at its alpha.
+            var error = _hasFittedColor ? Math.Max(_maxError, FittedError) : _maxError;
+            return IsExact(colors.Red, red, places, error) && IsExact(colors.Green, green, places, error) && IsExact(colors.Blue, blue, places, error)
+                && (!Way.HasCurvedAlpha || IsExact(alpha, new(alphas[0], alphas[3] - alphas[0], 0, 0), places, _maxError)); // A color is cut off at its alpha.
         }
 
-        private readonly bool IsExact(Vector128<float> values, Vector4 polynomial, Vector128<float> places)
+        private readonly bool IsExact(Vector128<float> values, Vector4 polynomial, Vector128<float> places, float error)
         {
             // An error in light counts as the one of the number of sRGB. Large numbers have the same relative error.
             var size = Vector128.Abs(values);
-            var limit = (blendSpace.IsEncoded() ? Vector128<float>.One : GetStep(size)) * Vector128.Max(size, Vector128<float>.One) * _maxError;
+            var limit = (blendSpace.IsEncoded() ? Vector128<float>.One : GetStep(size)) * Vector128.Max(size, Vector128<float>.One) * error;
             return Vector128.LessThanOrEqualAll(Vector128.Abs(values - Compute(polynomial, places)), limit);
         }
 
@@ -493,12 +530,12 @@ internal sealed class GradientPieces
             => ((places * polynomial.W + Vector128.Create(polynomial.Z)) * places + Vector128.Create(polynomial.Y)) * places + Vector128.Create(polynomial.X);
 
         // The exact colors at shares of the way between two stops, for the target, and multiplied by their alpha.
-        private readonly Colors GetColors(Vector128<float> shares, out Vector128<float> alpha)
+        private Colors GetColors(Vector128<float> shares, out Vector128<float> alpha)
             => _isSimple ? GetSimpleColors(_from, _to, shares, out alpha) : GetExactColors(shares, out alpha);
 
-        private readonly Colors GetExactColors(Vector128<float> shares, out Vector128<float> alpha)
+        private Colors GetExactColors(Vector128<float> shares, out Vector128<float> alpha)
         {
-            Way.GetColors(shares, out var red, out var green, out var blue, out alpha);
+            _hasFittedColor |= Way.GetColors(shares, out var red, out var green, out var blue, out alpha);
             return new(red, green, blue);
         }
 

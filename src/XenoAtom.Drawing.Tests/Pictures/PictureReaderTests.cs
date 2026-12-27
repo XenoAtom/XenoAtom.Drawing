@@ -45,7 +45,7 @@ public sealed class PictureReaderTests
     public void ShapesKeepTheEffectivePaintStrokeAndTransform()
     {
         var recorder = new PictureRecorder();
-        var gradient = new LinearGradient(new(1, 2), new(2, 3), Colors.Red, Colors.Blue);
+        var gradient = new LinearGradient(new(1, 2), new(2, 3), Colors.Red, Colors.Blue) { Gamut = ColorSpace.DisplayP3 };
         var move = Matrix3x2F64.CreateTranslation(2, 3);
         var stroke = new Stroke(2) { Dashes = [2, 3, 4, 5], DashOffset = -3, Cap = LineCap.Round, Join = LineJoin.Bevel };
         var builder = new PathBuilder().AddRect(s_rect);
@@ -319,6 +319,36 @@ public sealed class PictureReaderTests
     }
 
     [TestMethod]
+    public void OptionsOfAnImage_AreTheRecordedOnes()
+    {
+        var recorder = new PictureRecorder();
+        var slot = new ImageSlot(new(35, 30));
+        var source = new RectF64(0, 0, 35, 30);
+        var all = new List<ImageOptions>();
+        foreach (var center in (RectF64?[])[null, new RectF64(5, 6, 20, 21)])
+        {
+            foreach (var tint in (Color?[])[null, Colors.Teal])
+            {
+                foreach (var headroom in (double?[])[null, 1, 2.5])
+                {
+                    all.Add(new() { Source = source, NineSliceCenter = center, TintColor = tint, MaxHeadroom = headroom, ReadsBesideSource = headroom is null, Opacity = 0.5 });
+                }
+            }
+        }
+        foreach (var options in all)
+        {
+            recorder.DrawImage(slot, s_rect, options);
+        }
+        var reader = recorder.Finish().Read();
+        foreach (var options in all)
+        {
+            Next(ref reader, PictureItemKind.Image);
+            Assert.AreEqual(options, reader.ImageOptions);
+        }
+        Assert.IsFalse(reader.MoveNext());
+    }
+
+    [TestMethod]
     public void EffectiveChangesAreSharedAndTyped()
     {
         var blur = new BlurFilter(2) { Region = s_rect };
@@ -405,6 +435,98 @@ public sealed class PictureReaderTests
             }
         }
         Assert.AreEqual(count, index);
+    }
+
+    [TestMethod]
+    public void SpacesUseTheClipsOfEachChildAndKeepTheProjection()
+    {
+        var space = Matrix3x2F64.CreateTranslation(5, 6);
+        var projection = Matrix4x4F64.CreateRotationY(0.5) * Matrix4x4F64.CreatePerspective(300);
+        var move = Matrix3x2F64.CreateTranslation(3, 4);
+        var options = new PlaneOptions { Scale = 1.25, IsBackHidden = true };
+        var recorder = new PictureRecorder();
+        using (recorder.Space(space))
+        {
+            using (recorder.Clip(s_rect))
+            {
+                recorder.FillRect(s_rect, Colors.Gold);
+                using (recorder.ClipOut(s_path))
+                {
+                    recorder.FillEllipse(s_rect, Colors.Blue);
+                }
+            }
+            using (recorder.Clip(s_card, move))
+            using (recorder.Plane(projection, options, move))
+            {
+                recorder.FillRect(s_rect, Colors.Red);
+            }
+            using (recorder.Clip(s_path, FillRule.EvenOdd))
+            {
+                recorder.FillRect(s_rect, Colors.Green);
+            }
+        }
+        var picture = recorder.Finish();
+        var r = picture.Read();
+        Next(ref r, Space);
+        Assert.AreEqual(space, r.Transform);
+        Next(ref r, ClipRect);
+        Assert.AreEqual(s_rect, r.Rect);
+        Next(ref r, FillRect);
+        Next(ref r, ClipPath);
+        Assert.IsTrue(r.IsClipOut);
+        Next(ref r, FillEllipse);
+        Next(ref r, EndClip);
+        Next(ref r, EndClip);
+        Next(ref r, ClipRoundedRect);
+        Assert.AreEqual((s_card, move), (r.RoundedRect, r.Transform));
+        Next(ref r, Plane);
+        Assert.AreEqual(projection * (Matrix4x4F64)move, r.PlaneTransform);
+        Assert.AreEqual(Matrix3x2F64.Identity, r.Transform);
+        Assert.AreEqual(options, r.PlaneOptions);
+        Next(ref r, FillRect);
+        Next(ref r, EndPlane);
+        Next(ref r, EndClip);
+        Next(ref r, ClipPath);
+        Assert.AreSame(s_path, r.Path);
+        Assert.AreEqual(FillRule.EvenOdd, r.FillRule);
+        Next(ref r, FillRect);
+        Next(ref r, EndClip);
+        Next(ref r, EndSpace);
+        Assert.IsFalse(r.MoveNext());
+        CheckAllocation(picture, 16);
+    }
+
+    [TestMethod]
+    public void DeepSpacesResumeTheEnclosingRunWithoutAllocation()
+    {
+        const int depth = 32;
+        var recorder = new PictureRecorder();
+        for (var i = 0; i < depth; i++)
+        {
+            recorder.Space();
+            recorder.Clip(s_rect);
+            recorder.Mark(i);
+        }
+        recorder.FillRect(s_rect, Colors.Red);
+        var picture = recorder.Finish();
+        CheckAllocation(picture, 6 * depth + 1);
+        var r = picture.Read();
+        for (var i = 0; i < depth; i++)
+        {
+            Next(ref r, Space);
+            Assert.IsTrue(r.MoveNext());
+            Assert.AreEqual((PictureItemKind.Mark, i), (r.Kind, r.MarkId));
+            Next(ref r, ClipRect);
+        }
+        Next(ref r, FillRect);
+        for (var i = depth - 1; i >= 0; i--)
+        {
+            Next(ref r, EndClip);
+            Assert.IsTrue(r.MoveNext());
+            Assert.AreEqual((PictureItemKind.EndMark, i), (r.Kind, r.MarkId));
+            Next(ref r, EndSpace);
+        }
+        Assert.IsFalse(r.MoveNext());
     }
 
     [TestMethod]

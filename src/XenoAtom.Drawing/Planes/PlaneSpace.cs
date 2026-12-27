@@ -20,7 +20,9 @@ internal readonly record struct PlaneVertex(double X, double Y, bool IsCut);
 /// <param name="VertexCount">Number of vertices in the convex polygon (at least 3).</param>
 /// <param name="Bounds">Bounding box of the piece in target coordinates.</param>
 /// <param name="IsBackFacing">Whether the back face of the plane is shown.</param>
-internal readonly record struct PlanePiece(int PlaneId, int Order, int VertexStart, int VertexCount, RectF64 Bounds, bool IsBackFacing);
+/// <param name="GroupId">Zero-based connected-component index in the space (pieces of one component are contiguous in <see cref="PlaneSpace.Pieces"/>).</param>
+/// <param name="IsSplitGroup">Whether any plane in this connected component was split by another plane.</param>
+internal readonly record struct PlanePiece(int PlaneId, int Order, int VertexStart, int VertexCount, RectF64 Bounds, bool IsBackFacing, int GroupId = 0, bool IsSplitGroup = false);
 
 /// <summary>
 /// Clips flat planes in homogeneous space (<c>w &gt; 0</c> and target bounds), splits planes that cross, and sorts all pieces
@@ -63,6 +65,8 @@ internal sealed class PlaneSpace
 
     private double _originX;
     private double _originY;
+    private int _currentGroupId;
+    private bool _componentSplit;
 
     /// <summary>Gets whether splitting was skipped or cut short by <see cref="MaxSplitPlanes"/> or <see cref="MaxPieces"/>.</summary>
     public bool WasSplitLimited { get; private set; }
@@ -113,6 +117,8 @@ internal sealed class PlaneSpace
 
         _originX = (target.Left + target.Right) * 0.5;
         _originY = (target.Top + target.Bottom) * 0.5;
+        _currentGroupId = 0;
+        _componentSplit = false;
         if (!TryClipPlane(new InputPlane(id, 0, bounds, transform, isBackHidden), target, out var polygonIndex))
         {
             piece = default;
@@ -142,6 +148,8 @@ internal sealed class PlaneSpace
 
         _originX = (target.Left + target.Right) * 0.5;
         _originY = (target.Top + target.Bottom) * 0.5;
+        _currentGroupId = 0;
+        _componentSplit = false;
 
         var inputs = _inputs.AsSpan();
         for (var i = 0; i < inputs.Length; i++)
@@ -177,6 +185,7 @@ internal sealed class PlaneSpace
         }
 
         var visited = _visited.AsSpan();
+        var nextGroupId = 0;
         for (var seed = 0; seed < visibleCount; seed++)
         {
             if (visited[seed] != 0)
@@ -205,6 +214,7 @@ internal sealed class PlaneSpace
                 }
             }
 
+            _currentGroupId = nextGroupId++;
             if (_componentBuffer.Count == 1)
             {
                 EmitPolygon(_componentBuffer[0]);
@@ -217,7 +227,17 @@ internal sealed class PlaneSpace
                 _polyPool.Add(_componentBuffer[i]);
             }
 
+            var outputStart = _output.Count;
+            _componentSplit = false;
             RunBsp(start, _componentBuffer.Count);
+            if (_componentSplit)
+            {
+                var pieces = _output.AsSpan();
+                for (var k = outputStart; k < pieces.Length; k++)
+                {
+                    pieces[k] = pieces[k] with { IsSplitGroup = true };
+                }
+            }
         }
     }
 
@@ -296,6 +316,7 @@ internal sealed class PlaneSpace
                         _frontScratch.Add(polyIndex);
                         break;
                     case SplitResult.Split:
+                        _componentSplit = true;
                         _backScratch.Add(backPolyIndex);
                         _frontScratch.Add(frontPolyIndex);
                         break;
@@ -905,7 +926,7 @@ internal sealed class PlaneSpace
     {
         var poly = _polygons[polyIndex];
         var plane = _planes[poly.PlaneIndex];
-        _output.Add(new PlanePiece(plane.Id, plane.Order, poly.VertexStart, poly.VertexCount, poly.Bounds, plane.IsBackFacing));
+        _output.Add(new PlanePiece(plane.Id, plane.Order, poly.VertexStart, poly.VertexCount, poly.Bounds, plane.IsBackFacing, _currentGroupId, IsSplitGroup: false));
     }
 
     private void EmitSortedCoplanar(int poolStart, int poolCount)

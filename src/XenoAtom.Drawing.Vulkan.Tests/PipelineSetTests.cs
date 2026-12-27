@@ -539,6 +539,13 @@ public class PipelineSetTests
         var plane = Record(static recorder => DrawPlane(recorder, static recorder => recorder.FillRect(new(4, 4, 16, 16), Colors.Teal), isFlat: false, null));
         Check("Plane in a filter", CreateLayer(new() { Filter = new PictureFilter(plane) }));
         Check("Plane in an image", recorder => DrawPicture(recorder, plane, null));
+        Check("Space with crossing planes", static recorder =>
+        {
+            using var space = recorder.Space();
+            recorder.FillRect(new(3, 3, 17, 17), Colors.Gold);
+            DrawPlane(recorder, static r => r.FillRect(new(2, 2, 16, 16), Colors.Teal), isFlat: false, null);
+            DrawPlane(recorder, static r => r.FillRect(new(4, 4, 15, 15), Colors.Coral), isFlat: true, null);
+        });
         foreach (var isSeamless in (bool[])[false, true])
         {
             var layer = Record(CreateLayer(new() { Opacity = 0.5, IsSeamless = isSeamless }));

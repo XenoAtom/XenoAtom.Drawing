@@ -94,12 +94,14 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly Shader[] _planeShaders;
     private readonly Shader[] _limitShaders;
     private readonly Shader[] _seamlessShaders;
+    private readonly Shader[] _seamlessPlaneShaders;
     private readonly ResourceLayout _layout;
     private readonly ResourceLayout _seamlessLayout;
     private readonly ResourceLayout _convertLayout;
     private readonly Dictionary<(OutputDescription Output, bool HasSubpixels, BlendSpace BlendSpace, bool IsClipped), (PipelineSet<Pipelines> Shapes, PipelineSet<Pipelines> Areas)> _pipelines = [];
     private readonly Dictionary<(OutputDescription Output, bool HasBackground), PipelineSet<Pipeline>> _convertPipelines = [];
     private readonly PipelineSet<Pipelines>?[] _seamlessPipelines = new PipelineSet<Pipelines>?[6]; // BlendSpace x Clipped/Unclipped
+    private readonly PipelineSet<Pipelines> _seamlessPlanePipelines;
     private OutputPass? _outputPass;
     private readonly WorkingTargets _targets;
     private readonly LayerTargets _layerTargets;
@@ -107,6 +109,7 @@ public sealed partial class VulkanRenderer : IDisposable
     private readonly int _maxEdges;
     private readonly int _minAtlasCapacity;
     private int _lastNewEdges;
+    private long _maxFrameListSize;
     private FrameExtent _lastExtent = FrameExtent.Complete;
     private bool _hasFailed;
     private volatile bool _isDisposed;
@@ -158,6 +161,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _planeShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.PlaneWithImages_frag : CompiledShaders.Shaders.PlaneWithImage_frag)];
             _limitShaders = [_shapeShaders[0], CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Limit_frag)];
             _seamlessShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.SeamlessShapes_vert), CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessShapesWithImages_frag : CompiledShaders.Shaders.SeamlessShapesWithImage_frag)];
+            _seamlessPlaneShaders = [_seamlessShaders[0], CreateShader(ShaderStages.Fragment, _imageArray.IsArray ? CompiledShaders.Shaders.SeamlessPlaneWithImages_frag : CompiledShaders.Shaders.SeamlessPlaneWithImage_frag)];
             _convertShaders = [CreateShader(ShaderStages.Vertex, CompiledShaders.Shaders.Convert_vert), CreateShader(ShaderStages.Fragment, CompiledShaders.Shaders.Convert_frag)];
             _targets = _objects.Add(new WorkingTargets(device));
             _layerTargets = _objects.Add(new LayerTargets(device));
@@ -168,6 +172,7 @@ public sealed partial class VulkanRenderer : IDisposable
             _layout = CreateLayout(s_resources);
             _convertLayout = CreateLayout(s_convertResources);
             _filterPipelines = new(CreateFilterPipeline, CountOfFilterPipelines);
+            _seamlessPlanePipelines = new(index => CreateSeamlessPlanePipeline(index != 0), 2);
         }
         catch
         {
@@ -213,6 +218,9 @@ public sealed partial class VulkanRenderer : IDisposable
         get => _frame.MinAreaPixels;
         set => _frame.MinAreaPixels = value;
     }
+
+    /// <summary>Gets or sets an optional cap on the shared layer and plane pixel budget per frame, for tests.</summary>
+    internal long? MaxLayerPixels { get; set; }
 
     /// <summary>
     /// Gets or sets how many pixels common shapes beside rare ones, or those inside of a clip, need for a draw call of their own, or <see langword="null"/>
@@ -403,6 +411,7 @@ public sealed partial class VulkanRenderer : IDisposable
             shapes = null;
         }
         _filterPipelines.Dispose();
+        _seamlessPlanePipelines.Dispose();
         foreach (var pipelines in (IEnumerable<PipelineSet<Pipeline>>)[.. _convertPipelines.Values, .. _blendPipelines.Values, .. _limitPipelines.Values])
         {
             pipelines.Dispose();
@@ -482,53 +491,63 @@ public sealed partial class VulkanRenderer : IDisposable
             DrawPictures(commands, framebuffer, content, view, areaToDraw, options, plan.EffectiveHeadroom);
         }
         var planeTargetId = 0;
-        var maxLayerPixels = -1L;
+        var maxLayerPixels = MaxLayerPixels ?? -1L;
         if ((content.Effects & PictureEffects.HasPlanes) != 0)
         {
-            var pixelsLeft = LayerPlan.GetMaxPixels(view.Size);
-            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, plan.EffectiveHeadroom, ref pixelsLeft);
+            var pixelsLeft = MaxLayerPixels ?? LayerPlan.GetMaxPixels(view.Size);
+            planeTargetId = PreparePlanes(commands, framebuffer, content, view, areaToDraw, options, plan.IsClipped, plan.EffectiveHeadroom, ref pixelsLeft);
             maxLayerPixels = pixelsLeft;
         }
 
         // The working target always has a depth, because it makes a frame faster.
         var workingTarget = plan.WorkingFormat is { } format ? _targets.Get(framebuffer.Width, framebuffer.Height, format) : null;
-        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw, isLastPart: true);
+        var result = DrawFrame(commands, new(framebuffer, workingTarget, view, plan, extent, framebuffer, planeTargetId, maxLayerPixels), content, options, area, areaToDraw);
         _hasFailed = false;
         return result;
     }
 
-    // Draws a frame, or a picture that it shows as an image.
-    private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw, bool isLastPart = false)
+    // Draws a frame, or a part drawn for it (a picture image or a plane page).
+    private RenderResult DrawFrame(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
         try
         {
-            return DrawFrameCore(commands, frameTarget, content, options, area, areaToDraw, isLastPart);
+            return DrawFrameCore(commands, frameTarget, content, options, area, areaToDraw);
         }
         finally
         {
+            // All passes that read targets from _layerTargets have been recorded onto commands inside DrawFrameCore.
+            _layerTargets.ReleaseTaken();
+            _maxFrameListSize = Math.Max(_maxFrameListSize, _frame.ListSize);
             _frame.PreparedPlanes = null;
             _frame.PlaneTargetId = 0;
             _frame.MaxLayerPixels = -1;
         }
     }
 
-    private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw, bool isLastPart)
+    private RenderResult DrawFrameCore(CommandBuffer commands, in FrameTarget frameTarget, in PictureContent content, in RenderOptions options, PixelArea area, PixelArea areaToDraw)
     {
-        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges) = frameTarget;
+        var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges, isPartOfFrame) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
-        _layerTargets.BeginFrame(extent);
-        _edges.BeginFrame();
-        _atlas?.BeginFrame();
-        if (_listUse.EndFrame(_frame.ListSize, _lastExtent))
+        if (!isPartOfFrame)
         {
-            _frame = CreateFrame();
+            _layerTargets.BeginFrame(extent);
+            _edges.BeginFrame();
+            _atlas?.BeginFrame();
+            if (_listUse.EndFrame(_maxFrameListSize, _lastExtent))
+            {
+                _frame = CreateFrame();
+            }
+            _maxFrameListSize = 0;
         }
         _frame.Slots = _frameSlots;
         _frame.PreparedPlanes = planeTargetId != 0 && (_preparedPlanes.Count > 0 || _preparedPlanes.OmittedBy != RenderLimitKinds.None) ? _preparedPlanes : null;
         _frame.PlaneTargetId = planeTargetId;
         _frame.MaxLayerPixels = maxLayerPixels;
-        _frame.BeginFrame(extent);
+        if (!isPartOfFrame)
+        {
+            _frame.BeginFrame(extent);
+        }
 
         var output = workingTarget?.Framebuffer.OutputDescription ?? target;
         var (depthScale, maxDraws) = output.DepthAttachment switch
@@ -561,9 +580,12 @@ public sealed partial class VulkanRenderer : IDisposable
         _images.BeginFrame(isPart: true);
         // Release views of application textures even if the build fails. Photos can still give their textures to this frame.
         ImageStore.DisposeOldPages(_images, keepPhotos: true);
-        MakeRoomForEdges(extent);
+        MakeRoomForEdges(extent, isPartOfFrame);
         MakeRoomInAtlas();
-        _lastExtent = extent;
+        if (!isPartOfFrame)
+        {
+            _lastExtent = extent;
+        }
         _frame.Layers.ContinuesTarget = options.ContinuesTarget && (content.Effects & PictureEffects.Blends) != 0;
         _frame.Layers.FramePage.Target = workingTarget;
         Build(content, options.Transform, hasDepth: maxDraws > 0);
@@ -583,7 +605,7 @@ public sealed partial class VulkanRenderer : IDisposable
             ForgetTiles();
             Build(content, options.Transform, hasDepth: depthScale > 0);
         }
-        _images.EndFrame(isLastPart);
+        _images.EndFrame(!isPartOfFrame);
         for (var failures = (0, 0, false); ;)
         {
             _imageStore.Upload(_images, commands, isPicture: commands == _pictureCommands);
@@ -688,9 +710,9 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     // Before a frame, while no instance of it has the place of an edge.
-    private void MakeRoomForEdges(FrameExtent extent)
+    private void MakeRoomForEdges(FrameExtent extent, bool isPartOfFrame)
     {
-        if (_cache.BeginFrame(extent) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
+        if ((!isPartOfFrame && _cache.BeginFrame(extent)) || _cache.EdgeCount + (long)_lastNewEdges > _edges.Capacity)
         {
             var copies = _cache.Compact(MaxKeptEdges);
             var count = (long)_cache.EdgeCount + _lastNewEdges;
@@ -1206,6 +1228,10 @@ public sealed partial class VulkanRenderer : IDisposable
     // The one for the shapes of a seamless layer. All pages have the same format. Its shader draws the effects too.
     private Pipelines GetSeamlessPipeline(in LayerPass pass)
     {
+        if (pass.IsPlaneSeamless)
+        {
+            return _seamlessPlanePipelines.GetExact(_frame.BlendSpace.IsDisplayP3() ? 1 : 0);
+        }
         // A pixel looks at all shapes at once. The shader always knows clips with a shape.
         var content = (int)(_frame.HasRareDraws(pass) ? FrameContent.AllPaints : _frame.HasClipDraws(pass) || _frame.HasCommonClips ? FrameContent.Images : GetContent(pass));
         foreach (ref readonly var use in _frame.Layers.GetUses(pass))
@@ -1216,6 +1242,18 @@ public sealed partial class VulkanRenderer : IDisposable
     }
 
     private Pipelines GetItem(PipelineSet<Pipelines> pipelines, int content) => HasExactPipelines ? pipelines.GetExact(content) : pipelines.Get(content);
+
+    private Pipelines CreateSeamlessPlanePipeline(bool isDisplayP3)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        return new(null, _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
+            BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
+            isDisplayP3 ? new ShaderSetDescription([], _seamlessPlaneShaders, [new(0, true)]) : new ShaderSetDescription([], _seamlessPlaneShaders),
+            [_seamlessLayout, _imageArray.Layout], LayerTargets.Output)
+        {
+            PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
+        }), HasImages: true);
+    }
 
     private PipelineSet<Pipelines> GetSeamlessPipelines(BlendSpace blendSpace, bool isClipped)
         => _seamlessPipelines[(int)blendSpace * 2 + (isClipped ? 0 : 1)] ??= CreateSeamlessPipelines(LayerTargets.Output, blendSpace, isClipped);
@@ -1345,7 +1383,8 @@ public sealed partial class VulkanRenderer : IDisposable
         Framebuffer TargetOfCaller,
         int PlaneTargetId = 0,
         long MaxLayerPixels = -1,
-        bool HasSharpEdges = false);
+        bool HasSharpEdges = false,
+        bool IsPartOfFrame = false);
 
     // Those of the shapes: what is opaque and has a depth, and the others. Or the one of large areas.
     private sealed record Pipelines(Pipeline? Solid, Pipeline Others, bool HasImages) : IDisposable

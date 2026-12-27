@@ -61,7 +61,7 @@ internal sealed partial class CellFrame
         ref readonly var layer = ref content.GetPlaneLayer(plane);
         var combined = plane.Transform * (Matrix4x4F64)transform;
 
-        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform).
+        // A non-perspective plane without Scale stays sharp (checking facing against the full combined transform, including any reflected filter turn).
         if (plane.Options.Scale is null && PlaneMath.TryGetFlatMatrix(combined, out var flat2D, out var isBackFacing))
         {
             if (plane.Options.IsBackHidden && isBackFacing != _options.IsMirrored)
@@ -115,42 +115,10 @@ internal sealed partial class CellFrame
         }
 
         // Count plane page pixels against the shared layer pixel budget (independent of Area).
-        var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
-        if (!TryTakePixels(pageRect, morePixels: 0))
-        {
-            return;
-        }
-
-        var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
         var planeContent = content.GetContent(layer);
-        var pageOptions = _options with
+        var needsDraw = !_isLeftOut && IsVisible(polyPixels, clip);
+        if (!TryRasterizePlanePage(planeContent, pagePlan, needsDraw, isClipped: false, out var planeIndex, out var builtMaxLevel))
         {
-            Matrix = pagePlan.ContentToPage,
-            HasSharpEdges = _isSharp,
-            Visible = contentRect,
-            PlaneTarget = contentRect,
-            IsMirrored = false,
-            Cut = contentRect,
-            Way = default,
-            IsClipped = false, // Plane pages are unclipped floating-point surfaces, matching GPU R16G16B16A16_Float.
-            DitheredBits = 0,
-            Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
-            SeamlessBounds = null,
-            Blurs = _options.Blurs with { View = contentRect.Size },
-            MaxCommands = _commandsLeft,
-            MaxClips = _clipsLeft,
-            MaxBlurredPixels = _blurredPixelsLeft,
-            MaxLayers = _options.MaxLayers - _layerCount - 1,
-        };
-
-        if (_isLeftOut || !IsVisible(polyPixels, clip))
-        {
-            // Keep nested plane/blur pixel accounting identical between full and partial frames without renting surfaces.
-            if ((planeContent.Effects & PictureEffects.HasPlanes) != 0)
-            {
-                DrawContent(planeContent, pageOptions, surface: null, default);
-                (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
-            }
             return;
         }
 
@@ -163,12 +131,82 @@ internal sealed partial class CellFrame
             return;
         }
 
-        // Rent and render level 0 of the plane's page (with LCD text off and transparent background).
+        EmitPlanePolygon(targetVerts[..vertCount], polyBounds, polyPixels, homography, new Size32(pagePlan.PageWidth, pagePlan.PageHeight), planeIndex, builtMaxLevel, clip, isInSplitGroup: false);
+    }
+
+    private void EmitPlanePolygon(
+        ReadOnlySpan<PointF64> vertices,
+        RectF64 polyBounds,
+        Rect32 polyPixels,
+        in PlaneHomography homography,
+        Size32 pageSize,
+        int planeIndex,
+        int builtMaxLevel,
+        int clip,
+        bool isInSplitGroup)
+    {
+        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageSize, _paints.Target, (uint)planeIndex));
+        var path = PlaneMath.AddPolygonPath(ref _planePaths, vertices, polyBounds);
+        var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(clip));
+        AddItem(new CellItem
+        {
+            Color = new(0, 0, 0, 1),
+            Paint = paintIndex + 1,
+            FillRule = FillRule.NonZero,
+            IsOpaque = false,
+            HasBackdrop = !isInSplitGroup && _isSeamless,
+            HasNoWidening = isInSplitGroup,
+        }, CellItemKind.Tiles, tileResult, polyPixels, clip);
+    }
+
+    // Charges page pixels against the shared budget (independent of Area), renders level 0 into a pooled LightSurface
+    // when needsDraw is true, decodes EncodedSrgb, repeats alignment padding, and builds mip levels 1..MaxLevel.
+    private bool TryRasterizePlanePage(in PictureContent planeContent, in PlanePagePlan pagePlan, bool needsDraw, bool isClipped, out int planeIndex, out int builtMaxLevel)
+    {
+        planeIndex = -1;
+        builtMaxLevel = 0;
+
+        var pageRect = new Rect32(0, 0, pagePlan.PageWidth, pagePlan.PageHeight);
+        if (!TryTakePixels(pageRect, morePixels: 0))
+        {
+            return false;
+        }
+
+        var contentRect = new Rect32(0, 0, pagePlan.ContentWidth, pagePlan.ContentHeight);
+        var pageOptions = _options with
+        {
+            Matrix = pagePlan.ContentToPage,
+            HasSharpEdges = _isSharp,
+            Visible = contentRect,
+            PlaneTarget = contentRect,
+            IsMirrored = false,
+            Cut = contentRect,
+            Way = default,
+            IsClipped = isClipped,
+            DitheredBits = 0,
+            Text = _options.Text with { Look = _options.Text.Look with { Order = SubpixelOrder.None } },
+            SeamlessBounds = null,
+            Blurs = _options.Blurs with { View = contentRect.Size },
+            MaxCommands = _commandsLeft,
+            MaxClips = _clipsLeft,
+            MaxBlurredPixels = _blurredPixelsLeft,
+            MaxLayers = _options.MaxLayers - _layerCount - 1,
+        };
+
+        if (!needsDraw)
+        {
+            // Unlike GPU (where partial frames skip ordinary layers outside Area), all bands of a multi-band CPU frame
+            // must make identical budget decisions; a surface-less pass counts commands, clips, blurs, filters, and nested planes.
+            DrawContent(planeContent, pageOptions, surface: null, default);
+            (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
+            return false;
+        }
+
         var baseSurface = _shared.Surfaces.TryRent(pageRect);
         if (baseSurface is null)
         {
             LacksMemory = true;
-            return;
+            return false;
         }
 
         var hasContent = DrawContent(planeContent, pageOptions, baseSurface, default);
@@ -176,7 +214,7 @@ internal sealed partial class CellFrame
         if (!hasContent)
         {
             _shared.Surfaces.Return(baseSurface);
-            return;
+            return false;
         }
 
         // In an encoded frame, shapes inside the plane blended in encoded space; decode rows to linear sRGB light for mipmaps and sampling.
@@ -196,7 +234,6 @@ internal sealed partial class CellFrame
 
         // Generate mip levels 1..MaxLevel using the exact box filter of ImageReduce.glsl.
         var prev = baseSurface;
-        var builtMaxLevel = 0;
         for (var level = 1; level <= pagePlan.MaxLevel; level++)
         {
             var nextSize = ImageLevels.GetNextSize(prev.Pixels.Size);
@@ -212,21 +249,9 @@ internal sealed partial class CellFrame
             builtMaxLevel = level;
         }
 
-        var planeIndex = Planes.Count;
+        planeIndex = Planes.Count;
         Planes.Add(new(firstLevel, builtMaxLevel + 1));
-
-        // Add the convex polygon into the reusable path buffer and emit a tiled item with GpuPlanePaint.
-        var paintIndex = _paints.Add(GpuPlanePaint.Create(homography, builtMaxLevel, pageRect.Size, _paints.Target, (uint)planeIndex));
-        var path = PlaneMath.AddPolygonPath(ref _planePaths, targetVerts[..vertCount], polyBounds);
-        var tileResult = _batch.Add(path, FillRule.NonZero, null, Matrix3x2F64.Identity, GetView(clip));
-        AddItem(new CellItem
-        {
-            Color = new(0, 0, 0, 1),
-            Paint = paintIndex + 1,
-            FillRule = FillRule.NonZero,
-            IsOpaque = false,
-            HasBackdrop = _isSeamless,
-        }, CellItemKind.Tiles, tileResult, polyPixels, clip);
+        return true;
     }
 
     private static void DecodeEncodedSurface(LightSurface surface, int contentWidth, int contentHeight, BlendSpace blendSpace)
