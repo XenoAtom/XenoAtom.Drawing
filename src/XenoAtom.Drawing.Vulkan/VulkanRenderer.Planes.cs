@@ -580,47 +580,18 @@ public sealed partial class VulkanRenderer
             SubpixelOrder = SubpixelOrder.None,
         };
 
-        // In a partial frame, skip renting/drawing GPU textures for pages outside the drawn area,
-        // but still account for nested planes AND internal layers/blurs so later draws see the exact same budget.
+        // In a partial frame, skip drawing GPU textures for pages outside the drawn area, but still account for nested planes'
+        // page budgets. Unlike CPU (which runs a surface-less pass so all bands of one frame agree), GPU does not dry-run
+        // FrameBuilder here: building without uploading leaves edges/atlas tiles pending, and partial GPU frames also skip
+        // ordinary layers outside Area (RedrawHistory redraws completely after an incomplete frame).
         if (!needsDraw)
         {
-            var skippedTargetId = 0;
             if ((planeContent.Effects & PictureEffects.HasPlanes) != 0)
             {
-                skippedTargetId = ++_nextPlaneTargetId;
+                var skippedTargetId = ++_nextPlaneTargetId;
                 var childFullTarget = (RectF64)contentView;
                 var childContext = new PlanePrepareContext(context.Commands, context.Framebuffer, skippedTargetId, planeOptions, context.MaxSide, isClipped);
                 PreparePlanesInContent(childContext, planeContent, contentToPage, childFullTarget, childFullTarget, default, PixelArea.Empty, depth + 1, ref visitsLeft, ref pixelsLeft);
-            }
-            if (HasAnyLayers(planeContent))
-            {
-                TargetPlan.TryCreate(PixelFormat.R16_G16_B16_A16_Float, planeOptions, out var skippedPlan);
-                if (isClipped)
-                {
-                    skippedPlan = skippedPlan with { IsClipped = true };
-                }
-                var savedPrepared = _frame.PreparedPlanes;
-                var savedTargetId = _frame.PlaneTargetId;
-                var savedMaxPixels = _frame.MaxLayerPixels;
-                try
-                {
-                    _frame.Slots = _frameSlots;
-                    _frame.PreparedPlanes = skippedTargetId != 0 && (_preparedPlanes.Count > 0 || _preparedPlanes.OmittedBy != RenderLimitKinds.None) ? _preparedPlanes : null;
-                    _frame.PlaneTargetId = skippedTargetId;
-                    _frame.MaxLayerPixels = pixelsLeft;
-                    _frame.BeginFrame(FrameExtent.Small);
-                    _images.BeginFrame(isPart: true);
-                    var text = new TextOptions(planeOptions.TextWeightCorrection, new(SubpixelOrder.None, planeOptions.IsSmallTextFitted));
-                    _frame.Build(planeContent, contentToPage, contentView, hasDepth: true, skippedPlan.IsEncoded, skippedPlan.IsClipped, skippedPlan.DitheredBits, text, contentView);
-                    _images.EndFrame();
-                    pixelsLeft = Math.Max(0, pixelsLeft - _frame.Layers.PixelsUsed);
-                }
-                finally
-                {
-                    _frame.PreparedPlanes = savedPrepared;
-                    _frame.PlaneTargetId = savedTargetId;
-                    _frame.MaxLayerPixels = savedMaxPixels;
-                }
             }
             return result;
         }
@@ -688,26 +659,6 @@ public sealed partial class VulkanRenderer
                 _pictureTargets.Return(workingTarget);
             }
         }
-    }
-
-    private static bool HasAnyLayers(in PictureContent content, int depth = 0)
-    {
-        if (content.Layers is not null)
-        {
-            return true;
-        }
-        if (depth >= LayerPlan.MaxDepth || content.Objects.IsEmpty)
-        {
-            return false;
-        }
-        foreach (var obj in content.Objects)
-        {
-            if (obj is Picture picture && HasAnyLayers(picture.Content, depth + 1))
-            {
-                return true;
-            }
-        }
-        return false;
     }
 
     private static bool TouchesArea(Rect32 bounds, in PixelArea area)

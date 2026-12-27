@@ -201,7 +201,8 @@ internal sealed partial class CellFrame
 
         if (!needsDraw)
         {
-            // Count commands, clips, nested blurs, filters, and planes identically between full and partial frames without renting surfaces.
+            // Unlike GPU (where partial frames skip ordinary layers outside Area), all bands of a multi-band CPU frame
+            // must make identical budget decisions; a surface-less pass counts commands, clips, blurs, filters, and nested planes.
             DrawContent(planeContent, pageOptions, surface: null, default);
             (_commandsLeft, _clipsLeft, _blurredPixelsLeft) = (_inner!.Frame._commandsLeft, _inner.Frame._clipsLeft, _inner.Frame._blurredPixelsLeft);
             return false;

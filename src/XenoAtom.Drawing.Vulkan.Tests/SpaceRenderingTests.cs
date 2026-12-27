@@ -2117,20 +2117,15 @@ public sealed class SpaceRenderingTests
     }
 
     [TestMethod]
-    [DataRow(PainterKind.Gpu)]
-    [DataRow(PainterKind.Cpu)]
-    public void PlaneSkippedByPartialArea_WithBlurredLayerInside_ConsumesSameBudgetAsFullFrame(PainterKind kind)
+    public void PlaneSkippedByPartialArea_WithBlurredLayerInside_ConsumesSameBudgetAsFullFrameOnCpu()
     {
-        // A perspective plane outside the redrawn Area contains a blurred layer.
-        // Its page + internal blur must consume the exact same LayerPixels budget whether drawn or skipped,
-        // so a blurred layer drawn later inside the redrawn Area gets the same omit/draw decision as in a full frame.
+        // On CPU, all bands of one multi-band frame must make identical budget decisions: a perspective plane
+        // outside the drawn Area containing a blurred layer still counts its internal blur against MaxBlurredPixels.
         const int w = 256;
         const int h = 128;
         var p = Matrix4x4F64.CreatePerspective(300);
 
         var rec = new PictureRecorder();
-        // Plane on the left half (x ~ 14..114, y ~ 14..114), outside rightArea (x = 128..256).
-        // Inside the plane is a blurred layer (~100x100 = 10,000+ pixels) in addition to the plane page (~128x128 = 16,384 px).
         using (rec.Plane(Matrix4x4F64.CreateRotationY(0.35) * p * Matrix4x4F64.CreateTranslation(64, 64, 0)))
         {
             using (rec.Layer(new LayerOptions { Blur = 1.5 }))
@@ -2138,7 +2133,6 @@ public sealed class SpaceRenderingTests
                 rec.FillRect(new RectF64(-48, -48, 48, 48), Colors.Crimson);
             }
         }
-        // Blurred layer on the right half (x = 144..240, y = 16..112), inside rightArea (~11,664 pixels).
         using (rec.Layer(new LayerOptions { Blur = 1.5 }))
         {
             rec.FillRect(new RectF64(144, 16, 240, 112), Colors.LimeGreen);
@@ -2146,61 +2140,31 @@ public sealed class SpaceRenderingTests
         var pic = rec.Finish();
 
         var rightArea = new Rect32(128, 0, w, h);
-        if (kind == PainterKind.Gpu)
+        var fullRect = new Rect32(0, 0, w, h);
+        var baseOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, fullRect, isEncoded: false, isClipped: true, ditheredBits: 8, default);
+        baseOpts.MaxBlurredPixels = 31_000;
+
+        var fullBytes = new byte[w * h * 4];
+        var partialBytes = new byte[w * h * 4];
+        var fullTarget = new BitmapSpan(fullBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var partialTarget = new BitmapSpan(partialBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+
+        var fullRenderer = new CellRenderer(CellLimits.Default);
+        fullRenderer.Draw(pic.Content, baseOpts, fullRect, new(fullTarget, fullRect, false, null));
+        var partialRenderer = new CellRenderer(CellLimits.Default);
+        partialRenderer.Draw(pic.Content, baseOpts, rightArea, new(partialTarget, rightArea, false, null));
+
+        Assert.IsTrue((fullRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU full frame should hit LayerPixels, got {fullRenderer.Result}");
+        Assert.IsTrue((partialRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU partial frame should also hit LayerPixels, got {partialRenderer.Result}");
+        for (var y = 0; y < h; y++)
         {
-            // GPU: plane page (~16,384 px) + internal blur (2 LayerPages = ~131,072 px) = ~147,456 px.
-            // With budget = 175,000: full frame leaves ~27,544 < 131,072 (omits right blur);
-            // skipping internal blur accounting leaves ~158,616 >= 131,072 (wrongly draws right blur).
-            using var target = new GpuTarget(w, h, hasDepth: true);
-            using var renderer = new VulkanRenderer(GpuTarget.Device);
-            renderer.MaxLayerPixels = 175_000;
-            var fullResult = default(RenderResult);
-            var full = target.Draw(cmd => fullResult = renderer.Render(cmd, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black }));
-            var partialResult = default(RenderResult);
-            var partial = target.Draw(cmd => partialResult = renderer.Render(cmd, target.Framebuffer, pic, new RenderOptions { Background = Colors.Black, Area = rightArea }));
-
-            Assert.IsTrue((fullResult.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"Full frame should hit LayerPixels, got {fullResult}");
-            Assert.IsTrue((partialResult.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"Partial frame should also hit LayerPixels, got {partialResult}");
-            for (var y = 0; y < h; y++)
+            for (var x = rightArea.Left; x < rightArea.Right; x++)
             {
-                for (var x = rightArea.Left; x < rightArea.Right; x++)
-                {
-                    Assert.AreEqual(full[y * w + x], partial[y * w + x], $"GPU partial area diverged at ({x},{y})");
-                }
-            }
-        }
-        else
-        {
-            // CPU: page (~16,384) + internal blur (~14,400) = ~30,784; right blur needs ~14,400 -> total ~45,184.
-            // With MaxBlurredPixels = 36,000:
-            //   Full frame: 36,000 - ~16,384 - ~14,400 = ~5,216 < 14,400 -> right blur OMITTED (LayerPixels).
-            //   Partial frame (buggy): 36,000 - ~16,384 = ~19,616 >= 14,400 -> right blur DRAWN (mismatch!).
-            var fullRect = new Rect32(0, 0, w, h);
-            var baseOpts = CellFrameOptions.Create(Matrix3x2F64.Identity, fullRect, isEncoded: false, isClipped: true, ditheredBits: 8, default);
-            baseOpts.MaxBlurredPixels = 31_000;
-
-            var fullBytes = new byte[w * h * 4];
-            var partialBytes = new byte[w * h * 4];
-            var fullTarget = new BitmapSpan(fullBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-            var partialTarget = new BitmapSpan(partialBytes, fullRect.Size, w * 4, BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
-
-            var fullRenderer = new CellRenderer(CellLimits.Default);
-            fullRenderer.Draw(pic.Content, baseOpts, fullRect, new(fullTarget, fullRect, false, null));
-            var partialRenderer = new CellRenderer(CellLimits.Default);
-            partialRenderer.Draw(pic.Content, baseOpts, rightArea, new(partialTarget, rightArea, false, null));
-
-            Assert.IsTrue((fullRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU full frame should hit LayerPixels, got {fullRenderer.Result}");
-            Assert.IsTrue((partialRenderer.Result.OmittedBy & RenderLimitKinds.LayerPixels) != 0, $"CPU partial frame should also hit LayerPixels, got {partialRenderer.Result}");
-            for (var y = 0; y < h; y++)
-            {
-                for (var x = rightArea.Left; x < rightArea.Right; x++)
-                {
-                    var off = (y * w + x) * 4;
-                    Assert.AreEqual(fullBytes[off], partialBytes[off], $"CPU R diverged at ({x},{y})");
-                    Assert.AreEqual(fullBytes[off + 1], partialBytes[off + 1], $"CPU G diverged at ({x},{y})");
-                    Assert.AreEqual(fullBytes[off + 2], partialBytes[off + 2], $"CPU B diverged at ({x},{y})");
-                    Assert.AreEqual(fullBytes[off + 3], partialBytes[off + 3], $"CPU A diverged at ({x},{y})");
-                }
+                var off = (y * w + x) * 4;
+                Assert.AreEqual(fullBytes[off], partialBytes[off], $"CPU R diverged at ({x},{y})");
+                Assert.AreEqual(fullBytes[off + 1], partialBytes[off + 1], $"CPU G diverged at ({x},{y})");
+                Assert.AreEqual(fullBytes[off + 2], partialBytes[off + 2], $"CPU B diverged at ({x},{y})");
+                Assert.AreEqual(fullBytes[off + 3], partialBytes[off + 3], $"CPU A diverged at ({x},{y})");
             }
         }
     }
