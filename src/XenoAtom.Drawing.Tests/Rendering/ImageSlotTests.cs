@@ -337,6 +337,47 @@ public sealed class ImageSlotTests
     }
 
     [TestMethod]
+    [DataRow(1, 257, false, true)]
+    [DataRow(2, 258, false, true)]
+    [DataRow(2, 257, false, false)]
+    [DataRow(2, 257, true, false)]
+    public void NewRowsInASlot_OnlyChangeAStripAtTheSameLevel(int step, int rows, bool nested, bool strip)
+    {
+        var bitmap = new WritableBitmap(new(512, 512), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque);
+        var slot = new ImageSlot(bitmap.Size);
+        var outer = new ImageSlot(bitmap.Size);
+        outer.SetContent(slot);
+        var size = new Size32(512 / step, 512 / step);
+        var picture = Record(r => r.DrawImage(nested ? outer : slot, new(PointF64.Zero, size)));
+        var history = new RedrawHistory();
+        Update(256);
+        foreach (var bottom in new[] { rows, 256 })
+        {
+            var area = Update(bottom);
+            Assert.AreEqual(1, area.Count);
+            Assert.IsTrue(area[0].Contains(new Rect32(0, 256 / step, size.Width, 256 / step + 1)));
+            if (strip)
+            {
+                Assert.IsTrue(area[0].Top > 256 / step - 24 && area[0].Bottom < 256 / step + 24, $"{area}");
+            }
+            else
+            {
+                // One more row breaks the exact alignment of the source at half size.
+                Assert.IsTrue(area[0].Contains(new Rect32(Point32.Zero, size)), $"{area}");
+            }
+        }
+
+        PixelArea Update(int validRows)
+        {
+            slot.SetContent(bitmap, new(0, 0, bitmap.Width, validRows));
+            history.Update(picture, s_options);
+            var area = history.GetArea(size, 1).Intersect(new(Point32.Zero, size));
+            history.EndFrame();
+            return area;
+        }
+    }
+
+    [TestMethod]
     public void OnlyWhatHasChanged_IsDrawnAgain()
     {
         var slot = new ImageSlot(new(100, 50));

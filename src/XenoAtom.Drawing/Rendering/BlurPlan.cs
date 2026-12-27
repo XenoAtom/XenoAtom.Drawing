@@ -119,12 +119,11 @@ internal static class BlurPlan
     /// <param name="ellipse">How far the light moves. With deviations of 0, there is no blur.</param>
     /// <param name="area">All pixels that were drawn. Beyond them, the ones at the edge are repeated.</param>
     /// <param name="steps">The steps are added here. The last one is a part of the area.</param>
-    /// <param name="needsCopy">Whether the first step has to read whole pixels even for a blur.</param>
-    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps, bool needsCopy = false)
+    public static void AddStepsOfBackdrop(Rect32 visible, in BlurEllipse ellipse, Rect32 area, ref UnsafeList<FilterStep> steps)
     {
         var ((halvingsX, halvingsY), count) = (BlurFormula.GetHalvings(ellipse), steps.Count);
         AddSteps(visible, ellipse, halvingsX, halvingsY, 0, Math.Max(halvingsX, halvingsY), ref steps);
-        if (needsCopy || steps.Count == count + 1)
+        if (steps.Count == count + 1)
         {
             var last = steps.Count - 1;
             steps.Add(steps[last]); // No draw can read the target into which it draws

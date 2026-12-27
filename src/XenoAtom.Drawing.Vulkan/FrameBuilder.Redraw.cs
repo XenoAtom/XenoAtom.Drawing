@@ -105,12 +105,30 @@ internal sealed partial class FrameBuilder
         }
     }
 
-    // From the space of a picture to the target, or to the smaller copy of it that a filter reads. A paint does not know where its layer has a place in a
-    // page: the digits that this can change are rounded.
-    private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix)
+    // From the space of a picture to the target, or to the smaller copy of it that a filter reads.
+    private Matrix3x2F64 GetMatrixInTarget(in Matrix3x2F64 matrix) => MoveBack(matrix, _way);
+
+    // From the space of a picture to the pixels of its paints.
+    private Matrix3x2F64 GetMatrixOfPaint(in Matrix3x2F64 matrix) => MoveBack(matrix, _wayOfPaints);
+
+    // The way of the paints in a page: the one from the target, or from a pixel near the page if this is far away. All pixels that a whole frame needs there
+    // choose it, so a part of the frame has the same one.
+    private static Size32 GetWayOfPaints(Size32 way, RectF64 pixels)
+    {
+        return new(way.Width + GetOrigin(pixels.Left - way.Width), way.Height + GetOrigin(pixels.Top - way.Height));
+
+        static int GetOrigin(double first)
+        {
+            const double farAway = 1 << 14;
+            return Math.Abs(first) < farAway ? 0 : (int)(Math.Floor(first / farAway) * farAway);
+        }
+    }
+
+    // A paint does not know where its layer has a place in a page: the digits that this can change are rounded.
+    private static Matrix3x2F64 MoveBack(in Matrix3x2F64 matrix, Size32 way)
     {
         const double unitsPerPixel = 1 << 20;
         return new(matrix.M11, matrix.M12, matrix.M21, matrix.M22,
-            Math.Round((matrix.M31 - _way.Width) * unitsPerPixel) / unitsPerPixel, Math.Round((matrix.M32 - _way.Height) * unitsPerPixel) / unitsPerPixel);
+            Math.Round((matrix.M31 - way.Width) * unitsPerPixel) / unitsPerPixel, Math.Round((matrix.M32 - way.Height) * unitsPerPixel) / unitsPerPixel);
     }
 }

@@ -67,6 +67,23 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
     public bool IsCutOnce { get; init; }
 
     /// <summary>
+    /// Gets whether a backdrop in the layer also sees what is below the layer, and not only what is in it. The default is <c>false</c>.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// In CSS, <c>isolation: isolate</c> or round corners with <c>overflow: hidden</c> need a layer, but a <c>backdrop-filter</c> in it still sees the page. An
+    /// opacity, a filter or a blend mode ends what it sees. So this has no effect in a layer with an <see cref="Opacity"/> below 1, another
+    /// <see cref="BlendMode"/> than <see cref="BlendMode.SourceOver"/>, a filter of any kind, or a <see cref="BackdropFilter"/> of its own.
+    /// </para>
+    /// <para>
+    /// It counts for a <see cref="BackdropFilter"/> and for <c>DrawBackdrop</c>. If several layers around a backdrop are open, it sees what is below all of them.
+    /// The blend modes in the layer only see the layer. A backdrop is a part of the layer, which is drawn over what is below it. So where that is not opaque,
+    /// it can also be seen through the backdrop.
+    /// </para>
+    /// </remarks>
+    public bool IsOpenToBackdrops { get; init; }
+
+    /// <summary>
     /// Gets how soft the finished layer becomes: a sharp edge fades from about this length inside of it to this length outside. This is twice the
     /// standard deviation, as in <see cref="Shadow.Blur"/>, so <c>blur(8px)</c> of CSS is 16. With 0 or less, nothing changes. If it is infinite,
     /// <c>NaN</c> or so large that the layer has no finite bounds, nothing of it is drawn.
@@ -141,8 +158,9 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <inheritdoc />
     public bool Equals(LayerOptions other)
-        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce && Blur.Equals(other.Blur)
-           && Nullable.Equals(ColorMatrix, other.ColorMatrix) && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor)
+        => Opacity.Equals(other.Opacity) && BlendMode == other.BlendMode && IsSeamless == other.IsSeamless && IsCutOnce == other.IsCutOnce
+           && IsOpenToBackdrops == other.IsOpenToBackdrops && Blur.Equals(other.Blur) && Nullable.Equals(ColorMatrix, other.ColorMatrix)
+           && IsLuminanceMask == other.IsLuminanceMask && Nullable.Equals(TintColor, other.TintColor)
            && ReferenceEquals(Filter, other.Filter) && ReferenceEquals(BackdropFilter, other.BackdropFilter) && Nullable.Equals(BackdropArea, other.BackdropArea);
 
     /// <inheritdoc />
@@ -150,7 +168,7 @@ public readonly struct LayerOptions : IEquatable<LayerOptions>
 
     /// <inheritdoc />
     public override int GetHashCode()
-        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
+        => HashCode.Combine(HashCode.Combine(Opacity, (int)BlendMode, IsSeamless, IsCutOnce, IsOpenToBackdrops), Blur, ColorMatrix, IsLuminanceMask, TintColor, Filter, HashCode.Combine(BackdropFilter, BackdropArea));
 
     /// <summary>Compares two options.</summary>
     /// <param name="left">The first options.</param>

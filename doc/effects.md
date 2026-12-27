@@ -82,9 +82,27 @@ using (recorder.Layer(new LayerOptions { BackdropFilter = glass, BackdropArea = 
 - **Everything that changes the layer changes the glass too**, and only once: the opacity, a [blend mode](layers.md#blend-modes), a [mask](layers.md#masks) in the layer, a clip around it, and its own `Filter` or `Blur`.
 - **Its steps are the ones of a [`Filter`](#several-steps)**, with numbers that can move. Here, `LayerFilter.Source` is what lies below the layer.
 - **The steps only see what is below the `BackdropArea`**, and nothing beside it. `Edges` says what a blur reads there: `ImageTile.Mirror` is what browsers do. Without it, the glass fades at its edge. `DrawBackdrop` does see what is beside its rectangle.
-- **A backdrop in this layer only sees the layer**, as in any other one.
+- **A backdrop in this layer only sees the layer**, as in any other one that is not [open](#glass-in-an-open-layer).
 - **An opaque shape with the border of the glass hides it completely** if the layer [has `IsSeamless`](layers.md#shapes-that-share-an-edge). Otherwise a little of the glass can be seen around the shape, where the border cuts a pixel.
 - **Without another option, there is no layer.** Then it costs as much as a `DrawBackdrop` with the same steps.
+
+### Glass in an open layer
+
+A backdrop sees nothing below the layer around it. In a browser, `isolation: isolate` and round corners with `overflow: hidden` make a group too, but a `backdrop-filter` in it still sees the page. With `IsOpenToBackdrops`, a layer does the same:
+
+```csharp
+using (recorder.Clip(new RoundedRectF64(new RectF64(0, 0, 400, 300), 12)))
+using (recorder.Layer(new LayerOptions { IsCutOnce = true, IsOpenToBackdrops = true }))
+{
+    recorder.Draw(picture);
+    recorder.DrawBackdrop(card, new Backdrop { Blur = 40 }); // Sees the picture, and around it what is below the layer
+}
+```
+
+- **It counts for a `DrawBackdrop` and for a `BackdropFilter`** in the layer. If the layer around it is open too, the backdrop also sees what is below that one.
+- **It has no effect with an opacity below 1, another blend mode, a filter or a `BackdropFilter` of the same layer.** In a browser, these end what a backdrop sees too.
+- **[Blend modes](layers.md#blend-modes) in the layer still only see the layer.**
+- **The glass is a part of the layer**, which is drawn over what is below it. Where that is transparent, it can also be seen through the glass.
 
 ## Shadows of any shape
 

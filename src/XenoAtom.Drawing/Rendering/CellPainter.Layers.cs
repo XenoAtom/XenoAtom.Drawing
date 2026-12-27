@@ -86,10 +86,16 @@ internal sealed partial class CellPainter
             _entries.Add(new(_first[column], index, isWhole ? WholeCell : 0, isCut: part != CellPart.All));
             _first[column] = ends[column];
         }
-        if (!isVisible)
+        if (isVisible)
         {
-            return false;
+            EnterLayer(level, ends);
         }
+        return isVisible;
+    }
+
+    // What comes next is in a layer, and hidden in the cells that show nothing of it.
+    private void EnterLayer(int level, ReadOnlySpan<int> ends)
+    {
         for (var column = 0; column < _columnCount; column++)
         {
             if (ends[column] == NotVisible)
@@ -98,7 +104,22 @@ internal sealed partial class CellPainter
             }
         }
         _level = level;
-        return true;
+    }
+
+    // The items below a backdrop begin in the open layers around it, as if these ended there. In a row, only the ones that touch it have a start.
+    private void EnterOpenLayers(CellFrame frame, int layer, int row)
+    {
+        var (index, outer) = frame.LayersOpenToBackdrops[layer - 1];
+        if (outer > 0)
+        {
+            EnterOpenLayers(frame, outer, row);
+        }
+        ref readonly var item = ref frame.Items.UnsafeGetRefAt(index);
+        var rows = CellFrame.GetCellIndices(item.Pixels);
+        if (row >= rows.Top && row < rows.Bottom && !TryEnterLayer(frame, index, item, row, item.Clip == 0 ? default : _clipper.GetCells(item.Clip)))
+        {
+            EnterLayer(_level + 1, GetEnds(_level + 1));
+        }
     }
 
     // Comes to the start of a layer. What is hidden in it can be seen below it again, except where the whole layer is opaque.

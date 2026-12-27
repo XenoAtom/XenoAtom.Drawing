@@ -99,6 +99,20 @@ internal sealed class ImagePage(long order, Size32 size, int levels, bool isFloa
     /// <summary>Gets how many bytes all textures have, with their levels.</summary>
     public long Bytes => _bytes * Math.Max(1, Textures.Count);
 
+    /// <summary>Keeps the next texture and the ones that recordings still read. An active page can also keep spare textures for writes.</summary>
+    public void DisposeFreeTextures(ImageTexture? next, int keep = 3)
+    {
+        for (var i = Textures.Count - 1; i >= 0; i--)
+        {
+            var texture = Textures[i];
+            if ((Textures.Count > keep || texture.Levels < Levels) && texture != next && !texture.Readers.HasAny())
+            {
+                texture.Dispose();
+                Textures.RemoveAt(i);
+            }
+        }
+    }
+
     /// <summary>Changes the number of levels.</summary>
     public void SetLevels(int levels)
     {
@@ -653,7 +667,7 @@ internal sealed class ImageCache : IPictureImagePixels
         {
             _imagesWithoutLevels.AsSpan().Sort(_comparison);
         }
-        for (var bytes = Bytes; bytes > _maxBytes;)
+        for (var bytes = ReleaseOldCopies(); bytes > _maxBytes;)
         {
             ImagePage? oldest = null;
             foreach (var page in _pages)
@@ -720,6 +734,22 @@ internal sealed class ImageCache : IPictureImagePixels
     {
         page.SetLevels(page.Texture!.Levels);
         HasFailedLevels = true;
+    }
+
+    // Release versions that nobody reads and count the bytes that are left in the same pass.
+    private long ReleaseOldCopies()
+    {
+        var bytes = 0L;
+        foreach (var page in _pages)
+        {
+            // A zoom keeps the small copy, but old recordings need its other versions only until they finish.
+            if (page.Window is not null && page.LastFrame < _firstFrame && page.Textures.Count > 1)
+            {
+                page.DisposeFreeTextures(page.Texture, keep: 1);
+            }
+            bytes += page.Bytes;
+        }
+        return bytes;
     }
 
     // Forgets a page with all its images.

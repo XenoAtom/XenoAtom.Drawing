@@ -853,6 +853,61 @@ public sealed class FrameBuilderTests
         Assert.IsGreaterThan(size / Unsafe.SizeOf<GpuInstance>(), instances);
     }
 
+    /// <summary>A backdrop in open layers needs room for its steps and for the copy of these layers with their clips, all at the same time.</summary>
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void OpenLayers_NeverFillABufferTooMuch(bool isOfLayer)
+    {
+        var size = isOfLayer ? 12288 : 6144; // A graph asks for the stops of a blur in each of its passes
+        var cache = new TileCache(new());
+        var builder = new FrameBuilder(cache, (uint)size);
+        var recorder = new PictureRecorder();
+        var path = new PathBuilder().AddEllipse(new(0, 0, 80, 60)).AddEllipse(new(20, 20, 60, 40)).Build();
+        var (omitted, complete) = (0, 0);
+        for (var count = 0; count < size / 32; count++)
+        {
+            foreach (var isClipped in (bool[])[false, true])
+            {
+                recorder.Clear();
+                for (var i = 0; i < count; i++)
+                {
+                    using var clip = isClipped ? recorder.Clip(new RectF64(0.5 + i, 0.5, 300, 60)) : default;
+                    recorder.FillRect(new(i, 0, i + 1, 1), Colors.White);
+                }
+                using (recorder.Clip(path))
+                using (recorder.Layer(new LayerOptions { IsOpenToBackdrops = true, IsCutOnce = true }))
+                {
+                    recorder.FillRect(new(0, 0, 80, 60), Colors.Red);
+                    using (recorder.Clip(new RoundedRectF64(new(10.5, 10.5, 70, 50), 8)))
+                    using (recorder.Layer(new LayerOptions { IsOpenToBackdrops = true, IsCutOnce = true }))
+                    {
+                        recorder.FillRect(new(0, 0, 80, 60), Colors.Blue);
+                        if (isOfLayer)
+                        {
+                            recorder.Layer(new LayerOptions { BackdropFilter = new BlurFilter(4), BackdropArea = new(new(4, 4, 60, 50), 0) }).Dispose();
+                        }
+                        else
+                        {
+                            recorder.DrawBackdrop(new RectF64(4, 4, 60, 50), new Backdrop { Blur = 4 });
+                        }
+                    }
+                }
+                Build(builder, cache, recorder.Finish(), hasDepth: count % 2 == 0);
+                (omitted, complete) = builder.GetResult() == default ? (omitted, complete + 1) : (omitted + 1, complete);
+                var text = $"{count} shapes, {(isClipped ? "each in a clip" : "without clips")}";
+                Assert.IsLessThanOrEqualTo(size, builder.Instances.Count * Unsafe.SizeOf<GpuInstance>(), text);
+                Assert.IsLessThanOrEqualTo(size, builder.Draws.Count * Unsafe.SizeOf<GpuDraw>(), text);
+                Assert.IsLessThanOrEqualTo(size, builder.Clips.Count * Unsafe.SizeOf<GpuClip>(), text);
+                Assert.IsLessThanOrEqualTo(size, builder.Shapes.Count * Unsafe.SizeOf<GpuShape>(), text);
+                Assert.IsLessThanOrEqualTo(size, builder.Paints.Paints.Length * Unsafe.SizeOf<GpuPaint>(), text);
+                cache.OnUploaded();
+            }
+        }
+        Assert.IsGreaterThan(20, omitted);
+        Assert.IsGreaterThan(20, complete);
+    }
+
     [TestMethod]
     [DataRow(false)]
     [DataRow(true)]

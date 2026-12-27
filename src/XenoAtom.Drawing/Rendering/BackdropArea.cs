@@ -53,7 +53,7 @@ internal static class BackdropArea
         return PixelArea.Everything.Intersect(view);
     }
 
-    // A clip around a picture limits what it shows, not what a backdrop reads. Only a layer starts a new surface.
+    // A clip around a picture limits what it shows, not what a backdrop reads. Only a layer starts a new surface, unless it is open.
     // Reach is how far the blurs of the layers around it move what is in this content. Returns false if this takes too long.
     private static bool TryAdd(in PictureContent content, in Matrix3x2F64 matrix, RectF64 visible, RectF64 surface, SizeF64 reach, Rect32 view, int depth, ref int visits, ref PixelArea area, ref bool hasMore)
     {
@@ -96,9 +96,9 @@ internal static class BackdropArea
                     }
                     var pixels = Inflate(outer, blur);
 
-                    // A region cuts the finished layer, but not what a backdrop in it can read.
+                    // A region cuts the finished layer, but not what a backdrop in it can read. In an open layer, that is also what is below.
                     var filter = layer.Style.Filter;
-                    var readable = filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? Inflate(inner, blur) : pixels;
+                    var readable = layer.Style.IsOpen ? surface : filter.HasGraph && content.GetFilterGraph(filter, out _).HasRegions ? Inflate(inner, blur) : pixels;
                     if (!TryAdd(content.GetContent(layer), transform, pixels, readable, reach + blur, view, depth + 1, ref visits, ref area, ref hasMore))
                     {
                         return false;

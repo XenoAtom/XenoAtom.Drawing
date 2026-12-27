@@ -113,6 +113,7 @@ public sealed partial class PictureRecorder
         }
         var style = new PictureLayerStyle(options.IsSeamless, mode, _effects, filter);
         var effects = options.IsCutOnce || options.Filter == LayerFilter.Source || options.BackdropFilter == LayerFilter.Source ? PictureEffects.IsCutOnce : PictureEffects.None;
+        effects |= options is { IsOpenToBackdrops: true, Opacity: >= 1, Filter: null, BackdropFilter: null } ? PictureEffects.IsOpen : PictureEffects.None;
         var fillsEmpty = filter.Matrix > 0 && options.ColorMatrix is { FillsEmpty: true };
         if (filter.HasGraph)
         {
@@ -244,6 +245,10 @@ public sealed partial class PictureRecorder
     private void EndLayer()
     {
         var open = _openLayers.RemoveLast();
+        if ((_effects & PictureEffects.HasBackdrop) == 0 || open.Style.BlendMode != BlendMode.SourceOver || open.Style.Filter != default)
+        {
+            _effects &= ~PictureEffects.IsOpen; // It changes nothing, or a backdrop in it only sees the layer
+        }
         var (firstClip, content, clipReach, style) = (_firstClip, OuterBounds, GetClipReach(_firstClip), open.Style with { Effects = _effects });
         var (bounds, outerBounds) = (GetFilteredBounds(open, _bounds), GetFilteredBounds(open, content));
         (_layer, _firstClip, _clip, _bounds, _glyphBounds, _clipReach, _effects) = (open.Layer, open.FirstClip, open.Clip, open.Bounds, open.GlyphBounds, open.ClipReach, open.Style.Effects);

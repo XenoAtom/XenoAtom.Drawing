@@ -114,7 +114,7 @@ internal sealed partial class FrameBuilder
                 return true;
             }
             // Even a transparent paint would hide what is below the rectangle in the opaque pass.
-            if (!TryGetDraw(large, innerContent, inner, GetMatrixInTarget(transform), clip, available, out _slotWindow))
+            if (!TryGetDraw(large, innerContent, inner, GetMatrixOfPaint(transform), clip, available, out _slotWindow))
             {
                 _validCopyPixels = ImageLevels.GetHalvedPixels(available, large.Size, large.SmallLevel);
                 if (_validCopyPixels.IsEmpty)
@@ -306,7 +306,7 @@ internal sealed partial class FrameBuilder
     // Choose a window without reserving a texture. The shape can still be clipped out.
     private bool TryGetDraw(LargeImage image, in PictureContent content, in PictureCommand command, in Matrix3x2F64 transform, int clip, Rect32 valid, out LargeImageDraw draw)
     {
-        var visible = _clips[clip].Rect.Offset(new(-_way.Width, -_way.Height));
+        var visible = _clips[clip].Rect.Offset(new(-_wayOfPaints.Width, -_wayOfPaints.Height));
         _images.Use(image);
         var (part, matrix) = ImagePaints.GetPart(content, command, transform);
         var original = content.GetImage(command).Size;

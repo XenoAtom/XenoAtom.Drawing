@@ -143,6 +143,7 @@ internal sealed partial class CellFrame
             SeamlessLevels |= isSeamless ? (2UL << _layerCount) - 1 : 0;
         }
         var hasSlowChanges = (content.Effects & PictureEffects.HasSlowChanges) != 0;
+        var openLayer = -1;
         if (!pixels.IsEmpty)
         {
             var isLeftOut = !isAdded || !pixels.IntersectsWith(_view);
@@ -159,7 +160,15 @@ internal sealed partial class CellFrame
             {
                 var innerClip = isOneShape ? AddClip(pixels, pixels, ref Unsafe.NullRef<GpuShape>(), clip)
                     : AddClip(new CellClip { Rect = pixels, Pixels = pixels, Solid = pixels });
-                AddContent(content, isSeamless, isLeftOut, transform, innerClip, pixels);
+                if ((content.Effects & PictureEffects.IsOpen) != 0)
+                {
+                    openLayer = LayersOpenToBackdrops.Count;
+                    AddContentOfOpenLayer(content, isSeamless, isLeftOut, transform, innerClip, pixels);
+                }
+                else
+                {
+                    AddContent(content, isSeamless, isLeftOut, transform, innerClip, pixels);
+                }
             }
         }
         if (!isAdded)
@@ -183,23 +192,28 @@ internal sealed partial class CellFrame
             BlendMode = mode,
             IsOpaque = isOpaque,
             HasPattern = hasPattern,
-            HasBackdrop = layer.HasBackdrop,
+            HasBackdrop = layer.HasBackdrop || openLayer >= 0,
             // Its shapes have the exact coverage. In the samples of a layer around it, they would get another one. The picture after some steps has no edges.
             ChangesNothing = isOpaque && !isSeamless && !hasPattern && (!_isSeamless || hasSteps),
         }, reachesOut ? Clips[clip].Rect : pixels, area, layer.Filter, isOneShape ? Everything : clip);
+        if (openLayer >= 0)
+        {
+            LayersOpenToBackdrops.UnsafeGetRefAt(openLayer).End = Items.Count - 1;
+        }
     }
 
     // What is in a layer. Only the last target gets a pattern against bands. A text cannot have a coverage for each color, because the layer has one alpha.
     private void AddContent(in PictureContent content, bool isSeamless, bool isLeftOut, in Matrix3x2F64 transform, int clip, Rect32 pixels)
     {
-        var outer = (_isLeftOut, _isSeamless, _cut, _textLook, _paints.Target);
+        var outer = (_isLeftOut, _isSeamless, _cut, _textLook, _paints.Target, _openLayer);
+        _openLayer = (content.Effects & PictureEffects.IsOpen) != 0 ? _openLayer : 0;
         (_isLeftOut, _isSeamless, _cut) = (_isLeftOut || isLeftOut, isSeamless, pixels);
         _textLook = _textLook with { Order = SubpixelOrder.None };
         _paints.Target &= ~GpuPaintTarget.Dithered;
         _layerCount++;
         Add(content, transform, clip);
         _layerCount--;
-        (_isLeftOut, _isSeamless, _cut, _textLook, _paints.Target) = outer;
+        (_isLeftOut, _isSeamless, _cut, _textLook, _paints.Target, _openLayer) = outer;
     }
 
     // Whether colors that change slowly get a pattern against bands. Its numbers must not go through the formula of a mode that mixes colors. The renderer
