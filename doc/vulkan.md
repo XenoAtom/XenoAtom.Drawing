@@ -159,7 +159,7 @@ File.Move(file + ".new", file, overwrite: true); // So there is never half a fil
 - **Keep the file where only the user can write.** The hash finds damage, but not a change that somebody makes on purpose, and the driver trusts the data.
 - **The very first start of a new program is the slowest one**, because the system and the driver have never seen its shaders. It took 2.5 to 3 seconds here, and only once. What needs no device can happen on another thread meanwhile: [finding the fonts](fonts.md#fonts-by-their-name), loading images, and recording the first picture.
 
-The first frame with a layer, a [filter](effects.md#several-steps) or another blend mode needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
+The first frame with a layer, a [filter](effects.md#several-steps), another blend mode or a video needs a few pipelines more. If it is part of an animation, let another thread create them before, for the picture of this frame, or for a small one that has the same:
 
 ```csharp
 var sample = new PictureRecorder();

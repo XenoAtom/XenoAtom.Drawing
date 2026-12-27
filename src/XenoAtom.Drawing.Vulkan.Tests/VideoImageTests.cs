@@ -862,7 +862,8 @@ public sealed class VideoImageTests
         // With ever new profiles, the old ones leave.
         curves.Clear();
         using (var images = new ImageWriter(device))
-        using (var writer = new VideoWriter(device, images))
+        using (var pipelines = new VideoPipelines(device))
+        using (var writer = new VideoWriter(device, images, pipelines))
         {
             for (var i = 1; i <= 200; i++)
             {

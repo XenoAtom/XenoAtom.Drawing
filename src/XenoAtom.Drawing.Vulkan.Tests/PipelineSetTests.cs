@@ -469,15 +469,18 @@ public class PipelineSetTests
 
     /// <summary>The thread that renders creates nothing for a prepared picture, either after a frame without it or in the very first one.</summary>
     [TestMethod]
-    [DataRow(BlendSpace.Linear, SubpixelOrder.None, true, false)]
-    [DataRow(BlendSpace.Linear, SubpixelOrder.Rgb, false, false)]
-    [DataRow(BlendSpace.Linear, SubpixelOrder.None, false, true)]
-    [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None, false, false)]
-    public void AfterACall_NoFrameWaitsForAPipeline(BlendSpace space, SubpixelOrder order, bool hasDepth, bool isPrecise)
+    [DataRow(BlendSpace.Linear, SubpixelOrder.None, true, false, false)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.Rgb, false, false, false)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.None, false, true, false)]
+    [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None, false, false, false)]
+    [DataRow(BlendSpace.Linear, SubpixelOrder.None, false, false, true)]
+    [DataRow(BlendSpace.EncodedSrgb, SubpixelOrder.None, false, false, true)]
+    public void AfterACall_NoFrameWaitsForAPipeline(BlendSpace space, SubpixelOrder order, bool hasDepth, bool isPrecise, bool hasOldPixels)
     {
         using var pipelines = new Pipelines();
-        using var target = new GpuTarget(20, 20, hasDepth, device: pipelines.Device);
-        var options = new RenderOptions { BlendSpace = space, SubpixelOrder = order, IsPrecise = isPrecise, Background = hasDepth ? Colors.White : null };
+        var format = !hasOldPixels ? PixelFormat.R32_G32_B32_A32_Float : space == BlendSpace.Linear ? PixelFormat.R8_G8_B8_A8_UNorm_SRgb : PixelFormat.R8_G8_B8_A8_UNorm;
+        using var target = new GpuTarget(20, 20, hasDepth, format, device: pipelines.Device);
+        var options = new RenderOptions { BlendSpace = space, SubpixelOrder = order, IsPrecise = isPrecise, Background = hasDepth ? Colors.White : null, ContinuesTarget = hasOldPixels };
         var plain = Record(static recorder => recorder.FillRect(new(2, 2, 12, 12), Colors.White));
         var isFirst = false; // Every other picture is in the first frame of its renderer
         Check("Nothing", static _ => { });
@@ -501,6 +504,7 @@ public class PipelineSetTests
             Check($"{mode} in an image", recorder => DrawPicture(recorder, layer, null));
         }
         Check("Backdrop", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { Blur = 2 }));
+        Check("Backdrop without a blur", static recorder => recorder.DrawBackdrop(new(new(4, 4, 12, 12), 2), new Backdrop { ColorMatrix = ColorMatrix.CreateInversion(1) }));
         foreach (var isSeamless in (bool[])[false, true])
         {
             var layer = Record(CreateLayer(new() { Opacity = 0.5, IsSeamless = isSeamless }));
@@ -508,6 +512,8 @@ public class PipelineSetTests
             foreach (var spaceOfImage in (BlendSpace?[])[null, BlendSpace.Linear, BlendSpace.EncodedSrgb])
             {
                 Check($"Layer in an image, {isSeamless}, {spaceOfImage}", recorder => DrawPicture(recorder, layer, spaceOfImage));
+                var inner = Record(recorder => DrawPicture(recorder, layer, null));
+                Check($"Layer in an image in an image, {isSeamless}, {spaceOfImage}", recorder => DrawPicture(recorder, inner, spaceOfImage));
             }
         }
 
@@ -537,7 +543,17 @@ public class PipelineSetTests
             Assert.IsTrue(renderer.PrepareAsync(picture).IsCompletedSuccessfully, $"{name}, {isFirst}");
         }
 
-        void Draw(VulkanRenderer renderer, Picture picture) => target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+        void Draw(VulkanRenderer renderer, Picture picture)
+        {
+            if (hasOldPixels)
+            {
+                target.Draw<int>(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+            }
+            else
+            {
+                target.Draw(commands => renderer.Render(commands, target.Framebuffer, picture, options));
+            }
+        }
 
         // In a slot, as an application shows what it changes
         static void DrawPicture(PictureRecorder recorder, Picture picture, BlendSpace? space)
@@ -546,6 +562,19 @@ public class PipelineSetTests
             slot.SetContent(new PictureImage(picture, new(0, 0, 20, 20), new(20, 20)) { BlendSpace = space });
             recorder.DrawImage(slot, new(0, 0, 20, 20));
         }
+    }
+
+    [TestMethod]
+    public void AVideo_IsPrepared()
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        Assert.IsTrue(renderer.PrepareAsync(Record(static recorder => recorder.FillRect(new(2, 2, 12, 12), Colors.White))).Wait(s_timeout));
+        Assert.IsFalse(renderer.ImageStore.VideoPipelines.Has(0));
+
+        // Also before it has a frame
+        Assert.IsTrue(renderer.PrepareAsync(Record(static recorder => recorder.DrawImage(new VideoImage(new(16, 16), default), new(0, 0, 16, 16)))).Wait(s_timeout));
+        Assert.IsTrue(renderer.ImageStore.VideoPipelines.Has(0));
+        GpuDevice.CheckMessages();
     }
 
     [TestMethod]

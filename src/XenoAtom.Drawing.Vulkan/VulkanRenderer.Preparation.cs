@@ -13,7 +13,7 @@ public sealed partial class VulkanRenderer
     private (OutputDescription Output, RenderOptions Options, bool IsOpaque)? _lastTarget;
 
     /// <summary>Creates the pipelines that a picture needs, on another thread, so that the first frame with it does not wait for them.</summary>
-    /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, pictures, and what its image slots show now.</param>
+    /// <param name="picture">The picture. All in it counts: layers with their filters and blend modes, pictures, videos, and what its image slots show now.</param>
     /// <returns>A task that ends when all is there. It has the exception if something cannot be created.</returns>
     /// <remarks>
     /// <para>
@@ -70,9 +70,14 @@ public sealed partial class VulkanRenderer
             var plan = GetPlan(known, options, hasModes, isOpaque, nameof(target));
             (output, keepsAlpha) = (plan.WorkingFormat is { } format ? WorkingTarget.GetOutput(format) : known, plan.KeepsAlpha);
             Add(GetPipelines(output, HasSubpixels(options, plan), isEncoded).Shapes, allShapes);
-            if (plan.WorkingFormat is not null && !(options.ContinuesTarget && hasModes))
+            if (!options.ContinuesTarget || !hasModes)
             {
-                Add(GetConvertPipelines(known, options.Background is not null), 0);
+                AddConversion(plan.WorkingFormat is null ? null : known, options.Background is not null);
+            }
+            else if (plan.WorkingFormat != known.ColorAttachments[0].Format)
+            {
+                AddConversion(output, hasBackground: true); // The old pixels come from the target, and go back
+                AddConversion(known, hasBackground: true);
             }
         }
         for (var space = 0; space < 2; space++)
@@ -98,9 +103,10 @@ public sealed partial class VulkanRenderer
         {
             Add(_filterPipelines, way - BlendWay.Filter);
         }
-        if (finder.HasConvertedImage)
+        AddConversion(finder.HasConvertedImage ? new(null, new OutputAttachmentDescription(LayerTargets.Format)) : null, hasBackground: true);
+        if (finder.HasVideos)
         {
-            Add(GetConvertPipelines(new OutputDescription(null, new OutputAttachmentDescription(LayerTargets.Format)), hasBackground: true), 0);
+            Add(_imageStore.VideoPipelines, 0);
         }
         return missing.Count == 0 ? Task.CompletedTask : Task.Run(() =>
         {
@@ -109,6 +115,14 @@ public sealed partial class VulkanRenderer
                 create();
             }
         });
+
+        void AddConversion(OutputDescription? target, bool hasBackground)
+        {
+            if (target is { } output)
+            {
+                Add(GetConvertPipelines(output, hasBackground), 0);
+            }
+        }
 
         void AddMode(BlendMode mode, OutputDescription output, bool keepsAlpha)
         {

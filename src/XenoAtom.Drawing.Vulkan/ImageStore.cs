@@ -43,6 +43,9 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     private readonly ImageWriter _writer = new(device, maxLength);
     private VideoWriter? _videoWriter; // Most programs have no video
 
+    /// <summary>Gets the only item with the pipelines for videos. The first frame with a video creates it, or another thread before that.</summary>
+    internal PipelineSet<VideoPipelines> VideoPipelines { get; } = new(_ => new(device), 1);
+
     /// <summary>
     /// Gets or sets what is called with each new texture before an image is written. A test fills it with numbers that no draw may read.
     /// </summary>
@@ -225,6 +228,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     public void Dispose()
     {
         _videoWriter?.Dispose();
+        VideoPipelines.Dispose();
         _writer.Dispose();
     }
 
@@ -256,7 +260,7 @@ internal sealed class ImageStore(GraphicsDevice device, int maxLength = ImageWri
     {
         try
         {
-            _videoWriter ??= new(_device, _writer);
+            _videoWriter ??= new(_device, _writer, VideoPipelines.GetExact(0));
             _videoWriter.Prepare(frame.Video.Format, frameNumber);
             var writtenLevels = texture.Revision == frame.Revision ? texture.WrittenLevels : 0;
             if (!frame.HasTextures && writtenLevels < levels)

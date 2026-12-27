@@ -21,46 +21,26 @@ internal sealed class VideoWriter : IDisposable
     private readonly OwnedObjects _objects = new();
     private readonly CommandBuffer _commands;
     private readonly DeviceBuffer _nothing; // For what a shader does not read
-    private readonly Pipeline[] _pipelines;
+    private readonly VideoPipelines _pipelines;
     private readonly List<Curves> _curves = [];
 
     /// <summary>Creates a writer.</summary>
     /// <param name="device">The device.</param>
     /// <param name="images">What makes the smaller levels.</param>
-    public VideoWriter(GraphicsDevice device, ImageWriter images)
+    /// <param name="pipelines">What converts the frames. The writer does not dispose it.</param>
+    public VideoWriter(GraphicsDevice device, ImageWriter images, VideoPipelines pipelines)
     {
-        (_device, _images) = (device, images);
+        (_device, _images, _pipelines) = (device, images, pipelines);
         try
         {
             _commands = _objects.Add(device.CreateCommandBuffer());
             _nothing = _objects.Add(device.CreateBuffer(new BufferDescription(16, BufferUsage.StructuredBufferReadOnly)));
-            var (planes, textures) = (CreateLayout(ResourceKind.StructuredBufferReadOnly), CreateLayout(ResourceKind.TextureReadOnly));
-            _pipelines =
-            [
-                CreatePipeline(CompiledShaders.Shaders.VideoPlanes8_comp, planes), CreatePipeline(CompiledShaders.Shaders.VideoPlanes16_comp, planes),
-                CreatePipeline(CompiledShaders.Shaders.VideoTextures8_comp, textures), CreatePipeline(CompiledShaders.Shaders.VideoTextures16_comp, textures),
-            ];
         }
         catch
         {
             _objects.Dispose();
             throw;
         }
-
-        Pipeline CreatePipeline(ReadOnlySpan<byte> code, ResourceLayout layout)
-        {
-            var shader = _objects.Add(device.CreateShader(new ShaderDescription(ShaderStages.Compute, code)));
-            return _objects.Add(device.CreateComputePipeline(new ComputePipelineDescription(shader, layout)));
-        }
-
-        ResourceLayout CreateLayout(ResourceKind plane) => _objects.Add(device.CreateResourceLayout(new ResourceLayoutDescription(
-            new ResourceLayoutElementDescription("JobBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("CurveBuffer", ResourceKind.StructuredBufferReadOnly, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("Target", ResourceKind.TextureReadWrite, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("PlaneY", plane, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("PlaneU", plane, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("PlaneV", plane, ShaderStages.Compute),
-            new ResourceLayoutElementDescription("PlaneAlpha", plane, ShaderStages.Compute))));
     }
 
     /// <summary>Creates what the videos with a format share. Each frame has to do this before one of the other calls.</summary>
@@ -144,7 +124,7 @@ internal sealed class VideoWriter : IDisposable
             v = frame.HasPairs ? nothing : commands.WriteTransient(frame.V);
             alpha = frame.HasAlpha ? commands.WriteTransient(frame.Alpha) : nothing;
         }
-        commands.SetPipeline(_pipelines[(frame.HasTextures ? 2 : 0) + (texture.IsFloat ? 1 : 0)]);
+        commands.SetPipeline(_pipelines.Get(frame.HasTextures, texture.IsFloat));
         commands.SetComputeResources(0, jobs, curves?.Buffer ?? _nothing, texture.GetTarget(0), y, u, v, alpha);
         commands.Dispatch((uint)(texture.Size.Width + GroupSize - 1) / GroupSize, (uint)(texture.Size.Height + GroupSize - 1) / GroupSize, 1);
     }

@@ -12,6 +12,7 @@ internal sealed class PipelineFinder(FrameSlots slots)
     // A picture can draw another one very often, so each is read once for each way to mix colors. They wait in a list, and not on the stack.
     private readonly HashSet<(Picture Picture, bool IsEncoded)> _found = [];
     private readonly Stack<(Picture Picture, bool IsEncoded)> _next = new();
+    private bool _isFrameEncoded;
 
     /// <summary>Gets for linear light, and then for the numbers of sRGB, whether something is drawn into a texture like the page of a layer.</summary>
     public bool[] HasPages { get; } = new bool[2];
@@ -28,9 +29,13 @@ internal sealed class PipelineFinder(FrameSlots slots)
     /// <summary>Gets whether a picture image is converted at the end: from the numbers of sRGB, or from the target that a mode or a backdrop in it needs.</summary>
     public bool HasConvertedImage { get; private set; }
 
+    /// <summary>Gets whether there is a video.</summary>
+    public bool HasVideos { get; private set; }
+
     /// <summary>Reads a picture that is drawn into the target of a frame.</summary>
     public void Find(Picture picture, bool isEncoded)
     {
+        _isFrameEncoded = isEncoded;
         HasPages[isEncoded ? 1 : 0] = HasModes(picture);
         Add(picture, isEncoded);
         while (_next.TryPop(out var next))
@@ -75,18 +80,29 @@ internal sealed class PipelineFinder(FrameSlots slots)
                     Modes.Add(BlendMode.Source); // It replaces what is below it
                     goto case PictureCommandKind.BackdropOfLayer;
                 case PictureCommandKind.BackdropOfLayer:
+                    FilterWays.Add(BlendWay.Filter); // It reads a copy, and never the pixels that it changes
                     AddFilter(content, content.GetBackdrop(command.Shape), isEncoded);
                     break;
                 default:
-                    if (LiveImageFinder.GetImage(content, command) is { } source && slots.GetDrawn(source, needsAllPixels: false) is PictureImage image)
+                    if (LiveImageFinder.GetImage(content, command) is { } image)
                     {
-                        var isImageEncoded = image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : isEncoded;
-                        HasPages[isImageEncoded ? 1 : 0] = true;
-                        HasConvertedImage |= isImageEncoded || HasModes(image.Picture);
-                        Add(image.Picture, isImageEncoded);
+                        AddImage(slots.GetDrawn(image, needsAllPixels: false));
                     }
                     break;
             }
+        }
+    }
+
+    private void AddImage(ImageSource? source)
+    {
+        HasVideos |= source is VideoFrame;
+        if (source is PictureImage image)
+        {
+            // Without a space of its own, it has the one of the frame, also in another image.
+            var isEncoded = image.BlendSpace is { } own ? own == BlendSpace.EncodedSrgb : _isFrameEncoded;
+            HasPages[isEncoded ? 1 : 0] = true;
+            HasConvertedImage |= isEncoded || HasModes(image.Picture);
+            Add(image.Picture, isEncoded);
         }
     }
 
