@@ -219,7 +219,7 @@ internal sealed partial class FrameBuilder
     // With some bounds, the content is a seamless layer in this one. Whole means all pixels that the page has, and not only the ones of the area.
     private void AddContent(in PictureContent content, RectF64? seamlessBounds, bool isSeamless, bool isWhole, in Matrix3x2F64 transform, Size32 way, Size32 view, int clip)
     {
-        var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _view);
+        var outer = (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _wayOfPaints, _view);
         var (firstOfArea, areaCount) = (_firstOfArea, _area.Count);
         if (isWhole)
         {
@@ -228,7 +228,7 @@ internal sealed partial class FrameBuilder
         }
         (_hasDepth, _isSeamless, _textLook) = (!isSeamless, isSeamless, _textLook with { Order = SubpixelOrder.None });
         Paints.Target &= ~GpuPaintTarget.Dithered;
-        (_cut, _way, _view) = (_clips[clip].Drawn, way, view);
+        (_cut, _way, _wayOfPaints, _view) = (_clips[clip].Drawn, way, GetWayOfPaints(way, _clips[clip].Rect), view);
         if (seamlessBounds is { } bounds)
         {
             AddLayer(content, bounds, 1, isSeamless: true, transform, clip);
@@ -237,7 +237,7 @@ internal sealed partial class FrameBuilder
         {
             Add(content, transform, clip);
         }
-        (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _view) = outer;
+        (_hasDepth, _isSeamless, _textLook, Paints.Target, _cut, _way, _wayOfPaints, _view) = outer;
         _firstOfArea = firstOfArea;
         _area.UnsafeSetCount(areaCount);
     }
