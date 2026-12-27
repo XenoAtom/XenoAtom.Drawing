@@ -4,6 +4,7 @@ using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Testing.Filters;
 using XenoAtom.Drawing.Tests;
+using XenoAtom.Drawing.Tests.Colors;
 using XenoAtom.Graphics;
 
 namespace XenoAtom.Drawing.Vulkan.Tests;
@@ -128,7 +129,7 @@ public sealed class ReuseTests
             renderer.Render(commands, target.Framebuffer, recorder, default);
         }
 
-        // Each photo has one color.
+        // Each photo has one gray. The texture unit of Lavapipe decodes it with an error of up to a third of a step.
         void CheckPhotos(Vector4[] pixels, int top)
         {
             for (var i = 0; i < photos.Length; i++)
@@ -136,10 +137,10 @@ public sealed class ReuseTests
                 var y = 25 + i * 40 - top;
                 if (y is >= 0 and < Height)
                 {
+                    var pixel = pixels[y * Width + 50];
                     var gray = photos[i].Pixels[0];
-                    var color = Color.FromSrgb(gray, gray, gray).ToLinear();
-                    var difference = Vector4.Abs(pixels[y * Width + 50] - color);
-                    Assert.IsLessThan(0.002, difference.X + difference.Y + difference.Z + difference.W, $"Photo {i} at {top}: {pixels[y * Width + 50]} instead of {color}");
+                    var numbers = (Math.Round(ColorReference.Encode(pixel.X) * 255), Math.Round(ColorReference.Encode(pixel.Y) * 255), Math.Round(ColorReference.Encode(pixel.Z) * 255), pixel.W);
+                    Assert.AreEqual(((double)gray, (double)gray, (double)gray, 1f), numbers, $"Photo {i} at {top}: {pixel}");
                 }
             }
         }
