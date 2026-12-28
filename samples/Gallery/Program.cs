@@ -1,5 +1,6 @@
 using System.Globalization;
 using Gallery;
+using XenoAtom.Drawing;
 
 var pages = PageList.All;
 switch (args)
@@ -49,8 +50,9 @@ switch (args)
         Console.WriteLine("""
             Gallery list                                                      The names of the pages
             Gallery png [page ...] [--output <folder>] [--scale <n>] [--cpu]  Draws pages into PNG files, by default all with a scale of 2
+                    [--area <left,top,width,height>]                          Only this part, in units: a page has 800 x 500
             Gallery window [--p3|--hdr|--pq]                                  Arrow keys or Page Up/Down change page, C cycles color mode, Escape closes
-            Gallery docs [page ...]                                           Draws the pictures of doc/gallery.md again: the ones that have changed,
+            Gallery docs [page ...]                                           Draws the pictures of site/gallery.md again: the ones that have changed,
                                                                               or the ones that you name
             Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or looks different there
             Gallery frames [--texture]                                        Checks that the frames of a window allocate no memory. It needs
@@ -70,6 +72,7 @@ int DrawFiles(ReadOnlySpan<string> options)
 {
     var folder = ".";
     var scale = 2.0;
+    var area = new RectF64(0, 0, Page.Width, Page.Height);
     var isWithoutGpu = false;
     var chosen = new List<string>();
     for (var i = 0; i < options.Length; i++)
@@ -79,7 +82,10 @@ int DrawFiles(ReadOnlySpan<string> options)
             case "--output" when i + 1 < options.Length:
                 folder = options[++i];
                 break;
-            case "--scale" when i + 1 < options.Length && double.TryParse(options[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale is > 0 and <= 16:
+            case "--scale" when i + 1 < options.Length && double.TryParse(options[i + 1], NumberStyles.Float, CultureInfo.InvariantCulture, out scale) && scale > 0:
+                i++;
+                break;
+            case "--area" when i + 1 < options.Length && TryParseArea(options[i + 1], out area):
                 i++;
                 break;
             case "--cpu":
@@ -94,16 +100,37 @@ int DrawFiles(ReadOnlySpan<string> options)
     {
         return 1;
     }
+    if (Math.Max(area.Width, area.Height) * scale > 16384)
+    {
+        Console.Error.WriteLine("A picture can have up to 16384 pixels in each direction.");
+        return 1;
+    }
 
     Directory.CreateDirectory(folder);
     using var drawer = isWithoutGpu ? PageDrawer.CreateWithoutGpu() : PageDrawer.CreateWithGpu(isChecked: false);
     foreach (var (name, create) in chosenPages)
     {
         var path = Path.Combine(folder, $"{name}.png");
-        drawer.Draw(create, scale).Save(path);
+        drawer.Draw(create, scale, area).Save(path);
         Console.WriteLine(path);
     }
     return 0;
+}
+
+static bool TryParseArea(string text, out RectF64 area)
+{
+    Span<double> numbers = stackalloc double[4];
+    var count = 0;
+    foreach (var part in text.AsSpan().Split(','))
+    {
+        if (count == numbers.Length || !double.TryParse(text.AsSpan(part), NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[count++]))
+        {
+            area = default;
+            return false;
+        }
+    }
+    area = RectF64.FromSize(numbers[0], numbers[1], numbers[2], numbers[3]);
+    return count == numbers.Length && area is { Width: > 0, Height: > 0 };
 }
 
 int UpdateDocs(string[] names)

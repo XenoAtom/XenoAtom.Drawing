@@ -39,13 +39,19 @@ internal sealed class PageDrawer : IDisposable
     /// <summary>Draws a page.</summary>
     /// <param name="create">Makes the page for this picture.</param>
     /// <param name="scale">How many pixels a unit has in each direction.</param>
-    public Bitmap Draw(Func<Page> create, double scale)
+    public Bitmap Draw(Func<Page> create, double scale) => Draw(create, scale, new RectF64(0, 0, Page.Width, Page.Height));
+
+    /// <summary>Draws a part of a page.</summary>
+    /// <param name="create">Makes the page for this picture.</param>
+    /// <param name="scale">How many pixels a unit has in each direction.</param>
+    /// <param name="area">The part, in units of the page.</param>
+    public Bitmap Draw(Func<Page> create, double scale, RectF64 area)
     {
         using var page = create();
         _recorder.Clear();
         page.Draw(_recorder, Seconds);
-        var (width, height) = ((int)Math.Ceiling(Page.Width * scale), (int)Math.Ceiling(Page.Height * scale));
-        var options = new RenderOptions { Background = page.Background, Transform = Matrix3x2F64.CreateScale(scale) };
+        var (width, height) = ((int)Math.Ceiling(area.Width * scale), (int)Math.Ceiling(area.Height * scale));
+        var options = new RenderOptions { Background = page.Background, Transform = Matrix3x2F64.CreateTranslation(-area.Left, -area.Top) * Matrix3x2F64.CreateScale(scale) };
         if (page.Format == BitmapFormat.Rgba8DisplayP3)
         {
             if (_renderer is null)
