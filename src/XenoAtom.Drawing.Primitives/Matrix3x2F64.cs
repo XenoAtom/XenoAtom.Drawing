@@ -1,12 +1,11 @@
-// Copyright (c) Alexandre Mutel. All rights reserved.
-// Licensed under the BSD-Clause 2 license.
-// See license.txt file in the project root for full license information.
+// See license.txt at the project root for the copyright notice and BSD-Clause 2 license.
 
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
 using XenoAtom.Drawing.Helpers;
 
 namespace XenoAtom.Drawing;
@@ -511,6 +510,15 @@ public readonly struct Matrix3x2F64 : IEquatable<Matrix3x2F64>, ISpanFormattable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Matrix3x2F64 operator *(in Matrix3x2F64 left, in Matrix3x2F64 right)
     {
+        // Start the rows that the next product needs first on x64.
+        if (Sse2.IsSupported)
+        {
+            return new(
+                VectorHelper.MultiplyRow(left._row0, right._row0, right._row1),
+                VectorHelper.MultiplyRow(left._row1, right._row0, right._row1),
+                VectorHelper.MultiplyRow(left._row2, right._row0, right._row1) + right._row2);
+        }
+
         // From the last row to the first one. In the other order, the JIT for ARM64 moves a row of the result through memory.
         var row2 = VectorHelper.MultiplyRow(left._row2, right._row0, right._row1) + right._row2;
         var row1 = VectorHelper.MultiplyRow(left._row1, right._row0, right._row1);
