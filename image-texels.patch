@@ -1,0 +1,69 @@
+diff --git a/src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl b/src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl
+--- a/src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl
++++ b/src/XenoAtom.Drawing.Vulkan/Shaders/Image.glsl
+@@ -28,9 +28,6 @@
+ // Whether all pixels get one color, multiplied by their alpha. The bits of Level above its own are the index of the stop that has it.
+ const uint FlagTint = 0x00004000u;
+ const uint BitsOfLevel = 5;
+-
+-// The texture unit rounds a place to 1/256 of a pixel, and the division by the size of the texture before that is not exact.
+-const float MaxPlaceError = 1.0 / 64;
+ 
+ // Which numbers the pixels can have, as in ImageColors: also negative ones and those larger than their alpha, or the primaries of Display P3.
+ const uint FlagExtendedRange = 0x10000000u;
+@@ -198,19 +195,11 @@
+         }
+     }
+ 
+-    // The texture unit rounds a place to 1/256 of a pixel, or to larger steps on some devices. In these steps, the sum and the division below are exact
+-    // in a shared texture, where the size is a power of two. So the unit rounds in the same way wherever the image is in its texture. The way without
+-    // the unit has the same steps.
++    // Mix the four reads with the shares of ImageSampler. Even with exact shares, an RTX 4070
++    // filtered red bytes 19, 248, 17, 242 to the light of 12, below all four texels.
+     precise vec2 rounded = floor(scaled * 256 + 0.5) * (1.0 / 256);
+     place = rounded;
+ 
+-    // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
+-    // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote. For a part of a large image, it would get
+-    // other numbers in each texture, and could round them to another step.
+-    if (!HasTiles(image) && !IsWindow(image) && !HasEncodedAlpha(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
+-    {
+-        return textureLod(SAMPLED_TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
+-    }
+     place -= 0.5;
+     vec2 share = fract(place);
+     ivec2 pixel = ivec2(floor(place));
+diff --git a/src/XenoAtom.Drawing.Vulkan.Tests/ImageRenderingTests.cs b/src/XenoAtom.Drawing.Vulkan.Tests/ImageRenderingTests.cs
+--- a/src/XenoAtom.Drawing.Vulkan.Tests/ImageRenderingTests.cs
++++ b/src/XenoAtom.Drawing.Vulkan.Tests/ImageRenderingTests.cs
+@@ -1537,6 +1537,30 @@
+     }
+ 
+     [TestMethod]
++    public void LinearFilter_KeepsSmallSharesOfBrightNeighbors()
++    {
++        // On an RTX 4070 the first sample was darker than all four texels. The second isolates
++        // the blue in a picture above a backdrop. Both places are exact multiples of 1/256.
++        using var painter = new TestPainter(PainterKind.Gpu, 1, 1);
++        Check([19, 248, 17, 242], 1, 94);
++        Check([0, 255, 0, 0], 2, 195);
++
++        void Check(byte[] values, int x, int y)
++        {
++            // Leave a border. At an outer edge the shader already reads four separate texels.
++            byte[] bytes = [0, 0, 0, 0, 0, values[0], values[1], 0, 0, values[2], values[3], 0, 0, 0, 0, 0];
++            var image = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, bytes);
++            var destination = RectF64.FromSize(-1 - x / 256.0, -1 - y / 256.0, 4, 4);
++            var pixels = painter.Draw(recorder => recorder.DrawImage(image, destination, new ImageOptions { Filter = ImageFilter.Linear }));
++            var light = SrgbTexture.Light;
++            var top = light[values[0]] * (256 - x) + light[values[1]] * x;
++            var bottom = light[values[2]] * (256 - x) + light[values[3]] * x;
++            var expected = (top * (256 - y) + bottom * y) / 65536;
++            Assert.AreEqual(expected, pixels[0].X, 1.0 / 4096, $"{x}, {y}");
++        }
++    }
++
++    [TestMethod]
+     [DataRow(ImageTile.Repeat)]
+     [DataRow(ImageTile.Mirror)]
+     public void SharesOfATiledImage_HaveTheStepsOfTheTextureUnit(ImageTile tile)

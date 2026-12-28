@@ -1,0 +1,13 @@
+diff --git a/src/XenoAtom.Drawing.Vulkan/ImageTexture.cs b/src/XenoAtom.Drawing.Vulkan/ImageTexture.cs
+index 2a5a5eb5..a156c60d 100644
+--- a/src/XenoAtom.Drawing.Vulkan/ImageTexture.cs
++++ b/src/XenoAtom.Drawing.Vulkan/ImageTexture.cs
+@@ -45,7 +45,7 @@ internal sealed class ImageTexture : IDisposable
+         // A shader cannot write a format that is encoded. So it writes the encoded bytes itself, and only who reads them has this format.
+         var format = isFloat ? PixelFormat.R16_G16_B16_A16_Float : PixelFormat.R8_G8_B8_A8_UNorm;
+         var readFormat = isFloat ? format : PixelFormat.R8_G8_B8_A8_UNorm_SRgb;
+-        var usage = TextureUsage.Sampled | TextureUsage.Storage | (isFloat ? 0 : TextureUsage.MutableFormat);
++        var usage = TextureUsage.Sampled | TextureUsage.Storage | (isFloat ? 0 : TextureUsage.MutableSrgb);
+         Texture = device.CreateTexture(TextureDescription.Texture2D((uint)size.Width, (uint)size.Height, (uint)levels, 1, format, usage));
+         _sources = new TextureView[levels - 1];
+         _targets = new TextureView[levels];
