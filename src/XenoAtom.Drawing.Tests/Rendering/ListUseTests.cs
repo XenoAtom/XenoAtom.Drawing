@@ -11,7 +11,6 @@ public sealed class ListUseTests
     [TestMethod]
     public void AHugeFrame_IsForgottenOnce()
     {
-        // In the worst case, it is the first of the frames that are looked at together.
         for (var before = 0; before < 2 * ListUse.FrameCount; before++)
         {
             var use = new ListUse();
@@ -19,6 +18,33 @@ public sealed class ListUseTests
             Assert.IsFalse(use.EndFrame(Large));
             Assert.AreEqual(1, CountChanges(ref use, 2 * ListUse.FrameCount, _ => 1000), $"After {before} frames");
             Assert.AreEqual(0, CountChanges(ref use, 10 * ListUse.FrameCount, _ => 1000), $"After {before} frames");
+        }
+    }
+
+    [TestMethod]
+    public void ADiscardedPeak_DoesNotShrinkItsReplacement()
+    {
+        var use = new ListUse();
+        Assert.IsFalse(use.EndFrame(16 * ListUse.LargeSize));
+        Assert.IsFalse(use.EndFrame(ListUse.LargeSize));
+        Assert.AreEqual(1, CountChanges(ref use, 2 * ListUse.FrameCount, _ => 64 << 10));
+    }
+
+    [TestMethod]
+    [DataRow(4)]
+    [DataRow(8)]
+    public void OnlyConsecutiveQuietFramesCount(int ratio)
+    {
+        var use = new ListUse();
+        var keep = Large / ratio;
+        Assert.IsFalse(use.EndFrame(Large, maxTimesTooLarge: ratio));
+        for (var round = 0; round < 2; round++)
+        {
+            for (var i = 1; i < 600; i++)
+            {
+                Assert.IsFalse(use.EndFrame(keep - 1, maxTimesTooLarge: ratio));
+            }
+            Assert.AreEqual(round == 1, use.EndFrame(round == 0 ? keep : keep - 1, maxTimesTooLarge: ratio));
         }
     }
 

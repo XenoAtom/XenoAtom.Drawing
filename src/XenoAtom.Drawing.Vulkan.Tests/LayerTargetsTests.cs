@@ -159,7 +159,7 @@ public sealed class LayerTargetsTests
     {
         using var layers = new LayerTargets(GpuTarget.Device);
         var plan = new LayerPlan();
-        for (var i = 0; i <= 48 + LayerTargets.MaxAge; i++)
+        for (var i = 0; i <= 48 + ListUse.FrameCount; i++)
         {
             var size = new Size32(768 + Math.Min(i, 47), 768);
             layers.BeginFrame();
@@ -205,7 +205,7 @@ public sealed class LayerTargetsTests
         read.ImageTexture.Readers.Add(commands.CurrentRecording);
         layers.BeginFrame(FrameExtent.Large);
         var large = layers.TryTake(new(160, 160), hasDepth: true)!;
-        for (var i = 0; i <= LayerTargets.MaxAge; i++)
+        for (var i = 0; i <= ListUse.FrameCount; i++)
         {
             layers.BeginFrame(FrameExtent.Small);
             planes.BeginFrame();

@@ -16,8 +16,8 @@ namespace XenoAtom.Drawing;
 /// </remarks>
 internal struct ListUse
 {
-    /// <summary>How many frames must have needed much less. With 60 frames in a second, these are 2 seconds.</summary>
-    public const int FrameCount = 120;
+    /// <summary>How many consecutive frames must have needed much less. At 60 frames per second this is ten seconds.</summary>
+    public const int FrameCount = 600;
 
     /// <summary>Lists with fewer bytes stay as they are.</summary>
     public const long LargeSize = 1 << 20;
@@ -26,29 +26,33 @@ internal struct ListUse
     public const int MaxTimesTooLarge = 4;
 
     private long _size; // What the largest frame had since the lists are new. They keep the room for it.
-    private long _used; // The same for the last frames
     private long _complete; // What the last complete frame had
     private long _large; // The same for the last one that was at least large
-    private int _frame;
+    private int _quietFrames;
 
     /// <summary>Says that a frame is over.</summary>
     /// <param name="size">The bytes that it had in the lists, about.</param>
     /// <param name="extent">How much of its target it has drawn.</param>
+    /// <param name="maxTimesTooLarge">How many times larger than the recent use the lists can be.</param>
     /// <returns>Whether to make new lists before the next frame. If so, the next calls are about the new ones.</returns>
-    public bool EndFrame(long size, FrameExtent extent = FrameExtent.Complete)
+    public bool EndFrame(long size, FrameExtent extent = FrameExtent.Complete, int maxTimesTooLarge = MaxTimesTooLarge)
     {
-        _used = Math.Max(_used, size);
         _large = extent == FrameExtent.Small ? _large : size;
         _complete = extent == FrameExtent.Complete ? size : _complete;
-        if (++_frame < FrameCount)
+        _size = Math.Max(_size, size);
+        var needed = Math.Max(size, Math.Max(_complete, _large));
+        if (_size < LargeSize || needed >= _size / maxTimesTooLarge)
+        {
+            _quietFrames = 0;
+            return false;
+        }
+        if (++_quietFrames < FrameCount)
         {
             return false;
         }
-        _used = Math.Max(_used, Math.Max(_complete, _large));
-        var areTooLarge = _size >= LargeSize && _used < _size / MaxTimesTooLarge;
-        _size = areTooLarge ? _used : Math.Max(_size, _used);
-        (_used, _frame) = (0, 0);
-        return areTooLarge;
+        // The replacement starts with its own sizes. Nothing it has discarded counts again.
+        this = default;
+        return true;
     }
 
     /// <summary>Moves what is in a list to one that is just large enough.</summary>

@@ -22,8 +22,6 @@ internal sealed class AtlasStore : IDisposable
     /// <summary>The number of slots at the beginning: 1 MB.</summary>
     public const int DefaultMinCapacity = 1 << 12;
 
-    private const int MaxFreePages = 2;
-
     // The most groups in a dispatch.
     private const int MaxTilesPerDispatch = ushort.MaxValue;
 
@@ -35,7 +33,7 @@ internal sealed class AtlasStore : IDisposable
     private readonly Pipeline _pipeline;
     private readonly List<Page> _freePages = [];
     private Page _page;
-    private int _framesSinceReplace;
+    private FrameClock _clock;
 
     public AtlasStore(GraphicsDevice device, int capacity)
     {
@@ -79,65 +77,28 @@ internal sealed class AtlasStore : IDisposable
         return count * TileBuilder.TileSize * TileBuilder.TileSize;
     }
 
-    /// <summary>
-    /// Says that a frame begins. Some time after a change, the textures from before it go if they are much larger. The others stay for the next change.
-    /// </summary>
-    public void BeginFrame()
-    {
-        if (_freePages.Count == 0 || ++_framesSinceReplace != ListUse.FrameCount)
-        {
-            return;
-        }
-        for (var i = _freePages.Count - 1; i >= 0; i--)
-        {
-            if (_freePages[i].Capacity / ListUse.MaxTimesTooLarge > _page.Capacity)
-            {
-                _freePages[i].Texture.Dispose();
-                _freePages.RemoveAt(i);
-            }
-        }
-    }
+    /// <summary>Ages spare textures once per frame.</summary>
+    public void BeginFrame(FrameExtent extent = FrameExtent.Complete) => TilePage.BeginFrame(_freePages, _page, ref _clock, extent);
 
     /// <summary>Changes to another texture, whose slots are all free.</summary>
     /// <param name="capacity">The number of slots.</param>
     public void Replace(int capacity)
     {
-        Page? next = null;
-        for (var i = _freePages.Count - 1; i >= 0; i--)
-        {
-            var page = _freePages[i];
-            if (next is null && page.Capacity == capacity && !page.Readers.HasAny())
-            {
-                next = page;
-                _freePages.RemoveAt(i);
-            }
-            else if (page.Capacity / ListUse.MaxTimesTooLarge > capacity)
-            {
-                // Frequent replacements restart the clock of BeginFrame.
-                page.Texture.Dispose();
-                _freePages.RemoveAt(i);
-            }
-        }
-        // A change of scale can alternate between two sizes. Keep both until we need the room.
-        if (_freePages.Count == MaxFreePages)
-        {
-            _freePages[0].Texture.Dispose();
-            _freePages.RemoveAt(0);
-        }
-        next ??= new(_device, capacity);
+        var next = TilePage.Take(_freePages, capacity, maxSpares: 2) ?? new Page(_device, capacity);
         _freePages.Add(_page);
         _page = next;
-        _framesSinceReplace = 0;
+        _page.LastUse = _clock.Use(_page.LastUse);
     }
 
     /// <summary>Changes to a new texture, whose slots are all free, and disposes all others.</summary>
     /// <param name="capacity">The number of slots.</param>
     public void Trim(int capacity)
     {
-        DisposeFreePages();
+        ReleaseSpares(long.MaxValue);
         var page = new Page(_device, capacity);
         _page.Texture.Dispose();
         _page = page;
+        _clock = default;
     }
 
     /// <summary>Lets the GPU write tiles into their slots, before all commands that are submitted later.</summary>
@@ -173,25 +134,17 @@ internal sealed class AtlasStore : IDisposable
     public void Dispose()
     {
         _page.Texture.Dispose();
-        DisposeFreePages();
+        ReleaseSpares(long.MaxValue);
         _objects.Dispose();
     }
 
-    private void DisposeFreePages()
-    {
-        foreach (var page in _freePages)
-        {
-            page.Texture.Dispose();
-        }
-        _freePages.Clear();
-    }
+    /// <summary>Frees spare textures and returns how many bytes remain to free.</summary>
+    public long ReleaseSpares(long bytes) => TilePage.Release(_freePages, bytes, TileBuilder.TileSize * TileBuilder.TileSize);
 
-    private sealed class Page(GraphicsDevice device, int capacity)
+    private sealed class Page(GraphicsDevice device, int capacity) : TilePage(capacity)
     {
-        public ReaderList Readers = new();
-
         public readonly Texture Texture = device.CreateTexture(TextureDescription.Texture2D(Columns * TileBuilder.TileSize, (uint)(capacity / Columns * TileBuilder.TileSize), 1, 1, PixelFormat.R8_UNorm, Usage));
 
-        public readonly int Capacity = capacity;
+        public override void Dispose() => Texture.Dispose();
     }
 }

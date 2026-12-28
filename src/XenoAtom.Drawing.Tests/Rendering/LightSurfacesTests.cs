@@ -139,20 +139,20 @@ public sealed class LightSurfacesTests
     }
 
     [TestMethod]
-    public void SpareMemory_GoesAfter120FramesBelowOneQuarter()
+    public void SpareMemory_GoesAfter600FramesBelowOneQuarter()
     {
         var surfaces = new LightSurfaces(MaxPixels);
         surfaces.Begin();
         surfaces.Return(surfaces.TryRent(new(0, 0, 500, 500))!);
         var capacity = surfaces.Capacity;
         // Drawing only the caret, or scrolling part of the window, leaves the complete frame ready.
-        for (var frame = 0; frame < 250; frame++)
+        for (var frame = 0; frame <= ListUse.FrameCount; frame++)
         {
             surfaces.Begin(frame == 0 ? FrameExtent.Large : FrameExtent.Small);
             surfaces.Return(surfaces.TryRent(new(0, 0, 10, 10))!);
         }
         Assert.AreEqual(capacity, surfaces.Capacity);
-        for (var frame = 0; frame < 120; frame++)
+        for (var frame = 0; frame < ListUse.FrameCount; frame++)
         {
             surfaces.Begin();
             Assert.AreEqual(capacity, surfaces.Capacity);
@@ -171,6 +171,30 @@ public sealed class LightSurfacesTests
     }
 
     [TestMethod]
+    public void UnusedMemory_GoesAfter120FramesEvenAfterSmallerPictures()
+    {
+        var surfaces = new LightSurfaces(MaxPixels);
+        surfaces.Begin();
+        Assert.IsNotNull(surfaces.TryRent(new(0, 0, 500, 500)));
+        surfaces.EndFrame();
+        for (var i = 0; i < ListUse.FrameCount - 60; i++)
+        {
+            surfaces.Begin();
+            Assert.IsNotNull(surfaces.TryRent(new(0, 0, 100, 100)));
+            surfaces.EndFrame();
+        }
+        for (var i = 0; i < 120; i++)
+        {
+            surfaces.Begin();
+            surfaces.EndFrame(interrupted: true);
+            Assert.IsGreaterThan(0L, surfaces.Capacity);
+            surfaces.Begin();
+            surfaces.EndFrame();
+        }
+        Assert.AreEqual(0L, surfaces.Capacity);
+    }
+
+    [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
     public void ShrinkingWhileDrawingSmallAreas_KeepsTheLastLargePicture(bool complete)
@@ -179,7 +203,7 @@ public sealed class LightSurfacesTests
         // The large redraw replaces this one. An earlier complete frame would still be protected.
         Draw(FrameExtent.Large, 500);
         Draw(complete ? FrameExtent.Complete : FrameExtent.Large, 150);
-        for (var i = 0; i < 120; i++)
+        for (var i = 0; i < ListUse.FrameCount; i++)
         {
             Draw(FrameExtent.Small, 10);
         }

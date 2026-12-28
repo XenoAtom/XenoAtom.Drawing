@@ -23,9 +23,6 @@ internal sealed class EdgeStore : IDisposable
     /// <summary>A good number of edges for <c>minCapacity</c>: 2 MB.</summary>
     public const int DefaultMinCapacity = 1 << 18;
 
-    // One that waits for the GPU, and one to change to.
-    private const int MaxFreePages = 2;
-
     private static readonly uint s_edgeSize = (uint)Unsafe.SizeOf<TileEdge>();
 
     private readonly GraphicsDevice _device;
@@ -33,7 +30,7 @@ internal sealed class EdgeStore : IDisposable
     private readonly List<Page> _freePages = [];
     private readonly int _minCapacity;
     private Page _page;
-    private int _framesSinceReplace;
+    private FrameClock _clock;
 
     /// <summary>Creates the buffer.</summary>
     /// <param name="device">The device.</param>
@@ -45,6 +42,7 @@ internal sealed class EdgeStore : IDisposable
         try
         {
             _page = new(device, minCapacity);
+            Capacity = minCapacity;
         }
         catch
         {
@@ -56,13 +54,13 @@ internal sealed class EdgeStore : IDisposable
     /// <summary>Gets the buffer for the shaders.</summary>
     public DeviceBuffer Buffer => _page.Buffer;
 
-    /// <summary>Gets how many edges fit into it.</summary>
-    public int Capacity => _page.Capacity;
+    /// <summary>Gets how many edges to collect before compacting, so that a frame does not depend on which spare was free.</summary>
+    public int Capacity { get; private set; }
 
     /// <summary>Gets the bytes of cached edges and spare buffers, excluding unused room in the minimum buffer.</summary>
     public long GetBytes(int used)
     {
-        long count = Math.Max(used, Capacity - _minCapacity);
+        long count = Math.Max(used, _page.Capacity - _minCapacity);
         foreach (var page in _freePages)
         {
             count += page.Capacity;
@@ -70,24 +68,8 @@ internal sealed class EdgeStore : IDisposable
         return count * s_edgeSize;
     }
 
-    /// <summary>
-    /// Says that a frame begins. Some time after a change, the buffers from before it go if they are much larger. The others stay for the next change.
-    /// </summary>
-    public void BeginFrame()
-    {
-        if (_freePages.Count == 0 || ++_framesSinceReplace != ListUse.FrameCount)
-        {
-            return;
-        }
-        for (var i = _freePages.Count - 1; i >= 0; i--)
-        {
-            if (_freePages[i].Capacity / ListUse.MaxTimesTooLarge > _page.Capacity)
-            {
-                _freePages[i].Buffer.Dispose();
-                _freePages.RemoveAt(i);
-            }
-        }
-    }
+    /// <summary>Ages spare buffers once per frame.</summary>
+    public void BeginFrame(FrameExtent extent = FrameExtent.Complete) => TilePage.BeginFrame(_freePages, _page, ref _clock, extent);
 
     /// <summary>Changes to another buffer.</summary>
     /// <param name="count">How many edges must fit into it.</param>
@@ -95,11 +77,12 @@ internal sealed class EdgeStore : IDisposable
     public void Replace(int count, ReadOnlySpan<EdgeCopy> copies)
     {
         var capacity = Math.Max(_minCapacity, (int)Math.Min(BitOperations.RoundUpToPowerOf2((uint)count), _device.Adapter.Limits.MaxStructuredBufferRange / s_edgeSize));
-        if (_page.Capacity == capacity * 2)
+        if (Capacity == capacity * 2)
         {
-            capacity = _page.Capacity; // A picture that changes needs a bit more or less each time, and would get a new buffer again and again
+            capacity = Capacity; // A picture that changes needs a bit more or less each time, and would get a new buffer again and again
         }
-        var page = TakePage(capacity);
+        // Compaction alternates between two buffers. A zoom can need one pair at each end.
+        var page = TilePage.Take(_freePages, capacity, maxSpares: 3) ?? new Page(_device, capacity);
         if (!copies.IsEmpty)
         {
             try
@@ -126,16 +109,19 @@ internal sealed class EdgeStore : IDisposable
 
         _freePages.Add(_page);
         _page = page;
-        _framesSinceReplace = 0;
+        Capacity = capacity;
+        _page.LastUse = _clock.Use(_page.LastUse);
     }
 
     /// <summary>Changes to a new buffer of the least size, without any edges, and disposes all others.</summary>
     public void Trim()
     {
-        DisposeFreePages();
+        ReleaseSpares(long.MaxValue);
         var page = new Page(_device, _minCapacity);
         _page.Buffer.Dispose();
         _page = page;
+        Capacity = _minCapacity;
+        _clock = default;
     }
 
     /// <summary>Writes edges to a place that nothing has used yet.</summary>
@@ -149,45 +135,17 @@ internal sealed class EdgeStore : IDisposable
     {
         // A recording that is still in use keeps what it needs.
         _page.Buffer.Dispose();
-        DisposeFreePages();
+        ReleaseSpares(long.MaxValue);
         _commands.Dispose();
     }
 
-    private void DisposeFreePages()
-    {
-        foreach (var page in _freePages)
-        {
-            page.Buffer.Dispose();
-        }
-        _freePages.Clear();
-    }
+    /// <summary>Frees spare buffers and returns how many bytes remain to free.</summary>
+    public long ReleaseSpares(long bytes) => TilePage.Release(_freePages, bytes, s_edgeSize);
 
-    private Page TakePage(int capacity)
+    private sealed class Page(GraphicsDevice device, int capacity) : TilePage(capacity)
     {
-        Page? result = null;
-        for (var i = _freePages.Count - 1; i >= 0; i--)
-        {
-            var page = _freePages[i];
-            if (result is null && page.Capacity == capacity && !page.Readers.HasAny())
-            {
-                result = page;
-                _freePages.RemoveAt(i);
-            }
-            else if (page.Capacity != capacity || _freePages.Count >= MaxFreePages)
-            {
-                page.Buffer.Dispose();
-                _freePages.RemoveAt(i);
-            }
-        }
-        return result ?? new(_device, capacity);
-    }
-
-    private sealed class Page(GraphicsDevice device, int capacity)
-    {
-        public ReaderList Readers = new();
-
         public readonly DeviceBuffer Buffer = device.CreateBuffer(new BufferDescription((uint)capacity * s_edgeSize, BufferUsage.StructuredBufferReadOnly));
 
-        public readonly int Capacity = capacity;
+        public override void Dispose() => Buffer.Dispose();
     }
 }

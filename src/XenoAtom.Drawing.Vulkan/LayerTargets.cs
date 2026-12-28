@@ -19,7 +19,6 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
 
     // A zoom can take hundreds of frames to come back. When a window grows every frame,
     // a new page can take the place of older ones much sooner.
-    internal const int MaxAge = 600;
     internal const int MaxAgeWhileGrowing = 8;
 
     // To clear a much larger texture costs more time than to create one.
@@ -46,7 +45,7 @@ internal sealed class LayerTargets(GraphicsDevice device) : IDisposable
     {
         _clock.Begin(extent);
         ReleaseTaken();
-        RemoveOlderThan(MaxAge);
+        RemoveOlderThan(ListUse.FrameCount);
     }
 
     /// <summary>Returns taken textures to the free list after all passes that read them have been recorded, without advancing the frame clock.</summary>

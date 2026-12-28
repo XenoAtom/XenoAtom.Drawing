@@ -722,7 +722,7 @@ public sealed class SeamlessLayerTests
         }
         Draw(target, renderer, recorder);
         Assert.AreEqual(21, renderer.LayerTargetCount);
-        for (var i = 0; i < LayerTargets.MaxAge; i++)
+        for (var i = 0; i < ListUse.FrameCount; i++)
         {
             Draw(target, renderer, Picture.Empty);
         }

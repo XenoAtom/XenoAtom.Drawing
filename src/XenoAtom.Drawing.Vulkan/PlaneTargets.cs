@@ -36,7 +36,7 @@ internal sealed class PlaneTargets(GraphicsDevice device) : IDisposable
     {
         _clock.Begin(extent);
         ReleaseTaken();
-        RemoveOlderThan(LayerTargets.MaxAge);
+        RemoveOlderThan(ListUse.FrameCount);
     }
 
     private void ReleaseTaken()

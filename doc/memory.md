@@ -46,6 +46,8 @@ The table gives the usual limits. An explicit budget is shared by the rows with 
 
 A renderer finds a path, an image or a run of glyphs again by the object, and not by its content. Two equal ones are prepared twice, so keep the objects that you draw again. Only gradients are found by their stops.
 
+As a view moves or zooms, the memory for its lists and targets grows to the largest size it has needed and stays while that size keeps coming back. The usual delay before giving memory back is 600 frames, or ten seconds at 60 frames per second.
+
 | Object | What it keeps | Limit | When it goes |
 | :--- | :--- | :--- | :--- |
 | `TextLayoutBuilder`, `TextShaper` | Texts that were shaped, with what their fonts need for each size | 4 MB by default. Both types accept `cacheBudget` in bytes. Zero disables the shaper cache. A builder can still hold its last analysis | The ones that were not used for the longest time, when there are more. With `Clear` of a `TextShaper` also all |
@@ -64,7 +66,7 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | The colors of ICC profiles with tables, as images had them | 4 profiles, with 1 to 2 MB for most of them and 8 MB at most | The one that was not used for the longest time, when there is another |
 | Each renderer | Glyphs with colors of their own, as pictures | `Shapes` · 64 MB by default, or twice what the last frame drew | The oldest ones, when there are more |
 | | Prepared gradients | 1,024 | After 120 frames without use |
-| | Lists of a frame | The size of the largest frame. One with a million ellipses needs 140 MB in a `VulkanRenderer`, and 230 MB in a `BitmapRenderer` | Lists with more than 1 MB get smaller after 120 frames that needed less than a quarter of it. A `BitmapRenderer` then frees everything that it keeps, as with `Trim` |
+| | Lists of a frame | One with a million ellipses needs 140 MB in a `VulkanRenderer` and 230 MB in a `BitmapRenderer` | Lists of at least 1 MB shrink if every frame during the usual delay needed less than a quarter of the space. For the lists of cached tiles the threshold is one eighth. A `BitmapRenderer` then frees everything it keeps, as with `Trim` |
 | `BitmapRenderer` | Images of small glyphs | `Shapes` · 64 MB by default, plus smaller caches in nested frames. An explicit share covers all of them | All, when there are more |
 | | The finished pixels of text over one color, for each pair of colors | 64 tables of 1 KB, for each thread | The oldest ones, when there are more |
 | | What a thread needs to draw its cells, for each one that has helped | 200 KB, and for each level of layers in each other 4 KB, or 64 KB if it is seamless | With the lists of a frame, or with the renderer |
@@ -72,12 +74,12 @@ A renderer finds a path, an image or a run of glyphs again by the object, and no
 | | Work space for halving [very large bitmaps](images.md#very-large-images) | Rows of sums for each thread that helped | With `Trim()` |
 | | Pixels of each [`PictureImage`](images.md#a-picture-as-an-image), and its [smaller copies](images.md#smaller-copies) if it is drawn below 0.71 of its size | `Images` · 256 MB by default, or what one frame needs. Only the default excludes smaller copies | After 120 frames without use, and the oldest ones when there are more |
 | | Levels made for a gain map or reduced display headroom | `Images` · by default, the levels made so far | After 16 frames without use |
-| | Spare targets of blurs, filters and planes | `Layers` · up to 512 MB by default, shared across all sizes | Shrinks to the most space used in 120 consecutive frames when each needed less than a quarter |
-| `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | `Shapes` · 64 MB by default, or what one frame needs | After 120 frames without use, but only when their buffer is full or more than half of them are so old |
+| | Spare targets of blurs, filters and planes | `Layers` · up to 512 MB by default, shared across all sizes | Shrinks to the largest use during the usual delay if each frame needed less than a quarter. Goes entirely after 120 frames without use |
+| `VulkanRenderer` | Tiles of paths, strokes and large glyphs, as edges on the GPU | `Shapes` · 64 MB by default, or what one frame needs, with at most three spare buffers | Tiles can go after 120 frames without use, when their buffer is full or more than half of them are so old |
 | | Coverage of tiles, and images of small glyphs | `Shapes` · up to 16 MB per atlas, with at most two spares. They can have different sizes | When the atlas fills, another takes its place. The next frames make what they need again |
 | | Lists of the images of a `GlyphRun` | `Shapes` · 32 MB by default | When there are more, or with the run |
 | | Textures of images, also of each [`PictureImage`](images.md#a-picture-as-an-image). Images up to 256 × 256 pixels share some, which have room for the [smaller copies](images.md#smaller-copies) of all. The ones of a [`VideoImage`](images.md#video) have it too. Any other image gets this room when it is drawn below 0.71 of its size. Of a [very large image](images.md#very-large-images), there are only the parts that are seen, and one small copy | `Images` · 256 MB on the GPU by default, or what one frame needs | The oldest ones, when there are more. Some time after its `Bitmap` or `PictureImage` is gone |
-| | Targets of layers, filters, planes and each `PictureImage` before the copy to its place | `Layers` · includes depth and smaller levels. An animation can keep several sizes | A new texture frees those it can replace after eight frames without use. The others go after 600 frames without use. If allocation fails, the pool drops spares unused in this frame and the previous one |
+| | Targets of layers, filters, planes and each `PictureImage` before the copy to its place | `Layers` · includes depth and smaller levels. An animation can keep several sizes | A new texture frees those it can replace after eight frames without use. The others go after the usual delay without use. If allocation fails, the pool drops spares unused in this frame and the previous one |
 | | Lists for [shapes that share an edge](layers.md#shapes-that-share-an-edge) | `Shapes` · 32 MB of entries by default, plus the cells themselves | After 120 frames without use |
 | | A texture for targets that need a [conversion](vulkan.md#formats) | `Layers` · four targets by default | After 120 frames without use |
 | | Pipelines, for each format of a target and each blend mode | A few for each | With `Dispose` |
@@ -86,5 +88,7 @@ When you scroll through photos, a new `Bitmap` can take over the texture of one 
 
 With the default budgets, while a window draws small areas ([`RenderOptions.Area`](redraw.md)), such as a caret, the renderer keeps what the last complete frame needed. It also keeps what the last area of at least a quarter of the target needed after that frame. [`ContinuesTarget`](rendering.md#drawing-over-old-pixels) always counts as a small area, even when it fills a canvas. Drawing into the canvas between frames of the window leaves the window's tiles, glyphs and targets ready to use. Its images stay as long as all the images fit in the image budget. When the renderer has only drawn small areas, it can reclaim the slots of old tiles and glyphs once their texture has served 60 frames. `Trim` frees this memory too.
 
-The GPU can still work on the frames before, so a buffer or a texture that changes can exist up to three times. Of the ones for tiles, those with more than four times the current size go after 120 frames. The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) has memory of its own beside this: it keeps the buffers through which data went to the GPU, up to 64 MB for each of their two kinds, and releases what the last 120 submissions have not used.
+The GPU can still work on earlier frames. A spare edge buffer or atlas texture can be used again when no recording reads it and it fits with at most four times the requested space. Each spare goes after the usual delay without use. When the pool fills, the oldest spare goes first. A `Shapes` budget frees spares before the tiles in use.
+
+The device of [XenoAtom.Graphics](https://github.com/XenoAtom/XenoAtom.Graphics) also keeps the buffers through which data went to the GPU, up to 64 MB for each of their two kinds, and releases what the last 120 submissions have not used.
 

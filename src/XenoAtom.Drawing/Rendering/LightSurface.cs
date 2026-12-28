@@ -57,6 +57,9 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
     // A million tiny pictures would take far more than the limit if only their pixels counted.
     private const int MinCapacity = 1 << 12;
 
+    // When all effects disappear, there is no smaller picture to suggest a zoom.
+    private const int UnusedFrameCount = 120;
+
     /// <summary>For how many of the largest surfaces there is room. A step of a blur needs two.</summary>
     public const int LargestInUse = 2;
 
@@ -71,6 +74,7 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
     private int _large;
     private int _quietFrames;
     private int _quietPeak;
+    private int _unusedFrames;
     private FrameExtent? _extent;
     private readonly int _budget = (int)Math.Min(budget ?? maxPixels, maxPixels);
 
@@ -263,7 +267,13 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
         var needed = Math.Max(_peak, Math.Max(_complete, _large));
         if (needed * ListUse.MaxTimesTooLarge >= Capacity)
         {
-            (_quietFrames, _quietPeak) = (0, 0);
+            (_quietFrames, _quietPeak, _unusedFrames) = (0, 0, 0);
+            return;
+        }
+        _unusedFrames = needed == 0 ? _unusedFrames + 1 : 0;
+        if (_unusedFrames == UnusedFrameCount)
+        {
+            Shrink(0);
             return;
         }
         _quietPeak = Math.Max(_quietPeak, needed);
@@ -283,5 +293,9 @@ internal sealed class LightSurfaces(int maxPixels, long? budget = null)
         _colors = pixels == 0 ? [] : GC.AllocateUninitializedArray<Vector4>(pixels);
         ResetFreeSpace(0, pixels);
         (_quietFrames, _quietPeak) = (0, 0);
+        if (pixels == 0)
+        {
+            _unusedFrames = 0;
+        }
     }
 }

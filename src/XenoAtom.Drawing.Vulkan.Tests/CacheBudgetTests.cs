@@ -1,3 +1,4 @@
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using XenoAtom.Drawing.Testing;
 using XenoAtom.Drawing.Tests;
@@ -58,6 +59,45 @@ public sealed class CacheBudgetTests
         Assert.IsNotNull(planes.TryTake(new(192, 192), 1));
         Assert.IsTrue(layer.Texture.IsDisposed);
         Assert.IsTrue(plane.ImageTexture.Texture.IsDisposed);
+    }
+
+    [TestMethod]
+    public void ShapeBudget_FreesSparePagesBeforeTheCurrentTiles()
+    {
+        var budget = (AtlasStore.IsSupported(GpuTarget.Device) ? 7L : 5L) << 20;
+        using var target = new GpuTarget(s_view.Width, s_view.Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device, new CacheBudgets { Shapes = budget });
+        // Keep three recordings that read different buffers. The fourth buffer is current.
+        using var first = GpuTarget.Device.CreateCommandBuffer();
+        using var second = GpuTarget.Device.CreateCommandBuffer();
+        using var third = GpuTarget.Device.CreateCommandBuffer();
+        var recordings = new[] { first, second, third };
+        var expected = new Vector4[recordings.Length][];
+        for (var i = 0; i < recordings.Length; i++)
+        {
+            var picture = Triangle(40 + i * 30);
+            target.Record(recordings[i], commands => Draw(commands, picture));
+            expected[i] = target.Submit<Vector4>(recordings[i]);
+            renderer.ForgetTiles();
+        }
+        Assert.IsGreaterThan(budget, renderer.CachedShapeBytes);
+        var fourth = Triangle(130);
+        target.Draw(commands => Draw(commands, fourth));
+        Assert.IsLessThanOrEqualTo(budget, renderer.CachedShapeBytes);
+        Assert.IsGreaterThan(0, renderer.TileCount);
+        for (var i = 0; i < recordings.Length; i++)
+        {
+            CollectionAssert.AreEqual(expected[i], target.Submit<Vector4>(recordings[i]));
+        }
+
+        void Draw(CommandBuffer commands, Picture picture) => Assert.IsTrue(renderer.Render(commands, target.Framebuffer, picture, s_options).IsComplete);
+
+        static Picture Triangle(int right)
+        {
+            var recorder = new PictureRecorder();
+            recorder.Fill(new PathBuilder().AddPolygon(new(5, 5), new(right, 30), new(20, 90)).Build(), Colors.Teal);
+            return recorder.Finish();
+        }
     }
 
     [TestMethod]

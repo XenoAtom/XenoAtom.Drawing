@@ -613,6 +613,34 @@ public sealed class ReuseTests
     });
 
     [TestMethod]
+    public void RepeatedZoom_KeepsTheFrameLists()
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        recorder.FillRect(new(0, 0, Width, Height), Colors.White);
+        // The dense corner leaves the window for most of the zoom.
+        recorder.Draw(CreateHugePicture(10_000, 0), Matrix3x2F64.CreateScale(0.1) * Matrix3x2F64.CreateTranslation(143, 107));
+        var picture = recorder.Finish();
+        var commands = target.Commands;
+        Cycle();
+        Assert.AreEqual(0L, AllocatedBytes.Count(Cycle, Cycle));
+
+        void Cycle()
+        {
+            for (var i = 0; i < 360; i++)
+            {
+                var scale = 1 + Math.Min(i, 360 - i) * 0.05;
+                commands.Begin(CommandBufferBeginFlags.OneTime);
+                var result = renderer.Render(commands, target.Framebuffer, picture, new RenderOptions { Transform = Matrix3x2F64.CreateScale(scale) });
+                commands.End();
+                GpuTarget.Device.Submit(commands).Wait();
+                Assert.IsTrue(result.IsComplete);
+            }
+        }
+    }
+
+    [TestMethod]
     public void MemoryOfAHugeFrame_IsGivenBack()
     {
         using var target = new GpuTarget(Width, Height, hasDepth: true);
@@ -648,6 +676,123 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
+    public void TwoEdgeBuffersAtEachScale_StayForTheNextZoom()
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        Assert.AreEqual(0L, AllocatedBytes.Count(Cycle, Cycle));
+
+        void Cycle()
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                edges.BeginFrame();
+                edges.Replace(i < 2 ? 16 * MinCapacity : MinCapacity, []);
+            }
+        }
+    }
+
+    [TestMethod]
+    public void SmallReplacements_AgeTheSparePagesIndependently()
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
+        edges.Replace(16 * MinCapacity, []);
+        var buffer = edges.Buffer;
+        var texture = atlas.Texture;
+        edges.Replace(MinCapacity, []);
+        atlas.Replace(16 * MinAtlasCapacity);
+        var large = atlas.Texture;
+        atlas.Replace(MinAtlasCapacity);
+        Assert.AreSame(texture, atlas.Texture);
+        for (var i = 1; i <= 600; i++)
+        {
+            edges.BeginFrame();
+            atlas.BeginFrame();
+            edges.Replace(MinCapacity, []);
+            atlas.Replace(MinAtlasCapacity);
+            Assert.AreEqual(i == 600, buffer.IsDisposed);
+            Assert.AreEqual(i == 600, large.IsDisposed);
+        }
+    }
+
+    [TestMethod]
+    public void SmallAreas_KeepTheLastCompleteAndLargeFramesTilePages()
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
+        edges.BeginFrame();
+        atlas.BeginFrame();
+        var firstBuffer = edges.Buffer;
+        var firstTexture = atlas.Texture;
+        edges.BeginFrame(FrameExtent.Large);
+        atlas.BeginFrame(FrameExtent.Large);
+        edges.Replace(2 * MinCapacity, []);
+        atlas.Replace(2 * MinAtlasCapacity);
+        var secondBuffer = edges.Buffer;
+        var secondTexture = atlas.Texture;
+        edges.BeginFrame(FrameExtent.Small);
+        atlas.BeginFrame(FrameExtent.Small);
+        edges.Replace(4 * MinCapacity, []);
+        atlas.Replace(4 * MinAtlasCapacity);
+        for (var i = 0; i <= ListUse.FrameCount; i++)
+        {
+            edges.BeginFrame(FrameExtent.Small);
+            atlas.BeginFrame(FrameExtent.Small);
+        }
+        Assert.IsFalse(firstBuffer.IsDisposed || secondBuffer.IsDisposed || firstTexture.IsDisposed || secondTexture.IsDisposed);
+        // The next complete frame had a chance to take the spares and left them out.
+        edges.BeginFrame();
+        atlas.BeginFrame();
+        edges.BeginFrame();
+        atlas.BeginFrame();
+        Assert.IsTrue(firstBuffer.IsDisposed && secondBuffer.IsDisposed && firstTexture.IsDisposed && secondTexture.IsDisposed);
+    }
+
+    [TestMethod]
+    [DataRow(4, true)]
+    [DataRow(8, false)]
+    public void SparePages_CanBeUpToFourTimesLarger(int factor, bool canReuse)
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        using var atlas = new AtlasStore(GpuTarget.Device, factor * MinAtlasCapacity);
+        edges.Replace(factor * MinCapacity, []);
+        var buffer = edges.Buffer;
+        var texture = atlas.Texture;
+        edges.Replace(MinCapacity, []);
+        atlas.Replace(MinAtlasCapacity);
+        edges.Replace(MinCapacity, []);
+        atlas.Replace(MinAtlasCapacity);
+        Assert.AreEqual(canReuse, edges.Buffer == buffer);
+        Assert.AreEqual(canReuse, atlas.Texture == texture);
+        Assert.AreEqual(MinCapacity, edges.Capacity);
+        if (canReuse)
+        {
+            Assert.AreEqual((long)factor * MinCapacity * Unsafe.SizeOf<TileEdge>(), edges.GetBytes(0));
+        }
+    }
+
+    [TestMethod]
+    public void SparePages_WithReadersAreNotReused()
+    {
+        using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
+        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
+        using var commands = GpuTarget.Device.CreateCommandBuffer();
+        commands.Begin();
+        edges.AddReader(commands.CurrentRecording);
+        atlas.AddReader(commands.CurrentRecording);
+        var buffer = edges.Buffer;
+        var texture = atlas.Texture;
+        for (var i = 0; i < 2; i++)
+        {
+            edges.Replace(MinCapacity, []);
+            atlas.Replace(MinAtlasCapacity);
+            Assert.AreNotSame(buffer, edges.Buffer);
+            Assert.AreNotSame(texture, atlas.Texture);
+        }
+        commands.Reset();
+    }
+
+    [TestMethod]
     public void AtlasThatFillsAtTwoScales_ReusesBothSizes()
     {
         using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
@@ -662,24 +807,11 @@ public sealed class ReuseTests
     }
 
     [TestMethod]
-    public void ReplacingASmallAtlas_DoesNotKeepAHugeSpareAlive()
-    {
-        using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity * 8);
-        var large = atlas.Texture;
-        for (var i = 0; i < ListUse.FrameCount; i++)
-        {
-            atlas.BeginFrame();
-            atlas.Replace(MinAtlasCapacity);
-        }
-        Assert.IsTrue(large.IsDisposed);
-    }
-
-    [TestMethod]
-    public void MuchLargerPagesFromBefore_Go()
+    public void UnusedSparePages_ExpireRegardlessOfSize()
     {
         using var edges = new EdgeStore(GpuTarget.Device, MinCapacity);
         using var atlas = new AtlasStore(GpuTarget.Device, MinAtlasCapacity);
-        foreach (var (factor, isTooLarge) in ((int, bool)[])[(4, false), (8, true)])
+        foreach (var factor in new[] { 4, 8 })
         {
             edges.Replace(factor * MinCapacity, []);
             atlas.Replace(factor * MinAtlasCapacity);
@@ -690,8 +822,8 @@ public sealed class ReuseTests
             {
                 edges.BeginFrame();
                 atlas.BeginFrame();
-                Assert.AreEqual(isTooLarge && frame >= ListUse.FrameCount, largeBuffer.IsDisposed, $"{factor} times, frame {frame}");
-                Assert.AreEqual(isTooLarge && frame >= ListUse.FrameCount, largeTexture.IsDisposed, $"{factor} times, frame {frame}");
+                Assert.AreEqual(frame >= ListUse.FrameCount, largeBuffer.IsDisposed, $"{factor} times, frame {frame}");
+                Assert.AreEqual(frame >= ListUse.FrameCount, largeTexture.IsDisposed, $"{factor} times, frame {frame}");
             }
             Assert.IsFalse(edges.Buffer.IsDisposed || atlas.Texture.IsDisposed);
         }
@@ -760,6 +892,48 @@ public sealed class ReuseTests
     [TestMethod]
     [DataRow(true)]
     [DataRow(false)]
+    public void SmallFrames_KeepTheListsOfTheRightFrame(bool nested)
+    {
+        using var target = new GpuTarget(Width, Height, hasDepth: true);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var picture = CreateHugePicture(20_000, 0);
+        var options = new RenderOptions { Background = Colors.White };
+        if (nested)
+        {
+            // Only the picture inside the image needs large lists. A caret must keep them.
+            var recorder = new PictureRecorder();
+            var area = new RectF64(0, 0, Width, Height);
+            recorder.DrawImage(new PictureImage(picture, area, new(Width, Height)), area);
+            Draw(recorder.Finish());
+            Assert.AreEqual(1, renderer.PictureDraws);
+            options = options with { Area = new Rect32(0, 0, 8, 8) };
+        }
+        else
+        {
+            // The new lists after Trim must never inherit the size of the old ones.
+            Draw(picture);
+            renderer.Trim();
+        }
+        var layers = renderer.Layers;
+        for (var i = 0; i <= ListUse.FrameCount; i++)
+        {
+            Draw(Picture.Empty);
+        }
+        Assert.AreSame(layers, renderer.Layers);
+
+        void Draw(Picture frame)
+        {
+            var commands = target.Commands;
+            commands.Begin(CommandBufferBeginFlags.OneTime);
+            Assert.IsTrue(renderer.Render(commands, target.Framebuffer, frame, options).IsComplete);
+            commands.End();
+            GpuTarget.Device.Submit(commands).Wait();
+        }
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
     public void LargeFrameAfterManySmallAreas_CreatesNothing(bool isComplete)
     {
         // A window shows a spinner for some seconds, and then it scrolls: all of it, or what is below a toolbar. The first frame has nothing yet.
@@ -777,7 +951,7 @@ public sealed class ReuseTests
         DrawFrames(5, large);
         for (var round = 0; round < 3; round++)
         {
-            var allocated = DrawFrames(300, small);
+            var allocated = DrawFrames(ListUse.FrameCount + 1, small);
             Assert.IsTrue(round == 0 || allocated == 0, $"{allocated} bytes for small areas, round {round}"); // The first small area is something new
             device.TakeAlive();
 

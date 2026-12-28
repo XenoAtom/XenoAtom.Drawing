@@ -396,7 +396,7 @@ public sealed partial class VulkanRenderer : IDisposable
         _cache = new(new TileBatch());
         _cache.ResetAtlas(_atlas is null ? 0 : _minAtlasCapacity);
         _frame = CreateFrame();
-        (_listUse, _lastNewEdges, _lastExtent) = (default, 0, FrameExtent.Complete);
+        (_listUse, _maxFrameListSize, _lastNewEdges, _lastExtent) = (default, 0, 0, FrameExtent.Complete);
         _edges.Trim();
         _atlas?.Trim(_minAtlasCapacity);
     }
@@ -413,7 +413,17 @@ public sealed partial class VulkanRenderer : IDisposable
     // These are the default proportions of edges, atlas, paintings, runs and seamless lists (64, 16, 64, 32 and 32 MiB).
     private void KeepShapes(long bytes)
     {
-        if (CachedShapeBytes <= bytes)
+        var excess = CachedShapeBytes - bytes;
+        if (excess <= 0)
+        {
+            return;
+        }
+        excess = _edges.ReleaseSpares(excess);
+        if (_atlas is not null)
+        {
+            excess = _atlas.ReleaseSpares(excess);
+        }
+        if (excess <= 0)
         {
             return;
         }
@@ -544,6 +554,14 @@ public sealed partial class VulkanRenderer : IDisposable
             _images.Clear();
             ImageStore.DisposeOldPages(_images);
         }
+        // Account for the previous frame before pictures and planes contribute to this one.
+        if (_listUse.EndFrame(_maxFrameListSize, _lastExtent))
+        {
+            _frame = CreateFrame();
+        }
+        (_maxFrameListSize, _lastExtent) = (0, extent);
+        _edges.BeginFrame(extent);
+        _atlas?.BeginFrame(extent);
         _targets.BeginFrame(extent);
         _layerTargets.BeginFrame(extent);
         _pictureTargets.BeginFrame(extent);
@@ -609,16 +627,6 @@ public sealed partial class VulkanRenderer : IDisposable
         var (framebuffer, workingTarget, view, plan, extent, _, planeTargetId, maxLayerPixels, hasSharpEdges, isPartOfFrame) = frameTarget;
         var target = framebuffer.OutputDescription;
         var isComplete = IsEverything(area, view);
-        if (!isPartOfFrame)
-        {
-            _edges.BeginFrame();
-            _atlas?.BeginFrame();
-            if (_listUse.EndFrame(_maxFrameListSize, _lastExtent))
-            {
-                _frame = CreateFrame();
-            }
-            _maxFrameListSize = 0;
-        }
         _frame.Slots = _frameSlots;
         _frame.PreparedPlanes = planeTargetId != 0 && (_preparedPlanes.Count > 0 || _preparedPlanes.OmittedBy != RenderLimitKinds.None) ? _preparedPlanes : null;
         _frame.PlaneTargetId = planeTargetId;
@@ -661,10 +669,6 @@ public sealed partial class VulkanRenderer : IDisposable
         ImageStore.DisposeOldPages(_images, keepPhotos: true);
         MakeRoomForEdges(extent, isPartOfFrame);
         MakeRoomInAtlas();
-        if (!isPartOfFrame)
-        {
-            _lastExtent = extent;
-        }
         _frame.Layers.ContinuesTarget = options.ContinuesTarget && (content.Effects & PictureEffects.Blends) != 0;
         _frame.Layers.FramePage.Target = workingTarget;
         Build(content, options.Transform, hasDepth: maxDraws > 0);

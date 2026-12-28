@@ -27,6 +27,31 @@ public sealed class BitmapRendererMemoryTests
         .Add(2, new PathBuilder().AddPolygon(new(20, 0), new(480, 0), new(250, 710)).Build());
 
     [TestMethod]
+    public void RepeatedZoom_KeepsTheBlurArray()
+    {
+        var renderer = new BitmapRenderer { MaxThreads = 1 };
+        var target = new WritableBitmap(new(256, 160), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque);
+        var recorder = new PictureRecorder();
+        using (recorder.Layer(new LayerOptions { Blur = 6 }))
+        {
+            recorder.FillRect(new(0, 0, 256, 160), Colors.Teal);
+        }
+        var picture = recorder.Finish();
+        Cycle();
+        Assert.AreEqual(0L, AllocatedBytes.Count(Cycle, Cycle));
+
+        void Cycle()
+        {
+            for (var i = 0; i < 360; i++)
+            {
+                var scale = 0.1 + Math.Min(i, 360 - i) * 0.005;
+                var result = renderer.Render(target, picture, new RenderOptions { Transform = Matrix3x2F64.CreateScale(scale) });
+                Assert.IsTrue(result.IsComplete);
+            }
+        }
+    }
+
+    [TestMethod]
     [DataRow(HugeFrame.Shapes, 1)]
     [DataRow(HugeFrame.LinesOfAPath, 1)]
     [DataRow(HugeFrame.EdgesOfPaths, 1)]
@@ -50,7 +75,7 @@ public sealed class BitmapRendererMemoryTests
         RenderHuge(renderer, kind);
         Assert.IsGreaterThan(heap + 4 * ListUse.LargeSize, GC.GetTotalMemory(forceFullCollection: true));
 
-        // The huge frame counts for the first 120, and is forgotten after the next ones. Between the pictures, the frames only have to be many.
+        // Between checks of the pixels, the frames only have to be many.
         DrawPictures();
         for (var i = 0; i < 2; i++)
         {

@@ -11,7 +11,7 @@ namespace XenoAtom.Drawing;
 /// <remarks>
 /// <para>
 /// For a single image, call <see cref="Picture.ToBitmap(Size32)"/>. Keep a renderer for many frames: it keeps its memory, so that it allocates
-/// nothing any more after the first ones. If the last 120 frames needed much less than one before them, it frees all of it and begins again, as with
+/// nothing any more after the first ones. If the last 600 frames needed much less list space than an earlier one, it frees all of it and begins again, as with
 /// <see cref="Trim"/>. But what the last frame without a <see cref="RenderOptions.Area"/> needed stays, however many small areas are drawn after it.
 /// There is nothing to dispose. Only one thread at a time can use a renderer.
 /// </para>
