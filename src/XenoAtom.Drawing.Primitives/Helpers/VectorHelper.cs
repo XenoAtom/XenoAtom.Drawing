@@ -1,6 +1,4 @@
-// Copyright (c) Alexandre Mutel. All rights reserved.
-// Licensed under the BSD-Clause 2 license.
-// See license.txt file in the project root for full license information.
+// See license.txt at the project root for the copyright notice and BSD-Clause 2 license.
 
 using System.Runtime.CompilerServices;
 using System.Runtime.Intrinsics;
@@ -125,8 +123,8 @@ internal static class VectorHelper
     /// Gets the larger number of each lane, and exactly the same as <see cref="Math.Max(double, double)"/>, also for NaN and zeros with a sign.
     /// </summary>
     /// <remarks>
-    /// As for the minimum, but here a zero without a sign wins. If both orders give the same bits, only 0 is subtracted from them. For two zeros
-    /// with different signs, it is -0 - -0, which is 0. A NaN is in the joined bits, and stays NaN.
+    /// On x64 the two operand orders agree except for NaNs and signed zeros. OR keeps a NaN in the magnitude.
+    /// Keep the sign only if both results have it, so that the maximum of opposite zeros is positive zero.
     /// </remarks>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static Vector128<double> Max(Vector128<double> left, Vector128<double> right)
@@ -134,8 +132,8 @@ internal static class VectorHelper
         if (Sse2.IsSupported)
         {
             var first = Sse2.Max(left, right);
-            var difference = first ^ Sse2.Max(right, left);
-            return (first | difference) - difference;
+            var second = Sse2.Max(right, left);
+            return (first & second) | Vector128.Abs(first | second);
         }
         return Vector128.Max(left, right);
     }
