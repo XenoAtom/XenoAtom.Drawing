@@ -22,8 +22,6 @@ internal static class TextureStudy
             return 1;
         }
 
-        // Keep the benchmarks buildable with the released Graphics package until it has this flag.
-        var hasPair = Enum.TryParse<TextureUsage>("MutableSrgb", out var pair);
         using var manager = GraphicsManager.Create();
         var adapter = arguments.Length == 0 ? GpuChoice.GetAdapter(manager) : manager.Adapters[GpuChoice.Find(manager, arguments[1])];
         using var device = adapter.CreateDevice();
@@ -34,7 +32,6 @@ internal static class TextureStudy
         Console.WriteLine("All Drawing rows use texelFetch at 1:1 and textureLod for one level at 3x and two at 2/3, with manual filtering at the borders.");
         Console.WriteLine("All application textures use the same staged RGBA8 bytes. UNorm reads the numbers directly. The sRGB views decode them as Bitmap does.");
         Console.WriteLine("Storage also changes the layout from SHADER_READ_ONLY_OPTIMAL to GENERAL. Ganesh filters and blends encoded colors.");
-        if (!hasPair) Console.WriteLine("**Missing MutableSrgb rows. Build with the Graphics package that has this flag.**");
         Console.WriteLine();
         Console.WriteLine("| Input | Image or texture usage | View | 1:1 | 3x | 2/3 |");
         Console.WriteLine("|---|---|---|--:|--:|--:|");
@@ -51,7 +48,7 @@ internal static class TextureStudy
                 var bitmap = noise ? CreateNoise(size) : BenchmarkImages.CreatePhoto(size);
                 using var objects = new OwnedObjects();
                 var cases = new List<Case>();
-                AddImages(device, writer, objects, bitmap, pair, AddImage);
+                AddImages(device, writer, objects, bitmap, AddImage);
                 var skia = PaintStudy.DrawImage(ganesh, bitmap, Alpha, SKMipmapMode.Linear);
                 var skiaCase = new Case(ganesh.Name, "encoded", ganesh, canvas => skia(((SkiaCanvas)canvas).Canvas));
                 cases.Add(skiaCase);
@@ -84,8 +81,7 @@ internal static class TextureStudy
         for (var i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
     });
 
-    private static void AddImages(GraphicsDevice device, ImageWriter writer, OwnedObjects objects, Bitmap bitmap, TextureUsage pair,
-        Action<string, string, ImageSource> add)
+    private static void AddImages(GraphicsDevice device, ImageWriter writer, OwnedObjects objects, Bitmap bitmap, Action<string, string, ImageSource> add)
     {
         // Make the same levels as for Bitmap, once. Copy all of them via a staging buffer, even for the writable textures.
         var levels = bitmap.Width > Scene.Width ? ImageLevels.GetCount(bitmap.Size, isShared: false) : 1;
@@ -101,7 +97,7 @@ internal static class TextureStudy
         device.Submit(commands).Wait();
 
         commands.Begin();
-        foreach (var mutable in pair == 0 ? new TextureUsage[] { 0, TextureUsage.MutableFormat } : [0, TextureUsage.MutableFormat, pair])
+        foreach (var mutable in new TextureUsage[] { 0, TextureUsage.MutableFormat })
         {
             foreach (var storage in new TextureUsage[] { 0, TextureUsage.Storage })
             {
