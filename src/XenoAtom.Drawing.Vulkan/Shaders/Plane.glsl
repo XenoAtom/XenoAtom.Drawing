@@ -47,7 +47,7 @@ vec4 SamplePlaneLevel(PlanePaint plane, int level, vec2 place)
     vec4 t10 = texelFetch(TEXTURE(plane.Texture), ivec2(c1.x, c0.y), level);
     vec4 t01 = texelFetch(TEXTURE(plane.Texture), ivec2(c0.x, c1.y), level);
     vec4 t11 = texelFetch(TEXTURE(plane.Texture), ivec2(c1.x, c1.y), level);
-    return mix(mix(t00, t10, f.x), mix(t01, t11, f.x), f.y);
+    return MixColors(MixColors(t00, t10, f.x), MixColors(t01, t11, f.x), f.y);
 }
 
 vec4 ToTarget(vec4 color, uint flags)
@@ -117,7 +117,7 @@ vec4 SamplePlane(PlanePaint plane, vec2 pixel, float opacity)
     if (share > 0.0 && level0 < int(maxLevel))
     {
         vec4 nextColor = SamplePlaneLevel(plane, level0 + 1, place);
-        color = mix(color, nextColor, share);
+        color = MixColors(color, nextColor, share);
     }
     return ToTarget(color, plane.Flags) * opacity;
 }

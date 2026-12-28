@@ -122,7 +122,7 @@ vec4 GetSteps(vec4 color, uint target)
     {
         light = max(light, vec4(0));
     }
-    vec4 steps = max(1.7308 * sqrt(light) + 0.6061 * light - 0.0214, vec4(1 / 12.92));
+    precise vec4 steps = max(1.7308 * sqrt(light) + 0.6061 * light - 0.0214, vec4(1 / 12.92));
     return vec4(steps.rgb, steps.a - max(max(steps.r, steps.g), steps.b));
 }
 
@@ -131,12 +131,12 @@ vec4 AddPattern(vec4 color, uint target)
 {
     vec4 steps = GetSteps(color, target);
     float pattern = GetPattern(uvec2(gl_FragCoord.xy)) / ((target & TargetDithered8) != 0 ? 255 : 1023);
-    vec3 light = color.rgb + pattern * steps.rgb;
+    precise vec3 light = color.rgb + pattern * steps.rgb;
     if (IsClipped(target))
     {
         // What is below has larger steps if it is brighter, and black has nothing to take away. The part that is missing goes into the alpha. It is
         // never too much, whatever is below.
-        float below = 1 - color.a + pattern * steps.a + min(min(min(light.r, light.g), light.b), 0);
+        precise float below = 1 - color.a + pattern * steps.a + min(min(min(light.r, light.g), light.b), 0);
         return vec4(clamp(light, 0, 1), clamp(1 - below, 0, 1));
     }
     return vec4(light, clamp(color.a - pattern * steps.a, 0, 1));
@@ -154,21 +154,28 @@ float GetPlaceInGradient(float place, uint spread)
 
 // The place of a point between two circles: the largest one whose circle goes through the point. Returns whether there is one.
 // The first center is (0, 0), the second one (length, 0), and both radii differ by growth. The factor is length^2 - growth^2.
-bool GetPlaceBetweenCircles(vec2 point, vec4 circles, out float place)
+bool GetPlaceBetweenCircles(vec2 point, vec4 circles, precise out float place)
 {
     float way = circles.x, growth = circles.y, radius = circles.z, factor = circles.w;
     point = clamp(point, -1e15, 1e15); // Its square is no infinity
 
     // factor * place^2 - 2 * middle * place + rest = 0. This form of the discriminant loses no digits.
-    float middle = point.x * way + radius * growth, rest = dot(point, point) - radius * radius;
+    float middle = point.x * way + radius * growth, rest = point.x * point.x + point.y * point.y - radius * radius;
     if (factor == 0 && middle == 0)
     {
         // The circles touch in one point, and this is the line across it. The point itself is on all of them.
         place = growth > 0 ? 1 : -radius / growth;
         return point.y == 0;
     }
-    float discriminant = growth * point.x + way * radius;
-    discriminant = discriminant * discriminant - factor * point.y * point.y;
+    precise float atCenter = growth * point.x + way * radius;
+    if (factor > 0 && point.y == 0 && atCenter == 0)
+    {
+        // At the tip both roots coincide. The distance between the centers is normalized to one.
+        // Solving the quadratic can put both roots a step beyond the last circle.
+        place = point.x;
+        return true;
+    }
+    precise float discriminant = atCenter * atCenter - factor * point.y * point.y;
     if (discriminant < 0)
     {
         return false;
@@ -182,7 +189,9 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, out float place)
         return true;
     }
     place = radius + growth * large >= 0 ? large : small;
-    return radius + growth * place >= 0;
+    // A radius of zero still has a color. Use the same rounding as for the choice above.
+    precise float finalRadius = radius + growth * place;
+    return finalRadius >= 0;
 }
 
 // The angle of a point around (0, 0) in turns, from 0 to 1, clockwise from the axis of x. The polynomial is the angle up to 45 degrees, with an error of 6e-8
@@ -191,7 +200,7 @@ float GetTurns(vec2 point)
 {
     vec2 size = abs(point);
     float large = max(size.x, size.y), ratio = large > 0 ? min(size.x, size.y) / large : 0, square = ratio * ratio;
-    float turns = ((((((0.00108412905 * square - 0.00534827333) * square + 0.012672496) * square - 0.0210615154) * square + 0.0315251169) * square
+    precise float turns = ((((((0.00108412905 * square - 0.00534827333) * square + 0.012672496) * square - 0.0210615154) * square + 0.0315251169) * square
         - 0.0530262381) * square + 0.159154324) * ratio;
     turns = size.y > size.x ? 0.25 - turns : turns;
     turns = point.x < 0 ? 0.5 - turns : turns;
@@ -242,14 +251,16 @@ layout(constant_id = 2) const bool HasEffects = true;
 // The place of a pixel in the space of a paint.
 vec2 GetPosition(Paint paint, vec2 pixel)
 {
-    return mat2(paint.Matrix.xy, paint.Matrix.zw) * pixel + paint.Offset;
+    // The same paint can pass through several pipelines when only part of a frame is drawn.
+    precise vec2 position = paint.Matrix.xy * pixel.x + paint.Matrix.zw * pixel.y + paint.Offset;
+    return position;
 }
 
 // What the target gets for a gradient, multiplied by its alpha and by an opacity.
 vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
 {
     vec2 position = GetPosition(paint, pixel);
-    float place = position.x;
+    precise float place = position.x;
     if (kind == PaintCircleStops)
     {
         place = length(clamp(position, -1e15, 1e15)) * paint.Start.x + paint.Start.y;
@@ -274,7 +285,7 @@ vec4 GetColorOfGradient(Paint paint, uint kind, vec2 pixel, float opacity)
     vec4 color0 = Pieces[piece], color1 = Pieces[piece + 1], color2 = Pieces[piece + 2], color3 = Pieces[piece + 3];
     float share = (place - color2.w) * color3.w;
     share = share > 0 ? min(share, 1) : 0; // Also if it is no number
-    vec4 color = vec4(((color3.rgb * share + color2.rgb) * share + color1.rgb) * share + color0.rgb, color1.a * share + color0.a);
+    precise vec4 color = vec4(((color3.rgb * share + color2.rgb) * share + color1.rgb) * share + color0.rgb, color1.a * share + color0.a);
     if (IsClipped(target))
     {
         color.rgb = clamp(color.rgb, 0, color.a);
@@ -290,7 +301,7 @@ vec4 GetColorOfShadow(Paint paint, uint kind, vec2 pixel, float opacity)
 {
     uint target = paint.Flags >> 16;
     float share = GetShadow(GetPosition(paint, pixel), paint.End.xy, Stops[paint.FirstStop].Color, Stops[paint.FirstStop + 1].Color);
-    vec4 color = paint.Start * (kind == PaintInnerShadow ? 1 - share : share) * opacity;
+    precise vec4 color = paint.Start * (kind == PaintInnerShadow ? 1 - share : share) * opacity;
     return share > 0 && share < 1 && (target & (TargetDithered8 | TargetDithered10)) != 0 ? AddPattern(color, target) : color;
 }
 
@@ -318,7 +329,7 @@ vec4 GetColorOfImage(uint index, uint kind, vec2 pixel)
     {
         // The part in which the middle of the pixel is.
         Paint parts = Paints[index];
-        vec2 position = mat2(parts.Matrix.xy, parts.Matrix.zw) * pixel + parts.Offset;
+        vec2 position = GetPosition(parts, pixel);
         uvec2 part = uvec2(greaterThanEqual(position, parts.Start.xy)) + uvec2(greaterThanEqual(position, parts.Start.zw));
 #ifdef IS_AREA
         // Not the variable of all other images: with it, the compiler thinks that each pixel of an area can have another image, and reads it for each one.
@@ -345,7 +356,7 @@ vec4 GetColor(vec4 color)
     if (kind >= PaintImage)
     {
         uint target = Paints[index].Flags >> 16;
-        vec4 image = GetColorOfImage(index, kind, pixel) * -color.a;
+        precise vec4 image = GetColorOfImage(index, kind, pixel) * -color.a;
 
         // With kind >= PaintLayer, plain layers took 10 % more time on a Mac: the compiler must see that the code above has asked the same.
         bool isLayer = kind == PaintLayer || (HasEffects && kind == PaintFilteredLayer);

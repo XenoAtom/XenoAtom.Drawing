@@ -20,6 +20,7 @@ const int ToLinearFromP3 = 3;
 layout(location = 0) out vec4 OutColor;
 
 #include "Srgb.glsl"
+#include "SourceOver.glsl"
 
 void main()
 {
@@ -42,5 +43,5 @@ void main()
         }
         color.rgb = light * color.a;
     }
-    OutColor = color;
+    OutColor = ForSourceOver(color);
 }

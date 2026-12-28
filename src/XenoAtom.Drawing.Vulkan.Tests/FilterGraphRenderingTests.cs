@@ -421,6 +421,9 @@ public sealed class FilterGraphRenderingTests
         Check(1, new ColorCurveFilter { Input = black, Red = ColorCurve.CreatePower(1e-12, -1, 0) });
         Check(0.5f, new ColorCurveFilter { Input = new FloodFilter(Color.FromLinear(0.001f, 0, 0)), Red = ColorCurve.CreatePower(1e-60, -100, 0.5) });
         Check(0.5f, new ColorCurveFilter { Input = black, Red = ColorCurve.CreatePower(1e-60, -100, 0.5) });
+        Check(0, new ColorCurveFilter { Input = white, Red = ColorCurve.CreatePower(-16777216, 2, 16777216), Green = ColorCurve.CreateLine(0, 0), Blue = ColorCurve.CreateLine(0, 0) });
+        Check(0.5f, new ColorCurveFilter { Input = new FloodFilter(Colors.Red.WithAlpha(0.77)), Red = ColorCurve.CreateTable(1e10, 0.5), Alpha = ColorCurve.CreateLine(0, 1) });
+        Check(0.5f, new ColorCurveFilter { Input = black, Red = ColorCurve.CreateTable(0.5, 1e10) });
         Check(0.5f, new ColorCurveFilter { Input = white, Red = ColorCurve.CreateTable(1e10, 0.5), Green = ColorCurve.CreateLine(0, 0), Blue = ColorCurve.CreateLine(0, 0) });
 
         void Check(float red, LayerFilter filter)

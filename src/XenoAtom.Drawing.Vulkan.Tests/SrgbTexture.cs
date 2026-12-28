@@ -13,12 +13,37 @@ internal static class SrgbTexture
 {
     private static readonly Lazy<double[]> s_light = new(Measure);
     private static readonly Lazy<double> s_writeError = new(MeasureWriting);
+    private static readonly Lazy<byte[]> s_straight = new(() => ImageStoreTests.MeasureProducts(BitmapAlpha.Straight));
+    private static readonly Lazy<byte[]> s_encoded = new(() => ImageStoreTests.MeasureProducts(BitmapAlpha.PremultipliedEncoded));
+
+    // The writer stores products in linear light. The texture unit decodes their stored bytes.
+    public static double Read(byte number, byte alpha, BitmapAlpha kind) => Light[kind switch
+    {
+        BitmapAlpha.Straight => s_straight.Value[alpha * 256 + number],
+        BitmapAlpha.PremultipliedEncoded => s_encoded.Value[alpha * 256 + number],
+        _ => number,
+    }];
 
     /// <summary>Gets the light that this GPU reads for each number from 0 to 255.</summary>
     public static ReadOnlySpan<double> Light => s_light.Value;
 
     /// <summary>Gets the largest distance between the exact number of a light and the one that this GPU stores for it. The best device has 0.5.</summary>
     public static double WriteError => s_writeError.Value;
+
+    // A fragment can reach an 8-bit target through a half, rounded to nearest or toward zero.
+    // Vulkan allows either neighbor on the last conversion. Only accept the nearest to the original
+    // number or to one of these two exports, including both neighbors at a tie.
+    public static bool IsUnorm8(double number, byte stored)
+    {
+        if (Math.Abs(number - stored) <= 0.5)
+        {
+            return true;
+        }
+        var half = (Half)(number / 255);
+        var nearest = (double)half * 255;
+        return Math.Abs(nearest - stored) <= 0.5
+            || nearest > number && Math.Abs((double)Half.BitDecrement(half) * 255 - stored) <= 0.5;
+    }
 
     /// <summary>Gets the number for which this GPU reads a light. It has a fraction if there is no such number.</summary>
     public static double GetNumber(double light)

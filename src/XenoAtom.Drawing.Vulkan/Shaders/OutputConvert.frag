@@ -33,6 +33,7 @@ layout(push_constant) uniform Constants
 layout(location = 0) out vec4 OutColor;
 
 #include "Srgb.glsl"
+#include "SourceOver.glsl"
 
 // Exact Rec. 2020 <-> sRGB matrices (D65), matching ColorSpaceMatrix.
 const mat3 SrgbToRec2020 = mat3(
@@ -143,5 +144,5 @@ void main()
     {
         rgb = clamp(rgb, vec3(-65504.0), vec3(65504.0));
     }
-    OutColor = vec4(rgb, alpha);
+    OutColor = ForSourceOver(vec4(rgb, alpha));
 }

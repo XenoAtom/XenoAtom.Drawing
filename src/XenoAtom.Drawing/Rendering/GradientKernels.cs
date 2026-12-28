@@ -315,8 +315,8 @@ internal static class GradientKernels
         (x, y) = (LimitPosition(x), LimitPosition(y));
         var middle = x * way + Vector128.Create(radius * growth);
         var rest = x * x + y * y - Vector128.Create(radius * radius);
-        var discriminant = x * growth + Vector128.Create(way * radius);
-        discriminant = discriminant * discriminant - y * factor * y;
+        var atCenter = x * growth + Vector128.Create(way * radius);
+        var discriminant = atCenter * atCenter - y * factor * y;
         hasPlace = Vector128.GreaterThanOrEqual(discriminant, zero);
 
         var root = Vector128.Sqrt(discriminant & hasPlace);
@@ -337,6 +337,13 @@ internal static class GradientKernels
             var isOnLine = Vector128.Equals(middle, zero);
             place = Vector128.ConditionalSelect(isOnLine, Vector128.Create(growth > 0 ? 1 : -radius / growth), place);
             hasPlace = Vector128.ConditionalSelect(isOnLine, Vector128.Equals(y, zero), hasPlace);
+        }
+        else
+        {
+            // At the tip, way is one and both roots are x. Rounding them can make the radius negative.
+            var tip = Vector128.Equals(y, zero) & Vector128.Equals(atCenter, zero);
+            place = Vector128.ConditionalSelect(tip, x, place);
+            hasPlace |= tip;
         }
         return place;
     }

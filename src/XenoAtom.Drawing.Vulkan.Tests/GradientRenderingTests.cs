@@ -193,6 +193,27 @@ public sealed class GradientRenderingTests
     }
 
     [TestMethod]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    [DataRow(PainterKind.Cpu)]
+    public void TheLastCircleOfAShrinkingGradient_HasRadiusZero(PainterKind kind)
+    {
+        // At place 10 the radius is 1 - 0.1 * 10. A fused multiply-add with 0.1f gives a negative radius.
+        using var painter = new TestPainter(kind, 32, 1);
+        Check(1, 1, 0.9, 10);
+        // Here both roots can round to the float above 1.5, again giving a negative radius.
+        Check(20, 21, 7, 30);
+
+        void Check(double distance, double first, double last, int tip)
+        {
+            var gradient = new RadialGradient(new(0.5, 0.5), first, new(distance + 0.5, 0.5), last, Colors.Red, Colors.Blue);
+            var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 32, 1), gradient));
+            Assert.AreEqual(1f, pixels[tip].W, $"At {tip}");
+            Assert.AreEqual(Vector4.Zero, pixels[tip + 1], $"Past {tip}");
+        }
+    }
+
+    [TestMethod]
     [DataRow(1e180)]
     [DataRow(1e-180)]
     public void RadialGradients_KeepTheirCirclesAtExtremeScales(double scale)

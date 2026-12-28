@@ -377,7 +377,8 @@ public sealed class OutputColorRenderingTests
         // Linear premultiplied (2 * 0.5 = 1.0) encodes to 255 in both CPU and GPU hardware _SRgb.
         Assert.AreEqual(255, cpuRow[16]);
         Assert.AreEqual(255, gpuPixels[4 * 8 + 4].R);
-        Assert.AreEqual(cpuRow[19], gpuPixels[4 * 8 + 4].A);
+        Assert.AreEqual(128, cpuRow[19]);
+        Assert.IsInRange(127, 128, (int)gpuPixels[4 * 8 + 4].A);
     }
 
     [TestMethod]

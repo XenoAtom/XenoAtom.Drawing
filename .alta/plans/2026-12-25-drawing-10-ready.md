@@ -209,7 +209,16 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 | What other programs used of the GPU | The file names them: nothing else than Windows itself, with 6.4 % on the RTX 4070 that shows the desktop |
 | 55 failures on the small Radeon in the processor, and its numbers | Not run yet |
 
-**What failed.** 29 tests of the renderer: 19 on the RTX 4070 and 10 on the RX 7600 XT. All other projects pass. Two of them show wrong pictures, with huge numbers in a table of a curve and in a gain map: the driver mixes two numbers in another order than the shader says, and the small one is lost. Six on the RX 7600 XT differ by one step between a part and the complete frame. For the others, it is not clear yet whether the test or the picture is wrong.
+**What failed.** 29 tests of the renderer: 19 on the RTX 4070 and 10 on the RX 7600 XT. All other projects pass. 22 are repaired on the Mac, and Windows has to confirm it:
+
+| Why | What changed |
+| :--- | :--- |
+| A small number beside a huge one was lost, or another pipeline gave another last bit: the compiler may calculate in another order than the shader says. In a table of a curve and in a gain map, this showed wrong pictures, also without a GPU | The two products of a mix are separate, equal colors stay exactly equal, and `precise` keeps the order |
+| Six on the RX 7600 XT differed by one step between a part and the complete frame. We think that its blend unit leaves out what is below when less than half a step of it stays. The public code of AMD's driver has such a rule for 8 and 10 bits without sRGB. Nobody has seen it on this card yet | The shader decides it, the same for each GPU: `SourceOver.glsl` |
+| For a number exactly between two steps, such as 127.5, Vulkan lets a GPU store either of both | The tests allow both, only for a GPU and only there |
+| The RTX 4070 reads sRGB with a table that is a bit coarse | The tests take what the same GPU reads from a texture |
+
+The other seven are on the RTX 4070, and stay open: `RandomImages_LookTheSame` (2), `NineParts_HaveTheirColors` (2), `OpenLayersInAnyClip_AreTheSameInEachRenderer`, `Image_IsTheSameWithoutAGpu` and `AtExactHalves_OneLevelIsAsGoodAsTwo`. In dark pixels beside bright ones, its texture unit seems to lose the light of the dark ones. Four separate reads would avoid it, but would make each filtered image slower. The commands `sampler` and `blend` of the benchmarks measure both causes without the renderer, and the next run on Windows decides.
 
 - [ ] The 29 tests are repaired, and pass on all three GPUs.
 - [ ] Images on the RX 7600 XT: the reason is measured, and repaired if it is ours.

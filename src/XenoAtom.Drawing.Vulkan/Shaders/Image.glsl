@@ -1,5 +1,7 @@
 // The colors of images. Paint.glsl includes this file in the shaders that can have images. See GpuImage.Flags in GpuImage.cs for the layout of all 32 bits.
 
+#include "Rounding.glsl"
+
 // The kinds of a paint that are images.
 const uint PaintImage = 128;
 const uint PaintImageInParts = 129;
@@ -187,9 +189,9 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     place -= 0.5;
     vec2 share = fract(place);
     ivec2 pixel = ivec2(floor(place));
-    return mix(
-        mix(ReadPixel(image, level, pixel), ReadPixel(image, level, pixel + ivec2(1, 0)), share.x),
-        mix(ReadPixel(image, level, pixel + ivec2(0, 1)), ReadPixel(image, level, pixel + 1), share.x), share.y);
+    return MixColors(
+        MixColors(ReadPixel(image, level, pixel), ReadPixel(image, level, pixel + ivec2(1, 0)), share.x),
+        MixColors(ReadPixel(image, level, pixel + ivec2(0, 1)), ReadPixel(image, level, pixel + 1), share.x), share.y);
 }
 
 // The shares of the four pixels around a place, on the curve of Catmull and Rom.
@@ -226,7 +228,8 @@ vec4 ReadCubic(Image image, vec2 place)
 
 vec4 ReadFiltered(Image image, vec2 pixel)
 {
-    vec2 place = mat2(image.Matrix.xy, image.Matrix.zw) * pixel + image.Offset;
+    // Same order as ImageSampler.Level.GetPixel, also at the boundary between two texels.
+    precise vec2 place = image.Matrix.xy * pixel.x + image.Matrix.zw * pixel.y + image.Offset;
     uint filterKind = (image.Flags >> 20) & 0xFu;
     place = clamp(place, -1e9, 1e9); // It becomes an integer
     if (filterKind == FilterNearest)
@@ -245,7 +248,7 @@ vec4 ReadFiltered(Image image, vec2 pixel)
         place = first + 0.5 + min(way - 0.5, vec2(0)) + max(way - multiple + 0.5, vec2(0));
     }
     vec4 color = ReadLinear(image, false, place);
-    return image.NextShare > 0 ? mix(color, ReadLinear(image, true, place), image.NextShare) : color;
+    return image.NextShare > 0 ? MixColors(color, ReadLinear(image, true, place), image.NextShare) : color;
 }
 
 // What the target gets for a pixel, multiplied by its alpha.

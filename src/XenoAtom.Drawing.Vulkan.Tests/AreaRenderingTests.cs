@@ -101,6 +101,36 @@ public sealed class AreaRenderingTests
         }
     }
 
+    [TestMethod]
+    public void ClippedCornersAndShadows_KeepTheirBytesOnAPartialRedraw()
+    {
+        using var target = new GpuTarget(Width, Height, format: PixelFormat.B8_G8_R8_A8_UNorm);
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        var recorder = new PictureRecorder();
+        var box = new RoundedRectF64(new RectF64(25, 16, 170, 109), 28);
+        recorder.DrawShadow(box, new Shadow { Color = Color.FromEncodedSrgb(0.25, 0.8871907, 0.77), Blur = 6.25 });
+        using (recorder.Clip(box))
+        {
+            recorder.FillRoundedRect(box, Colors.Teal, Matrix3x2F64.CreateRotation(0.3, new(80, 60)));
+        }
+        // The first sample of (13, 14) is at (3, 4) from the center, exactly on the circle.
+        using (recorder.Clip(new RoundedRectF64(new RectF64(5.84375, 5.03125, 15.84375, 15.03125), 5)))
+        {
+            recorder.FillEllipse(new(13.1, 10, 21.1, 18), Colors.Red);
+        }
+        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb, Background = Color.FromSrgb(142, 183, 179) };
+        var whole = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options));
+        var area = new Rect32(9, 5, 151, 114);
+        var part = target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options with { Area = area, SubpixelOrder = SubpixelOrder.Rgb }));
+        for (var y = area.Top; y < area.Bottom; y++)
+        {
+            for (var x = area.Left; x < area.Right; x++)
+            {
+                Assert.AreEqual(whole[y * Width + x], part[y * Width + x], $"At {x}, {y}");
+            }
+        }
+    }
+
     // Returns how many large areas the frames of a part had.
     private static int CheckScenes(RandomSceneParts parts, int count, bool hasDepth, PixelFormat format, long? minAreaPixels, long? minCommonPixels = null)
     {

@@ -1,6 +1,7 @@
 // The color of a pixel of a shape. Shape.frag and the ones with images, with subpixels or for seamless layers include it.
 #include "Rounding.glsl"
 #include "Shared.glsl"
+#include "SourceOver.glsl"
 
 layout(set = 0, binding = 3, std430) readonly buffer ShapeBuffer { Shape Shapes[]; };
 layout(set = 0, binding = 4, std430) readonly buffer EdgeBuffer { uvec2 Edges[]; };
@@ -126,7 +127,7 @@ float GetRoundedRect(vec2 position, mat2 matrix, bool isTurned, vec2 halfSize, v
 float GetCoverageOfShape(Shape shape, Box box)
 {
     mat2 matrix = mat2(shape.Matrix.xy, shape.Matrix.zw);
-    vec2 position = matrix * (box.Corner - vec2(shape.Origin) + box.Size * 0.5) + shape.Offset;
+    precise vec2 position = matrix * (box.Corner - vec2(shape.Origin) + box.Size * 0.5) + shape.Offset;
     matrix = mat2(matrix[0] * box.Size.x, matrix[1] * box.Size.y);
     vec2 side = GetSide(shape, position), radius = GetRadius(shape, side), inner = shape.HalfSize - shape.Inset;
     bool isTurned = shape.Matrix.y != 0 || shape.Matrix.z != 0;
@@ -141,7 +142,8 @@ float GetCoverageOfShape(Shape shape, Box box)
 bvec4 IsInRoundedRect(vec4 x, vec4 y, vec2 halfSize, vec2 radius)
 {
     vec4 cornerX = max(x - (halfSize.x - radius.x), 0) / max(radius.x, 1e-30), cornerY = max(y - (halfSize.y - radius.y), 0) / max(radius.y, 1e-30);
-    bvec4 isInCorner = lessThanEqual(cornerX * cornerX + cornerY * cornerY, vec4(1));
+    precise vec4 squared = cornerX * cornerX + cornerY * cornerY;
+    bvec4 isInCorner = lessThanEqual(squared, vec4(1));
     bvec4 isInRect = lessThanEqual(max(x - halfSize.x, y - halfSize.y), vec4(0));
     bvec4 isNoCorner = lessThanEqual(min(cornerX, cornerY), vec4(0));
     return bvec4(uvec4(isInRect) & (uvec4(isInCorner) | uvec4(isNoCorner)));
@@ -150,14 +152,14 @@ bvec4 IsInRoundedRect(vec4 x, vec4 y, vec2 halfSize, vec2 radius)
 uint GetMaskOfShape(Shape shape, Box box)
 {
     mat2 matrix = mat2(shape.Matrix.xy, shape.Matrix.zw);
-    vec2 center = matrix * (box.Corner - vec2(shape.Origin) + box.Size * 0.5) + shape.Offset;
+    precise vec2 center = matrix * (box.Corner - vec2(shape.Origin) + box.Size * 0.5) + shape.Offset;
     vec2 radius = GetRadius(shape, GetSide(shape, center)), inner = shape.HalfSize - shape.Inset;
     bool hasInner = min(inner.x, inner.y) > 0;
     bvec4 isInside[4];
     for (int i = 0; i < 4; i++)
     {
         vec4 columns = (SampleColumns[i] - 0.5) * box.Size.x, rows = (SampleRows[i] - 0.5) * box.Size.y;
-        vec4 x = center.x + matrix[0].x * columns + matrix[1].x * rows, y = center.y + matrix[0].y * columns + matrix[1].y * rows;
+        precise vec4 x = center.x + matrix[0].x * columns + matrix[1].x * rows, y = center.y + matrix[0].y * columns + matrix[1].y * rows;
         x = mix(-x, x, greaterThanEqual(x, vec4(shape.Split.x)));
         y = mix(-y, y, greaterThanEqual(y, vec4(shape.Split.y)));
         isInside[i] = IsInRoundedRect(x, y, shape.HalfSize, radius);
@@ -309,15 +311,15 @@ void main()
 #ifdef HAS_SUBPIXELS
     coverageOfColors *= coverage;
     float largest = max(coverageOfColors.r, max(coverageOfColors.g, coverageOfColors.b));
-    OutColor = vec4(color.rgb * coverageOfColors, color.a * largest);
     OutCoverage = color.a * vec4(coverageOfColors, largest);
+    OutColor = ForSourceOver(color.rgb * coverageOfColors, OutCoverage);
 #elif defined(HAS_SECOND_COLOR)
     OutColor = color * coverage;
     OutRest = GetRest(color, coverage);
 #elif defined(HAS_BLEND_MODES)
     OutColor = Blend(color, coverage);
 #else
-    OutColor = color * coverage;
+    OutColor = ForSourceOver(color * coverage);
 #endif
 }
 #endif

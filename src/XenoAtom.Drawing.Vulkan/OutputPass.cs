@@ -99,7 +99,7 @@ internal sealed class OutputPass(GraphicsDevice device, Shader vertexShader, Res
             DepthStencilStateDescription.Disabled,
             RasterizerStateDescription.CullNone with { ScissorTestEnabled = true },
             PrimitiveTopology.TriangleStrip,
-            new ShaderSetDescription([], [_vertexShader, _fragmentShader], [new(0, curve), new(1, flags)]),
+            new ShaderSetDescription([], [_vertexShader, _fragmentShader], [new(0, curve), new(1, flags), TargetPlan.GetBlendBits(output, !hasBackground)]),
             _layout,
             output)
         {

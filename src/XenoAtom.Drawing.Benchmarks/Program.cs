@@ -10,6 +10,8 @@ using XenoAtom.Drawing.Benchmarks.Rendering;
 // dotnet run -c Release -- gpu [file.md]    only its parts for the best GPU, or for the one of --adapter
 // dotnet run -c Release -- layouts          the study of the layouts
 // dotnet run -c Release -- coverage         the study of the ways to get coverage on the GPU
+// dotnet run -c Release -- blend            checks how much of a bright background remains under an almost opaque source
+// dotnet run -c Release -- sampler          compares linear filtering with four separate texture reads for sRGB and UNORM
 // dotnet run -c Release -- images           the study of the ways to bring images to the GPU
 // dotnet run -c Release -- textures [--adapter name]  what the usages of an image cost when reading it
 // dotnet run -c Release -- scenes           all scenes, with our renderer and with Skia. Names of scenes can follow, and --images <folder>
@@ -70,6 +72,18 @@ if (args is ["layouts", .. var rest])
 if (args is ["coverage"])
 {
     CoverageStudy.Run();
+    return 0;
+}
+
+if (args is ["blend"])
+{
+    BlendStudy.Run();
+    return 0;
+}
+
+if (args is ["sampler"])
+{
+    SamplerStudy.Run();
     return 0;
 }
 

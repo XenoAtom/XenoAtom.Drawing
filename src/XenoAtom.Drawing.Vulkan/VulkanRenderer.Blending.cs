@@ -44,8 +44,9 @@ public sealed partial class VulkanRenderer
         // With a copy, the shader has the final color, also for the pixels of a tile that the shape does not cover.
         PipelineSet<Pipeline> CreateSet(BlendWay way, BlendMode mode, OutputDescription output, bool keepsAlpha, bool isDisplayP3) => new(_ => way switch
         {
+            // A frame with another mode never draws directly into 8 or 10 bits, so it needs nothing of SourceOver.glsl.
             BlendWay.Factors => CreateBlendPipeline(output, GetFactors(mode), _shapeShadersWithImages, [_layout, _imageArray.Layout], 0, keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
-            BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha, isDisplayP3 ? [new(0, true)] : null),
+            BlendWay.Plane => CreateBlendPipeline(output, Create(BlendFactor.One, BlendFactor.InverseSourceAlpha), _planeShaders, [_layout, _imageArray.Layout], 0, keepsAlpha, [new(0, isDisplayP3), TargetPlan.GetBlendBits(output)]),
             BlendWay.SecondColor => CreateBlendPipeline(output, GetFactors(mode), _blendedShaders, [_layout, _imageArray.Layout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
             _ => CreateBlendPipeline(output, null, _copyBlendedShaders, [_layout, _imageArray.Layout, _convertLayout], (uint)Unsafe.SizeOf<GpuBlendConstants>(), keepsAlpha, isDisplayP3 ? [new(5, 7u)] : null),
         }, 1);

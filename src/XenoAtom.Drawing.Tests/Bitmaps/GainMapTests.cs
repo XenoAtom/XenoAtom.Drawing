@@ -1332,6 +1332,16 @@ public sealed class GainMapTests
     }
 
     [TestMethod]
+    public void GainMapFormula_KeepsBothEndsOfAWideRange()
+    {
+        // Subtracting the ends first loses two stops, even in double precision.
+        var channel = new GainMapChannel { MinStops = -1e300, MaxStops = 2, Gamma = 2 };
+        Assert.AreEqual(4.0, GainMapFormula.ApplyChannel(1, 1, channel, 1));
+        channel = channel with { MinStops = 2, MaxStops = 1e300 };
+        Assert.AreEqual(4.0, GainMapFormula.ApplyChannel(1, 0, channel, 1));
+    }
+
+    [TestMethod]
     [DataRow(-1_000_000_000.0)]
     [DataRow(-1e300)]
     public void GainMapKernels_ExtremeNegativeMinWithPositiveMax_PreservesMaxGain(double minGain)

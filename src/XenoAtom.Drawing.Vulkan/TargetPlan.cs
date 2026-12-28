@@ -235,6 +235,15 @@ internal readonly record struct TargetPlan(PixelFormat? WorkingFormat, ColorConv
         return new(red, green, blue, color.W);
     }
 
+    // SourceOver.glsl. Only for a pipeline that uses the source alpha to blend with the destination.
+    public static SpecializationConstant GetBlendBits(OutputDescription output, bool blends = true)
+        => new(8, !blends ? 0u : output.ColorAttachments[0].Format switch
+        {
+            PixelFormat.R8_G8_B8_A8_UNorm or PixelFormat.B8_G8_R8_A8_UNorm => 8u,
+            PixelFormat.R10_G10_B10_A2_UNorm or PixelFormat.B10_G10_R10_A2_UNorm => 10u,
+            _ => 0u,
+        });
+
     // The largest number of each channel, or null for a format with floats.
     private static Vector4? GetSteps(PixelFormat format) => format switch
     {

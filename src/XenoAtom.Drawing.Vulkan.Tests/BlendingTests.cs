@@ -68,6 +68,58 @@ public sealed class BlendingTests
     }
 
     [TestMethod]
+    [DataRow(PixelFormat.R8_G8_B8_A8_UNorm, 255)]
+    [DataRow(PixelFormat.B8_G8_R8_A8_UNorm, 255)]
+    [DataRow(PixelFormat.R10_G10_B10_A2_UNorm, 1023)]
+    [DataRow(PixelFormat.B10_G10_R10_A2_UNorm, 1023)]
+    public void AlmostOpaqueSources_ChooseWhetherToKeepTheBackground(PixelFormat format, int steps)
+    {
+        if (!GpuTarget.Device.GetPixelFormatSupport(format, TextureKind.Texture2D, TextureUsage.RenderTarget | TextureUsage.Sampled))
+        {
+            Assert.Inconclusive($"The device does not have {format}.");
+        }
+        using var target = new GpuTarget(Width, Height, format: format);
+        using var renderer = new VulkanRenderer(GpuTarget.Device) { MinAreaPixels = 1, WaitsForAreas = true };
+        var recorder = new PictureRecorder();
+        foreach (var options in new[] { s_encoded, s_encoded with { SubpixelOrder = SubpixelOrder.Rgb }, s_encoded with { IsPrecise = true } })
+        {
+            // With a working target the final shader sees half floats. Use exactly representable alphas there.
+            var inside = options.IsPrecise ? 1 - (steps == 255 ? 3 : 1) / 2048.0 : 1 - 0.45 / steps;
+            var outside = options.IsPrecise ? 1 - (steps == 255 ? 6 : 2) / 2048.0 : 1 - 0.55 / steps;
+            // A third of a step alone rounds down. Even a very small share of white rounds it up.
+            var color = Color.FromEncodedSrgb(1.0 / (3 * steps), 0, 0);
+            recorder.Clear();
+            recorder.FillRect(new(0, 0, Width / 2, 16), color.WithAlpha(inside));
+            recorder.FillRect(new(0, 16, Width, 32), color.WithAlpha(outside));
+            var gradient = new LinearGradient(new(Width, 0), new(Width + 1, 0), color, Colors.Red);
+            recorder.FillRect(new(0, 32, Width, 48), new Paint(gradient).MultiplyOpacity(inside));
+            recorder.FillRect(new(0, 48, Width, 56), Colors.Black.WithAlpha(0.4 / steps));
+            recorder.FillRect(new(0, 56, Width, 64), Colors.Black.WithAlpha(0.6 / steps));
+            recorder.FillRect(new(Width / 2, 0, Width, 16), Colors.White.WithAlpha(1 - 0.7 / steps));
+            var black = DrawOver(RgbaFloat.Black);
+            var white = DrawOver(RgbaFloat.White);
+            foreach (var y in new[] { 8, 40 })
+            {
+                Assert.AreEqual(0, Red(black, y), $"{format}, row {y}");
+                Assert.AreEqual(Red(black, y), Red(white, y), $"{format}, row {y}");
+            }
+            Assert.AreEqual(1, Red(white, 24), $"{format}, below the opaque limit");
+            Assert.AreEqual(steps, Red(white, 8, Width - 8), $"{format}, white on white");
+            Assert.AreEqual(steps, Red(white, 52), $"{format}, faint black");
+            Assert.AreEqual(steps - 1, Red(white, 60), $"{format}, visible black");
+
+            uint[] DrawOver(RgbaFloat background)
+                => target.Draw<uint>(commands => renderer.Render(commands, target.Framebuffer, recorder, options), background);
+        }
+
+        int Red(uint[] pixels, int y, int x = 8)
+        {
+            var shift = format switch { PixelFormat.B8_G8_R8_A8_UNorm => 16, PixelFormat.B10_G10_R10_A2_UNorm => 20, _ => 0 };
+            return (int)(pixels[y * Width + x] >> shift) & steps;
+        }
+    }
+
+    [TestMethod]
     public void ManyLayersThatAreAlmostTransparent()
     {
         // The example of the docs: 32 black layers with an opacity of 1/255 over white.

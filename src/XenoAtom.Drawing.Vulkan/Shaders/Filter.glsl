@@ -58,7 +58,7 @@ vec4 GetColorOfStep(Filter layer)
     {
         return ReadPixel(layer, place);
     }
-    vec4 sum = vec4(0);
+    precise vec4 sum = vec4(0);
     for (uint i = 0; i < layer.Count; i++)
     {
         vec4 tap = Stops[layer.FirstStop + i].Color;
@@ -67,9 +67,6 @@ vec4 GetColorOfStep(Filter layer)
     }
     return sum;
 }
-
-// Two equal colors give exactly the same one, which mix does not promise.
-vec4 MixColors(vec4 first, vec4 second, float share) { return first + (second - first) * share; }
 
 // The places of a cubic B-spline, in the directions with a 1. Two of its four pixels in a direction are one read. The higher share is the one of the far place.
 void GetSpline(vec2 place, vec2 isSmooth, out vec2 near, out vec2 far, out vec2 high)
@@ -101,12 +98,12 @@ vec4 GetBlurredColor(Filter layer, vec2 pixel)
 vec4 ApplyMatrix(vec4 color, uint stop, bool isClipped)
 {
     // A pixel without a color gets the constants of the matrix.
-    vec4 light = color.a < MinAlpha ? vec4(0) : vec4(color.rgb / color.a, color.a), constants = Stops[stop + 4].Color;
+    precise vec4 light = color.a < MinAlpha ? vec4(0) : vec4(color.rgb / color.a, color.a), constants = Stops[stop + 4].Color;
 
     // The color of a pixel below one step of 8 bits counts in proportion. Otherwise a matrix that makes an alpha of the color would show all of a pixel
     // that nobody could see before, such as at the end of a blur.
     vec4 visible = vec4(light.rgb * min(color.a * 255, 1), light.a);
-    float alpha = clamp(dot(visible, Stops[stop + 3].Color) + constants.a, 0, 1);
+    precise float alpha = clamp(dot(visible, Stops[stop + 3].Color) + constants.a, 0, 1);
     light = constants.a >= MinAlpha ? visible : light;
     light.rgb = vec3(dot(light, Stops[stop].Color), dot(light, Stops[stop + 1].Color), dot(light, Stops[stop + 2].Color)) + constants.rgb;
     return vec4(clamp(light.rgb, isClipped ? 0 : -MaxLight, isClipped ? 1 : MaxLight) * alpha, alpha);

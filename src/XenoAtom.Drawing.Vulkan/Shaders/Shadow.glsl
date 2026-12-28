@@ -11,7 +11,7 @@ const float ShadowReach = 2.4;
 float GetNormal(float value)
 {
     float x = abs(value) * 0.70710678;
-    float rest = 1 + x * (0.278393 + x * (0.230389 + x * (0.000972 + x * 0.078108)));
+    precise float rest = 1 + x * (0.278393 + x * (0.230389 + x * (0.000972 + x * 0.078108)));
     rest *= rest;
     rest = 0.5 / (rest * rest);
     return value < 0 ? rest : 1 - rest;
@@ -34,14 +34,16 @@ float GetShadowOfRow(float x, float halfWidth, vec4 radius, float height, float 
 // The rows of two corners beside each other. radius has the widths of the left and the right one, and their heights.
 float GetShadowOfCorners(float x, float y, float halfWidth, vec4 radius, float height)
 {
-    float result = 0, first = clamp(y - ShadowReach, 0, height), end = clamp(y + ShadowReach, 0, height);
+    precise float result = 0;
+    float first = clamp(y - ShadowReach, 0, height), end = clamp(y + ShadowReach, 0, height);
     if (first < end)
     {
         // The angle on the larger corner. With it, the width changes smoothly up to the last row. A GPU can round x / x up.
         float from = asin(min(first / height, 1)), to = asin(min(end / height, 1)), middle = (from + to) * 0.5, reach = (to - from) * 0.5;
         for (int i = 0; i < 7; i++)
         {
-            float angle = middle + reach * ShadowNodes[i], row = height * sin(angle), distance = row - y;
+            precise float angle = middle + reach * ShadowNodes[i];
+            float row = height * sin(angle), distance = row - y;
             result += ShadowWeights[i] * exp(-0.5 * distance * distance) * cos(angle) * GetShadowOfRow(x, halfWidth, radius, height, row);
         }
         result *= reach * height * 0.39894228;
@@ -87,7 +89,7 @@ float GetShadow(vec2 position, vec2 halfSize, vec4 radiusX, vec4 radiusY)
         radiusY = other;
     }
     float top = max(radiusY.x, radiusY.y), bottom = max(radiusY.z, radiusY.w);
-    float result = GetNormal(position.x - halfSize.x, position.x + halfSize.x) * GetNormal(position.y - halfSize.y + bottom, position.y + halfSize.y - top);
+    precise float result = GetNormal(position.x - halfSize.x, position.x + halfSize.x) * GetNormal(position.y - halfSize.y + bottom, position.y + halfSize.y - top);
     if (top > 0)
     {
         result += GetShadowOfCorners(position.x, -position.y - halfSize.y + top, halfSize.x, vec4(radiusX.xy, radiusY.xy), top);

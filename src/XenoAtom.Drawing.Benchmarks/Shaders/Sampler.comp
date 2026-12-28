@@ -1,0 +1,27 @@
+#version 460
+#extension GL_EXT_samplerless_texture_functions : require
+
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform texture2D Source;
+layout(set = 0, binding = 1) uniform sampler Linear;
+layout(set = 0, binding = 2, rgba32f) writeonly uniform image2D Results;
+
+void main()
+{
+    // One row of results per block of four texels and vertical share. The shares and the
+    // normalized coordinates are exact because both texture dimensions are powers of two.
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 start = ivec2(0, 2 * (pixel.y / 8));
+    const int rows[8] = int[](0, 1, 38, 64, 94, 128, 195, 255);
+    precise vec2 share = vec2(pixel.x, rows[pixel.y % 8]) * (1.0 / 256);
+    precise vec2 uv = (start + 0.5 + share) * ldexp(vec2(1), -findMSB(textureSize(Source, 0)));
+    float filtered = textureLod(sampler2D(Source, Linear), uv, 0).r;
+    float a = texelFetch(Source, start, 0).r;
+    float b = texelFetch(Source, start + ivec2(1, 0), 0).r;
+    float c = texelFetch(Source, start + ivec2(0, 1), 0).r;
+    float d = texelFetch(Source, start + 1, 0).r;
+    precise float top = a * (1 - share.x) + b * share.x;
+    precise float bottom = c * (1 - share.x) + d * share.x;
+    precise float reference = top * (1 - share.y) + bottom * share.y;
+    imageStore(Results, pixel, vec4(filtered, reference, max(max(a, b), max(c, d)), rows[pixel.y % 8]));
+}

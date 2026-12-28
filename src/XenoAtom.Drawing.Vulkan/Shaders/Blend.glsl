@@ -55,7 +55,7 @@ vec4 Blend(vec4 source, float coverage)
             }
             break;
     }
-    return mix(below, result, coverage);
+    return MixColors(below, result, coverage);
 }
 
 #endif

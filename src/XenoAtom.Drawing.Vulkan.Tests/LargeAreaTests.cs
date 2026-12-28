@@ -164,6 +164,15 @@ public sealed class LargeAreaTests
             Assert.IsLessThanOrEqualTo(1e-3f, Math.Max(Math.Max(error.X, error.Y), Math.Max(error.Z, error.W)), $"Pixel {i % Width}, {i / Width}: {actual[i]} instead of {expected[i]}");
         }
 
+        // A difference in the last bit can round to another byte. A rectangle has to survive a change
+        // of pipeline, even if the change comes from another paint in the same frame.
+        using var encoded = new GpuTarget(Width, Height, format: PixelFormat.R8_G8_B8_A8_UNorm);
+        var options = new RenderOptions { BlendSpace = BlendSpace.EncodedSrgb, Background = Colors.White };
+        var areas = DrawBytes();
+        renderer.MinAreaPixels = long.MaxValue;
+        CollectionAssert.AreEqual(areas, DrawBytes());
+
+        uint[] DrawBytes() => encoded.Draw<uint>(commands => renderer.Render(commands, encoded.Framebuffer, recorder, options));
         Vector4[] Draw() => target.Draw(commands => renderer.Render(commands, target.Framebuffer, recorder, default), RgbaFloat.White);
     }
 

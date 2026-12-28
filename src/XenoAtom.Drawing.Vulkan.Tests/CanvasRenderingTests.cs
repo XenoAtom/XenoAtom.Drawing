@@ -263,7 +263,12 @@ public sealed class CanvasRenderingTests
         recorder.FillRect(s_all, Colors.Black);
         recorder.FillRect(s_all, Colors.White.WithAlpha(0.5));
         Assert.AreEqual(default(RenderResult), canvas.Render(recorder.Finish()));
-        Check(canvas, (_, _) => new(128, 128, 128));
+        foreach (var color in Read(canvas))
+        {
+            // Half of white is exactly between two bytes on the GPU.
+            Assert.IsInRange(gpu ? 127 : 128, 128, (int)color.R);
+            Assert.AreEqual(new ColorRgba8(color.R, color.R, color.R), color);
+        }
 
         // compositing.yaml, 2d.composite.globalAlpha.fill and .canvas
         using var source = Create(renderer, options);

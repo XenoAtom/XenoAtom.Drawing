@@ -65,7 +65,7 @@ The image is stretched to the destination, so give both the same proportions.
 | `Pixelated` | Pixel art, as `image-rendering: pixelated` in CSS. Each axis of the image grows to the nearest whole multiple, then scales with `Linear`, even when turned | Like `LinearMipmap` if neither axis grows to a multiple |
 | `Cubic` | Enlarging: sharper than `Linear`. At an edge, it can be a bit brighter or darker than the pixels | The same as `LinearMipmap` |
 
-An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. This is also the fastest way to draw one. Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge.
+An image that is drawn with its size on whole pixels of the target keeps every pixel, with each filter. This is also the fastest way to draw one. Pixels are mixed in linear light and multiplied by their alpha, so a transparent pixel leaves no dark edge. For linear filtering, the position is rounded to the nearest 1/256 of a pixel before the four neighbors are mixed.
 
 ### Smaller copies
 

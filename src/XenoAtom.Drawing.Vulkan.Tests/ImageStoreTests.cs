@@ -360,6 +360,19 @@ public sealed class ImageStoreTests
     }
 
     [TestMethod]
+    public void PremultipliedDisplayP3_StoresTheNearestByteBeforeTheTextureIsRead()
+    {
+        // A straight red of one times 247/255 is 251.4506 in the texture. Read back the stored byte
+        // without the device's sRGB conversion, which can make it look closer to 250.
+        using var images = new Images(4096);
+        var image = new Bitmap(new(1, 1), BitmapFormat.Rgba8DisplayP3, BitmapAlpha.PremultipliedEncoded, [247, 0, 0, 247]);
+        images.Draw(image);
+        var pixel = images.ReadLevel(image, 0)[0];
+        Assert.AreEqual(Decode(251 / 255.0), pixel.X);
+        Assert.AreEqual(247 / 255.0, pixel.W);
+    }
+
+    [TestMethod]
     public void SameImages_AllocateNothing()
     {
         using var images = new Images(4096);
@@ -394,6 +407,31 @@ public sealed class ImageStoreTests
         static double GetError(double expected, double actual) => 255 * Math.Abs(GetSteps(expected) - GetSteps(actual)) / Math.Max(1, Math.Abs(expected));
 
         static double GetSteps(double value) => Math.Abs(value) > 1 ? value : Math.CopySign(Encode(Math.Abs(value)), value);
+    }
+
+    // Check the bytes independently of the device's sRGB reads. A value very close to a tie
+    // can go either way. For example green 80 with encoded alpha 110 gives 126.4999956 steps.
+    internal static byte[] MeasureProducts(BitmapAlpha alpha)
+    {
+        var bitmap = Bitmap.Create(new(256, 256), BitmapFormat.Rgba8Srgb, alpha, 0, static (pixels, _) =>
+        {
+            var colors = MemoryMarshal.Cast<byte, ColorRgba8>(pixels);
+            for (var i = 0; i < colors.Length; i++)
+            {
+                colors[i] = new((byte)i, 0, 0, (byte)(i >> 8));
+            }
+        });
+        using var images = new Images(4096);
+        images.Draw(static _ => false, bitmap);
+        var expected = ReadExact(bitmap);
+        var actual = images.ReadLevel(bitmap, 0);
+        var numbers = new byte[actual.Length];
+        for (var i = 0; i < actual.Length; i++)
+        {
+            AssertNear(expected[i], actual[i], 0.52, $"{alpha}, {i % 256} at alpha {i / 256}");
+            numbers[i] = (byte)Math.Round(Encode(actual[i].X) * 255);
+        }
+        return numbers;
     }
 
     /// <summary>A cache and a store that work together as in the renderer.</summary>

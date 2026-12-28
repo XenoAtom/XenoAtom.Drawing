@@ -1042,8 +1042,8 @@ public sealed class LargeImageRenderingTests
                     for (var j = 0; j < 36; j++)
                     {
                         var (x, y) = (j % 6, j / 6);
-                        var expected = ExactImage.Decode(bitmap.Pixels[(int)((part.Top + y) * size.Width + part.Left + x) * 4] / 255.0);
-                        Assert.AreEqual(expected, pixels[(int)((place.Top + y) * Width + place.Left + x)].X, 2e-3, $"Part {i} of {count}");
+                        var expected = SrgbTexture.Light[bitmap.Pixels[(int)((part.Top + y) * size.Width + part.Left + x) * 4]];
+                        Assert.AreEqual(expected, pixels[(int)((place.Top + y) * Width + place.Left + x)].X, 1e-6, $"Part {i} of {count}");
                     }
                 }
             }

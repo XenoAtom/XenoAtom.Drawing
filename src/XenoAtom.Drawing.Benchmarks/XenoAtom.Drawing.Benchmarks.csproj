@@ -2,12 +2,14 @@
   <PropertyGroup>
     <RootNamespace>XenoAtom.Drawing.Benchmarks</RootNamespace>
     <OutputType>Exe</OutputType>
+    <ShaderCompilerGlobalOption_root_namespace>$(RootNamespace).Probes</ShaderCompilerGlobalOption_root_namespace>
     <IsPackable>false</IsPackable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="XenoAtom.ShaderCompiler.Build" PrivateAssets="all" />
 
     <!-- Only to compare with. -->
     <PackageReference Include="SkiaSharp" />

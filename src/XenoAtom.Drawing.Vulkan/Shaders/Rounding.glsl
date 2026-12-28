@@ -1,6 +1,16 @@
 #ifndef ROUNDING
 #define ROUNDING
 
+// A texel or a layer can have much more light than its neighbor. In a + (b - a) * t the subtraction can lose b,
+// even for t = 1. Keep the products separate, also when the compiler can rearrange a mix.
+vec4 MixColors(vec4 a, vec4 b, float t)
+{
+    precise vec4 light = a * (1 - t) + b * t;
+    // Two rounded products need not add back to the original. A constant video frame has
+    // to stay constant even where a different pair of texels or mip levels is used.
+    return mix(light, a, equal(a, b));
+}
+
 // What a texture with 8 bits stores. Vulkan lets a device take either of the two nearest numbers, so it gets numbers that need no rounding.
 vec4 RoundTo8Bits(vec4 numbers)
 {

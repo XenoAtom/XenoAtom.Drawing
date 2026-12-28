@@ -1582,7 +1582,7 @@ public sealed class GainMapRenderingTests
         var gm = new GainMapImage(baseBmp, mapBmp, new()
         {
             Red = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
-            Green = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
+            Green = new() { MinStops = minGain, MaxStops = 2, Gamma = 2, BaseOffset = 0, AlternateOffset = 0 },
             Blue = new() { MinStops = minGain, MaxStops = 2, Gamma = 1, BaseOffset = 0, AlternateOffset = 0 },
             BaseHeadroom = 1,
             AlternateHeadroom = 4,
@@ -1597,9 +1597,9 @@ public sealed class GainMapRenderingTests
         var bytes = RenderF16Bytes(target, renderer, rec, options);
         var bmp = new Bitmap(new(4, 4), BitmapFormat.RgbaF16Linear, BitmapAlpha.Opaque, bytes);
         var px = OutputColorReference.ReadRaw(bmp, 1, 1);
-        AssertHalfClose(4.0, px.R, "Extreme min (-1e9) with max 2 on Vulkan");
-        AssertHalfClose(4.0, px.G, "Extreme min (-1e9) with max 2 on Vulkan");
-        AssertHalfClose(4.0, px.B, "Extreme min (-1e9) with max 2 on Vulkan");
+        AssertHalfClose(4.0, px.R, "Extreme min with max 2 on Vulkan");
+        AssertHalfClose(4.0, px.G, "Extreme min with max 2 on Vulkan");
+        AssertHalfClose(4.0, px.B, "Extreme min with max 2 on Vulkan");
     }
 
     [TestMethod]

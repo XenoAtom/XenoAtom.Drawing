@@ -66,6 +66,14 @@ The photo is the one in *The time of a pixel*. Noise replaces its colors with ra
 
 At its own size Drawing fetches one texel. At three times the size it samples one level. At two thirds it samples two and mixes them in the shader. The borders use individual texel reads. Ganesh requests linear filtering between mip levels and blends encoded colors. The line after the table estimates the mix by comparing the noise with two reference draws without mip filtering, one at full resolution and one with each block of four pixels averaged. A large error means the mix alone does not explain the pixels.
 
+## Texture filtering and blending
+
+From `src/XenoAtom.Drawing.Benchmarks`, run `dotnet run -c Release -- sampler` for the GPU selected by `XENOATOM_DRAWING_GPU`. The command compares linear filtering of sRGB and UNORM textures with the weighted sum of four separate reads on the same GPU. Each share is in steps of 1/256. With a vertical share of zero, only two texels count.
+
+For each brightest byte and range of horizontal shares, the table gives the signed error with the largest magnitude in linear light. The last columns give the largest absolute error, its fraction of the brightest texel's light, the dark byte and the two shares. The last three lines of each format show individual samples. A black-to-white ramp checks how many distinct shares the device returns. The command also checks the 16-bit floats used for picture images.
+
+Run `dotnet run -c Release -- blend` to see whether hardware blending keeps a small share of the background under a nearly opaque source. The shader draws over black and white. Each table cell gives the red over black, the range over white and how many covered pixels changed. The 8-bit and 10-bit results are stored codes. The float results are in steps of 1/255 of linear light. Both commands use their own shaders, independently of the renderer.
+
 ## How to read the file
 
 - **Other programs:** the lines at the top say how many cores and how much of each GPU all other programs used, and which ones. More than 2 cores or 5 % of the GPU in a part give a warning, because its numbers cannot be trusted. On Linux, the file does not know what they used of the GPU. The process `System` of Windows has numbers of its own and gives no warning: it works for the scene that is measured, such as on the textures of many layers.

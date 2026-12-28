@@ -1,5 +1,6 @@
 // The color of a pixel that is completely inside. Solid.frag, Area.frag and the ones with images include it.
 #include "Shared.glsl"
+#include "SourceOver.glsl"
 
 #ifdef IS_AREA
 // The draw call has only this area. If the GPU knows that all pixels have the same paint, it reads it once. On an Apple M4 Pro, a transparent layer with a
@@ -18,5 +19,5 @@ layout(location = 0) out vec4 OutColor;
 
 void main()
 {
-    OutColor = GetColor(InColor);
+    OutColor = ForSourceOver(GetColor(InColor));
 }

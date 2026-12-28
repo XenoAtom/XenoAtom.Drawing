@@ -124,16 +124,19 @@ float ApplyCurve(uint first, uint index, float number)
 {
     vec4 curve = Stops[first + index].Color;
     uint values = first + uint(curve.z);
-    float last = curve.y - 1, value;
+    float last = curve.y - 1;
+    precise float value;
     number = clamp(number, 0, 1);
     switch (uint(curve.x))
     {
         case CurvePower:
-            value = min(number > 0 ? pow(number, curve.z) : curve.z > 0 ? 0 : LargestPower, LargestPower) * curve.y + curve.w; // An infinite power times 0 is no number
+            value = min(number == 1 ? 1 : number > 0 ? pow(number, curve.z) : curve.z > 0 ? 0 : LargestPower, LargestPower) * curve.y + curve.w; // An infinite power times 0 is no number
             break;
         case CurveTable:
             float place = number * last, start = min(floor(place), max(last - 1, 0));
-            value = mix(GetValueOfTable(values, start), GetValueOfTable(values, min(start + 1, last)), place - start);
+            // The difference between the two entries can lose the smaller one entirely.
+            float share = place - start;
+            value = GetValueOfTable(values, start) * (1 - share) + GetValueOfTable(values, min(start + 1, last)) * share;
             break;
         case CurveSteps:
             value = GetValueOfTable(values, min(floor((number + NearStep) * curve.y), last));
@@ -149,6 +152,8 @@ float ApplyCurve(uint first, uint index, float number)
 vec4 ApplyCurves(vec4 color, uint first)
 {
     vec3 light = color.a < MinAlpha ? vec3(0) : color.rgb / color.a;
+    // A quotient a little below one can miss the last entry of a steep curve.
+    light = mix(light, vec3(color.a >= MinAlpha ? 1 : 0), equal(color.rgb, vec3(color.a)));
     light *= Stops[first].Color.y != 0 ? min(color.a * 255, 1) : 1;
     return vec4(ApplyCurve(first, 1, light.r), ApplyCurve(first, 2, light.g), ApplyCurve(first, 3, light.b), 1) * ApplyCurve(first, 4, color.a);
 }

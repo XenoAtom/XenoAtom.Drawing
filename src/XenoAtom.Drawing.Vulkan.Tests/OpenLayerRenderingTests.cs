@@ -41,6 +41,7 @@ public sealed class OpenLayerRenderingTests
     /// <summary>A clip cuts all that is in the layers in it, also for a backdrop that sees them before they are finished. The renderers have two ways to do this.</summary>
     [TestMethod]
     [DataRow(PainterKind.Gpu, BlendSpace.Linear, 0)]
+    [DataRow(PainterKind.Gpu, BlendSpace.EncodedSrgb, 0)]
     [DataRow(PainterKind.GpuWithDepth, BlendSpace.EncodedSrgb, 0)]
     [DataRow(PainterKind.GpuWithDepth, BlendSpace.Linear, 2)]
     public void OpenLayersInAnyClip_AreTheSameInEachRenderer(PainterKind kind, BlendSpace space, int maxTextures)

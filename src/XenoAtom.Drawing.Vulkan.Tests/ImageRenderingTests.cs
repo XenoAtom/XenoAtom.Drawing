@@ -140,8 +140,8 @@ public sealed class ImageRenderingTests
         var isFloat = format == PixelFormat.R32_G32_B32_A32_Float;
 
         // The error of this GPU when it stores a light in sRGB, and a little for the light between two of those that are measured. It can be large, so the other two
-        // targets check the colors more exactly. Without sRGB, Direct3D allows 0.6.
-        var limit = format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? SrgbTexture.WriteError + 0.05 : 0.6;
+        // targets check the colors more exactly.
+        var limit = format == PixelFormat.R8_G8_B8_A8_UNorm_SRgb ? SrgbTexture.WriteError + 0.05 : 0;
         using var target = new GpuTarget(Width, Height, hasDepth: false, format);
         foreach (var size in new Size32[] { new(100, 80), new(300, 80) })
         {
@@ -169,7 +169,16 @@ public sealed class ImageRenderingTests
                         }
 
                         var actual = i == 0 ? bytes[index].R : i == 1 ? bytes[index].G : bytes[index].B;
-                        Assert.AreEqual(ColorReference.Encode(Math.Clamp(expected[i], 0, 1)) * 255, actual, limit, $"{size}, {x}, {y}, {i}");
+                        var number = ColorReference.Encode(Math.Clamp(expected[i], 0, 1)) * 255;
+                        if (blendSpace == BlendSpace.EncodedSrgb)
+                        {
+                            // For example 159.61475 becomes 159.49951 when the export cuts off the low bits.
+                            Assert.IsTrue(SrgbTexture.IsUnorm8(number, actual), $"{size}, {x}, {y}, {i}: {number} gave {actual}");
+                        }
+                        else
+                        {
+                            Assert.AreEqual(number, actual, limit, $"{size}, {x}, {y}, {i}");
+                        }
                     }
                 }
             }
@@ -349,6 +358,20 @@ public sealed class ImageRenderingTests
     }
 
     [TestMethod]
+    public void EqualTexels_KeepTheSameBitsAtEveryShare()
+    {
+        // A tiled image uses the shader's own weights. A uniform video frame must have one color,
+        // even at the border where the shader takes over from the texture unit.
+        using var painter = new TestPainter(PainterKind.Gpu, 256, 1);
+        var image = Bitmap.Create(new(2, 2), BitmapFormat.Rgba8Srgb, BitmapAlpha.Opaque, 0,
+            static (bytes, _) => MemoryMarshal.Cast<byte, ColorRgba8>(bytes).Fill(new(40, 90, 140)));
+        var pattern = new ImagePattern(image) { Filter = ImageFilter.Linear, TileX = ImageTile.Repeat, Transform = Matrix3x2F64.CreateScale(256) };
+        var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 256, 1), pattern));
+        Assert.AreEqual(1f, pixels[0].W);
+        Assert.IsFalse(pixels.AsSpan().ContainsAnyExcept(pixels[0]));
+    }
+
+    [TestMethod]
     [DataRow(ImageFilter.LinearMipmap)]
     [DataRow(ImageFilter.Linear)]
     [DataRow(ImageFilter.Cubic)]
@@ -394,7 +417,7 @@ public sealed class ImageRenderingTests
             };
             var matrix = CreateMatrix(random, i % 3);
             var (pixels, all) = (source ?? new(0, 0, size.Width, size.Height), new RectF64(-1e6, -1e6, 1e6, 1e6));
-            var reader = GetReader(painter, new(bitmap), pixels, destination, options.Filter, matrix, readable: options.ReadsBesideSource ? all : pixels);
+            var reader = GetReader(painter, new(bitmap, kind != PainterKind.Cpu && options.Filter == ImageFilter.Nearest), pixels, destination, options.Filter, matrix, readable: options.ReadsBesideSource ? all : pixels);
             Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix), WithTint(reader, options.TintColor),
                 options.Opacity, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {source}, beside it: {options.ReadsBesideSource}, {options.TintColor}");
         }
@@ -428,7 +451,7 @@ public sealed class ImageRenderingTests
             double[] columns = [destination.Left, destination.Left + (left - source.Left) / scale, destination.Right - (source.Right - right) / scale, destination.Right];
             double[] rows = [destination.Top, destination.Top + (top - source.Top) / scale, destination.Bottom - (source.Bottom - bottom) / scale, destination.Bottom];
             double[] sourceColumns = [source.Left, left, right, source.Right], sourceRows = [source.Top, top, bottom, source.Bottom];
-            var image = new ExactImage(bitmap);
+            var image = new ExactImage(bitmap, kind != PainterKind.Cpu && options.Filter == ImageFilter.Nearest);
             var parts = new Func<PointF64, Vector4D>?[9];
             Assert.IsTrue(matrix.TryInvert(out var inverse));
             Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix), place =>
@@ -502,7 +525,7 @@ public sealed class ImageRenderingTests
                 _ => (recorder, paint) => recorder.DrawGlyphs(glyphs, paint, matrix),
             };
             Assert.IsTrue((image.Transform * matrix).TryInvert(out var toImage));
-            var reader = new ExactImage(bitmap).GetReader(image.Source is { } source ? RectF64.Intersect(source, all) : all, image.Filter, toImage, image.TileX, image.TileY, IsRounded(painter), isPattern: true);
+            var reader = new ExactImage(bitmap, kind != PainterKind.Cpu && image.Filter == ImageFilter.Nearest).GetReader(image.Source is { } source ? RectF64.Intersect(source, all) : all, image.Filter, toImage, image.TileX, image.TileY, IsRounded(painter), isPattern: true);
             Check(painter, recorder => draw(recorder, paint), recorder => draw(recorder, Colors.White), reader, i % 4 == 0 ? 0.5 : 1, image.Filter, $"Paint {i}, {bitmap}, {image.Filter}, {image.TileX}, {image.TileY}, {image.Source}");
         }
         GpuDevice.CheckMessages();
@@ -1381,7 +1404,15 @@ public sealed class ImageRenderingTests
 
     // The renderer without a GPU only rounds its smaller levels, to 255 steps too, and the other filters never read them.
     private static double GetMaxError(TestPainter painter, ImageFilter filter)
-        => painter.Kind != PainterKind.Cpu ? MaxError + 2 * s_shareError.Value : 4 * painter.Error + (filter is ImageFilter.Nearest or ImageFilter.Linear ? 0 : 0.0045);
+    {
+        if (painter.Kind == PainterKind.Cpu)
+        {
+            return 4 * painter.Error + (filter is ImageFilter.Nearest or ImageFilter.Linear ? 0 : 0.0045);
+        }
+        // Nearest has no share error. ExactImage uses the measured sRGB read. The other textures
+        // can lose a half-float step (1/2048 below one), followed by a matrix of row norm below two.
+        return filter == ImageFilter.Nearest ? 1.0 / 1024 : MaxError + 2 * s_shareError.Value;
+    }
 
     // Between a black and a white column, the light is the share itself. The conformance tests of Vulkan let the place in the texture be wrong by
     // 1/128 of a pixel, and the share is rounded after that.

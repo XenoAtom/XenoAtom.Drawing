@@ -1272,7 +1272,7 @@ public sealed partial class VulkanRenderer : IDisposable
             return _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
                 hasBackground ? BlendStateDescription.SingleOverrideBlend : BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled,
                 RasterizerStateDescription.CullNone with { ScissorTestEnabled = true }, PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], _convertShaders), _convertLayout, output)
+                new ShaderSetDescription([], _convertShaders, [TargetPlan.GetBlendBits(output, !hasBackground)]), _convertLayout, output)
             {
                 PushConstantRanges = [new(ShaderStages.Fragment, 0, (uint)Unsafe.SizeOf<GpuConvertConstants>())],
             });
@@ -1346,7 +1346,7 @@ public sealed partial class VulkanRenderer : IDisposable
             ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
             return new(null, _device.CreateGraphicsPipeline(new GraphicsPipelineDescription(
                 BlendStateDescription.SinglePremultipliedAlphaBlend, DepthStencilStateDescription.Disabled, RasterizerStateDescription.CullNone, PrimitiveTopology.TriangleStrip,
-                new ShaderSetDescription([], _seamlessShaders, GetConstants(content, blendSpace, isClipped)), [_seamlessLayout, _imageArray.Layout], output)
+                new ShaderSetDescription([], _seamlessShaders, GetConstants(content, blendSpace, isClipped, output)), [_seamlessLayout, _imageArray.Layout], output)
             {
                 PushConstantRanges = [new(ShaderStages.Vertex, 0, (uint)Unsafe.SizeOf<GpuConstants>())],
             }), HasImages: true);
@@ -1385,12 +1385,12 @@ public sealed partial class VulkanRenderer : IDisposable
         Pipelines Create(FrameContent content)
         {
             var hasImages = content >= FrameContent.Images;
-            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content, blendSpace, isClipped), hasImages) : null;
+            var solid = hasDepth ? CreatePipeline(BlendStateDescription.SingleOverrideBlend, write, GetSolidShaders(hasImages), GetConstants(content, blendSpace, isClipped, output, blends: false), hasImages) : null;
             try
             {
                 var (shaders, shadersWithImages) = hasSubpixels ? (_subpixelShaders, _subpixelShadersWithImages) : (_shapeShaders, _shapeShadersWithImages);
                 ObjectDisposedException.ThrowIf(_isDisposed, this); // Dispose waits for the other thread
-                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content, blendSpace, isClipped), hasImages), hasImages);
+                return new(solid, CreatePipeline(hasSubpixels ? s_subpixelBlend : blend, test, hasImages ? shadersWithImages : shaders, GetConstants(content, blendSpace, isClipped, output), hasImages), hasImages);
             }
             catch
             {
@@ -1405,7 +1405,7 @@ public sealed partial class VulkanRenderer : IDisposable
             var kind = content switch { AreaContent.Image => GpuPaintKind.Image, AreaContent.Layer => GpuPaintKind.Layer, _ => default };
             SpecializationConstant[] constants =
             [
-                .. GetConstants(content == AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, blendSpace, isClipped),
+                .. GetConstants(content == AreaContent.AllPaints ? FrameContent.AllPaints : FrameContent.Images, blendSpace, isClipped, output),
                 new(3, content == AreaContent.OnePiece), new(6, (uint)kind),
             ];
             return new(null, CreatePipeline(blend, test, hasImages ? _areaShadersWithImages : _areaShaders, constants, hasImages, isArea: true), hasImages);
@@ -1420,12 +1420,12 @@ public sealed partial class VulkanRenderer : IDisposable
         });
     }
 
-    private static SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped) =>
+    private static SpecializationConstant[] GetConstants(FrameContent content, BlendSpace blendSpace, bool isClipped, OutputDescription output, bool blends = true) =>
     [
         new(0, content >= FrameContent.Gradients), new(1, content >= FrameContent.AllPaints), new(2, content >= FrameContent.Effects),
         new(4, content >= FrameContent.AllPaints),
         new(5, blendSpace switch { BlendSpace.Linear => isClipped ? 0u : 3u, BlendSpace.EncodedSrgb => isClipped ? 1u : 4u, _ => isClipped ? 5u : 6u }),
-        new(7, content >= FrameContent.Clips),
+        new(7, content >= FrameContent.Clips), TargetPlan.GetBlendBits(output, blends),
     ];
 
     // What the shapes have. Each one has pipelines of its own, which can also draw what is before it, but not as fast: with gradients in its shader, a pixel

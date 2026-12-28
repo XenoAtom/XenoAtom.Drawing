@@ -46,13 +46,16 @@ public sealed class EncodedSurfaceTests
             Check(StoredPixels(canvas), pattern: false);
         }
 
-        static void Check(ColorRgba8[] pixels, bool pattern)
+        void Check(ColorRgba8[] pixels, bool pattern)
         {
             for (var i = 0; i < pixels.Length; i++)
             {
                 var (x, y) = (i % 8, i / 8);
                 var exact = 100 + (x + 0.5) / 2;
-                var shade = (byte)Math.Round(exact + (pattern ? GradientKernels.GetPattern(x, y) : 0));
+                // At (1, 1) the pattern gives 100.5078125. As a half in [0, 1] it gives 100.48096 steps.
+                var number = exact + (pattern ? GradientKernels.GetPattern(x, y) : 0);
+                var shade = pixels[i].R;
+                Assert.IsTrue(gpu ? SrgbTexture.IsUnorm8(number, shade) : shade == Math.Round(number), $"At {x}, {y} with pattern {pattern}: {number} gave {shade}");
                 Assert.AreEqual(new ColorRgba8(shade, shade, shade), pixels[i], $"At {x}, {y} with pattern {pattern}");
             }
         }
@@ -75,6 +78,21 @@ public sealed class EncodedSurfaceTests
         }
         Assert.AreEqual(default(RenderResult), target.Render(recorder));
         Assert.AreEqual(new ColorRgba8(204, 204, 204), StoredPixels(target)[0]);
+    }
+
+    [TestMethod]
+    public void RedNearEitherEnd_StaysWithinItsAlpha()
+    {
+        using var renderer = new VulkanRenderer(GpuTarget.Device);
+        using var canvas = Create(renderer, new(2, 1));
+        var recorder = new PictureRecorder();
+        canvas.Write(new(1, 0, 2, 1), Rgba, Product, [30, 0, 0, 30]);
+        recorder.FillRect(new(0, 0, 1, 1), Colors.Red.WithAlpha(0.5 / 255));
+        recorder.FillRect(new(1, 0, 2, 1), Colors.Red.WithAlpha(1 - 0.55 / 255));
+        Assert.AreEqual(default, canvas.Render(recorder));
+        var pixels = StoredPixels(canvas);
+        Assert.IsTrue(pixels[0].R <= pixels[0].A && pixels[0].A <= 1, $"{pixels[0]}");
+        Assert.AreEqual(pixels[1].A, pixels[1].R, $"{pixels[1]}");
     }
 
     [TestMethod]
@@ -137,7 +155,7 @@ public sealed class EncodedSurfaceTests
             Assert.AreEqual((byte)0, bytes[i], $"Red at {i / 4}");
             Assert.AreEqual((byte)0, bytes[i + 1]);
             Assert.AreEqual((byte)0, bytes[i + 2]);
-            Assert.AreEqual((byte)128, bytes[i + 3]);
+            Assert.IsInRange(gpu ? 127 : 128, 128, (int)bytes[i + 3]);
         }
     }
 
@@ -288,15 +306,13 @@ public sealed class EncodedSurfaceTests
         using var copy = Create(renderer, area.Size);
         recorder.DrawImage(source.View, area);
         Assert.AreEqual(default(RenderResult), copy.Render(recorder.Finish()));
-        foreach (var surface in new[] { source, copy })
+        var bytes = Read(source, area, Product);
+        for (var i = 0; i < bytes.Length; i += 4)
         {
-            var bytes = Read(surface, area, Product);
-            for (var i = 0; i < bytes.Length; i += 4)
-            {
-                Assert.AreEqual((byte)128, bytes[i + 3]);
-                Assert.AreEqual(bytes[i + 3], bytes[i]);
-            }
+            Assert.IsInRange(gpu ? 127 : 128, 128, (int)bytes[i + 3]);
+            Assert.AreEqual(bytes[i + 3], bytes[i]);
         }
+        CollectionAssert.AreEqual(bytes, Read(copy, area, Product));
     }
 
     [TestMethod]

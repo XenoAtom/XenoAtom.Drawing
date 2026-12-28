@@ -56,7 +56,7 @@ painter.Render(target, recorder, options); // a transparent hole
 
 ## Colors
 
-Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080`. For content that must look as there, choose this too:
+Transparent colors and the edges of shapes are mixed in **linear light**, because it is accurate: half of white over black gives half of the light, `#bcbcbc`. Browsers and most programs mix the numbers of sRGB instead, which gives `#808080` or `#7f7f7f` on a GPU that rounds the half step down. For content that must look as there, choose this too:
 
 ```csharp
 var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace.EncodedSrgb };
@@ -71,6 +71,8 @@ var web = new RenderOptions { Background = Colors.White, BlendSpace = BlendSpace
 - **The colors of a transparent target are multiplied by their alpha**, in linear light. A number can be a little larger than the alpha because of rounding, so limit the result to 1 after you divide by it.
 
 ### Many transparent layers
+
+When the GPU blends directly into an 8-bit or 10-bit UNORM target without sRGB conversion, it can skip a small share of the background. To keep the same pixels on a redraw, the shader drops a background share of half a color step or less. It keeps the whole background for a source alpha below half a step. A larger share stays large enough to count even when the blend unit can skip up to three quarters of a step on a 10-bit target. When alpha must move down to a safe value for a 16-bit export, each bounded product stays at or below it. An additive color keeps the light above its alpha. Targets with hardware sRGB conversion and floating-point layers keep their usual precision.
 
 On the GPU, drawing directly into an 8-bit target rounds after each draw. With many almost transparent layers this can show. For example, 32 black layers with an opacity of 1/255 over white leave 255 or 254, where 241 is right. For an 8-bit target, `IsPrecise = true` mixes in 16-bit floats and rounds once at the end of each recording. This takes more time and memory. The renderer without a GPU always mixes in floats and rounds once at the end, whatever `IsPrecise` says.
 
