@@ -148,17 +148,13 @@ bvec4 IsInRoundedRect(vec4 x, vec4 y, vec2 halfSize, vec2 radius)
     precise vec4 cornerX = dx * scale.x, cornerY = dy * scale.y;
     precise vec4 squared = cornerX * cornerX + cornerY * cornerY;
 
-    // A division can itself multiply by a rounded reciprocal, putting (5, 12) outside
-    // a circle of radius 13. Correct the quotients with their remainders near the edge.
+    // The rounded reciprocal can put (5, 12) outside a circle of radius 13, so correct the quotients near the edge.
     // Allow 2.5 ulps per division and half an ulp per product and sum in the edge check.
     bvec4 nearEdge = lessThanEqual(abs(squared - 1), vec4(16.0 / 8388608));
     if (any(nearEdge))
     {
-        precise vec4 rx = fma(-cornerX, vec4(divisor.x), dx);
-        precise vec4 ry = fma(-cornerY, vec4(divisor.y), dy);
-        precise vec4 ux = fma(rx, vec4(scale.x), cornerX);
-        precise vec4 uy = fma(ry, vec4(scale.y), cornerY);
-        squared = mix(squared, ux * ux + uy * uy, nearEdge);
+        precise vec4 unitX = CorrectQuotient(cornerX, dx, divisor.x, scale.x), unitY = CorrectQuotient(cornerY, dy, divisor.y, scale.y);
+        squared = mix(squared, unitX * unitX + unitY * unitY, nearEdge);
     }
     bvec4 isInCorner = lessThanEqual(squared, vec4(1));
     bvec4 isInRect = lessThanEqual(max(x - halfSize.x, y - halfSize.y), vec4(0));

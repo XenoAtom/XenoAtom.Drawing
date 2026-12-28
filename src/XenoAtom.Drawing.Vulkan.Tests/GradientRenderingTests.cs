@@ -219,17 +219,26 @@ public sealed class GradientRenderingTests
     [DataRow(PainterKind.Cpu)]
     public void ASweep_HasOneColorAlongAStop(PainterKind kind)
     {
-        // The vectors (1, 1/16384) and (41, 41/16384) give the same ratio. Multiplying
-        // by a rounded reciprocal of 41 can move the second pixel before the hard stop.
-        const float stop = 0.159154324f / 16384;
-        var gradient = new SweepGradient(new(0.5, 0.5 / 16384), [new(stop, Colors.Red), new(stop, Colors.Lime)])
+        // The points (x, x / 16384) are on one ray, and their ratio is the same number. Multiplying by a rounded reciprocal gives the number beside it for some
+        // x, and which ones depends on the GPU. So the stop is once exactly on the ray, and once at the next number.
+        const int size = 256;
+        var ray = (kind == PainterKind.Cpu ? 0.15915494f : 0.159154324f) / 16384; // The first factor of VectorMath.GetTurns and of the shader
+        using var painter = new TestPainter(kind, size, size);
+        Check(ray, Colors.Lime);
+        Check(MathF.BitIncrement(ray), Colors.Red);
+
+        void Check(float stop, Color expected)
         {
-            Transform = Matrix3x2F64.CreateScale(1, 16384),
-        };
-        using var painter = new TestPainter(kind, 42, 42);
-        var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, 42, 42), gradient));
-        Assert.AreEqual((ColorRgba8)Colors.Lime, (ColorRgba8)Color.FromLinear(pixels[43]));
-        Assert.AreEqual(pixels[43], pixels[^1]);
+            var gradient = new SweepGradient(new(0.5, 0.5 / 16384), [new(stop, Colors.Red), new(stop, Colors.Lime)])
+            {
+                Transform = Matrix3x2F64.CreateScale(1, 16384),
+            };
+            var pixels = painter.Draw(recorder => recorder.FillRect(new(0, 0, size, size), gradient));
+            for (var x = 1; x < size; x++)
+            {
+                Assert.AreEqual((ColorRgba8)expected, (ColorRgba8)Color.FromLinear(pixels[x * size + x]), $"{x}");
+            }
+        }
     }
 
     [TestMethod]

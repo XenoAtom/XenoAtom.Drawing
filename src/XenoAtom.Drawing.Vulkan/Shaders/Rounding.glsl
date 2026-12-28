@@ -15,6 +15,18 @@ vec4 MultiplyAdd(vec4 a, vec4 b, vec4 c) { precise vec4 result = fma(a, b, c); r
 float Reciprocal(float x) { return 1.0 / x; }
 vec2 Reciprocal(vec2 x) { return vec2(1.0) / x; }
 
+// A quotient that is right to the last bit, from x * reciprocal of the divisor. GPUs of AMD and NVIDIA divide in that way too, and then 5 / 13 or 41 / 41
+// can be the number beside the right one. What is left of x after the division tells how far. Both have to be far from 0 and from the largest float.
+float CorrectQuotient(float quotient, float x, float divisor, float reciprocal)
+{
+    return MultiplyAdd(MultiplyAdd(-quotient, divisor, x), reciprocal, quotient);
+}
+
+vec4 CorrectQuotient(vec4 quotient, vec4 x, float divisor, float reciprocal)
+{
+    return MultiplyAdd(MultiplyAdd(-quotient, vec4(divisor), x), vec4(reciprocal), quotient);
+}
+
 // Start at the nearer texel so the other cannot cancel it at an endpoint. Equal texels
 // give a zero difference, even with separate rounding. The difference fits in a float
 // for image and layer samples, whose textures have at most 16 bits per component.

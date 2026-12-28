@@ -224,10 +224,11 @@ bool GetPlaceBetweenCircles(vec2 point, vec4 circles, precise out float place)
 // turns. The one of atan can be larger, and is another one on each GPU.
 float GetTurns(vec2 point)
 {
-    vec2 size = abs(point);
-    float large = max(size.x, size.y);
-    // A rounded reciprocal can split a ray at a hard stop, for example for x = 1 and x = 41.
-    precise float ratio = large > 0 ? min(size.x, size.y) / large : 0;
+    vec2 size = min(abs(point), 1e30);
+    float small = min(size.x, size.y), large = max(size.x, size.y), reciprocal = Reciprocal(large);
+    // All pixels on a ray need the same ratio, for example x = 1 and x = 41. Else a hard stop can split the ray.
+    precise float estimate = small * reciprocal;
+    precise float ratio = large > 1e-30 ? CorrectQuotient(estimate, small, large, reciprocal) : 0;
     precise float square = ratio * ratio;
     precise float turns = MultiplyAdd(0.00108412905, square, -0.00534827333);
     turns = MultiplyAdd(turns, square, 0.012672496);
