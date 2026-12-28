@@ -224,12 +224,20 @@ That run found more, and `69f321ca` from the Windows computer repairs it:
 | Why | What changed |
 | :--- | :--- |
 | Both cards divide by multiplying with a rounded reciprocal. A sample exactly on a circle was lost, and a hard stop of a sweep gradient changed its color along one ray | `CorrectQuotient` in `Rounding.glsl` corrects the quotient with what is left of the division. With a reciprocal that is up to 3 units in the last place off, it is the exact quotient for all pairs of half pixels up to 2,048, and for all but 26 of 20 million random pairs. The sweep has to be confirmed on Windows |
-| The texture unit of the RTX 4070 loses the light of a pixel with a small share, up to 0.0085 | An image that is enlarged more than 4 times, `Pixelated` and Display P3 mix four separate reads |
+| The texture unit of the RTX 4070 loses the light of a pixel with a small share, up to 0.0080 | On a GPU of NVIDIA, the shader reads the four pixels and mixes them (`VulkanRenderer.FiltersInShader`). In `69f321ca` it did so on each GPU, for some of the images |
 | The RTX 4070 stores 4.529 steps as 4, which Vulkan allows | The test takes what the same GPU stores for a plain gray |
 
-Four tests on the RTX 4070 stay open, all with its texture unit: `RandomImages_LookTheSame` (2), `Image_IsTheSameWithoutAGpu` and `AtExactHalves_OneLevelIsAsGoodAsTwo`.
+**What a texture unit loses.** The largest error of a mix of four pixels in linear light, with `sampler`:
 
-**The four reads cost time where nobody needs them.** An image that is enlarged 5 times takes 0.0325 ns for each pixel on an M4 Pro, and took 0.0167 with the texture unit, whose largest error there is 0.00012. Enlarged 3 times, it takes 0.0168 as before. Part 2 of the next run on Windows measures the texture units of both cards. Then only the GPUs that need the four reads should get them, perhaps for all filtered images.
+| Pixels | RTX 4070 | RX 7600 XT | M4 Pro |
+| :--- | --: | --: | --: |
+| Bytes in sRGB | 0.0080 | 0.0005 | 0.0001 |
+| Bytes with light | 0.0010 | 0.0000 | 0.0001 |
+| Half floats | 0.0012 | 0.0004 | 0.0003 |
+
+- **Only NVIDIA mixes in the shader.** On the RTX 4070, this takes 8 to 30 % more time for a pixel of an image that is reduced or enlarged. On the RX 7600 XT, it would take up to 32 % more for one that is enlarged 3 times, and on the M4 Pro twice as long for 5 times.
+- **It repairs three of the four tests that were open on the RTX 4070:** `RandomImages_LookTheSame` (2) and `AtExactHalves_OneLevelIsAsGoodAsTwo`. This was tried there with `340aabe4`, and has to be confirmed with the final code.
+- **The fourth had another reason.** In `Image_IsTheSameWithoutAGpu`, half a step of 255 of a white ground stays below a dark color. In a target with bytes in sRGB, the RTX 4070 leaves such a rest out when it blends: at 0.55 of a step too, but not at 0.9. The RX 7600 XT keeps it at 0.25. The test now compares floats. The renderer itself leaves out less than half a step in a target with sRGB numbers, the same on each GPU.
 
 **What the exact order costs.** The first repair made a frame of `Shadows` 58 % slower on an M4 Pro, and none of the five scenes that we count showed it. A change of a shader is now measured with all paints and all scenes. Only the calculations that decide something still keep their order, and a product and a sum that belong together are one `fma`. The time of the GPU for a frame that stays the same, against the renderer before the repair:
 
