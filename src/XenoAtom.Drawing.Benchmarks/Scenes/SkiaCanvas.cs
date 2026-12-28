@@ -235,6 +235,12 @@ internal sealed class SkiaCanvas(Func<SKImage, SKImage>? createImage = null) : S
         Canvas.SaveLayer(GetFilter(deviation, color?.Skia, 1).Paint);
     }
 
+    public override void BeginBlurredLayer(RectF64 bounds, double deviation, SceneColor? color, in Matrix3x2F64 matrix)
+    {
+        SetMatrix(Matrix3x2F64.Identity);
+        Canvas.SaveLayer(ToSkia(matrix.TransformBounds(bounds)), GetFilter(deviation, color?.Skia, 1).Paint);
+    }
+
     public override void DrawBackdrop(RectF64 rect, double radius, double deviation) => DrawBackdrop(rect, radius, deviation, 1);
 
     public override void DrawBackdrop(RectF64 rect, double radius, double deviation, double saturation)

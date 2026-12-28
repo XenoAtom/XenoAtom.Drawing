@@ -95,6 +95,9 @@ internal abstract class SceneCanvas
     /// <summary>Starts a layer that gets a blur with a standard deviation. With a color, all of its pixels get this one.</summary>
     public abstract void BeginBlurredLayer(double deviation, SceneColor? color = null);
 
+    /// <summary>Does the same, and says where the content of the layer is before the blur. The matrix does not change the deviation.</summary>
+    public abstract void BeginBlurredLayer(RectF64 bounds, double deviation, SceneColor? color, in Matrix3x2F64 matrix);
+
     /// <summary>Blurs what is below a rounded rectangle, with a standard deviation.</summary>
     public abstract void DrawBackdrop(RectF64 rect, double radius, double deviation);
 

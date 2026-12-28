@@ -75,7 +75,8 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 | `Web game` | XenoAtom, 8 threads | 3.22 | 3.15 | 1.70 (3.40) | 2.60 (3.75) | 3.28 |
 | `Web game` | SkiaSharp, 1 thread | 16.7 | 16.3 | 15.7 (16.5) | 18.1 (19.4) | 16.7 |
 
-- **With one thread**, `Web feed` and `Web animations` take less than half of the time of SkiaSharp, and `Web shop` about the same. `Web article`, `Web tables` and `Web game` take 1.2 to 1.5 times as long, for the reasons in [plan 9](2026-12-25-drawing-09-cpu.md#speed-next-to-skiasharp): more exact edges, and the work for each cell.
+- **SkiaSharp and `Web animations`:** its numbers here are too high, because it did not get the bounds of the blurred layer. With them, a still frame takes 90 ms in place of 180.
+- **With one thread**, `Web feed` takes less than half of the time of SkiaSharp, `Web animations` 0.6 times, and `Web shop` about the same. `Web article`, `Web tables` and `Web game` take 1.2 to 1.5 times as long, for the reasons in [plan 9](2026-12-25-drawing-09-cpu.md#speed-next-to-skiasharp): more exact edges, and the work for each cell.
 - **With 8 threads**, every page is at least 3.5 times as fast as SkiaSharp, which draws a bitmap with one.
 
 **Millions of instructions of the processor**, still / whole pixels / parts of a pixel / moves:

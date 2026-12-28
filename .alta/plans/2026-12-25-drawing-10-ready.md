@@ -45,7 +45,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first. It needs all other
   - [x] The public API of all packages is read once more as a whole, because no name can change after it. Since then, only budgets for caches were added: `CacheBudgets` for the renderers, and `cacheBudget` for shaped text.
   - [ ] [The known issues](../../site/docs/known-issues.md) are read again: what has arrived since, such as HarfBuzz 15.1 on NuGet, is taken, and the rest stays in the list.
   - [ ] All benchmarks have run on Windows with the code of all plans, and it is optimized there ("Ready for x64"). Then the long run and the last comparison with Skia use the final code.
-  - [ ] The last comparison also gives Skia the bounds of its layers in `Small groups` and `Soft icons`. They use `SaveLayer` without bounds, and are the largest ratios of [the benchmarks](../../site/docs/benchmarks.md).
+  - [x] The comparison gives Skia the bounds of its layers in all scenes that have small ones. They used `SaveLayer` without bounds. On the Mac, our lead fell from 51 to 7 times in `Small groups` and from 89 to 23 times in `Soft icons`, and `Blended cards` is slower than with Skia. [The benchmarks](../../site/docs/benchmarks.md) are corrected.
   - [x] Tried with packages of a local folder, on this Mac: `HelloDrawing` draws the same picture with the JIT and as a native program of 6.4 MB, without a warning. A package needs exactly its own version of the others, because they use internals of each other. A program that mixes versions gets the warning NU1608.
 
 ## The review of the API
@@ -172,7 +172,7 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 | Image, reduced to 2/3 | 0.0164 | 0.0219 | 0.0527 | 0.0092 |
 
 - **The RTX 4070 blends into a target with sRGB at half speed.** One color takes 0.0117 ns there, and gradients and images take hardly longer. So the price is linear light, as [the docs say](../../site/docs/vulkan.md), and not our shader.
-- **The RX 7600 XT reads images slowly,** and only when it reads many pixels of them. That looks like the bandwidth of its memory, because our textures may not be compressed there. A study is on its way.
+- **The RX 7600 XT reads images slowly,** and only when it reads many pixels of them. [What was measured](#images-on-the-rx-7600-xt).
 
 **The scenes.** The sum of the processor and the GPU for a still frame, in ms, and the fastest of the three Skia renderers:
 
@@ -193,10 +193,11 @@ Commit `c1ede483`, with all plans, on 27 December 2026. The clock of both GPUs w
 | Shadows | 0.47 | 0.26 | 0.70 | 0.43 |
 | Nested layers | 0.78 | 0.36 | 0.85 | 0.52 |
 
+- **`Small groups`, `Blended cards`, `Soft icons`, `Web animations` and `Fading rows` count for nothing here.** Skia did not get the bounds of its layers, which made it up to 30 times slower on the Mac. The benchmark gives them now, and the five have to be measured again on Windows.
 - Of 24 scenes with nothing changed, ours take less time in 21 on the RTX 4070 and in 17 on the RX 7600 XT. `Seamless map` counts among them, although Skia draws it with seams.
 - `Slanted blur`, `Shadows` and `Nested layers` are slower on both. Their time is in the GPU.
 - The first frame of a page with images takes longer than with Skia: `Web shop` 1.51 ms against 0.56 ms on the RTX 4070. Skia has its images in the GPU before the clock starts, and we copy them in this frame.
-- Without a GPU, 20 of 23 scenes are faster than SkiaSharp with one thread. `Shadows`, `Blurred window` and `Seamless map` are not.
+- Without a GPU, 15 of the 18 other scenes are faster than SkiaSharp with one thread. `Shadows`, `Blurred window` and `Seamless map` are not.
 
 **What the run had to confirm**
 
@@ -253,9 +254,22 @@ That run found more, and `69f321ca` from the Windows computer repairs it:
 
 These did not help, and are not in the code: a branch around the correction of almost opaque colors, a reciprocal in place of a quotient without a correction (it moves a stop, and loses a sample on the edge of a circle), and bits from the processor that say when the scale of a level is a power of two (0.5 % at most in the `Mixed` scenes without depth).
 
-- [ ] The 29 tests are repaired, and pass on all three GPUs.
-- [ ] Images on the RX 7600 XT: the reason is measured, and repaired if it is ours.
+- [x] The 29 tests are repaired, and pass on the RTX 4070 and the RX 7600 XT. With `cab9e5d9`, 2,564 of 2,565 tests of the renderer pass on each.
+- [ ] `TwelveChangingPictureImages_150Frames_AllocatesNothingAndKeepsLayerTargets` is the one that failed on both. It counted 0 bytes, but a collection came in between, so the count means nothing. The computer had hardly any free memory then. The test has to run there once more.
+- [ ] Images on the RX 7600 XT: the reason is found, and repaired if it is ours.
 - [ ] The tests and the numbers of the small Radeon.
+
+#### Images on the RX 7600 XT
+
+Photos with their own size over each other, with alpha 0.5. Each further layer takes 0.020 to 0.027 ns for each pixel with our renderer, and at most 0.010 with Skia Ganesh. The first layer takes as long with both. It looks as if the hardware draws the layers of Skia tile by tile, with the image in its cache, and reads the image from the memory again for each of ours. What in our draws prevents it is open.
+
+| Not the reason | How we know |
+| :--- | :--- |
+| The usage flags and formats of our textures | A texture that can only be read is as slow |
+| One draw for all layers | A draw for each layer takes the same time |
+| The depth | Without one, the time is the same |
+
+In a target of 768 × 512 pixels, where all fits into the cache of 32 MiB, a layer of a photo takes only 0.010 to 0.014 ns. A frame with a single layer of images takes about as long as with Skia.
 
 ## The paints in the shader
 
@@ -409,7 +423,7 @@ Counted on 2026-12-28 for a still frame of each scene with a depth. With the cha
 
 - **All other scenes** have as many calls as before. The GPU takes the same time for `Dashboard`, `Blurred window`, `Web shop` and `Web feed`.
 - **`Shadows` is still slower than Skia,** which takes 0.23 to 0.25 ms for the whole frame. Our time is in the GPU, for the exact edges.
-- **Not measured yet** on the RTX 4070 and the RX 7600 XT.
+- **On Windows,** another change with fewer calls, which was not kept, saved 42 % of the processor time of `Shadows`. This one is not measured there yet.
 
 #### Clips with a shape
 

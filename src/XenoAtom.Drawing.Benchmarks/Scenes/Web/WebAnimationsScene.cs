@@ -114,7 +114,7 @@ internal sealed class WebAnimationsScene : WebScene
         canvas.FillTiles(new(0, 0, ViewWidth, 2000), _dots, At(0, -scroll));
 
         // Four spots behind the title, with filter: blur(60px)
-        canvas.BeginBlurredLayer(60 * Scale);
+        canvas.BeginBlurredLayer(new(70, 90, 1490, 490), 60 * Scale, null, At(0, -scroll));
         for (var i = 0; i < s_spots.Length; i++)
         {
             var (sin, cos) = Math.SinCos(index * 0.02 + i * 1.7);

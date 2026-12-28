@@ -33,8 +33,9 @@ internal sealed class FadingRowsScene : Scene
         var first = (int)(frame.Scroll / RowHeight);
         for (var i = first; i < first + 32; i++)
         {
-            canvas.BeginLayer(0.3f + i % 8 * 0.08f);
-            canvas.Draw(_rows[i], Matrix3x2F64.CreateTranslation(40, i * RowHeight - frame.Scroll));
+            var place = Matrix3x2F64.CreateTranslation(40, i * RowHeight - frame.Scroll);
+            canvas.BeginLayer(new(0, 0, Width - 80, RowHeight - 2), 0.3f + i % 8 * 0.08f, BlendMode.SourceOver, place);
+            canvas.Draw(_rows[i], place);
             canvas.EndLayer();
         }
     }
@@ -59,7 +60,7 @@ internal sealed class SmallGroupsScene : Scene
         for (var i = 0; i < 200; i++)
         {
             var place = Matrix3x2F64.CreateTranslation(40 + i % 20 * 150, 40 + i / 20 * 200 - frame.Scroll % 200);
-            canvas.BeginLayer(0.4f);
+            canvas.BeginLayer(new(-1, -1, 131, 171), 0.4f, BlendMode.SourceOver, place);
             canvas.FillRoundedRect(new(0, 0, 130, 170), 12, s_card, place);
             canvas.StrokeRoundedRect(new(0, 0, 130, 170), 12, 2, s_accent, place);
             canvas.FillEllipse(new(25, 20, 105, 100), s_accent, place);
@@ -118,21 +119,21 @@ internal sealed class BlendedCardsScene : Scene
             var place = Matrix3x2F64.CreateTranslation(20 + i % 6 * 500, 20 + i / 6 * 500 - frame.Scroll % 100);
             canvas.FillRoundedRect(new(0, 0, 460, 460), 24, s_colors[i % 4], place);
 
-            canvas.BeginLayer(1, BlendMode.Multiply);
+            canvas.BeginLayer(new(20, 20, 440, 140), 1, BlendMode.Multiply, place);
             canvas.FillRoundedRect(new(20, 20, 440, 140), 16, s_colors[(i + 1) % 4], place);
             canvas.EndLayer();
 
-            canvas.BeginLayer(0.9f, BlendMode.Overlay);
+            canvas.BeginLayer(new(40, 60, 240, 260), 0.9f, BlendMode.Overlay, place);
             canvas.FillEllipse(new(40, 60, 240, 260), s_colors[(i + 2) % 4], place);
             canvas.Fill(_icons[i], s_background, Matrix3x2F64.CreateScale(4) * Matrix3x2F64.CreateTranslation(100, 120) * place);
             canvas.EndLayer();
 
-            canvas.BeginLayer(0.9f);
+            canvas.BeginLayer(new(220, 220, 440, 440), 0.9f, BlendMode.SourceOver, place);
             for (var j = 0; j < 8; j++)
             {
                 canvas.FillRect(new(220, 220 + j * 28, 440, 240 + j * 28), s_colors[(i + j) % 4], place);
             }
-            canvas.BeginLayer(1, BlendMode.DestinationIn);
+            canvas.BeginLayer(new(220, 220, 440, 440), 1, BlendMode.DestinationIn, place);
             canvas.FillEllipse(new(220, 220, 440, 440), s_mask, place);
             canvas.EndLayer();
             canvas.EndLayer();
@@ -159,10 +160,12 @@ internal sealed class SoftIconsScene : Scene
         for (var i = 0; i < 200; i++)
         {
             var place = Matrix3x2F64.CreateScale(3) * Matrix3x2F64.CreateTranslation(60 + i % 20 * 150, 60 + i / 20 * 200 - frame.Scroll % 200);
-            canvas.BeginBlurredLayer(6, s_shadow);
-            canvas.Fill(_icons[i % _icons.Length], s_background, place * Matrix3x2F64.CreateTranslation(0, 8));
+            var icon = _icons[i % _icons.Length];
+            var below = place * Matrix3x2F64.CreateTranslation(0, 8);
+            canvas.BeginBlurredLayer(icon.Bounds, 6, s_shadow, below);
+            canvas.Fill(icon, s_background, below);
             canvas.EndLayer();
-            canvas.Fill(_icons[i % _icons.Length], s_colors[i % 4], place);
+            canvas.Fill(icon, s_colors[i % 4], place);
         }
     }
 }

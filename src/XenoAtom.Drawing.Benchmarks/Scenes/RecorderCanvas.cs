@@ -79,6 +79,8 @@ internal sealed class RecorderCanvas : SceneCanvas
 
     public override void BeginBlurredLayer(double deviation, SceneColor? color) => _scopes.Push(Recorder.Layer(new LayerOptions { Blur = 2 * deviation, TintColor = color?.Color }));
 
+    public override void BeginBlurredLayer(RectF64 bounds, double deviation, SceneColor? color, in Matrix3x2F64 matrix) => BeginBlurredLayer(deviation, color);
+
     public override void BeginSeamlessLayer() => _scopes.Push(Recorder.Layer(new LayerOptions { IsSeamless = true }));
 
     public override void EndLayer() => _scopes.Pop().Dispose();

@@ -4,11 +4,13 @@
     eng/images/benchmarks.py "Apple M4 Pro=m4.md" "GeForce RTX 4070=rtx.md" "Radeon RX 7600 XT=rx.md"
 
 A number is the time of the fastest of the three renderers of Skia, divided by ours. The time is the one of the processor and of the GPU together.
-The last lines also compare with the most exact renderer of Skia. The other two take 4 samples for each pixel.
+The last lines also compare with the most exact renderer of Skia. The other two take 4 samples for each pixel. A scene that is missing in a report has no dot
+for this GPU, and does not count for its median.
 """
 
 import math
 import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -47,7 +49,8 @@ def read_ratios(path, skia='Skia'):
         times = {name: gpu[key][name] + processor[key][name] for name in gpu[key] if name in processor[key]}
         return min(time for name, time in times.items() if name.startswith(skia)) / times[OURS]
 
-    return {scene: (ratio((scene, 'nothing')), ratio((scene, 'what moves' if (scene, 'what moves') in gpu else 'all'))) for scenes in GROUPS.values() for scene in scenes}
+    return {scene: (ratio((scene, 'nothing')), ratio((scene, 'what moves' if (scene, 'what moves') in gpu else 'all'))) for scenes in GROUPS.values() for scene in scenes
+            if (scene, 'nothing') in gpu}
 
 
 def draw(devices):
@@ -78,6 +81,8 @@ def draw(devices):
             parts.append(f'<text x="{x:.1f}" y="{top - 12}" text-anchor="middle" font-size="12" fill="{MUTED}">{name}×</text>')
         for scene, y in places.items():
             for lane, ((name, ratios), color) in enumerate(zip(devices.items(), COLORS)):  # Three lanes, so no dot hides another one
+                if scene not in ratios:
+                    continue
                 value = ratios[scene][index]
                 parts.append(f'<circle cx="{x_of(index, value):.1f}" cy="{y + 6 * (lane - 1)}" r="5" fill="{color}" stroke="#fff" stroke-width="1.5"><title>{scene}, {name}: {value:.2f}×</title></circle>')
         parts.append(f'<text x="{start + 4:.1f}" y="{bottom + 18}" font-size="12" fill="{MUTED}">Skia is faster</text>')
@@ -96,15 +101,15 @@ def print_table(devices):
     names = list(devices)
     print('| Scene | ' + ' | '.join(f'{name}, {kind}' for kind in ('same', 'changed') for name in names) + ' |')
     print('| :--- |' + ' ---: |' * 2 * len(names))
-    for scene in next(iter(devices.values())):
-        print(f'| {scene} | ' + ' | '.join(f'{devices[name][scene][index]:.2f}×' for index in range(2) for name in names) + ' |')
+    for scene in [scene for scenes in GROUPS.values() for scene in scenes]:
+        print(f'| {scene} | ' + ' | '.join(f'{devices[name][scene][index]:.2f}×' if scene in devices[name] else '–' for index in range(2) for name in names) + ' |')
 
 
 def print_summary(title, devices):
     for index, panel in enumerate(PANELS):
         for name, ratios in devices.items():
-            values = sorted(ratio[index] for ratio in ratios.values())
-            print(f'{title}. {panel}, {name}: faster in {sum(value > 1 for value in values)} of {len(values)}, median {values[len(values) // 2]:.2f}×')
+            values = [ratio[index] for ratio in ratios.values()]
+            print(f'{title}. {panel}, {name}: faster in {sum(value > 1 for value in values)} of {len(values)}, median {statistics.median(values):.2f}×')
 
 
 paths = dict(argument.split('=', 1) for argument in sys.argv[1:])

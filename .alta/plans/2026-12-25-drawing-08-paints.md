@@ -415,11 +415,11 @@ Without a profile, the cycles of two rounds are within 1 %, with one within 2 %,
 
 | | XenoAtom | Skia Ganesh | Skia Graphite, 4 samples |
 | :--- | --: | --: | --: |
-| Fading rows | 0.44 (0.53) | 4.79 | 4.95 |
-| Small groups | 0.51 (0.61) | 29.27 | 31.75 |
+| Fading rows | 0.45 (0.45) | 0.58 | 0.59 |
+| Small groups | 0.50 (0.50) | 2.98 | 2.85 |
 | Nested layers | 1.10 (1.17) | 0.52 | 0.47 |
 
-Skia draws each layer into a target of its own, so many small ones cost it 10 to 60 times as much. Four layers over the whole target take us twice as long as Skia, which draws the same four layers: its pages have 8 bits for a color and no depth, ours have 16-bit floats and a depth. [Large transparent areas](#large-transparent-areas-1) has what is known about the rest.
+The first two rows are from 29 December, with the bounds of each layer for Skia. Without them, it took 5 and 30 ms. Skia draws each layer into a target of its own, so 200 small groups cost it 6 times as much. Four layers over the whole target take us twice as long as Skia, which draws the same four layers: its pages have 8 bits for a color and no depth, ours have 16-bit floats and a depth. [Large transparent areas](#large-transparent-areas-1) has what is known about the rest.
 
 **A page keeps its depth.** Without one, the three scenes are 8 to 15 % slower. A depth that is not stored is not faster than one that is, so XenoAtom.Graphics needs no change for it. The times with a depth in the target and everything changed, as the fastest of 3 rounds:
 
@@ -516,7 +516,7 @@ A target with 8 bits cannot be nearer than half a step. The first version rounde
 | Moving shapes | 9,299,420 → 9,307,730 → 9,307,782 | 8,585,805 → 8,587,974 → 8,586,095 |
 | Board | 5,268,053 → 5,382,165 → 5,278,802 | 4,807,243 → 4,857,168 → 4,817,410 |
 
-**`Blended cards`**, a scene with many small modes that read what is below them, 3072 × 2048 pixels, in ms until the GPU is done, for a frame in which nothing changes: 3.86, against 13.11 with Skia Ganesh and 11.16 with Skia Graphite and 4 samples. The frame has 73 passes.
+**`Blended cards`**, a scene with many small modes that read what is below them, 3072 × 2048 pixels, in ms until the GPU is done, for a frame in which nothing changes: 3.86. The frame has 73 passes. Skia Ganesh takes 2.75 and Skia Graphite 1.30, when they know the bounds of the layers. An earlier comparison did not give them, and showed 13.11 and 11.16.
 
 ### Pipelines
 
