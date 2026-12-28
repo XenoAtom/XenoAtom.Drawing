@@ -73,7 +73,7 @@ Each step is one plan. Tick it here when its own plan is `done`.
 - [x] 16. [Images of the web](2026-12-26-drawing-16-web-images.md): files in parts, animations, more formats, video.
 - [x] 17. [Surfaces and output](2026-12-26-drawing-17-surfaces.md): the canvas of HTML, wide gamut and HDR.
 - [x] 18. [Planes in space](2026-12-26-drawing-18-planes.md): perspective.
-- [ ] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, guide.
+- [x] 19. [Whole pages](2026-12-26-drawing-19-pages-of-the-web.md): scenes, limits, reading, processes, guide.
 
 ## Decisions they share
 

@@ -1,6 +1,6 @@
 ---
 title: "Drawing 19: whole pages of the web"
-status: in-progress
+status: done
 created: 2026-12-26
 summary: The proof that the library can carry a web engine - benchmarks with real pages, limits against hostile ones, pictures that can be read and sent to another process, and a guide.
 ---
@@ -14,7 +14,7 @@ Read [the overview](2026-12-25-drawing-00-overview.md) first, with its [rules fo
 Our 17 scenes look like user interfaces, maps and pictures. A page of the web is longer, has more text in more fonts, clips in clips, many images of all sizes, and parts that scroll and move.
 
 - [x] **Six scenes, made by hand** after typical pages, without content of others: an article, a shop with many images, a dashboard with tables, a social feed with a blurred bar over it, a page with animations, and a canvas with a game. They are `Web article` to `Web game` in the benchmarks. A test finds each allocation in their frames, with both renderers.
-- [ ] Each one is measured for the first frame, a still frame, a frame that scrolls by whole pixels and by parts of a pixel, and a frame that moves, with a GPU and without, next to Skia. The time, the instructions, the memory and the allocated bytes.
+- [x] Each one is measured for the first frame, a still frame, a frame that scrolls by whole pixels and by parts of a pixel, and a frame that moves, with a GPU and without, next to Skia. The time and the instructions are [below](#the-pages-next-to-skia), and so are [the memory and the allocated bytes](#memory-and-allocated-bytes-of-the-pages).
 - [x] **Scrolling in two ways:** all visible pictures drawn again, and rows of pixels that an engine keeps. [The result](#when-to-keep-pixels-of-a-page) says when an engine needs them at all, and is in the guide.
 - [x] **One rare thing among 10,000 common shapes:** a clip by a path, a tiled image, a cubic filter. The common ones do not get slower. The scenes are `Mixed shapes`, without a rare thing, and three more with some: `Mixed, repeated ground`, `Mixed, clip by a path` and `Mixed, often a rare thing`.
 - [x] What is slow in them became work of the plan that it belongs to. Each glyph is drawn once now, and not for each cell of 16 × 16 pixels: a page of small text without a GPU takes 3.8 ms on one thread instead of 4.5, and 2.0 ms with SkiaSharp. What is still slower than with Skia is [below](#the-pages-next-to-skia), with the plan that it belongs to.
@@ -88,6 +88,40 @@ Our 17 scenes look like user interfaces, maps and pictures. A page of the web is
 | `Web feed` | 351.1 / 326.7 / 323.0 / 341.5 | 351.5 / 363.1 / 360.6 / 361.4 | 2.9 / 1.9 / 2.1 / 2.1 | 3.6 / 3.1 / 4.6 / 3.9 | 6.3 / 5.9 / 7.4 / 6.5 |
 | `Web animations` | 1801.5 / 1410.1 / 1667.7 / 1448.6 | 1890.6 / 1936.9 / 2454.3 / 1871.8 | 3.2 / 2.0 / 4.1 / 12.1 | 3.9 / 3.8 / 5.5 / 23.7 | 8.0 / 8.2 / 9.8 / 22.8 |
 | `Web game` | 700.9 / 617.8 / 686.9 / 628.6 | 290.8 / 274.8 / 339.1 / 293.9 | 4.3 / 2.9 / 3.9 / 3.0 | 7.0 / 5.6 / 9.5 / 7.6 | 8.7 / 8.1 / 10.1 / 13.6 |
+
+### Memory and allocated bytes of the pages
+
+MB that the process takes on the same Mac beside the images and fonts of the page, still / whole pixels / parts of a pixel / moves. With a GPU, this includes the driver and its programs:
+
+| Page | With a GPU | Without a GPU, 1 thread | Without a GPU, 8 threads |
+| :--- | ---: | ---: | ---: |
+| `Web article` | 424 / 425 / 431 / 423 | 14 / 14 / 12 / 12 | 15 / 17 / 18 / 16 |
+| `Web shop` | 441 / 480 / 486 / 495 | 14 / 15 / 15 / 15 | 16 / 17 / 17 / 17 |
+| `Web tables` | 434 / 447 / 467 / 490 | 16 / 17 / 17 / 16 | 23 / 24 / 24 / 24 |
+| `Web feed` | 467 / 474 / 578 / 540 | 45 / 46 / 46 / 47 | 49 / 48 / 49 / 49 |
+| `Web animations` | 437 / 519 / 557 / 817 | 81 / 83 / 83 / 209 | 86 / 87 / 88 / 218 |
+| `Web game` | 472 / 485 / 529 / 477 | 14 / 15 / 20 / 15 | 17 / 18 / 18 / 18 |
+
+- **Managed memory that all threads allocate for a frame**, once the lists have grown: 0 or 1 byte with a GPU, at most 22 with one thread and at most 89 with 8 threads. The few bytes are averages over seconds, from a list that still grows once.
+- **`Web animations` needs 666 frames until then**, when its content moves without a GPU. Moving text has a new size or place in each frame, so it needs new images of its glyphs, up to the 64 MB of their cache. After that, 100 seconds with one thread allocated 24 bytes per frame.
+- The array of this cache doubled without a look at the limit, and could take 128 MB. It stops at 64 MB now, and `SmallGlyphsOfManySizesStayWithinTheirLimit` checks it.
+
+### Memory while a view zooms
+
+A picture of 3072 × 2048 pixels grows from 10 % to 100 % over 250 frames and goes back over another 250, eight times. MB of managed memory that all threads allocated in cycles 3 to 8 together, before and after the renderers kept what a zoom needs again:
+
+| Scene | With a GPU | Without a GPU, 1 thread | Without a GPU, 14 threads |
+| :--- | ---: | ---: | ---: |
+| `Blurred window` | 134.2 → 25.0 | 2,277.7 → 0 | 2,278.4 → 0.3 |
+| `Dashboard` | 133.5 → 25.3 | 0 → 0 | < 0.1 → 0.1 |
+| `Page` | 0.3 → 0.2 | 0 → 0 | 0 → 0 |
+| `Map` | 394.4 → 18.2 | 0 → 0 | 2.0 → 1.4 |
+| `Web article` | 7.0 → 7.1 | 623.7 → < 0.1 | 645.8 → 0 |
+
+- What remains are mostly first times: a list grows when a cycle needs more than all before it. In 60 cycles of 100 frames, `Page` allocated for the last time in cycle 14 and `Web article` in cycle 41.
+- No list, table of tiles or memory for blurs was given back during these cycles. They go after 600 frames in a row that need much less, and the memory for blurs after 120 frames without any.
+- The price is memory after one huge frame, which stays for ten seconds instead of two at 60 frames per second.
+- Instructions of still frames changed by 0.006 % at most, and no pixel changed.
 
 ### When to keep pixels of a page
 
@@ -238,4 +272,4 @@ The package uses only public API, as the sample does. That proves that the reade
   - In ten rounds of 50 frames with outline clips, only the second allocated, 184 B. The last 400 frames allocated 0 B.
 - [x] [The Skia table](../../doc/skia.md) covers surfaces and snapshots, perspective, the picture reader, shaping and sharp edges.
 
-**Zero allocations:** each scene of step 1 in its still, scrolling and moving frames.
+**Zero allocations:** each scene of step 1 in its still, scrolling and moving frames, [measured](#memory-and-allocated-bytes-of-the-pages) and checked by a test.
