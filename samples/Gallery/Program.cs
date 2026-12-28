@@ -52,9 +52,10 @@ switch (args)
             Gallery png [page ...] [--output <folder>] [--scale <n>] [--cpu]  Draws pages into PNG files, by default all with a scale of 2
                     [--area <left,top,width,height>]                          Only this part, in units: a page has 800 x 500
             Gallery window [--p3|--hdr|--pq]                                  Arrow keys or Page Up/Down change page, C cycles color mode, Escape closes
-            Gallery docs [page ...]                                           Draws the pictures of site/gallery.md again: the ones that have changed,
-                                                                              or the ones that you name
-            Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or looks different there
+            Gallery docs [page ...]                                           Draws the pictures of site/gallery.md and the banner again: the ones that
+                                                                              have changed, or the pages that you name
+            Gallery check [--gpu]                                             Fails if a page has no picture in the docs, or if it or the banner looks
+                                                                              different there
             Gallery frames [--texture]                                        Checks that the frames of a window allocate no memory. It needs
                                                                               VK_EXT_headless_surface, which Lavapipe has
 
@@ -143,14 +144,22 @@ int UpdateDocs(string[] names)
     using var drawer = PageDrawer.CreateWithoutGpu();
     foreach (var (name, create) in chosenPages)
     {
-        var picture = drawer.Draw(create, DocPictures.Scale);
-        if (names.Length > 0 || !docs.IsCurrent(name, picture))
-        {
-            docs.Save(name, picture);
-            Console.WriteLine(docs.GetPath(name));
-        }
+        Update(docs.GetPath(name), drawer.Draw(create, DocPictures.Scale));
+    }
+    if (names.Length == 0)
+    {
+        Update(docs.BannerPath, Banner.Draw(drawer));
     }
     return 0;
+
+    void Update(string path, Bitmap picture)
+    {
+        if (names.Length > 0 || !DocPictures.IsCurrent(path, picture))
+        {
+            DocPictures.Save(path, picture);
+            Console.WriteLine(path);
+        }
+    }
 }
 
 int Check(PageDrawer drawer)

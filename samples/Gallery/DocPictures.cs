@@ -3,7 +3,7 @@ using XenoAtom.Drawing;
 
 namespace Gallery;
 
-/// <summary>The pictures of the pages in the docs. They are drawn without a GPU, which gives the same pixels on each computer.</summary>
+/// <summary>The pictures of the pages in the docs, and the banner. They are drawn without a GPU, which gives the same pixels on each computer.</summary>
 internal sealed class DocPictures
 {
     /// <summary>How many pixels a unit has in a picture.</summary>
@@ -41,7 +41,9 @@ internal sealed class DocPictures
 
     public string GetPath(string page) => Path.Combine(_root, "site", "img", "gallery", $"{page}.png");
 
-    /// <summary>Compares all pages with their pictures.</summary>
+    public string BannerPath => Path.Combine(_root, "site", "img", "banner.png");
+
+    /// <summary>Compares all pages and the banner with their pictures.</summary>
     /// <param name="drawer">What draws the pages.</param>
     /// <returns>What is wrong, in sentences, and the largest mean difference of a square for each page, in steps of 255.</returns>
     public (List<string> Problems, List<(string Page, double Difference)> Differences) Check(PageDrawer drawer)
@@ -56,34 +58,41 @@ internal sealed class DocPictures
             }
             differences.Add((name, difference));
         }
+        if (FindChange("banner", BannerPath, Banner.Draw(drawer), out var change) is { } outdated)
+        {
+            problems.Add(outdated);
+        }
+        differences.Add(("banner", change));
         return (problems, differences);
     }
 
     // Returns null if the docs show the page as it is
     private string? FindProblem(string page, Bitmap drawn, out double difference)
     {
+        var problem = FindChange(page, GetPath(page), drawn, out difference);
+        return problem is null && !_text.Contains($"(img/gallery/{page}.png)", StringComparison.Ordinal) ? $"{page}: site/gallery.md does not show img/gallery/{page}.png." : problem;
+    }
+
+    // Returns null if the file looks like what was drawn
+    private static string? FindChange(string name, string path, Bitmap drawn, out double difference)
+    {
         difference = 0;
-        var path = GetPath(page);
         if (!File.Exists(path))
         {
-            return $"{page}: there is no picture. `Gallery docs` draws it.";
-        }
-        if (!_text.Contains($"(img/gallery/{page}.png)", StringComparison.Ordinal))
-        {
-            return $"{page}: site/gallery.md does not show img/gallery/{page}.png.";
+            return $"{name}: there is no picture. `Gallery docs` draws it.";
         }
         (difference, var place, var count) = Compare(Bitmap.Load(path, new BitmapDecodeOptions { Format = drawn.Format }), drawn);
         return difference <= MaxDifference ? null : string.Create(CultureInfo.InvariantCulture,
-            $"{page}: it does not look like its picture any more in {count} squares of {SquareSize} pixels. The largest difference is {difference:0.0} of 255, around pixel {place}. If this is right, `Gallery docs` draws the picture again.");
+            $"{name}: it does not look like its picture any more in {count} squares of {SquareSize} pixels. The largest difference is {difference:0.0} of 255, around pixel {place}. If this is right, `Gallery docs` draws the picture again.");
     }
 
-    /// <summary>Tells whether the picture of a page is there and looks like the page. Then it stays as it is, also if some pixels are not the same.</summary>
-    public bool IsCurrent(string page, Bitmap drawn) => File.Exists(GetPath(page)) && Compare(Bitmap.Load(GetPath(page), new BitmapDecodeOptions { Format = drawn.Format }), drawn).Difference <= MaxDifference;
+    /// <summary>Tells whether a picture is there and looks like what was drawn. Then it stays as it is, also if some pixels are not the same.</summary>
+    public static bool IsCurrent(string path, Bitmap drawn) => File.Exists(path) && Compare(Bitmap.Load(path, new BitmapDecodeOptions { Format = drawn.Format }), drawn).Difference <= MaxDifference;
 
-    public void Save(string page, Bitmap drawn)
+    public static void Save(string path, Bitmap drawn)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(GetPath(page))!);
-        drawn.Save(GetPath(page), new PngEncodeOptions { CompressionLevel = 9 });
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        drawn.Save(path, new PngEncodeOptions { CompressionLevel = 9 });
     }
 
     private IEnumerable<string> FindOldPictures()

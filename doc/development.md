@@ -59,7 +59,7 @@ dotnet run --project samples/Gallery -c Release -- docs
 dotnet run --project samples/Gallery -c Release -- check
 ```
 
-`docs` draws without a GPU and updates changed PNGs in [site/img/gallery](../site/img/gallery). Add a page name to force that picture. Inspect every changed image. An unexpected change can reveal a rendering bug.
+`docs` draws without a GPU and updates changed PNGs in [site/img/gallery](../site/img/gallery), and the [banner](../site/img/banner.png), which shows parts of the pages. Add a page name to force that picture. Inspect every changed image. An unexpected change can reveal a rendering bug.
 
 `check` compares the sample with the pictures. Add `--gpu` to run the comparison with Vulkan and validation. `frames` checks allocations with a headless surface. Use `frames --texture` if the driver lacks `VK_EXT_headless_surface`.
 

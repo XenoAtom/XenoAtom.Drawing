@@ -15,6 +15,7 @@ The public website, <https://xenoatom.github.io/drawing>, built with [lunet](htt
 | `docs/*.md` | The user guide |
 | `docs/menu.yml`, `menu.yml` | The menu of the guide, and the one at the top. A new page needs an entry |
 | `img/gallery/*.png` | Drawn by `dotnet run --project samples/Gallery -c Release -- docs`. A test compares them with the sample |
+| `img/banner.png` | The picture of a link to the website, and the top of the readme. Drawn with the ones of the gallery |
 | `img/web/*.webp` | Smaller copies for the front page and the gallery, made by `eng/images/web.sh` |
 | `img/*.png` | The small pictures of the guide |
 | `img/benchmarks.svg` | The chart of `docs/benchmarks.md`. `eng/images/benchmarks.py` draws it from the reports, and prints the numbers of the page |

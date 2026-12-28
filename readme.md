@@ -1,12 +1,10 @@
 # XenoAtom.Drawing [![ci](https://github.com/XenoAtom/XenoAtom.Drawing/actions/workflows/ci.yml/badge.svg)](https://github.com/XenoAtom/XenoAtom.Drawing/actions/workflows/ci.yml)
 
-<img align="right" width="256px" height="256px" src="https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/img/XenoAtom.Drawing.png">
+[![The logo and the name XenoAtom.Drawing beside a wall of pictures: a fox, fish, lanterns, a penguin, a heart and more](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/banner.png)](https://xenoatom.github.io/drawing/)
 
 XenoAtom.Drawing is a 2D vector drawing library for .NET. It draws shapes, text and images on the GPU with Vulkan, or on the processor.
 
 **[Website](https://xenoatom.github.io/drawing/)** · [User guide](https://xenoatom.github.io/drawing/docs/) · [Gallery](https://xenoatom.github.io/drawing/gallery/) · [Benchmarks](https://xenoatom.github.io/drawing/docs/benchmarks/)
-
-[![A lake in the mountains at night, with the moon, northern lights, a tent, and the words XenoAtom.Drawing](https://raw.githubusercontent.com/XenoAtom/XenoAtom.Drawing/main/site/img/gallery/poster.png)](https://xenoatom.github.io/drawing/gallery/)
 
 ## ✨ Features
 
