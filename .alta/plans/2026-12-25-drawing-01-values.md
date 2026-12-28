@@ -112,33 +112,40 @@ Instructions, and in brackets how many of them use the stack, before and after:
 
 x64 is here x86-64-v2, what NativeAOT of .NET 11 gives by default. With AVX2 and AVX-512, the callers need 30 and 24 % fewer.
 
-Change of the time on an Apple M4 Pro, with the JIT and a profile, with the JIT without one, and with NativeAOT:
+Change of the time on an Apple M4 Pro, and on an AMD Ryzen 9 9950X with Windows (mean of two runs). For each: with the JIT and a profile, with the JIT without one, and with NativeAOT:
 
-| Case | Profile | No profile | NativeAOT |
-| :--- | ---: | ---: | ---: |
-| Hit test of rectangles, the point is inside | −79 % | −72 % | −73 % |
-| Hit test of rectangles, the point is outside | −28 % | −28 % | −27 % |
-| Scroll: move rectangles and cut them | −18 % | −33 % | −33 % |
-| Bounds of rotated rectangles | −22 % | −23 % | −23 % |
-| Distance of a point to a line | −29 % | −29 % | −30 % |
-| Rounded rectangles with one radius | −32 % | −72 % | −72 % |
-| Borders of rounded rectangles | −30 % | −36 % | −59 % |
-| Hit test of a path with curves | −40 % | −32 % | −20 % |
-| Curves to lines | −13 % | −9 % | −12 % |
-| Stroke of a text | −6 % | −4 % | −5 % |
-| Mean of all cases, also colors, codecs and tiles | −6 % | −7 % | −7 % |
+| Case | ARM64 | x64 |
+| :--- | ---: | ---: |
+| Hit test of rectangles, the point is inside | −79 / −72 / −73 % | −73 / −70 / −71 % |
+| Hit test of rectangles, the point is outside | −28 / −28 / −27 % | +22 / −2 / −6 % |
+| Points to pixels | −6 / +12 / +13 % | −42 / −42 / −43 % |
+| Scroll: move rectangles and cut them | −18 / −33 / −33 % | −1 / −6 / 0 % |
+| Bounds of rotated rectangles | −22 / −23 / −23 % | −2 / −2 / −51 % |
+| Products of matrices | −2 / −2 / −2 % | −7 / −7 / −6 % |
+| Distance of a point to a line | −29 / −29 / −30 % | −14 / −14 / −7 % |
+| Rounded rectangles with one radius | −32 / −72 / −72 % | −45 / −73 / −86 % |
+| Borders of rounded rectangles | −30 / −36 / −59 % | −46 / −44 / −68 % |
+| Hit test of a path with curves | −40 / −32 / −20 % | −10 / −8 / −28 % |
+| Curves to lines | −13 / −9 / −12 % | −1 / +2 / 0 % |
+| Stroke of a text | −6 / −4 / −5 % | −3 / −2 / −16 % |
+| Mean of all cases, also colors, codecs and tiles | −6 / −7 / −7 % | −5 / −6 / −11 % |
 
-**What it costs.** A call that is not inlined hands over a point in one register instead of two. On ARM64 and Linux, a vector then goes to the stack if it is needed after the next call (the column "Call" above). The stroke and the rounding of a single rectangle show it: 5 to 12 % more without a profile, which is 10 to 20 ns. A point cannot go to a native function by value, and in a struct after another field it starts at a multiple of 16 bytes. The remarks of the types say both.
+The bounds and the products on x64 are with two changes that the Ryzen asked for. The machine code looked good, and its times were 38 and 12 % longer than before:
+
+- The exact maximum ended with a subtraction, and each step of a running maximum waits for the one before. Logical operations give the same bits in less time.
+- The rows of a matrix product are computed from the first to the last one on x64, because all rows of a next product wait for the first two. On ARM64, that order would send a row through memory.
+
+**What it costs.** A call that is not inlined hands over a point in one register instead of two. On ARM64 and Linux, a vector then goes to the stack if it is needed after the next call (the column "Call" above). The stroke and the rounding of a single rectangle show it on ARM64: 5 to 12 % more without a profile, which is 10 to 20 ns. On Windows, they take 6 to 12 % less. A point cannot go to a native function by value, and in a struct after another field it starts at a multiple of 16 bytes. The remarks of the types say both.
+
+Some cases take longer on x64. A hit test that always fails at the first number, with a profile, was one branch that the processor guessed right. The transform of 4 or 12 points looks at two rows of the matrix before it chooses a loop: 0.1 to 0.5 ns more for each call. A test of one row first helps a scale, and costs a translation more than that.
 
 **What stays.**
 
-- `RectF64` and `InsetsF64` are passed by value. On ARM64, `in` makes a call 5 to 6 times slower: 4.4 instead of 0.9 ns. On Windows, both ways pass an address. By value, the caller makes a copy of 32 bytes, and only if it needs the value afterwards. With `in`, there is no copy, but the value stays in memory in the whole method. Larger types are passed with `in`.
+- `RectF64` and `InsetsF64` are passed by value. This matters only for a call that is not inlined, and the two processors want the opposite. `RectF64.Intersect` in a method of its own takes 0.9 ns by value and 4.4 ns with `in` on ARM64, but 5.5 ns by value and 2.4 ns with `in` on Windows x64, where the caller copies 32 bytes to pass their address. By value loses 3 ns on one side, `in` 3.5 ns on the other. `in` also keeps the value in memory in the whole method that calls. The members of the types are inlined. A method that is not, and that is called for each of many rectangles, is better inlined or given the whole list. Larger types are passed with `in`: 3.5 instead of 4.1 ns for a matrix on Windows.
 - No `Vector256` for the types, no fused multiply-add (it rounds once instead of twice, so machines would disagree), and no `AggressiveOptimization`: such a method is compiled once, without a profile and before the values of `static readonly` fields are known.
 - The tables below are from the first study.
 
 **The prototype** (XenoUI) had one vector for its points too. The rest was not better: `long` for `PointF32` is the slowest layout of the study, a matrix product made of dot products needs more instructions, and rounding had a version for SSE4.1 only.
-
-The times for x64 are still missing: the machine code is known, but the Mac cannot run it.
 
 ## Numbers of the types
 
