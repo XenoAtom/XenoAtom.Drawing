@@ -43,7 +43,9 @@ For a new discrepancy, separate the texture read, the shader and the final blend
 
 ## Values and loops
 
-A point travels through many short methods. Taking its address can force the JIT to store it on the stack and reload it at each call. Check a caller that constructs, passes and uses the value. Look at its optimized code on Windows x64, Linux x64 and ARM64. The calling conventions differ. [MachineCodeTests](../src/XenoAtom.Drawing.Primitives.Tests/MachineCodeTests.cs) checks for calls and stack traffic.
+A point travels through many short methods. Taking its address can force the JIT to store it on the stack and reload it at each call. Check a caller that constructs, passes and uses the value. Look at its optimized code on Windows x64, Linux x64 and ARM64. The calling conventions differ. [MachineCodeTests](../src/XenoAtom.Drawing.Primitives.Tests/MachineCodeTests.cs) checks for calls, stack traffic and the number of instructions. [UsageCallers](../src/XenoAtom.Drawing.Primitives.MachineCode/UsageCallers.cs) has the code of a program: a hit test, a layout, a scroll. Add a case there when a short method gets long inside a real loop.
+
+Points, sizes, rectangles and matrices are made of vectors. .NET passes them to a native function in vector registers, and a function in C that takes two `double` reads other registers. Nothing reports the wrong numbers. Pass the numbers one by one, or a pointer.
 
 A zeroed options struct must behave like a newly constructed one. Arrays and omitted options can supply that value. Keep an unset bit or a nullable field for a nonzero default. Arithmetic on the stored value can change the last bit on the way back. Add new public structs to [PublicStructTests](../src/XenoAtom.Drawing.Vulkan.Tests/PublicStructTests.cs).
 

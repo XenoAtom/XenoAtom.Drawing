@@ -58,9 +58,9 @@ Nanoseconds per operation, .NET 11, as ARM64 (Apple M4 Pro) / x64 System V (Linu
 
 | Value | Layout | Call | Array |
 | :--- | :--- | ---: | ---: |
-| Point, `double` | **two `double`** | 1.70 / 1.40 / 5.94 | 0.49 / 0.71 / 0.54 |
+| Point, `double` | two `double` | 1.70 / 1.40 / 5.94 | 0.49 / 0.71 / 0.54 |
 | | two `double`, operators through a vector | 6.56 / 6.64 / 5.43 | 0.31 / 0.36 / 0.36 |
-| | one `Vector128<double>` | 2.30 / 4.67 / 4.66 | 0.31 / 0.36 / 0.36 |
+| | **one `Vector128<double>`** | 2.30 / 4.67 / 4.66 | 0.31 / 0.36 / 0.36 |
 | Point, `float` | two `float` | 1.70 / 8.05 / 4.83 | 0.49 / 0.71 / 0.54 |
 | | two `float`, operators through a vector | 6.30 / 3.48 / 4.24 | 0.27 / 0.36 / 0.36 |
 | | **one `Vector2`** | 8.13 / 3.10 / 2.79 | 0.27 / 0.36 / 0.36 |
@@ -78,15 +78,15 @@ Nanoseconds per operation, .NET 11, as ARM64 (Apple M4 Pro) / x64 System V (Linu
 What the machine code says:
 
 - **A struct of two fields that becomes a vector and back (`Unsafe.BitCast`) goes through the stack** at each step, also inside of a loop. An operator uses the fields as they are, or the field is the vector.
-- **Two `double` stay in two registers** through every call on ARM64 and System V: `PointF64` has them. Two calls in a row cost 4.0 and 3.2 ns, with a vector 10.5 and 13.2 ns. Windows passes both by reference: 14.0 and 11.5 ns. Loops over arrays are faster with a vector, and the batch kernels are for them.
+- **Two `double` stay in two registers** through every call on ARM64 and System V. Two calls in a row cost 4.0 and 3.2 ns, with a vector 10.5 and 13.2 ns. Windows passes both by reference: 14.0 and 11.5 ns. Loops over arrays are faster with a vector. `PointF64` first had two `double` for the calls. Real code decided otherwise: see "A second look at the values".
 - **`Vector2` for `PointF32`** instead of the two `float` of the first idea: two `float` share one register in System V, and the JIT takes them apart and puts them together through the stack. Only calls on ARM64 are slower.
 - **One `Vector256` for a rectangle** is the best in loops on x64, but reading an edge costs 5.8 ns on Linux instead of 1.3 ns, and ARM64 and x64 without AVX keep it in memory.
 - **The matrix is nearly a tie.** In a chain of products, six `double` win on x64 (1.6 to 2.2 ns) and rows win on ARM64 in arrays and in calls. Nothing of it is visible in the API. A product that spreads the numbers with a shuffle takes 30 instead of 36 instructions with AVX, but up to 17 more over arrays without it, which is what NativeAOT gives by default. On ARM64 both take the same time, so the simple one stays. With AVX only, the shuffle was tried on the Ryzen too: 0.96 instead of 1.04 ns for many matrices with one parent, and the same for pairs. But a call that is not inlined takes 1.95 instead of 1.40 ns, because Windows saves six registers for it.
-- `Math.Max` and `Vector128.Max` cost about nine instructions on x64 because of NaN. `MaxNative` costs one or two, but the platforms disagree about NaN: it is used only where NaN is excluded before.
+- `Math.Max` and `Vector128.Max` cost up to 13 instructions on x64 because of NaN and the sign of zero, and one on ARM64. `VectorHelper.Min` and `Max` give the same bits with 3 and 5 instructions of SSE2: they ask in both orders and join the answers. `MaxNative` costs one or two, but the platforms disagree about NaN: it is used only where NaN is excluded before.
 - **Whether a comparison is true in all lanes** is one question for the signs of the lanes on x64 (`ExtractMostSignificantBits`), instead of up to six instructions with AVX-512. The JIT of .NET 11 has a fault there: where a comparison is negated, `knotb` also sets the bits above those of the lanes. A color was then not equal to itself, in optimized code only. `VectorHelper.IsAllTrue` cuts these bits off, and `EqualityTests` runs optimized code.
 - A method that is not inlined and gets `this` by address keeps the value in memory in the whole method that calls it. So `ToString`, `Equals(object)` and similar ones are inlined shells that pass the value on.
 
-Chosen for the types that were not measured: `Point32` and `Size32` have two `int`, `RectF32` and `Rect32` one `Vector128` as the color, `InsetsF64` two `Vector128<double>` as the rectangle, and `Matrix3x2F32` six `float`, because the GPU gets it with 24 bytes. Rectangles are passed by value, matrices with `in`.
+Chosen for the types that were not measured: `Point32` and `Size32` have two `int`, `RectF32` and `Rect32` one `Vector128` as the color, `InsetsF64` two `Vector128<double>` as the rectangle, and `Matrix3x2F32` three `Vector2`: the GPU gets it with 24 bytes, and the JIT keeps a struct in registers only up to four fields. Rectangles are passed by value, matrices with `in`.
 
 ## Numbers of the types
 

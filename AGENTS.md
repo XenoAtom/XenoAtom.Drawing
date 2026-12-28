@@ -48,9 +48,9 @@ All tests must pass and docs must be updated before submitting.
 
 Everything above is built on these libraries, so speed is part of their behavior.
 
-- **Values stay in registers.** A small value type is `readonly`, has public constructors that inline, and no method that takes its address in a hot path. Pass values of 16 bytes and less by value. A claim about a type is proven with the machine code of the JIT for x64 and ARM64, not with an opinion.
+- **Values stay in registers.** A small value type is `readonly`, has public constructors that inline, and no method that takes its address in a hot path. Pass values up to 32 bytes by value and larger ones with `in`: the address of a local keeps it in memory in the whole method that calls. A claim about a type is proven with the machine code of the JIT for x64 and ARM64, not with an opinion.
 - **Measure.** A change for speed comes with a benchmark before and after, on a hot path that somebody uses. Leave out what does not help.
-- **SIMD.** Write the `Vector128` version first: NativeAOT for x64 has no AVX2 by default. A wider or scalar version must give the same result, and a test compares them all.
+- **SIMD.** Write the `Vector128` version first: NativeAOT for x64 has no AVX2 by default. A wider or scalar version must give the same result, and a test compares them all. Join several comparisons with `&` and ask once whether all are true. `VectorHelper` has this question, and a minimum and a maximum that are exact and short on x64.
 - **Lists, dictionaries and sets inside a library** come from `XenoAtom.Collections` (`UnsafeList<T>`, `UnsafeList<T>.N16`, `UnsafeDictionary<TKey, TValue>`, `SortByRef`), not from code of our own, unless a benchmark of a hot path speaks for it. They are mutable structs: keep them in a field that is not `readonly`, create them with `new()`, pass them by `ref`, and never show them in a public API. An array of the shared pool stays right for a buffer that lives for one call. If its type has no references, it comes from the pool of bytes through `PooledBuffer<T>`, because an array of another pool is never used for a second type.
 - **No managed allocation in the steady state** of recording and rendering. Tests check it with `GC.GetAllocatedBytesForCurrentThread()`.
 - No reflection, and no warning about trimming or NativeAOT.
