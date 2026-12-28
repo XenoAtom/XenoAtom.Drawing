@@ -85,17 +85,18 @@ public sealed class RedrawHistory
     /// be missing.
     /// </para>
     /// <para>
-    /// <b>Keep the objects.</b> A <see cref="GlyphRun"/>, an image or a gradient is only the same if it is the same object. A new one with the same content is
-    /// drawn again. Paths are compared by their points, unless they are the same object, for up to a million points in a frame: the paths after them count as
-    /// changed. Two pictures at the same place are compared with each other, so only what differs in them counts.
+    /// <b>Keep the objects.</b> An image or a gradient is only the same if it is the same object. A new one with the same content is drawn again. Paths are
+    /// compared by their points, and glyphs of the same source by their numbers and places, for up to a million points and glyphs in a frame: those after
+    /// them count as changed, unless they are the same objects. Two pictures at the same place are compared with each other, so only what differs in them
+    /// counts.
     /// </para>
     /// <para>
     /// <b>Images.</b> Of a <see cref="WritableBitmap"/>, only the pixels that were written count. Of an <see cref="ImageSlot"/>, these are what its content
     /// had and what it has now. An image whose changes nobody knows, such as a texture of the application, always counts as changed.
     /// </para>
     /// <para>
-    /// Everything counts as changed in the first call, and when one of the options is another one, also the matrix. Only
-    /// <see cref="RenderOptions.Area"/> does not count.
+    /// Everything counts as changed in the first call, and when an option that changes the look of the frame is another one, also the matrix.
+    /// <see cref="RenderOptions.Area"/> and <see cref="RenderOptions.History"/> do not count.
     /// </para>
     /// </remarks>
     /// <param name="picture">What the next frame shows.</param>

@@ -42,7 +42,7 @@ public readonly record struct RenderResult
         };
 }
 
-/// <summary>The kinds of limits that a frame can reach. The docs of the renderers have their numbers.</summary>
+/// <summary>The kinds of limits that a frame can reach.</summary>
 /// <remarks>
 /// Later versions can have more kinds. So look for the ones that you mean with <see cref="Enum.HasFlag"/>, or use <see cref="RenderResult.IsComplete"/>, but
 /// do not expect that a value is one of these.
@@ -54,21 +54,24 @@ public enum RenderLimitKinds
     None = 0,
 
     /// <summary>Too many shapes, glyphs, clips, colors of gradients, or edges of paths in a frame. The last ones are omitted.</summary>
+    /// <remarks>On the GPU, only new grids for path clips count toward the limit of 4,194,304 cells of 16 by 16 pixels per frame (see <see cref="CacheBudgets.Shapes"/>).</remarks>
     Shapes = 1,
 
     /// <summary>
     /// Clips, layers or pictures that are too deep in each other. What is in the innermost ones is omitted. An <see cref="ImageSlot"/> that contains itself is
     /// omitted too.
     /// </summary>
+    /// <remarks>On the GPU, steps of a blur also count toward the limit of 64 nested layers.</remarks>
     Nesting = 2,
 
     /// <summary>
     /// Layers and filters with too many pixels together. The last ones are omitted. A pixel of a large <see cref="ConvolutionFilter"/> counts more than once.
     /// </summary>
+    /// <remarks>On the GPU, layers in one frame share a budget of 64 times the pixel count of the target or 67,108,864 pixels, whichever is larger.</remarks>
     LayerPixels = 4,
 
     /// <summary>
-    /// With a GPU, too many blend modes or backdrops need separate passes in one frame. The last ones are omitted.
+    /// On the GPU, blend modes and backdrops need more than 4,096 extra passes in a row in one frame. The last ones are omitted.
     /// </summary>
     Blending = 8,
 

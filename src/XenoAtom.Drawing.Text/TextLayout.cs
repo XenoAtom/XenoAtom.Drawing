@@ -152,8 +152,8 @@ public sealed class TextLayout
 
     /// <summary>Adds the outlines of all glyphs and the lines below and through the text to a path, such as for a stroke or a clip.</summary>
     /// <remarks>
-    /// Fill the path with <see cref="FillRule.NonZero"/>. The points are in the space of the layout. Emoji and other bitmaps have no outline, and inline boxes are
-    /// not in it.
+    /// Fill the path with <see cref="FillRule.NonZero"/>. The points are in the space of the layout. A glyph without an outline, such as an emoji that is
+    /// only a bitmap, adds nothing, and inline boxes are not in it.
     /// </remarks>
     /// <param name="builder">Gets the outlines. What is in it already stays.</param>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <see langword="null"/>.</exception>
