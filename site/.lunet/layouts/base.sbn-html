@@ -9,10 +9,14 @@ layout: _default
     path0 = "home"
   end
 
-  # What search engines and link previews show: the first sentences of the page
+  # What search engines and link previews show: the description of the site, or the first sentences of the page
   lead = content | regex.match `(?s)</h1>\s*<p>(.*?)</p>`
-  if lead.size > 1
+  if path0 == "home"
+    page.description = site.description
+  else if lead.size > 1
     page.description = lead[1] | html.strip | string.strip | string.replace '"' '&quot;'
+  end
+  if page.description
     page.og_description = page.description
     page.twitter_description = page.description
   end
