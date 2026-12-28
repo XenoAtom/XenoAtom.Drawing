@@ -11,8 +11,8 @@ internal sealed class ExactImage
     private readonly bool _isFloat;
     private readonly bool _isDisplayP3;
 
-    public ExactImage(Bitmap bitmap, bool nearestOnGpu = false)
-        : this(ReadExact(bitmap, nearestOnGpu && !bitmap.Format.NeedsFloat), bitmap.Size, bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Format == BitmapFormat.Rgba8DisplayP3)
+    public ExactImage(Bitmap bitmap, bool useDeviceTexels = false)
+        : this(ReadExact(bitmap, useDeviceTexels && !bitmap.Format.NeedsFloat), bitmap.Size, bitmap.Format == BitmapFormat.RgbaF16Linear, bitmap.Format == BitmapFormat.Rgba8DisplayP3)
     {
     }
 
@@ -221,7 +221,7 @@ internal sealed class ExactImage
     /// <summary>Gets the colors in linear light, multiplied by their alpha, with the primaries of their format: this is what a texture has.</summary>
     public static Vector4D[] ReadExact(Bitmap bitmap) => ReadExact(bitmap, false);
 
-    private static Vector4D[] ReadExact(Bitmap bitmap, bool nearestOnGpu)
+    private static Vector4D[] ReadExact(Bitmap bitmap, bool useDeviceTexels)
     {
         var result = new Vector4D[bitmap.Width * bitmap.Height];
         for (var i = 0; i < result.Length; i++)
@@ -237,14 +237,14 @@ internal sealed class ExactImage
             };
             var alpha = bitmap.Alpha == BitmapAlpha.Opaque ? 1 : color.W;
             var multiply = bitmap.Alpha == BitmapAlpha.Straight || bitmap.Alpha == BitmapAlpha.PremultipliedEncoded && !bitmap.Format.IsLinear;
-            var scale = multiply && !nearestOnGpu ? alpha : 1;
+            var scale = multiply && !useDeviceTexels ? alpha : 1;
             result[i] = new(color.X * scale, color.Y * scale, color.Z * scale, alpha);
         }
         return result;
 
         // Of a number that is multiplied by the alpha, the light without it
         double Light(byte number, byte alpha)
-            => nearestOnGpu ? SrgbTexture.Read(number, alpha, bitmap.Alpha)
+            => useDeviceTexels ? SrgbTexture.Read(number, alpha, bitmap.Alpha)
                 : bitmap.Alpha != BitmapAlpha.PremultipliedEncoded ? Decode(number / 255.0) : alpha == 0 ? 0 : Decode(Math.Min(1, number / (double)alpha));
 
         static Vector4D ReadRgb10(uint bits) => new(Decode((bits & 1023) / 1023.0), Decode((bits >> 10 & 1023) / 1023.0), Decode((bits >> 20 & 1023) / 1023.0), 1);

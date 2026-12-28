@@ -172,8 +172,18 @@ public sealed class ImageRenderingTests
                         var number = ColorReference.Encode(Math.Clamp(expected[i], 0, 1)) * 255;
                         if (blendSpace == BlendSpace.EncodedSrgb)
                         {
-                            // For example 159.61475 becomes 159.49951 when the export cuts off the low bits.
-                            Assert.IsTrue(SrgbTexture.IsUnorm8(number, actual), $"{size}, {x}, {y}, {i}: {number} gave {actual}");
+                            if (!SrgbTexture.IsUnorm8(number, actual))
+                            {
+                                // Vulkan permits either adjacent UNORM value. Require the device to make the
+                                // same choice for an independent solid gray without a texture or a P3 matrix.
+                                // On the RTX 4070 even 4.529 steps became 4 in both draws.
+                                Assert.IsLessThan(1.0, Math.Abs(number - actual));
+                                var gray = number / 255;
+                                var control = new PictureRecorder();
+                                control.FillRect(s_all, Color.FromEncodedSrgb(gray, gray, gray));
+                                var stored = target.Draw<ColorRgba8>(commands => renderer.Render(commands, target.Framebuffer, control, new() { BlendSpace = blendSpace }));
+                                Assert.AreEqual(stored[index].R, actual, $"{size}, {x}, {y}, {i}: {number} gave {actual}");
+                            }
                         }
                         else
                         {
@@ -573,7 +583,11 @@ public sealed class ImageRenderingTests
             };
             var matrix = CreateMatrix(random, i % 3);
             var (pixels, all) = (source ?? new(0, 0, size.Width, size.Height), new RectF64(-1e6, -1e6, 1e6, 1e6));
-            var reader = GetReader(painter, new(bitmap, kind != PainterKind.Cpu && options.Filter == ImageFilter.Nearest), pixels, destination, options.Filter, matrix, readable: options.ReadsBesideSource ? all : pixels);
+            // The P3 matrix amplifies the rounding of the premultiplied bytes and the sRGB
+            // read, even when only one texel contributes. Start with the independently
+            // checked device values, as for nearest, then apply the reference filter.
+            var deviceTexels = kind != PainterKind.Cpu && (options.Filter == ImageFilter.Nearest || format == BitmapFormat.Rgba8DisplayP3);
+            var reader = GetReader(painter, new(bitmap, deviceTexels), pixels, destination, options.Filter, matrix, readable: options.ReadsBesideSource ? all : pixels);
             Check(painter, recorder => recorder.DrawImage(bitmap, destination, options, matrix), recorder => recorder.FillRect(destination, Colors.White, matrix), WithTint(reader, options.TintColor),
                 options.Opacity, options.Filter, $"Image {i}, {bitmap}, {options.Filter}, {source}, beside it: {options.ReadsBesideSource}, {options.TintColor}");
         }
@@ -1535,6 +1549,29 @@ public sealed class ImageRenderingTests
         }
 
         Vector4D GetExpected(int i, double x, double y) => coverage[i].W == 0 ? default : reference(new(i % Width + 0.5 + x, i / Width + 0.5 + y)) * (coverage[i].W * opacity);
+    }
+
+    [TestMethod]
+    [DataRow(PainterKind.Cpu)]
+    [DataRow(PainterKind.Gpu)]
+    [DataRow(PainterKind.GpuWithDepth)]
+    public void EnlargingAnImage_KeepsTheShareOfOneBrightPixel(PainterKind kind)
+    {
+        // The sample falls between columns 1 and 2, and rows 1 and 2 of the original.
+        // Only the top right pixel is white.
+        var bytes = new byte[16];
+        bytes[6] = 255;
+        var image = new Bitmap(new(4, 4), BitmapFormat.Gray8Srgb, BitmapAlpha.Opaque, bytes);
+        const double x = 2.0 / 256, y = 195.0 / 256;
+        using var painter = new TestPainter(kind, 1, 1);
+        Check(ImageFilter.Pixelated, RectF64.FromSize(-3 - x, -3 - y, 8, 8));
+        Check(ImageFilter.Linear, RectF64.FromSize(0.5 - (1.5 + x) * 8, 0.5 - (1.5 + y) * 8, 32, 32));
+
+        void Check(ImageFilter filter, RectF64 destination)
+        {
+            var pixels = painter.Draw(recorder => recorder.DrawImage(image, destination, new ImageOptions { Filter = filter }));
+            Assert.AreEqual(x * (1 - y), pixels[0].X, painter.Error, $"{filter}");
+        }
     }
 
     [TestMethod]

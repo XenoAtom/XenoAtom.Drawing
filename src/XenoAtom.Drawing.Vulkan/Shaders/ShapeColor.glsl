@@ -148,17 +148,17 @@ bvec4 IsInRoundedRect(vec4 x, vec4 y, vec2 halfSize, vec2 radius)
     precise vec4 cornerX = dx * scale.x, cornerY = dy * scale.y;
     precise vec4 squared = cornerX * cornerX + cornerY * cornerY;
 
-    // Near the circle divide as in the CPU mask. For example, 12 * (1/13) can put (5, 12)
-    // just outside it. With 2.5 ulps per division and half an ulp per product and sum,
-    // the two squared lengths near one differ by less than 16 ulps of one.
+    // A division can itself multiply by a rounded reciprocal, putting (5, 12) outside
+    // a circle of radius 13. Correct the quotients with their remainders near the edge.
+    // Allow 2.5 ulps per division and half an ulp per product and sum in the edge check.
     bvec4 nearEdge = lessThanEqual(abs(squared - 1), vec4(16.0 / 8388608));
-    uint nearMask = uint(nearEdge.x) | (uint(nearEdge.y) << 1) | (uint(nearEdge.z) << 2) | (uint(nearEdge.w) << 3);
-    while (nearMask != 0)
+    if (any(nearEdge))
     {
-        int i = findLSB(nearMask);
-        precise vec2 unit = vec2(dx[i], dy[i]) / divisor;
-        squared[i] = unit.x * unit.x + unit.y * unit.y;
-        nearMask &= nearMask - 1;
+        precise vec4 rx = fma(-cornerX, vec4(divisor.x), dx);
+        precise vec4 ry = fma(-cornerY, vec4(divisor.y), dy);
+        precise vec4 ux = fma(rx, vec4(scale.x), cornerX);
+        precise vec4 uy = fma(ry, vec4(scale.y), cornerY);
+        squared = mix(squared, ux * ux + uy * uy, nearEdge);
     }
     bvec4 isInCorner = lessThanEqual(squared, vec4(1));
     bvec4 isInRect = lessThanEqual(max(x - halfSize.x, y - halfSize.y), vec4(0));

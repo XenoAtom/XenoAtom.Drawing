@@ -23,12 +23,19 @@ public sealed class ClipRenderingTests
         // The first sample of (18, 25) is the only one inside both circles. Its offset from
         // the first center is (5, 12). Multiplying by the rounded reciprocal of 13 can drop it.
         using var painter = new TestPainter(kind, Width, Height);
-        var pixels = painter.Draw(recorder =>
+        Assert.IsGreaterThan(0f, Draw(0));
+        Assert.AreEqual(0f, Draw(1.0 / 131072)); // Still near the boundary, but outside.
+
+        float Draw(double shift)
         {
-            using var clip = recorder.Clip(new RoundedRectF64(new RectF64(0.84375, 0.03125, 26.84375, 26.03125), 13));
-            recorder.FillEllipse(new(18.5, 12.5, 44.5, 38.5), Colors.Red);
-        });
-        Assert.IsGreaterThan(0f, pixels[25 * Width + 18].W);
+            var pixels = painter.Draw(recorder =>
+            {
+                var bounds = RectF64.FromSize(0.84375, 0.03125 - shift, 26, 26);
+                using var clip = recorder.Clip(new RoundedRectF64(bounds, 13));
+                recorder.FillEllipse(new(18.5, 12.5, 44.5, 38.5), Colors.Red);
+            });
+            return pixels[25 * Width + 18].W;
+        }
     }
 
     [TestMethod]

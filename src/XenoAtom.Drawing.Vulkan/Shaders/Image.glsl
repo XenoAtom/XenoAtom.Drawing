@@ -207,7 +207,15 @@ vec4 ReadLinear(Image image, bool isNext, vec2 place)
     // The texture unit reads all four pixels around a place, also one that has no share, and NaN stays NaN without a share. So it only gets the
     // places where all four belong to the image. Beside them can be another image, or memory that nobody wrote. For a part of a large image, it would get
     // other numbers in each texture, and could round them to another step.
-    if (!HasTiles(image) && !IsWindow(image) && !HasEncodedAlpha(image) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
+    // Mix repeated pixels and Display P3 texels explicitly too. The RTX 4070 loses small
+    // shares at a pixelated edge, and the change of primaries can amplify the error.
+    // Of the filters reaching here only ordinary linear filtering has zero filter bits.
+    const uint manual = TileMask | FlagWindow | FlagEncodedAlpha | FlagDisplayP3 | (0xFu << 20);
+    // Near a texel center one weight can exceed 3/4. The RTX 4070 loses up to 0.0085
+    // of the other texels' light there. When a quarter texel spans a whole output
+    // pixel in either direction, preserve the small shares throughout the draw.
+    precise vec2 footprint = abs(image.Matrix.xy) + abs(image.Matrix.zw);
+    if (min(footprint.x, footprint.y) >= 0.25 && (!HasRarePaints || (image.Flags & manual) == 0) && all(greaterThan(place, level.First + (0.5 + MaxPlaceError))) && all(lessThan(place, level.End - (0.5 + MaxPlaceError))))
     {
         return textureLod(SAMPLED_TEXTURE(image.Texture), (level.Place + place) / textureSize(TEXTURE(image.Texture), level.Number), level.Number);
     }
